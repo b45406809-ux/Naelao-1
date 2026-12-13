@@ -3,7 +3,7 @@ import puppeteer from "@cloudflare/puppeteer";
 import type { Browser, Page } from "@cloudflare/puppeteer";
 import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
 import { checkSsrf } from "@naelao/security";
-import { assertBrowserAction, assertBrowserUrl, browserEngineFor, browserSubrequestAllowed, validateBrowserScope,
+import { assertBrowserAction, assertBrowserUrl, browserEngineFor, browserSubrequestAllowed, isBrowserTrackerUrl, validateBrowserScope,
   type BrowserObservation, type BrowserRuntimeScope, type BrowserScopedAction } from "@naelao/agent-sdk";
 import { BrowserActionJournal, browserActionLimitReached, browserErasureScope, browserSessionId, browserScreenshotPath, discardScreenshotWithCleanupIntent, sameBrowserOwner, selectBrowserEngineForSession,
   uploadScreenshotWithCleanupIntent, type BrowserSessionRecord } from "./browser-session-state.js";
@@ -224,6 +224,8 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
       page.removeAllListeners("request");
       page.on("request", request => {
         void (async () => {
+          // Known trackers are dropped without counting or failing the observation (D-061).
+          if (isBrowserTrackerUrl(request.url()) && !request.isNavigationRequest()) { await request.abort("blockedbyclient"); return; }
           const requestNumber = ++requests;
           let allowed = !this.cancelled && browserSubrequestAllowed(body.scope, request.url(), requestNumber);
           if (allowed) {
@@ -254,6 +256,15 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
         if (body.scope.connectionId) await this.profile(body.scope, "/load");
         const action = body.action!;
         assertBrowserAction(body.scope, record.observation!, action);
+        // A click or key press may start a main-frame navigation (form submit, search on Enter).
+        // Wait for it to load before observing, so the result shows the page the action led to (D-062).
+        let navigationStarted = false;
+        const onNavigation = (request: { isNavigationRequest(): boolean; frame(): unknown }) => {
+          if (request.isNavigationRequest() && request.frame() === page.mainFrame()) navigationStarted = true;
+        };
+        const navigation = action.type === "click" || action.type === "press"
+          ? page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 15_000 }).catch(() => null) : undefined;
+        page.on("request", onNavigation);
         if (action.type === "press") await page.keyboard.press(action.key!);
         else if (action.type === "scroll") await page.evaluate("window.scrollBy(" + JSON.stringify(action.x ?? 0) + "," + JSON.stringify(action.y ?? 0) + ")");
         else {
@@ -268,13 +279,21 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
           try {
             const result = await client.send("Runtime.callFunctionOn", {
               objectId, returnByValue: true, userGesture: true,
-              functionDeclaration: "function(kind,text,value){if(!this.isConnected||this.disabled||this.getAttribute('aria-disabled')==='true')throw Error('stale');if(kind==='click'){if(this.tagName==='A')this.target='_self';this.click();return true;}if(kind==='select'){if(this.tagName!=='SELECT')throw Error('type');this.value=value;}else{if(!['INPUT','TEXTAREA'].includes(this.tagName))throw Error('type');const proto=this.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(this,text);}this.dispatchEvent(new Event('input',{bubbles:true}));this.dispatchEvent(new Event('change',{bubbles:true}));return true;}",
+              functionDeclaration: "function(kind,text,value){if(!this.isConnected||this.disabled||this.getAttribute('aria-disabled')==='true')throw Error('stale');if(kind==='click'){if(this.tagName==='A')this.target='_self';this.click();return true;}if(kind==='select'){if(this.tagName!=='SELECT')throw Error('type');this.value=value;}else{if(!['INPUT','TEXTAREA'].includes(this.tagName))throw Error('type');const proto=this.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;this.focus();Object.getOwnPropertyDescriptor(proto,'value').set.call(this,text);}this.dispatchEvent(new Event('input',{bubbles:true}));this.dispatchEvent(new Event('change',{bubbles:true}));return true;}",
               arguments: [{ value: action.type }, { value: action.text ?? "" }, { value: action.value ?? "" }],
             });
             if (result.exceptionDetails) throw new Error("browser_action_failed");
           } finally { await client.send("Runtime.releaseObject", { objectId }).catch(() => undefined); }
         }
+        if (navigation) {
+          await new Promise(resolve => setTimeout(resolve, 150));
+          if (navigationStarted) await navigation;
+        }
+        page.off("request", onNavigation);
       }
+      // Let the page's initial subresources settle so a refused request is reported on every run,
+      // not only when it fires before DOMContentLoaded (D-063). Refused requests count as settled.
+      await page.waitForNetworkIdle({ idleTime: 250, timeout: 3_000 }).catch(() => undefined);
       if (denied) throw new Error("browser_network_policy_denied");
       await this.authorize(body.scope, false, body.humanLogin);
       const latest = await this.ctx.storage.get<BrowserSessionRecord>(RECORD);

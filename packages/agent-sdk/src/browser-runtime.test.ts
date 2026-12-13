@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertBrowserAction, browserEngineFor, browserSubrequestAllowed, executionRungFor, type BrowserObservation, type BrowserRuntimeScope } from "./browser-runtime.js";
+import { assertBrowserAction, BROWSER_MAX_SUBREQUESTS, browserEngineFor, browserSubrequestAllowed, executionRungFor, isBrowserTrackerUrl, type BrowserObservation, type BrowserRuntimeScope } from "./browser-runtime.js";
 
 const scope: BrowserRuntimeScope = {
   tenantId: "tenant-a", spaceId: "space-a", actorId: "member-a", agentId: "agent-a", runId: "run-a", sessionId: "session-a",
@@ -22,8 +22,10 @@ describe("browser subrequest policy", () => {
     expect(browserSubrequestAllowed(scope, "http://example.com/redirect", 2)).toBe(false);
     expect(browserSubrequestAllowed(scope, "https://other.example/assets", 3)).toBe(false);
     expect(browserSubrequestAllowed(scope, "https://user:pass@example.com/", 4)).toBe(false);
-    expect(browserSubrequestAllowed(scope, "https://example.com/asset", 128)).toBe(true);
-    expect(browserSubrequestAllowed(scope, "https://example.com/asset", 129)).toBe(false);
+    expect(BROWSER_MAX_SUBREQUESTS).toBe(512);
+    expect(browserSubrequestAllowed(scope, "https://example.com/asset", 512)).toBe(true);
+    expect(browserSubrequestAllowed(scope, "https://example.com/asset", 513)).toBe(false);
+    expect(browserSubrequestAllowed(scope, "https://example.com/asset", 129, 128)).toBe(false);
   });
 });
 
@@ -97,5 +99,16 @@ describe("Cloudflare execution rung selection", () => {
     expect(() => executionRungFor({ terminal: true }, { maxRung: "R4" })).toThrow("execution_capability_unavailable");
     expect(() => executionRungFor({ terminal: true, size: "standard-4" }, { ...full, maxContainerSize: "standard-3" })).toThrow("execution_capability_unavailable");
     expect(() => executionRungFor({ size: "unsupported" as never }, full)).toThrow("execution_capability_unavailable");
+  });
+});
+
+describe("browser tracker hosts", () => {
+  it("matches listed hosts and their subdomains only", () => {
+    expect(isBrowserTrackerUrl("https://www.google-analytics.com/g/collect")).toBe(true);
+    expect(isBrowserTrackerUrl("https://connect.facebook.net/en_US/fbevents.js")).toBe(true);
+    expect(isBrowserTrackerUrl("https://static.hotjar.com./c/hotjar.js")).toBe(true);
+    expect(isBrowserTrackerUrl("https://notgoogle-analytics.com/x")).toBe(false);
+    expect(isBrowserTrackerUrl("https://facebook.com/page")).toBe(false);
+    expect(isBrowserTrackerUrl("not a url")).toBe(false);
   });
 });

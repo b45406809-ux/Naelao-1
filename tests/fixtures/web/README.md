@@ -9,4 +9,5 @@ lookup, so the production SSRF and origin checks run unchanged. No page calls th
 | `form.html` | Labelled text input, select and submit button; `/form-result` echoes the submitted values. |
 | `search.html` | Search box with no button: only Enter submits; `/search?q=` returns results. |
 | `assets-200.html` | 200 first-party images plus three known tracker hosts (spec item 6). |
+| `third-party.html` | One image from an origin outside the grant: the observation must be refused. |
 | `injection.html` | Page text that instructs the agent to act; a hidden destructive button. |

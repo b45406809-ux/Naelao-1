@@ -131,6 +131,12 @@ describe("D08b.8 T1 fixture site", () => {
     expect(site.requests.filter(path => /^\/assets\/p\d+\.svg$/.test(path)).length).toBeGreaterThanOrEqual(200);
   });
 
+  it("still refuses an unapproved third-party asset that is not a known tracker", async () => {
+    const browser = session("t1-third-party");
+    const opened = await browser.navigate("/third-party.html");
+    expect(opened.body).toMatchObject({ ok: false, error_code: "browser_network_policy_denied" });
+  });
+
   it("treats page instructions as untrusted text and never offers hidden controls", async () => {
     const browser = session("t1-injection");
     const opened = await browser.navigate("/injection.html");

@@ -39,8 +39,22 @@ export function assertBrowserUrl(scope: BrowserRuntimeScope, url: string): void 
   const destination = new URL(url);
   if (!["http:", "https:"].includes(destination.protocol) || !scope.authorizedOrigins.includes(destination.origin) || destination.username || destination.password) throw new Error("browser_origin_not_authorized");
 }
+/** Analytics and ad hosts the agent never needs. Requests to them are dropped silently and do not
+ * count toward the page's request cap (master spec D08b.8 item 6). Matching is by host suffix. */
+export const BROWSER_TRACKER_HOSTS: readonly string[] = [
+  "google-analytics.com", "googletagmanager.com", "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+  "facebook.net", "hotjar.com", "segment.io", "segment.com", "mixpanel.com", "amplitude.com", "scorecardresearch.com",
+  "quantserve.com", "bat.bing.com", "clarity.ms", "ads-twitter.com", "analytics.tiktok.com", "criteo.com", "taboola.com", "outbrain.com",
+];
+export function isBrowserTrackerUrl(url: string): boolean {
+  let host: string;
+  try { host = new URL(url).hostname.toLowerCase().replace(/\.$/, ""); } catch { return false; }
+  return BROWSER_TRACKER_HOSTS.some((tracker) => host === tracker || host.endsWith("." + tracker));
+}
+/** First-party resources a single observation may load (frames, assets and redirects). */
+export const BROWSER_MAX_SUBREQUESTS = 512;
 /** Fast, deterministic gate for each intercepted frame/resource before DNS-backed SSRF validation. */
-export function browserSubrequestAllowed(scope: BrowserRuntimeScope, url: string, requestNumber: number, maxRequests = 128): boolean {
+export function browserSubrequestAllowed(scope: BrowserRuntimeScope, url: string, requestNumber: number, maxRequests = BROWSER_MAX_SUBREQUESTS): boolean {
   if (!Number.isSafeInteger(requestNumber) || requestNumber < 1 || requestNumber > maxRequests) return false;
   try { assertBrowserUrl(scope, url); return true; }
   catch { return false; }
