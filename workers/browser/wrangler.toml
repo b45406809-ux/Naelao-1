@@ -100,3 +100,20 @@ enabled = true
 
 [env.production.observability]
 enabled = true
+
+# D08b.4: per-Space browser session cap and queue (BrowserAdmissionDO, one instance per Space).
+[[durable_objects.bindings]]
+name = "BROWSER_ADMISSION_DO"
+class_name = "BrowserAdmissionDO"
+
+[[migrations]]
+tag = "v3-browser-admission"
+new_sqlite_classes = ["BrowserAdmissionDO"]
+
+[[env.staging.durable_objects.bindings]]
+name = "BROWSER_ADMISSION_DO"
+class_name = "BrowserAdmissionDO"
+
+[[env.production.durable_objects.bindings]]
+name = "BROWSER_ADMISSION_DO"
+class_name = "BrowserAdmissionDO"

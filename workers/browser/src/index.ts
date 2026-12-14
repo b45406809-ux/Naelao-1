@@ -6,6 +6,7 @@ import type { BrowserEnv, BrowserRequest } from "./BrowserSessionDO.js";
 import { browserSessionId } from "./browser-session-state.js";
 export { WebsiteProfileDO } from "./WebsiteProfileDO.js";
 export { BrowserSessionDO } from "./BrowserSessionDO.js";
+export { BrowserAdmissionDO } from "./BrowserAdmissionDO.js";
 
 const app = new Hono<{ Bindings: BrowserEnv }>();
 app.use("*", requestId);

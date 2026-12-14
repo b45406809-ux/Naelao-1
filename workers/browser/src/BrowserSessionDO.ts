@@ -14,6 +14,8 @@ export interface BrowserEnv {
   ENVIRONMENT: string; PLATFORM_SECRET: string; PLATFORM_DB: D1Database; BROWSER?: Fetcher;
   WEBSITE_PROFILE_DO?: DurableObjectNamespace;
   BROWSER_SESSION_DO?: DurableObjectNamespace; SPACES_WORKER?: Fetcher; BROWSER_ARTIFACTS?: R2Bucket;
+  /** Per-Space session cap (D08b.4). Absent: no cap, the behaviour before admission existed. */
+  BROWSER_ADMISSION_DO?: DurableObjectNamespace; BROWSER_SESSIONS_PER_SPACE?: string;
 }
 export interface BrowserRequest {
   scope: BrowserRuntimeScope; url?: string; action?: BrowserScopedAction;
@@ -34,6 +36,8 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
   private browser: Browser | undefined;
   private pending = Promise.resolve();
   private cancelled = false;
+  /** Queue position from the last refused admission, reported with `browser_capacity_queued`. */
+  private queuePosition: number | undefined;
 
   override async fetch(request: Request): Promise<Response> {
     if (request.body && request.method !== "GET" && request.method !== "HEAD") {
@@ -121,6 +125,14 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
         const record = await this.ctx.storage.get<BrowserSessionRecord>(RECORD);
         if (record) await this.closeSession(record).catch(() => undefined);
       }
+      if (safe === "browser_capacity_queued") {
+        // Every slot in this Space is busy: an honest wait with a place in line, not a failure.
+        const position = this.queuePosition;
+        this.queuePosition = undefined;
+        return Response.json({ ok: false, error_code: safe, ...(position !== undefined ? { queue_position: position } : {}),
+          message: `all browser sessions for this Space are busy${position !== undefined ? `; you are number ${position} in line` : ""}; retry shortly` },
+          { status: 429, headers: { "retry-after": "5" } });
+      }
       const status = safe.includes("revoked") || safe.includes("authorized") || safe === "SSRF_blocked" ? 403 : safe.includes("reconciliation") || safe.includes("stale") || safe.includes("conflict") ? 409 : safe.includes("unavailable") ? 503 : 422;
       return Response.json({ ok: false, error_code: safe, message: safe.replaceAll("_", " ") }, { status, ...(status === 503 ? { headers: { "retry-after": "5" } } : {}) });
     } finally { unlock(); }
@@ -175,6 +187,9 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
     if (method === "act" && existing?.engine !== "chromium") throw new Error("browser_interactive_observation_required");
     if (method === "act" && body.url && body.url !== existing?.url) throw new Error("browser_observation_stale");
     let record: BrowserSessionRecord = existing ?? { scope: body.scope, engine, status: "open", url: target, actions: 0, screenshots: [], lastUsedAt: Date.now() };
+    // D08b.4: take (or renew) this session's slot in its Space before claiming an action or touching
+    // the provider, so a queued call leaves no pending journal entry behind.
+    await this.admit(body.scope);
     const journal = new BrowserActionJournal(this.ctx.storage);
     let claimed = false;
     if (body.action && method === "act") {
@@ -424,6 +439,26 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
     return new Response(bytes, { headers: { "content-type": "image/png", "cache-control": "no-store", "x-browser-engine": record.engine } });
   }
 
+  private async admission(scope: BrowserRuntimeScope, operation: "/acquire" | "/release"): Promise<Response | undefined> {
+    if (!this.env.BROWSER_ADMISSION_DO) return undefined;
+    const stub = this.env.BROWSER_ADMISSION_DO.get(this.env.BROWSER_ADMISSION_DO.idFromName(`admission:${scope.tenantId}:${scope.spaceId}`));
+    return stub.fetch(new Request(`http://browser-admission${operation}`, { method: "POST",
+      body: JSON.stringify({ holder: this.ctx.id.toString(), lease_ms: IDLE_MS + 60_000 }) }));
+  }
+
+  private async admit(scope: BrowserRuntimeScope): Promise<void> {
+    let response: Response | undefined;
+    try { response = await this.admission(scope, "/acquire"); }
+    catch { throw new Error("browser_capacity_unavailable"); }
+    if (!response || response.ok) return;
+    const refusal = await response.json<{ error_code?: string; position?: number }>().catch(() => ({} as { error_code?: string; position?: number }));
+    if (refusal.error_code === "browser_capacity_queued") {
+      this.queuePosition = typeof refusal.position === "number" ? refusal.position : undefined;
+      throw new Error("browser_capacity_queued");
+    }
+    throw new Error("browser_capacity_unavailable");
+  }
+
   private async closeSession(record: BrowserSessionRecord): Promise<void> {
     this.cancelled = true;
     await this.ctx.storage.put(RECORD, { ...record, status: "closed", cookies: [] });
@@ -439,6 +474,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
     if (record.screenshots.length && this.env.BROWSER_ARTIFACTS) await this.env.BROWSER_ARTIFACTS.delete(record.screenshots);
     if (record.observation) await this.ctx.storage.delete(record.observation.elements.map(element => "element:" + record.observation!.revision + ":" + element.handle));
     if (record.scope.connectionId) await this.profile(record.scope, "/release").catch(() => undefined);
+    await this.admission(record.scope, "/release").catch(() => undefined);
     // Browser action records may contain prior page observations, and element handles are
     // provider-local state. After provider/R2 cleanup succeeds, purge every key and retain only
     // a non-sensitive tombstone so a stale session cannot be reopened under the same ID.
