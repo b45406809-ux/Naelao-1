@@ -1,11 +1,15 @@
 import type { WorkflowStep } from "cloudflare:workers";
 import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { TENANT_ERASURE_TABLES } from "./erasure-table-policy.js";
 
 const MAX_DOCUMENT_CHUNKS = 12_000;
 const R2_DELETE_BATCH_SIZE = 100;
 const KV_DELETE_BATCH_SIZE = 100;
 export const SPACE_ERASURE_TABLES = [
   "active_sessions", "thread_sessions", "threads", "kb_document_mutation_leases",
+  // Knowledge operational state; refresh schedules reference documents and are removed first.
+  "kb_source_refresh_schedules", "kb_source_refresh_operations", "kb_document_idempotency_requests",
+  "kb_search_cache_freshness", "kb_website_crawl_pages", "kb_website_crawl_operations",
   "kb_chunks", "kb_documents",
   "agent_email_addresses", "agi_runs", "artifacts", "attachment_copy_claims", "blueprint_export_jobs",
   "space_domains", "capability_nonces", "channel_attachments", "channel_links", "channel_pairings",
@@ -26,7 +30,19 @@ export const SPACE_ERASURE_TABLES = [
   // Their external profiles/callbacks are purged before this final scoped database cleanup.
   "assistant_active_voice_endpoints", "assistant_approval_decisions", "assistant_live_calls",
   "assistant_mail_ingress_usage", "assistant_verification_waits", "space_provisioning_outbox",
+  "assistant_agentport_event_routes", "assistant_agentport_thread_event_routes",
   "assistant_agentmail_accounts", "assistant_agentport_event_runs",
+  // Member channel contacts and routing state hold personal contact details; their audit rows
+  // are retained (erasure-table-policy.ts).
+  "assistant_channel_member_access", "assistant_channel_member_contact_challenges",
+  "assistant_channel_member_contacts", "assistant_channel_member_customer_test_challenges",
+  "assistant_channel_member_customer_test_sessions", "assistant_channel_member_route_selections",
+  "assistant_telnyx_extension_stream_sessions", "extension_resource_jobs",
+  "managed_service_model_results", "managed_service_cost_budget_alert_deliveries",
+  "managed_service_cost_budget_email_deliveries", "notification_preferences",
+  "project_main_private_state_manifests", "project_main_restart_recipe_sets", "project_main_runtime_profiles",
+  "sidecar_runtime_execution_profiles", "space_chat_retention", "space_department_leads",
+  "space_member_invitation_email_outbox", "space_member_invitations",
   // Blackboard content and delivery state is Space-owned operational data, not retained audit
   // history. Remove dependent rows before events so deletion also works where FK cascades are off.
   "space_blackboard_event_receipts", "space_blackboard_delivery", "space_blackboard_wakes",
@@ -384,6 +400,8 @@ export async function eraseOrgOperationalRecords(db: D1Database, orgId: string, 
     db.prepare("DELETE FROM web_push_subscriptions WHERE tenant_id = ?").bind(orgId),
     db.prepare("DELETE FROM notification_preferences WHERE tenant_id = ?").bind(orgId),
     db.prepare("DELETE FROM do_registry WHERE tenant_id = ?").bind(orgId),
+    // Tenant-keyed outboxes and delivery receipts (erasure-table-policy.ts).
+    ...TENANT_ERASURE_TABLES.map((table) => db.prepare(`DELETE FROM ${table} WHERE tenant_id = ?`).bind(orgId)),
     db.prepare("DELETE FROM space_type_tools WHERE tenant_id = ?").bind(orgId),
     // Keep the data-rights audit trail while removing subject identifiers and cancelling open work.
     db.prepare("UPDATE gdpr_requests SET subject_id = 'erased', subject_email = NULL, status = CASE WHEN status = 'pending' THEN 'cancelled' ELSE status END, updated_at = datetime('now') WHERE tenant_id = ?").bind(orgId),

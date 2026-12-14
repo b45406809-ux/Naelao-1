@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { anonymizeOrgUsers, claimErasureRequest, eraseOrgOperationalRecords, eraseSpaceD1Records, SPACE_ERASURE_TABLES } from "../../workers/workflows/src/workflows/erasure-cleanup.js";
+import { ERASURE_TABLE_POLICY, TENANT_ERASURE_TABLES } from "../../workers/workflows/src/workflows/erasure-table-policy.js";
 import { createFakeD1 } from "../stubs/d1-sqlite.js";
 
 const migration = (name: string) => readFileSync(join(__dirname, `../../infra/migrations/${name}`), "utf8");
@@ -43,7 +44,7 @@ describe("data erasure D1 records", () => {
       const columns = await db.prepare(`PRAGMA table_info(${JSON.stringify(name)})`).all<{ name: string }>();
       if (columns.results.some((column) => column.name === "space_id")) scoped.add(name);
     }
-    const classified = new Set([...SPACE_ERASURE_TABLES, ...retainedOrSeparatelyHandled]);
+    const classified = new Set([...SPACE_ERASURE_TABLES, ...retainedOrSeparatelyHandled, ...Object.keys(ERASURE_TABLE_POLICY)]);
     const unclassifiedSpaceTables = [...scoped].filter((table) => !classified.has(table)).sort();
     expect(unclassifiedSpaceTables, `Unclassified Space tables: ${unclassifiedSpaceTables.join(", ")}`).toEqual([]);
     expect([...SPACE_ERASURE_TABLES].filter((table) => !scoped.has(table)).sort()).toEqual([]);
@@ -82,10 +83,29 @@ describe("data erasure D1 records", () => {
       const columns = await db.prepare(`PRAGMA table_info(${JSON.stringify(name)})`).all<{ name: string }>();
       if (columns.results.some((column) => column.name === "tenant_id" || column.name === "org_id")) tenantScoped.add(name);
     }
-    const classified = new Set([...SPACE_ERASURE_TABLES, ...handledTenantScoped, ...retainedTenantScoped]);
+    const classified = new Set([...SPACE_ERASURE_TABLES, ...handledTenantScoped, ...retainedTenantScoped, ...TENANT_ERASURE_TABLES, ...Object.keys(ERASURE_TABLE_POLICY)]);
     const unclassifiedTenantTables = [...tenantScoped].filter((table) => !classified.has(table)).sort();
     expect(unclassifiedTenantTables, `Unclassified tenant tables: ${unclassifiedTenantTables.join(", ")}`).toEqual([]);
     expect([...handledTenantScoped, ...retainedTenantScoped].filter((table) => !tenantScoped.has(table)).sort()).toEqual([]);
+  });
+
+  it("deletes every delete-classified table and never deletes a retained one", async () => {
+    const db = createFakeD1(platformMigrations);
+    const statements: string[] = [];
+    const recording = new Proxy(db, { get(target, key, receiver) {
+      if (key === "prepare") return (sql: string) => { statements.push(sql.replace(/\s+/g, " ")); return target.prepare(sql); };
+      const value = Reflect.get(target, key, receiver);
+      return typeof value === "function" ? value.bind(target) : value;
+    } });
+    await eraseSpaceD1Records(recording as never, "space-a", undefined, "tenant-a");
+    await eraseOrgOperationalRecords(recording as never, "tenant-a");
+    const deleted = new Set(statements.flatMap((sql) => [...sql.matchAll(/DELETE FROM ([a-z0-9_]+)/g)].map((match) => match[1]!)));
+    const mustDelete = [...TENANT_ERASURE_TABLES, ...Object.entries(ERASURE_TABLE_POLICY).filter(([, policy]) => policy === "explicit_delete").map(([table]) => table)];
+    expect(mustDelete.filter((table) => !deleted.has(table)).sort()).toEqual([]);
+    const retained = Object.entries(ERASURE_TABLE_POLICY).filter(([, policy]) => policy === "retain_billing" || policy === "retain_audit").map(([table]) => table);
+    expect(retained.filter((table) => deleted.has(table)).sort()).toEqual([]);
+    // Policy entries are exclusive of the plain deletion lists, so one table has one rule.
+    expect(Object.keys(ERASURE_TABLE_POLICY).filter((table) => (SPACE_ERASURE_TABLES as readonly string[]).includes(table) || (TENANT_ERASURE_TABLES as readonly string[]).includes(table))).toEqual([]);
   });
 
   it("erases project computers and dependent records while retaining a tenant BYO connection until tenant erasure", async () => {

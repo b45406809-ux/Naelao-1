@@ -1,6 +1,6 @@
 # Erasure table classification — 2026-12-13 (decision 6, proposal for owner review)
 
-**Status: proposed, not applied.** Source deletion lists (`SPACE_ERASURE_TABLES` and the org
+**Status: applied 2026-12-14 with the rulings below** (owner instruction 2026-12-13: rule rather than wait). Earlier status was: proposed, not applied. Source deletion lists (`SPACE_ERASURE_TABLES` and the org
 erasure statements in `workers/workflows/src/workflows/erasure-cleanup.ts`) and the test sets in
 `tests/unit/data-erasure-records.test.ts` are unchanged. The categories were inferred from each
 table's migration CREATE/ALTER statements and header comments by read-only review. The master
@@ -87,3 +87,34 @@ sandbox_filesystems, sidecar_runtime_execution_profiles, space_chat_retention (m
 ## Blocked
 
 Applying this classification to the deletion lists and the test sets requires the owner's answers to questions 1–4. Until then the two classification tests in `data-erasure-records.test.ts` remain failing, and they are not to be loosened. The BYO connection test also remains open: `eraseOrgOperationalRecords` keeps a connection while its provider deletion is unconfirmed (its credential is wiped), which conflicts with the test's expectation of removal in the same call. This is an owner decision, not a 503/500 fault.
+
+## Rulings applied (2026-12-14)
+
+Code: `workers/workflows/src/workflows/erasure-table-policy.ts` (retained, fenced and explicitly deleted tables) and the
+Space list / tenant statements in `erasure-cleanup.ts`. Test: `tests/unit/data-erasure-records.test.ts` "deletes every
+delete-classified table and never deletes a retained one" records the SQL erasure issues and checks both directions.
+
+- Ruling: Q1 — RETAIN_BILLING and RETAIN_AUDIT rows keep their user identifiers under the same retention as the tables
+  already retained (`invoices`, `usage_events`, `audit_log`); account erasure does not shorten that period — this matches
+  the existing treatment of financial and audit records — cost if wrong: identifiers persist until a retention schedule
+  is set; adding one later is a scheduled delete, no data is lost now.
+- Ruling: Q2 — `managed_naelao_email_tenants` and `agentport_naelao_email_tenants` are provider fences (sealed provider
+  key, removed once the provider tenant is closed) — a deleted row would lose the only handle for closing the provider
+  tenant — cost if wrong: the sealed key outlives erasure until the provider reconciler runs.
+- Ruling: Q3 — `assistant_higgsfield_requests` stays a provider fence; its generated-media ciphertext is removed with the
+  row by the provider reconciler — the row is the handle for provider-side deletion — cost if wrong: generated media
+  persists encrypted until reconciliation.
+- Ruling: Q4 — `billing_dunning_outbox` is deleted with the tenant (delivery outbox; the invoice is retained);
+  `sandbox_artifact_transfers` is a provider fence (indeterminate external transfers must reconcile first);
+  `workspace_erasure_backup_exports` is retained as erasure evidence; `managed_service_reconciliation_findings` is
+  retained as a billing record — cost if wrong: one list entry each.
+- Ruling: `managed_service_accounts` is a provider fence, not DELETE_PERSONAL — retained `managed_service_operations`
+  and fenced `assistant_higgsfield_accounts` reference it by foreign key, so it cannot be deleted first — cost if wrong:
+  account metadata persists until provider closure.
+- Ruling: `kb_document_deletion_operations` is a provider fence — pending rows carry Knowledge cleanup the scheduled
+  reconciler resumes; completed rows are deleted by the existing explicit statement — cost if wrong: none beyond
+  pending-row lifetime.
+- Ruling: deleting `assistant_telnyx_extension_stream_sessions` cascades to `assistant_telnyx_extension_audio_usage`
+  (declared ON DELETE CASCADE); billed usage is retained in `usage_events` — cost if wrong: per-session audio usage
+  detail is lost after erasure.
+- `nemail_tenants` (Naelao Email) has no erasure path at all: D-064.
