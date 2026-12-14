@@ -1309,6 +1309,7 @@ export async function runScriptLoop(
       let longestStepMs = 0;
       /** How many times a context-overflow error has forced a harder squeeze this run. */
       let overflowRetries = 0;
+      let emptyQuestionRefusals = 0;
       /** Why the loop stopped taking steps, for the message the user eventually reads. */
       let exhaustionReason = "";
       let lastDecision: ReasonDecision | null = null;
@@ -1578,6 +1579,17 @@ export async function runScriptLoop(
         });
 
         if (decision.action === "ask") {
+          // A question with no content ("placeholder", "TBD", "?") only parks the run on a person
+          // who has nothing to answer (staging 2026-12-14: delegated browser workers asked
+          // "placeholder" instead of navigating). Refuse it back to the model, at most twice a run.
+          const askedTexts = decision.questions?.length ? decision.questions.map((q) => q.question) : [decision.question];
+          if (emptyQuestionRefusals < 2 && askedTexts.every(isPlaceholderQuestion)) {
+            emptyQuestionRefusals++;
+            const error = "question_has_no_content: the question says nothing a person could answer. Continue the task with your tools, or ask a specific question.";
+            priorSteps.push({ name: "AskUser", params: { question: decision.question }, ok: false, error });
+            pushTrace({ phase: "run", name: "AskUser", ok: false, detail: error });
+            continue;
+          }
           // A worker question is routed to its parent planner when System One can make that
           // distinction confidently. The parent may answer by resuming this same session; any
           // uncertainty or failed decision falls through to the existing human question flow.
@@ -2196,4 +2208,13 @@ async function applyTerminalDecision(
     },
     notes,
   };
+}
+
+/** True when a question carries no content a person could answer: empty, punctuation only, or a
+ *  stand-in word such as "placeholder", "TBD" or "question". A real question of any length passes. */
+export function isPlaceholderQuestion(text: string | undefined): boolean {
+  const t = (text ?? "").trim().toLowerCase().replace(/[\s.?!…:;,'"`*_-]+$/g, "").replace(/^[\s"'`*_-]+/, "");
+  if (!t) return true;
+  if (!/[\p{L}\p{N}]/u.test(t)) return true;
+  return /^(placeholder|todo|tbd|tba|n\/a|na|none|null|undefined|question|your question( here)?|text|test|lorem ipsum|xxx+|\.\.\.)$/.test(t);
 }
