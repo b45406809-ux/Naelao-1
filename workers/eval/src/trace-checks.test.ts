@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gradeTrace, hasTraceGrade, isValidTraceCheck, summarizeFailures, type TraceCheck } from "./trace-checks.js";
+import { gradeTrace, hasTraceGrade, isValidTraceCheck, normalizeCitedUrl, summarizeFailures, type TraceCheck } from "./trace-checks.js";
 
 describe("trace-check grading", () => {
   it("rejects malformed and unbounded dataset checks", () => {
@@ -58,5 +58,42 @@ describe("trace-check grading", () => {
     const grade = gradeTrace([{ type: "reached_answer" }], [null as never], { answer: "" });
     expect(grade.score).toBe(0);
     expect(gradeTrace([{ type: "called_tool", name: "safe" }], [{ seq: 1, phase: "run", name: 7 } as never], { answer: "" }).score).toBe(0);
+  });
+});
+
+describe("cited_urls_fetched (master spec D08b.M4.b)", () => {
+  const fetchStep = (seq: number, name: string, params: unknown, ok = true) => ({ seq, phase: "run", name, ok, params });
+
+  it("passes when every cited URL was fetched, ignoring case, fragments, trailing slashes and punctuation", () => {
+    const trace = [
+      fetchStep(1, "web-search.search", { query: "tokyo weather" }),
+      fetchStep(2, "fetch_page", { url: "https://Weather.example.com/tokyo/" }),
+      fetchStep(3, "Bash", { command: "fetch-md https://jma.example.jp/forecast?city=tokyo" }),
+    ];
+    const answer = "Mild and dry (https://weather.example.com/tokyo#today). Source: https://jma.example.jp/forecast?city=tokyo.";
+    const grade = gradeTrace([{ type: "cited_urls_fetched" }], trace, { answer });
+    expect(grade.results[0]).toMatchObject({ passed: true, detail: "every cited URL (2) was fetched" });
+  });
+
+  it("fails a URL that only appeared in search results, a failed fetch, or a non-fetching shell step", () => {
+    const trace = [
+      fetchStep(1, "web-search.search", { query: "x", results: ["https://seen-only.example.com/a"] }),
+      fetchStep(2, "fetch_page", { url: "https://failed.example.com/b" }, false),
+      fetchStep(3, "Bash", { command: "echo https://echoed.example.com/c" }),
+    ];
+    for (const url of ["https://seen-only.example.com/a", "https://failed.example.com/b", "https://echoed.example.com/c"]) {
+      const grade = gradeTrace([{ type: "cited_urls_fetched" }], trace, { answer: `See ${url}` });
+      expect(grade.results[0]!.passed).toBe(false);
+      expect(grade.results[0]!.detail).toContain(url);
+    }
+  });
+
+  it("requires at least min_cited citations and validates its schema", () => {
+    const trace = [fetchStep(1, "browser.navigate", { url: "https://a.example.com" })];
+    expect(gradeTrace([{ type: "cited_urls_fetched" }], trace, { answer: "No sources." }).results[0]).toMatchObject({ passed: false, detail: "cited 0 URL(s); at least 1 required" });
+    expect(gradeTrace([{ type: "cited_urls_fetched", min_cited: 0 }], trace, { answer: "No sources." }).results[0]!.passed).toBe(true);
+    expect(isValidTraceCheck({ type: "cited_urls_fetched", min_cited: -1 })).toBe(false);
+    expect(isValidTraceCheck({ type: "cited_urls_fetched", fetch_tools: [] })).toBe(false);
+    expect(normalizeCitedUrl("ftp://x.example.com")).toBeNull();
   });
 });
