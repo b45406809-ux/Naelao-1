@@ -59,3 +59,25 @@ describe("WebsiteProfileDO project erasure inventory", () => {
     expect(spaceStatements).toHaveLength(0);
   });
 });
+
+// Spec D08b.4: a profile revoked while a browser action is in flight must reject that action's
+// late save, so the revoked session's cookies are never written back.
+describe("WebsiteProfileDO revoke during an in-flight action", () => {
+  it("rejects the late save after revoke and keeps the profile empty", async () => {
+    const { instance, values } = harness();
+    const call = (op: string, body: Record<string, unknown>) => instance.fetch(new Request(`http://profile${op}`, { method: "POST", body: JSON.stringify(body) }));
+    // The action starts: the session loads the profile and holds the lease.
+    expect((await call("/save", { scope, state: { cookies: [{ name: "sid", value: "old", domain: "example.com" }], localStorage: {} } })).status).toBe(200);
+    expect((await call("/load", { scope })).status).toBe(200);
+    // The owner revokes while the action is still running.
+    expect((await call("/revoke", { scope })).status).toBe(200);
+    // The action finishes and tries to save its new cookies.
+    const late = await call("/save", { scope, state: { cookies: [{ name: "sid", value: "new", domain: "example.com" }], localStorage: {} } });
+    expect(late.status).toBe(403);
+    expect(await late.json()).toEqual({ error_code: "browser_connection_revoked" });
+    expect(values.has("sealed")).toBe(false);
+    expect(values.get("revoked")).toBe(true);
+    // A later load is refused too.
+    expect((await call("/load", { scope })).status).toBe(403);
+  });
+});
