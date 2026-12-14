@@ -143,4 +143,19 @@ describe("HITLApprovalDO request boundaries", () => {
     const all = await call(instance, "/requests?session_id=inbox");
     expect(all.json.approvals.map((a: any) => `${a.session_id}/${a.run_id}`).sort()).toEqual(["chat/planner-run", "other/dispatch2:t1"]);
   });
+
+  it("keeps a waiting worker's request open when its planner finishes and lists closed ones as decided (D-072)", async () => {
+    const instance = createApprovalDO();
+    const since = new Date(Date.now() - 1000).toISOString();
+    await call(instance, "/requests", "POST", request("chat", { run_id: "dispatch:waiting" }));
+    await call(instance, "/requests", "POST", request("chat", { run_id: "dispatch:done" }));
+    const closed = await call(instance, "/close-worker-requests", "POST", { session_id: "chat", since, keep_run_ids: ["dispatch:waiting"] });
+    expect(closed.json.closed).toBe(1);
+    const pending = await call(instance, "/requests?session_id=inbox");
+    expect(pending.json.approvals.map((a: any) => a.run_id)).toEqual(["dispatch:waiting"]);
+    const decided = await call(instance, "/requests?session_id=inbox&state=decided");
+    expect(decided.json.approvals.map((a: any) => `${a.run_id}/${a.status}`)).toEqual(["dispatch:done/timeout"]);
+    const bad = await call(instance, "/close-worker-requests", "POST", { session_id: "chat", since, keep_run_ids: [42] });
+    expect(bad.response.status).toBe(400);
+  });
 });

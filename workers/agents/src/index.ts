@@ -5767,7 +5767,7 @@ app.get("/spaces/:spaceId/sessions/:sessionId/approvals", async (c) => {
   const page = `${offset === undefined ? "" : `&offset=${encodeURIComponent(offset)}`}&viewer_user_id=${encodeURIComponent(viewerUserId)}`;
   const url = runId
     ? `/requests?run_id=${encodeURIComponent(runId)}${page}`
-    : `/requests?session_id=${encodeURIComponent(sessionId)}${page}`;
+    : `/requests?session_id=${encodeURIComponent(sessionId)}${page}${sessionId === "inbox" && c.req.query("state") === "decided" ? "&state=decided" : ""}`;
   const response = await stub.fetch(`http://do${url}`);
   if (!response.ok || !viewerUserId) return response;
   const body = await response.json<{ approvals?: Array<Record<string, unknown>>; has_more?: boolean; next_offset?: number | null }>()

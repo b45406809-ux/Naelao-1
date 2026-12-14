@@ -162,7 +162,7 @@ export default function ApprovalsPage() {
       // Decided history: the same per-space inbox, keeping what's been answered or expired.
       const history = await Promise.allSettled(
         mySpaces.map(async (space) => {
-          const res = await apiFetch<{ approvals: PendingApproval[] }>(`/v1/spaces/${space.id}/sessions/inbox/approvals`, { session: creds });
+          const res = await apiFetch<{ approvals: PendingApproval[] }>(`/v1/spaces/${space.id}/sessions/inbox/approvals?state=decided`, { session: creds });
           return (res.approvals ?? []).filter((a) => a.status !== "pending").map((a) => ({ ...a, space_id: space.id, space_name: space.name }));
         })
       );

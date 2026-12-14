@@ -9754,12 +9754,22 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const terminalStatus = entry?.terminal?.status;
       if (!continuation?.rehearsal && !isSubAgent && sessionId && (terminalStatus === "completed" || terminalStatus === "failed") && this.env.HITL_APPROVAL_DO) {
         const hitl = this.env.HITL_APPROVAL_DO.get(this.env.HITL_APPROVAL_DO.idFromName(`hitl:${spaceId}`));
+        // D-072: workers still waiting on a person keep their request; approving it resumes them.
+        const keepRunIds = this.waitingWorkerRunIds();
         this.ctx.waitUntil(hitl.fetch(new Request("http://hitl/close-worker-requests", {
           method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ session_id: sessionId, since: runStartedIso }),
+          body: JSON.stringify({ session_id: sessionId, since: runStartedIso, keep_run_ids: keepRunIds }),
         })).then((r) => r.body?.cancel()).catch(() => undefined));
       }
     }
+  }
+
+  /** Run ids of this DO's delegated workers that stopped for a person's approval or answer. */
+  private waitingWorkerRunIds(): string[] {
+    const rows = this.ctx.storage.sql.exec(
+      `SELECT id, attempt FROM sub_agents WHERE status = 'awaiting_human_input' ORDER BY updated_at DESC LIMIT 200`,
+    ).toArray() as Array<{ id: string; attempt: number }>;
+    return rows.map((row) => (row.attempt > 1 ? `${row.id}:attempt:${row.attempt}` : row.id));
   }
 
   private async handleMemoryMaintenance(request: Request): Promise<Response> {

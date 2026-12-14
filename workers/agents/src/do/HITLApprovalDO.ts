@@ -214,14 +214,21 @@ export class HITLApprovalDO extends DurableObject {
     // nobody will consume an answer. Left pending they showed as stale cards in the chat (a
     // worker's question appeared under a finished answer) and piled up in the inbox.
     if (method === "POST" && url.pathname === "/close-worker-requests") {
-      const value = await request.json().catch(() => undefined) as { session_id?: unknown; since?: unknown } | undefined;
+      const value = await request.json().catch(() => undefined) as { session_id?: unknown; since?: unknown; keep_run_ids?: unknown } | undefined;
       if (!value || typeof value.session_id !== "string" || !value.session_id || typeof value.since !== "string")
         return Response.json({ error: "invalid_request" }, { status: 400 });
+      // D-072: a worker that is still waiting on this person keeps its request open, so approving
+      // it from the inbox resumes the worker (spec P4.g). Only requests nobody will consume close.
+      const keep = value.keep_run_ids === undefined ? [] : value.keep_run_ids;
+      if (!Array.isArray(keep) || keep.length > 200 || keep.some((id) => typeof id !== "string" || !id || id.length > 300))
+        return Response.json({ error: "invalid_request" }, { status: 400 });
+      const keepJson = JSON.stringify(keep);
       const closed = this.ctx.storage.sql.exec(
         `UPDATE approvals SET status = 'timeout', reject_reason = ?, resolved_at = ?
-          WHERE status = 'pending' AND session_id = ? AND instr(run_id, ':') > 0 AND created_at >= ?`,
+          WHERE status = 'pending' AND session_id = ? AND instr(run_id, ':') > 0 AND created_at >= ?
+            AND run_id NOT IN (SELECT value FROM json_each(?))`,
         "The task that asked this has finished — ask again if it is still needed.",
-        new Date().toISOString(), value.session_id, value.since,
+        new Date().toISOString(), value.session_id, value.since, keepJson,
       ).rowsWritten;
       return Response.json({ closed });
     }
@@ -260,6 +267,9 @@ export class HITLApprovalDO extends DurableObject {
     if (method === "GET" && url.pathname === "/requests") {
       const runId = url.searchParams.get("run_id");
       const sessionId = url.searchParams.get("session_id");
+      // D-072: the Approvals page's Decided tab asked this pending-only list and filtered out
+      // pending, so it was always empty. state=decided lists answered, declined and expired ones.
+      const decided = url.searchParams.get("state") === "decided";
       const viewerUserId = url.searchParams.get("viewer_user_id") ?? "";
       const offsetText = url.searchParams.get("offset") ?? "0";
       if (!/^(0|[1-9][0-9]{0,6})$/.test(offsetText))
@@ -278,7 +288,7 @@ export class HITLApprovalDO extends DurableObject {
             .exec(`SELECT * FROM approvals WHERE session_id = ? AND status = 'pending' AND kind != 'app_tool' AND (approver_user_id IS NULL OR approver_user_id = ?) ORDER BY created_at DESC LIMIT ? OFFSET ?`, sessionId, viewerUserId, MAX_APPROVAL_LIST + 1, offset)
             .toArray() as unknown as ApprovalRow[]
         : this.ctx.storage.sql
-            .exec(`SELECT * FROM approvals WHERE status = 'pending' AND kind != 'app_tool' AND (approver_user_id IS NULL OR approver_user_id = ?) ORDER BY created_at DESC LIMIT ? OFFSET ?`, viewerUserId, MAX_APPROVAL_LIST + 1, offset)
+            .exec(`SELECT * FROM approvals WHERE ${decided ? "status != 'pending'" : "status = 'pending'"} AND kind != 'app_tool' AND (approver_user_id IS NULL OR approver_user_id = ?) ORDER BY created_at DESC LIMIT ? OFFSET ?`, viewerUserId, MAX_APPROVAL_LIST + 1, offset)
             .toArray() as unknown as ApprovalRow[];
       const hasMore = rows.length > MAX_APPROVAL_LIST;
       return Response.json({ approvals: rows.slice(0, MAX_APPROVAL_LIST), has_more: hasMore,
