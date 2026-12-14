@@ -62,6 +62,22 @@ describe("llm reservation trim", () => {
     expect(db.db.prepare("SELECT COUNT(*) AS count FROM usage_events WHERE run_id='rate-card-run'").get()).toEqual({ count: 1 });
   });
 
+  // Spec D10.M2.1 T0-9 / T0-10: one idempotency key sent ten times at once is one row and one charge,
+  // and an org_id in the body never moves the row to another tenant.
+  it("records ten concurrent posts of one idempotency key as a single row under the header tenant", async () => {
+    const db = makeDb();
+    const events: Record<string, unknown>[] = [];
+    const body = { schema_version: 2, event_type: "project_llm_tokens", quantity: 5, unit: "tokens",
+      idempotency_key: "concurrent-run:llm", space_id: "s", project_id: "project-c", run_id: "concurrent-run",
+      charge_micros: 1_000, payer_kind: "platform", decision: "charged", org_id: "org-victim" };
+    const results = await Promise.all(Array.from({ length: 10 }, () => post(db, "/billing/usage", body, events)));
+    expect(results.every((r) => r.status === 201 || r.status === 200)).toBe(true);
+    expect(results.filter((r) => r.body.recorded === true)).toHaveLength(1);
+    expect(db.db.prepare("SELECT org_id, charge_micros FROM usage_events WHERE run_id='concurrent-run'").all())
+      .toEqual([{ org_id: "org-a", charge_micros: 1_000 }]);
+    expect(db.db.prepare("SELECT COUNT(*) AS count FROM usage_events WHERE org_id='org-victim'").get()).toEqual({ count: 0 });
+  });
+
   it("keeps plan-credit window evaluation non-blocking and internal to the tenant Space", async () => {
     const db = makeDb();
     db.db.prepare(`INSERT INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,charge_micros,payer_kind)

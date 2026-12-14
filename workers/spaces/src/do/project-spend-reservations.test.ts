@@ -64,6 +64,20 @@ describe("SpaceDO project model-cost reservations", () => {
     expect(gate).toMatchObject({ spent_today: 0, reserved_today: 100, cap: 100 });
   });
 
+  // Spec D10.M4.5 T0-29: allow_quota_overage is a plan-window setting; it must not bypass a bot's cap.
+  it("refuses a reservation at the bot cap even when the caller claims quota overage", async () => {
+    const storage = createDOStorage();
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "reservation-test-secret" } as never);
+    await space.fetch(new Request("https://space/projects/p/spend"));
+    storage.sql.exec("INSERT INTO projects (id,space_id,name,daily_spend_cap_credits) VALUES (?,?,?,?)", "p", "s", "Test", 100);
+    const reserve = (id: string, credits: number) => space.fetch(new Request("https://space/projects/p/spend", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "reserve", reservation_id: id, run_id: `${id}-run`, credits, allow_quota_overage: true, overage: true }),
+    }));
+    expect((await reserve("fill", 100)).status).toBe(200);
+    expect((await reserve("over", 1)).status).toBe(402);
+  });
+
   it("does not draw more than the final 10 credits when 100 group callers race", async () => {
     const storage = createDOStorage();
     const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "reservation-test-secret" } as never);
