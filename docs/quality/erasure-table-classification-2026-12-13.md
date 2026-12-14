@@ -117,4 +117,11 @@ delete-classified table and never deletes a retained one" records the SQL erasur
 - Ruling: deleting `assistant_telnyx_extension_stream_sessions` cascades to `assistant_telnyx_extension_audio_usage`
   (declared ON DELETE CASCADE); billed usage is retained in `usage_events` — cost if wrong: per-session audio usage
   detail is lost after erasure.
+- Ruling: BYO connection test — a `retained` provider deletion (no provider identity, nothing to delete) is terminal
+  for the connection as it already was for the allocation, so tenant erasure removes the connection; a `pending`
+  deletion still keeps the connection and its sealed credential (new regression test) — cost if wrong: none; the
+  previous rule kept such connections forever.
+- Ruling: `sandbox_usage_events` is deleted at tenant erasure (kept, with joins cleared, at Space erasure) — settled
+  charges remain in `usage_events` and `invoices` — cost if wrong: provider meter detail behind a settled charge is not
+  available for a dispute raised after erasure.
 - `nemail_tenants` (Naelao Email) has no erasure path at all: D-064.

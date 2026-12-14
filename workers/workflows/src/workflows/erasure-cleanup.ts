@@ -346,12 +346,15 @@ export async function eraseOrgOperationalRecords(db: D1Database, orgId: string, 
     db.prepare("DELETE FROM sandbox_workspace_blobs WHERE tenant_id = ?").bind(orgId),
     db.prepare("DELETE FROM sandbox_workspace_snapshots WHERE tenant_id = ?").bind(orgId),
     db.prepare("DELETE FROM sandbox_grants WHERE tenant_id = ?").bind(orgId),
-    // Retain the minimal financial meter ledger, but remove computer/execution/connection joins.
-    // Its final retention period remains a legal/product decision; do not discard it implicitly.
-    db.prepare("UPDATE sandbox_usage_events SET computer_id=NULL,execution_id=NULL,connection_id=NULL WHERE tenant_id = ?").bind(orgId),
+    // Provider meter detail goes with the tenant; settled charges stay in usage_events and
+    // invoices (ruling 2026-12-14, docs/quality/erasure-table-classification-2026-12-13.md).
+    db.prepare("DELETE FROM sandbox_usage_events WHERE tenant_id = ?").bind(orgId),
     db.prepare("DELETE FROM sandbox_computers WHERE tenant_id = ? AND id NOT IN (SELECT computer_id FROM sandbox_provider_deletion_operations WHERE status NOT IN ('confirmed_deleted','retained'))").bind(orgId),
-    db.prepare("UPDATE sandbox_connections SET credential_ciphertext=NULL,credential_iv=NULL WHERE tenant_id=? AND id NOT IN (SELECT connection_id FROM sandbox_provider_deletion_operations WHERE status!='confirmed_deleted')").bind(orgId),
-    db.prepare("DELETE FROM sandbox_connections WHERE tenant_id = ? AND id NOT IN (SELECT connection_id FROM sandbox_provider_deletion_operations WHERE status!='confirmed_deleted')").bind(orgId),
+    db.prepare("UPDATE sandbox_connections SET credential_ciphertext=NULL,credential_iv=NULL WHERE tenant_id=? AND id NOT IN (SELECT connection_id FROM sandbox_provider_deletion_operations WHERE status NOT IN ('confirmed_deleted','retained'))").bind(orgId),
+    // A connection is kept only while a provider deletion that needs it is still open. A
+    // "retained" operation has no provider identity to delete, so it is terminal here as it is
+    // for allocations.
+    db.prepare("DELETE FROM sandbox_connections WHERE tenant_id = ? AND id NOT IN (SELECT connection_id FROM sandbox_provider_deletion_operations WHERE status NOT IN ('confirmed_deleted','retained'))").bind(orgId),
     db.prepare("DELETE FROM builder_api_key_index WHERE tenant_id = ?").bind(orgId),
     db.prepare("DELETE FROM service_accounts WHERE tenant_id = ?").bind(orgId),
     // OAuth grants must be removed before AgentPort developer and organization identity rows.

@@ -141,6 +141,23 @@ describe("data erasure D1 records", () => {
     }
   });
 
+  it("keeps a connection and its credential while a provider deletion that needs it is still open", async () => {
+    const db = createFakeD1(platformMigrations);
+    db.db.prepare(`INSERT INTO sandbox_connections (id,tenant_id,owner_id,provider,ownership,status,credential_ciphertext,credential_iv,created_at,updated_at)
+      VALUES ('connection-a','tenant-a','owner-a','agent37','customer_owned','configured_unverified','sealed','iv','now','now')`).run();
+    db.db.prepare(`INSERT INTO sandbox_filesystems (id,tenant_id,owner_id,space_id,project_id,branch,mode,consistency,status,created_at,updated_at)
+      VALUES ('filesystem-a','tenant-a','owner-a','space-a','project-a','main','snapshot_diff','file_cas','active','now','now')`).run();
+    db.db.prepare(`INSERT INTO sandbox_computers (id,tenant_id,owner_id,space_id,project_id,template_id,template_version,ownership,filesystem_id,filesystem_mode,provider_preference,state,resources_json,created_at,updated_at)
+      VALUES ('computer-a','tenant-a','owner-a','space-a','project-a','node','1','customer_owned','filesystem-a','snapshot_diff','agent37','configured','{}','now','now')`).run();
+    db.db.prepare(`INSERT INTO sandbox_allocations (id,computer_id,connection_id,provider,external_id,generation,status,operation_id,created_at,updated_at)
+      VALUES ('allocation-a','computer-a','connection-a','agent37','provider-vm-1',1,'sleeping','operation-a','now','now')`).run();
+
+    await eraseSpaceD1Records(db as never, "space-a", undefined, "tenant-a");
+    await eraseOrgOperationalRecords(db as never, "tenant-a");
+    expect(db.db.prepare("SELECT status FROM sandbox_provider_deletion_operations WHERE allocation_id='allocation-a'").get()).toEqual({ status: "pending" });
+    expect(db.db.prepare("SELECT credential_ciphertext FROM sandbox_connections WHERE id='connection-a'").get()).toEqual({ credential_ciphertext: "sealed" });
+  });
+
   it("removes searchable chunks and parent threads as well as session shadows", async () => {
     const db = createFakeD1(platformMigrations);
     db.db.prepare(`INSERT INTO kb_documents (id, space_id, tenant_id, title) VALUES (?, ?, ?, ?)`)
