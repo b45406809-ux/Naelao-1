@@ -12,8 +12,10 @@
  *   the owning reconciler confirms the provider side is gone, then removed by that reconciler.
  * - `explicit_delete`: deleted by a dedicated statement in `erasure-cleanup.ts` (conditional on a
  *   fence or scoped by a key other than space_id/tenant_id). Tests check the statement exists.
+ * - `owning_worker_erasure`: deleted by the worker that owns the data, called from the erasure
+ *   workflow (`eraseNaelaoEmailForOrg` → email worker `/internal/v1/erasure/org`).
  */
-export type ErasureTablePolicy = "retain_billing" | "retain_audit" | "provider_fence" | "explicit_delete";
+export type ErasureTablePolicy = "retain_billing" | "retain_audit" | "provider_fence" | "explicit_delete" | "owning_worker_erasure";
 
 export const ERASURE_TABLE_POLICY: Readonly<Record<string, ErasureTablePolicy>> = {
   // Billing records.
@@ -87,6 +89,8 @@ export const ERASURE_TABLE_POLICY: Readonly<Record<string, ErasureTablePolicy>> 
   agentport_organizations: "explicit_delete",
   sandbox_computers: "explicit_delete",
   sandbox_filesystems: "explicit_delete",
+  // Deleted by their owning worker during organization erasure.
+  nemail_tenants: "owning_worker_erasure",
 };
 
 /** Tables deleted by `tenant_id = ?` during organization erasure (no space_id, or not Space-owned). */

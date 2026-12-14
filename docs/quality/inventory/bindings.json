@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 619,
+    "rows": 622,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -164,12 +164,15 @@
     {"from":"spaces","scope":"top-level","binding":"NOTIFICATIONS_WORKER","to":"naelao-notifications"},
     {"from":"spaces","scope":"top-level","binding":"WS_GATEWAY","to":"naelao-ws-gateway"},
     {"from":"workflows","scope":"production","binding":"AGENTS_WORKER","to":"naelao-agents-production"},
+    {"from":"workflows","scope":"production","binding":"EMAIL_WORKER","to":"naelao-email-production"},
     {"from":"workflows","scope":"production","binding":"KNOWLEDGE_WORKER","to":"naelao-knowledge-production"},
     {"from":"workflows","scope":"production","binding":"SPACES_WORKER","to":"naelao-spaces-production"},
     {"from":"workflows","scope":"staging","binding":"AGENTS_WORKER","to":"naelao-agents-staging"},
+    {"from":"workflows","scope":"staging","binding":"EMAIL_WORKER","to":"naelao-email-staging"},
     {"from":"workflows","scope":"staging","binding":"KNOWLEDGE_WORKER","to":"naelao-knowledge-staging"},
     {"from":"workflows","scope":"staging","binding":"SPACES_WORKER","to":"naelao-spaces-staging"},
     {"from":"workflows","scope":"top-level","binding":"AGENTS_WORKER","to":"naelao-agents"},
+    {"from":"workflows","scope":"top-level","binding":"EMAIL_WORKER","to":"naelao-email"},
     {"from":"workflows","scope":"top-level","binding":"KNOWLEDGE_WORKER","to":"naelao-knowledge"},
     {"from":"workflows","scope":"top-level","binding":"SPACES_WORKER","to":"naelao-spaces"}
   ],
@@ -743,6 +746,7 @@
     {"worker":"workflows","scope":"production","kind":"r2","binding":"REPOSITORY_OBJECTS","target":"naelao-repository-objects"},
     {"worker":"workflows","scope":"production","kind":"r2","binding":"SCRIPTS_R2","target":"naelao-agent-scripts-production"},
     {"worker":"workflows","scope":"production","kind":"service","binding":"AGENTS_WORKER","target":"naelao-agents-production"},
+    {"worker":"workflows","scope":"production","kind":"service","binding":"EMAIL_WORKER","target":"naelao-email-production"},
     {"worker":"workflows","scope":"production","kind":"service","binding":"KNOWLEDGE_WORKER","target":"naelao-knowledge-production"},
     {"worker":"workflows","scope":"production","kind":"service","binding":"SPACES_WORKER","target":"naelao-spaces-production"},
     {"worker":"workflows","scope":"production","kind":"vectorize","binding":"KB_VECTORS","target":"naelao-kb-prod-production"},
@@ -762,6 +766,7 @@
     {"worker":"workflows","scope":"staging","kind":"r2","binding":"REPOSITORY_OBJECTS","target":"naelao-repository-objects-staging"},
     {"worker":"workflows","scope":"staging","kind":"r2","binding":"SCRIPTS_R2","target":"naelao-agent-scripts-staging"},
     {"worker":"workflows","scope":"staging","kind":"service","binding":"AGENTS_WORKER","target":"naelao-agents-staging"},
+    {"worker":"workflows","scope":"staging","kind":"service","binding":"EMAIL_WORKER","target":"naelao-email-staging"},
     {"worker":"workflows","scope":"staging","kind":"service","binding":"KNOWLEDGE_WORKER","target":"naelao-knowledge-staging"},
     {"worker":"workflows","scope":"staging","kind":"service","binding":"SPACES_WORKER","target":"naelao-spaces-staging"},
     {"worker":"workflows","scope":"staging","kind":"vectorize","binding":"KB_VECTORS","target":"naelao-kb-prod-staging"},
@@ -781,6 +786,7 @@
     {"worker":"workflows","scope":"top-level","kind":"r2","binding":"REPOSITORY_OBJECTS","target":"naelao-repository-objects"},
     {"worker":"workflows","scope":"top-level","kind":"r2","binding":"SCRIPTS_R2","target":"naelao-agent-scripts"},
     {"worker":"workflows","scope":"top-level","kind":"service","binding":"AGENTS_WORKER","target":"naelao-agents"},
+    {"worker":"workflows","scope":"top-level","kind":"service","binding":"EMAIL_WORKER","target":"naelao-email"},
     {"worker":"workflows","scope":"top-level","kind":"service","binding":"KNOWLEDGE_WORKER","target":"naelao-knowledge"},
     {"worker":"workflows","scope":"top-level","kind":"service","binding":"SPACES_WORKER","target":"naelao-spaces"},
     {"worker":"workflows","scope":"top-level","kind":"vectorize","binding":"KB_VECTORS","target":"naelao-kb-prod"},

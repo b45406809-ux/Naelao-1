@@ -5,6 +5,7 @@ import { parseFields, performSend } from "./send.js";
 import { SCOPES, authenticate, generateApiKey, isScope, keyPrefix, sha256Hex, type AuthContext, type Scope } from "./keys.js";
 import { checkWebhookUrl, resolveDestination } from "./ssrf.js";
 import { dispatchDue } from "./dispatch.js";
+import { eraseNemailForOrg } from "./erasure.js";
 import { WEBHOOK_EVENT_TYPES, encryptSecret, generateWebhookSecret, isWebhookEventType, webhookAad, webhookKeyUsable } from "./webhooks.js";
 
 export interface Env {
@@ -39,6 +40,21 @@ const inboxJson = (r: InboxRow) => ({ id: r.id, address: r.address, domain: r.do
 const INBOX_COLS = "id,address,domain,local_part,display_name,status,sending_paused,created_at";
 
 const app = new Hono<{ Bindings: Env; Variables: { auth: AuthContext } }>();
+
+// Organization erasure (D-064) runs whether or not the email feature is enabled: rows created
+// while it was on must still be removed after it is turned off. HMAC-protected for the org.
+app.post("/internal/v1/erasure/org", async c => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!c.env.PLATFORM_SECRET || !orgId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), orgId, c.env.PLATFORM_SECRET))) {
+    return c.json({ error_code: "forbidden", message: "Forbidden." }, 403);
+  }
+  try {
+    return c.json({ data: await eraseNemailForOrg(c.env, orgId) }, 200, { "cache-control": "no-store" });
+  } catch (error) {
+    if (error instanceof Error && error.message === "nemail_r2_unavailable") return c.json({ error_code: "nemail_r2_unavailable", message: "Email storage is not configured." }, 503);
+    throw error;
+  }
+});
 
 // Flag off: every route (including internal and unknown paths) answers the not-found shape.
 app.use("*", async (c, next) => {

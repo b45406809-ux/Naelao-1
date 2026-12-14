@@ -28,6 +28,7 @@ import {
   deleteR2Prefix,
   erasureAuditId,
   eraseOrgOperationalRecords,
+  eraseNaelaoEmailForOrg,
   eraseSpaceD1Records,
   eraseSpaceDurableState,
   eraseSpaceKnowledgeDocumentResources,
@@ -269,6 +270,14 @@ export class DataErasureWorkflow extends WorkflowEntrypoint<Env, ErasureParams> 
       await deleteR2Prefix(this.env.SCRIPTS_R2, `blueprints/${params.orgId}/`);
       await deleteR2Prefix(this.env.SCRIPTS_R2, `conformance-jobs/${params.orgId}/`);
       return { tenantArtifactsErased: true };
+    });
+
+    // Naelao Email keeps its own tenant rows and raw messages in R2; remove them before the
+    // org's identity is anonymized so a retry can still address them by org (D-064).
+    await step.do("erase-naelao-email", async () => {
+      const result = await eraseNaelaoEmailForOrg({ db: this.env.PLATFORM_DB, ...(this.env.EMAIL_WORKER ? { emailWorker: this.env.EMAIL_WORKER } : {}),
+        platformSecret: this.env.PLATFORM_SECRET, orgId: params.orgId });
+      return { naelaoEmailErased: true, rounds: result.rounds };
     });
 
     // ── Step 4: Anonymize user PII ────────────────────────────────────────────

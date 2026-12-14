@@ -100,6 +100,10 @@ service = "naelao-knowledge"
 binding = "AGENTS_WORKER"
 service = "naelao-agents"
 
+[[services]]
+binding = "EMAIL_WORKER"
+service = "naelao-email"
+
 [vars]
 ENVIRONMENT = "development"
 CF_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3"
@@ -213,6 +217,10 @@ service = "naelao-knowledge-staging"
 binding = "AGENTS_WORKER"
 service = "naelao-agents-staging"
 
+[[env.staging.services]]
+binding = "EMAIL_WORKER"
+service = "naelao-email-staging"
+
 
 [[env.production.workflows]]
 name = "SpaceProvisioningWorkflow"
@@ -316,6 +324,10 @@ service = "naelao-knowledge-production"
 [[env.production.services]]
 binding = "AGENTS_WORKER"
 service = "naelao-agents-production"
+
+[[env.production.services]]
+binding = "EMAIL_WORKER"
+service = "naelao-email-production"
 
 # NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
 [observability]

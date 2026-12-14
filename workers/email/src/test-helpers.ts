@@ -57,7 +57,7 @@ export function fixture(over: Partial<Env> = {}): Fixture {
     },
   } as unknown as SendEmail;
   const r2 = new Map<string, unknown>();
-  const NEMAIL_R2 = { put: async (k: string, v: unknown) => { r2.set(k, v); }, get: async (k: string) => r2.get(k) ?? null, delete: async (k: string) => { r2.delete(k); } } as unknown as R2Bucket;
+  const NEMAIL_R2 = { put: async (k: string, v: unknown) => { r2.set(k, v); }, get: async (k: string) => r2.get(k) ?? null, delete: async (k: string | string[]) => { for (const key of Array.isArray(k) ? k : [k]) r2.delete(key); }, has: (k: string) => r2.has(k) } as unknown as R2Bucket;
   const env: Env = { PLATFORM_DB, NEMAIL_R2, EMAIL, PLATFORM_SECRET: SECRET, NEMAIL_WEBHOOK_KEY: WEBHOOK_KEY, NAELAO_EMAIL_ENABLED: "true", NAELAO_EMAIL_DOMAINS: "mail.naelao.test", DOH_FETCH: publicDoh(), ...over };
   return { db, env, sent, emailMode };
 }

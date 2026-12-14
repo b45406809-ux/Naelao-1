@@ -422,6 +422,34 @@ export async function eraseOrgOperationalRecords(db: D1Database, orgId: string, 
     AND NOT EXISTS (SELECT 1 FROM sandbox_computers c WHERE c.filesystem_id=sandbox_filesystems.id)`).bind(orgId).run();
 }
 
+/**
+ * Remove the organization's Naelao Email data (D-064). The email worker deletes one bounded page
+ * per call (R2 objects first, then rows), so loop until it reports completion. Without the
+ * binding, refuse only when the org actually has email data, so the workflow retries rather than
+ * reporting an incomplete erasure as done.
+ */
+export async function eraseNaelaoEmailForOrg(input: {
+  db: D1Database; emailWorker?: Pick<Fetcher, "fetch">; platformSecret: string; orgId: string; maxRounds?: number;
+}): Promise<{ rounds: number; objectsDeleted: number }> {
+  if (!input.emailWorker) {
+    const present = await input.db.prepare("SELECT 1 AS present FROM nemail_tenants WHERE org_id=? LIMIT 1").bind(input.orgId).first();
+    if (present) throw new Error("naelao_email_erasure_unavailable");
+    return { rounds: 0, objectsDeleted: 0 };
+  }
+  let objectsDeleted = 0;
+  for (let round = 1; round <= (input.maxRounds ?? 200); round++) {
+    const response = await input.emailWorker.fetch(new Request("https://email.internal/internal/v1/erasure/org", {
+      method: "POST", headers: { "x-naelao-tenant-id": input.orgId,
+        "x-naelao-internal-token": await mintInternalToken(input.platformSecret, input.orgId) },
+    }));
+    if (!response.ok) throw new Error(`Naelao Email erasure failed with status ${response.status}`);
+    const body = await readBoundedResponseJson<{ data?: { complete?: boolean; objectsDeleted?: number } }>(response, 4_096);
+    objectsDeleted += body.data?.objectsDeleted ?? 0;
+    if (body.data?.complete === true) return { rounds: round, objectsDeleted };
+  }
+  throw new Error("naelao_email_erasure_incomplete");
+}
+
 /** Claim the post-delay deletion exactly once; cancellation and duplicate workflows lose this CAS. */
 export async function claimErasureRequest(
   db: Pick<D1Database, "prepare">,

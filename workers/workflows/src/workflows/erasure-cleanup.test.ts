@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { deleteKvPrefix, erasureAuditId, eraseSpaceD1Records, eraseSpaceDurableState, eraseSpaceKnowledgeResources, eraseSpaceR2Resources, eraseSpacesInSteps, eraseWorkspaceCoordinatorsForSpace, invalidateSpaceKnowledgeCaches, SPACE_ERASURE_TABLES, validateBlueprintExportKey } from "./erasure-cleanup.js";
+import { deleteKvPrefix, erasureAuditId, eraseNaelaoEmailForOrg, eraseSpaceD1Records, eraseSpaceDurableState, eraseSpaceKnowledgeResources, eraseSpaceR2Resources, eraseSpacesInSteps, eraseWorkspaceCoordinatorsForSpace, invalidateSpaceKnowledgeCaches, SPACE_ERASURE_TABLES, validateBlueprintExportKey } from "./erasure-cleanup.js";
 
 describe("erasure workflow audit idempotency", () => {
   it("uses stable request-scoped identifiers for retried workflow audit steps", () => {
@@ -322,5 +322,34 @@ describe("space R2 erasure", () => {
     expect(deleteBatchSizes).toEqual([100, 100, 5]);
     await expect(eraseSpaceR2Resources("tenant-a", "space-a", bucket() as never, bucket() as never, bucket() as never,
       ["conformance-jobs/tenant-b/export.json"])).rejects.toThrow(/Invalid tenant-scoped/);
+  });
+});
+
+describe("Naelao Email organization erasure call (D-064)", () => {
+  const db = (present: boolean) => ({ prepare: () => ({ bind: () => ({ first: async () => present ? { present: 1 } : null }) }) }) as unknown as D1Database;
+
+  it("calls the email worker until it reports completion, with an org-scoped internal token", async () => {
+    const calls: Request[] = [];
+    const replies = [{ complete: false, objectsDeleted: 3 }, { complete: false, objectsDeleted: 2 }, { complete: true, objectsDeleted: 0 }];
+    const emailWorker = { fetch: vi.fn(async (request: Request) => { calls.push(request); return Response.json({ data: replies.shift() }); }) };
+    await expect(eraseNaelaoEmailForOrg({ db: db(true), emailWorker, platformSecret: "s".repeat(32), orgId: "org-a" }))
+      .resolves.toEqual({ rounds: 3, objectsDeleted: 5 });
+    expect(calls.map(request => new URL(request.url).pathname)).toEqual(Array(3).fill("/internal/v1/erasure/org"));
+    expect(calls[0]!.headers.get("x-naelao-tenant-id")).toBe("org-a");
+    expect(calls[0]!.headers.get("x-naelao-internal-token")).toBeTruthy();
+  });
+
+  it("fails the step on an error reply or when the worker never finishes", async () => {
+    const failing = { fetch: async () => Response.json({ error_code: "nemail_r2_unavailable" }, { status: 503 }) };
+    await expect(eraseNaelaoEmailForOrg({ db: db(true), emailWorker: failing, platformSecret: "s".repeat(32), orgId: "org-a" }))
+      .rejects.toThrow("status 503");
+    const endless = { fetch: async () => Response.json({ data: { complete: false, objectsDeleted: 1 } }) };
+    await expect(eraseNaelaoEmailForOrg({ db: db(true), emailWorker: endless, platformSecret: "s".repeat(32), orgId: "org-a", maxRounds: 3 }))
+      .rejects.toThrow("naelao_email_erasure_incomplete");
+  });
+
+  it("without the binding, refuses only when the org has email data", async () => {
+    await expect(eraseNaelaoEmailForOrg({ db: db(true), platformSecret: "s".repeat(32), orgId: "org-a" })).rejects.toThrow("naelao_email_erasure_unavailable");
+    await expect(eraseNaelaoEmailForOrg({ db: db(false), platformSecret: "s".repeat(32), orgId: "org-a" })).resolves.toEqual({ rounds: 0, objectsDeleted: 0 });
   });
 });

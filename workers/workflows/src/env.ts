@@ -45,6 +45,8 @@ export interface Env {
   // Service bindings
   SPACES_WORKER: Fetcher;
   KNOWLEDGE_WORKER: Fetcher;
+  /** Naelao Email worker; organization erasure removes its tenant data (D-064). */
+  EMAIL_WORKER?: Fetcher;
   /** Internal, authenticated access to workspace project enumeration and coordinator cleanup. */
   AGENTS_WORKER: Fetcher;
   DATA_JURISDICTION?: "eu";
