@@ -124,4 +124,4 @@ delete-classified table and never deletes a retained one" records the SQL erasur
 - Ruling: `sandbox_usage_events` is deleted at tenant erasure (kept, with joins cleared, at Space erasure) — settled
   charges remain in `usage_events` and `invoices` — cost if wrong: provider meter detail behind a settled charge is not
   available for a dispute raised after erasure.
-- `nemail_tenants` (Naelao Email) has no erasure path at all: D-064.
+- `nemail_tenants` (Naelao Email) had no erasure path (D-064); fixed: the email worker erases it during organization erasure (`owning_worker_erasure`).
