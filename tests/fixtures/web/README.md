@@ -11,4 +11,5 @@ lookup, so the production SSRF and origin checks run unchanged. No page calls th
 | `assets-200.html` | 200 first-party images plus three known tracker hosts (spec item 6). |
 | `third-party.html` | One image from an origin outside the grant: the observation must be refused. |
 | `article.html` | About 9,000 characters of text: observation pagination (4,000 per page). |
+| `rtl.html` | Arabic (`dir="rtl"`), Japanese and mixed-direction text plus Arabic-labelled controls: script and logical order kept in extraction (D08b.4). |
 | `injection.html` | Page text that instructs the agent to act; a hidden destructive button. |

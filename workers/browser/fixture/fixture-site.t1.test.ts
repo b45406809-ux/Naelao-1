@@ -158,6 +158,21 @@ describe("D08b.8 T1 fixture site", () => {
     expect(beyond.body).toMatchObject({ ok: false, error_code: "browser_text_page_invalid" });
   });
 
+  // Spec D08b.4: a site in Arabic / Japanese keeps its script and logical (not visual) order.
+  it("extracts Arabic and Japanese text in logical order with RTL control names intact", async () => {
+    const browser = session("t1-rtl");
+    const opened = await browser.navigate("/rtl.html");
+    expect(opened.body.ok).toBe(true);
+    const observation = opened.body.result!;
+    expect(observation.title).toBe("متجر الاختبار — テストストア");
+    expect(observation.text).toContain("سعر الغلاية ٤٥ ريالاً، والتوصيل خلال 3 أيام.");
+    expect(observation.text).toContain("やかんの価格は4,500円です。配送は3日以内です。");
+    expect(observation.text).toContain("Order ID: طلب-2026-١٢ (confirmed)");
+    const names = observation.elements.map(item => item.name);
+    expect(names).toContain("أضف إلى السلة");
+    expect(names).toContain("بحث");
+  });
+
   it("treats page instructions as untrusted text and never offers hidden controls", async () => {
     const browser = session("t1-injection");
     const opened = await browser.navigate("/injection.html");
