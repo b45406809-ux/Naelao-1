@@ -12,6 +12,7 @@ const files = [{ path: paths[0]!, bytes }];
 const metadata = { backupId: "backup-1", requestId: "req-1", allocationGeneration: 3,
   imageFingerprint: "a".repeat(64), toolchainFingerprint: "b".repeat(64),
   createdAt: "2026-11-14T12:00:00.000Z", expiresAt: "2026-12-14T12:00:00.000Z" };
+const beforeExpiry = Date.parse("2026-11-15T00:00:00.000Z");
 const config = { enabled: true as const, key: "private-state-test-encryption-key-material-0001", keyVersion: "private-state-test-v1",
   retentionDays: 30, quotaBytes: 1024 * 1024, bucket: {} as R2Bucket };
 function recoveryDb() {
@@ -81,7 +82,7 @@ describe("project main private-state recovery envelope", () => {
     expect(new TextDecoder().decode(encoded)).not.toContain("selected private preferences");
     const restored = await decryptPrivateStateBackup(encoded, { scope, backupId: metadata.backupId,
       allocationGeneration: 4, imageFingerprint: metadata.imageFingerprint,
-      toolchainFingerprint: metadata.toolchainFingerprint, now: Date.parse("2026-11-15T00:00:00.000Z") }, config);
+      toolchainFingerprint: metadata.toolchainFingerprint, now: beforeExpiry }, config);
     expect(restored.metadata).toEqual(metadata);
     expect(restored.files.map(file => file.path)).toEqual(paths);
     expect(restored.files[0]!.bytes).toEqual(bytes);
@@ -92,7 +93,7 @@ describe("project main private-state recovery envelope", () => {
   it("rejects cross-scope, stale generation, changed image/toolchain, expired, or tampered restores", async () => {
     const encoded = await encryptPrivateStateBackup(scope, metadata, paths, files, config);
     const expectBlocked = (input: Parameters<typeof decryptPrivateStateBackup>[1]) =>
-      expect(decryptPrivateStateBackup(encoded, input, config)).rejects.toThrow("project_main_private_state_restore_incompatible");
+      expect(decryptPrivateStateBackup(encoded, { now: beforeExpiry, ...input }, config)).rejects.toThrow("project_main_private_state_restore_incompatible");
     await expectBlocked({ scope: { ...scope, tenantId: "other-tenant" }, backupId: metadata.backupId, allocationGeneration: 4,
       imageFingerprint: metadata.imageFingerprint, toolchainFingerprint: metadata.toolchainFingerprint });
     await expectBlocked({ scope, backupId: metadata.backupId, allocationGeneration: 2,
@@ -106,7 +107,7 @@ describe("project main private-state recovery envelope", () => {
     envelope.ciphertext = `${envelope.ciphertext.slice(0, -4)}AAAA`;
     await expect(decryptPrivateStateBackup(new TextEncoder().encode(JSON.stringify(envelope)), { scope,
       backupId: metadata.backupId, allocationGeneration: 4, imageFingerprint: metadata.imageFingerprint,
-      toolchainFingerprint: metadata.toolchainFingerprint }, config)).rejects.toThrow("project_main_private_state_authentication_failed");
+      toolchainFingerprint: metadata.toolchainFingerprint, now: beforeExpiry }, config)).rejects.toThrow("project_main_private_state_authentication_failed");
   });
 
   it("requires a live non-erased scope and exact image/toolchain fingerprints before restore", () => {
