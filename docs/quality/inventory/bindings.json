@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 622,
+    "rows": 626,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -420,12 +420,14 @@
     {"worker":"billing","scope":"top-level","kind":"service","binding":"SPACES_WORKER","target":"naelao-spaces"},
     {"worker":"browser","scope":"production","kind":"browser","binding":"BROWSER","target":null},
     {"worker":"browser","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
+    {"worker":"browser","scope":"production","kind":"durable_object","binding":"BROWSER_ADMISSION_DO","target":"BrowserAdmissionDO"},
     {"worker":"browser","scope":"production","kind":"durable_object","binding":"BROWSER_SESSION_DO","target":"BrowserSessionDO"},
     {"worker":"browser","scope":"production","kind":"durable_object","binding":"WEBSITE_PROFILE_DO","target":"WebsiteProfileDO"},
     {"worker":"browser","scope":"production","kind":"r2","binding":"BROWSER_ARTIFACTS","target":"naelao-browser-artifacts"},
     {"worker":"browser","scope":"production","kind":"service","binding":"SPACES_WORKER","target":"naelao-spaces-production"},
     {"worker":"browser","scope":"staging","kind":"browser","binding":"BROWSER","target":null},
     {"worker":"browser","scope":"staging","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-staging","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
+    {"worker":"browser","scope":"staging","kind":"durable_object","binding":"BROWSER_ADMISSION_DO","target":"BrowserAdmissionDO"},
     {"worker":"browser","scope":"staging","kind":"durable_object","binding":"BROWSER_SESSION_DO","target":"BrowserSessionDO"},
     {"worker":"browser","scope":"staging","kind":"durable_object","binding":"WEBSITE_PROFILE_DO","target":"WebsiteProfileDO"},
     {"worker":"browser","scope":"staging","kind":"r2","binding":"BROWSER_ARTIFACTS","target":"naelao-browser-artifacts-staging"},
@@ -434,6 +436,8 @@
     {"worker":"browser","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
     {"worker":"browser","scope":"top-level","kind":"do_migration","binding":"v1-browser-sessions","target":null,"detail":{"new_sqlite_classes":["BrowserSessionDO"]}},
     {"worker":"browser","scope":"top-level","kind":"do_migration","binding":"v2-website-profiles","target":null,"detail":{"new_sqlite_classes":["WebsiteProfileDO"]}},
+    {"worker":"browser","scope":"top-level","kind":"do_migration","binding":"v3-browser-admission","target":null,"detail":{"new_sqlite_classes":["BrowserAdmissionDO"]}},
+    {"worker":"browser","scope":"top-level","kind":"durable_object","binding":"BROWSER_ADMISSION_DO","target":"BrowserAdmissionDO"},
     {"worker":"browser","scope":"top-level","kind":"durable_object","binding":"BROWSER_SESSION_DO","target":"BrowserSessionDO"},
     {"worker":"browser","scope":"top-level","kind":"durable_object","binding":"WEBSITE_PROFILE_DO","target":"WebsiteProfileDO"},
     {"worker":"browser","scope":"top-level","kind":"r2","binding":"BROWSER_ARTIFACTS","target":"naelao-browser-artifacts"},
