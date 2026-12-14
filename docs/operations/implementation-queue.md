@@ -1,3 +1,13 @@
+### 2026-12-15 — W1/D06/D06.M6.3 — delegated worker result after approved resume
+Commit: `5b33fa3df6a4139fd844a815f7f3031ec68d55e6`  Evidence: local
+Passed: focused model-free delegation-admission and delegated-worker-approval-resume suites, 32/32; git diff --check.
+Metrics: one accepted parent result and token charge; repeat completion refuses a second write. Exact staging deploy 49421286038 succeeded on 2d361437. Exact CI 49421286114: root 3380/3382; worker/package 6542 passed, 7 skipped; cross-layer 180/180. The only root failures were the two existing measured-model benchmark assertions.
+Defects: D-076 remains open. The focused check exercises the parent start and result handlers, not the real child approval-to-chat path.
+Rulings: Keep the approved parent claim and result callback checks separate from staging chat delivery proof — the callback test does not run the child end to end — cost if wrong: false confidence that the user saw a result.
+Outside changes seen: none since the verified 2d361437 tip.
+Remains: D-076 end-to-end delivery, exact-SHA staging on this change, and admitted benchmark evidence.
+Next action: join the model-free child approval-resume fixture to the parent admission and result handlers; verify scoped chat delivery, then pursue the authorized staging check.
+
 ### 2026-12-15 — W1 / baseline CI / private-state backup fixture clock
 Commit: `82b87d55f7e171b05f4e97efe108720ab12bb7e3`  Evidence: local/model-free
 Passed: pinned Node 22.24.0 / pnpm 9.12.0 frozen install for Agents, Spaces and dependencies; Agents private-state backup suite 8/9 before, 9/9 after; Agents typecheck and git diff --check pass.
