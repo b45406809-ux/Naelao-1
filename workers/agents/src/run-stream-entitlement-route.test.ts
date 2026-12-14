@@ -6,7 +6,7 @@ import worker from "./index.js";
 const tenant = "tenant-stream", space = "space-stream";
 const secret = "run-stream-entitlement-test-secret";
 
-function harness(tier: string) {
+function harness(tier: string, requestTenant = tenant) {
   const db = createFakeD1([
     "CREATE TABLE orgs(id TEXT PRIMARY KEY, plan_tier TEXT)",
     `INSERT INTO orgs VALUES('${tenant}', '${tier}')`,
@@ -18,8 +18,8 @@ function harness(tier: string) {
   return {
     fetch: async () => worker.fetch(new Request(
       `https://agents.test/spaces/${space}/sessions/session-stream/agent/runs/run-stream/stream`,
-      { headers: { "x-naelao-tenant-id": tenant,
-        "x-naelao-internal-token": await mintInternalToken(secret, tenant) } },
+      { headers: { "x-naelao-tenant-id": requestTenant,
+        "x-naelao-internal-token": await mintInternalToken(secret, requestTenant) } },
     ), env as never, { waitUntil(promise: Promise<unknown>) { waitUntil.push(promise); } } as never),
     waitUntil,
   };
@@ -32,6 +32,13 @@ describe("run stream entitlement route", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("text/event-stream");
     expect(h.waitUntil).toHaveLength(1);
+  });
+
+  it("denies a tenant that does not own the Space before scheduling stream work", async () => {
+    const h = harness("business", "tenant-other");
+    const response = await h.fetch();
+    expect(response.status).toBe(404);
+    expect(h.waitUntil).toHaveLength(0);
   });
 
   it("returns the polling fallback refusal for a Free tenant", async () => {
