@@ -116,7 +116,8 @@ test("J1.4: Product and Builder password reset links work once and reject expire
   const registered = await page.request.post("http://127.0.0.1:8787/v1/auth/register", {
     data: { email: builderEmail, password: builderPassword },
   });
-  expect(registered.status()).toBe(201);
+  // Builder registration answers a neutral 202 for new and existing addresses alike (15fcf8aa7).
+  expect(registered.status()).toBe(202);
   await page.goto("http://127.0.0.1:3000/login", { waitUntil: "domcontentloaded" });
   await page.waitForLoadState("networkidle");
   await page.getByRole("link", { name: "Forgot password?" }).click();
@@ -192,7 +193,7 @@ test("J1.4: Product and Builder password reset links work once and reject expire
   const expiredBuilderSignup = await page.request.post("http://127.0.0.1:8787/v1/auth/register", {
     data: { email: expiredBuilderEmail, password: builderPassword },
   });
-  expect(expiredBuilderSignup.status()).toBe(201);
+  expect(expiredBuilderSignup.status()).toBe(202);
   const expiredBuilderResetRequest = await page.request.post("http://127.0.0.1:8787/v1/auth/request-password-reset", {
     data: { email: expiredBuilderEmail },
   });

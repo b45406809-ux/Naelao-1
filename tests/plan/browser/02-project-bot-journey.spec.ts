@@ -183,11 +183,13 @@ test("J1.3: selects distinct Bot avatars with pointer and keyboard and persists 
 
   async function createBot(name: string): Promise<string> {
     await page.goto("/p/launchpad-e2e/projects/all", { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: "New Project" }).click();
-    await page.getByRole("textbox", { name: "Project name" }).fill(name);
+    // "Hire a bot" wizard (2026-12-09): name & job, apps & limits, review, then Create Bot.
+    await page.getByRole("textbox", { name: "Bot name" }).fill(name);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Continue" }).click();
     const responsePromise = page.waitForResponse(response =>
       response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${userSpace.id}/projects`));
-    await page.getByRole("button", { name: "Create", exact: true }).click();
+    await page.getByRole("button", { name: "Create Bot", exact: true }).click();
     const response = await responsePromise;
     expect(response.ok()).toBeTruthy();
     const project = await response.json() as { id: string };

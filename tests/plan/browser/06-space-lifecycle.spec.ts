@@ -417,24 +417,26 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
     }
   });
   await page.goto(`/p/${productSlug}/projects/all`, { waitUntil: "domcontentloaded" });
-  await expect(page.getByText("All Projects", { exact: true })).toBeVisible();
-  const newProject = page.getByRole("button", { name: "New Project" });
+  // "Hire a bot" wizard (2026-12-09): name & job, apps & limits, review, then Create Bot.
+  await expect(page.getByRole("heading", { name: "Hire a bot" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Bot name" }).fill(projectName);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  const createBot = page.getByRole("button", { name: "Create Bot", exact: true });
   try {
-    await expect(newProject).toBeEnabled({ timeout: 15_000 });
+    await expect(createBot).toBeEnabled({ timeout: 15_000 });
   } catch (error) {
     const pageText = await page.locator("body").innerText().catch(() => "<unavailable>");
     throw new Error(`${error instanceof Error ? error.message : String(error)}\nJ2.5 project-list evidence: ${JSON.stringify({ projectListEvidence, pageText: pageText.slice(0, 1200) })}`);
   }
-  await newProject.click();
-  await page.getByRole("textbox", { name: "Project name" }).fill(projectName);
   const createResponsePromise = page.waitForResponse(response => response.request().method() === "POST"
     && response.url().endsWith(`/v1/spaces/${createdSpace.id}/projects`));
-  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await createBot.click();
   const createResponse = await createResponsePromise;
   expect(createResponse.status()).toBe(201);
   const createdProject = await createResponse.json() as { id: string };
   expect(createdProject.id).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
-  await expect(page.getByText(projectName, { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Bot created" })).toContainText(projectName);
 
   // The local fixture presents the newly created Project as template-generated so the browser
   // can exercise the same guarded cleanup UI that is available to owners in the product.
