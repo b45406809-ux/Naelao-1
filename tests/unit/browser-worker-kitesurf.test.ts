@@ -123,6 +123,7 @@ describe("BrowserSessionDO — tier 4 Kitesurf provider selection", () => {
       removeAllListeners() {},
       on() {},
       async goto() {},
+      async waitForNetworkIdle() {},
       url() { return "https://example.com/"; },
       async title() { return "Example"; },
       async evaluate() { return "page text"; },
