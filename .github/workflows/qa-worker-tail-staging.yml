@@ -1,0 +1,71 @@
+name: QA worker tail (staging, read only)
+
+# D-072: record, for staging agents or browser Worker invocations on approval, resume, run and
+# browser-session paths (or that log an approval/resume/browser event, or that threw), the status,
+# outcome, entrypoint, exception names and structured log event names with a scrubbed reason.
+# Ids in paths are replaced with ":id"; no bodies, headers, ids or user text are kept.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type capture-staging-worker-tail
+        required: true
+        type: string
+      worker:
+        description: Staging Worker to tail
+        required: true
+        default: naelao-agents-staging
+        type: choice
+        options:
+          - naelao-agents-staging
+          - naelao-browser-staging
+      window_seconds:
+        description: Capture window in seconds (60-300)
+        required: false
+        default: '240'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    if: ${{ inputs.confirm == 'capture-staging-worker-tail' && github.ref == 'refs/heads/Mcbt5s-Backup-2' }}
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Tail the staging Worker and keep only sanitized diagnostic events
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+          WINDOW: ${{ inputs.window_seconds }}
+          WORKER: ${{ inputs.worker }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/worker-tail"
+          mkdir -p "$out"
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then echo 'The staging Cloudflare token is not configured.' >&2; exit 1; fi
+          case "$WORKER" in naelao-agents-staging|naelao-browser-staging) ;; *) echo 'Worker not allowed.' >&2; exit 1;; esac
+          case "$WINDOW" in ''|*[!0-9]*) WINDOW=240;; esac
+          if [ "$WINDOW" -lt 60 ] || [ "$WINDOW" -gt 300 ]; then WINDOW=240; fi
+          echo "TAIL_START=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          set +e
+          timeout --signal=INT "${WINDOW}s" npx --yes wrangler@4.149.0 tail "$WORKER" --format json \
+            > "$out/raw.jsonl" 2> "$out/tail.stderr"
+          tail_status=$?
+          set -e
+          echo "TAIL_END=$(date -u +%Y-%m-%dT%H:%M:%SZ) exit=$tail_status"
+          node scripts/qa/diagnostics/sanitize-worker-tail.mjs "$out/raw.jsonl" "$out/summary.json" "$WINDOW" "$tail_status" "$WORKER"
+          cat "$out/summary.json"
+          rm -f "$out/raw.jsonl"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staging-worker-tail-summary-${{ inputs.worker }}
+          path: ${{ runner.temp }}/worker-tail/summary.json
+          retention-days: 3
