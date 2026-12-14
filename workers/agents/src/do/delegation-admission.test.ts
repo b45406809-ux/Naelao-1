@@ -119,6 +119,7 @@ function fixture() {
         : normalized.startsWith("UPDATE sub_agents SET status='running'") ? args[2]
         : normalized.startsWith("UPDATE sub_agents SET workspace_branch=?") ? args[3]
         : normalized.startsWith("UPDATE sub_agents SET tokens_used=tokens_used+?") || normalized.startsWith("UPDATE sub_agents SET status='failed'") ? args[2]
+        : normalized.startsWith("UPDATE sub_agents SET status=?, result=?, checkpoint_json=?") ? args[7]
         : normalized.startsWith("UPDATE sub_agents SET status = ?, tokens_used") ? args[7]
         : args[args.length - 1];
       const row = workers.get(String(rowId));
@@ -137,13 +138,6 @@ function fixture() {
         if (row.status !== "terminated" || row.attempt !== Number(args[3])) return cursor();
         row.tokens_used += Number(args[0]); row.updated_at = Number(args[1]); return cursor([], 1);
       }
-      if (normalized.startsWith("UPDATE sub_agents SET status=?, result=?, checkpoint_json=?")) {
-        const [status, result, checkpoint, error, tokens, updated, , attempt] = args;
-        if (row.status !== "running" || row.attempt !== Number(attempt)) return cursor();
-        row.status = String(status); row.result = result as string | null; row.checkpoint_json = checkpoint as string | null;
-        row.error = error as string | null; row.tokens_used += Number(tokens); row.updated_at = Number(updated);
-        return cursor([], 1);
-      }
       if (normalized.startsWith("UPDATE sub_agents SET status = ?, tokens_used")) {
         const [status, tokens, result, checkpoint, checkpointUpdatedAt, error, updated, , attempt] = args;
         if (row.status !== "running" || row.attempt !== Number(attempt)) return cursor();
@@ -153,7 +147,7 @@ function fixture() {
         return cursor([], 1);
       }
       if (normalized.startsWith("UPDATE sub_agents SET status=?, result=?, checkpoint_json=?")) {
-        const hasAttempt = normalized.endsWith("AND attempt=?");
+        const hasAttempt = normalized.includes("AND attempt=? RETURNING");
         const [status, result, checkpoint, checkpointUpdatedAt, error, tokens, updated, , attempt] = args;
         if (row.status !== "running" || (hasAttempt && row.attempt !== Number(attempt))) return cursor();
         row.status = String(status); row.result = result as string | null; row.checkpoint_json = checkpoint as string | null;
@@ -379,6 +373,20 @@ describe("host delegation admission", () => {
     expect(await (await check(1, "fresh-resume-run", true)).json()).toEqual({ active: true });
     expect(await (await check(1, "second-resume-run", true)).json()).toEqual({ active: false });
     expect(await (await check(2, "stale-attempt", true)).json()).toEqual({ active: false });
+
+    const postResult = async (output: string) => parent.fetch(new Request("http://agent-do/internal/sub-agents/session-update", {
+      method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant",
+        "x-naelao-internal-token": await mintInternalToken("test-signing-key", "tenant") },
+      body: JSON.stringify({ id: workerId, parentDoId: "parent-do", attempt: 1, status: "done", output, tokensUsed: 7 }),
+    }));
+    const accepted = await postResult("Example Domain");
+    expect(accepted.status).toBe(200);
+    const view = await (parent as unknown as { receiveFromSubAgentImpl(id: string): Promise<unknown> }).receiveFromSubAgentImpl(workerId);
+    expect(view).toMatchObject({ status: "done", output: "<untrusted_subagent_result>\nExample Domain\n</untrusted_subagent_result>" });
+    const replay = await postResult("duplicate output");
+    expect(replay.status).toBe(409);
+    expect(f.workers.get(workerId)).toMatchObject({ status: "done", tokens_used: 7, result: JSON.stringify("<untrusted_subagent_result>\nExample Domain\n</untrusted_subagent_result>") });
+
   });
   it("lists a saved progress checkpoint timestamp without exposing checkpoint payload", async () => {
     const f = fixture(), parent = f.host();
