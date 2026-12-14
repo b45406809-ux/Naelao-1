@@ -89,6 +89,12 @@ export function validateActions(actions) {
   return null;
 }
 
+// The bot is still working while its status line shows "is thinking" or a plan step
+// ("<bot> · Ran Delegate · step 4"); only text without either is a settled reply.
+export function isSettledReply(after) {
+  return Boolean(after) && !/is thinking|· step \d+/i.test(after);
+}
+
 const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export async function runCase({ journey, case: item }, { now = () => new Date() } = {}) {
@@ -193,7 +199,7 @@ export async function runCase({ journey, case: item }, { now = () => new Date() 
             const idx = text.lastIndexOf(prompt);
             after = idx >= 0 ? text.slice(idx + prompt.length).trim() : "";
             if (/Agent run failed|run failed|something went wrong|could not be verified|temporarily unavailable/i.test(after)) { failure = after.slice(0, 200); break; }
-            settled = after && !/is thinking/i.test(after) ? settled + 1 : 0;
+            settled = isSettledReply(after) ? settled + 1 : 0;
             if (settled >= 2) break;
             await page.waitForTimeout(3000);
           }

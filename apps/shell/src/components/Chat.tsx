@@ -8,6 +8,7 @@
 // /dashboard/chat page — Artifacts stays a real "coming soon" (no backend for generated
 // deliverables exists yet, unlike the rest of this list).
 
+import { liveStepStatus } from "./live/chat/live-step-status";
 import { CHAT_KINDS, botShouldAnswer, chatKind, type ChatKind } from "@/lib/chat-kinds";
 import { botChatHref } from "@/lib/bot-routes";
 import * as React from "react";
@@ -2046,12 +2047,7 @@ export function Chat({
     return { name: mine ? "You" : "Member", color: "#17181C" };
   };
   const liveLeadBot = liveBotFor();
-  const liveStepText = (() => {
-    const steps = phonePlanSteps;
-    if (steps.length === 0) return "is thinking";
-    const current = steps[steps.length - 1]!.label;
-    return `is ${current.charAt(0).toLowerCase()}${current.slice(1)} · step ${steps.length}`;
-  })();
+  const liveStepText = liveStepStatus(phonePlanSteps.map((step) => step.label));
   const liveCardFor = (m: Message, bot: LiveAuthor) => (
     <>
       {m.role !== "user" && m.pendingApproval && !resolvedApprovalIds.has(m.pendingApproval.approval_id) && (

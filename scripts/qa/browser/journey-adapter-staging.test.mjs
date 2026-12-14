@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { readFileSync } from "node:fs";
-import { ensureSignedIn, readEnvFile, runCase, validateActions } from "./journey-adapter-staging.mjs";
+import { ensureSignedIn, isSettledReply, readEnvFile, runCase, validateActions } from "./journey-adapter-staging.mjs";
 
 test("validateActions accepts the vocabulary and rejects unknown or incomplete steps", () => {
   assert.equal(validateActions([{ do: "persona", name: "owner_a" }, { do: "goto", path: "/" }]), null);
@@ -70,4 +70,13 @@ test("ensureSignedIn keeps a live session and re-signs-in through the form when 
   assert.deepEqual(revoked.events[5], ["fill", "#login-password", "<password>"]);
   await assert.rejects(ensureSignedIn(fakeBrowser({ dashboardAfter: 99 }).page, revoked.context,
     { persona: "owner_b", statePath: "state.json", secrets, origin: "https://shell.test" }), /persona_credentials_missing:owner_b/);
+});
+
+test("isSettledReply treats a plan-step status line as still working", () => {
+  assert.equal(isSettledReply(""), false);
+  assert.equal(isSettledReply("w0-j01 bot is thinking"), false);
+  // Observed 2026-12-14: the old check passed on this line while the run was still on step 4.
+  assert.equal(isSettledReply("Copy\nw0-j01 bot is ran Delegate · step 4\nGLM 5.3 Flash"), false);
+  assert.equal(isSettledReply("w0-j01 bot · Ran Delegate · step 4"), false);
+  assert.equal(isSettledReply("All three commands ran successfully: 5 42 81\nCopy\nGLM 5.3 Flash"), true);
 });
