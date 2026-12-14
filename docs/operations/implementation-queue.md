@@ -1,3 +1,13 @@
+### 2026-12-15 — W1/D06/D06.M6.3 — joined worker approval receipt
+Commit: `6adf1c7590206b17dee1238150f3fb80de1be06e`  Evidence: local/model-free
+Passed: 33/33 focused tests across delegation-admission and delegated-worker-approval-resume; git diff --check.
+Metrics: one exact approved browser action resumed; one result and token receipt reached the owning parent. A duplicate resume did not execute or report again.
+Defects: D-076 remains open; the script-run body is stubbed and no chat or staging result was exercised.
+Rulings: Use the real child approval and parent callback against SQLite while stubbing script execution — isolates the durable receipt from model and browser availability — cost if wrong: a local pass could conceal a defect inside the script runner or final chat publication, so staging proof is still required.
+Outside changes seen: prior default checkpoint 9d04185a218a2bffd0ab4132e3d2858736587f4e; no unrelated changes included.
+Remains: original-chat visibility and live staging proof; existing benchmarks and unrelated W1 gates.
+Next action: trace from the parent receipt to the original chat, verify which active or completed planner paths consume it, and exercise the exact authorized staging journey when admitted.
+
 ### 2026-12-15 — W1/D06/D06.M6.3 — delegated worker result after approved resume
 Commit: `5b33fa3df6a4139fd844a815f7f3031ec68d55e6`  Evidence: local
 Passed: focused model-free delegation-admission and delegated-worker-approval-resume suites, 32/32; git diff --check.
