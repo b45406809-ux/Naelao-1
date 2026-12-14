@@ -867,6 +867,8 @@ export class GatewayReasoner implements Reasoner {
   /** Opaque provider reasoning context is held only between turns of this run. It is never copied
    * into traces, persisted conversation messages, or UI output. */
   private previousProviderAssistant?: PreviousProviderAssistant;
+  /** Parallel tool calls dropped from the last reply (all but the first); noted on the next request. */
+  private ignoredParallelCalls = 0;
   /** Immutable prefix snapshot for this reasoner/run; dynamic catalogs are captured on first use. */
   private systemPromptForRun?: string;
   /** Immutable advertised action set for this run; later operation-list drift cannot alter schemas. */
@@ -1153,6 +1155,11 @@ export class GatewayReasoner implements Reasoner {
       // Present on every L3/L4 turn so the model can judge for itself whether it is converging,
       // not just discover on the last possible turn that it never was.
       ...(input.progress ? { progress: input.progress } : {}),
+      // Spec D06.4: only the first of several parallel tool calls runs; tell the model the rest
+      // were dropped so it re-issues what it still needs instead of assuming they ran.
+      ...(this.ignoredParallelCalls > 0
+        ? { tool_call_note: `Your previous reply contained ${this.ignoredParallelCalls + 1} tool calls; only the first ran and the other ${this.ignoredParallelCalls} were ignored. Emit one tool call per turn.` }
+        : {}),
       // The agent's own committed plan (the `plan` prebuilt), present only once it has set one. The
       // loop refuses answer/give_up while any step here is still open — see the plan gate in
       // loop.ts. Rendered so the model always sees exactly what it committed to and what remains.
@@ -1498,6 +1505,8 @@ export class GatewayReasoner implements Reasoner {
       ? decisionFromToolCall(toolCall) ?? coerceOperationToolCall(toolCall) ?? undefined
       : undefined;
     const executedCall = executedProviderToolCall(assistantMessage, toolCall, parsedDecision);
+    const providerCallCount = Array.isArray(assistantMessage?.tool_calls) ? assistantMessage.tool_calls.length : 0;
+    this.ignoredParallelCalls = toolCall && providerCallCount > 1 ? providerCallCount - 1 : 0;
     if (assistantMessage && (!Array.isArray(assistantMessage.tool_calls) || assistantMessage.tool_calls.length === 0)) {
       this.previousProviderAssistant = { model: queryModel, message: assistantMessage };
     } else if (assistantMessage && executedCall) {

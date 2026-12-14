@@ -48,35 +48,40 @@ async function replay(sequence: string[], streaming = false) {
     model: GLM,
     openRouterCapabilityEvidence: EVIDENCE,
   } as never);
-  vi.useFakeTimers();
-  const pending = reasoner.decide({
+  // Retry waits are recorded and fired at once: no real sleeping, and no fake-timer clock that
+  // can stall against the fixture I/O under load.
+  const waits: number[] = [];
+  const realSetTimeout = globalThis.setTimeout;
+  vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+    if ((ms ?? 0) >= 100) waits.push(ms ?? 0);
+    return realSetTimeout(fn, 0);
+  }) as typeof setTimeout);
+  const decision = (await reasoner.decide({
     goal: "answer",
     level: "L2",
     snapshot: {},
     candidates: [],
     availableOperations: [],
     ...(streaming ? { onDelta: () => undefined } : {}),
-  } as never);
-  let settled = false;
-  void pending.then(() => { settled = true; }, () => { settled = true; });
-  for (let i = 0; i < 200 && !settled; i++) await vi.advanceTimersByTimeAsync(500);
-  const decision = (await pending) as { action: string; reason?: string; text?: string };
-  return { decision, streamedCalls };
+  } as never)) as { action: string; reason?: string; text?: string };
+  return { decision, streamedCalls, waits };
 }
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => vi.restoreAllMocks());
 
 describe("D06-B5 fault-injection replay", () => {
   it("persistent 5xx: two retries, then give_up naming the gateway error", async () => {
-    const { decision, streamedCalls } = await replay(["server-error-5xx"]);
+    const { decision, streamedCalls, waits } = await replay(["server-error-5xx"]);
     expect(streamedCalls).toHaveLength(3);
+    expect(waits).toHaveLength(2);
     expect(decision.action).toBe("give_up");
     expect(decision.reason).toMatch(/reasoner gateway error 502/);
   });
 
   it("429 with retry-after: waits, retries once, then answers", async () => {
-    const { decision, streamedCalls } = await replay(["rate-limit-429", "normal"]);
+    const { decision, streamedCalls, waits } = await replay(["rate-limit-429", "normal"]);
     expect(streamedCalls).toHaveLength(2);
+    expect(waits).toEqual([2_500]); // retry-after 2 s plus the deliberate 500 ms past the boundary
     expect(decision).toMatchObject({ action: "answer", text: "ok" });
   });
 
