@@ -463,7 +463,12 @@ export class ScriptToolSurface {
     // Spec D06.4: reduced disclosure switches on by itself above 60 operations, so a large Space
     // never sends every name and parameter hint on each call; `true` still forces it below that.
     // The miss-streak fallback in run() returns a run to full disclosure if reduced mode misleads it.
-    this.disclosureMode = env.progressiveToolDisclosure || this.ops.size > REDUCED_DISCLOSURE_OP_THRESHOLD ? "reduced" : "full";
+    // Count only what this run can see. A planner never switches on by itself: its small surface
+    // already discovers through Discover, and reduced mode would point it at tools.search, which a
+    // planner cannot call (staging, 2026-12-14: the planner reported no browser and never delegated).
+    const autoReduced = !this.plannerScope
+      && [...this.ops.keys()].filter((name) => this.isPlannerVisible(name)).length > REDUCED_DISCLOSURE_OP_THRESHOLD;
+    this.disclosureMode = env.progressiveToolDisclosure || autoReduced ? "reduced" : "full";
     // tools.search/tools.describe are meta-operations ABOUT whatever is already enabled — always
     // registered (regardless of disclosureMode) so they're callable even in full-disclosure mode,
     // and so a test/caller doesn't need to special-case their existence. They cost nothing and

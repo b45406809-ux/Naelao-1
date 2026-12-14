@@ -73,7 +73,7 @@
     {"worker":"agents","scope":"production","kind":"var","name":"WORKSPACE_DUAL_READ_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"AGENTMAIL_SEND_BILLING_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"AUDIT_SPEND_CONFIG","class":"public","value":"{\"run\":{\"maxMicroUsd\":50000,\"maxRequests\":12},\"day\":{\"maxMicroUsd\":50000,\"maxRequests\":12},\"campaign\":{\"maxMicroUsd\":50000,\"maxRequests\":12},\"maxConcurrent\":1,\"priceBounds\":{\"inputUsdPerMTok\":0.15,\"outputUsdPerMTok\":0.5}}"},
-    {"worker":"agents","scope":"staging","kind":"var","name":"AUDIT_SPEND_ENABLED","class":"public","flag":true,"value":"true"},
+    {"worker":"agents","scope":"staging","kind":"var","name":"AUDIT_SPEND_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"DYNAMIC_CONTAINER_BASE_PROFILE","class":"public","value":"standard-1"},
     {"worker":"agents","scope":"staging","kind":"var","name":"DYNAMIC_CONTAINER_MAX_INSTANCES","class":"public","value":"5"},
     {"worker":"agents","scope":"staging","kind":"var","name":"DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED","class":"public","flag":true,"value":"false"},

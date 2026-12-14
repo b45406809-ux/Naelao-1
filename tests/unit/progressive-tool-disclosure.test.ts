@@ -210,4 +210,13 @@ describe("reduced disclosure switches on by itself above 60 operations (spec D06
     expect(small.availableOperationsGrouped().flatMap((g) => g.operations).length).toBeLessThanOrEqual(60);
     expect(small.disclosureGroups()).toEqual(small.availableOperationsGrouped());
   });
+
+  it("a planner with every prebuilt keeps full disclosure, so Delegate and Discover stay listed", async () => {
+    const { PREBUILT_SCRIPTS } = await import("../../workers/agents/src/script-engine/prebuilt/index.js");
+    for (const plannerScope of ["space", "project"] as const) {
+      const planner = new ScriptToolSurface(makeEnv(), Object.keys(PREBUILT_SCRIPTS), { plannerScope });
+      expect(planner.disclosureGroups()).toEqual(planner.availableOperationsGrouped());
+      expect(planner.disclosureGroups().flatMap((g) => g.operations)).toEqual(expect.arrayContaining(["Delegate", "Discover"]));
+    }
+  });
 });
