@@ -1,51 +1,10 @@
 # Naelao implementation instructions
 
-## Active goal — Naelao Master Spec
+## Current task
 
-The [Naelao Master Spec](docs/specs/naelao-master-spec.md), including all numbered parts and
-addenda on the fetched remote, is the sole active implementation plan. Follow it as written for
-scope, order, provider selection, budgets and acceptance. Apply its stated supersessions, including
-Part 15.5 for the shared inference campaign, Part 22.4 for live inference routing, and D13 for
-Twilio telephony. Treat prior task pointers in `CLAUDE.md`, the queue and older plans as historical
-or supporting evidence. Use the queue and existing registers to track work under the spec.
+W1 Core loop (owner request, 2026-12-12): finish Wave 1 of the [master spec](docs/specs/naelao-master-spec.md) §12.1 — D06 agent loop, D08 tools, D08b web, D10 billing admission — leaf by leaf, following each leaf's component record in `docs/quality/components/` and the spec text in §10. The master spec is the source of truth; when this file, the queue or a record disagrees with it, the spec wins and the difference is recorded. Each verified substep is committed and pushed. Staging acceptance and any production change still need a fresh owner instruction. The active leaf, its checkpoint and its blockers are recorded at the top of [the implementation queue](docs/operations/implementation-queue.md). W0 closed on 2026-12-13 (records in `docs/quality/components/W0/`); W1 resumes at D08b.8 item 4 (local browser fixture site), then the two baseline CI lanes. The Live plan UI plan ([docs](docs/research/live-plan-ui-plan.md)) remains open at LP9 and resumes after W1.
 
-When the owner says **start**, **continue** or **run autonomously**, fetch
-`origin/Mcbt5s-Backup-2`, read Parts 0–9 and 12, and review the addenda from Part 13 onward.
-Start at the earliest wave in §12.1 that still has ready work or lacks a verified closeout.
-If W0 has no verified closeout, reconcile its lab requirements in §12.1 and §4.4 against existing
-code and evidence. Resume the first ready W0 gap and record its ordered substeps in the queue.
-A documentation or research checkpoint for a later wave, including the Part 23.3 voice inventory,
-is evidence for that wave. It does not advance the active wave. Advance only when the current
-wave satisfies §12.1's closure or explicit-blocker conditions.
-Re-read the applicable domain, addenda and dependencies before each substep.
-Carry verified work forward and keep mock, local and staging-live evidence distinct.
-
-### Owner authorization for staging API use
-
-The owner authorizes the executor to use the APIs and approved staging accounts in the spec,
-within the limits and conditions the spec sets, once the run is started. Proceed without asking
-again for each eligible call. Use GitHub Actions and approved staging credential bindings for live
-provider checks and deploys. Confirm that the intended credential, approved test recipient or
-endpoint and applicable billing limits are in place before dispatch. Use only clearly authorized
-test endpoints for outbound calls or messages.
-
-- **Paid inference.** Use OpenRouter under Part 22.4. Charge campaign usage to the single shared
-  $2 ceiling under Part 15.5 and the allocations or extensions specified elsewhere in the spec.
-  Include eligible Decisions API, voice, STT, TTS, planner, worker, retry and evaluation usage.
-  Count previous charges and outstanding reservations across sessions. Part 0.2's default per-session
-  ceiling is a maximum for separately eligible work outside the campaign.
-- **Free usage and non-inference APIs.** Apply Part 22's provider-specific allowance, eligibility
-  and test rules. Verify the exact zero-priced OpenRouter operation for free-model tests and disable
-  paid fallback. Track free usage per account in the applicable quota units, including existing
-  credits and reservations. Cloudflare remains within the existing authorized staging scope.
-- **Admission and evidence.** Reuse the shared spend and test admission gates. Establish the
-  authorized scope, worst-case cost and remaining budget before each billable call. Reserve once,
-  reconcile measured usage and record evidence without credentials. If a dependency, quota,
-  approval or receiver is missing, record its exact resume condition and continue independent work.
-- **Separate gates.** Preserve the spec's gates for production, rollout, paid carrier or other
-  resource purchases, account changes and actual customer contact. For security checks, use
-  defensive code review and scoped authorization and isolation fixtures. Exploit development and
-  autonomous offensive workflows are outside this run.
+Owner inputs for W0 (2026-12-12): the mail sink is the dummy recipient `qa-mail-sink@example.invalid` (a reserved domain that cannot receive mail). The second staging owner is a synthetic QA account created through the existing QA seed fixtures. The OpenRouter key and its $0.60 budget are supplied by the owner through the secure credential form, not in chat.
 
 ## Autonomous run mode
 
@@ -59,7 +18,7 @@ missing until that task runs; creating them is the work, not a conflict.
 
 
 When started with **start**, **continue** or **run autonomously**, work without stopping until
-every ready task in the master spec is done or its remaining work is explicitly blocked.
+every task in the active plan, and then every ready task in the queue, is done.
 
 1. **Substep commits.** Split each task into substeps that can be checked alone. After each
    substep passes its checks, commit and push it immediately (fetch, integrate, ancestor check,
@@ -83,12 +42,20 @@ every ready task in the master spec is done or its remaining work is explicitly 
      the active plan's remaining tasks and the queue to match (the newer owner-authored text wins
      over your earlier rulings), note the change and its effect, and keep going from the updated plan.
    - A change to files you are editing: merge, rerun that substep's checks, then continue.
-5. **Authorization gates still apply.** Production deploys, rollout enablement, paid purchases,
-   destructive remote migrations and contact outside approved test endpoints require separate
-   authorization. Stop any live call that would exceed its spec budget.
-6. **Finish.** Apply Part 12's wave and programme gates. Continue to the next ready spec substep.
-   When no ready work remains, record final evidence and the exact resume condition for each
-   blocked item in the queue.
+5. **Authorization gates still apply.** Autonomy never authorizes production deploys, rollout flag
+   enablement, paid purchases, outward messages, destructive remote migrations, or new live-model
+   spend beyond an owner-configured budget. Skip and record these; do everything around them.
+6. **Finish.** When the active plan is complete, apply the queue's readiness review, point
+   *Current task* at the next ready plan and continue. End only when no ready work remains, and
+   leave a final checkpoint listing blocked items with resume conditions.
+
+## Start or resume
+
+When the user says **start** or **continue** in this repo, run the implementation queue on
+`origin/Mcbt5s-Backup-2`. Use one session, one plan and one task at a time. Begin with the first
+concrete action in the queue. A status summary, verified checkpoint or push is an intermediate
+result. Keep working through ready tasks until the queue is complete, the user redirects the
+session, or a specific blocker leaves no ready work.
 
 ## Checkout and recovery
 
@@ -97,9 +64,9 @@ every ready task in the master spec is done or its remaining work is explicitly 
    that fetched commit. If the current checkout contains other work, use a separate worktree
    or clone and preserve the existing files and commits.
 2. Read the [implementation queue](docs/operations/implementation-queue.md) from the recovered
-   checkout and locate the verified implementation evidence for the earliest open spec wave.
-   Use the spec's order and eligibility rules. Compare saved evidence with current source
-   before repeating a substep.
+   checkout. Follow its active task and latest checkpoint, then read only the relevant plan,
+   ledger entries and source. If the pointer below is stale or absent, the queue decides what
+   to resume or promote. Compare saved evidence with the code before repeating any step.
 3. In an existing checkout, recover useful local work before restarting it from the remote.
    After an interruption during a push, fetch and check whether the remote already contains
    the commit. If the environment is still starting or reconnecting, wait for readiness and
@@ -114,12 +81,27 @@ every ready task in the master spec is done or its remaining work is explicitly 
 - Fetch before pushing, then verify the remote contains the checkpoint commit. If a push
   fails, preserve the local commit, check the remote and retry safely. Treat the latest
   confirmed remote commit as the recovery point for a fresh environment.
-- When a substep is verified, update the queue checkpoint and continue in the spec's wave order.
-  Use the queue's readiness review for unfinished spec work. Keep the active goal here and
-  put progress, next actions and blocker resume conditions in the queue.
+- When a task is verified, check it off and point this file at the next ready task in the
+  same plan. When that plan has no ready work, advance to the next plan. Record blockers
+  and their resume conditions in the queue. Before declaring that nothing is ready, apply
+  the queue's [readiness review](docs/operations/implementation-queue.md#before-stopping-for-blockers)
+  to all unfinished plans. Include the queue and pointer transition in the checkpoint,
+  then continue. Remove the Current task section only after that review finds no ready work.
 - Keep checkpoint detail in the queue and linked ledgers. Reuse existing requirement IDs
   and code for overlaps. Verify reachable callers and distinguish mock, local and live
   evidence.
+
+## Test model
+
+Every test or live check that calls an LLM uses GLM 5.3 Flash through OpenRouter on the cheapest
+provider: model id `z-ai/glm-5.3-flash` (stored in Naelao as `openrouter/z-ai/glm-5.3-flash`; not
+`-flashx`, `:batch` or `z-ai/glm-5.3`) with request body `provider: { sort: "price",
+require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 },
+preferred_max_latency: { p90: 3 } }` (`OPENROUTER_CHEAPEST_PROVIDER_ROUTING` in billing-core): cheapest
+non-4-bit endpoint first; 4-bit endpoints failed tool calls far more often; the two preferences move
+slow or degraded endpoints last and never block a request). It is also the
+free plan's default model. Keep test prompts tiny. Do not use another model for tests unless the
+test is specifically about that model.
 
 ## Parallel subagents
 
@@ -150,12 +132,14 @@ When the runtime can run subagents (up to six at once), use them under these rul
 
 - Read nested AGENTS.md files before editing their paths. Use the pinned Node and pnpm versions
   from the repo and a frozen lockfile. Preserve existing work and untracked files.
+- No pull requests (owner, 2026-12-13): commit and push verified work directly to the default
+  branch. Merge any needed work from other branches yourself, rerun its checks, then push.
 - Fetch and safely integrate `origin/Mcbt5s-Backup-2` before each authorized checkpoint push.
   Use `git push origin HEAD:refs/heads/Mcbt5s-Backup-2` once the fetched tip is an ancestor
   of the intended commit.
   Preserve both sides of any divergence. Avoid force pushes, resets and cleaning away work.
 - Production deployment, rollout enablement, paid purchases, destructive remote migrations
-  and contact outside approved test endpoints require separate authorization. Keep rollout gates disabled until
+  and external messages require separate authorization. Keep rollout gates disabled until
   accepted. Protect credentials and report unverified provider behavior, prices and live results
   as such.
 - Preserve identity, tenant and project boundaries, revocable grants, billing admission and
