@@ -296,7 +296,7 @@ describe("GatewayReasoner.decide — tool call preferred, text kept as fallback"
   it("still gives up honestly when the model returns truly nothing", async () => {
     const d = await decideWith({ choices: [{ message: { content: "   " } }] });
     expect(d.action).toBe("give_up");
-    expect((d as { reason: string }).reason).toMatch(/unparseable reasoner output/);
+    expect((d as { reason: string }).reason).toMatch(/model returned no decision/);
   });
 });
 

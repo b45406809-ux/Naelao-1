@@ -1603,6 +1603,11 @@ export class GatewayReasoner implements Reasoner {
         const repaired = await this.repairDecision(input, text);
         if (repaired) return repaired;
       }
+      // Spec D06.4: a model that spends its whole output thinking and emits no decision gives up
+      // with "model returned no decision" after the single repair, not a parser error string.
+      if (trimmed === "") {
+        return { action: "give_up", reason: thinking ? "model returned no decision (its output was reasoning only)" : "model returned no decision" };
+      }
       return { action: "give_up", reason: `unparseable reasoner output: ${err instanceof Error ? err.message : String(err)}` };
     }
   }
