@@ -192,3 +192,22 @@ describe("automatic full-disclosure fallback on repeated misses", () => {
     expect(error).not.toMatch(/Switched to showing/);
   });
 });
+
+describe("reduced disclosure switches on by itself above 60 operations (spec D06.4)", () => {
+  it("a 300-op Space gets reduced disclosure without the opt-in", async () => {
+    const { PREBUILT_SCRIPTS } = await import("../../workers/agents/src/script-engine/prebuilt/index.js");
+    const { REDUCED_DISCLOSURE_OP_THRESHOLD } = await import("../../workers/agents/src/script-engine/tool-surface.js");
+    const big = new ScriptToolSurface(makeEnv(), Object.keys(PREBUILT_SCRIPTS));
+    const fullCount = big.availableOperationsGrouped().flatMap((g) => g.operations).length;
+    expect(fullCount).toBeGreaterThan(REDUCED_DISCLOSURE_OP_THRESHOLD);
+    const shown = big.disclosureGroups().flatMap((g) => g.operations).length;
+    expect(big.disclosureGroups()).not.toEqual(big.availableOperationsGrouped());
+    expect(shown).toBeLessThan(fullCount);
+  });
+
+  it("a Space at or under the threshold keeps full disclosure unless it opts in", () => {
+    const small = new ScriptToolSurface(makeEnv(), RICH_SCRIPTS);
+    expect(small.availableOperationsGrouped().flatMap((g) => g.operations).length).toBeLessThanOrEqual(60);
+    expect(small.disclosureGroups()).toEqual(small.availableOperationsGrouped());
+  });
+});

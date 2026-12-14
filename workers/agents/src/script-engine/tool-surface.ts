@@ -187,6 +187,8 @@ const CORE_OPERATIONS = new Set<string>([
 /** Consecutive "unknown operation" misses in reduced-disclosure mode before this run
  *  automatically falls back to showing every available operation (see disclosureGroups' doc). */
 const MISS_FALLBACK_THRESHOLD = 2;
+/** Above this many enabled operations, reduced disclosure is on without the opt-in (spec D06.4). */
+export const REDUCED_DISCLOSURE_OP_THRESHOLD = 60;
 
 /** Internal planner operations are reachable through the Bash coordination grammar, but are not
  * advertised as separate model tools. Keeping this list here makes the disclosure boundary
@@ -458,7 +460,10 @@ export class ScriptToolSurface {
         if (PRIVATE_SCRIPT_NAMES.has(prebuilt.name) || HIGH_PRIVILEGE_OPERATIONS.test(name) || prebuilt.requires_tier >= 4) this.ops.delete(name);
       }
     }
-    this.disclosureMode = env.progressiveToolDisclosure ? "reduced" : "full";
+    // Spec D06.4: reduced disclosure switches on by itself above 60 operations, so a large Space
+    // never sends every name and parameter hint on each call; `true` still forces it below that.
+    // The miss-streak fallback in run() returns a run to full disclosure if reduced mode misleads it.
+    this.disclosureMode = env.progressiveToolDisclosure || this.ops.size > REDUCED_DISCLOSURE_OP_THRESHOLD ? "reduced" : "full";
     // tools.search/tools.describe are meta-operations ABOUT whatever is already enabled — always
     // registered (regardless of disclosureMode) so they're callable even in full-disclosure mode,
     // and so a test/caller doesn't need to special-case their existence. They cost nothing and
