@@ -44,6 +44,7 @@ status: open
 - Open defects: LLM fallback writers that still send `cost_credits` when no provider cost exists (token-credit path, `NaelaoAgentDO`), the deferred generation settlement, infra and generic usage-event writers, and summaries still need migration; no staging migration has been applied.
 - Ruling: cap one provider receipt at $1,000,000 until callers establish a reconciled larger-value path; cost if wrong: an exceptional high-cost receipt needs explicit handling.
 - Done 2026-12-12: STT and audio-admission writers send USD only; STT settle accepts USD without `cost_credits`.
+- Re-read 2026-12-14 (source, `NaelaoAgentDO.ts` ~12456–12488): the plan-run token settle and its `llm_tokens` usage event now always carry `charge_micros` when a price exists — `llmChargeMicros` falls back to `tokenCredits × 10,000`, leaving `cost_credits` only for a non-safe-integer credit count, which no bounded run reaches. The remaining `cost_credits` reads are of Billing's settlement *response* and the activity feed, not writers.
 - Remaining: `NaelaoAgentDO` `cost_credits` fallbacks (token settle when `llmChargeMicros` is undefined, and the zero-cost job row), generic writers, and the summaries that still bucket credits. Apply additive schemas only through the approved staging workflow.
 
 ## Closure
