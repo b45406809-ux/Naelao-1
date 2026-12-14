@@ -1,3 +1,4 @@
+import { estimateByteTokens } from "./token-estimate.js";
 /**
  * Conversation context — what the model actually knows about the thread it's replying in.
  *
@@ -111,7 +112,7 @@ export function splitForCompaction(messages: ConversationMessage[], recentTurns 
 /** Rough token estimate. chars/4 is the convention already used elsewhere in this codebase for
  *  budgeting; it is an estimate for sizing, never for billing. */
 export function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 3.85);
+  return estimateByteTokens(text);
 }
 
 function truncateMessage(m: ConversationMessage, maxChars: number): ConversationMessage {

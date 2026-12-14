@@ -45,6 +45,26 @@ describe("complete reasoner request budget", () => {
     expect(result.trimmedFields).toContain("conversation");
   });
 
+  // Spec D06.4: token estimates are byte-based, so Chinese (3 bytes/char), Arabic (2) and emoji (4)
+  // cannot slip past the ceiling the way a UTF-16 character count let them.
+  it("counts UTF-8 bytes: 50k Chinese characters of tool output are trimmed to the ceiling", () => {
+    const utf8 = (text: string) => new TextEncoder().encode(text).length;
+    const observation = "数据分析结果显示增长".repeat(5_000); // 50,000 chars, 150,000 bytes
+    const payload = JSON.stringify({ goal: "用中文总结 — لخّص النتائج 📊", observation });
+    const result = boundReasonerRequestContext("system", payload, [], 1_000_000, 1_500);
+    expect(result.trimmedFields).toContain("observation");
+    expect(utf8("system") + utf8(result.user)).toBeLessThanOrEqual(MAX_REASONER_INPUT_TOKENS * 3.2);
+    expect(result.inputChars).toBe(utf8("system") + utf8(result.user) + utf8("[]"));
+    expect(JSON.parse(result.user).goal).toBe("用中文总结 — لخّص النتائج 📊");
+  });
+
+  it("leaves an ASCII request's size unchanged (one byte per character)", () => {
+    const payload = JSON.stringify({ goal: "keep this", observation: "plain ascii text" });
+    const result = boundReasonerRequestContext("system", payload, [], 1_000_000, 1_500);
+    expect(result.inputChars).toBe("system".length + payload.length + 2);
+    expect(result.trimmedFields).toEqual([]);
+  });
+
   it("trims a five-megabyte adversarial observation without losing the goal", () => {
     const payload = JSON.stringify({ goal: "summarize safely", observation: { hostile: "x".repeat(5 * 1024 * 1024) } });
     const result = boundReasonerRequestContext("system", payload, [], 1_000_000, 1_500);

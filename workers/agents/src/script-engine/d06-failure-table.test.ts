@@ -91,3 +91,47 @@ describe("D06.4: `naelao:` prefix used to dodge the gate", () => {
     expect(await decide(reasoner)).toMatchObject({ action: "run", name: "mail.send" });
   });
 });
+
+describe("D06.4: a 10,000-char soul with 300 operations stays under the per-call ceiling", () => {
+  it("bounds the whole request (system, messages, tools) to MAX_REASONER_INPUT_TOKENS", async () => {
+    const { MAX_REASONER_INPUT_TOKENS } = await import("./request-context-budget.js");
+    const soul = "Always double-check figures before you report them. ".repeat(200).slice(0, 10_000);
+    // Worst case: full disclosure of 300 operations with a description and param hints each.
+    const operationGroups = Array.from({ length: 30 }, (_, g) => ({
+      script: `script-${g}`,
+      description: `Operations for area ${g}: ${"does useful things ".repeat(8)}`,
+      operations: Array.from({ length: 10 }, (_, i) => `area${g}.op_${i}`),
+      paramHints: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`area${g}.op_${i}`, "{ id: string, limit?: number, filter?: string }"])),
+    }));
+    let body = "";
+    const fetcher = vi.fn(async (_u: unknown, init?: RequestInit) => {
+      body = String(init?.body);
+      return Response.json({ choices: [{ message: { role: "assistant", content: "ok" } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+    });
+    const reasoner = new GatewayReasoner({
+      apiKey: "", gateway: { openRouterApiKey: "k" }, fetcher: fetcher as unknown as typeof fetch,
+      ctx: { spaceId: "s", model: GLM }, model: GLM, openRouterCapabilityEvidence: EVIDENCE, agentPrompt: soul,
+    } as never);
+    await reasoner.decide({ goal: "summarise", level: "L2", snapshot: {}, candidates: [], operationGroups,
+      availableOperations: operationGroups.flatMap((g) => g.operations) } as never);
+    const request = JSON.parse(body) as { messages: unknown; tools?: unknown };
+    const inputChars = new TextEncoder().encode(JSON.stringify(request.messages) + JSON.stringify(request.tools ?? [])).length;
+    // The budget's own conversion (3.2 chars per token), applied to UTF-8 bytes.
+    expect(Math.ceil(inputChars / 3.2)).toBeLessThanOrEqual(MAX_REASONER_INPUT_TOKENS);
+    expect(body).toContain("Always double-check figures");
+  });
+});
+
+describe("D06.4: token estimates are byte-based (Arabic/RTL, emoji, Chinese)", () => {
+  it("conversation sizing counts UTF-8 bytes; an English estimate is unchanged", async () => {
+    const { estimateTokens } = await import("./conversation-context.js");
+    const { estimateUtf8Tokens, utf8Length } = await import("./token-estimate.js");
+    const english = "Summarise the quarterly numbers for me.";
+    expect(estimateTokens(english)).toBe(Math.ceil(english.length / 3.85));
+    const chinese = "数据分析结果显示增长".repeat(100); // 1,000 chars, 3,000 bytes
+    expect(estimateTokens(chinese)).toBe(Math.ceil(3_000 / 3.85));
+    expect(utf8Length("لخّص 📊")).toBe(new TextEncoder().encode("لخّص 📊").length);
+    // Tool-output spill already used the byte-based estimate; 50k Chinese chars is ~50k tokens.
+    expect(estimateUtf8Tokens("数".repeat(50_000))).toBe(50_000);
+  });
+});

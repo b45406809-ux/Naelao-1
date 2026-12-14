@@ -3,6 +3,7 @@ import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
 import { createContainerWorkspaceGateway } from "../script-engine/container-workspace.js";
+import { estimateByteTokens } from "../script-engine/token-estimate.js";
 import { dynamicSandboxNamespace } from "../script-engine/dynamic-containers.js";
 import { sandboxInstanceName, workspaceBranchScope } from "../script-engine/sandbox-routing.js";
 import { containerWorkerConcurrency, validateContainerScope, type ContainerInvocationScope } from "../script-engine/container-policy.js";
@@ -276,7 +277,7 @@ export function renderIngressMemory(
     const safeUpdatedAt = result.source_updated_at && Number.isFinite(Date.parse(result.source_updated_at)) ? result.source_updated_at.slice(0, 40) : undefined;
     const provenance = `${result.layer ? ` layer=${result.layer}` : ""}${result.id ? ` id=${result.id.slice(0, 64)}` : ""}${safeUpdatedAt ? ` source_updated_at=${safeUpdatedAt}` : ""}`;
     const line = `[score=${result.score.toFixed(3)}${result.relevance_score !== undefined ? ` relevance=${result.relevance_score.toFixed(3)}` : ""}${provenance}] ${text}`;
-    const lineTokens = Math.ceil(line.length / 3.85);
+    const lineTokens = estimateByteTokens(line);
     if (tokens + lineTokens > INGRESS_MEMORY_MAX_TOKENS) break;
     lines.push(line);
     tokens += lineTokens;
@@ -497,7 +498,7 @@ const MODEL_CONTEXT_LIMIT_TOKENS = 190_000;
 
 // Rough token estimator: 1 token ≈ 4 chars (conservative for English text)
 function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 3.85);
+  return estimateByteTokens(text);
 }
 
 // ProjectConfig fetch result distinguishes a missing config from an unavailable policy record.

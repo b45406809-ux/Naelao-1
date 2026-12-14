@@ -1,7 +1,10 @@
-/** Preflight the complete model input. A char-based estimate is deliberately conservative and
+import { utf8Length } from "./token-estimate.js";
+
+/** Preflight the complete model input. A byte-based estimate is deliberately conservative and
  * is only a guardrail; provider usage and overflow responses remain authoritative. */
 const OPTIONAL_FIELDS = ["memory_context", "conversation", "observation", "candidate_scripts", "available_operations", "steps_so_far", "earlier_steps", "repair_target", "plan"] as const;
 export const MAX_REASONER_INPUT_TOKENS = 32_000;
+export { utf8Length };
 
 export interface BoundedRequestContext {
   system: string;
@@ -24,7 +27,8 @@ export function boundReasonerRequestContext(
   const limitChars = Math.min(contextLimitChars, perCallLimitChars);
   const payload = JSON.parse(user) as Record<string, unknown>;
   const trimmedFields: string[] = [];
-  const size = () => system.length + JSON.stringify(payload).length + JSON.stringify(toolSchema).length + preservedProviderContextChars;
+  const schemaBytes = utf8Length(JSON.stringify(toolSchema));
+  const size = () => utf8Length(system) + utf8Length(JSON.stringify(payload)) + schemaBytes + preservedProviderContextChars;
 
   // Preserve the goal, identity, and system protocol. Trim optional/context-heavy fields in
   // descending safety order, retaining valid JSON and a useful prefix for each field.
@@ -60,10 +64,10 @@ export function boundReasonerRequestContext(
   }
 
   const boundedUser = JSON.stringify(payload);
-  const inputChars = system.length + boundedUser.length + JSON.stringify(toolSchema).length + preservedProviderContextChars;
+  const inputChars = utf8Length(system) + utf8Length(boundedUser) + schemaBytes + preservedProviderContextChars;
   if (inputChars > limitChars) {
     throw new Error(
-      `reasoner_fixed_prompt_exceeds_context_budget:input_chars=${inputChars}:limit_chars=${limitChars}:system_chars=${system.length}:user_chars=${boundedUser.length}:schema_chars=${JSON.stringify(toolSchema).length}:provider_context_chars=${preservedProviderContextChars}`
+      `reasoner_fixed_prompt_exceeds_context_budget:input_chars=${inputChars}:limit_chars=${limitChars}:system_chars=${utf8Length(system)}:user_chars=${utf8Length(boundedUser)}:schema_chars=${schemaBytes}:provider_context_chars=${preservedProviderContextChars}`
     );
   }
   return { system, user: boundedUser, inputChars, trimmedFields };
