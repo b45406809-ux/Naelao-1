@@ -1,3 +1,13 @@
+### 2026-12-15 — W1/D08b/D08b.8 item 8 — Draft B5 run-date corpus
+Commit: `0de2cfac6f2fdd94029af9b1a4acaad2c281dc5f`  Evidence: local/model-free, documentation only.
+Passed: 30/30 structurally complete candidate prompts, 30 unique prompts and IDs, five categories of six; remote draft is byte-identical to verified content.
+Metrics: 30 candidate questions; zero checked answer keys, zero model calls, zero measured outcomes.
+Defects: none opened or closed. W1 and the B5 leaf remain open.
+Rulings: Separate reference annotation from model-visible prompts and freeze one shared UTC cutoff — avoids leaking answers or comparing different release dates — cost if wrong: refresh the keys and rerun only with authorized spend.
+Outside changes seen: branch based on verified default `bf0402380`; no runtime or deployment changes.
+Remains: run-date official answers and source URLs, authorized staging QA tenant and spend reservation, verified trace-only guard, and measured B5 results. B2 remains ordered after B5.
+Next action: open `docs/quality/benchmarks/d08b-b5-corpus-candidates.md`, capture and validate the 30 official answer keys on the authorized run date, then run B5 through the admitted researcher route.
+
 ### 2026-12-15 — W1/D06/D06.M6.3 — Isolate approval-held goal recovery
 Commit: `7b69b26d6639ced2c398d8ae494aee750f5a5d4e`  Evidence: local/model-free; staging deployment only.
 Passed: 68/68 existing goal-DAG and approval-resume tests. One temporary diagnostic failed as expected and was removed; git diff --check passed. Exact staging deploy 49497796660 passed; CI 49497796740 failed only the two measured benchmark assertions.
