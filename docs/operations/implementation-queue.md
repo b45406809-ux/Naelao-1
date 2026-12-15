@@ -1,3 +1,13 @@
+### 2026-12-15 — W1/D06/D06.M6.3 — Verify the resumed receipt through the planner reader
+Base: `776fa24534a6720379ea214b268f80763af46249`; this checkpoint contains the test. Evidence: local/model-free.
+Passed: 34/34 delegation-admission and delegated-worker-approval-resume tests; git diff --check. Prior base staging deploy 49479487189 succeeded; CI 49479487275 still has the two existing benchmark failures.
+Metrics: after an approved child resumes once, the real planner-facing reader returns the bounded, tagged result and one seven-token charge from the accepted parent receipt.
+Defects: D-076 stays open. Calling the reader directly does not show that an external approval wakes the planner or publishes a chat message.
+Rulings: Keep the worker result tagged as untrusted at the read boundary — separates data from instructions without changing runtime behavior — cost if wrong: this fixture does not guard wake scheduling or chat delivery.
+Outside changes seen: none after the verified base.
+Remains: automatic planner continuation, original-chat delivery and authorized live proof.
+Next action: exercise the planner wake/completion path with this verified result and keep staging acceptance separate.
+
 ### 2026-12-15 — W1/D06/D06.M6.3 — Protect the original-chat publication boundary
 Base: `38424d62b424839d0f00cac66193a7dede4ccf65`; this checkpoint contains the test. Evidence: local/model-free.
 Passed: 34/34 delegation-admission and delegated-worker-approval-resume tests; git diff --check.

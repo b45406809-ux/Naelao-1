@@ -38,7 +38,7 @@ describe("delegated worker approval resume", () => {
       depth: 2, planner: false, maxTokens: 500, maxSteps: 5, model: "local/test-model",
       role: "worker", callerRole: "product_end_user", maxTier: 5, localOnly: true,
     };
-    const parentStorage = createDOStorage();
+    const parentStorage = Object.assign(createDOStorage(), { get: async () => undefined });
     const childStorage = createDOStorage();
     const scope = { tenantId: "tenant", spaceId: "space", projectId: "project", actorId: "member", parentDoId };
     const parent = new NaelaoAgentDO({ storage: parentStorage, id: { toString: () => parentDoId } } as never,
@@ -104,6 +104,12 @@ describe("delegated worker approval resume", () => {
     expect(parentStorage.sql.exec("SELECT status,result,tokens_used FROM sub_agents WHERE id=?", workerId).toArray()).toEqual([
       { status: "done", result: JSON.stringify("<untrusted_subagent_result>\nExample Domain\n</untrusted_subagent_result>"), tokens_used: 7 },
     ]);
+    // The planner-facing consumer reads this same accepted receipt, without unwrapping worker text.
+    const consumer = parent as unknown as { receiveFromSubAgentImpl(id: string): Promise<unknown> };
+    await expect(consumer.receiveFromSubAgentImpl(workerId)).resolves.toMatchObject({
+      ok: true, status: "done", output: "<untrusted_subagent_result>\nExample Domain\n</untrusted_subagent_result>",
+      tokens_used: 7, attempt: 1,
+    });
   });
 
   it("keeps a private worker answer out of history while a planner answer targets the original chat", async () => {
