@@ -1,3 +1,12 @@
+### 2026-12-16 — W1/D08b.6 B5 — Validate prompt and reference file shape offline
+Commit: `43050654699ec800c27e29f11ff21843691097dc` (validator `3b0431d014e85002d3fba26f744427700ea6654e`). Evidence: local/model-free on the isolated corpus draft branch.
+Passed: Node 24 syntax check; `node --test infra/scripts/validate-b5-reference.test.mjs` 6/6 synthetic checks, including actual CLI success and failures.
+Metrics: 30 matched case IDs required in separate inputs; duplicate IDs, missing cutoffs, invalid timestamps, incomplete reference rows and extra prompt fields rejected. Zero provider calls.
+Rulings: Preflight file shape only — do not infer that a reference is official, current or correct, or that labels cannot be embedded in free text — cost if wrong: a clean structural check might be mistaken for grading or evidence.
+Outside changes seen: none on the verified default base; no deployment or workflow change.
+Remains: reviewed dated source captures and canonical answer labels, run authorization and staging B5 before B2; W1 remains open.
+Next action: independently inspect the staging eval request projection for prompt/reference separation and keep the reference file offline; run `node infra/scripts/validate-b5-reference.mjs <prompts.json> <reference.json>` before any approved evaluation.
+
 ### 2026-12-16 — W1/D08b.6 B5 — Complete official annotation entry points
 Commit: `941010eb7a808b45c10bcf682166b31b7d7629c1`. Evidence: independent public source verification, model-free; not staging evidence.
 Passed: 30/30 unique candidates now point to reachable official entry points or a clearly labeled dated example. Exact draft fetched back and matched intended text.
