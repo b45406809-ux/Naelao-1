@@ -1,3 +1,13 @@
+### 2026-12-15 — W1/D06 — run stream refusal diagnostics
+Commit: `e4ca69415fcaf3eca7fb1c5d0c440aea99f657fc`  Evidence: local/model-free
+Passed: 37/37 focused tests across run-stream-entitlement-route, delegation-admission and delegated-worker-approval-resume; git diff --check.
+Metrics: two authenticated foreign-tenant cases return 404 with no stream work. Authorized Free-plan 403 identifies polling fallback; paid owner receives SSE.
+Defects: D-076 remains open; no live stream trace or original-chat result was exercised.
+Rulings: Keep authorization denial separate from expected plan-based polling — these are distinct diagnostic paths — cost if wrong: a live router or session-routing error might be misdiagnosed as an entitlement issue.
+Outside changes seen: none after 24bcc47ba53f6e198de92a5cea25d9a084fd3ca4; tests written directly against the fetched worker.
+Remains: live classification of the reported stream refusal and original-chat delivery; baseline benchmark evidence still missing.
+Next action: inspect the exact staging refusal code without spending, then run the admitted approval journey when its gates are met.
+
 ### 2026-12-15 — W1/D06/D06.M6.3 — joined worker approval receipt
 Commit: `6adf1c7590206b17dee1238150f3fb80de1be06e`  Evidence: local/model-free
 Passed: 33/33 focused tests across delegation-admission and delegated-worker-approval-resume; git diff --check.
