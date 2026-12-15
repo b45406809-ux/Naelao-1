@@ -13,7 +13,7 @@ import { CHAT_KINDS, botShouldAnswer, chatKind, type ChatKind } from "@/lib/chat
 import { botChatHref } from "@/lib/bot-routes";
 import * as React from "react";
 import Link from "next/link";
-import { isTransientRunPollFailureStatus } from "@/lib/run-poll-recovery";
+import { getRunStreamUrlOrNull, isTransientRunPollFailureStatus } from "@/lib/run-poll-recovery";
 import { requiresManualRunFailureAction } from "@/lib/run-failure-policy";
 import {
   ApiError,
@@ -1353,7 +1353,13 @@ export function Chat({
         pollUntilDone(sid, runId);
         return;
       }
-      const url = await getStreamUrl(spaceId, sid, runId, session);
+      const url = await getRunStreamUrlOrNull(() => getStreamUrl(spaceId, sid, runId, session));
+      if (!url) {
+        // A failed ticket has no EventSource error callback. Use the same authorized
+        // polling endpoint as a dropped stream, preserving this session and run.
+        pollUntilDone(sid, runId);
+        return;
+      }
       const es = new EventSource(url);
       sseRef.current = es;
       let accumulated = "";
