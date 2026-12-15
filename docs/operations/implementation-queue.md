@@ -1,3 +1,12 @@
+### 2026-12-16 — W1/D08b.6 B5 — Validate release reference sources
+Commit: `bfcc4e280014436274f3e12855dd956960181062`. Evidence: model-free preparation; independent public source verification, not Naelao staging evidence.
+Passed: 6/6 release candidates mapped to official source entry points; distribution index and six publisher pages reachable. Remote file matches intended content; 30/30 unique case IDs retained.
+Metrics: six reference locators added; zero run-date answer keys captured, zero model calls and zero staging writes.
+Rulings: Use a stable series and versioned release row — excludes newer prereleases and older-series patch noise — cost if wrong: a valid response could be graded against the wrong release.
+Outside changes seen: none on the active default base; this is on the existing corpus draft branch only.
+Remains: 24 candidate source locators, all fresh run-date labels, authorized staging execution and B5 acceptance.
+Next action: validate official publication entry points for B5-07 through B5-12; preserve their release timestamps and units in the annotation instructions.
+
 ### 2026-12-15 — W1/D08b/D08b.8 item 8 — Draft B5 run-date corpus
 Commit: `0de2cfac6f2fdd94029af9b1a4acaad2c281dc5f`  Evidence: local/model-free, documentation only.
 Passed: 30/30 structurally complete candidate prompts, 30 unique prompts and IDs, five categories of six; remote draft is byte-identical to verified content.
