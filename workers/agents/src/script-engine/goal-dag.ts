@@ -459,6 +459,24 @@ export async function executeGoalDag(tasks: GoalTask[], host: GoalDagHost): Prom
       }
       await save();
     }
+    // A human-approved worker may finish while the goal is paused. On explicit re-entry,
+    // read only the existing worker's receipt; do not relaunch it or reopen unrelated reviews.
+    let recoveredHumanApproval = false;
+    if (state.status === "needs_review" && state.result?.status === "awaiting_human_input"
+        && !state.cancellation && !state.decisionReviewReason && !state.verification) {
+      let receipt: GoalWorkerResult | undefined;
+      try { receipt = await host.recover(state.workerId); } catch { /* keep the review hold */ }
+      if (receipt?.ok === true && receipt.id === state.workerId && (receipt.status === undefined || receipt.status === "done")) {
+        state.result = receipt;
+        state.status = "completed";
+        recoveredHumanApproval = true;
+        if (state.runtime) {
+          const completedAt = Date.now();
+          const executionMs = state.runtime.startedAt === undefined ? undefined : Math.max(0, completedAt - state.runtime.startedAt);
+          state.runtime = { ...state.runtime, status: "completed", completedAt, ...(executionMs !== undefined ? { executionMs } : {}) };
+        }
+      }
+    }
     if (state.status === "verifying") { state.status = "needs_review"; state.verification = { outcome: "uncertain", reason: "Verification interrupted" }; await save(); }
     if ((state.status === "pending" || state.status === "completed") && task.decision_refs?.length) {
       let validation: { ok: true } | { ok: false; reason: string };
@@ -475,7 +493,7 @@ export async function executeGoalDag(tasks: GoalTask[], host: GoalDagHost): Prom
     await revalidateCompletedDecisionRefs(task, state);
     if (state.status === "completed") await processGoalExpansion(task, state);
     recordCompletion(task, tasks, journal);
-    if (journal.taskBlackboardEnabled && state.status === "completed") await save();
+    if (recoveredHumanApproval || (journal.taskBlackboardEnabled && state.status === "completed")) await save();
     await host.publish(task, state);
   }
   const inFlight = new Map<string, Promise<{ id: string; error?: unknown }>>();

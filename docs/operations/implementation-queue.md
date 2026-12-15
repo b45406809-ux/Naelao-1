@@ -1,3 +1,13 @@
+### 2026-12-15 — W1/D06/D06.M6.3 — Recover an approval-held worker on explicit goal re-entry
+Base: `bf0402380ceb1a7873ff6e5004b0de0eddd3c4de`; this checkpoint contains the change. Evidence: local/model-free.
+Passed: 103/103 goal-DAG, delegated approval resume, and delegation admission tests; inventory check and git diff --check.
+Metrics: one matching successful receipt recovered, verified, and persisted without a second worker dispatch; three incomplete, absent or mismatched receipts stayed on review. An uncertain required verifier also preserved review.
+Defects: D-076 remains open for automatic planner wake and publication into the original chat. This change only handles explicit re-entry with the same journal.
+Rulings: Recover only an approval-held result for the same worker and keep existing decision and verification gates — prevents a general review retry or cancellation bypass — cost if wrong: an unsupported recovery shape stays held, or a separate wake path still needs repair.
+Outside changes seen: none after the verified base.
+Remains: prove automatic dispatch to the correct planner and published chat answer, and verify staging.
+Next action: check exact CI and staging; trace the continuation trigger and test its original-chat delivery when the staging gates admit it.
+
 ### 2026-12-15 — W1/D06/D06.M6.3 — Isolate approval-held goal recovery
 Commit: `7b69b26d6639ced2c398d8ae494aee750f5a5d4e`  Evidence: local/model-free; staging deployment only.
 Passed: 68/68 existing goal-DAG and approval-resume tests. One temporary diagnostic failed as expected and was removed; git diff --check passed. Exact staging deploy 49497796660 passed; CI 49497796740 failed only the two measured benchmark assertions.
