@@ -1,3 +1,13 @@
+### 2026-12-15 — W1/D06/D06.M6.3 — Observe rejected parent acknowledgements
+Base: `bf0402380ceb1a7873ff6e5004b0de0eddd3c4de`; this checkpoint contains the change. Evidence: local/model-free.
+Passed: 35/35 delegation-admission and delegated-worker-approval-resume tests; Agents TypeScript, inventory check and git diff --check. Tail sanitizer: 3/3 existing tests and 1/1 synthetic status-only check.
+Metrics: successful callback emits no rejection event; inactive synthetic parent returns 409 and emits exactly one event with status only, no identifiers or output. Parent stays awaiting approval, with zero credited tokens and no result; repeated approval does not redispatch.
+Defects: D-076 remains open; no staging root cause or original-chat delivery verified.
+Rulings: Report only failed parent acknowledgement status at the sender — distinguishes a child resume from receipt acceptance without changing retries or authorization — cost if wrong: a transport exception remains unclassified by this status-only event.
+Outside changes seen: PR #113 remains separate and unmerged; no changes from its branch included.
+Remains: review, authorized staging deployment, an admitted single-run tail capture and original-chat confirmation.
+Next action: read the `worker_session_update` / `parent_ack` fact during the approved D-076 staging journey; distinguish a rejected callback from a persisted result that never wakes the planner.
+
 ### 2026-12-15 — W1/D06/D06.M6.3 — Isolate approval-held goal recovery
 Commit: `7b69b26d6639ced2c398d8ae494aee750f5a5d4e`  Evidence: local/model-free; staging deployment only.
 Passed: 68/68 existing goal-DAG and approval-resume tests. One temporary diagnostic failed as expected and was removed; git diff --check passed. Exact staging deploy 49497796660 passed; CI 49497796740 failed only the two measured benchmark assertions.

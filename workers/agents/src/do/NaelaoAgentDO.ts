@@ -6755,13 +6755,18 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (!this.env.NAELAO_AGENT_DO) return;
     const parentId = this.env.NAELAO_AGENT_DO.idFromString(delegation.parentDoId);
     const parent = this.env.NAELAO_AGENT_DO.get(parentId);
-    await parent.fetch(new Request("http://agent-do/internal/sub-agents/session-update", {
+    const acknowledgement = await parent.fetch(new Request("http://agent-do/internal/sub-agents/session-update", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": delegation.tenantId,
         "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, delegation.tenantId) },
       body: JSON.stringify({ id: delegation.workerId, parentDoId: delegation.parentDoId,
         ...(delegation.workerAttempt !== undefined ? { attempt: delegation.workerAttempt } : {}), ...update }),
     }));
+    if (!acknowledgement.ok) {
+      // The child result is already durable. Record rejection without leaking the receipt
+      // contents or changing retry or approval semantics.
+      console.log(JSON.stringify({ event: "worker_session_update", stage: "parent_ack", status: acknowledgement.status }));
+    }
   }
 
   private async receiveFromSubAgentImpl(id: string): Promise<unknown> {
