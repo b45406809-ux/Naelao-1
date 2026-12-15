@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# This legacy Workers AI matrix is not admitted for the current W1 benchmark.
+# Its quota probe is a live inference request, not a read-only budget check.
+# Fail before reading credentials, creating sessions, or calling any provider.
+printf '%s\n' 'Retired: this helper makes live Workers AI calls. Follow the master spec staging benchmark and spend-ledger procedure instead.' >&2
+exit 78
+
 # Run the agent-capability matrix across candidate models, ONE FRESH SESSION PER MODEL.
 #
 # Why not just `run-eval-suite.mjs --models a,b,c`: that reuses a single --session-id for every
