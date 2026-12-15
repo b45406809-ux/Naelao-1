@@ -1,3 +1,12 @@
+### 2026-12-16 — W1/D08b.6 B5 — Complete official annotation entry points
+Commit: `941010eb7a808b45c10bcf682166b31b7d7629c1`. Evidence: independent public source verification, model-free; not staging evidence.
+Passed: 30/30 unique candidates now point to reachable official entry points or a clearly labeled dated example. Exact draft fetched back and matched intended text.
+Metrics: 24 more source locations mapped (30 total across five groups); zero run-date answer keys, model calls, or staging writes.
+Rulings: Keep changing values out of the draft and label the NOAA link as a dated example — graders must choose a fresh source against the actual run cutoff — cost if wrong: a stale official result could be counted as correct. For Canada GDP compare only non-annualized quarterly real GDP.
+Outside changes seen: none on the active default base; docs-only corpus branch, no deployment.
+Remains: freeze cutoff, verify 30 run-date gold answers against dated primary sources, reserve approved spend and run B5 before B2. W1 remains open; D-076 original-chat proof and provider receipts are independent.
+Next action: review the source-to-label split and prepare an offline manifest validator without registering or running a model-visible suite.
+
 ### 2026-12-16 — W1/D08b.6 B5 — Validate release reference sources
 Commit: `bfcc4e280014436274f3e12855dd956960181062`. Evidence: model-free preparation; independent public source verification, not Naelao staging evidence.
 Passed: 6/6 release candidates mapped to official source entry points; distribution index and six publisher pages reachable. Remote file matches intended content; 30/30 unique case IDs retained.
