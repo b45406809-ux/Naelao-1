@@ -1,0 +1,501 @@
+// G-D04: Quota checking and enforcement using CF KV as cache with D1 fallback
+import { getPlanLimits } from "@naelao/entitlements";
+import type { PlanTier } from "@naelao/types";
+
+export interface QuotaLimits {
+  maxSpaces: number;
+  maxKbDocs: number;
+  maxApiCallsPerMonth: number;
+  // Monthly LLM token usage across a tenant's Space Assistants and projects. Numbers match
+  // @naelao/entitlements' PLAN_LIMITS.monthly_tokens exactly so the
+  // two systems agree on what each tier is entitled to.
+  maxMonthlyTokens: number;
+  // §A1.26: the same builder-Space-Assistant scoping as maxMonthlyTokens, but for Cloudflare
+  // infra consumption (isolate/container/workflow-step credits, billing-core's
+  // infraTimeToCredits) rather than LLM tokens. Numbers match @naelao/entitlements'
+  // PLAN_LIMITS.monthly_infra_credits exactly — keep both in sync in the same commit.
+  maxMonthlyInfraCredits: number;
+  // Phase 4 (money): optional day/week ceilings on top of the monthly one — see
+  // @naelao/entitlements' matching daily_tokens/weekly_tokens field for why these exist and why
+  // it's a second, independently-maintained copy of the same numbers (same precedent as every
+  // other field in this type). Undefined = no extra throttling on that window; every tier below
+  // sets them.
+  maxDailyTokens?: number;
+  maxWeeklyTokens?: number;
+  /** Dictation caps (seconds of audio). Mirrors @naelao/entitlements stt_seconds_per_hour/day/week. */
+  maxSttSecondsPerHour: number;
+  maxSttSecondsPerDay: number;
+  maxSttSecondsPerWeek: number;
+}
+
+/**
+ * Billing-only caps that @naelao/entitlements has no field for (org-wide KB document count and monthly API
+ * calls, used by the /billing quota display). Every other limit below is derived from entitlements so the
+ * two tables cannot drift; add new shared limits there, not here.
+ */
+const BILLING_ONLY_LIMITS: Record<PlanTier, { maxKbDocs: number; maxApiCallsPerMonth: number }> = {
+  free: { maxKbDocs: 0, maxApiCallsPerMonth: 0 },
+  growth: { maxKbDocs: 1_000, maxApiCallsPerMonth: 100_000 },
+  business: { maxKbDocs: 10_000, maxApiCallsPerMonth: 1_000_000 },
+  enterprise: { maxKbDocs: 999_999, maxApiCallsPerMonth: 999_999_999 },
+};
+
+function limitsFromEntitlements(tier: PlanTier): QuotaLimits {
+  const e = getPlanLimits(tier);
+  return {
+    maxSpaces: e.spaces,
+    maxKbDocs: BILLING_ONLY_LIMITS[tier].maxKbDocs,
+    maxApiCallsPerMonth: BILLING_ONLY_LIMITS[tier].maxApiCallsPerMonth,
+    maxMonthlyTokens: e.monthly_tokens,
+    maxMonthlyInfraCredits: e.monthly_infra_credits,
+    ...(e.daily_tokens !== undefined ? { maxDailyTokens: e.daily_tokens } : {}),
+    ...(e.weekly_tokens !== undefined ? { maxWeeklyTokens: e.weekly_tokens } : {}),
+    maxSttSecondsPerHour: e.stt_seconds_per_hour,
+    maxSttSecondsPerDay: e.stt_seconds_per_day,
+    maxSttSecondsPerWeek: e.stt_seconds_per_week,
+  };
+}
+
+export const PLAN_LIMITS: Record<string, QuotaLimits> = {
+  free: limitsFromEntitlements("free"),
+  growth: limitsFromEntitlements("growth"),
+  business: limitsFromEntitlements("business"),
+  enterprise: limitsFromEntitlements("enterprise"),
+};
+
+/** SQL gate fragments for atomically admitting an estimated LLM request beside real usage and
+ * unexpired holds. Values are returned separately so the caller can append them to the D1 INSERT. */
+export function llmReservationAdmission(orgId: string, estimatedTokens: number, limits: QuotaLimits, allowOverage: boolean, useDailyRollup = false): { predicate: string; bindings: Array<string | number> } {
+  if (allowOverage) return { predicate: "1=1", bindings: [] };
+  const windows: Array<{ kind: "day" | "week" | "month"; start: string; limit: number | undefined }> = [
+    { kind: "day", start: "datetime('now','start of day')", limit: limits.maxDailyTokens },
+    { kind: "week", start: "datetime('now','-7 days')", limit: limits.maxWeeklyTokens },
+    { kind: "month", start: "datetime('now','start of month')", limit: limits.maxMonthlyTokens },
+  ].filter((window): window is { kind: "day" | "week" | "month"; start: string; limit: number } => typeof window.limit === "number" && window.limit > 0);
+  const bindings: Array<string | number> = [];
+  const predicates = windows.map(window => {
+    bindings.push(estimatedTokens);
+    const weekHourEnd = "CASE WHEN strftime('%M:%S',datetime('now','-7 days'))='00:00' THEN strftime('%Y-%m-%d %H:00:00',datetime('now','-7 days')) ELSE strftime('%Y-%m-%d %H:00:00',datetime('now','-7 days','+1 hour')) END";
+    const usage = useDailyRollup
+      ? window.kind === "week"
+        ? `COALESCE((SELECT SUM(total_quantity) FROM usage_quota_hourly WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND usage_hour>=(${weekHourEnd})),0) + COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND recorded_at>=strftime('%Y-%m-%dT%H:%M:%fZ',${window.start}) AND recorded_at<strftime('%Y-%m-%dT%H:00:00.000Z',${weekHourEnd}) AND (schema_version<2 OR payer_kind='plan_quota')),0) + COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND recorded_at>=${window.start} AND recorded_at<(${weekHourEnd}) AND (schema_version<2 OR payer_kind='plan_quota')),0)`
+        : `COALESCE((SELECT SUM(total_quantity) FROM usage_quota_daily WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND usage_day>=date('now',${window.kind === "day" ? "'start of day'" : "'start of month'"})),0)`
+      : `COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND recorded_at>=${window.start} AND (schema_version<2 OR payer_kind='plan_quota')),0)`;
+    bindings.push(orgId);
+    if (useDailyRollup && window.kind === "week") bindings.push(orgId, orgId);
+    bindings.push(orgId, orgId, window.limit as number);
+    return `? + ${usage} + COALESCE((SELECT SUM(estimated_tokens) FROM llm_token_reservations WHERE org_id=? AND status='held' AND julianday(expires_at)>julianday('now') AND created_at>=${window.start}),0) + COALESCE((SELECT SUM(max_tokens) FROM decision_call_reservations WHERE org_id=? AND status IN ('held','uncertain') AND created_at>=${window.start}),0) <= ?`;
+  });
+  return { predicate: predicates.length ? predicates.join(" AND ") : "1=1", bindings };
+}
+
+type QuotaMetric = "spaces" | "kb_docs" | "api_calls" | "llm_tokens" | "infra_credits";
+
+/** KV key format: quota:{orgId}:{metric} */
+function kvKey(orgId: string, metric: QuotaMetric): string {
+  return `quota:${orgId}:${metric}`;
+}
+
+/** Phase 4 (money): the day/week-scoped sibling of kvKey — quota:{orgId}:{metric}:{window}. Kept
+ *  separate from kvKey rather than folding a window param into it: every existing caller of
+ *  kvKey/getCurrentUsage means "monthly" implicitly, and this avoids silently changing what those
+ *  call sites cache under. */
+function kvWindowKey(orgId: string, metric: WindowedMetric, window: UsageWindow): string {
+  return `quota:${orgId}:${metric}:${window}`;
+}
+
+/** TTL for KV quota cache entries — 5 minutes */
+const QUOTA_TTL_SECONDS = 300;
+
+/**
+ * Get current usage for a metric.
+ * Tries KV cache first (TTL 300s); falls back to a D1 count query.
+ * KV is eventually consistent (~60s) — acceptable for soft quota enforcement,
+ * NOT suitable for rate limiting.
+ */
+async function getCurrentUsage(
+  kv: KVNamespace,
+  db: D1Database,
+  orgId: string,
+  metric: QuotaMetric
+): Promise<number> {
+  const key = kvKey(orgId, metric);
+
+  // Try cache first
+  const cached = await kv.get(key, "text");
+  if (cached !== null) {
+    const parsed = Number.parseInt(cached, 10);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+
+  // Cache miss — query D1
+  let count = 0;
+  switch (metric) {
+    case "spaces": {
+      const row = await db
+        .prepare(
+          "SELECT COUNT(*) as cnt FROM spaces WHERE tenant_id = ? AND status = 'active'"
+        )
+        .bind(orgId)
+        .first<{ cnt: number }>();
+      count = row?.cnt ?? 0;
+      break;
+    }
+    case "kb_docs": {
+      const row = await db
+        .prepare(
+          "SELECT COUNT(*) as cnt FROM kb_documents WHERE tenant_id = ? AND status = 'indexed'"
+        )
+        .bind(orgId)
+        .first<{ cnt: number }>();
+      count = row?.cnt ?? 0;
+      break;
+    }
+    case "api_calls": {
+      const row = await db
+        .prepare(
+          `SELECT COALESCE(SUM(quantity), 0) as cnt
+           FROM usage_events
+           WHERE org_id = ?
+             AND event_type = 'api_call'
+             AND recorded_at >= datetime('now', 'start of month')`
+        )
+        .bind(orgId)
+        .first<{ cnt: number }>();
+      count = row?.cnt ?? 0;
+      break;
+    }
+    case "llm_tokens": {
+      const row = await db
+        .prepare(
+          `SELECT COALESCE(SUM(quantity), 0) as cnt
+           FROM usage_events
+           WHERE org_id = ?
+             AND event_type IN ('llm_tokens','decision_tokens')
+             AND (schema_version < 2 OR payer_kind = 'plan_quota')
+             AND recorded_at >= datetime('now', 'start of month')`
+        )
+        .bind(orgId)
+        .first<{ cnt: number }>();
+      count = row?.cnt ?? 0;
+      break;
+    }
+    case "infra_credits": {
+      const row = await db
+        .prepare(
+          `SELECT COALESCE(SUM(quantity), 0) as cnt
+           FROM usage_events
+           WHERE org_id = ?
+             AND event_type = 'infra_credits'
+             AND (schema_version < 2 OR payer_kind IN ('plan_quota','platform','unknown'))
+             AND recorded_at >= datetime('now', 'start of month')`
+        )
+        .bind(orgId)
+        .first<{ cnt: number }>();
+      count = row?.cnt ?? 0;
+      break;
+    }
+  }
+
+  // Populate cache with the fresh value
+  await kv.put(key, String(count), { expirationTtl: QUOTA_TTL_SECONDS });
+  return count;
+}
+
+/**
+ * Check whether an org is within quota for a given metric.
+ * Returns {allowed, current, limit}.
+ */
+export async function checkQuota(
+  kv: KVNamespace,
+  db: D1Database,
+  orgId: string,
+  metric: QuotaMetric,
+  planTier: string
+): Promise<{ allowed: boolean; current: number; limit: number }> {
+  const limits = PLAN_LIMITS[planTier] ?? {
+    maxSpaces: 0,
+    maxKbDocs: 0,
+    maxApiCallsPerMonth: 0,
+    maxMonthlyTokens: 0,
+    maxMonthlyInfraCredits: 0, maxSttSecondsPerHour: 0, maxSttSecondsPerDay: 0, maxSttSecondsPerWeek: 0,
+  };
+
+  let limit: number;
+  switch (metric) {
+    case "spaces":
+      limit = limits.maxSpaces;
+      break;
+    case "kb_docs":
+      limit = limits.maxKbDocs;
+      break;
+    case "api_calls":
+      limit = limits.maxApiCallsPerMonth;
+      break;
+    case "llm_tokens":
+      limit = limits.maxMonthlyTokens;
+      break;
+    case "infra_credits":
+      limit = limits.maxMonthlyInfraCredits;
+      break;
+  }
+
+  const current = await getCurrentUsage(kv, db, orgId, metric);
+  return { allowed: current < limit, current, limit };
+}
+
+/**
+ * F12: this used to be a KV read-modify-write (get -> parseInt -> put(value + delta)) — not
+ * atomic, so concurrent calls for the same org/metric can lose increments (classic
+ * read-then-write race). It also used a sliding `expirationTtl` on every write, so an org with
+ * continuous traffic could keep resetting its own cache's TTL forward indefinitely and never
+ * naturally fall back to a fresh D1 read — turning a bounded ~300s staleness window into
+ * potentially unbounded drift under sustained load.
+ *
+ * `getCurrentUsage`'s D1 fallback is already correct and atomic in the way that matters here —
+ * it's a live `COUNT`/`SUM` aggregate over the authoritative rows (`spaces`, `kb_documents`,
+ * `usage_events`), not an accumulator that could itself drift. So instead of maintaining a
+ * second, independently-incremented number that has to somehow stay in sync with that
+ * aggregate, this just invalidates the cache on every usage event — the next `checkQuota` call
+ * is forced back through the real aggregate query instead of trusting a number nothing can
+ * prove is still correct. Trades one extra D1 read per post-cache-miss quota check for
+ * eliminating the race entirely.
+ */
+export async function recordUsageEvent(
+  kv: KVNamespace,
+  orgId: string,
+  metric: QuotaMetric
+): Promise<void> {
+  const deletes = [kv.delete(kvKey(orgId, metric))];
+  // Phase 4 (money): also drop the day/week windowed cache entries for this metric so
+  // checkWindowedQuota is forced back through a fresh D1 read too, not just the monthly one.
+  if (metric === "api_calls" || metric === "llm_tokens" || metric === "infra_credits") {
+    deletes.push(
+      kv.delete(kvWindowKey(orgId, metric, "day")),
+      kv.delete(kvWindowKey(orgId, metric, "week")),
+      kv.delete(kvWindowKey(orgId, metric, "month"))
+    );
+  }
+  await Promise.all(deletes);
+}
+
+/**
+ * Invalidate quota KV cache for an org (call after space/doc deletion or plan change).
+ */
+export async function invalidateQuotaCache(
+  kv: KVNamespace,
+  orgId: string
+): Promise<void> {
+  const metrics: QuotaMetric[] = ["spaces", "kb_docs", "api_calls", "llm_tokens", "infra_credits"];
+  const windowedMetrics: WindowedMetric[] = ["api_calls", "llm_tokens", "infra_credits"];
+  const windows: UsageWindow[] = ["day", "week", "month"];
+  await Promise.all([
+    ...metrics.map((m) => kv.delete(kvKey(orgId, m))),
+    ...windowedMetrics.flatMap((m) => windows.map((w) => kv.delete(kvWindowKey(orgId, m, w)))),
+  ]);
+}
+
+/** §A1.27: a "usage_events"-backed metric — the only ones a day/week/month rollup makes sense
+ *  for (spaces/kb_docs are point-in-time counts, not accumulating events). */
+type WindowedMetric = "api_calls" | "llm_tokens" | "infra_credits";
+type UsageWindow = "day" | "week" | "month";
+
+const WINDOW_SQL: Record<UsageWindow, string> = {
+  day: "datetime('now', 'start of day')",
+  week: "datetime('now', '-7 days')",
+  month: "datetime('now', 'start of month')",
+};
+
+/** Uncached — direct D1 aggregate for one (metric, window) pair. Deliberately bypasses the KV
+ *  cache `getCurrentUsage` uses for the monthly gate check: this feeds a usage DISPLAY (the
+ *  context-usage UI), not an enforcement decision, so a moment of extra D1 load in exchange for
+ *  never showing a builder a stale number is the right tradeoff here — unlike the monthly gate,
+ *  which intentionally tolerates ~300s staleness to avoid a D1 read on every single run. */
+async function getUsageForWindow(
+  db: D1Database,
+  orgId: string,
+  metric: WindowedMetric,
+  window: UsageWindow
+): Promise<number> {
+  // The displayed LLM plan meter must describe the same events as llmReservationAdmission:
+  // legacy rows count, while schema-v2 plan usage counts only plan_quota events. Include decision
+  // tokens too, since admission reserves and charges those against the same plan allowance.
+  const eventFilter = metric === "llm_tokens"
+    ? "event_type IN ('llm_tokens','decision_tokens') AND (schema_version < 2 OR payer_kind='plan_quota')"
+    : "event_type = ?";
+  const bindings = metric === "llm_tokens" ? [orgId] : [orgId, metric];
+  const row = await db
+    .prepare(
+      `SELECT COALESCE(SUM(quantity), 0) as cnt
+       FROM usage_events
+       WHERE org_id = ?
+         AND ${eventFilter}
+         AND recorded_at >= ${WINDOW_SQL[window]}`
+    )
+    .bind(...bindings)
+    .first<{ cnt: number }>();
+  return row?.cnt ?? 0;
+}
+
+export interface UsageWindowSummary {
+  used: number;
+  limit: number;
+}
+
+/**
+ * §A1.27: day/week/month usage for a metric. Originally every window was reported against the
+ * SAME monthly plan-tier limit ("there's no separate daily/weekly plan allowance") — Phase 4
+ * (money) added real ones (QuotaLimits.maxDailyTokens/maxWeeklyTokens), so this now reports each
+ * window against ITS OWN real ceiling when one exists, falling back to the monthly figure for a
+ * window/metric that has no dedicated cap (api_calls has none; infra_credits has none yet either
+ * — only llm_tokens does today). llm_tokens is the metric the context-window UI actually needs;
+ * infra_credits/api_calls reuse the same shape for completeness.
+ */
+export async function getUsageSummary(
+  db: D1Database,
+  orgId: string,
+  metric: WindowedMetric,
+  planTier: string
+): Promise<{ daily: UsageWindowSummary; weekly: UsageWindowSummary; monthly: UsageWindowSummary }> {
+  const limits = PLAN_LIMITS[planTier] ?? {
+    maxSpaces: 0, maxKbDocs: 0, maxApiCallsPerMonth: 0, maxMonthlyTokens: 0, maxMonthlyInfraCredits: 0, maxSttSecondsPerHour: 0, maxSttSecondsPerDay: 0, maxSttSecondsPerWeek: 0,
+  };
+  const monthlyLimit =
+    metric === "llm_tokens" ? limits.maxMonthlyTokens
+    : metric === "infra_credits" ? limits.maxMonthlyInfraCredits
+    : limits.maxApiCallsPerMonth;
+  const dailyLimit = metric === "llm_tokens" ? (limits.maxDailyTokens ?? monthlyLimit) : monthlyLimit;
+  const weeklyLimit = metric === "llm_tokens" ? (limits.maxWeeklyTokens ?? monthlyLimit) : monthlyLimit;
+
+  const [daily, weekly, monthly] = await Promise.all([
+    getUsageForWindow(db, orgId, metric, "day"),
+    getUsageForWindow(db, orgId, metric, "week"),
+    getUsageForWindow(db, orgId, metric, "month"),
+  ]);
+  return {
+    daily: { used: daily, limit: dailyLimit },
+    weekly: { used: weekly, limit: weeklyLimit },
+    monthly: { used: monthly, limit: monthlyLimit },
+  };
+}
+
+/** Phase 4 (money): the enforcement counterpart to getUsageSummary above — checkQuota only ever
+ *  checked the monthly ceiling; this also checks day/week when the tier defines one, KV-cached
+ *  per window with the same TTL/staleness tradeoff checkQuota's own monthly cache already accepts
+ *  (a gate decision, not a UI number — unlike getUsageForWindow above, which stays uncached on
+ *  purpose). Returns the FIRST breached window (day checked before week before month, though for
+ *  a coherent set of tier numbers day/week/month are each proportionally tighter so day will
+ *  almost always be the one that actually fires first in practice).
+ *
+ *  `allowOverage` is an org's own `orgs.allow_quota_overage` flag (Phase 4): when true, a real
+ *  breach still reports `allowed: true` with `overage: true` set, instead of blocking — real
+ *  usage keeps being recorded into usage_events exactly as it always has, this only changes
+ *  whether enforceRunGates refuses the run over it. NOT metered billing — see the migration
+ *  comment on allow_quota_overage for why that's deliberate. */
+async function getCurrentUsageForWindow(
+  kv: KVNamespace,
+  db: D1Database,
+  orgId: string,
+  metric: WindowedMetric,
+  window: UsageWindow
+): Promise<number> {
+  const key = kvWindowKey(orgId, metric, window);
+  const cached = await kv.get(key, "text");
+  if (cached !== null) {
+    const parsed = Number.parseInt(cached, 10);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  const count = await getUsageForWindow(db, orgId, metric, window);
+  await kv.put(key, String(count), { expirationTtl: QUOTA_TTL_SECONDS });
+  return count;
+}
+
+export interface WindowedQuotaResult {
+  allowed: boolean;
+  current: number;
+  limit: number;
+  window: UsageWindow;
+  overage?: boolean;
+}
+
+export async function checkWindowedQuota(
+  kv: KVNamespace,
+  db: D1Database,
+  orgId: string,
+  metric: WindowedMetric,
+  planTier: string,
+  allowOverage = false
+): Promise<WindowedQuotaResult> {
+  const limits = PLAN_LIMITS[planTier] ?? {
+    maxSpaces: 0, maxKbDocs: 0, maxApiCallsPerMonth: 0, maxMonthlyTokens: 0, maxMonthlyInfraCredits: 0, maxSttSecondsPerHour: 0, maxSttSecondsPerDay: 0, maxSttSecondsPerWeek: 0,
+  };
+  const limitForWindow = (window: UsageWindow): number | undefined => {
+    if (metric !== "llm_tokens") {
+      // No dedicated daily/weekly ceiling exists for api_calls/infra_credits yet — only monthly.
+      return window === "month"
+        ? metric === "infra_credits" ? limits.maxMonthlyInfraCredits : limits.maxApiCallsPerMonth
+        : undefined;
+    }
+    if (window === "day") return limits.maxDailyTokens;
+    if (window === "week") return limits.maxWeeklyTokens;
+    return limits.maxMonthlyTokens;
+  };
+
+  const windows: UsageWindow[] = ["day", "week", "month"];
+  const applicable = windows.filter((w) => limitForWindow(w) !== undefined);
+  const usages = await Promise.all(applicable.map((w) => getCurrentUsageForWindow(kv, db, orgId, metric, w)));
+
+  for (let i = 0; i < applicable.length; i++) {
+    const window = applicable[i]!;
+    const limit = limitForWindow(window)!;
+    const current = usages[i]!;
+    if (current >= limit) {
+      return { allowed: allowOverage, current, limit, window, ...(allowOverage ? { overage: true } : {}) };
+    }
+  }
+
+  // Nothing breached — report the monthly figure (every existing caller's headline number).
+  const monthlyIdx = applicable.indexOf("month");
+  const monthlyCurrent = monthlyIdx >= 0 ? usages[monthlyIdx]! : await getCurrentUsageForWindow(kv, db, orgId, metric, "month");
+  return { allowed: true, current: monthlyCurrent, limit: limitForWindow("month") ?? 0, window: "month" };
+}
+
+// ── Dictation (speech-to-text) caps ─────────────────────────────────────────────────────────────
+// Seconds of input audio per org in a rolling hour, since 00:00 UTC, and a rolling week. Real usage is
+// `usage_events` rows with event_type 'stt_seconds' (written by the STT settle route); live holds are
+// `llm_token_reservations` rows whose run_id starts with 'stt:' (estimated_tokens carries SECONDS for those rows).
+export type SttWindow = "hour" | "day" | "week";
+const STT_WINDOW_START: Record<SttWindow, string> = {
+  hour: "datetime('now','-1 hour')",
+  day: "datetime('now','start of day')",
+  week: "datetime('now','-7 days')",
+};
+export function sttWindowLimits(limits: QuotaLimits): Record<SttWindow, number> {
+  return { hour: limits.maxSttSecondsPerHour, day: limits.maxSttSecondsPerDay, week: limits.maxSttSecondsPerWeek };
+}
+const sttUsedSql = (window: SttWindow) => `COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND event_type='stt_seconds' AND recorded_at>=${STT_WINDOW_START[window]}),0) + COALESCE((SELECT SUM(estimated_tokens) FROM llm_token_reservations WHERE org_id=? AND status='held' AND run_id LIKE 'stt:%' AND julianday(expires_at)>julianday('now') AND created_at>=${STT_WINDOW_START[window]}),0)`;
+
+/** SQL gate for atomically holding `seconds` of dictation beside real usage and live holds in every window. */
+export function sttReservationAdmission(orgId: string, seconds: number, limits: QuotaLimits, allowOverage: boolean): { predicate: string; bindings: Array<string | number> } {
+  if (allowOverage) return { predicate: "1=1", bindings: [] };
+  const bindings: Array<string | number> = [];
+  const caps = sttWindowLimits(limits);
+  const predicates = (["hour", "day", "week"] as const).map((window) => {
+    bindings.push(seconds, orgId, orgId, caps[window]);
+    return `? + ${sttUsedSql(window)} <= ?`;
+  });
+  return { predicate: predicates.join(" AND "), bindings };
+}
+
+export interface SttUsageSummary { window: SttWindow; used: number; limit: number; remaining: number }
+/** Display / error detail: per-window seconds used (settled plus held) and the plan cap. Uncached on purpose. */
+export async function getSttUsageSummary(db: D1Database, orgId: string, planTier: string): Promise<SttUsageSummary[]> {
+  const caps = sttWindowLimits(PLAN_LIMITS[planTier] ?? PLAN_LIMITS.free!);
+  const out: SttUsageSummary[] = [];
+  for (const window of ["hour", "day", "week"] as const) {
+    const row = await db.prepare(`SELECT ${sttUsedSql(window)} AS used`).bind(orgId, orgId).first<{ used: number }>();
+    const used = Math.round(row?.used ?? 0);
+    out.push({ window, used, limit: caps[window], remaining: Math.max(0, caps[window] - used) });
+  }
+  return out;
+}

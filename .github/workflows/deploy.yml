@@ -1,0 +1,202 @@
+name: Deploy (launch stack)
+
+# The deploy path actually used for the launch stack (2026-11-30): every Worker through
+# infra/scripts/deploy-worker.sh (live read-only preflight, agents build pin), then the shell and
+# dashboard Pages builds, then a health probe.
+#   - staging:    automatic on push to Mcbt5s-Backup-2, or manual run.
+#   - production: manual run only (Actions -> "Deploy (launch stack)" -> Run workflow), with
+#                 confirm = "deploy-production". Add required reviewers to the `production`
+#                 GitHub environment for a second gate.
+# Secrets (repository or environment): CF_API_TOKEN (Workers, Pages, D1 read, Workers custom
+# domains), optional CF_ACCOUNT_ID (defaults to the Naelao account).
+# D1 schema changes use the reviewed release-migration manifest and baseline before Workers deploy.
+
+on:
+  push:
+    branches: [Mcbt5s-Backup-2]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "sales/**"
+      - "new plan/**"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        type: choice
+        options: [staging, production]
+        default: staging
+      confirm:
+        description: 'Type "deploy-production" to deploy production'
+        required: false
+        default: ""
+      frontends:
+        description: "Also build and deploy shell + dashboard"
+        type: boolean
+        default: true
+      sync_secrets:
+        description: "Staging only: copy model and Cloudflare keys from GitHub secrets into the staging Workers first"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'staging' }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy ${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'staging' }}
+    runs-on: ubuntu-latest
+    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'staging' }}
+    timeout-minutes: 60
+    env:
+      TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'staging' }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+      CLOUDFLARE_ZONE_ID: ae37bec24563194f2efcec3ad8c0a346
+    steps:
+      - name: Production confirmation gate
+        if: env.TARGET == 'production'
+        run: |
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ] || [ "${{ inputs.confirm }}" != "deploy-production" ]; then
+            echo "Production deploys need a manual run with confirm=deploy-production." >&2
+            exit 1
+          fi
+
+      - name: Require Cloudflare token
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "Secret CF_API_TOKEN is not set (repository or '$TARGET' environment secret)." >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build workspace packages used by Workers
+        run: pnpm turbo run build --filter='./packages/*'
+
+      - name: Offline deploy preflight
+        run: node infra/scripts/deploy-preflight.mjs --env "$TARGET" --offline
+
+      - name: Check Cloudflare auth
+        run: npx wrangler whoami
+
+      - name: Apply ordered D1 migrations and verify required schema
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+        run: |
+          if [ "$TARGET" = production ]; then
+            BASELINE=infra/release/baselines/production.json
+          else
+            BASELINE=infra/release/baselines/staging.json
+          fi
+          DB_ID="$(python3 - "$BASELINE" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as source:
+              print(json.load(source)["databaseId"])
+          PY
+          )"
+          : "${DB_ID:?D1 baseline must declare its database ID}"
+          # Run 46462688813 failed with its 0312 migration transaction rolled back; its
+          # exact staging lock is reconciled only if the durable 0312 receipt is still absent.
+          if [ "$TARGET" = staging ]; then
+            python3 infra/scripts/release_migrations.py \
+              --environment "$TARGET" \
+              --database-id "$DB_ID" \
+              --reconcile-stale-staging-lock \
+              --inspect-migration 0312_usage_events_token_split.sql \
+              --expected-lock-owner "Deploy (launch stack)-46462688813" \
+              --expected-last-error "Wrangler exited 1" \
+              --expected-lock-acquired-at "2026-11-30 16:31:31" \
+              --baseline "$BASELINE" \
+              --wrangler npx wrangler
+          fi
+          python3 infra/scripts/release_migrations.py \
+            --environment "$TARGET" \
+            --database-id "$DB_ID" \
+            --inspect-lock \
+            --inspect-migration 0312_usage_events_token_split.sql \
+            --baseline "$BASELINE" \
+            --wrangler npx wrangler
+          python3 infra/scripts/release_migrations.py \
+            --environment "$TARGET" \
+            --database-id "$DB_ID" \
+            --execution-id "${GITHUB_WORKFLOW}-${GITHUB_RUN_ID}" \
+            --baseline "$BASELINE" \
+            --wrangler npx wrangler
+          npx wrangler d1 execute "$DB_ID" \
+            --command="SELECT operation_id,status,provider_receipt_id FROM space_member_invitation_email_outbox LIMIT 0" \
+            --remote
+          npx wrangler d1 execute "$DB_ID" \
+            --command="SELECT input_tokens,output_tokens FROM usage_events LIMIT 0" \
+            --remote
+          npx wrangler d1 execute "$DB_ID" \
+            --command="SELECT payer_user_id,bot_owner_id,group_id FROM llm_token_reservations LIMIT 0" \
+            --remote
+          npx wrangler d1 execute "$DB_ID" \
+            --command="SELECT payer_user_id,bot_owner_id,group_id FROM usage_events LIMIT 0" \
+            --remote
+          npx wrangler d1 execute "$DB_ID" \
+            --command="SELECT id,revision,body_json,archived FROM plan_classes LIMIT 0" \
+            --remote
+          npx wrangler d1 execute "$DB_ID" \
+            --command="SELECT id,revision,body_json FROM plan_class_revisions LIMIT 0" \
+            --remote
+          npx wrangler d1 execute "$DB_ID" \
+            --command="SELECT account FROM sandbox_executions LIMIT 0" \
+            --remote
+
+      # Owner-approved (2026-12-02): staging Workers get their keys from this repository's GitHub
+      # secrets, so nobody pastes them by hand. Values go to wrangler on stdin and are never printed.
+      # A GitHub secret that is not set is skipped. Never runs for production.
+      - name: Sync staging Worker secrets from GitHub secrets
+        if: env.TARGET == 'staging' && github.event_name == 'workflow_dispatch' && inputs.sync_secrets
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          CF_API_TOKEN_VALUE: ${{ secrets.CF_API_TOKEN }}
+          CF_ANALYTICS_API_TOKEN_VALUE: ${{ secrets.CF_ANALYTICS_API_TOKEN || secrets.CF_API_TOKEN }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: |
+          put() { # put <secret name> <value env var> <worker script>...
+            local name="$1" var="$2"; shift 2
+            if [ -z "${!var}" ]; then echo "skip $name: GitHub secret not set"; return 0; fi
+            for script in "$@"; do
+              printf '%s' "${!var}" | npx wrangler secret put "$name" --name "$script" > /dev/null
+              echo "set $name on $script"
+            done
+          }
+          put OPENROUTER_API_KEY OPENROUTER_API_KEY naelao-agents-staging naelao-spaces-staging naelao-knowledge-staging
+          put CF_API_TOKEN CF_API_TOKEN_VALUE naelao-workflows-staging
+          put CF_ANALYTICS_API_TOKEN CF_ANALYTICS_API_TOKEN_VALUE naelao-analytics-staging
+          put RESEND_API_KEY RESEND_API_KEY naelao-notifications-staging
+
+      - name: Deploy Workers
+        run: |
+          docker info > /dev/null
+          infra/scripts/deploy-all-workers.sh "$TARGET"
+
+      - name: Deploy shell and dashboard (Pages)
+        if: github.event_name == 'push' || inputs.frontends
+        run: infra/scripts/deploy-frontends.sh "$TARGET"
+
+      - name: Health probe
+        run: |
+          if [ "$TARGET" = production ]; then API=https://api.naelao.com; else API=https://naelao-router-staging.crzzphillip.workers.dev; fi
+          body="$(curl -fsS "$API/health/dependencies")"
+          echo "$body"
+          echo "$body" | python3 -c "import json,sys; j=json.load(sys.stdin); sys.exit(0 if j.get('ok') and j.get('failed',1)==0 else 1)"
+          echo "### $TARGET: /health/dependencies ok" >> "$GITHUB_STEP_SUMMARY"

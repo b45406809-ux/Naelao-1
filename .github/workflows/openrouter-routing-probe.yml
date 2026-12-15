@@ -1,0 +1,55 @@
+name: OpenRouter routing probe
+# Measures GLM 5.3 Flash latency, provider choice and tool-call correctness under different
+# OpenRouter provider-routing settings. Disabled until every attempt is admitted and reconciled
+# through the shared spend ledger; the earlier "few cents" estimate is not a budget gate.
+on:
+  workflow_dispatch:
+    inputs:
+      trials:
+        description: Trials per routing variant
+        default: "3"
+        required: true
+      mode:
+        description: routing or tiers
+        default: "tiers"
+        required: true
+      reservation_id:
+        description: Pushed spend ledger reservation ID
+        required: true
+        type: string
+      reservation_commit:
+        description: Commit containing the pushed reservation
+        required: true
+        type: string
+  push:
+    branches: [Mcbt5s-Backup-2, ccr-f0eba57a-z1ovyr]
+    paths: [scripts/openrouter-routing-probe.mjs, .github/workflows/openrouter-routing-probe.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    # Re-enable only after the runner enforces a pushed reservation and measured settlement.
+    if: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run only with a pushed bounded reservation
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          TRIALS: ${{ inputs.trials }}
+          PROBE_MODE: ${{ inputs.mode }}
+          RESERVATION_ID: ${{ inputs.reservation_id }}
+          RESERVATION_COMMIT: ${{ inputs.reservation_commit }}
+        run: node scripts/qa/run-openrouter-routing-probe.mjs run "$TRIALS" "$PROBE_MODE" "$RESERVATION_ID" "$RESERVATION_COMMIT"
+      - name: Export settlement or uncertainty ledger
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openrouter-routing-probe-spend-ledger
+          path: docs/quality/spend-ledger.jsonl
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,703 @@
+{
+  "captured_at": "2026-12-02T23:38:22.917Z",
+  "routes": [
+    {
+      "route": "/p/naelao/dashboard",
+      "final_url": "/dashboard",
+      "status": 200,
+      "title": "Naelao",
+      "text": "Loading…",
+      "headings": [],
+      "buttons": [],
+      "failed": [],
+      "writes": [],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/dashboard/assistant",
+      "final_url": "/dashboard/assistant",
+      "status": 200,
+      "title": "Naelao",
+      "text": "›\nN2\nVerify your email address to confirm account ownership.\nVerify now\nDashboard / Space bot\nSpace bot settings\nHow the assistant for Naelao behaves — what it may do on its own, and which model it thinks with.\n\nLoading…\n\nAutonomy\n\nChoose the default approval behavior. This setting does not add capabilities or bypass role, scope, budget, or separate approval checks.\n\nActions require approval unless another server-side policy applies.\nAsk first\nAsk before actions unless they are explicitly pre-approved below. Granted tools and budget limits still apply.\nCurrent\nRun within limits\nRun without an extra prompt within granted tools and configured limits. Separate approval gates still apply.\nUSE THIS\nActions it never needs to ask about\n\nAdd an action here and the assistant stops asking about it. ",
+      "headings": [
+        "Autonomy",
+        "Actions it never needs to ask about",
+        "Shell commands",
+        "Model",
+        "Effort",
+        "Your own AI keys"
+      ],
+      "buttons": [
+        "›",
+        "New Session",
+        "Sessions",
+        "New session",
+        "Project threads",
+        "Switch to dark mode",
+        "Open menu",
+        "Verify now",
+        "Ask first\nAsk before actions unless they are explicitly pre-approved below. Granted tools and budget limits still apply.\nCurrent",
+        "Run within limits\nRun without an extra prompt within granted tools and configured limits. Separate approval gates still apply.\nUSE THIS",
+        "Add",
+        "USE THIS",
+        "USE THIS",
+        "USE THIS"
+      ],
+      "failed": [],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        },
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/bots",
+      "final_url": "/bots",
+      "status": 200,
+      "title": "Naelao",
+      "text": "›\nN2\nVerify your email address to confirm account ownership.\nVerify now\nProject Bots\nInternal planners for your projects. Each Bot uses the project’s own threads, knowledge, permissions, and workspace.\nNew bot\nProject Bots use the same planner and worker system as the Space Assistant, scoped to one project. Customer-facing channel handlers are separate extensions and never open these internal threads.\n\nLoading project Bots…",
+      "headings": [],
+      "buttons": [
+        "›",
+        "New Session",
+        "Sessions",
+        "New session",
+        "Project threads",
+        "Switch to dark mode",
+        "Open menu",
+        "Verify now",
+        "New bot"
+      ],
+      "failed": [],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/discover",
+      "final_url": "/discover",
+      "status": 404,
+      "title": "404: This page could not be found.",
+      "text": "404\nThis page could not be found.",
+      "headings": [
+        "404",
+        "This page could not be found."
+      ],
+      "buttons": [],
+      "failed": [
+        {
+          "status": 404,
+          "path": "/discover"
+        }
+      ],
+      "writes": [],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/workers",
+      "final_url": "/workers",
+      "status": 404,
+      "title": "404: This page could not be found.",
+      "text": "404\nThis page could not be found.",
+      "headings": [
+        "404",
+        "This page could not be found."
+      ],
+      "buttons": [],
+      "failed": [
+        {
+          "status": 404,
+          "path": "/workers"
+        }
+      ],
+      "writes": [],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/extensions",
+      "final_url": "/extensions",
+      "status": 200,
+      "title": "Naelao",
+      "text": "›\nN2\nVerify your email address to confirm account ownership.\nVerify now\nExtensions\n\nSpace-shared tools and canvases installed from templates or the extension catalog.\n\nLoading installed extensions…",
+      "headings": [
+        "Extensions"
+      ],
+      "buttons": [
+        "›",
+        "New Session",
+        "Sessions",
+        "New session",
+        "Project threads",
+        "Switch to dark mode",
+        "Open menu",
+        "Verify now"
+      ],
+      "failed": [],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/analytics",
+      "final_url": "/analytics",
+      "status": 200,
+      "title": "Naelao",
+      "text": "›\nN2\nVerify your email address to confirm account ownership.\nVerify now\nAnalytics\nCredit usage, agent runs, and background activity.\n7d\n30d\n90d\nCREDITS USED\n0\nAGENT RUNS\n0\nAcross 0 agents\nSUCCESS RATE\n—\n0 failed of 0\nTOKENS USED\n0\nThis period\nDELEGATED WORK\nCOMPLETED WITHOUT APPROVAL\n—\n0 of 0 tracked completions\nAPPROVAL-INTERRUPTED RUNS\n0\nCompleted or failed runs that requested an approval\nAPPROVAL REQUESTS\n0\nHuman decisions requested in this period\n\nThese figures use recorded approval events as the human-intervention signal. Browser challenges and ordinary clarification questions are not counted as approvals.\n\nRECOVERY AND SAFETY\nAVERAGE COMPLETION TIME\n—\nElapsed time for completed runs with timing data\nRECOVERED RUNS\n0\nBrowser page changes recovered by re-observing\nRECOVERY RATE\n—\nRecov",
+      "headings": [],
+      "buttons": [
+        "›",
+        "New Session",
+        "Sessions",
+        "New session",
+        "Project threads",
+        "Switch to dark mode",
+        "Open menu",
+        "Verify now",
+        "7d",
+        "30d",
+        "90d"
+      ],
+      "failed": [],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/knowledge",
+      "final_url": "/knowledge",
+      "status": 200,
+      "title": "Naelao",
+      "text": "›\nN2\nVerify your email address to confirm account ownership.\nVerify now\nKnowledge\nWhat the assistant can look up while it works — curated documents, not a chat attachment.\nSearch\nAdd document\nDOCUMENTS\n\nNothing here yet. Add a document the assistant should know about — it becomes searchable across every conversation, not just one.",
+      "headings": [],
+      "buttons": [
+        "›",
+        "New Session",
+        "Sessions",
+        "New session",
+        "Project threads",
+        "Switch to dark mode",
+        "Open menu",
+        "Verify now",
+        "Search",
+        "Add document"
+      ],
+      "failed": [],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/connectors",
+      "final_url": "/connectors",
+      "status": 200,
+      "title": "Naelao",
+      "text": "›\nN2\nVerify your email address to confirm account ownership.\nVerify now\nLoading…",
+      "headings": [],
+      "buttons": [
+        "›",
+        "New Session",
+        "Sessions",
+        "New session",
+        "Project threads",
+        "Switch to dark mode",
+        "Open menu",
+        "Verify now"
+      ],
+      "failed": [],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/workflows",
+      "final_url": "/workflows",
+      "status": 200,
+      "title": "Naelao",
+      "text": "›\nN2\nVerify your email address to confirm account ownership.\nVerify now\nWorkflows\n\nBuild workflows and schedule recurring work for each project’s internal planner. External channel conversations are handled by installed project extensions.\n\nProject\nSpace\nCompose a workflow plan\n\nArrange bounded tool steps and save the generated workflow draft to this project. Only project owners and admins can save. Saving does not grant a capability, execute a step, or schedule it.\n\nTo pass a prior result into a later step, use a JSON argument such as {\"$workflowRef\":\"step-id#/result/key\"}. References may point only to earlier steps; they use JSON Pointer paths and support no expressions.\n\nWorkflow name\nStep 1\nStep ID\nCapability operation\nArguments (JSON object)\nOffline mock output (JSON)This static resul",
+      "headings": [
+        "Workflows",
+        "Compose a workflow plan"
+      ],
+      "buttons": [
+        "›",
+        "New Session",
+        "Sessions",
+        "New session",
+        "Project threads",
+        "Switch to dark mode",
+        "Open menu",
+        "Verify now",
+        "Remove step",
+        "Add step",
+        "Run offline mock",
+        "Validate and save draft",
+        "+ New"
+      ],
+      "failed": [],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/notifications",
+      "final_url": "/notifications",
+      "status": 200,
+      "title": "Naelao",
+      "text": "›\nN2\nVerify your email address to confirm account ownership.\nVerify now\nNotifications\nWhat your assistant and its agents want you to know about. An approval waiting on you shows here too — click through to Approvals to actually decide it.\nShow read too\n\nNothing unread. You're caught up.",
+      "headings": [],
+      "buttons": [
+        "›",
+        "New Session",
+        "Sessions",
+        "New session",
+        "Project threads",
+        "Switch to dark mode",
+        "Open menu",
+        "Verify now",
+        "Show read too"
+      ],
+      "failed": [],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/usage",
+      "final_url": "/usage",
+      "status": 200,
+      "title": "Naelao",
+      "text": "›\nN2\nVerify your email address to confirm account ownership.\nVerify now\nUsage\nWhat this Space has used. Usage is recorded only; you are not charged from this page.\nThis month\nLast 30 days\nNo usage recorded in this period yet.",
+      "headings": [],
+      "buttons": [
+        "›",
+        "New Session",
+        "Sessions",
+        "New session",
+        "Project threads",
+        "Switch to dark mode",
+        "Open menu",
+        "Verify now",
+        "This month",
+        "Last 30 days"
+      ],
+      "failed": [],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/plan",
+      "final_url": "/plan",
+      "status": 200,
+      "title": "Naelao",
+      "text": "›\nN2\nVerify your email address to confirm account ownership.\nVerify now\nPlan\nChoose the plan that fits how you use this Space. Your plan sets capacity, models and monthly credits.\nNo plan yet. Pick one below to get monthly credits and capacity.\nThis template doesn't offer plans.\nBUY CREDITS\nExtra credits are used after your plan credits and roll over for 12 months.\n1,000\ncredits for $12\nComing soon\n5,000\ncredits for $55\nComing soon\n20,000\ncredits for $200\nComing soon",
+      "headings": [],
+      "buttons": [
+        "›",
+        "New Session",
+        "Sessions",
+        "New session",
+        "Project threads",
+        "Switch to dark mode",
+        "Open menu",
+        "Verify now",
+        "Coming soon",
+        "Coming soon",
+        "Coming soon"
+      ],
+      "failed": [],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/settings",
+      "final_url": "/settings",
+      "status": 200,
+      "title": "Naelao",
+      "text": "›\nN2\nVerify your email address to confirm account ownership.\nVerify now\nGeneral\nMembers\nConnected Apps\nAI & Models\nPersonal\nAssistant channels\n\nEmail is included for Space and Project assistants unless disabled. Phone is optional and supports calls and messaging; a number is purchased only after you accept its quote.\n\nMy Space assistant\nDefaults for Project assistants\nExported template: Space assistant defaults\nExported template: Project assistant defaults\nchat\nemail\nwhatsapp\ntelegram\nslack\ndiscord\nPhone: calls, SMS and MMS\nPhone onboarding prompt\nOptional\nRecommended by template\nRequired for this template’s phone workflows\n\nEnabling a channel makes it available. Connected accounts and phone numbers still need setup. Changing these preferences does not release existing numbers.\n\nThis assis",
+      "headings": [
+        "Assistant channels",
+        "Assistant voice settings",
+        "Space archives and key rotation"
+      ],
+      "buttons": [
+        "›",
+        "New Session",
+        "Sessions",
+        "New session",
+        "Project threads",
+        "Switch to dark mode",
+        "Open menu",
+        "Verify now",
+        "Use inherited defaults",
+        "Preview disclosure",
+        "Use template default (Guided)",
+        "Create encrypted full archive",
+        "Start rotation"
+      ],
+      "failed": [],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/agents",
+      "final_url": "/agents",
+      "status": 200,
+      "title": "Naelao",
+      "text": "›\nN2\nVerify your email address to confirm account ownership.\nVerify now\nWorkers\nThe specialist workers in Naelao, alongside your assistant. Open one to set what it may do on its own.\nCreate domain worker\n+ Create custom worker\nNaelao Agent\nNaelao Space Assistant\nConfigure →",
+      "headings": [],
+      "buttons": [
+        "›",
+        "New Session",
+        "Sessions",
+        "New session",
+        "Project threads",
+        "Switch to dark mode",
+        "Open menu",
+        "Verify now",
+        "Create domain worker",
+        "+ Create custom worker"
+      ],
+      "failed": [],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/agents/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4%3Anaelao-agent",
+      "final_url": "/agents/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4%3Anaelao-agent",
+      "status": 200,
+      "title": "Naelao",
+      "text": "›\nN2\nVerify your email address to confirm account ownership.\nVerify now\nAgents / Naelao Agent\nNaelao Agent\nNaelao Space Assistant\nAutonomy\n\nWhether this agent checks with a human before it does something with real consequences, independently of the rest of the space.\n\nAsk first\nPrompts before actions unless they are explicitly pre-approved. Granted tools and budget limits still apply.\nCurrent\nRun within limits\nRuns without an extra prompt within its granted tools and configured limits. Separate approval gates still apply.\nUSE THIS\nActions it never needs to ask about\n\nNamed exactly as they appear on an approval request. Anything here runs without interrupting anyone.\n\nEvery action is confirmed before it happens.\nAdd\nBrowse all 277 available tools\nAbout this agent\n\nWhere it came from and wha",
+      "headings": [
+        "Autonomy",
+        "Actions it never needs to ask about",
+        "About this agent"
+      ],
+      "buttons": [
+        "›",
+        "New Session",
+        "Sessions",
+        "New session",
+        "Project threads",
+        "Switch to dark mode",
+        "Open menu",
+        "Verify now",
+        "Ask first\nPrompts before actions unless they are explicitly pre-approved. Granted tools and budget limits still apply.\nCurrent",
+        "Run within limits\nRuns without an extra prompt within its granted tools and configured limits. Separate approval gates still apply.\nUSE THIS",
+        "Add",
+        "Browse all 277 available tools"
+      ],
+      "failed": [],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/projects",
+      "final_url": "/projects",
+      "status": 200,
+      "title": "Naelao",
+      "text": "›\nN2\nVerify your email address to confirm account ownership.\nVerify now\nLoading…",
+      "headings": [],
+      "buttons": [
+        "›",
+        "New Session",
+        "Sessions",
+        "New session",
+        "Project threads",
+        "Switch to dark mode",
+        "Open menu",
+        "Verify now"
+      ],
+      "failed": [],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/projects/all",
+      "final_url": "/projects/all",
+      "status": 200,
+      "title": "Naelao",
+      "text": "›\nN2\nVerify your email address to confirm account ownership.\nVerify now\nAll Projects\nWorkspaces your agents access through threads.\nNew Project\nSpace\nYour Space bot — sees every project and manages the Space. Chats here are private to you.\nUnlimited threads",
+      "headings": [],
+      "buttons": [
+        "›",
+        "New Session",
+        "Sessions",
+        "New session",
+        "Project threads",
+        "Switch to dark mode",
+        "Open menu",
+        "Verify now",
+        "New Project"
+      ],
+      "failed": [],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87",
+      "final_url": "/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87",
+      "status": 200,
+      "title": "Naelao",
+      "text": "›\nN2\nVerify your email address to confirm account ownership.\nVerify now\nLoading…",
+      "headings": [],
+      "buttons": [
+        "›",
+        "New Session",
+        "Sessions",
+        "New session",
+        "Project threads",
+        "Switch to dark mode",
+        "Open menu",
+        "Verify now"
+      ],
+      "failed": [
+        {
+          "status": 401,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/kb/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87/sources/website/crawl/capability"
+        },
+        {
+          "status": 401,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87/usage"
+        },
+        {
+          "status": 401,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87/space-shared-channel-knowledge"
+        },
+        {
+          "status": 401,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/kb/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87/external-publications"
+        }
+      ],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87/threads/03fd72c7-8fc3-402a-9d73-3d65d22e155d",
+      "final_url": "/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87/threads/03fd72c7-8fc3-402a-9d73-3d65d22e155d",
+      "status": 200,
+      "title": "Naelao",
+      "text": "›\nN2\nVerify your email address to confirm account ownership.\nVerify now\nLoading…",
+      "headings": [],
+      "buttons": [
+        "›",
+        "New Session",
+        "Sessions",
+        "New session",
+        "Project threads",
+        "Switch to dark mode",
+        "Open menu",
+        "Verify now"
+      ],
+      "failed": [
+        {
+          "status": 404,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/kb/documents"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/inbox/approvals"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/threads"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/threads/03fd72c7-8fc3-402a-9d73-3d65d22e155d"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5e6dd7ed-966d-40a6-8021-1cb90bd9c21e/product-users/me"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/inbox/approvals"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/threads"
+        }
+      ],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/sessions",
+      "final_url": "/sessions",
+      "status": 200,
+      "title": "Naelao",
+      "text": "Loading…",
+      "headings": [],
+      "buttons": [],
+      "failed": [
+        {
+          "status": 429,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/threads"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/threads/03fd72c7-8fc3-402a-9d73-3d65d22e155d"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5e6dd7ed-966d-40a6-8021-1cb90bd9c21e/product-users/me"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5e6dd7ed-966d-40a6-8021-1cb90bd9c21e/my-spaces"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5e6dd7ed-966d-40a6-8021-1cb90bd9c21e/product-users/me/active-space"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5e6dd7ed-966d-40a6-8021-1cb90bd9c21e/product-users/me"
+        }
+      ],
+      "writes": [],
+      "errors": []
+    },
+    {
+      "route": "/p/naelao/threads",
+      "final_url": "/threads",
+      "status": 200,
+      "title": "Naelao",
+      "text": "Loading…",
+      "headings": [],
+      "buttons": [],
+      "failed": [
+        {
+          "status": 429,
+          "path": "/v1/spaces/5e6dd7ed-966d-40a6-8021-1cb90bd9c21e/my-spaces"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5e6dd7ed-966d-40a6-8021-1cb90bd9c21e/product-users/me/active-space"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5e6dd7ed-966d-40a6-8021-1cb90bd9c21e/product-users/me"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5e6dd7ed-966d-40a6-8021-1cb90bd9c21e/product-users/me"
+        },
+        {
+          "status": 500,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        },
+        {
+          "status": 500,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/projects"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5e6dd7ed-966d-40a6-8021-1cb90bd9c21e/product-users/me"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/threads"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/inbox/approvals"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/inbox/approvals"
+        },
+        {
+          "status": 429,
+          "path": "/v1/spaces/5e6dd7ed-966d-40a6-8021-1cb90bd9c21e/product-users/me/active-space"
+        }
+      ],
+      "writes": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "errors": []
+    }
+  ]
+}

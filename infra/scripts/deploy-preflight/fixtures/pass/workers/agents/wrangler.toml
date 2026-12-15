@@ -1,0 +1,13 @@
+name = "naelao-agents"
+main = "src/index.ts"
+# wrangler secret put NAELAO_AIG_TOKEN
+[env.staging]
+vars = { ENVIRONMENT = "staging" }
+[[env.staging.services]]
+binding = "SPACES_WORKER"
+service = "naelao-spaces-staging"
+[env.production]
+vars = { ENVIRONMENT = "production" }
+[[env.production.services]]
+binding = "SPACES_WORKER"
+service = "naelao-spaces-production"

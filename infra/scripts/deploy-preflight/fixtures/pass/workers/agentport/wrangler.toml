@@ -1,0 +1,13 @@
+name = "agentport-api"
+main = "src/index.ts"
+workers_dev = false
+[env.staging]
+vars = { ENVIRONMENT = "staging" }
+[[env.staging.routes]]
+pattern = "agentport-staging.naelao.com/*"
+zone_name = "naelao.com"
+[env.production]
+vars = { ENVIRONMENT = "production" }
+[[env.production.routes]]
+pattern = "agentport.naelao.com/*"
+zone_name = "naelao.com"

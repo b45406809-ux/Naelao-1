@@ -1,0 +1,113 @@
+/**
+ * A real in-memory SQLite engine (Node's built-in `node:sqlite`, Node 22+) wrapped to look
+ * like a Durable Object's `ctx.storage.sql` (the `SqlStorage` interface from @naelao/db /
+ * @cloudflare/workers-types: `.exec(query, ...params)` returning `{ toArray() }`).
+ *
+ * This lets DO classes (SpaceDO, NaelaoAgentDO, ...) be unit-tested by running their REAL
+ * `applyMigrations`/SQL against a real engine, instead of hand-rolling a regex-matching fake
+ * per test file (fragile — see memory-os.test.ts's fakeSql, kept as-is since it predates this
+ * helper, but new DO tests should prefer this).
+ */
+import { createRequire } from "node:module";
+
+// Vite's builtin-module allowlist predates node:sqlite (still experimental as of Node 22),
+// so a static `import ... from "node:sqlite"` gets mis-resolved as a bare package by Vite's
+// dev-transform pipeline. Routing through Node's own `require` sidesteps Vite entirely.
+const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
+
+export interface DOSqlStorage {
+  exec<T = unknown>(query: string, ...params: unknown[]): { toArray(): T[]; rowsWritten: number };
+}
+
+/** ctx.storage's JS transaction API — real Cloudflare DO SQLite storage requires
+ *  transactionSync()/transaction() instead of raw SQL BEGIN/COMMIT (see @naelao/db's
+ *  applyMigrations). node:sqlite has no such restriction, so this wraps the closure in a
+ *  real transaction against the same in-memory engine, which is a true test double —
+ *  a thrown exception rolls back exactly like the real API's own guarantee. */
+export interface DOStorage {
+  sql: DOSqlStorage;
+  transactionSync<T>(closure: () => T): T;
+  deleteAll(): Promise<void>;
+  getAlarm(): Promise<number | null>;
+  setAlarm(scheduledTime: number | Date): Promise<void>;
+  deleteAlarm(): Promise<void>;
+}
+
+function buildStorage(db: InstanceType<typeof DatabaseSync>): DOStorage {
+  let alarm: number | null = null;
+  const sql: DOSqlStorage = {
+    exec(query: string, ...params: unknown[]) {
+      const trimmed = query.trim();
+      // A SELECT always goes through a prepared statement, REGARDLESS of param count — a
+      // param-less "SELECT * FROM t" (no WHERE-clause placeholders) is a legitimate query real
+      // DO SqlStorage.exec() returns rows for (see SpaceTypeRegistryDO's `GET /types`, which
+      // does exactly this). The old `params.length === 0` branch below used to swallow this
+      // case into the DDL path (db.exec() executes but discards results), silently returning
+      // empty rows for any param-less SELECT.
+      // PRAGMA table_info is a read operation too. node:sqlite's db.exec() executes it but
+      // discards the rows, which made TaskDO's additive project_id migration think the column
+      // was missing and try to add a column already present in its CREATE TABLE statement.
+      if (/^(?:select|pragma\s+table_info\b|explain\s+query\s+plan\b)/i.test(trimmed)) {
+        return { toArray: () => db.prepare(trimmed).all(...(params as never[])) as never[], rowsWritten: 0 };
+      }
+      // INSERT/UPDATE/DELETE ... RETURNING yields rows on real DO SQLite (production uses it to claim rows,
+      // because DO rowsWritten also counts index writes and cannot mean "rows changed").
+      if (/\breturning\b/i.test(trimmed) && /^(?:insert|update|delete|replace)\b/i.test(trimmed)) {
+        const rows = db.prepare(trimmed).all(...(params as never[])) as never[];
+        return { toArray: () => rows, rowsWritten: rows.length };
+      }
+      if (params.length === 0) {
+        // Multi-statement DDL (CREATE TABLE; ...; ALTER ...), or a single non-SELECT statement
+        // with no placeholders (e.g. "DELETE FROM buckets"). Real CF DO SQLite storage rejects
+        // PRAGMA journal_mode/synchronous changes and raw BEGIN/SAVEPOINT/COMMIT transaction
+        // control outright — production code must never send these (see CLAUDE.md's "DO SQLite
+        // Pattern" and @naelao/db's applyMigrations, which now uses transactionSync() below
+        // instead of raw SQL). Stripped here defensively in case a stray one shows up anyway.
+        const stripped = trimmed.replace(/PRAGMA\s+(journal_mode|synchronous)\s*=\s*\w+\s*;?/gi, "");
+        db.exec(stripped);
+        return { toArray: () => [], rowsWritten: 0 };
+      }
+      const stmt = db.prepare(trimmed);
+      const result = stmt.run(...(params as never[]));
+      return { toArray: () => [], rowsWritten: Number(result.changes ?? 0) };
+    },
+  };
+  return {
+    sql,
+    transactionSync<T>(closure: () => T): T {
+      db.exec("BEGIN");
+      try {
+        const result = closure();
+        db.exec("COMMIT");
+        return result;
+      } catch (err) {
+        db.exec("ROLLBACK");
+        throw err;
+      }
+    },
+    async deleteAll() {
+      db.exec("PRAGMA foreign_keys=OFF");
+      const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as Array<{ name: string }>;
+      for (const { name } of tables) db.exec(`DROP TABLE IF EXISTS "${name.replaceAll('"', '""')}"`);
+      const views = db.prepare("SELECT name FROM sqlite_master WHERE type='view'").all() as Array<{ name: string }>;
+      for (const { name } of views) db.exec(`DROP VIEW IF EXISTS "${name.replaceAll('"', '""')}"`);
+      db.exec("PRAGMA foreign_keys=ON");
+      alarm = null;
+    },
+    async getAlarm() { return alarm; },
+    async setAlarm(scheduledTime: number | Date) { alarm = scheduledTime instanceof Date ? scheduledTime.getTime() : scheduledTime; },
+    async deleteAlarm() { alarm = null; },
+  };
+}
+
+/** Back-compat: most call sites only ever needed `.sql` (ctx.storage.sql). Prefer
+ *  createDOStorage() for any DO whose ensureInit() calls applyMigrations (SpaceDO,
+ *  ProductUserDO) — it needs ctx.storage.transactionSync, not just ctx.storage.sql. */
+export function createDOSqlStorage(): DOSqlStorage {
+  return buildStorage(new DatabaseSync(":memory:")).sql;
+}
+
+/** Full ctx.storage double: { sql, transactionSync }, backed by one shared in-memory engine. */
+export function createDOStorage(): DOStorage {
+  return buildStorage(new DatabaseSync(":memory:"));
+}

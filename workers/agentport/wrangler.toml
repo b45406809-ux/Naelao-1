@@ -1,0 +1,72 @@
+name = "agentport-api"
+main = "src/index.ts"
+compatibility_date = "2026-09-29"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+
+[[d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform"
+database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+migrations_dir = "../../infra/migrations"
+
+# MS-35: email is provisioned and sent by Naelao Email (workers/email) over this binding. AgentPort has no
+# send_email binding, no email() handler and no email domain variables of its own any more.
+[[services]]
+binding = "NAELAO_EMAIL"
+service = "naelao-email"
+
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+PLATFORM_APEX = "naelao.com"
+ENVIRONMENT = "development"
+AGENTPORT_ISSUER = "https://agentport.naelao.com"
+# Inbox domains are Naelao Email's (NAELAO_EMAIL_DOMAINS in workers/email). Keep false until Naelao Email is enabled.
+EMAIL_PROVISIONING_ENABLED = "false"
+AGENTPORT_ORG_LINK_ENABLED = "false"
+# AgentPort owns its developer JWT secret. Configure it and PLATFORM_SECRET via Wrangler secrets.
+# wrangler secret put AGENTPORT_JWT_SECRET; wrangler secret put PLATFORM_SECRET
+
+[env.staging]
+vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", AGENTPORT_ISSUER = "https://agentport-staging.naelao.com", EMAIL_PROVISIONING_ENABLED = "false", AGENTPORT_ORG_LINK_ENABLED = "false" }
+[env.staging.triggers]
+crons = ["* * * * *"]
+[[env.staging.d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform-staging"
+database_id = "739edf99-bbd5-4038-9e75-20f04c6fa9cd"
+migrations_dir = "../../infra/migrations"
+[[env.staging.services]]
+binding = "NAELAO_EMAIL"
+service = "naelao-email-staging"
+[[env.staging.routes]]
+pattern = "agentport-staging.naelao.com"
+custom_domain = true
+
+[env.production]
+vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "production", AGENTPORT_ISSUER = "https://agentport.naelao.com", EMAIL_PROVISIONING_ENABLED = "false", AGENTPORT_ORG_LINK_ENABLED = "false" }
+[env.production.triggers]
+crons = ["* * * * *"]
+[[env.production.d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform-production"
+database_id = "68b9a0a0-98b2-407c-8b67-56e28b20abbb"
+migrations_dir = "../../infra/migrations"
+[[env.production.services]]
+binding = "NAELAO_EMAIL"
+service = "naelao-email-production"
+[[env.production.routes]]
+pattern = "agentport.naelao.com"
+custom_domain = true
+
+# NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+[observability]
+enabled = true
+
+[env.staging.observability]
+enabled = true
+
+[env.production.observability]
+enabled = true

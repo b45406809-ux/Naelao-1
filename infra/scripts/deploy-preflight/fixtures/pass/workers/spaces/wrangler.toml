@@ -1,0 +1,16 @@
+name = "naelao-spaces"
+main = "src/index.ts"
+workers_dev = false
+# wrangler secret put NAELAO_DASHBOARD_TENANT_ID
+[env.staging]
+vars = { ENVIRONMENT = "staging", PLATFORM_APEX = "naelao.com" }
+[[env.staging.d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform-staging"
+database_id = "00000000-0000-0000-0000-000000000001"
+[env.production]
+vars = { ENVIRONMENT = "production", PLATFORM_APEX = "naelao.com" }
+[[env.production.d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform-production"
+database_id = "00000000-0000-0000-0000-000000000002"

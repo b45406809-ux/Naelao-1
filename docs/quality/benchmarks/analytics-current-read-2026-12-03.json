@@ -1,0 +1,23 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "route": "/p/naelao/analytics",
+  "document_status": 200,
+  "window": "7d",
+  "metrics": {
+    "credits_used": 8,
+    "agent_runs": 8,
+    "successful_runs": 6,
+    "failed_runs": 2,
+    "success_rate_percent": 75,
+    "tokens_used_display": "507.5k",
+    "delegated_completions_without_approval": "6 of 6",
+    "approval_interrupted_runs": 0,
+    "approval_requests": 2,
+    "projects": 1,
+    "threads": 11
+  },
+  "failed_requests": [],
+  "source_notes": "8 runs match the completed/failed T01,T02,T04-T09 records; T03 is awaiting clarification and T10 was not submitted. Earlier 2026-12-02 zero snapshot is retained as a freshness/intermittency observation.",
+  "model_call": false
+}

@@ -1,0 +1,23 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "test_data_created_in_qa_space": {
+    "name": "QA Lab Subspace A",
+    "subspace_id": "724a4e6d-0c31-497a-aa39-8128cecc5365",
+    "parent_space_id": "5ba7f270-001e-4e73-9f8c-d67a6c50bcf4",
+    "linked_project_id": "24c5d0ce-eac3-4956-af43-ab098bbd2a87"
+  },
+  "navigation": {
+    "project_link": "/p/naelao/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/departments/724a4e6d-0c31-497a-aa39-8128cecc5365",
+    "final_path": "/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/departments/724a4e6d-0c31-497a-aa39-8128cecc5365",
+    "http_status": 200
+  },
+  "read_only_api_checks": [
+    { "path": "/v1/spaces/{spaceId}/sub-spaces/{subspaceId}/projects", "status": 200 },
+    { "path": "/v1/spaces/{spaceId}/subspace-blackboard/routes", "status": 200 },
+    { "path": "/v1/spaces/{spaceId}/sub-spaces", "status": 200 }
+  ],
+  "visible_state": "Subspace title and associated-project section rendered; no active sibling routes are visible.",
+  "actions_not_taken": ["No blackboard route was created", "No message or broadcast was published", "No permission was changed"],
+  "evidence": "evidence/subspace-detail-2026-12-03.png"
+}

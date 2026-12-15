@@ -1,0 +1,89 @@
+{
+ "id": "market-report",
+ "title": "Weekly market report",
+ "company": "Orbitly (fictional SaaS) vs fictional competitors",
+ "goal": "Produce the weekly competitive report for a fictional scheduling-software company.",
+ "steps": [
+  {
+   "phase": "plan",
+   "title": "Planner builds the plan",
+   "kind": "list",
+   "items": [
+    "Review activity from three fictional competitors: Calendrix, TimeNest, Slotwise",
+    "Collect pricing, product and hiring changes for the week",
+    "Compare against Orbitly's own metrics",
+    "Write an executive report with 3 recommendations"
+   ]
+  },
+  {
+   "phase": "workers",
+   "title": "Workers run in parallel",
+   "kind": "workers",
+   "items": [
+    {
+     "name": "Pricing tracker",
+     "log": "Checked 3 pricing pages; 1 change found (Slotwise)"
+    },
+    {
+     "name": "Product watcher",
+     "log": "Read 3 changelogs; 4 notable releases"
+    },
+    {
+     "name": "Hiring scanner",
+     "log": "Counted open roles per company"
+    },
+    {
+     "name": "Report writer",
+     "log": "Drafted 1-page report and chart table"
+    }
+   ]
+  },
+  {
+   "phase": "output",
+   "title": "Competitor changes this week (sample data)",
+   "kind": "table",
+   "columns": [
+    "Company",
+    "Pricing",
+    "Product",
+    "Open roles"
+   ],
+   "rows": [
+    [
+     "Calendrix (fictional)",
+     "No change",
+     "Launched team availability heatmap",
+     "14 (+2)"
+    ],
+    [
+     "TimeNest (fictional)",
+     "No change",
+     "Added Outlook two-way sync",
+     "9 (0)"
+    ],
+    [
+     "Slotwise (fictional)",
+     "Starter plan $12 to $9 per seat",
+     "Beta of AI meeting notes",
+     "21 (+6)"
+    ],
+    [
+     "Orbitly (you)",
+     "Starter $11 per seat",
+     "Shipped round-robin routing",
+     "6 (+1)"
+    ]
+   ]
+  },
+  {
+   "phase": "output",
+   "title": "Executive summary",
+   "kind": "text",
+   "paragraphs": [
+    "Slotwise cut its Starter price by 25% and is hiring aggressively (21 open roles, 6 new), suggesting a push on volume. All figures here are invented sample data.",
+    "Calendrix and TimeNest shipped features that overlap with Orbitly's roadmap (availability heatmap, Outlook sync); Orbitly's round-robin routing is still unmatched among the three.",
+    "Recommendations: (1) Hold price, highlight round-robin in the Starter plan page. (2) Prioritize Outlook two-way sync, since it appeared in two competitors' changelogs. (3) Prepare a comparison page against Slotwise before its AI notes beta exits."
+   ]
+  }
+ ]
+}

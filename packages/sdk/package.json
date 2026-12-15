@@ -1,0 +1,17 @@
+{
+  "name": "@naelao/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./canvas": { "types": "./dist/canvas.d.ts", "default": "./dist/canvas.js" },
+    "./workflow": { "types": "./dist/workflow.d.ts", "default": "./dist/workflow.js" },
+    "./channel": { "types": "./dist/channel.d.ts", "default": "./dist/channel.js" },
+    "./testing": { "types": "./dist/testing.d.ts", "default": "./dist/testing.js" }
+  },
+  "scripts": { "build": "tsc", "typecheck": "tsc --noEmit", "test": "vitest run --passWithNoTests" },
+  "dependencies": { "@naelao/agent-sdk": "workspace:*" },
+  "devDependencies": { "typescript": "^5.6.3", "vitest": "4.1.0" }
+}

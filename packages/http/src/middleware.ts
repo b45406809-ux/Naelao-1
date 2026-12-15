@@ -1,0 +1,194 @@
+import { AuthError, verifyJwt } from "@naelao/auth";
+import { signHmac, verifyHmac } from "@naelao/crypto";
+import type { NaelaoJwtClaims } from "@naelao/types";
+import type { Context } from "hono";
+import { createMiddleware } from "hono/factory";
+import { forbidden, unauthorized } from "./errors.js";
+
+// Keep Context import used for module augmentation below
+type _CtxRef = Context;
+
+// Attach request ID to every request
+export const requestId = createMiddleware(async (c, next) => {
+  const candidate = c.req.header("x-request-id") ?? "";
+  const id = /^[A-Za-z0-9._:-]{1,128}$/.test(candidate)
+    ? candidate
+    : crypto.randomUUID();
+  c.set("requestId", id);
+  await next();
+  // Routes that return a service-binding fetch() response directly through (proxyTo and
+  // everything built on it, across every worker using this shared middleware) hand back a
+  // Response whose headers the Workers runtime treats as immutable once the body starts
+  // streaming. Mutating c.res.headers in place then throws "Can't modify immutable headers",
+  // turning every proxied route's own successful response into a generic 500 — a genuine,
+  // previously-undetected bug that only surfaces once a real end-to-end call hits a deployed
+  // worker (nothing in this monorepo's test suite exercises workerd's actual immutable-headers
+  // semantics). `new Response(body, otherResponse)` does NOT reliably yield a fresh, mutable
+  // Headers instance either — it can still link back to the same immutable object — so build a
+  // genuinely new `Headers()` and copy entries into it explicitly.
+  const freshHeaders = new Headers();
+  for (const [k, v] of c.res.headers.entries()) freshHeaders.append(k, v);
+  freshHeaders.set("x-request-id", id);
+  const status = c.res.status;
+  let body: BodyInit | null = c.res.body;
+  if (status >= 500 && /^application\/(?:[a-z0-9.+-]*\+)?json/i.test(freshHeaders.get("content-type") ?? "")) {
+    // NQA07: a JSON 5xx body names its correlation id so the UI can show "Ref: <id>"; responses built
+    // inline (not via errorResponse) used to omit it. 4xx bodies keep their exact shape (the id stays
+    // available in the x-request-id header). Additive field only.
+    try {
+      const text = await c.res.clone().text();
+      const parsed = JSON.parse(text) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && !("request_id" in parsed)
+        && ("error_code" in parsed || "error" in parsed || "message" in parsed)) {
+        body = JSON.stringify({ ...(parsed as Record<string, unknown>), request_id: id });
+        freshHeaders.delete("content-length");
+      } else body = text;
+    } catch { /* leave the original body untouched */ }
+  }
+  if (status >= 500) {
+    console.error({ event: "http_5xx", request_id: id, status, method: c.req.method, path: new URL(c.req.url).pathname });
+  }
+  c.res = new Response(body, {
+    status,
+    statusText: c.res.statusText,
+    headers: freshHeaders,
+  });
+});
+
+// Hono context variable types
+declare module "hono" {
+  interface ContextVariableMap {
+    requestId: string;
+    claims: NaelaoJwtClaims;
+    jwtSecret: string;
+  }
+}
+
+// G-I01: Verify inter-worker HMAC token from x-naelao-internal-token header
+// Format: t=<timestamp>,v1=<hmac-hex>
+// Rejects tokens older than 60 seconds.
+export async function verifyInternalToken(
+  header: string | undefined,
+  tenantId: string,
+  secret: string
+): Promise<boolean> {
+  const token = parseMacToken(header);
+  if (!token || Math.abs(Date.now() - token.timestamp) > 60_000) return false;
+  const { ts, sig } = token;
+  return verifyHmac(`internal:${tenantId}:${ts}`, sig, secret);
+}
+
+function parseMacToken(header: string | undefined): {
+  ts: string;
+  sig: string;
+  timestamp: number;
+} | null {
+  if (!header || header.length > 128) return null;
+  const fields = header.split(",");
+  if (fields.length !== 2) return null;
+  const timestampField = fields.find((field) => field.startsWith("t="));
+  const signatureField = fields.find((field) => field.startsWith("v1="));
+  if (!timestampField || !signatureField) return null;
+  const ts = timestampField.slice(2);
+  const sig = signatureField.slice(3);
+  if (!/^\d{1,16}$/.test(ts) || !/^[0-9a-f]{64}$/i.test(sig)) return null;
+  const timestamp = Number(ts);
+  if (!Number.isSafeInteger(timestamp)) return null;
+  return { ts, sig, timestamp };
+}
+
+// Mint an x-naelao-internal-token the same way naelao-router's proxyTo does — for any
+// worker-to-worker caller that talks to another worker's service binding DIRECTLY (bypassing
+// the router, so proxyTo never runs). Payload format matches verifyInternalToken exactly:
+// "internal:<tenantId>:<ts>". Callers set both this header AND x-naelao-tenant-id — the
+// middleware verifies the token against whatever tenantId the request claims.
+export async function mintInternalToken(
+  secret: string,
+  tenantId: string
+): Promise<string> {
+  const ts = Date.now().toString();
+  const sig = await signHmac(`internal:${tenantId}:${ts}`, secret);
+  return `t=${ts},v1=${sig}`;
+}
+
+// Rejects any request whose x-naelao-internal-token does not verify against its own
+// x-naelao-tenant-id header — the defense-in-depth backstop for B1 (workers must not be
+// directly reachable with forged identity headers even if a workers_dev misconfiguration or a
+// missing route slips through). getSecret reads PLATFORM_SECRET from the worker's own env,
+// mirroring jwtAuth's pattern. Skip mounting this on routes with their own independent
+// signature scheme (e.g. the credential-plaintext resolution token, external webhooks).
+export function requireInternalHmac(
+  getSecret: (c: { env: Record<string, string> }) => string
+) {
+  return createMiddleware(async (c, next) => {
+    const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+    const token = c.req.header("x-naelao-internal-token");
+    const secret = getSecret(c as unknown as { env: Record<string, string> });
+    const ok = tenantId && (await verifyInternalToken(token, tenantId, secret));
+    if (!ok) {
+      throw forbidden(
+        "Missing or invalid internal token — this endpoint is not directly reachable"
+      );
+    }
+    await next();
+  });
+}
+
+// §A1.17 Phase M: a Local Tunnel connect token authorizes the Naelao Local Agent (a small
+// client running on a builder's own machine) to open the WebSocket tunnel for exactly one
+// (spaceId, userId) pair. Deliberately a SEPARATE payload namespace from mintInternalToken
+// ("local-tunnel:" vs "internal:") so a stolen inter-worker HMAC token can never be replayed as
+// a tunnel-connect token or vice versa, and a much longer freshness window (5 minutes, not 60s)
+// since a human has to copy the token into a CLI command rather than it being minted and used
+// in the same request like the worker-to-worker token is.
+const LOCAL_TUNNEL_TOKEN_TTL_MS = 5 * 60_000;
+
+export async function mintLocalTunnelToken(
+  secret: string,
+  spaceId: string,
+  userId: string
+): Promise<string> {
+  const ts = Date.now().toString();
+  const sig = await signHmac(`local-tunnel:${spaceId}:${userId}:${ts}`, secret);
+  return `t=${ts},v1=${sig}`;
+}
+
+export async function verifyLocalTunnelToken(
+  token: string | undefined,
+  spaceId: string,
+  userId: string,
+  secret: string
+): Promise<boolean> {
+  const parsed = parseMacToken(token);
+  if (
+    !parsed ||
+    Math.abs(Date.now() - parsed.timestamp) > LOCAL_TUNNEL_TOKEN_TTL_MS
+  )
+    return false;
+  const { ts, sig } = parsed;
+  return verifyHmac(`local-tunnel:${spaceId}:${userId}:${ts}`, sig, secret);
+}
+
+// JWT verification middleware — expects Authorization: Bearer <token>
+export function jwtAuth(
+  getSecret: (c: { env: Record<string, string> }) => string
+) {
+  return createMiddleware(async (c, next) => {
+    const authHeader = c.req.header("authorization") ?? "";
+    if (!authHeader.startsWith("Bearer ")) {
+      throw unauthorized("Missing or invalid Authorization header");
+    }
+    const token = authHeader.slice(7);
+    try {
+      const secret = getSecret(c as unknown as { env: Record<string, string> });
+      const claims = await verifyJwt(token, secret);
+      c.set("claims", claims);
+      await next();
+    } catch (err) {
+      if (err instanceof AuthError) {
+        throw unauthorized(err.message);
+      }
+      throw err;
+    }
+  });
+}

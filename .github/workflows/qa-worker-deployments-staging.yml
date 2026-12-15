@@ -1,0 +1,76 @@
+name: QA staging Worker deployment versions (read only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type inspect-staging-worker-deployments
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    if: ${{ inputs.confirm == 'inspect-staging-worker-deployments' && github.ref == 'refs/heads/Mcbt5s-Backup-2' }}
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 3
+    steps:
+      - name: Query staging Spaces Worker deployments (read only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = `${process.env.RUNNER_TEMP}/staging-spaces-deployments.json`;
+          const env = { environment: 'staging', script: 'naelao-spaces-staging', read_only: true };
+          if (!process.env.CLOUDFLARE_API_TOKEN || !process.env.CLOUDFLARE_ACCOUNT_ID) {
+            const summary = { ...env, success: false, error_category: 'missing_cloudflare_credentials' };
+            fs.writeFileSync(path, JSON.stringify(summary, null, 2) + '\n', { mode: 0o600 });
+            console.log(JSON.stringify(summary));
+            process.exit(1);
+          }
+          (async () => {
+            const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(process.env.CLOUDFLARE_ACCOUNT_ID)}/workers/scripts/naelao-spaces-staging/deployments`;
+            const response = await fetch(endpoint, { headers: { authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}` } });
+            const payload = await response.json().catch(() => null);
+            const rows = Array.isArray(payload?.result) ? payload.result : payload?.result?.deployments;
+            if (!response.ok || payload?.success !== true || !Array.isArray(rows)) {
+              const summary = { ...env, success: false, http_status: response.status, error_category: 'cloudflare_deployment_query_failed' };
+              fs.writeFileSync(path, JSON.stringify(summary, null, 2) + '\n', { mode: 0o600 });
+              console.log(JSON.stringify(summary));
+              process.exitCode = 1;
+              return;
+            }
+            const deployments = rows.slice(0, 10).map(item => ({
+              id: typeof item.id === 'string' && /^[a-f0-9-]{16,64}$/i.test(item.id) ? item.id : undefined,
+              created_on: typeof item.created_on === 'string' && /^\d{4}-\d\d-\d\dT/.test(item.created_on) ? item.created_on : undefined,
+              versions: Array.isArray(item.versions) ? item.versions.slice(0, 10).flatMap(version => {
+                if (typeof version?.version_id !== 'string' || !/^[a-f0-9-]{16,64}$/i.test(version.version_id)) return [];
+                if (typeof version.percentage !== 'number' || version.percentage < 0 || version.percentage > 100) return [];
+                return [{ version_id: version.version_id, percentage: version.percentage }];
+              }) : [],
+            }));
+            const summary = { ...env, success: true, deployments };
+            fs.writeFileSync(path, JSON.stringify(summary, null, 2) + '\n', { mode: 0o600 });
+            console.log(JSON.stringify(summary));
+          })().catch(() => {
+            const summary = { ...env, success: false, error_category: 'cloudflare_deployment_query_failed' };
+            fs.writeFileSync(path, JSON.stringify(summary, null, 2) + '\n', { mode: 0o600 });
+            console.log(JSON.stringify(summary));
+            process.exitCode = 1;
+          });
+          NODE
+      - name: Upload sanitized deployment summary
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: staging-spaces-deployment-summary
+          path: ${{ runner.temp }}/staging-spaces-deployments.json
+          if-no-files-found: ignore
+          retention-days: 3

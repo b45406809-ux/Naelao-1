@@ -1,0 +1,35 @@
+{
+  "name": "@naelao/tests",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:browser-plan": "playwright test --config playwright.plan.config.ts",
+    "test:runtime-plan": "node --test plan/runtime/*.test.mjs"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.55.0",
+    "vitest": "4.1.0",
+    "@naelao/types": "workspace:*",
+    "@naelao/auth": "workspace:*",
+    "@naelao/crypto": "workspace:*",
+    "@naelao/moderation": "workspace:*",
+    "@naelao/entitlements": "workspace:*",
+    "@naelao/webhooks": "workspace:*",
+    "@naelao/analytics-schema": "workspace:*",
+    "@naelao/idempotency": "workspace:*",
+    "@naelao/rag": "workspace:*",
+    "@naelao/llm-gateway": "workspace:*",
+    "@naelao/security": "workspace:*",
+    "@naelao/billing-core": "workspace:*",
+    "@naelao/events": "workspace:*",
+    "@naelao/http": "workspace:*",
+    "@naelao/agent-sdk": "workspace:*",
+    "@naelao/db": "workspace:*",
+    "@naelao/sdk": "workspace:*",
+    "hono": "^4.6.14",
+    "typescript": "^5.6.3"
+  }
+}

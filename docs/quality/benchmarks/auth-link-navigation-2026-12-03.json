@@ -1,0 +1,10 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "flows": [
+    { "start": "/login", "link": "Forgot password?", "href": "/p/naelao/forgot-password", "final_route": "/forgot-password", "heading": "Reset your password", "non_get_requests": 0 },
+    { "start": "/signup", "link": "Sign in", "href": "/p/naelao/login", "final_route": "/login", "heading": "Naelao", "non_get_requests": 0 }
+  ],
+  "result": "Both authentication cross-links resolve to the expected public route. The optional DeskDrop session probe returned 401 on each route; it did not block rendering or navigation.",
+  "forms_submitted": false
+}

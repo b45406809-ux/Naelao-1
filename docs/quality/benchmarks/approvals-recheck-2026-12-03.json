@@ -1,0 +1,15 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "deployment_run": "47026253417",
+  "route": "/approvals",
+  "http_status": 200,
+  "pending_askuser_rendered": true,
+  "generic_approve_controls_rendered": true,
+  "approval_inbox_read_count": 3,
+  "approval_inbox_statuses": [200],
+  "browser_page_errors": [],
+  "actions_taken": [],
+  "screenshot": "evidence/approvals-recheck-2026-12-03.png",
+  "scope": "Load-only regression check; NQA-017/018 interaction defects remain."
+}

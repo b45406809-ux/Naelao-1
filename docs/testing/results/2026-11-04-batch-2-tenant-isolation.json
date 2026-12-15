@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "sourceCommit": "9dcdc785a3b5d1e46ce1b8c325911be86cfd4c82",
+  "branchRefs": {
+    "work": "9dcdc785a3b5d1e46ce1b8c325911be86cfd4c82",
+    "Mcbt5s-Backup-2": "9dcdc785a3b5d1e46ce1b8c325911be86cfd4c82"
+  },
+  "batch": "2-tenant-isolation-and-authorization",
+  "evidenceLevel": "L1",
+  "state": "PASS",
+  "startedAt": "2026-11-04T11:02:55Z",
+  "durationMs": 139809,
+  "counts": {
+    "passed": 18,
+    "failed": 0,
+    "skipped": 0,
+    "blocked": 0
+  },
+  "metrics": {
+    "postFixLocalWranglerRuntime": {
+      "passed": 18,
+      "failed": 0,
+      "workers": ["spaces", "agents", "model-gateway", "artifact-worker"],
+      "migrationSqlFiles": 156,
+      "runtimeDurationMs": 139809,
+      "externalProviderCalls": 0,
+      "tenantIsolation": {
+        "validForeignTenantOwner": 200,
+        "sameTenantWithoutSpaceMembership": 403,
+        "tenantACannotReadTenantBSpace": 403,
+        "tenantBCannotReadTenantASpace": 403,
+        "mismatchedTenantHeaderAndToken": 403
+      },
+      "membershipRevocation": {
+        "initialAccess": 200,
+        "firstRequestAfterRevocation": 403,
+        "delayMs": 0
+      }
+    },
+    "preFixFinding": {
+      "symptom": "A removed member still received 200 from a warm isolate during the 5000ms positive-role cache TTL.",
+      "cause": "The request middleware cached positive membership roles and did not observe D1 revocation until cache expiry.",
+      "fixedIn": "0f3cd441aa360211a4150b514d070b31c33a3caf"
+    },
+    "fix": {
+      "behavior": "Resolve current Space membership and status on each protected request; include the authenticated tenant in the lookup.",
+      "queryShape": "One joined D1 query replaces the prior two lookups; no positive membership result is cached.",
+      "regressionCoverage": "Local real-D1 test revokes the owner row then asserts the immediately following request is 403; unit test asserts one D1 lookup per authorized request and checks tenant mismatch."
+    },
+    "postFixSuites": {
+      "repository": { "passed": 3141, "failed": 0, "files": 318 },
+      "spacesWorker": { "passed": 362, "failed": 0, "files": 83 },
+      "focusedMembershipAndTenant": { "passed": 5, "failed": 0, "files": 3 },
+      "affectedMockRoutes": { "passed": 66, "failed": 0, "files": 4 }
+    },
+    "githubActions": {
+      "runId": 41820004625,
+      "conclusion": "success",
+      "summaryAndAllJobsPassed": true
+    }
+  },
+  "providerCalls": { "count": 0, "actualUsd": null },
+  "failureIds": [],
+  "artifacts": [
+    "GitHub Actions run 41820004625",
+    "Local Wrangler real-D1 runtime acceptance log at /tmp/naelao-batch2-runtime-after-fix.json"
+  ],
+  "limitations": [
+    "Authorization now performs one current D1 lookup for each protected request. Load impact on the production D1 topology remains to be measured; any future cache must use revocation-aware invalidation rather than a positive TTL-only grant cache.",
+    "No remote Cloudflare deployment, production identity provider, or live provider call was exercised.",
+    "Signup, account recovery, session rotation, and tenant deletion lifecycle remain outside this batch."
+  ]
+}

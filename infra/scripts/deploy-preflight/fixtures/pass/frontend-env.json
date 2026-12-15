@@ -1,0 +1,4 @@
+{
+  "staging": { "shell": { "NEXT_PUBLIC_API_URL": "https://api-staging.naelao.com", "NEXT_PUBLIC_DASHBOARD_URL": "https://dash-staging.naelao.com", "NEXT_PUBLIC_WS_GATEWAY_URL": "wss://ws-staging.naelao.com", "NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG": "naelao" } },
+  "production": { "shell": { "NEXT_PUBLIC_API_URL": "https://api.naelao.com", "NEXT_PUBLIC_DASHBOARD_URL": "https://dash.naelao.com", "NEXT_PUBLIC_WS_GATEWAY_URL": "wss://ws.naelao.com", "NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG": "naelao" } }
+}

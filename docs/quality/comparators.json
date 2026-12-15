@@ -1,0 +1,73 @@
+{
+  "retrieved": "2026-11-30",
+  "grok_bot": {
+    "version": "Grok Bot 1.0 per x.ai news 'Introducing Grok Bot 1.0' (page date Nov 11, 2026; search snippets gave Nov 2 for the same launch, unreconciled). Earlier 'Introducing Grok Bot' dated Aug 11, 2026; 'Team Bots' dated Sep 28, 2026. Desktop app version not stated on any page read.",
+    "sources": [
+      "https://x.ai/bot",
+      "https://x.ai/news/introducing-grok-bot",
+      "https://x.ai/news/grok-bot-1-0",
+      "https://x.ai/news/team-bots",
+      "https://docs.x.ai/grok-bot/",
+      "https://docs.x.ai/grok-bot/get-started.md",
+      "https://docs.x.ai/grok-bot/computer-and-apps.md",
+      "https://docs.x.ai/grok-bot/skills-routines-and-automations.md",
+      "https://docs.x.ai/grok-bot/approvals-security-and-privacy.md",
+      "https://docs.x.ai/grok-bot/chat-and-collaboration.md",
+      "https://docs.x.ai/grok-bot/faq.md",
+      "https://docs.x.ai/grok-bot/bots.md",
+      "https://docs.x.ai/grok-bot/teams-and-enterprises.md",
+      "https://docs.x.ai/grok-bot/teams-and-enterprises (docs.x.ai)"
+    ]
+  },
+  "hermes": {
+    "version": "v0.23.5 (stable, GitHub 'Latest'); newest pre-release canary.20261129T161541Z-v0.23.5",
+    "sources": [
+      "https://github.com/NousResearch/hermes-agent (README; 78,094 commits on main at retrieval)",
+      "https://github.com/NousResearch/hermes-agent/blob/main/README.md",
+      "https://github.com/NousResearch/hermes-agent/releases",
+      "https://hermes-agent.nousresearch.com/docs/ (docs index; no version shown)",
+      "https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp"
+    ]
+  },
+  "openclaw": {
+    "version": "v2026.11.12 (GitHub 'Latest', repo openclaw/openclaw); pre-release v2026.12.1-beta.2 (29 Nov 2026)",
+    "sources": [
+      "https://docs.openclaw.ai (docs index; doc-schema-version 1, no software version shown)",
+      "https://docs.openclaw.ai/tools",
+      "https://docs.openclaw.ai/tools/browser",
+      "https://docs.openclaw.ai/tools/skills",
+      "https://docs.openclaw.ai/automation",
+      "https://docs.openclaw.ai/providers",
+      "https://docs.openclaw.ai/concepts/memory",
+      "https://docs.openclaw.ai/nodes/mcp-and-skills",
+      "https://github.com/openclaw/openclaw/releases"
+    ]
+  },
+  "ambiguous": {
+    "hermes_openclaw": [
+      "Hermes version date: the release page gives v0.23.5 as published 28 Nov while its notes say 27 Nov; the stable tag is used, not the canary.",
+      "Release pages were read through a summarizing fetch, not the GitHub API; tags and dates are as shown on the page and should be re-checked before pinning.",
+      "Hermes email support: listed only in the quick-reference table; not verified in a feature page. C-17 is partial for this reason.",
+      "Hermes MCP inside messaging gateway sessions is inferred from gateway MCP behaviour on the MCP page, not stated directly.",
+      "Hermes webhooks (C-07) are marked unknown because the README and docs index do not mention them; a full docs crawl was not done.",
+      "OpenClaw channel-plugin tag: official-plugin is assumed; whether each channel plugin is first-party or third-party was not checked.",
+      "OpenClaw email triggers, loop guards and memory-pressure behaviour (C-17, C-41, C-42) come from beta release notes (v2026.12.1-beta.2), not stable docs.",
+      "OpenClaw providers page: API-key (BYOK) entry and failover for text models are not documented on the page read; C-18 rests on the provider list only.",
+      "OpenClaw Lobster and exec-approval details are linked pages; only the summaries on /automation and /tools were read.",
+      "Evidence level is 'documented' for every row; no observed-public or executed evidence was collected. No parity should be claimed from these rows alone (spec 7.1)."
+    ],
+    "grok_bot": [
+      "Operator relationship: docs.x.ai Grok Bot pages repeatedly refer to Cursor accounts, Cursor plans, cursor.com onboarding and Cursor privacy settings; the sources read do not state how xAI and Cursor relate.",
+      "Plan inclusion conflicts: x.ai/bot lists Premium $30, Super $100, Ultra $200; FAQ says the X Subscription includes Premium, Super and Ultra and legacy Cursor plans include it; search snippets (not fetched) claimed SuperGrok Plus, Cursor Pro+ and Cursor Teams inclusion.",
+      "Slack support conflict: a third-party guide says personal Bots cannot be used in group chats or Slack; the docs say a personal Bot can take requests in its own Slack DM and a Team Bot works in channels. Treated as personal-vs-team distinction.",
+      "Microsoft Teams: x.ai/bot names Teams as a place to use Bots and the 1.0 post says Bots can join Teams calls, but the Team Bots post describes Slack only.",
+      "Telegram, WhatsApp, Discord, and general email channels are not stated in any page read; C-08 is partial only because of Slack, Teams and the Bot's own email address.",
+      "Launch date conflict: fetched 1.0 page shows Nov 11, 2026; search snippet says Nov 2; a search URL carried d=20261015. Not reconciled.",
+      "Enterprise free two-week offer and the Sept 3 enterprise post, plus Aug 21 and Aug 26 plan posts, were seen only in search snippets and not fetched; not relied on.",
+      "Routine scheduling is documented only as plain-language schedules; plan requirements for routines are 'not stated'.",
+      "Local computer execution is a separate capability from the cloud computer; C-31 and C-39 treat it as an execution target only where the policy is enabled.",
+      "x.ai/news index and x.ai/news/grok-bot-more-plans and grok-bot-for-enterprise returned HTTP 403 to WebFetch and curl; those pages were not read. x.ai/pricing was not fetched."
+    ]
+  },
+  "evidence_rule": "All comparator cells are 'documented' only; never mark parity from documented alone (spec §7.1)."
+}

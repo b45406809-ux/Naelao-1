@@ -1,0 +1,59 @@
+name = "naelao-eval"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# B1 fix: this worker must never be reachable directly — naelao-router is the only public
+# API surface. Identity headers (x-naelao-tenant-id/role/user-id) are trusted as-is by
+# downstream workers, so direct workers.dev reachability is a tenant-spoofing hole.
+workers_dev = false
+
+[[d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform"
+database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+
+# The judge and the synthetic-fixture generator call OpenRouter directly (owner decision: no
+# Cloudflare AI Gateway, no Workers AI chat). OPENROUTER_API_KEY is a secret
+# (`wrangler secret put OPENROUTER_API_KEY`). EVAL_JUDGE_MODEL / EVAL_FIXTURE_MODEL default to
+# GLM 5.3 Flash (openrouter/z-ai/glm-5.3-flash) when unset.
+
+[env.staging]
+vars = { ENVIRONMENT = "staging" }
+
+[[env.staging.services]]
+binding = "AGENTS_WORKER"
+service = "naelao-agents-staging"
+
+[env.production]
+vars = { ENVIRONMENT = "production" }
+
+[[env.production.services]]
+binding = "AGENTS_WORKER"
+service = "naelao-agents-production"
+
+[[env.staging.d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform-staging"
+database_id = "739edf99-bbd5-4038-9e75-20f04c6fa9cd"
+
+# §A1 Harness Excellence Phase HX3 — needed so mode="agent" eval runs can dispatch a real
+# /agent/run per case instead of only ever judging the raw case input text.
+
+[[env.production.d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform-production"
+database_id = "68b9a0a0-98b2-407c-8b67-56e28b20abbb"
+
+# §A1 Harness Excellence Phase HX3 — needed so mode="agent" eval runs can dispatch a real
+# /agent/run per case instead of only ever judging the raw case input text.
+
+# NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+[observability]
+enabled = true
+
+[env.staging.observability]
+enabled = true
+
+[env.production.observability]
+enabled = true

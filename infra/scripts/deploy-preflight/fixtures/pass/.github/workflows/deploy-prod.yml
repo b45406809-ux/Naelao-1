@@ -1,0 +1,15 @@
+name: production
+jobs:
+  agents:
+    steps:
+      - name: Deploy agents worker (production)
+        run: infra/scripts/deploy-agents.sh production
+  shell:
+    steps:
+      - name: Build shell
+        run: pnpm --filter @naelao/shell exec next-on-pages
+        env:
+          NEXT_PUBLIC_API_URL: ${{ vars.API_URL_PROD }}
+          NEXT_PUBLIC_DASHBOARD_URL: ${{ vars.DASHBOARD_URL_PROD }}
+          NEXT_PUBLIC_WS_GATEWAY_URL: ${{ vars.WS_GATEWAY_URL_PROD }}
+          NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG: ${{ vars.DEFAULT_PRODUCT_SLUG }}

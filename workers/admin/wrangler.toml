@@ -1,0 +1,65 @@
+name = "naelao-admin"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# B1 fix: this worker must never be reachable directly — naelao-router is the only public
+# API surface. Identity headers (x-naelao-tenant-id/role/user-id) are trusted as-is by
+# downstream workers, so direct workers.dev reachability is a tenant-spoofing hole.
+workers_dev = false
+
+[[d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform"
+database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+
+[[analytics_engine_datasets]]
+binding = "ANALYTICS"
+dataset = "naelao_events"
+
+[[queues.consumers]]
+queue = "naelao-dlq"
+max_batch_size = 10
+max_retries = 0
+
+[vars]
+ENVIRONMENT = "development"
+
+[env.staging]
+vars = { ENVIRONMENT = "staging" }
+
+[env.production]
+vars = { ENVIRONMENT = "production" }
+
+[[env.staging.d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform-staging"
+database_id = "739edf99-bbd5-4038-9e75-20f04c6fa9cd"
+
+
+[[env.staging.analytics_engine_datasets]]
+binding = "ANALYTICS"
+dataset = "naelao_events"
+
+
+[[env.staging.queues.consumers]]
+queue = "naelao-dlq-staging"
+max_batch_size = 10
+max_retries = 0
+
+
+[[env.production.d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform-production"
+database_id = "68b9a0a0-98b2-407c-8b67-56e28b20abbb"
+
+
+[[env.production.analytics_engine_datasets]]
+binding = "ANALYTICS"
+dataset = "naelao_events"
+
+
+[[env.production.queues.consumers]]
+queue = "naelao-dlq-production"
+max_batch_size = 10
+max_retries = 0

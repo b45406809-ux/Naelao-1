@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2022", "DOM"],
+    "types": ["@cloudflare/workers-types"],
+    "typeRoots": ["../../packages/types/node_modules", "../../node_modules"],
+    "baseUrl": ".",
+    "paths": { "@naelao/types/contracts": ["../../packages/types/src/contracts.ts"] }
+  },
+  "include": ["types/*.typetest.ts"]
+}

@@ -1,0 +1,67 @@
+import { describe, expect, it, vi } from "vitest";
+import { isPlaceholderQuestion, runScriptLoop } from "./loop.js";
+
+// Staging 2026-12-14: delegated browser workers parked their runs on questions whose whole text was
+// "placeholder", so the person was asked nothing and the page was never opened.
+function surface() {
+  const skillLibrary = { rollback: vi.fn(), create: vi.fn(), update: vi.fn(), readMetadata: vi.fn(async () => ({ version: 2 })), exists: vi.fn(async () => false) };
+  return {
+    find: vi.fn(async () => []),
+    availableOperations: () => ["Read"],
+    disclosureGroups: () => [],
+    activeCatalog: async () => "",
+    resolveOperationAlias: (name: string, params: Record<string, unknown>) => ({ name, params }),
+    isPlannerReadOnlyOperation: () => true,
+    run: vi.fn(async () => ({ ok: true, output: "ok", tier: 1, duration_ms: 1, tokens_used: 0 })),
+    create: vi.fn(),
+    update: vi.fn(),
+    skillLibrary,
+  };
+}
+
+function plannedReasoner(decisions: unknown[]) {
+  const seen: unknown[] = [];
+  const decide = vi.fn(async (input: unknown) => { seen.push(input); return decisions.shift() ?? { action: "answer", text: "Done." }; });
+  return { reasoner: { decide }, seen };
+}
+
+describe("placeholder questions", () => {
+  it("recognises content-free questions and passes real ones", () => {
+    for (const text of ["placeholder", "Placeholder.", " TBD ", "?", "...", "", "question", "Your question here", "n/a"])
+      expect(isPlaceholderQuestion(text), text).toBe(true);
+    for (const text of ["Continue?", "Which date?", "Open example.com now?", "日付は？", "OK to pay $5?"])
+      expect(isPlaceholderQuestion(text), text).toBe(false);
+  });
+
+  it("refuses a placeholder question back to the model instead of asking the person", async () => {
+    const requestQuestion = vi.fn(async () => ({ questionId: "q1", pending: true }));
+    const { reasoner, seen } = plannedReasoner([
+      { action: "ask", question: "placeholder" },
+      { action: "answer", text: "Example Domain" },
+    ]);
+    const result = await runScriptLoop({ hitlGateway: { requestApproval: vi.fn(), requestQuestion } } as never, surface() as never, reasoner as never, [], { goal: "x", maxSteps: 5 });
+    expect(requestQuestion).not.toHaveBeenCalled();
+    expect(result.pending_question).toBeUndefined();
+    expect(JSON.stringify(seen[1])).toContain("question_has_no_content");
+    expect(result.result?.output).toBe("Example Domain");
+  });
+
+  it("lets the third placeholder through, so a confused model still reaches a person", async () => {
+    const requestQuestion = vi.fn(async () => ({ questionId: "q1", pending: true }));
+    const { reasoner } = plannedReasoner([
+      { action: "ask", question: "placeholder" },
+      { action: "ask", question: "placeholder" },
+      { action: "ask", question: "placeholder" },
+    ]);
+    await runScriptLoop({ hitlGateway: { requestApproval: vi.fn(), requestQuestion } } as never, surface() as never, reasoner as never, [], { goal: "x", maxSteps: 6 });
+    expect(requestQuestion).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks the person a real question unchanged", async () => {
+    const requestQuestion = vi.fn(async () => ({ questionId: "q1", pending: true }));
+    const { reasoner } = plannedReasoner([{ action: "ask", question: "Which date?" }]);
+    await runScriptLoop({ hitlGateway: { requestApproval: vi.fn(), requestQuestion } } as never, surface() as never, reasoner as never, [], { goal: "x", maxSteps: 5 });
+    expect(requestQuestion).toHaveBeenCalledTimes(1);
+    expect(requestQuestion.mock.calls[0]?.[0]).toMatchObject({ question: "Which date?" });
+  });
+});

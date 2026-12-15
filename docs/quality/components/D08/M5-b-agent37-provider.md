@@ -1,0 +1,13 @@
+id: D08.M5.b              catalog: C0647      owner-domain: D08 External computers / Agent37
+contract: Keep Agent37 control-plane and instance credentials separate, pin allocation to an approved template/region/resource policy, derive execution host from validated provider identity, use stable operation/execution names, and stage/publish files only through checked Workspace Coordinator handoff.
+callers: Sandboxes `createAgent37Provider` → `Agent37Provider` allocate/start/sleep/inspect/invoke/file operations; `invokeWithWorkspace` → exact committed snapshot → staged changes → checked publish; route-level timeout recovery calls the same stable provider execution name.
+stores: provider credentials are caller supplied and not persisted/logged by adapter; durable allocation/execution receipts remain encrypted in D1; provider workspace is a temporary copy.
+tests: `providers/agent37.test.ts` — credential plane separation, validated instance host, stable operation names, shell argument quoting, output bounds and file transfer/workspace handoff; `agent37-workspace-client.test.ts` — checked handoff; `agent37-connection-verification.test.ts` and `agent37-admission.test.ts` — separate credential verification, approved template, region/resource and consent gates.
+cost classes used: T0 local Vitest; provider behavior simulated by fetch fixtures
+metrics: provider/admission/workspace suites = 26/26; invalid or stale allocation reaches workspace/provider dispatch = 0 in covered fixtures; failed/truncated/ambiguous execution publishes = 0.
+defects: none opened in this slice.
+rulings: preserve separate control and instance keys and never accept provider-returned arbitrary URLs; accept only the documented validated instance id and derive its execution endpoint — cost if wrong: provider host redirection could expose execution credentials.
+competitors read: none yet; required D08 component-method research remains open.
+claims: none recorded.
+optimizations tried: read-only credential verification and stable operation metadata support reconciliation without duplicate create.
+status: open — local contract/admission fixtures and typecheck pass; approved disposable live Agent37 create/start/exec/artifact/cleanup, retained-disk budget and verified deletion/provider usage remain unverified pending an admitted staging binding, verified free allowance and spend ceiling.

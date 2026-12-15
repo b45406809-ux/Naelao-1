@@ -1,0 +1,62 @@
+name = "naelao-security-gateway"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# B1 fix: this worker must never be reachable directly — naelao-router is the only public
+# API surface. Identity headers (x-naelao-tenant-id/role/user-id) are trusted as-is by
+# downstream workers, so direct workers.dev reachability is a tenant-spoofing hole.
+workers_dev = false
+
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimiterDO"
+script_name = "naelao-security-gateway"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimiterDO"]
+
+[[d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform"
+database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+
+[vars]
+ENVIRONMENT = "development"
+RATE_LIMIT_GLOBAL = "1000"
+RATE_LIMIT_AUTH = "10"
+RATE_LIMIT_TENANT = "500"
+
+[env.staging]
+# wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
+# entirely, so the RATE_LIMIT_* vars must be repeated here or they're undefined (and every
+# limit check falls back to whatever the code defaults to) in staging.
+vars = { ENVIRONMENT = "staging", RATE_LIMIT_GLOBAL = "1000", RATE_LIMIT_AUTH = "10", RATE_LIMIT_TENANT = "500" }
+
+[env.production]
+# See [env.staging]'s comment above — same wrangler vars-replacement gotcha.
+vars = { ENVIRONMENT = "production", RATE_LIMIT_GLOBAL = "1000", RATE_LIMIT_AUTH = "10", RATE_LIMIT_TENANT = "500" }
+
+[[env.staging.durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimiterDO"
+script_name = "naelao-security-gateway-staging"
+
+
+[[env.staging.d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform-staging"
+database_id = "739edf99-bbd5-4038-9e75-20f04c6fa9cd"
+
+
+[[env.production.durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimiterDO"
+script_name = "naelao-security-gateway-production"
+
+
+[[env.production.d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform-production"
+database_id = "68b9a0a0-98b2-407c-8b67-56e28b20abbb"

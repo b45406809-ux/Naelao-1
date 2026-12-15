@@ -1,0 +1,153 @@
+{
+  "version": 1,
+  "generated": true,
+  "cases": [
+    {
+      "id": "whatsapp-message",
+      "channel": "whatsapp",
+      "ordering": "normal",
+      "payload": {
+        "entry": [
+          {
+            "changes": [
+              {
+                "value": {
+                  "messages": [
+                    {
+                      "from": "15550001001",
+                      "id": "wamid.qa.001",
+                      "timestamp": "1765000000",
+                      "type": "text",
+                      "text": {
+                        "body": "fixture inbound"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "whatsapp-duplicate",
+      "channel": "whatsapp",
+      "ordering": "duplicate",
+      "payload": {
+        "entry": [
+          {
+            "changes": [
+              {
+                "value": {
+                  "messages": [
+                    {
+                      "from": "15550001001",
+                      "id": "wamid.qa.001",
+                      "timestamp": "1765000000",
+                      "type": "text",
+                      "text": {
+                        "body": "fixture inbound"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "whatsapp-status-callback",
+      "channel": "whatsapp",
+      "ordering": "status",
+      "payload": {
+        "entry": [
+          {
+            "changes": [
+              {
+                "value": {
+                  "statuses": [
+                    {
+                      "id": "wamid.qa.001",
+                      "status": "delivered"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "telegram-later",
+      "channel": "telegram",
+      "ordering": "out_of_order_later",
+      "payload": {
+        "update_id": 8002,
+        "message": {
+          "message_id": 2,
+          "date": 1765000002,
+          "from": {
+            "id": 42
+          },
+          "chat": {
+            "id": 42,
+            "type": "private"
+          },
+          "text": "later delivery"
+        }
+      }
+    },
+    {
+      "id": "telegram-earlier",
+      "channel": "telegram",
+      "ordering": "out_of_order_earlier",
+      "payload": {
+        "update_id": 8001,
+        "message": {
+          "message_id": 1,
+          "date": 1765000001,
+          "from": {
+            "id": 42
+          },
+          "chat": {
+            "id": 42,
+            "type": "private"
+          },
+          "text": "earlier event delivered second"
+        }
+      }
+    },
+    {
+      "id": "email-message",
+      "channel": "email",
+      "ordering": "normal",
+      "payload": {
+        "from": "qa@example.test",
+        "message_id": "email-qa-1",
+        "text": "fixture email"
+      }
+    },
+    {
+      "id": "email-malformed",
+      "channel": "email",
+      "ordering": "malformed",
+      "payload": {
+        "from": "qa@example.test",
+        "text": "missing provider message id"
+      }
+    },
+    {
+      "id": "slack-malformed",
+      "channel": "slack",
+      "ordering": "malformed",
+      "payload": {
+        "user": "U_QA",
+        "text": "missing timestamp"
+      }
+    }
+  ]
+}

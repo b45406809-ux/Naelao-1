@@ -1,0 +1,61 @@
+name = "workspace-coordinator-runtime-smoke"
+main = "./worker.ts"
+compatibility_date = "2026-10-13"
+
+# The smoke Worker fails closed unless run-specific disposable variables and secrets are
+# supplied at startup. Never put PLATFORM_SECRET or WORKSPACE_SMOKE_TOKEN in this file.
+# `UNIFIED_WORKSPACE_ENABLED=true` is only needed to exercise the disposable migration path.
+
+[[durable_objects.bindings]]
+name = "WORKSPACE_COORDINATOR"
+class_name = "WorkspaceCoordinatorDO"
+
+[[durable_objects.bindings]]
+name = "REPOSITORY_DO"
+class_name = "RepositoryDO"
+
+[[durable_objects.bindings]]
+name = "REPOSITORY_JOURNAL_DO"
+class_name = "WorkspaceSmokeJournalRepositoryDO"
+
+[[durable_objects.bindings]]
+name = "CONCURRENCY_DO"
+class_name = "ConcurrencyDO"
+
+[[durable_objects.bindings]]
+name = "SMOKE_SANDBOX"
+class_name = "WorkspaceSmokeSandboxDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["WorkspaceCoordinatorDO"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["RepositoryDO", "WorkspaceSmokeJournalRepositoryDO", "ConcurrencyDO"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["WorkspaceSmokeToolSandboxDO"]
+
+[[migrations]]
+tag = "v4-rename-sandbox"
+renamed_classes = [{ from = "WorkspaceSmokeToolSandboxDO", to = "WorkspaceSmokeSandboxDO" }]
+
+[[containers]]
+class_name = "WorkspaceSmokeSandboxDO"
+image = "../Dockerfile.sandbox"
+max_instances = 1
+instance_type = "basic"
+
+[[r2_buckets]]
+binding = "SCRIPTS_R2"
+bucket_name = "workspace-coordinator-runtime-smoke"
+
+[[r2_buckets]]
+binding = "REPOSITORY_OBJECTS"
+bucket_name = "workspace-coordinator-runtime-smoke"
+
+[[r2_buckets]]
+binding = "WORKSPACE_R2"
+bucket_name = "workspace-coordinator-runtime-smoke"

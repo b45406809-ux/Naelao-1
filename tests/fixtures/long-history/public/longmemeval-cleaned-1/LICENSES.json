@@ -1,0 +1,9 @@
+{
+  "dataset": "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned",
+  "spdx": "MIT",
+  "card": "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned",
+  "upstream": "https://github.com/xiaowu0162/LongMemEval",
+  "verified_at": "2026-12-07",
+  "imported_examples": 1,
+  "imported_messages": 550
+}

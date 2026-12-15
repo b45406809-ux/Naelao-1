@@ -1,0 +1,119 @@
+name = "naelao-browser"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# B1 fix: this worker must never be reachable directly — naelao-router is the only public
+# API surface. Identity headers (x-naelao-tenant-id/role/user-id) are trusted as-is by
+# downstream workers, so direct workers.dev reachability is a tenant-spoofing hole.
+workers_dev = false
+
+browser = { binding = "BROWSER" }
+
+[[durable_objects.bindings]]
+name = "BROWSER_SESSION_DO"
+class_name = "BrowserSessionDO"
+
+[[migrations]]
+tag = "v1-browser-sessions"
+new_sqlite_classes = ["BrowserSessionDO"]
+
+[[r2_buckets]]
+binding = "BROWSER_ARTIFACTS"
+bucket_name = "naelao-browser-artifacts"
+
+[[services]]
+binding = "SPACES_WORKER"
+service = "naelao-spaces"
+
+[vars]
+ENVIRONMENT = "development"
+
+[[d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform"
+database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+migrations_dir = "../../infra/migrations"
+
+[env.staging]
+vars = { ENVIRONMENT = "staging" }
+browser = { binding = "BROWSER" }
+
+[[env.staging.d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform-staging"
+database_id = "739edf99-bbd5-4038-9e75-20f04c6fa9cd"
+migrations_dir = "../../infra/migrations"
+
+[[env.staging.durable_objects.bindings]]
+name = "BROWSER_SESSION_DO"
+class_name = "BrowserSessionDO"
+[[env.staging.r2_buckets]]
+binding = "BROWSER_ARTIFACTS"
+bucket_name = "naelao-browser-artifacts-staging"
+[[env.staging.services]]
+binding = "SPACES_WORKER"
+service = "naelao-spaces-staging"
+
+[env.production]
+vars = { ENVIRONMENT = "production" }
+browser = { binding = "BROWSER" }
+
+[[env.production.d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform-production"
+database_id = "68b9a0a0-98b2-407c-8b67-56e28b20abbb"
+migrations_dir = "../../infra/migrations"
+
+[[env.production.durable_objects.bindings]]
+name = "BROWSER_SESSION_DO"
+class_name = "BrowserSessionDO"
+[[env.production.r2_buckets]]
+binding = "BROWSER_ARTIFACTS"
+bucket_name = "naelao-browser-artifacts"
+[[env.production.services]]
+binding = "SPACES_WORKER"
+service = "naelao-spaces-production"
+
+[[durable_objects.bindings]]
+name = "WEBSITE_PROFILE_DO"
+class_name = "WebsiteProfileDO"
+
+[[migrations]]
+tag = "v2-website-profiles"
+new_sqlite_classes = ["WebsiteProfileDO"]
+
+[[env.staging.durable_objects.bindings]]
+name = "WEBSITE_PROFILE_DO"
+class_name = "WebsiteProfileDO"
+
+[[env.production.durable_objects.bindings]]
+name = "WEBSITE_PROFILE_DO"
+class_name = "WebsiteProfileDO"
+
+# NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+[observability]
+enabled = true
+
+[env.staging.observability]
+enabled = true
+
+[env.production.observability]
+enabled = true
+
+# D08b.4: per-Space browser session cap and queue (BrowserAdmissionDO, one instance per Space).
+[[durable_objects.bindings]]
+name = "BROWSER_ADMISSION_DO"
+class_name = "BrowserAdmissionDO"
+
+[[migrations]]
+tag = "v3-browser-admission"
+new_sqlite_classes = ["BrowserAdmissionDO"]
+
+[[env.staging.durable_objects.bindings]]
+name = "BROWSER_ADMISSION_DO"
+class_name = "BrowserAdmissionDO"
+
+[[env.production.durable_objects.bindings]]
+name = "BROWSER_ADMISSION_DO"
+class_name = "BrowserAdmissionDO"

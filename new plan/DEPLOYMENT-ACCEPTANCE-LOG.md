@@ -1,0 +1,32 @@
+# Deployment and external acceptance log
+
+Recorded: 2026-10-15 14:50 UTC. Branch: `Mcbt5s-Backup-2`. No live deployment or provider request was sent during this check.
+
+| Check | Target / test identity | Result | Cleanup / next action |
+| --- | --- | --- | --- |
+| Spaces Worker package and binding build | Local Wrangler dry-run, top-level development config | **DRY-RUN PASSED**. 12,010.25 KiB / 1,968.55 KiB gzip; expected SpaceDO and SCRIPTS_R2 bindings appear. | Dry-run generated no deployment. Apply SpaceDO migrations 73–74 by normal DO migration replay after a reviewed deploy. |
+| Agents Worker package and binding build | Local Wrangler dry-run, top-level development config | **DRY-RUN PASSED**. Build completed, including configured container images and bindings. | No image or Worker deployment. |
+| Notifications Worker package and binding build | Local Wrangler dry-run, top-level development config | **DRY-RUN PASSED**. 425.76 KiB / 82.44 KiB gzip. | No deployment. |
+| Billing Worker package and binding build | Local Wrangler dry-run, top-level development config | **DRY-RUN PASSED**. 362.77 KiB / 75.99 KiB gzip; D1, queue, and service bindings resolve. | Dry-run generated no deployment. |
+| D1 migration batch 0093–0101 | Local in-memory SQLite, synthetic base `users` and `product_end_users` tables | **LOCAL TEST PASSED**. Email reply, agent-address, web-push, language, voice, LLM-token reservation, channel-model override, OCR-attempt quota, and owner-confirmed Twilio number-purchase quote schemas were created in order. This does not prove production D1 state. | Apply migrations once in order through deployment process; verify production migration ledger and columns. |
+| SpaceDO migrations v72–v77 and ProductUserDO migration v4 | Local SQLite shim with migration replay and restart/replay tests | **LOCAL TEST PASSED**. Retention, session holds, project reservations, encrypted LoRA test sets, resumable archive upload state, and personal credit reservations replay locally. | Verify replay against deployed Durable Objects after deployment. |
+| Cloudflare D1 / Workers deployment | Production account | **UNRUN**. No live account access/deployment was exercised. | Account operator deploys only after review, then records environment, timestamp, migration state, and rollback result. |
+| Email Routing ingress and sending | Development/production domains | **BLOCKED / UNRUN**. Wrangler dry-run reports empty `EMAIL_INGRESS_DOMAIN` and `EMAIL_SENDING_DOMAIN`; no inbound or outbound live message was sent. | Human operator must own/verify a domain, configure routing and sending, and test with a controlled mailbox. |
+| Web Push delivery | Notifications Worker environment | **UNRUN**. Local code tests do not establish configured VAPID secrets or browser delivery. | Human operator configures VAPID public/private/subject secrets, then verifies subscribe, delivery, unsubscribe, and expired-endpoint cleanup. |
+| Customer telephony | Twilio mocked HTTP adapter; local D1/SQLite quote ledger; no live account | **LOCAL PURCHASE FLOW PASSED / LIVE UNRUN**. Explicit short-lived quote and owner confirmation, quote replay denial, changed-rate rejection, air-gap denial, ambiguous result hold/resolution, and number binding are tested. No credentials, live number provisioning, PSTN call, or spend reconciliation test was performed. Current country/number-type monthly rate card is an estimate, not guaranteed price lock or inventory reservation. | Configure credentials and use a controlled account; inspect current provider price before confirming, then verify signed callbacks, consent, limits, release, billing, and cleanup. |
+| Model/LoRA and external providers | Selected Workers AI/OpenRouter/provider accounts | **UNRUN**. Local gates are tested; live entitlement, adapter compatibility, and account billing are not proven. | Configure only after corresponding evidence and policy gates are reviewed; no training route is enabled. |
+| Encrypted archive key continuity and R2 durability | Deployed SpaceDO + SCRIPTS_R2 | **MOCKED LOCALLY / LIVE UNRUN**. Local R2 mock covers multipart restart/failure, key rotation, resumable bulk rewrap failure/restart, corruption, same-Space verification, and rollback. | Configure the active and previous `SPACE_ARCHIVE_KEY` bindings, run the owner/admin batch rewrap from Settings to completion before retiring the previous key, then do a controlled live archive/restore and verify key retention and object cleanup. |
+
+| Twilio pricing/API contract | Current official Twilio phone-number and Voice pricing docs plus IncomingPhoneNumber schema | **DOC REVIEWED; LIVE UNRUN**. Monthly price is returned by country/type pricing data; inbound Voice pricing response is snake_case and per-number lookup; IncomingPhoneNumber schema does not document a `price` field. Import no longer relies on that undocumented field. | Recheck current pricing immediately before purchase; this rate-card display is not a locked quote. Record account-specific billed amount after provisioning. |
+
+## Fresh W7 local checkpoint — 2026-10-17 07:54 UTC
+
+Branch: `Mcbt5s-Backup-2`, commit `48c19c6`. All checks below were local Wrangler `deploy --dry-run` invocations; no deployment or provider request was sent.
+
+| Check | Result | Notes |
+| --- | --- | --- |
+| Spaces Worker package and bindings | **DRY-RUN PASSED** | Wrangler 3.114.17; 11,869.84 KiB / 1,958.21 KiB gzip. Existing `worker_loaders` unsupported-field and Workflows beta warnings remain. |
+| Agents Worker package, bindings, and containers | **DRY-RUN PASSED** | Wrangler 4.149.0; 18,109.52 KiB / 3,355.05 KiB gzip. ToolSandbox, DocumentSandbox, and MediaSandbox images built and were listed as available. The Wrangler config warns that multiple environments exist and none was selected; dry-run exited without deployment. |
+| Notifications Worker package and bindings | **DRY-RUN PASSED** | Wrangler 3.114.17; 429.85 KiB / 82.18 KiB gzip. |
+| Billing Worker package and bindings | **DRY-RUN PASSED** | Wrangler 3.114.17; 362.91 KiB / 75.81 KiB gzip. |
+| Production deployment, configured domains, VAPID, Twilio/PSTN, provider billing/entitlement, and deployed R2 continuity | **UNRUN / BLOCKED ON ACCOUNT CONFIGURATION** | Local dry-runs and mocks do not establish live acceptance. Use the next-action guidance in the rows above after authorized accounts and configuration are available. |

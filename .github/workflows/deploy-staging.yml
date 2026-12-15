@@ -1,0 +1,434 @@
+name: Deploy to staging
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+
+env:
+  NODE_VERSION: "22"
+  PNPM_VERSION: "9"
+
+jobs:
+  preflight:
+    name: Staging preflight checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test environment isolation guard
+        run: python3 -m unittest discover -s infra/scripts -p "test_validate_wrangler_env_isolation.py"
+
+      - name: Test environment resource inventory and receipts
+        run: python3 -m unittest discover -s infra/scripts -p "test_validate_environment_resources.py"
+
+      - name: Test stack resource ID helper
+        run: python3 -m unittest discover -s infra/scripts -p "test_apply_stack_ids.py"
+
+      - name: Test platform apex rewrite helper
+        run: python3 -m unittest discover -s infra/scripts -p "test_set_platform_apex.py"
+
+      - name: Test GET-only Cloudflare resource receipt collector
+        run: python3 -m unittest discover -s infra/scripts -p "test_collect_cloudflare_resource_receipts.py"
+
+      - name: Test durable D1 release migration runner
+        run: python3 -m unittest discover -s infra/scripts -p "test_release_migrations.py"
+
+      - name: Test release schema manifest
+        run: python3 -m unittest discover -s infra/scripts -p "test_validate_release_manifest.py"
+
+      - name: Test deployment release manifest
+        run: python3 -m unittest discover -s infra/scripts -p "test_validate_deployment_manifest.py"
+
+      - name: Test durable queue health schema
+        run: python3 -m unittest discover -s infra/scripts -p "test_queue_health_migration.py"
+
+      - name: Validate deployment release manifest
+        run: python3 infra/scripts/validate_deployment_manifest.py
+
+      - name: Validate release schema manifest
+        run: python3 infra/scripts/validate_release_manifest.py
+
+      - name: Require isolated environment resources and staging inventory receipts
+        run: python3 infra/scripts/validate_environment_resources.py
+
+      - name: Reject shared mutable staging/production bindings
+        run: python3 infra/scripts/validate_wrangler_env_isolation.py
+
+      - name: Validate Wrangler-resolved environment binding inventory
+        run: node infra/scripts/validate_rendered_environment_resources.mjs
+
+      - name: Test Wrangler-resolved environment binding inventory
+        run: node --test infra/scripts/test_validate_rendered_environment_resources.mjs
+
+      - name: Build workspace packages
+        run: pnpm turbo run build
+
+      - name: Full typecheck
+        run: pnpm --recursive --parallel typecheck
+
+      - name: Run tests
+        run: pnpm --filter "@naelao/tests" test
+
+  deploy-workers-staging:
+    name: Deploy workers to staging
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    needs: [preflight]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run D1 migrations (staging)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: |
+          DB_ID="${{ vars.D1_DATABASE_ID_STAGING }}"
+          : "${DB_ID:?D1_DATABASE_ID_STAGING is required}"
+          # The runner requires a reviewed per-database baseline before it contacts D1.
+          # It journals each migration checksum atomically and retains its lock after failure.
+          python3 infra/scripts/release_migrations.py \
+            --environment staging \
+            --database-id "$DB_ID" \
+            --execution-id "${D1_MIGRATION_RESUME_OWNER:-${GITHUB_WORKFLOW}-${GITHUB_RUN_ID}}" \
+            --baseline infra/release/baselines/staging.json \
+            --wrangler npx wrangler
+          # Keep the deploy-time consumer probes; any missing column/table stops this job.
+          npx wrangler d1 execute "$DB_ID" --command="SELECT provider FROM assistant_phone_bindings LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT provider FROM assistant_phone_quotes LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT binding_id,event_id FROM assistant_telnyx_ingress_receipts LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT receipt_hash FROM assistant_telnyx_usage_receipts LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT action_id FROM assistant_telnyx_cost_polls LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT status,model_id,price_snapshot FROM decision_call_reservations LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT suspension_reason FROM spaces LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT suspension_reason FROM orgs LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT request_id FROM gdpr_erasure_outbox LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT hostname FROM portal_domains LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT check_name FROM synthetic_check_state LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT lease_token FROM space_provisioning_leases LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT session_id FROM assistant_messages LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id FROM assistant_sessions LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT rowid FROM builder_password_reset_tokens INDEXED BY idx_builder_password_reset_tokens_expiry WHERE julianday(expires_at) < julianday('now') LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT project_id FROM project_agent_email_addresses LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT cleanup_completed_at FROM spaces LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT key_hash FROM agentport_api_keys LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT email_normalized FROM agentport_developers LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT provider_channel_id,session_binding_json,receipt_hash FROM agentport_channels LEFT JOIN agentport_threads ON 1=0 LEFT JOIN agentport_action_receipts ON 1=0 LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT public_jwk_json,private_key_ciphertext FROM agentport_identity_keys LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT jti,expires_at,revoked_at FROM agentport_issued_credentials LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT auth_json FROM agentport_provider_auth LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT provider_message_id FROM agentport_channel_message_refs LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT token_hash FROM agentport_oauth_tokens LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT billing_json FROM agentport_services LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT monthly_budget_micros FROM agentport_apps LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT triggered_at,observed_at,source,status,unavailable_reason,metrics_json,alert_count,alerts_json FROM queue_health_checks LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,sender_principal_id FROM agentport_channel_message_refs LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT email_alerts_enabled,email_recipient_kind FROM managed_service_cost_budgets LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,alert_id,tenant_id,space_id,project_id,user_id,recipient_kind,status,attempts,next_at,lease_token,lease_until,last_error,created_at,updated_at,accepted_at FROM managed_service_cost_budget_email_deliveries LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT product_id,end_user_id,subscription_provider,provider_subscription_id FROM dunning_notification_attempts LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT run_id,outcome_status,attempt_receipt FROM scheduled_job_runs LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT tenant_id,space_id,generation FROM kb_search_cache_freshness LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,provider,service_id,resource_type FROM managed_service_offerings LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,tenant_id,offering_id,price_version FROM managed_service_subscriptions LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,nemail_tenant_id,address,sending_paused FROM nemail_inboxes LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,org_id,status,sending_paused_reason FROM nemail_tenants LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,tenant_id,payload_sha256 FROM managed_execution_approvals LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT metadata_json FROM usage_events LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT payer_user_id,bot_owner_id,group_id FROM llm_token_reservations LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT payer_user_id,bot_owner_id,group_id FROM usage_events LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,provider,event_id,body_sha256 FROM provider_event_dead_letters LIMIT 0" --remote
+
+      - name: Deploy preflight (staging, offline)
+        run: node infra/scripts/deploy-preflight.mjs --env staging --offline
+
+      - name: Deploy router worker (staging)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: npx wrangler deploy --env=staging --config=workers/router/wrangler.toml
+
+      - name: Deploy spaces worker (staging)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: npx wrangler deploy --env=staging --config=workers/spaces/wrangler.toml
+
+      # B4: AgentPort and agents bind naelao-email-staging as a service, so deploy it first.
+      - name: Deploy Naelao Email worker (staging)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: npx wrangler deploy --env=staging --config=workers/email/wrangler.toml
+
+      - name: Deploy AgentPort standalone API (staging)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: npx wrangler deploy --env=staging --config=workers/agentport/wrangler.toml
+
+      # B8: the agents Worker builds one container image (DynamicSandboxDO, Dockerfile.sandbox: node,
+      # python, ffmpeg, poppler) plus any operator-pinned registry images. Wrangler needs a Docker daemon (ubuntu-latest has one) and
+      # the gitignored container/.vendor/node_modules produced by this script. Fail early and clearly.
+      - name: Stage agents container build inputs (staging)
+        run: |
+          docker info > /dev/null
+          node scripts/stage-agent-container-deps.mjs
+
+      - name: Deploy agents worker (staging)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          EMAIL_INGRESS_DOMAIN: ${{ vars.EMAIL_INGRESS_DOMAIN }}
+        # D-008: agents deploys only through deploy-agents.sh (WORKFLOW_BUILD_ID pin + preflight).
+        run: |
+          if [ -n "$EMAIL_INGRESS_DOMAIN" ]; then
+            infra/scripts/deploy-agents.sh staging --var "EMAIL_INGRESS_DOMAIN:${EMAIL_INGRESS_DOMAIN}"
+          else
+            infra/scripts/deploy-agents.sh staging
+          fi
+
+      - name: Deploy auth worker (staging)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: npx wrangler deploy --env=staging --config=workers/auth/wrangler.toml
+
+      - name: Deploy knowledge worker (staging)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: npx wrangler deploy --env=staging --config=workers/knowledge/wrangler.toml
+
+      - name: Deploy billing worker (staging)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: npx wrangler deploy --env=staging --config=workers/billing/wrangler.toml
+
+      - name: Deploy remaining workers (staging)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: |
+          # F-16: previously each failure was swallowed with `|| echo "non-fatal"`, so a
+          # half-deployed platform still reported the job green. Now: track every failure, surface
+          # a summary to the GitHub Actions run, and fail the step if ANY worker failed to deploy.
+          failed=()
+          for w in admin analytics artifact assistant browser connector-gumroad connector-whop credentials eval marketplace mcp-hub notifications portal-router provisioner sandboxes security-gateway sweeper synthetics threads workflows ws-gateway; do
+            if [ -f "workers/$w/wrangler.toml" ]; then
+              echo "Deploying $w..."
+              if ! npx wrangler deploy --env=staging --config="workers/$w/wrangler.toml"; then
+                echo "❌ $w deploy failed"
+                failed+=("$w")
+              fi
+            fi
+          done
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "### ❌ Staging deploy: ${#failed[@]} worker(s) failed: ${failed[*]}" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "### ✅ Staging deploy: all secondary workers deployed" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Probe deployed staging Workers before frontend publication
+        env:
+          API_BASE_URL: ${{ vars.API_URL_STAGING }}
+        run: python3 infra/scripts/probe_deployment_health.py --environment staging
+
+  deploy-dashboard-staging:
+    name: Deploy dashboard to staging (CF Pages)
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency: deploy-staging-pages
+    needs: [deploy-workers-staging]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build dashboard
+        run: pnpm --filter @naelao/dashboard exec next-on-pages
+        env:
+          NEXT_PUBLIC_API_URL: ${{ vars.API_URL_STAGING }}
+          NEXT_PUBLIC_PRODUCT_SHELL_URL: ${{ vars.SHELL_URL_STAGING || 'https://staging-app.naelao.com' }}
+
+      - name: Deploy to CF Pages (dashboard)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_PAGES_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: |
+          npx wrangler pages deploy apps/dashboard/.vercel/output/static \
+            --project-name=naelao-dashboard-staging \
+            --branch=main
+
+  deploy-shell-staging:
+    name: Deploy product shell to staging (CF Pages)
+    runs-on: ubuntu-latest
+    environment: staging
+    needs: [deploy-workers-staging]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # NEXT_PUBLIC_* values are baked into the bundle; the shell edge proxy falls back to
+      # NEXT_PUBLIC_API_URL when the runtime NAELAO_API_URL is unset, and to http://localhost:8787
+      # when both are missing, so never build without them.
+      - name: Build shell
+        run: pnpm --filter @naelao/shell exec next-on-pages
+        env:
+          NEXT_PUBLIC_API_URL: ${{ vars.API_URL_STAGING }}
+          NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG: ${{ vars.DEFAULT_PRODUCT_SLUG }}
+          NEXT_PUBLIC_DASHBOARD_URL: ${{ vars.DASHBOARD_URL_STAGING }}
+          NEXT_PUBLIC_WS_GATEWAY_URL: ${{ vars.WS_GATEWAY_URL_STAGING }}
+
+      - name: Deploy to CF Pages (shell)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_PAGES_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: |
+          npx wrangler pages deploy apps/shell/.vercel/output/static \
+            --project-name=naelao-shell-staging \
+            --branch=main
+
+  deploy-portal-staging:
+    name: Deploy portal to staging (CF Pages)
+    runs-on: ubuntu-latest
+    environment: staging
+    needs: [deploy-workers-staging]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build portal
+        run: pnpm --filter @naelao/portal exec next-on-pages
+        env:
+          NEXT_PUBLIC_API_URL: ${{ vars.API_URL_STAGING }}
+          NEXT_PUBLIC_PRODUCT_SHELL_URL: ${{ vars.SHELL_URL_STAGING || 'https://staging-app.naelao.com' }}
+
+      - name: Deploy to CF Pages (portal)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_PAGES_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: |
+          npx wrangler pages deploy apps/portal/.vercel/output/static \
+            --project-name=naelao-portal-staging \
+            --branch=main
+
+  deploy-marketplace-staging:
+    name: Deploy marketplace-web to staging (CF Pages)
+    runs-on: ubuntu-latest
+    environment: staging
+    needs: [deploy-workers-staging]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build marketplace
+        run: pnpm --filter @naelao/marketplace-web exec next-on-pages
+        env:
+          NEXT_PUBLIC_API_URL: ${{ vars.API_URL_STAGING }}
+          NEXT_PUBLIC_DASHBOARD_URL: ${{ vars.DASHBOARD_URL_STAGING }}
+
+      - name: Deploy to CF Pages (marketplace)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_PAGES_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: |
+          npx wrangler pages deploy apps/marketplace-web/.vercel/output/static \
+            --project-name=naelao-marketplace-staging \
+            --branch=main
+
+  deploy-widget-staging:
+    name: Build and publish widget
+    runs-on: ubuntu-latest
+    environment: staging
+    needs: [deploy-workers-staging]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build widget
+        run: pnpm --filter @naelao/widget build
+
+      - name: Upload widget to R2 (staging)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: |
+          npx wrangler r2 object put \
+            naelao-static/widget/naelao-chat.js \
+            --file=apps/widget/dist/naelao-chat.js \
+            --content-type="application/javascript" \
+            --cache-control="public, max-age=300"

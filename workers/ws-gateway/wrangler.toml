@@ -1,0 +1,41 @@
+name = "naelao-ws-gateway"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[durable_objects.bindings]]
+name = "WS_HUB"
+class_name = "WsHubDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["WsHubDO"]
+
+[vars]
+PLATFORM_APEX = "naelao.com"
+ENVIRONMENT = "development"
+
+[env.staging]
+vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging" }
+
+[env.production]
+vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "production" }
+
+[[env.staging.durable_objects.bindings]]
+name = "WS_HUB"
+class_name = "WsHubDO"
+
+
+[[env.production.durable_objects.bindings]]
+name = "WS_HUB"
+class_name = "WsHubDO"
+
+# NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+[observability]
+enabled = true
+
+[env.staging.observability]
+enabled = true
+
+[env.production.observability]
+enabled = true

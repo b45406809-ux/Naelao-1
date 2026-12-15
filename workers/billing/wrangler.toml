@@ -1,0 +1,208 @@
+name = "naelao-billing"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# F20 / A1.16.8 fix: this worker must never be reachable directly — naelao-router is the only
+# public API surface. /internal/* routes below are additionally gated with requireInternalHmac,
+# but a direct workers.dev reachability is the same tenant-spoofing hole B1/A1.16.8 closed
+# everywhere else; this worker was missed.
+workers_dev = false
+
+[triggers]
+crons = ["0 0 * * *", "*/5 * * * *", "15 * * * *"]
+# Optional native FDE settlement: STRIPE_CONNECT_SECRET_KEY, active Connect destinations,
+# an authorized partner opt-in or withdrawal request, and a funded Stripe platform balance.
+# This does not move a customer project balance or a Lemon Squeezy balance.
+
+[[d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform"
+database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+
+[[kv_namespaces]]
+binding = "QUOTA_CACHE"
+id = "0b8cfd9b3d4c4aa5a7b14c343aeab8fe"
+
+[[queues.producers]]
+binding = "BILLING_EVENTS"
+queue = "naelao-billing-events"
+
+[[queues.producers]]
+binding = "DUNNING_EVENTS"
+queue = "naelao-events"
+
+[[queues.consumers]]
+queue = "naelao-billing-events"
+max_batch_size = 100
+max_batch_timeout = 5
+max_retries = 3
+max_concurrency = 50
+dead_letter_queue = "naelao-dlq"
+
+# Billing provider: Lemon Squeezy ONLY (Stripe removed in the vendor cutover).
+# Secrets (set via `wrangler secret put`, per environment):
+#   LEMON_SQUEEZY_API_KEY             — LS API key (app.lemonsqueezy.com → Settings → API)
+#   LEMON_SQUEEZY_STORE_ID            — Naelao's LS store id
+#   LEMON_SQUEEZY_WEBHOOK_SECRET      — signing secret of the LS webhook pointed at
+#                                       /v1/webhooks/lemon-squeezy
+#   LEMON_SQUEEZY_GROWTH_VARIANT_ID   — LS subscription variant for the builder Growth plan
+#   LEMON_SQUEEZY_BUSINESS_VARIANT_ID — LS subscription variant for the builder Business plan
+#   PLATFORM_SECRET                   — shared inter-worker HMAC secret (same value everywhere)
+# The plan variants are created ONCE in the Naelao LS store (Products → New → subscription);
+# without them /billing/checkout degrades to the dev-placeholder flow.
+[[services]]
+binding = "AGENTS_WORKER"
+service = "naelao-agents"
+
+# Seat purchases activate the member in SpaceDO via the spaces worker.
+[[services]]
+binding = "SPACES_WORKER"
+service = "naelao-spaces"
+
+[vars]
+PLATFORM_APEX = "naelao.com"
+ENVIRONMENT = "development"
+# Explicit local-only simulation switch. Named environments repeat this as false below.
+ALLOW_DEV_CHECKOUTS = "true"
+# MS-29: offering-driven reserve admission and quote policy. Off until the owner accepts it.
+MANAGED_OFFERINGS_ENABLED = "false"
+# MS-39: compose every spending limit into the managed reserve admission. Off until the owner accepts it.
+MANAGED_LIMITS_COMPOSED_ENABLED = "false"
+# Keep wallet settlement off during B7 shadow measurement; B8 requires owner authorization.
+CREDIT_WALLET_ENABLED = "false"
+QA_SEED_ENABLED = "false"
+
+[env.staging]
+# wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
+# entirely; any var added above must be repeated per environment.
+vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", ALLOW_DEV_CHECKOUTS = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false", CREDIT_WALLET_ENABLED = "false", QA_SEED_ENABLED = "true" }
+
+[[env.staging.services]]
+binding = "AGENTS_WORKER"
+service = "naelao-agents-staging"
+
+[[env.staging.services]]
+binding = "SPACES_WORKER"
+service = "naelao-spaces-staging"
+
+[env.production]
+# See [env.staging]'s comment above — same wrangler vars-replacement gotcha.
+vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "production", ALLOW_DEV_CHECKOUTS = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false", CREDIT_WALLET_ENABLED = "false", QA_SEED_ENABLED = "false" }
+
+[[env.production.services]]
+binding = "AGENTS_WORKER"
+service = "naelao-agents-production"
+
+[[env.production.services]]
+binding = "SPACES_WORKER"
+service = "naelao-spaces-production"
+
+[env.staging.triggers]
+crons = ["0 0 * * *", "*/5 * * * *", "15 * * * *"]
+# Optional native FDE settlement: STRIPE_CONNECT_SECRET_KEY, active Connect destinations,
+# an authorized partner opt-in or withdrawal request, and a funded Stripe platform balance.
+# This does not move a customer project balance or a Lemon Squeezy balance.
+
+
+[[env.staging.d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform-staging"
+database_id = "739edf99-bbd5-4038-9e75-20f04c6fa9cd"
+
+
+[[env.staging.kv_namespaces]]
+binding = "QUOTA_CACHE"
+id = "33d4bd6602894a41bedd549451c89ee9"
+
+
+[[env.staging.queues.producers]]
+binding = "BILLING_EVENTS"
+queue = "naelao-billing-events-staging"
+
+[[env.staging.queues.producers]]
+binding = "DUNNING_EVENTS"
+queue = "naelao-events-staging"
+
+
+[[env.staging.queues.consumers]]
+queue = "naelao-billing-events-staging"
+max_batch_size = 100
+max_batch_timeout = 5
+max_retries = 3
+max_concurrency = 50
+dead_letter_queue = "naelao-dlq-staging"
+
+# Billing provider: Lemon Squeezy ONLY (Stripe removed in the vendor cutover).
+# Secrets (set via `wrangler secret put`, per environment):
+#   LEMON_SQUEEZY_API_KEY             — LS API key (app.lemonsqueezy.com → Settings → API)
+#   LEMON_SQUEEZY_STORE_ID            — Naelao's LS store id
+#   LEMON_SQUEEZY_WEBHOOK_SECRET      — signing secret of the LS webhook pointed at
+#                                       /v1/webhooks/lemon-squeezy
+#   LEMON_SQUEEZY_GROWTH_VARIANT_ID   — LS subscription variant for the builder Growth plan
+#   LEMON_SQUEEZY_BUSINESS_VARIANT_ID — LS subscription variant for the builder Business plan
+#   PLATFORM_SECRET                   — shared inter-worker HMAC secret (same value everywhere)
+# The plan variants are created ONCE in the Naelao LS store (Products → New → subscription);
+# without them /billing/checkout degrades to the dev-placeholder flow.
+
+[env.production.triggers]
+crons = ["0 0 * * *", "*/5 * * * *", "15 * * * *"]
+# Optional native FDE settlement: STRIPE_CONNECT_SECRET_KEY, active Connect destinations,
+# an authorized partner opt-in or withdrawal request, and a funded Stripe platform balance.
+# This does not move a customer project balance or a Lemon Squeezy balance.
+
+
+[[env.production.d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform-production"
+database_id = "68b9a0a0-98b2-407c-8b67-56e28b20abbb"
+
+
+[[env.production.kv_namespaces]]
+binding = "QUOTA_CACHE"
+id = "fd38db4440694b38ae1dafb98136fac0"
+
+
+[[env.production.queues.producers]]
+binding = "BILLING_EVENTS"
+queue = "naelao-billing-events-production"
+
+[[env.production.queues.producers]]
+binding = "DUNNING_EVENTS"
+queue = "naelao-events-production"
+
+
+[[env.production.queues.consumers]]
+queue = "naelao-billing-events-production"
+max_batch_size = 100
+max_batch_timeout = 5
+max_retries = 3
+max_concurrency = 50
+dead_letter_queue = "naelao-dlq-production"
+
+# Billing provider: Lemon Squeezy ONLY (Stripe removed in the vendor cutover).
+# Secrets (set via `wrangler secret put`, per environment):
+#   LEMON_SQUEEZY_API_KEY             — LS API key (app.lemonsqueezy.com → Settings → API)
+#   LEMON_SQUEEZY_STORE_ID            — Naelao's LS store id
+#   LEMON_SQUEEZY_WEBHOOK_SECRET      — signing secret of the LS webhook pointed at
+#                                       /v1/webhooks/lemon-squeezy
+#   LEMON_SQUEEZY_GROWTH_VARIANT_ID   — LS subscription variant for the builder Growth plan
+#   LEMON_SQUEEZY_BUSINESS_VARIANT_ID — LS subscription variant for the builder Business plan
+#   PLATFORM_SECRET                   — shared inter-worker HMAC secret (same value everywhere)
+# The plan variants are created ONCE in the Naelao LS store (Products → New → subscription);
+# without them /billing/checkout degrades to the dev-placeholder flow.
+
+# NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+# Smart Placement: run this Worker near its D1 database (ENAM) instead of near the caller, so the
+# sequential D1 reads on every request are local (~250 ms -> a few ms each). Inherited by all envs.
+[placement]
+mode = "smart"
+
+[observability]
+enabled = true
+
+[env.staging.observability]
+enabled = true
+
+[env.production.observability]
+enabled = true

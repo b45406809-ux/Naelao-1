@@ -1,0 +1,1 @@
+{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","required":["capabilities"],"properties":{"capabilities":{"type":"array","minItems":22,"items":{"type":"object","required":["id","outcome","comparators","naelao_entry_point","naelao_status","evidence","next_action"]}}},"additionalProperties":false}

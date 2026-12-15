@@ -1,0 +1,23 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "routes": [
+    {
+      "path": "/p/naelao/agents",
+      "document_status": 200,
+      "visible_workers": ["Naelao Agent"],
+      "actions_not_taken": ["Create domain worker", "Create custom worker"]
+    },
+    {
+      "path": "/p/naelao/agents/:agentId",
+      "document_status": 200,
+      "headings": ["Autonomy", "Actions it never needs to ask about", "About this agent"],
+      "selected_autonomy": "Run within limits",
+      "tool_catalog_count": 277,
+      "visible_controls": ["Ask first", "Run within limits", "Add", "Browse all 277 available tools"],
+      "failed_requests": [],
+      "writes": ["POST /v1/spaces/:spaceId/space-bot idempotent ensure"],
+      "settings_changed": false
+    }
+  ]
+}

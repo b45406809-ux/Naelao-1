@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "route": "/p/naelao/accept-invitation",
+  "document_status": 200,
+  "state": "signed-in test account; no invitation fragment/token",
+  "visible_result": "This invitation link is incomplete or invalid. Ask the Space owner for a current link.",
+  "accept_button_disabled": true,
+  "failed_requests": [],
+  "non_get_requests": [],
+  "source_review": "The invitation token is parsed from the URL fragment; no token means accept() returns without a server request.",
+  "invitation_created_or_redeemed": false
+}

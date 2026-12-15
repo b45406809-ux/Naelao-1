@@ -1,0 +1,27 @@
+{
+  "name": "@naelao/billing-core",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@naelao/http": "workspace:*",
+    "@naelao/types": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "*",
+    "vitest": "4.1.0",
+    "@cloudflare/workers-types": "*"
+  }
+}

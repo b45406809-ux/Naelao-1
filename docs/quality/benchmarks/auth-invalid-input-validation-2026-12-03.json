@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "routes": [
+    { "path": "/login", "invalid_email_blocked": true, "non_get_requests": 0 },
+    { "path": "/signup", "invalid_email_blocked": true, "short_password_blocked_by_minlength": true, "non_get_requests": 0 },
+    { "path": "/forgot-password", "invalid_email_blocked": true, "non_get_requests": 0 },
+    { "path": "/reset-password", "short_password_blocked_by_minlength": true, "non_get_requests": 0 }
+  ],
+  "result": "Browser native type=email and minlength validation prevented invalid test-only inputs from reaching submit handlers.",
+  "test_data": "Synthetic placeholders only; no real account credentials or tokens were used.",
+  "forms_submitted": false
+}

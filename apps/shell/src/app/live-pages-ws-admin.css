@@ -1,0 +1,264 @@
+/* Live plan UI — Analytics, Usage, Plan, Activity, Settings and Spaces (LP7).
+   Shared tokens and primitives live in live-pages.css; this file holds only what these pages add. */
+
+/* ── Analytics ── */
+.lp-analytics-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 64px 80px 84px;
+  gap: 12px;
+  align-items: center;
+}
+.lp-analytics-table .lp-row {
+  padding: 8px 12px;
+}
+.lp-analytics-agent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.lp-analytics-agent strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lp-num {
+  text-align: right;
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+}
+.lp-analytics-value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Usage ── */
+.lp-usage-meter-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.lp-usage-meter-head strong {
+  font-family: var(--lp-head-font);
+  font-size: 24px;
+  font-weight: 700;
+}
+.lp-usage-meter {
+  height: 14px;
+  margin-bottom: 12px;
+}
+
+/* ── Plan ── */
+.lp-page.plan-page .plan-card.current {
+  box-shadow: 0 0 0 2px var(--lp-ink), var(--lp-card-shadow);
+}
+.lp-page.plan-page .plan-panel {
+  border: 0;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: var(--lp-card-shadow);
+  padding: 18px 20px;
+  margin-top: 0;
+}
+
+/* ── Activity ── */
+.lp-activity-row {
+  display: grid;
+  grid-template-columns: 80px 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--lp-line);
+}
+.lp-activity-row:last-child {
+  border-bottom: 0;
+}
+.lp-activity-row.is-read {
+  opacity: 0.72;
+}
+.lp-activity-time {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lp-muted);
+}
+.lp-activity-sev {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 13px;
+}
+.lp-activity-sev.sev-info {
+  background: var(--lp-surf);
+  color: var(--lp-muted);
+}
+.lp-activity-sev.sev-warning {
+  background: rgba(194, 85, 26, 0.12);
+  color: var(--lp-warn);
+}
+.lp-activity-sev.sev-critical {
+  background: rgba(180, 35, 24, 0.1);
+  color: var(--lp-bad);
+}
+.lp-activity-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.lp-activity-text strong {
+  font-weight: 600;
+}
+.lp-activity-text span {
+  font-size: 12px;
+  color: var(--lp-muted);
+  line-height: 1.45;
+}
+.lp-activity-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.lp-activity-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* ── Settings and Spaces (legacy layouts inside the lp-page scope) ── */
+.lp-page.settings-layout,
+.lp-page.spaces-layout {
+  min-height: 0;
+}
+.lp-page.settings-layout .settings-nav {
+  padding-top: 4px;
+}
+.lp-page .settings-content > .page-header,
+.lp-page .spaces-content > .page-header {
+  margin-bottom: 16px;
+}
+.lp-page .settings-content .section-label,
+.lp-page .spaces-content .section-label {
+  margin: 22px 0 10px;
+}
+.lp-page .spaces-sidebar .space-tree-item {
+  border-radius: 12px;
+  min-height: 38px;
+}
+.lp-page .spaces-sidebar .space-tree-item.active {
+  background: #fff;
+  box-shadow: var(--lp-card-shadow);
+  color: var(--lp-ink);
+}
+
+@media (max-width: 900px) {
+  .lp-analytics-cols {
+    grid-template-columns: minmax(0, 1fr) 56px 72px;
+  }
+  .lp-analytics-cols > :nth-child(2),
+  .lp-analytics-cols > :nth-child(5) {
+    display: none;
+  }
+  .lp-activity-row {
+    grid-template-columns: 32px minmax(0, 1fr);
+    align-items: start;
+  }
+  .lp-activity-time {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .lp-activity-sev {
+    grid-row: 1 / span 2;
+  }
+  .lp-activity-text {
+    grid-column: 2;
+  }
+  .lp-activity-actions {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+  .lp-page .spaces-sidebar .space-tree-item,
+  .lp-page .settings-nav-item {
+    min-height: 44px;
+  }
+}
+
+.lp-page.usage-page .data-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.lp-page.usage-page .data-table .num {
+  text-align: right;
+  white-space: nowrap;
+}
+.lp-page.usage-page .data-table td {
+  overflow-wrap: anywhere;
+}
+
+/* Settings inside LivePage: nav pill list on the left, panels on the right; the page scrolls. */
+.lp-settings-page .settings-layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 16px;
+  overflow: visible;
+  flex: none;
+  align-items: start;
+}
+.lp-settings-page .settings-nav {
+  position: sticky;
+  top: 0;
+  width: auto;
+  overflow: visible;
+}
+.lp-settings-page .settings-nav-item {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  width: 100%;
+  cursor: pointer;
+}
+.lp-settings-page .settings-nav-item:focus-visible {
+  outline: 2px solid var(--lp-ink);
+  outline-offset: 2px;
+}
+.lp-settings-page .settings-content {
+  overflow: visible;
+  padding: 0 0 40px;
+  min-width: 0;
+}
+.lp-settings-page .settings-section {
+  background: #fff;
+  border-radius: 22px;
+  box-shadow: var(--lp-card-shadow);
+  padding: 18px 20px;
+}
+.lp-settings-page .settings-section .settings-block {
+  box-shadow: none;
+  padding: 0;
+}
+@media (max-width: 900px) {
+  .lp-settings-page .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lp-settings-page .settings-nav {
+    position: static;
+    flex-direction: row;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .lp-settings-page .settings-nav-item {
+    width: auto;
+    flex: none;
+    white-space: nowrap;
+  }
+}

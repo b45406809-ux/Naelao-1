@@ -1,0 +1,32 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "routes": [
+    {
+      "path": "/threads",
+      "document_status": 200,
+      "observation": "Existing thread list rendered after a 3.5 second settle.",
+      "failed_requests": []
+    },
+    {
+      "path": "/plugins",
+      "resolved_path": "/extensions",
+      "document_status": 200,
+      "observation": "Extensions page remained at 'Loading installed extensions…'.",
+      "failed_requests": [
+        {"method": "GET", "path": "/v1/spaces/:spaceId/threads", "status": 500, "count": 3},
+        {"method": "GET", "path": "/v1/spaces/:spaceId/shared-extension-apps", "status": 500, "count": 2},
+        {"method": "GET", "path": "/v1/spaces/:spaceId/shared-extension-update-receipts", "status": 500, "count": 3}
+      ]
+    },
+    {
+      "path": "/extensions",
+      "retry_after_cooldown_seconds": 12,
+      "document_status": 200,
+      "settle_seconds": 7,
+      "observation": "Loading state cleared; all three first-party extension cards and signed package import form rendered.",
+      "failed_requests": [],
+      "mutations": false
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "date": "2026-12-05",
+  "environment": "staging",
+  "deployment_workflow_run": "47503071121",
+  "deployment_health": { "ok": true, "checked": 11, "failed": 0 },
+  "ci_workflow_run": "47503071183",
+  "browser_plan_run": "47503071159",
+  "focused_regression": "workers/agents/src/run-route-agent-do-key.test.ts: 15/15 passed",
+  "broad_ci": {
+    "repository_unit_integration": "93 failed, 253 passed, 346 total",
+    "cross_layer_contract": "2 failed, 15 passed, 17 total",
+    "package_worker": "30 failed, 5418 passed, 7 skipped, 5455 total",
+    "conformance": "4 passed"
+  },
+  "browser_check": {
+    "route": "/p/naelao/threads/dd345d01-9de8-438e-9a47-be1334d63ca3",
+    "session_id": "e7db88ec-a538-4bf8-94fc-a91e0fc20f4f",
+    "active_run_http": 200,
+    "active": false,
+    "latest_run_id": "1d468bb6-202b-4b9f-adaa-6cd794a019b8",
+    "run_status_http": 200,
+    "run_status": "failed",
+    "visible_last_run": "failed",
+    "login_redirect": false,
+    "thread_load_error": false,
+    "model_call": false
+  },
+  "limitations": [
+    "The active-run endpoint returned a run ID whose middle UUID group differs from the earlier QA note transcription; the ID returned by staging was used to fetch status and was not normalized.",
+    "The persisted run endpoint exposes terminal status, not a durable failure reason in the chat transcript."
+  ]
+}

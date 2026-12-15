@@ -1,0 +1,6 @@
+name = "naelao-analytics"
+main = "src/index.ts"
+[env.staging]
+vars = { ENVIRONMENT = "staging", CF_ACCOUNT_ID = "0123456789abcdef0123456789abcdef" }
+[env.production]
+vars = { ENVIRONMENT = "production", CF_ACCOUNT_ID = "0123456789abcdef0123456789abcdef" }

@@ -1,0 +1,65 @@
+{
+  "date": "2026-12-03",
+  "environment": "https://naelao-shell-staging.pages.dev",
+  "commit": "e4b4413b",
+  "deployment_run": "47059989112",
+  "deployment_result": "success; staging Workers, Pages, and health probe passed",
+  "model_calls": 0,
+  "account_scope": "existing QA account and its own QA Space only",
+  "test_project": {
+    "name": "QA Fix Verification 2026-12-03",
+    "project_id": "64937b89-7112-42c1-be99-34c85d3c990d",
+    "purpose": "Reach the project-scoped workflow editor; no workflow was saved or executed"
+  },
+  "checks": {
+    "workflow_invalid_arguments": {
+      "result": "pass",
+      "http": 200,
+      "field_error": "Step “step-1” has invalid JSON arguments.",
+      "save_disabled": true,
+      "offline_mock_disabled": true,
+      "preview_hidden": true
+    },
+    "workflow_corrected_arguments": {
+      "result": "pass",
+      "alert_cleared": true,
+      "preview_restored": true,
+      "save_enabled": true,
+      "offline_mock_enabled": true
+    },
+    "workflow_invalid_mock_output": {
+      "result": "pass",
+      "field_error": "Step “step-1” has invalid mock output JSON.",
+      "offline_mock_disabled": true,
+      "save_enabled": true
+    },
+    "askuser_approvals_inbox": {
+      "result": "pass for display; no answer submitted",
+      "http": 200,
+      "question_card_visible": true,
+      "answer_inputs": 4,
+      "continue_visible": true,
+      "generic_approve_always_approve_decline_controls": 0
+    },
+    "data_ops_inventory_get": {
+      "result": "still failing; NQA-007 remains open",
+      "http": 500,
+      "requests": 4,
+      "ui_reference": "8e8da11b-387a-45f6-9c30-55307592de2e",
+      "mutation": "No user-triggered mutation. The page also emitted its existing idempotent Space Bot ensure POST.",
+      "limitation": "Staging response failure prevents proving persistence behavior against the deployed database; local SpaceDO regression covers repeated GETs and old-row retention."
+    },
+    "project_list_recovery": {
+      "result": "intermittent read failure, then recovered",
+      "observation": "GET /projects returned 500 on initial navigation; after cooldown an isolated visit returned 200 and listed the QA-only Project."
+    }
+  },
+  "safety": {
+    "answer_or_approval_submitted": false,
+    "workflow_saved_or_executed": false,
+    "external_messages": false,
+    "quota_changed": false,
+    "additional_account_created": false,
+    "production_access": false
+  }
+}

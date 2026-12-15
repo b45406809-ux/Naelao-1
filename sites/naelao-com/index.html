@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Naelao — Managed AI assistants for service businesses</title>
+<meta name="description" content="A managed AI assistant that collects service requests, organizes the details for your team, and helps follow up with customers. Set up, monitored and supported for you.">
+<style>
+  :root {
+    --bg: #fbfaf7; --surface: #ffffff; --ink: #1c1b19; --muted: #5f5b53; --line: #e6e2d9;
+    --accent: #1f5f4a; --accent-ink: #ffffff; --soft: #eef4f1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141412; --surface: #1c1c19; --ink: #f0eee8; --muted: #a9a59b; --line: #2e2d29;
+      --accent: #6fc3a4; --accent-ink: #0d1f19; --soft: #1b2722; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 17px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 20px; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 22px 0; }
+  .brand { font-weight: 700; letter-spacing: -0.02em; font-size: 20px; }
+  nav a { color: var(--muted); text-decoration: none; margin-left: 18px; font-size: 15px; }
+  .hero { padding: 56px 0 40px; }
+  h1 { font-size: clamp(32px, 5vw, 52px); line-height: 1.08; letter-spacing: -0.03em; margin: 0 0 18px; max-width: 760px; }
+  .lead { font-size: 20px; color: var(--muted); max-width: 640px; margin: 0 0 28px; }
+  .btn { display: inline-block; background: var(--accent); color: var(--accent-ink); padding: 13px 22px;
+    border-radius: 10px; text-decoration: none; font-weight: 600; }
+  .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); margin-left: 10px; }
+  section { padding: 44px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: 26px; letter-spacing: -0.02em; margin: 0 0 18px; }
+  .flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .step { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .step b { display: block; margin-bottom: 4px; }
+  .step span { color: var(--muted); font-size: 15px; }
+  .n { color: var(--accent); font-weight: 700; font-size: 13px; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px; }
+  ul { padding-left: 20px; margin: 0; } li { margin: 6px 0; }
+  .price { background: var(--soft); border-radius: 16px; padding: 28px; }
+  .amount { font-size: 44px; font-weight: 700; letter-spacing: -0.03em; }
+  .amount small { font-size: 17px; color: var(--muted); font-weight: 400; }
+  .note { color: var(--muted); font-size: 14px; }
+  footer { padding: 32px 0 48px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); }
+  footer a { color: var(--muted); }
+  @media (max-width: 520px) { .btn.ghost { margin: 10px 0 0; } nav a:first-child { display: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">Naelao</div>
+    <nav><a href="#how">How it works</a><a href="#pricing">Pricing</a><a href="https://intel.naelao.com">Intelligence</a></nav>
+  </header>
+
+  <div class="hero">
+    <h1>An AI assistant that handles your service requests, set up and managed for you.</h1>
+    <p class="lead">It collects each request, organizes the details for your office, asks customers for anything missing, and drafts the follow-up. Your team keeps every scheduling, dispatch and billing decision.</p>
+    <a class="btn" href="mailto:hello@naelao.com?subject=Managed%20assistant%20pilot">Book a 20-minute call</a>
+    <a class="btn ghost" href="#how">See how it works</a>
+  </div>
+
+  <section id="how">
+    <h2>How it works</h2>
+    <div class="flow">
+      <div class="step"><span class="n">1</span><b>Request comes in</b><span>From your web form or email, any time of day.</span></div>
+      <div class="step"><span class="n">2</span><b>Details gathered</b><span>Address, issue and urgency, with follow-up questions if something is missing.</span></div>
+      <div class="step"><span class="n">3</span><b>Office reviews</b><span>Your team gets a clean summary ready for your CRM. Urgent jobs go straight to a person.</span></div>
+      <div class="step"><span class="n">4</span><b>Staff schedule</b><span>People decide the schedule and the technician. The assistant never commits for you.</span></div>
+      <div class="step"><span class="n">5</span><b>Follow-up drafted</b><span>Confirmations, reminders and post-visit check-ins, ready for your approval.</span></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="cols">
+      <div>
+        <h2>What we do</h2>
+        <ul>
+          <li>Set up your assistant for one workflow you choose</li>
+          <li>Write its instructions, handoff rules and approved answers with you</li>
+          <li>Connect the tools you already use, where they allow it</li>
+          <li>Monitor it, fix problems and improve it every month</li>
+        </ul>
+      </div>
+      <div>
+        <h2>What stays with you</h2>
+        <ul>
+          <li>Scheduling, dispatch, pricing and billing decisions</li>
+          <li>Anything sent in your name, until you choose to automate it</li>
+          <li>Your customer data and your accounts</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="pricing">
+    <h2>Pricing</h2>
+    <div class="price">
+      <div class="amount">$199<small> / month</small></div>
+      <p>One business, one workflow, one dedicated assistant environment, an agreed monthly usage allowance, monitoring and support.</p>
+      <p class="note">Setup is quoted after a short call, based on the integrations your workflow needs. We start with a pilot so you can see results before committing longer term.</p>
+      <a class="btn" href="mailto:hello@naelao.com?subject=Managed%20assistant%20pilot">Talk about a pilot</a>
+    </div>
+  </section>
+
+  <footer>
+    <div>© 2026 Naelao · <a href="mailto:hello@naelao.com">hello@naelao.com</a> · Also from Naelao: <a href="https://intel.naelao.com">market intelligence for founders</a></div>
+  </footer>
+</div>
+</body>
+</html>

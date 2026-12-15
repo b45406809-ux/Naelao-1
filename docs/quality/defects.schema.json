@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "id",
+    "surface",
+    "journey_ids",
+    "symptom",
+    "root_cause",
+    "boundary",
+    "class",
+    "severity",
+    "status",
+    "fix_commits",
+    "regression_test",
+    "evidence",
+    "opened",
+    "closed"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^D-\\d{3}$"
+    },
+    "surface": {
+      "type": "string"
+    },
+    "journey_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "symptom": {
+      "type": "string"
+    },
+    "root_cause": {
+      "type": "string"
+    },
+    "boundary": {
+      "type": "string"
+    },
+    "class": {
+      "enum": [
+        "bug",
+        "missing_feature",
+        "config",
+        "entitlement",
+        "deploy_drift",
+        "provider",
+        "ux",
+        "unknown"
+      ]
+    },
+    "severity": {
+      "enum": [
+        "S0",
+        "S1",
+        "S2",
+        "S3",
+        "S4"
+      ]
+    },
+    "status": {
+      "enum": [
+        "open",
+        "fixed"
+      ]
+    },
+    "fix_commits": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "regression_test": {
+      "type": "string"
+    },
+    "evidence": {
+      "type": "array"
+    },
+    "opened": {
+      "type": "string"
+    },
+    "closed": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": false
+}

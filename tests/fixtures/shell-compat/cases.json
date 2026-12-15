@@ -1,0 +1,2989 @@
+{
+  "generatedBy": "scripts/gen-shell-compat.mjs",
+  "reference": "GNU Bash 5.2.37 in isolated Docker; LC_ALL=C; network disabled",
+  "image": "naelao-shell-compat:bash-5.2.37",
+  "imageDigest": "sha256:b8d61f2a2e6424fb50ebd5f4f2bfe24943dbf4bf139ef49c709ea7798090c94d",
+  "count": 300,
+  "cases": [
+    {
+      "id": "quoting-001",
+      "category": "quoting",
+      "command": "printf '%s\\n' 'plain'",
+      "files": {},
+      "stdout": "plain\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-002",
+      "category": "quoting",
+      "command": "printf '%s\\n' 'two words'",
+      "files": {},
+      "stdout": "two words\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-003",
+      "category": "quoting",
+      "command": "printf '%s\\n' 'dollar $HOME'",
+      "files": {},
+      "stdout": "dollar $HOME\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-004",
+      "category": "quoting",
+      "command": "printf '%s\\n' 'ticks `date`'",
+      "files": {},
+      "stdout": "ticks `date`\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-005",
+      "category": "quoting",
+      "command": "printf '%s\\n' 'semi; colon'",
+      "files": {},
+      "stdout": "semi; colon\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-006",
+      "category": "quoting",
+      "command": "printf '%s\\n' 'single '\\'' quote'",
+      "files": {},
+      "stdout": "single ' quote\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-007",
+      "category": "quoting",
+      "command": "printf '%s\\n' 'double \" quote'",
+      "files": {},
+      "stdout": "double \" quote\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-008",
+      "category": "quoting",
+      "command": "printf '%s\\n' 'slash \\'",
+      "files": {},
+      "stdout": "slash \\\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-009",
+      "category": "quoting",
+      "command": "printf '%s\\n' 'unicode 🪷'",
+      "files": {},
+      "stdout": "unicode 🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-010",
+      "category": "quoting",
+      "command": "printf '%s\\n' 'line one\nline two'",
+      "files": {},
+      "stdout": "line one\nline two\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-011",
+      "category": "quoting",
+      "command": "printf '%s\\n' \"plain\"",
+      "files": {},
+      "stdout": "plain\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-012",
+      "category": "quoting",
+      "command": "printf '%s\\n' \"two words\"",
+      "files": {},
+      "stdout": "two words\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-013",
+      "category": "quoting",
+      "command": "printf '%s\\n' \"dollar \\$HOME\"",
+      "files": {},
+      "stdout": "dollar $HOME\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-014",
+      "category": "quoting",
+      "command": "printf '%s\\n' \"ticks \\`date\\`\"",
+      "files": {},
+      "stdout": "ticks `date`\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-015",
+      "category": "quoting",
+      "command": "printf '%s\\n' \"semi; colon\"",
+      "files": {},
+      "stdout": "semi; colon\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-016",
+      "category": "quoting",
+      "command": "printf '%s\\t%s\\n' 'plain' 'tail'",
+      "files": {},
+      "stdout": "plain\ttail\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-017",
+      "category": "quoting",
+      "command": "printf '%s\\t%s\\n' 'two words' 'tail'",
+      "files": {},
+      "stdout": "two words\ttail\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-018",
+      "category": "quoting",
+      "command": "printf '%s\\t%s\\n' 'dollar $HOME' 'tail'",
+      "files": {},
+      "stdout": "dollar $HOME\ttail\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-019",
+      "category": "quoting",
+      "command": "printf '%s\\t%s\\n' 'ticks `date`' 'tail'",
+      "files": {},
+      "stdout": "ticks `date`\ttail\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-020",
+      "category": "quoting",
+      "command": "printf '%s\\t%s\\n' 'semi; colon' 'tail'",
+      "files": {},
+      "stdout": "semi; colon\ttail\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-021",
+      "category": "quoting",
+      "command": "printf '%s\\t%s\\n' 'single '\\'' quote' 'tail'",
+      "files": {},
+      "stdout": "single ' quote\ttail\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-022",
+      "category": "quoting",
+      "command": "printf '%s\\t%s\\n' 'double \" quote' 'tail'",
+      "files": {},
+      "stdout": "double \" quote\ttail\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-023",
+      "category": "quoting",
+      "command": "printf '%s\\t%s\\n' 'slash \\' 'tail'",
+      "files": {},
+      "stdout": "slash \\\ttail\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-024",
+      "category": "quoting",
+      "command": "printf '%s\\t%s\\n' 'unicode 🪷' 'tail'",
+      "files": {},
+      "stdout": "unicode 🪷\ttail\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-025",
+      "category": "quoting",
+      "command": "printf '%s\\t%s\\n' 'line one\nline two' 'tail'",
+      "files": {},
+      "stdout": "line one\nline two\ttail\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-026",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'plain' 'tail-0'",
+      "files": {},
+      "stdout": "plain:tail-0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-027",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'two words' 'tail-1'",
+      "files": {},
+      "stdout": "two words:tail-1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-028",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'dollar $HOME' 'tail-2'",
+      "files": {},
+      "stdout": "dollar $HOME:tail-2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-029",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'ticks `date`' 'tail-3'",
+      "files": {},
+      "stdout": "ticks `date`:tail-3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-030",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'semi; colon' 'tail-4'",
+      "files": {},
+      "stdout": "semi; colon:tail-4\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-031",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'single '\\'' quote' 'tail-5'",
+      "files": {},
+      "stdout": "single ' quote:tail-5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-032",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'double \" quote' 'tail-6'",
+      "files": {},
+      "stdout": "double \" quote:tail-6\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-033",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'slash \\' 'tail-7'",
+      "files": {},
+      "stdout": "slash \\:tail-7\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-034",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'unicode 🪷' 'tail-8'",
+      "files": {},
+      "stdout": "unicode 🪷:tail-8\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-035",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'line one\nline two' 'tail-9'",
+      "files": {},
+      "stdout": "line one\nline two:tail-9\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-036",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'plain' 'tail-10'",
+      "files": {},
+      "stdout": "plain:tail-10\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-037",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'two words' 'tail-11'",
+      "files": {},
+      "stdout": "two words:tail-11\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-038",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'dollar $HOME' 'tail-12'",
+      "files": {},
+      "stdout": "dollar $HOME:tail-12\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-039",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'ticks `date`' 'tail-13'",
+      "files": {},
+      "stdout": "ticks `date`:tail-13\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-040",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'semi; colon' 'tail-14'",
+      "files": {},
+      "stdout": "semi; colon:tail-14\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-041",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'single '\\'' quote' 'tail-15'",
+      "files": {},
+      "stdout": "single ' quote:tail-15\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-042",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'double \" quote' 'tail-16'",
+      "files": {},
+      "stdout": "double \" quote:tail-16\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-043",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'slash \\' 'tail-17'",
+      "files": {},
+      "stdout": "slash \\:tail-17\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-044",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'unicode 🪷' 'tail-18'",
+      "files": {},
+      "stdout": "unicode 🪷:tail-18\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-045",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'line one\nline two' 'tail-19'",
+      "files": {},
+      "stdout": "line one\nline two:tail-19\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-046",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'plain' 'tail-20'",
+      "files": {},
+      "stdout": "plain:tail-20\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-047",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'two words' 'tail-21'",
+      "files": {},
+      "stdout": "two words:tail-21\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-048",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'dollar $HOME' 'tail-22'",
+      "files": {},
+      "stdout": "dollar $HOME:tail-22\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-049",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'ticks `date`' 'tail-23'",
+      "files": {},
+      "stdout": "ticks `date`:tail-23\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-050",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'semi; colon' 'tail-24'",
+      "files": {},
+      "stdout": "semi; colon:tail-24\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-051",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'single '\\'' quote' 'tail-25'",
+      "files": {},
+      "stdout": "single ' quote:tail-25\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-052",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'double \" quote' 'tail-26'",
+      "files": {},
+      "stdout": "double \" quote:tail-26\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-053",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'slash \\' 'tail-27'",
+      "files": {},
+      "stdout": "slash \\:tail-27\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-054",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'unicode 🪷' 'tail-28'",
+      "files": {},
+      "stdout": "unicode 🪷:tail-28\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "quoting-055",
+      "category": "quoting",
+      "command": "printf '%s:%s\\n' 'line one\nline two' 'tail-29'",
+      "files": {},
+      "stdout": "line one\nline two:tail-29\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-001",
+      "category": "globbing",
+      "command": "printf '%s\\n' g00-*.txt",
+      "files": {
+        "g00-a.txt": "a\n",
+        "g00-b.txt": "b\n",
+        "g00-c.md": "c\n"
+      },
+      "stdout": "g00-a.txt\ng00-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-002",
+      "category": "globbing",
+      "command": "printf '%s\\n' g01-?.txt",
+      "files": {
+        "g01-a.txt": "a\n",
+        "g01-b.txt": "b\n",
+        "g01-c.md": "c\n"
+      },
+      "stdout": "g01-a.txt\ng01-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-003",
+      "category": "globbing",
+      "command": "printf '%s\\n' g02-[ab].txt",
+      "files": {
+        "g02-a.txt": "a\n",
+        "g02-b.txt": "b\n",
+        "g02-c.md": "c\n"
+      },
+      "stdout": "g02-a.txt\ng02-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-004",
+      "category": "globbing",
+      "command": "printf '%s\\n' g03-*.txt",
+      "files": {
+        "g03-a.txt": "a\n",
+        "g03-b.txt": "b\n",
+        "g03-c.md": "c\n"
+      },
+      "stdout": "g03-a.txt\ng03-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-005",
+      "category": "globbing",
+      "command": "printf '%s\\n' g04-?.txt",
+      "files": {
+        "g04-a.txt": "a\n",
+        "g04-b.txt": "b\n",
+        "g04-c.md": "c\n"
+      },
+      "stdout": "g04-a.txt\ng04-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-006",
+      "category": "globbing",
+      "command": "printf '%s\\n' g05-[ab].txt",
+      "files": {
+        "g05-a.txt": "a\n",
+        "g05-b.txt": "b\n",
+        "g05-c.md": "c\n"
+      },
+      "stdout": "g05-a.txt\ng05-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-007",
+      "category": "globbing",
+      "command": "printf '%s\\n' g06-*.txt",
+      "files": {
+        "g06-a.txt": "a\n",
+        "g06-b.txt": "b\n",
+        "g06-c.md": "c\n"
+      },
+      "stdout": "g06-a.txt\ng06-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-008",
+      "category": "globbing",
+      "command": "printf '%s\\n' g07-?.txt",
+      "files": {
+        "g07-a.txt": "a\n",
+        "g07-b.txt": "b\n",
+        "g07-c.md": "c\n"
+      },
+      "stdout": "g07-a.txt\ng07-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-009",
+      "category": "globbing",
+      "command": "printf '%s\\n' g08-[ab].txt",
+      "files": {
+        "g08-a.txt": "a\n",
+        "g08-b.txt": "b\n",
+        "g08-c.md": "c\n"
+      },
+      "stdout": "g08-a.txt\ng08-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-010",
+      "category": "globbing",
+      "command": "printf '%s\\n' g09-*.txt",
+      "files": {
+        "g09-a.txt": "a\n",
+        "g09-b.txt": "b\n",
+        "g09-c.md": "c\n"
+      },
+      "stdout": "g09-a.txt\ng09-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-011",
+      "category": "globbing",
+      "command": "printf '%s\\n' g10-?.txt",
+      "files": {
+        "g10-a.txt": "a\n",
+        "g10-b.txt": "b\n",
+        "g10-c.md": "c\n"
+      },
+      "stdout": "g10-a.txt\ng10-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-012",
+      "category": "globbing",
+      "command": "printf '%s\\n' g11-[ab].txt",
+      "files": {
+        "g11-a.txt": "a\n",
+        "g11-b.txt": "b\n",
+        "g11-c.md": "c\n"
+      },
+      "stdout": "g11-a.txt\ng11-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-013",
+      "category": "globbing",
+      "command": "printf '%s\\n' g12-*.txt",
+      "files": {
+        "g12-a.txt": "a\n",
+        "g12-b.txt": "b\n",
+        "g12-c.md": "c\n"
+      },
+      "stdout": "g12-a.txt\ng12-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-014",
+      "category": "globbing",
+      "command": "printf '%s\\n' g13-?.txt",
+      "files": {
+        "g13-a.txt": "a\n",
+        "g13-b.txt": "b\n",
+        "g13-c.md": "c\n"
+      },
+      "stdout": "g13-a.txt\ng13-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-015",
+      "category": "globbing",
+      "command": "printf '%s\\n' g14-[ab].txt",
+      "files": {
+        "g14-a.txt": "a\n",
+        "g14-b.txt": "b\n",
+        "g14-c.md": "c\n"
+      },
+      "stdout": "g14-a.txt\ng14-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-016",
+      "category": "globbing",
+      "command": "printf '%s\\n' g15-*.txt",
+      "files": {
+        "g15-a.txt": "a\n",
+        "g15-b.txt": "b\n",
+        "g15-c.md": "c\n"
+      },
+      "stdout": "g15-a.txt\ng15-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-017",
+      "category": "globbing",
+      "command": "printf '%s\\n' g16-?.txt",
+      "files": {
+        "g16-a.txt": "a\n",
+        "g16-b.txt": "b\n",
+        "g16-c.md": "c\n"
+      },
+      "stdout": "g16-a.txt\ng16-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-018",
+      "category": "globbing",
+      "command": "printf '%s\\n' g17-[ab].txt",
+      "files": {
+        "g17-a.txt": "a\n",
+        "g17-b.txt": "b\n",
+        "g17-c.md": "c\n"
+      },
+      "stdout": "g17-a.txt\ng17-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-019",
+      "category": "globbing",
+      "command": "printf '%s\\n' g18-*.txt",
+      "files": {
+        "g18-a.txt": "a\n",
+        "g18-b.txt": "b\n",
+        "g18-c.md": "c\n"
+      },
+      "stdout": "g18-a.txt\ng18-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-020",
+      "category": "globbing",
+      "command": "printf '%s\\n' g19-?.txt",
+      "files": {
+        "g19-a.txt": "a\n",
+        "g19-b.txt": "b\n",
+        "g19-c.md": "c\n"
+      },
+      "stdout": "g19-a.txt\ng19-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-021",
+      "category": "globbing",
+      "command": "printf '%s\\n' g20-[ab].txt",
+      "files": {
+        "g20-a.txt": "a\n",
+        "g20-b.txt": "b\n",
+        "g20-c.md": "c\n"
+      },
+      "stdout": "g20-a.txt\ng20-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-022",
+      "category": "globbing",
+      "command": "printf '%s\\n' g21-*.txt",
+      "files": {
+        "g21-a.txt": "a\n",
+        "g21-b.txt": "b\n",
+        "g21-c.md": "c\n"
+      },
+      "stdout": "g21-a.txt\ng21-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-023",
+      "category": "globbing",
+      "command": "printf '%s\\n' g22-?.txt",
+      "files": {
+        "g22-a.txt": "a\n",
+        "g22-b.txt": "b\n",
+        "g22-c.md": "c\n"
+      },
+      "stdout": "g22-a.txt\ng22-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-024",
+      "category": "globbing",
+      "command": "printf '%s\\n' g23-[ab].txt",
+      "files": {
+        "g23-a.txt": "a\n",
+        "g23-b.txt": "b\n",
+        "g23-c.md": "c\n"
+      },
+      "stdout": "g23-a.txt\ng23-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-025",
+      "category": "globbing",
+      "command": "printf '%s\\n' g24-*.txt",
+      "files": {
+        "g24-a.txt": "a\n",
+        "g24-b.txt": "b\n",
+        "g24-c.md": "c\n"
+      },
+      "stdout": "g24-a.txt\ng24-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-026",
+      "category": "globbing",
+      "command": "printf '%s\\n' g25-?.txt",
+      "files": {
+        "g25-a.txt": "a\n",
+        "g25-b.txt": "b\n",
+        "g25-c.md": "c\n"
+      },
+      "stdout": "g25-a.txt\ng25-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-027",
+      "category": "globbing",
+      "command": "printf '%s\\n' g26-[ab].txt",
+      "files": {
+        "g26-a.txt": "a\n",
+        "g26-b.txt": "b\n",
+        "g26-c.md": "c\n"
+      },
+      "stdout": "g26-a.txt\ng26-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-028",
+      "category": "globbing",
+      "command": "printf '%s\\n' g27-*.txt",
+      "files": {
+        "g27-a.txt": "a\n",
+        "g27-b.txt": "b\n",
+        "g27-c.md": "c\n"
+      },
+      "stdout": "g27-a.txt\ng27-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-029",
+      "category": "globbing",
+      "command": "printf '%s\\n' g28-?.txt",
+      "files": {
+        "g28-a.txt": "a\n",
+        "g28-b.txt": "b\n",
+        "g28-c.md": "c\n"
+      },
+      "stdout": "g28-a.txt\ng28-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "globbing-030",
+      "category": "globbing",
+      "command": "printf '%s\\n' g29-[ab].txt",
+      "files": {
+        "g29-a.txt": "a\n",
+        "g29-b.txt": "b\n",
+        "g29-c.md": "c\n"
+      },
+      "stdout": "g29-a.txt\ng29-b.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-001",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-2' 'item-0' 'item-2' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-0\n2 item-2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-002",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-3' 'item-1' 'item-3' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-1\n2 item-3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-003",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-4' 'item-2' 'item-4' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-2\n2 item-4\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-004",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-5' 'item-3' 'item-5' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-3\n2 item-5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-005",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-6' 'item-4' 'item-6' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-4\n2 item-6\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-006",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-0' 'item-5' 'item-0' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "2 item-0\n1 item-5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-007",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-1' 'item-6' 'item-1' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "2 item-1\n1 item-6\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-008",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-2' 'item-0' 'item-2' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-0\n2 item-2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-009",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-3' 'item-1' 'item-3' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-1\n2 item-3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-010",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-4' 'item-2' 'item-4' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-2\n2 item-4\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-011",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-5' 'item-3' 'item-5' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-3\n2 item-5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-012",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-6' 'item-4' 'item-6' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-4\n2 item-6\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-013",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-0' 'item-5' 'item-0' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "2 item-0\n1 item-5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-014",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-1' 'item-6' 'item-1' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "2 item-1\n1 item-6\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-015",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-2' 'item-0' 'item-2' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-0\n2 item-2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-016",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-3' 'item-1' 'item-3' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-1\n2 item-3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-017",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-4' 'item-2' 'item-4' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-2\n2 item-4\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-018",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-5' 'item-3' 'item-5' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-3\n2 item-5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-019",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-6' 'item-4' 'item-6' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-4\n2 item-6\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-020",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-0' 'item-5' 'item-0' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "2 item-0\n1 item-5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-021",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-1' 'item-6' 'item-1' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "2 item-1\n1 item-6\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-022",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-2' 'item-0' 'item-2' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-0\n2 item-2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-023",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-3' 'item-1' 'item-3' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-1\n2 item-3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-024",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-4' 'item-2' 'item-4' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-2\n2 item-4\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-025",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-5' 'item-3' 'item-5' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-3\n2 item-5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-026",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-6' 'item-4' 'item-6' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-4\n2 item-6\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-027",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-0' 'item-5' 'item-0' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "2 item-0\n1 item-5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-028",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-1' 'item-6' 'item-1' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "2 item-1\n1 item-6\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-029",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-2' 'item-0' 'item-2' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-0\n2 item-2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "pipes-030",
+      "category": "pipes",
+      "command": "printf '%s\\n' 'item-3' 'item-1' 'item-3' | sort | uniq -c | sed 's/^ *//'",
+      "files": {},
+      "stdout": "1 item-1\n2 item-3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-001",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-0\nliteral $HOME\nliteral $(touch nope)\nunicode-0-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-0\nliteral $HOME\nliteral $(touch nope)\nunicode-0-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-002",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-1\nliteral $HOME\nliteral $(touch nope)\nunicode-1-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-1\nliteral $HOME\nliteral $(touch nope)\nunicode-1-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-003",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-2\nliteral $HOME\nliteral $(touch nope)\nunicode-2-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-2\nliteral $HOME\nliteral $(touch nope)\nunicode-2-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-004",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-3\nliteral $HOME\nliteral $(touch nope)\nunicode-3-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-3\nliteral $HOME\nliteral $(touch nope)\nunicode-3-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-005",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-4\nliteral $HOME\nliteral $(touch nope)\nunicode-4-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-4\nliteral $HOME\nliteral $(touch nope)\nunicode-4-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-006",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-5\nliteral $HOME\nliteral $(touch nope)\nunicode-5-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-5\nliteral $HOME\nliteral $(touch nope)\nunicode-5-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-007",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-6\nliteral $HOME\nliteral $(touch nope)\nunicode-6-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-6\nliteral $HOME\nliteral $(touch nope)\nunicode-6-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-008",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-7\nliteral $HOME\nliteral $(touch nope)\nunicode-7-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-7\nliteral $HOME\nliteral $(touch nope)\nunicode-7-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-009",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-8\nliteral $HOME\nliteral $(touch nope)\nunicode-8-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-8\nliteral $HOME\nliteral $(touch nope)\nunicode-8-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-010",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-9\nliteral $HOME\nliteral $(touch nope)\nunicode-9-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-9\nliteral $HOME\nliteral $(touch nope)\nunicode-9-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-011",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-10\nliteral $HOME\nliteral $(touch nope)\nunicode-10-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-10\nliteral $HOME\nliteral $(touch nope)\nunicode-10-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-012",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-11\nliteral $HOME\nliteral $(touch nope)\nunicode-11-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-11\nliteral $HOME\nliteral $(touch nope)\nunicode-11-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-013",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-12\nliteral $HOME\nliteral $(touch nope)\nunicode-12-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-12\nliteral $HOME\nliteral $(touch nope)\nunicode-12-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-014",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-13\nliteral $HOME\nliteral $(touch nope)\nunicode-13-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-13\nliteral $HOME\nliteral $(touch nope)\nunicode-13-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-015",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-14\nliteral $HOME\nliteral $(touch nope)\nunicode-14-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-14\nliteral $HOME\nliteral $(touch nope)\nunicode-14-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-016",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-15\nliteral $HOME\nliteral $(touch nope)\nunicode-15-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-15\nliteral $HOME\nliteral $(touch nope)\nunicode-15-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-017",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-16\nliteral $HOME\nliteral $(touch nope)\nunicode-16-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-16\nliteral $HOME\nliteral $(touch nope)\nunicode-16-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-018",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-17\nliteral $HOME\nliteral $(touch nope)\nunicode-17-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-17\nliteral $HOME\nliteral $(touch nope)\nunicode-17-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-019",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-18\nliteral $HOME\nliteral $(touch nope)\nunicode-18-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-18\nliteral $HOME\nliteral $(touch nope)\nunicode-18-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-020",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-19\nliteral $HOME\nliteral $(touch nope)\nunicode-19-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-19\nliteral $HOME\nliteral $(touch nope)\nunicode-19-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-021",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-20\nliteral $HOME\nliteral $(touch nope)\nunicode-20-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-20\nliteral $HOME\nliteral $(touch nope)\nunicode-20-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-022",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-21\nliteral $HOME\nliteral $(touch nope)\nunicode-21-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-21\nliteral $HOME\nliteral $(touch nope)\nunicode-21-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-023",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-22\nliteral $HOME\nliteral $(touch nope)\nunicode-22-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-22\nliteral $HOME\nliteral $(touch nope)\nunicode-22-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-024",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-23\nliteral $HOME\nliteral $(touch nope)\nunicode-23-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-23\nliteral $HOME\nliteral $(touch nope)\nunicode-23-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "heredocs-025",
+      "category": "heredocs",
+      "command": "cat <<'NAELAO_EOF'\ncase-24\nliteral $HOME\nliteral $(touch nope)\nunicode-24-🪷\nNAELAO_EOF",
+      "files": {},
+      "stdout": "case-24\nliteral $HOME\nliteral $(touch nope)\nunicode-24-🪷\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-001",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 2 + 1 ))\"",
+      "files": {},
+      "stdout": "3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-002",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 3 - 2 ))\"",
+      "files": {},
+      "stdout": "1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-003",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 4 * 3 ))\"",
+      "files": {},
+      "stdout": "12\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-004",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 5 / 4 ))\"",
+      "files": {},
+      "stdout": "1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-005",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 6 % 1 ))\"",
+      "files": {},
+      "stdout": "0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-006",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 7 & 2 ))\"",
+      "files": {},
+      "stdout": "2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-007",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 8 | 3 ))\"",
+      "files": {},
+      "stdout": "11\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-008",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 9 ^ 4 ))\"",
+      "files": {},
+      "stdout": "13\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-009",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 10 << 1 ))\"",
+      "files": {},
+      "stdout": "20\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-010",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 2 >> 2 ))\"",
+      "files": {},
+      "stdout": "0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-011",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 3 ** 3 ))\"",
+      "files": {},
+      "stdout": "27\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-012",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 4 + 4 ))\"",
+      "files": {},
+      "stdout": "8\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-013",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 5 - 1 ))\"",
+      "files": {},
+      "stdout": "4\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-014",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 6 * 2 ))\"",
+      "files": {},
+      "stdout": "12\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-015",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 7 / 3 ))\"",
+      "files": {},
+      "stdout": "2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-016",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 8 % 4 ))\"",
+      "files": {},
+      "stdout": "0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-017",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 9 & 1 ))\"",
+      "files": {},
+      "stdout": "1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-018",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 10 | 2 ))\"",
+      "files": {},
+      "stdout": "10\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-019",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 2 ^ 3 ))\"",
+      "files": {},
+      "stdout": "1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-020",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 3 << 4 ))\"",
+      "files": {},
+      "stdout": "48\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-021",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 4 >> 1 ))\"",
+      "files": {},
+      "stdout": "2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-022",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 5 ** 2 ))\"",
+      "files": {},
+      "stdout": "25\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-023",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 6 + 3 ))\"",
+      "files": {},
+      "stdout": "9\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-024",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 7 - 4 ))\"",
+      "files": {},
+      "stdout": "3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-025",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 8 * 1 ))\"",
+      "files": {},
+      "stdout": "8\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-026",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 9 / 2 ))\"",
+      "files": {},
+      "stdout": "4\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-027",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 10 % 3 ))\"",
+      "files": {},
+      "stdout": "1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-028",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 2 & 4 ))\"",
+      "files": {},
+      "stdout": "0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-029",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 3 | 1 ))\"",
+      "files": {},
+      "stdout": "3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-030",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 4 ^ 2 ))\"",
+      "files": {},
+      "stdout": "6\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-031",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 5 << 3 ))\"",
+      "files": {},
+      "stdout": "40\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-032",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 6 >> 4 ))\"",
+      "files": {},
+      "stdout": "0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-033",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 7 ** 1 ))\"",
+      "files": {},
+      "stdout": "7\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-034",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 8 + 2 ))\"",
+      "files": {},
+      "stdout": "10\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arithmetic-035",
+      "category": "arithmetic",
+      "command": "printf '%s\\n' \"$(( 9 - 3 ))\"",
+      "files": {},
+      "stdout": "6\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-001",
+      "category": "arrays",
+      "command": "items=('v0' 'word 0' 'dollar$0'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v0\nword 0\ndollar$0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-002",
+      "category": "arrays",
+      "command": "items=('v1' 'word 1' 'dollar$1'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v1\nword 1\ndollar$1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-003",
+      "category": "arrays",
+      "command": "items=('v2' 'word 2' 'dollar$2'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v2\nword 2\ndollar$2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-004",
+      "category": "arrays",
+      "command": "items=('v3' 'word 3' 'dollar$3'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v3\nword 3\ndollar$3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-005",
+      "category": "arrays",
+      "command": "items=('v4' 'word 4' 'dollar$4'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v4\nword 4\ndollar$4\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-006",
+      "category": "arrays",
+      "command": "items=('v5' 'word 5' 'dollar$5'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v5\nword 5\ndollar$5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-007",
+      "category": "arrays",
+      "command": "items=('v6' 'word 6' 'dollar$6'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v6\nword 6\ndollar$6\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-008",
+      "category": "arrays",
+      "command": "items=('v7' 'word 7' 'dollar$7'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v7\nword 7\ndollar$7\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-009",
+      "category": "arrays",
+      "command": "items=('v8' 'word 8' 'dollar$8'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v8\nword 8\ndollar$8\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-010",
+      "category": "arrays",
+      "command": "items=('v9' 'word 9' 'dollar$9'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v9\nword 9\ndollar$9\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-011",
+      "category": "arrays",
+      "command": "items=('v10' 'word 10' 'dollar$10'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v10\nword 10\ndollar$10\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-012",
+      "category": "arrays",
+      "command": "items=('v11' 'word 11' 'dollar$11'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v11\nword 11\ndollar$11\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-013",
+      "category": "arrays",
+      "command": "items=('v12' 'word 12' 'dollar$12'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v12\nword 12\ndollar$12\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-014",
+      "category": "arrays",
+      "command": "items=('v13' 'word 13' 'dollar$13'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v13\nword 13\ndollar$13\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-015",
+      "category": "arrays",
+      "command": "items=('v14' 'word 14' 'dollar$14'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v14\nword 14\ndollar$14\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-016",
+      "category": "arrays",
+      "command": "items=('v15' 'word 15' 'dollar$15'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v15\nword 15\ndollar$15\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-017",
+      "category": "arrays",
+      "command": "items=('v16' 'word 16' 'dollar$16'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v16\nword 16\ndollar$16\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-018",
+      "category": "arrays",
+      "command": "items=('v17' 'word 17' 'dollar$17'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v17\nword 17\ndollar$17\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-019",
+      "category": "arrays",
+      "command": "items=('v18' 'word 18' 'dollar$18'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v18\nword 18\ndollar$18\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-020",
+      "category": "arrays",
+      "command": "items=('v19' 'word 19' 'dollar$19'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v19\nword 19\ndollar$19\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-021",
+      "category": "arrays",
+      "command": "items=('v20' 'word 20' 'dollar$20'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v20\nword 20\ndollar$20\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-022",
+      "category": "arrays",
+      "command": "items=('v21' 'word 21' 'dollar$21'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v21\nword 21\ndollar$21\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-023",
+      "category": "arrays",
+      "command": "items=('v22' 'word 22' 'dollar$22'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v22\nword 22\ndollar$22\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-024",
+      "category": "arrays",
+      "command": "items=('v23' 'word 23' 'dollar$23'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v23\nword 23\ndollar$23\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "arrays-025",
+      "category": "arrays",
+      "command": "items=('v24' 'word 24' 'dollar$24'); printf '%s\\n' \"${items[@]}\"",
+      "files": {},
+      "stdout": "v24\nword 24\ndollar$24\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "set-e-001",
+      "category": "set-e",
+      "command": "set -e; if false; then printf no; fi; printf 'ok-0\\n'",
+      "files": {},
+      "stdout": "ok-0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "set-e-002",
+      "category": "set-e",
+      "command": "set -e; false; printf 'unreachable-1\\n'",
+      "files": {},
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1
+    },
+    {
+      "id": "set-e-003",
+      "category": "set-e",
+      "command": "set -e; if false; then printf no; fi; printf 'ok-2\\n'",
+      "files": {},
+      "stdout": "ok-2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "set-e-004",
+      "category": "set-e",
+      "command": "set -e; false; printf 'unreachable-3\\n'",
+      "files": {},
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1
+    },
+    {
+      "id": "set-e-005",
+      "category": "set-e",
+      "command": "set -e; if false; then printf no; fi; printf 'ok-4\\n'",
+      "files": {},
+      "stdout": "ok-4\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "set-e-006",
+      "category": "set-e",
+      "command": "set -e; false; printf 'unreachable-5\\n'",
+      "files": {},
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1
+    },
+    {
+      "id": "set-e-007",
+      "category": "set-e",
+      "command": "set -e; if false; then printf no; fi; printf 'ok-6\\n'",
+      "files": {},
+      "stdout": "ok-6\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "set-e-008",
+      "category": "set-e",
+      "command": "set -e; false; printf 'unreachable-7\\n'",
+      "files": {},
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1
+    },
+    {
+      "id": "set-e-009",
+      "category": "set-e",
+      "command": "set -e; if false; then printf no; fi; printf 'ok-8\\n'",
+      "files": {},
+      "stdout": "ok-8\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "set-e-010",
+      "category": "set-e",
+      "command": "set -e; false; printf 'unreachable-9\\n'",
+      "files": {},
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1
+    },
+    {
+      "id": "set-e-011",
+      "category": "set-e",
+      "command": "set -e; if false; then printf no; fi; printf 'ok-10\\n'",
+      "files": {},
+      "stdout": "ok-10\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "set-e-012",
+      "category": "set-e",
+      "command": "set -e; false; printf 'unreachable-11\\n'",
+      "files": {},
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1
+    },
+    {
+      "id": "set-e-013",
+      "category": "set-e",
+      "command": "set -e; if false; then printf no; fi; printf 'ok-12\\n'",
+      "files": {},
+      "stdout": "ok-12\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "set-e-014",
+      "category": "set-e",
+      "command": "set -e; false; printf 'unreachable-13\\n'",
+      "files": {},
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1
+    },
+    {
+      "id": "set-e-015",
+      "category": "set-e",
+      "command": "set -e; if false; then printf no; fi; printf 'ok-14\\n'",
+      "files": {},
+      "stdout": "ok-14\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "set-e-016",
+      "category": "set-e",
+      "command": "set -e; false; printf 'unreachable-15\\n'",
+      "files": {},
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1
+    },
+    {
+      "id": "set-e-017",
+      "category": "set-e",
+      "command": "set -e; if false; then printf no; fi; printf 'ok-16\\n'",
+      "files": {},
+      "stdout": "ok-16\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "set-e-018",
+      "category": "set-e",
+      "command": "set -e; false; printf 'unreachable-17\\n'",
+      "files": {},
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1
+    },
+    {
+      "id": "set-e-019",
+      "category": "set-e",
+      "command": "set -e; if false; then printf no; fi; printf 'ok-18\\n'",
+      "files": {},
+      "stdout": "ok-18\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "set-e-020",
+      "category": "set-e",
+      "command": "set -e; false; printf 'unreachable-19\\n'",
+      "files": {},
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1
+    },
+    {
+      "id": "grep-001",
+      "category": "grep",
+      "command": "grep -E 'alpha' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,1,red\nalpha,3,green\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-002",
+      "category": "grep",
+      "command": "grep -cE '^beta' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-003",
+      "category": "grep",
+      "command": "grep -oE 'red$' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "red\nred\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-004",
+      "category": "grep",
+      "command": "grep -nE '[a-d]elta' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "5:delta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-005",
+      "category": "grep",
+      "command": "grep -iE '[0-9]' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-006",
+      "category": "grep",
+      "command": "grep -E '^missing$' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1
+    },
+    {
+      "id": "grep-007",
+      "category": "grep",
+      "command": "grep -cE 'alpha' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-008",
+      "category": "grep",
+      "command": "grep -oE '^beta' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "beta\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-009",
+      "category": "grep",
+      "command": "grep -nE 'red$' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "1:alpha,1,red\n4:gamma,4,red\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-010",
+      "category": "grep",
+      "command": "grep -iE '[a-d]elta' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "delta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-011",
+      "category": "grep",
+      "command": "grep -E '[0-9]' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-012",
+      "category": "grep",
+      "command": "grep -cE '^missing$' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "0\n",
+      "stderr": "",
+      "exitCode": 1
+    },
+    {
+      "id": "grep-013",
+      "category": "grep",
+      "command": "grep -oE 'alpha' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha\nalpha\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-014",
+      "category": "grep",
+      "command": "grep -nE '^beta' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "2:beta,2,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-015",
+      "category": "grep",
+      "command": "grep -iE 'red$' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,1,red\ngamma,4,red\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-016",
+      "category": "grep",
+      "command": "grep -E '[a-d]elta' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "delta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-017",
+      "category": "grep",
+      "command": "grep -cE '[0-9]' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-018",
+      "category": "grep",
+      "command": "grep -oE '^missing$' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1
+    },
+    {
+      "id": "grep-019",
+      "category": "grep",
+      "command": "grep -nE 'alpha' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "1:alpha,1,red\n3:alpha,3,green\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-020",
+      "category": "grep",
+      "command": "grep -iE '^beta' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "beta,2,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-021",
+      "category": "grep",
+      "command": "grep -E 'red$' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,1,red\ngamma,4,red\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-022",
+      "category": "grep",
+      "command": "grep -cE '[a-d]elta' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-023",
+      "category": "grep",
+      "command": "grep -oE '[0-9]' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "1\n2\n3\n4\n5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "grep-024",
+      "category": "grep",
+      "command": "grep -nE '^missing$' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1
+    },
+    {
+      "id": "grep-025",
+      "category": "grep",
+      "command": "grep -iE 'alpha' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,1,red\nalpha,3,green\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-001",
+      "category": "sed",
+      "command": "sed 's/alpha/ALPHA/' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "ALPHA,1,red\nbeta,2,blue\nALPHA,3,green\ngamma,4,red\ndelta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-002",
+      "category": "sed",
+      "command": "sed 's/beta/BETA/g' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,1,red\nBETA,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-003",
+      "category": "sed",
+      "command": "sed 's/red/BLUE/' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,1,BLUE\nbeta,2,blue\nalpha,3,green\ngamma,4,BLUE\ndelta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-004",
+      "category": "sed",
+      "command": "sed 's/[0-9]/N/g' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,N,red\nbeta,N,blue\nalpha,N,green\ngamma,N,red\ndelta,N,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-005",
+      "category": "sed",
+      "command": "sed 's/alpha/ALPHA/' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "ALPHA,1,red\nbeta,2,blue\nALPHA,3,green\ngamma,4,red\ndelta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-006",
+      "category": "sed",
+      "command": "sed 's/beta/BETA/g' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,1,red\nBETA,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-007",
+      "category": "sed",
+      "command": "sed 's/red/BLUE/' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,1,BLUE\nbeta,2,blue\nalpha,3,green\ngamma,4,BLUE\ndelta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-008",
+      "category": "sed",
+      "command": "sed 's/[0-9]/N/g' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,N,red\nbeta,N,blue\nalpha,N,green\ngamma,N,red\ndelta,N,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-009",
+      "category": "sed",
+      "command": "sed 's/alpha/ALPHA/' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "ALPHA,1,red\nbeta,2,blue\nALPHA,3,green\ngamma,4,red\ndelta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-010",
+      "category": "sed",
+      "command": "sed 's/beta/BETA/g' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,1,red\nBETA,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-011",
+      "category": "sed",
+      "command": "sed 's/red/BLUE/' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,1,BLUE\nbeta,2,blue\nalpha,3,green\ngamma,4,BLUE\ndelta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-012",
+      "category": "sed",
+      "command": "sed 's/[0-9]/N/g' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,N,red\nbeta,N,blue\nalpha,N,green\ngamma,N,red\ndelta,N,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-013",
+      "category": "sed",
+      "command": "sed 's/alpha/ALPHA/' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "ALPHA,1,red\nbeta,2,blue\nALPHA,3,green\ngamma,4,red\ndelta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-014",
+      "category": "sed",
+      "command": "sed 's/beta/BETA/g' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,1,red\nBETA,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-015",
+      "category": "sed",
+      "command": "sed 's/red/BLUE/' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,1,BLUE\nbeta,2,blue\nalpha,3,green\ngamma,4,BLUE\ndelta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-016",
+      "category": "sed",
+      "command": "sed 's/[0-9]/N/g' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,N,red\nbeta,N,blue\nalpha,N,green\ngamma,N,red\ndelta,N,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-017",
+      "category": "sed",
+      "command": "sed 's/alpha/ALPHA/' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "ALPHA,1,red\nbeta,2,blue\nALPHA,3,green\ngamma,4,red\ndelta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-018",
+      "category": "sed",
+      "command": "sed 's/beta/BETA/g' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,1,red\nBETA,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-019",
+      "category": "sed",
+      "command": "sed 's/red/BLUE/' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,1,BLUE\nbeta,2,blue\nalpha,3,green\ngamma,4,BLUE\ndelta,5,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "sed-020",
+      "category": "sed",
+      "command": "sed 's/[0-9]/N/g' data.txt",
+      "files": {
+        "data.txt": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha,N,red\nbeta,N,blue\nalpha,N,green\ngamma,N,red\ndelta,N,blue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "awk-001",
+      "category": "awk",
+      "command": "awk -F, '{ print $1 }' data.csv",
+      "files": {
+        "data.csv": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha\nbeta\nalpha\ngamma\ndelta\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "awk-002",
+      "category": "awk",
+      "command": "awk -F, '{ print $2 }' data.csv",
+      "files": {
+        "data.csv": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "1\n2\n3\n4\n5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "awk-003",
+      "category": "awk",
+      "command": "awk -F, '{ print $3 }' data.csv",
+      "files": {
+        "data.csv": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "red\nblue\ngreen\nred\nblue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "awk-004",
+      "category": "awk",
+      "command": "awk -F, '{ print $1 }' data.csv",
+      "files": {
+        "data.csv": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha\nbeta\nalpha\ngamma\ndelta\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "awk-005",
+      "category": "awk",
+      "command": "awk -F, '{ print $2 }' data.csv",
+      "files": {
+        "data.csv": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "1\n2\n3\n4\n5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "awk-006",
+      "category": "awk",
+      "command": "awk -F, '{ print $3 }' data.csv",
+      "files": {
+        "data.csv": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "red\nblue\ngreen\nred\nblue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "awk-007",
+      "category": "awk",
+      "command": "awk -F, '{ print $1 }' data.csv",
+      "files": {
+        "data.csv": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha\nbeta\nalpha\ngamma\ndelta\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "awk-008",
+      "category": "awk",
+      "command": "awk -F, '{ print $2 }' data.csv",
+      "files": {
+        "data.csv": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "1\n2\n3\n4\n5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "awk-009",
+      "category": "awk",
+      "command": "awk -F, '{ print $3 }' data.csv",
+      "files": {
+        "data.csv": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "red\nblue\ngreen\nred\nblue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "awk-010",
+      "category": "awk",
+      "command": "awk -F, '{ print $1 }' data.csv",
+      "files": {
+        "data.csv": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha\nbeta\nalpha\ngamma\ndelta\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "awk-011",
+      "category": "awk",
+      "command": "awk -F, '{ print $2 }' data.csv",
+      "files": {
+        "data.csv": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "1\n2\n3\n4\n5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "awk-012",
+      "category": "awk",
+      "command": "awk -F, '{ print $3 }' data.csv",
+      "files": {
+        "data.csv": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "red\nblue\ngreen\nred\nblue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "awk-013",
+      "category": "awk",
+      "command": "awk -F, '{ print $1 }' data.csv",
+      "files": {
+        "data.csv": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "alpha\nbeta\nalpha\ngamma\ndelta\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "awk-014",
+      "category": "awk",
+      "command": "awk -F, '{ print $2 }' data.csv",
+      "files": {
+        "data.csv": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "1\n2\n3\n4\n5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "awk-015",
+      "category": "awk",
+      "command": "awk -F, '{ print $3 }' data.csv",
+      "files": {
+        "data.csv": "alpha,1,red\nbeta,2,blue\nalpha,3,green\ngamma,4,red\ndelta,5,blue\n"
+      },
+      "stdout": "red\nblue\ngreen\nred\nblue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "json-yaml-001",
+      "category": "json-yaml",
+      "command": "jq -r '.items[0].name' data.json",
+      "files": {
+        "data.json": "{\"active\":true,\"items\":[{\"name\":\"alpha\",\"count\":2},{\"name\":\"beta\",\"count\":3}]}\n"
+      },
+      "stdout": "alpha\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "json-yaml-002",
+      "category": "json-yaml",
+      "command": "jq -r '.items[1].count' data.json",
+      "files": {
+        "data.json": "{\"active\":true,\"items\":[{\"name\":\"alpha\",\"count\":2},{\"name\":\"beta\",\"count\":3}]}\n"
+      },
+      "stdout": "3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "json-yaml-003",
+      "category": "json-yaml",
+      "command": "jq -r '.active' data.json",
+      "files": {
+        "data.json": "{\"active\":true,\"items\":[{\"name\":\"alpha\",\"count\":2},{\"name\":\"beta\",\"count\":3}]}\n"
+      },
+      "stdout": "true\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "json-yaml-004",
+      "category": "json-yaml",
+      "command": "jq -r '.items | length' data.json",
+      "files": {
+        "data.json": "{\"active\":true,\"items\":[{\"name\":\"alpha\",\"count\":2},{\"name\":\"beta\",\"count\":3}]}\n"
+      },
+      "stdout": "2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "json-yaml-005",
+      "category": "json-yaml",
+      "command": "jq -r '.items[-1].name' data.json",
+      "files": {
+        "data.json": "{\"active\":true,\"items\":[{\"name\":\"alpha\",\"count\":2},{\"name\":\"beta\",\"count\":3}]}\n"
+      },
+      "stdout": "beta\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "json-yaml-006",
+      "category": "json-yaml",
+      "command": "yq -r '.items[0].name' data.yaml",
+      "files": {
+        "data.yaml": "active: true\nitems:\n  - name: alpha\n    count: 2\n  - name: beta\n    count: 3\n"
+      },
+      "stdout": "alpha\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "json-yaml-007",
+      "category": "json-yaml",
+      "command": "yq -r '.items[1].count' data.yaml",
+      "files": {
+        "data.yaml": "active: true\nitems:\n  - name: alpha\n    count: 2\n  - name: beta\n    count: 3\n"
+      },
+      "stdout": "3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "json-yaml-008",
+      "category": "json-yaml",
+      "command": "yq -r '.active' data.yaml",
+      "files": {
+        "data.yaml": "active: true\nitems:\n  - name: alpha\n    count: 2\n  - name: beta\n    count: 3\n"
+      },
+      "stdout": "true\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "json-yaml-009",
+      "category": "json-yaml",
+      "command": "yq -r '.items | length' data.yaml",
+      "files": {
+        "data.yaml": "active: true\nitems:\n  - name: alpha\n    count: 2\n  - name: beta\n    count: 3\n"
+      },
+      "stdout": "2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "json-yaml-010",
+      "category": "json-yaml",
+      "command": "yq -r '.items[-1].name' data.yaml",
+      "files": {
+        "data.yaml": "active: true\nitems:\n  - name: alpha\n    count: 2\n  - name: beta\n    count: 3\n"
+      },
+      "stdout": "beta\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "archives-001",
+      "category": "archives",
+      "command": "tar -cf archive.tar data.txt && tar -tf archive.tar",
+      "files": {
+        "data.txt": "archive-0\n"
+      },
+      "stdout": "data.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "archives-002",
+      "category": "archives",
+      "command": "zip -q archive.zip data.txt && unzip -Z1 archive.zip",
+      "files": {
+        "data.txt": "archive-1\n"
+      },
+      "stdout": "data.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "archives-003",
+      "category": "archives",
+      "command": "tar -cf archive.tar data.txt && tar -tf archive.tar",
+      "files": {
+        "data.txt": "archive-2\n"
+      },
+      "stdout": "data.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "archives-004",
+      "category": "archives",
+      "command": "zip -q archive.zip data.txt && unzip -Z1 archive.zip",
+      "files": {
+        "data.txt": "archive-3\n"
+      },
+      "stdout": "data.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "archives-005",
+      "category": "archives",
+      "command": "tar -cf archive.tar data.txt && tar -tf archive.tar",
+      "files": {
+        "data.txt": "archive-4\n"
+      },
+      "stdout": "data.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "archives-006",
+      "category": "archives",
+      "command": "zip -q archive.zip data.txt && unzip -Z1 archive.zip",
+      "files": {
+        "data.txt": "archive-5\n"
+      },
+      "stdout": "data.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "archives-007",
+      "category": "archives",
+      "command": "tar -cf archive.tar data.txt && tar -tf archive.tar",
+      "files": {
+        "data.txt": "archive-6\n"
+      },
+      "stdout": "data.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "archives-008",
+      "category": "archives",
+      "command": "zip -q archive.zip data.txt && unzip -Z1 archive.zip",
+      "files": {
+        "data.txt": "archive-7\n"
+      },
+      "stdout": "data.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "archives-009",
+      "category": "archives",
+      "command": "tar -cf archive.tar data.txt && tar -tf archive.tar",
+      "files": {
+        "data.txt": "archive-8\n"
+      },
+      "stdout": "data.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "archives-010",
+      "category": "archives",
+      "command": "zip -q archive.zip data.txt && unzip -Z1 archive.zip",
+      "files": {
+        "data.txt": "archive-9\n"
+      },
+      "stdout": "data.txt\n",
+      "stderr": "",
+      "exitCode": 0
+    }
+  ]
+}

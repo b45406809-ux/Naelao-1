@@ -1,0 +1,376 @@
+name: Naelao swarm research evaluation
+on:
+  push:
+    branches: [work]
+    paths:
+      - '.github/workflows/naelao-swarm-research.yml'
+      - 'infra/scripts/swarm-provider-eval*'
+      - 'infra/scripts/laya-*'
+      - 'infra/scripts/test_laya_quality_assessment.py'
+      - 'workers/agents/src/script-engine/goal-*'
+      - 'workers/agents/src/script-engine/assistant-swarm-architecture.test.ts'
+      - 'workers/agents/src/communications/blackboard-*'
+      - 'workers/agents/src/communications/heartbeat-scope*'
+      - 'workers/agents/src/voice/planner-turn*'
+      - 'workers/agents/src/agent-run-session-scope*'
+      - 'workers/agents/src/script-engine/task-blackboard*'
+      - 'workers/agents/src/script-engine/worker-capabilities*'
+      - 'workers/agents/src/script-engine/worker-model-routing*'
+      - 'workers/agents/src/script-engine/prebuilt/space-blackboard*'
+      - 'workers/agents/src/script-engine/prebuilt/project-coordination-capabilities*'
+      - 'workers/spaces/src/blackboard-sharing*'
+      - 'workers/agents/src/shared/openrouter-usage*'
+      - 'workers/agents/src/do/NaelaoAgentDO.ts'
+      - 'workers/agents/src/do/decision-usage-reconciliation.test.ts'
+      - 'workers/agents/src/do/delegation-admission.test.ts'
+      - 'workers/agents/vitest.config.ts'
+      - 'packages/agent-sdk/src/fast-decision*'
+      - 'infra/migrations/0153_decision_provider_usage_receipts.sql'
+      - 'workers/billing/src/decision-*'
+      - 'workers/billing/src/index.ts'
+  workflow_dispatch:
+    inputs:
+      run_laya:
+        description: Attempt pinned CPU-only Laya experiment on synthetic cases
+        type: boolean
+        default: true
+      run_live_free_providers:
+        description: Use configured provider secrets only when free-tier approval variables are true
+        type: boolean
+        default: false
+      run_live_blackboard_ranking:
+        description: Add one bounded Gemini/GroqCloud model-ranking request per provider after the provider smoke is eligible
+        type: boolean
+        default: false
+      gemini_free_tier_confirmed:
+        description: Confirm Gemini credentials are authorized for this bounded test-only evaluation
+        type: boolean
+        default: false
+      groq_free_tier_confirmed:
+        description: Confirm GroqCloud credentials are authorized for this bounded test-only evaluation
+        type: boolean
+        default: false
+      groq_free_model_id:
+        description: Account-available GroqCloud model for this test-only run
+        type: string
+        default: openai/gpt-oss-20b
+permissions:
+  contents: read
+jobs:
+  runtime-evaluation:
+    name: Assistant, planner, worker and blackboard architecture tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --no-frozen-lockfile
+      - name: Run deterministic swarm evaluation suite
+        shell: bash
+        env:
+          NAELAO_GOAL_BENCHMARK_REPORT: ${{ runner.temp }}/goal-architecture-benchmark.json
+          NAELAO_BLACKBOARD_RELEVANCE_REPORT: ${{ runner.temp }}/blackboard-relevance.json
+          NAELAO_BLACKBOARD_CATALOG_SCALE_REPORT: ${{ runner.temp }}/blackboard-catalog-scale.json
+        run: |
+          set +e
+          pnpm --filter @naelao/agents-worker exec vitest run \
+            src/script-engine/goal-evidence.test.ts \
+            src/script-engine/goal-dag.test.ts \
+            src/script-engine/goal-architecture-benchmark.test.ts \
+            src/script-engine/assistant-swarm-architecture.test.ts \
+            src/communications/blackboard-wake.test.ts \
+            src/communications/blackboard-delivery.test.ts \
+            src/communications/blackboard-ranking-evaluation.test.ts \
+            src/communications/blackboard-ranking-fixtures.test.ts \
+            src/communications/blackboard-ranking-provider-evaluation.test.ts \
+            src/communications/heartbeat-scope.test.ts \
+            src/voice/planner-turn.test.ts \
+            src/agent-run-session-scope.test.ts \
+            src/script-engine/task-blackboard.test.ts \
+            src/script-engine/worker-capabilities.test.ts \
+            src/script-engine/worker-model-routing.test.ts \
+            src/script-engine/prebuilt/space-blackboard.test.ts \
+            src/script-engine/prebuilt/project-coordination-capabilities.test.ts \
+            src/script-engine/r2-workspace-cas.test.ts \
+            src/shared/openrouter-usage.test.ts \
+            src/do/decision-usage-reconciliation.test.ts \
+            src/do/WorkflowRunDO.test.ts \
+            src/do/delegation-admission.test.ts \
+            --reporter=verbose --reporter=json --outputFile="$RUNNER_TEMP/swarm-vitest.json"
+          runtime_result=$?
+          pnpm --filter @naelao/agent-sdk exec vitest run src/fast-decision.test.ts \
+            --reporter=verbose --reporter=json --outputFile="$RUNNER_TEMP/decision-client-vitest.json"
+          decision_client_result=$?
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          for(const name of ['swarm-vitest.json','decision-client-vitest.json']) try {
+            const report=JSON.parse(fs.readFileSync(`${process.env.RUNNER_TEMP}/${name}`,'utf8'));
+            console.log(`${name}: passed=${report.numPassedTests??'?'} failed=${report.numFailedTests??'?'} skipped=${report.numPendingTests??'?'} suite_failures=${report.numFailedTestSuites??'?'} errors=${report.unhandledErrors?.length??0}`);
+            for(const file of report.testResults??[]) if(file.status!=='passed') console.log(`failed suite detail: ${JSON.stringify(file).slice(0,7000)}`);
+            for(const file of report.testResults??[]) for(const test of file.assertionResults??[]) if(test.status==='failed') console.log(`failed test: ${test.fullName}\n${(test.failureMessages??[]).join('\n').slice(0,3000)}`);
+            for(const error of report.unhandledErrors??[]) console.log(`vitest runner error:\n${JSON.stringify(error).slice(0,4000)}`);
+          } catch { console.log(`${name} unavailable; runner/install failure may have occurred`); }
+          JS
+          if [ "$runtime_result" -ne 0 ] || [ "$decision_client_result" -ne 0 ]; then exit 1; fi
+      - name: Run test-only provider harness unit tests
+        if: always()
+        run: node --test --test-reporter=tap infra/scripts/swarm-provider-eval.test.mjs > "$RUNNER_TEMP/provider-unit.tap"
+      - name: Write deterministic evaluation report
+        if: always()
+        env:
+          TEST_RESULT: ${{ job.status }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const read=(p)=>{try{return JSON.parse(fs.readFileSync(p,'utf8'))}catch{return null}};
+          const vitest=read(`${process.env.RUNNER_TEMP}/swarm-vitest.json`), decisionClient=read(`${process.env.RUNNER_TEMP}/decision-client-vitest.json`), architecture=read(`${process.env.RUNNER_TEMP}/goal-architecture-benchmark.json`), blackboard=read(`${process.env.RUNNER_TEMP}/blackboard-relevance.json`); let tap=''; try{tap=fs.readFileSync(`${process.env.RUNNER_TEMP}/provider-unit.tap`,'utf8')}catch{}
+          const tapCount=(name)=>Number(new RegExp(`# ${name} (\\d+)`).exec(tap)?.[1]??0), providerPassed=tapCount('pass'), providerFailed=tapCount('fail');
+          const crossLayerTests=vitest?.testResults?.find(file=>file.name?.endsWith('assistant-swarm-architecture.test.ts'))?.assertionResults??[];
+          const crossLayerPassed=crossLayerTests.filter(test=>test.status==='passed').length, crossLayerFailed=crossLayerTests.filter(test=>test.status==='failed').length;
+          const graphStress=architecture?.generatedGraphStress;
+          const graphStressClean=graphStress&&graphStress.dependencyDispatchViolations===0&&graphStress.concurrencyViolations===0&&graphStress.resourceLockViolations===0&&graphStress.unverifiedCompletions===0&&graphStress.incorrectFailureContainment===0;
+          const ranking=blackboard?{name:'space-blackboard-relevance-ranking',state:blackboard.evidenceClass==='synthetic-hand-labeled-harness-only'&&blackboard.lexicalBaseline?.cases===blackboard.queries?'measured-synthetic-baseline':'failed',evidenceClass:blackboard.evidenceClass,dataset:blackboard.datasetVersion,cards:blackboard.cards,queries:blackboard.queries,k:5,lexicalBaseline:blackboard.lexicalBaseline,labelOracleCeiling:blackboard.labelOracleCeiling,pairedDelta:blackboard.lexicalToOracleDelta}: {name:'space-blackboard-relevance-ranking',state:'blocked',reason:'ranking report missing'};
+          const report={schemaVersion:1,kind:'naelao_swarm_deterministic_evaluation',sourceCommit:process.env.SOURCE_SHA,state:process.env.TEST_RESULT==='success'&&ranking.state==='measured-synthetic-baseline'?'passed':'failed',dataset:'repository-authored synthetic unit fixtures',externalBenchmarkDatasetsUsed:[],batches:[{name:'swarm-runtime-and-generation-reconciliation',state:vitest?(vitest.success?'passed':'failed'):'blocked',passed:vitest?.numPassedTests??null,failed:vitest?.numFailedTests??null,skipped:vitest?.numPendingTests??null},{name:'assistant-planner-worker-cross-layer',state:crossLayerTests.length>0&&crossLayerFailed===0?'passed':'failed',passed:crossLayerPassed,failed:crossLayerFailed},{name:'goal-architecture-benchmark',state:architecture?.counts?.oracleCorrectRuns===architecture?.counts?.runs&&graphStressClean?'passed':'failed',runs:architecture?.counts?.runs??null,oracleCorrectRuns:architecture?.counts?.oracleCorrectRuns??null,verifiedTasks:architecture?.counts?.completedAndVerified??null,falseAcceptances:architecture?.counts?.unverifiedFalseAcceptances??null,p50Ms:architecture?.orchestrationLatencyMs?.p50??null,p95Ms:architecture?.orchestrationLatencyMs?.p95??null,generatedGraphStress:graphStress??null},ranking,{name:'decision-client-receipt-contract',state:decisionClient?(decisionClient.success?'passed':'failed'):'blocked',passed:decisionClient?.numPassedTests??null,failed:decisionClient?.numFailedTests??null,skipped:decisionClient?.numPendingTests??null},{name:'provider-harness-safety',state:providerFailed===0&&providerPassed>0?'passed':'failed',passed:providerPassed,failed:providerFailed}],limitations:['Unit and mocked service tests only; no live Cloudflare deployment, production provider call, browser acceptance, or customer data.','The blackboard relevance corpus is synthetic and hand-labeled; the label oracle is a ceiling, not model performance or proof of improved coordination.','The cross-layer path uses a mocked database, worker dispatch and workspace; it validates control flow and safety gates, not live queue delivery or service reliability.','Performance, queueing and tenant-level service isolation are not measured by this focused suite.']};
+          fs.mkdirSync('swarm-reports',{recursive:true}); fs.writeFileSync('swarm-reports/deterministic.json',JSON.stringify(report,null,2)+'\n');
+          try{fs.copyFileSync(`${process.env.RUNNER_TEMP}/swarm-vitest.json`,'swarm-reports/vitest-results.json')}catch{}
+          try{fs.copyFileSync(`${process.env.RUNNER_TEMP}/decision-client-vitest.json`,'swarm-reports/decision-client-vitest-results.json')}catch{}
+          try{fs.copyFileSync(`${process.env.RUNNER_TEMP}/goal-architecture-benchmark.json`,'swarm-reports/goal-architecture-benchmark.json')}catch{}
+          try{fs.copyFileSync(`${process.env.RUNNER_TEMP}/blackboard-relevance.json`,'swarm-reports/blackboard-relevance.json')}catch{}
+          try{fs.copyFileSync(`${process.env.RUNNER_TEMP}/blackboard-catalog-scale.json`,'swarm-reports/blackboard-catalog-scale.json')}catch{}
+          const stress=report.batches[2].generatedGraphStress;
+          const provider=report.batches.find(batch=>batch.name==='provider-harness-safety');
+          const blackboardBaseline=ranking.lexicalBaseline;
+          fs.writeFileSync('swarm-reports/deterministic.md',`# Naelao deterministic swarm evaluation\n\n- Commit: ${report.sourceCommit}\n- State: ${report.state}\n- Runtime tests: ${report.batches[0].passed??'not recorded'} passed, ${report.batches[0].failed??'not recorded'} failed\n- Cross-layer assistant/planner/worker tests: ${report.batches[1].passed??'not recorded'} passed, ${report.batches[1].failed??'not recorded'} failed\n- Architecture benchmark: ${report.batches[2].oracleCorrectRuns??'not recorded'}/${report.batches[2].runs??'not recorded'} oracle-matched runs; ${report.batches[2].verifiedTasks??'not recorded'} verified tasks; ${report.batches[2].falseAcceptances??'not recorded'} false acceptances; p50/p95 ${report.batches[2].p50Ms??'—'}/${report.batches[2].p95Ms??'—'} ms\n- Blackboard relevance: ${ranking.queries??'not recorded'} synthetic queries over ${ranking.cards??'not recorded'} cards; lexical MRR/Recall@5/nDCG@5 ${blackboardBaseline?.meanReciprocalRank??'—'}/${blackboardBaseline?.meanRecallAtK??'—'}/${blackboardBaseline?.meanNdcgAtK??'—'}; label-oracle ceiling only, not model results\n- Generated DAG stress: ${stress?.graphs??'not recorded'} graphs, ${stress?.tasks??'not recorded'} tasks, ${stress?.dependencyEdges??'not recorded'} edges; violations dependency/concurrency/locks/unverified/failure-containment ${stress?[stress.dependencyDispatchViolations,stress.concurrencyViolations,stress.resourceLockViolations,stress.unverifiedCompletions,stress.incorrectFailureContainment].join('/'):'not recorded'}\n- Provider harness safety tests: ${provider?.passed??'not recorded'} passed, ${provider?.failed??'not recorded'} failed\n- Dataset: ${report.dataset}\n\n${report.limitations.map(x=>'- '+x).join('\n')}\n`);
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swarm-deterministic-report
+          path: swarm-reports/*
+          if-no-files-found: warn
+  billing-evaluation:
+    name: Durable verifier budget and reservation tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --no-frozen-lockfile
+      - name: Run billing reservation, usage receipt, quota and uncertainty tests
+        run: pnpm --filter @naelao/billing-worker exec vitest run src/decision-reservations.test.ts src/decision-usage.test.ts src/llm-quota-reservations.test.ts
+      - name: Preserve billing result
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+          SHA: ${{ github.sha }}
+        run: |
+          mkdir -p swarm-reports
+          node -e 'require("node:fs").writeFileSync("swarm-reports/billing.json",JSON.stringify({schemaVersion:1,kind:"billing_reservation_tests",sourceCommit:process.env.SHA,state:process.env.RESULT,scope:"D1 reservation idempotency, uncertainty and quota admission; mocked/local tests"},null,2)+"\n")'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swarm-billing-report
+          path: swarm-reports/*
+          if-no-files-found: warn
+  laya-experiment:
+    name: Pinned Laya CPU experiment
+    if: github.event_name == 'push' || inputs.run_laya
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test model-quality admission labels
+        run: python -m unittest infra/scripts/test_laya_quality_assessment.py
+      - name: Check runner capacity
+        id: capacity
+        shell: bash
+        run: |
+          free -m; df -m "$RUNNER_TEMP"
+          mem_kb=$(awk '/MemAvailable/ {print $2}' /proc/meminfo)
+          disk_kb=$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4*1024}')
+          if [ "$mem_kb" -lt 8388608 ] || [ "$disk_kb" -lt 5368709120 ]; then echo 'ready=false' >> "$GITHUB_OUTPUT"; else echo 'ready=true' >> "$GITHUB_OUTPUT"; fi
+      - name: Install pinned Laya CPU runtime
+        if: steps.capacity.outputs.ready == 'true'
+        id: install
+        continue-on-error: true
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --no-deps --require-hashes -r infra/scripts/laya-wheel.txt
+          python -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r infra/scripts/laya-eval-requirements.txt
+      - name: Run bounded synthetic Laya comparison
+        if: steps.capacity.outputs.ready == 'true' && steps.install.outcome == 'success'
+        env:
+          USE_TF: '0'
+          HF_HUB_DISABLE_TELEMETRY: '1'
+          HF_HOME: ${{ runner.temp }}/laya-hub-cache
+          LAYA_REPORT: laya-report.json
+        run: python infra/scripts/laya-swarm-eval.py
+      - name: Print safe Laya metrics
+        if: steps.capacity.outputs.ready == 'true' && steps.install.outcome == 'success' && always()
+        run: cat laya-report.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Record blocked Laya result
+        if: always() && (steps.capacity.outputs.ready != 'true' || steps.install.outcome != 'success')
+        env:
+          CAPACITY: ${{ steps.capacity.outputs.ready }}
+          INSTALL: ${{ steps.install.outcome }}
+        run: |
+          python - <<'PY'
+          import json,os
+          reason='runner_capacity_below_minimum' if os.environ.get('CAPACITY')!='true' else 'pinned_runtime_install_failed'
+          json.dump({'schema_version':1,'kind':'synthetic_laya_swarm_experiment','state':'blocked','blocker':reason,'source_revision':'55a19f7b7b56787e1a3e41063def9bb9a8737351','model_revision':'7b928d828b7b0e022f929d9bd2e44165aa270148','openrouter_calls':0},open('laya-report.json','w'),indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swarm-laya-report
+          path: laya-report.json
+          if-no-files-found: warn
+  free-provider-evaluation:
+    name: Opt-in free-tier provider smoke comparison
+    # Part 22.4 supersedes direct Gemini/Groq model evaluation for this campaign.
+    # Keep the fixture harness and report code for later OpenRouter migration, but never
+    # dispatch live inference through these provider-specific endpoints.
+    if: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mask provider keys and report presence without revealing values
+        env:
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const env=process.env, parse=(v='')=>[...new Set(v.split(',').map(s=>s.trim()).filter(Boolean))];
+          const gemini=parse(env.GEMINI_API_KEYS||env.GEMINI_API_KEY), groq=parse(env.GROQ_API_KEYS||env.GROQ_API_KEY);
+          for (const key of [...gemini,...groq]) process.stdout.write(`::add-mask::${key}\n`);
+          fs.mkdirSync('swarm-reports',{recursive:true});
+          fs.writeFileSync('swarm-reports/provider-presence.json',JSON.stringify({gemini:{configured:gemini.length>0,slots:gemini.length},groqcloud:{configured:groq.length>0,slots:groq.length},keyValuesLogged:false})+'\n');
+          JS
+      - name: Run test-only free-tier provider harness
+        env:
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          RUN_GEMINI_FREE_EVAL: 'true'
+          RUN_GROQ_FREE_EVAL: 'true'
+          GEMINI_FREE_TIER_CONFIRMED: ${{ inputs.gemini_free_tier_confirmed }}
+          GROQ_FREE_TIER_CONFIRMED: ${{ inputs.groq_free_tier_confirmed }}
+          GROQ_FREE_MODEL_ID: ${{ inputs.groq_free_model_id }}
+          SWARM_PROVIDER_REPORT: swarm-reports/provider-eval.json
+        run: node infra/scripts/swarm-provider-eval.mjs
+      - name: Gate model ranking on successful smoke access and remaining quota
+        id: blackboard_gate
+        if: inputs.run_live_blackboard_ranking && inputs.run_live_free_providers
+        run: |
+          node --input-type=module <<'JS' >> "$GITHUB_OUTPUT"
+          import fs from 'node:fs';
+          let report;
+          try { report = JSON.parse(fs.readFileSync('swarm-reports/provider-eval.json', 'utf8')); } catch {}
+          for (const [provider, output] of [['gemini', 'gemini_allowed'], ['groqcloud', 'groq_allowed']]) {
+            const result = report?.results?.find(item => item.provider === provider);
+            const allowed = Boolean(result && ['completed', 'partial'].includes(result.state) && result.inferenceRequests > 0 && !String(result.reason ?? '').includes('quota_or_rate_limited'));
+            console.log(`${output}=${allowed}`);
+          }
+          JS
+      - name: Evaluate test-provider ranking against lexical baseline
+        if: inputs.run_live_blackboard_ranking && inputs.run_live_free_providers
+        env:
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_FREE_TIER_CONFIRMED: ${{ inputs.gemini_free_tier_confirmed }}
+          GROQ_FREE_TIER_CONFIRMED: ${{ inputs.groq_free_tier_confirmed }}
+          GROQ_FREE_MODEL_ID: ${{ inputs.groq_free_model_id }}
+          NAELAO_RUN_LIVE_BLACKBOARD_RANKING: 'true'
+          NAELAO_BLACKBOARD_GEMINI_ALLOWED: ${{ steps.blackboard_gate.outputs.gemini_allowed }}
+          NAELAO_BLACKBOARD_GROQ_ALLOWED: ${{ steps.blackboard_gate.outputs.groq_allowed }}
+          NAELAO_LIVE_BLACKBOARD_REPORT: ${{ github.workspace }}/swarm-reports/blackboard-ranking-live.json
+        run: pnpm --filter @naelao/agents-worker exec vitest run src/communications/blackboard-ranking-provider-evaluation.test.ts --reporter=verbose
+      - name: Publish live ranking outcome without provider response data
+        if: always() && inputs.run_live_blackboard_ranking && inputs.run_live_free_providers
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          let report;
+          try { report = JSON.parse(fs.readFileSync('swarm-reports/blackboard-ranking-live.json', 'utf8')); }
+          catch { report = null; }
+          const lines = ['## Test-only blackboard provider ranking', '', `Commit: \`${process.env.GITHUB_SHA}\``, ''];
+          if (!report) lines.push('No ranking report was produced; inspect the test step outcome.');
+          else for (const result of report.providers) {
+            lines.push(`- ${result.provider} / ${result.model ?? 'unconfigured'}: **${result.state}**${result.reason ? ` (${result.reason})` : ''}; inference requests ${result.inferenceRequests ?? 'unknown'}; latency ${result.latencyMs ?? '—'} ms; tokens ${result.inputTokens ?? '—'} in / ${result.outputTokens ?? '—'} out; provider-reported cost ${result.providerReportedCostUsd ?? 'unavailable'}.`);
+            if (result.baseline && result.modelCandidate) lines.push(`  - MRR ${result.baseline.meanReciprocalRank.toFixed(3)} → ${result.modelCandidate.meanReciprocalRank.toFixed(3)}; Recall@5 ${result.baseline.meanRecallAtK.toFixed(3)} → ${result.modelCandidate.meanRecallAtK.toFixed(3)}; nDCG@5 ${result.baseline.meanNdcgAtK.toFixed(3)} → ${result.modelCandidate.meanNdcgAtK.toFixed(3)}.`);
+          }
+          lines.push('', 'Synthetic hand-labeled cases only; this evaluates Gemini/GroqCloud test adapters and does not change OpenRouter Decisions routing. Missing billing receipts remain unknown, not estimated.');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+          console.log(lines.join('\n'));
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swarm-provider-report
+          path: swarm-reports/*
+          if-no-files-found: warn
+  summary:
+    if: always()
+    needs: [runtime-evaluation, billing-evaluation, laya-experiment, free-provider-evaluation]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: swarm-*-report
+          path: reports
+          merge-multiple: true
+      - name: Publish required and optional outcomes
+        env:
+          RUNTIME: ${{ needs.runtime-evaluation.result }}
+          BILLING: ${{ needs.billing-evaluation.result }}
+          LAYA: ${{ needs.laya-experiment.result }}
+          PROVIDERS: ${{ needs.free-provider-evaluation.result }}
+          LAYA_REQUESTED: ${{ github.event_name == 'push' || inputs.run_laya }}
+          PROVIDERS_REQUESTED: ${{ inputs.run_live_free_providers }}
+          BLACKBOARD_REQUESTED: ${{ inputs.run_live_blackboard_ranking }}
+          SHA: ${{ github.sha }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const read=(p)=>{try{return JSON.parse(fs.readFileSync(p,'utf8'))}catch{return null}};
+          const state=(result,requested)=>result==='skipped'?(requested==='true'?'blocked: prerequisite unavailable':'not run'):result;
+          const rankingAsked=process.env.BLACKBOARD_REQUESTED==='true', providersAsked=process.env.PROVIDERS_REQUESTED==='true';
+          const rankingDefault=!rankingAsked?'not run':!providersAsked?'blocked: free-tier provider smoke not enabled':'blocked: report missing';
+          const rows=[['runtime evidence/dependency/dispatch tests',process.env.RUNTIME],['billing admission/reconciliation tests',process.env.BILLING],['Laya CPU experiment',state(process.env.LAYA,process.env.LAYA_REQUESTED)],['free-tier Gemini/GroqCloud smoke',state(process.env.PROVIDERS,process.env.PROVIDERS_REQUESTED)],['test-only blackboard model ranking',rankingDefault]];
+          const provider=read('reports/provider-eval.json'), laya=read('reports/laya-report.json'), deterministic=read('reports/deterministic.json'), blackboardRanking=read('reports/blackboard-ranking-live.json');
+          if(provider) rows[3][1]=provider.results.map(r=>`${r.provider}: ${r.state} (${r.reason??'complete'})`).join('; ');
+          if(laya) rows[2][1]=`${laya.state}${laya.blocker?`: ${laya.blocker}`:''}`;
+          if(blackboardRanking) rows[4][1]=blackboardRanking.providers.map(r=>`${r.provider}: ${r.state} (${r.reason??'complete'})`).join('; ');
+          const table='## Naelao swarm research evaluation\n\nCommit: `'+process.env.SHA+'`\n\n| Batch | Outcome |\n|---|---|\n'+rows.map(r=>`| ${r[0]} | ${r[1]} |`).join('\n')+'\n\nFocused deterministic jobs are required. Provider and Laya jobs are opt-in and do not affect production routing. Artifacts include machine-readable reports; provider reports never include keys or response bodies.\n';
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,table); console.log(table); fs.mkdirSync('summary',{recursive:true});
+          fs.writeFileSync('summary/swarm-evaluation.json',JSON.stringify({schemaVersion:1,sourceCommit:process.env.SHA,batches:rows.map(([name,outcome])=>({name,outcome})),limitations:deterministic?.limitations??[]},null,2)+'\n');
+          if(process.env.RUNTIME!=='success'||process.env.BILLING!=='success')process.exitCode=1;
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swarm-evaluation-summary
+          path: summary/swarm-evaluation.json
+          if-no-files-found: warn

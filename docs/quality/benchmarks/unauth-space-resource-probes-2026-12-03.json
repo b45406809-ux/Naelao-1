@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "authenticated": false,
+  "probes": [
+    { "path": "/api/naelao/v1/spaces/{spaceId}/sub-spaces", "status": 401, "error_code": "unauthorized", "resource_data_returned": false },
+    { "path": "/api/naelao/v1/spaces/{spaceId}/subspace-blackboard/routes", "status": 401, "error_code": "unauthorized", "resource_data_returned": false },
+    { "path": "/api/naelao/v1/spaces/{spaceId}/sessions/inbox/approvals", "status": 401, "error_code": "unauthorized", "resource_data_returned": false },
+    { "path": "/api/naelao/v1/spaces/{spaceId}/agent-analytics", "status": 401, "error_code": "unauthorized", "resource_data_returned": false }
+  ],
+  "scope": "Read-only unauthenticated requests using the lab Space ID. This is not a cross-account tenant-isolation test."
+}

@@ -1,0 +1,165 @@
+name: Implement full plan with rotating AI models
+
+on:
+  workflow_dispatch:
+    inputs:
+      start_phase:
+        description: First Repomix phase (1-13)
+        required: true
+        default: "1"
+      end_phase:
+        description: Last Repomix phase (1-13)
+        required: true
+        default: "13"
+      models:
+        description: Comma-separated Gemini model rotation
+        required: true
+        default: "gemini-2.5-flash,gemini-2.5-flash-lite"
+      max_turns_per_phase:
+        description: Maximum patch/continuation turns per phase
+        required: true
+        default: "8"
+
+concurrency:
+  group: implement-full-plan-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  implement:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.package.outputs.changed }}
+    env:
+      BRANCH_NAME: ai/full-plan-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9.12.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Validate API key configuration
+        env:
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+        run: test -n "$GEMINI_API_KEYS" || { echo "Repository secret GEMINI_API_KEYS is required" >&2; exit 1; }
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Create accumulator branch
+        run: |
+          git config user.name "naelao-plan-bot"
+          git config user.email "naelao-plan-bot@users.noreply.github.com"
+          git switch -c "$BRANCH_NAME"
+
+      - name: Compile and verify self-contained prompts
+        run: |
+          node repomix/build-prompts.mjs
+          node repomix/verify-configs.mjs
+
+      - name: Implement selected phases sequentially
+        env:
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          PHASE_START: ${{ inputs.start_phase }}
+          PHASE_END: ${{ inputs.end_phase }}
+          AI_MODELS: ${{ inputs.models }}
+          MAX_TURNS_PER_PHASE: ${{ inputs.max_turns_per_phase }}
+        run: node run-phase.mjs
+
+      - name: Package accumulator branch
+        id: package
+        run: |
+          if git diff --quiet "$GITHUB_SHA" "$BRANCH_NAME"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          else
+            status=$?
+            if [ "$status" -ne 1 ]; then exit "$status"; fi
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          git bundle create .phase-runs/accumulator.bundle "$BRANCH_NAME" "^$GITHUB_SHA"
+
+      - name: Upload model responses and patches
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: phase-runs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .phase-runs/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload accumulator bundle
+        if: success() && steps.package.outputs.changed == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: phase-accumulator-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .phase-runs/accumulator.bundle
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: implement
+    if: needs.implement.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      BRANCH_NAME: ai/full-plan-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: phase-accumulator-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .phase-runs
+
+      - name: Verify and push accumulator branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git bundle verify .phase-runs/accumulator.bundle
+          git fetch --no-tags .phase-runs/accumulator.bundle "refs/heads/$BRANCH_NAME"
+          gh auth setup-git
+          git push --set-upstream origin "FETCH_HEAD:refs/heads/$BRANCH_NAME"
+
+      - name: Open pull request
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PHASE_START: ${{ inputs.start_phase }}
+          PHASE_END: ${{ inputs.end_phase }}
+          AI_MODELS: ${{ inputs.models }}
+        run: |
+          body_file=$(mktemp)
+          trap 'rm -f "$body_file"' EXIT
+          printf '%s\n' \
+            "Automated sequential implementation using the self-contained Repomix phase prompts." \
+            "" \
+            "- Start phase: ${PHASE_START}" \
+            "- End phase: ${PHASE_END}" \
+            "- Models: ${AI_MODELS}" \
+            "- Verification before every phase commit: pnpm typecheck && pnpm test" \
+            "" \
+            "Each phase was regenerated from the preceding committed accumulator state. Review every" \
+            "commit, migration, deployment binding, security boundary, and release-ledger update before" \
+            "merging." > "$body_file"
+          gh pr create \
+            --base "${GITHUB_REF_NAME}" \
+            --head "$BRANCH_NAME" \
+            --title "Implement plan phases ${PHASE_START}-${PHASE_END}" \
+            --body-file "$body_file"

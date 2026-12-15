@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Naelao Intelligence — Find your customers, every month</title>
+<meta name="description" content="Monthly market intelligence and distribution help for founders: where your buyers are, what they are saying, and how to reach them.">
+<style>
+  :root {
+    --bg: #f7f8fb; --surface: #ffffff; --ink: #161a22; --muted: #586072; --line: #e1e5ee;
+    --accent: #2b4fd8; --accent-ink: #ffffff; --soft: #eef1fb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #11141b; --surface: #181c25; --ink: #eef1f7; --muted: #a2aabb; --line: #2a303d;
+      --accent: #8aa2ff; --accent-ink: #0d1222; --soft: #1a2033; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 17px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 20px; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 22px 0; }
+  .brand { font-weight: 700; letter-spacing: -0.02em; font-size: 20px; }
+  .brand span { color: var(--accent); }
+  nav a { color: var(--muted); text-decoration: none; margin-left: 18px; font-size: 15px; }
+  .hero { padding: 56px 0 40px; }
+  h1 { font-size: clamp(32px, 5vw, 52px); line-height: 1.08; letter-spacing: -0.03em; margin: 0 0 18px; max-width: 780px; }
+  .lead { font-size: 20px; color: var(--muted); max-width: 660px; margin: 0 0 28px; }
+  .btn { display: inline-block; background: var(--accent); color: var(--accent-ink); padding: 13px 22px;
+    border-radius: 10px; text-decoration: none; font-weight: 600; }
+  section { padding: 44px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: 26px; letter-spacing: -0.02em; margin: 0 0 18px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .card b { display: block; margin-bottom: 4px; }
+  .card span { color: var(--muted); font-size: 15px; }
+  ul { padding-left: 20px; margin: 0; } li { margin: 6px 0; }
+  .price { background: var(--soft); border-radius: 16px; padding: 28px; }
+  .amount { font-size: 40px; font-weight: 700; letter-spacing: -0.03em; }
+  .amount small { font-size: 17px; color: var(--muted); font-weight: 400; }
+  .note { color: var(--muted); font-size: 14px; }
+  footer { padding: 32px 0 48px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); }
+  footer a { color: var(--muted); }
+  @media (max-width: 520px) { nav a:first-child { display: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">Naelao <span>Intelligence</span></div>
+    <nav><a href="#what">What you get</a><a href="#pilot">Pilot</a><a href="https://naelao.com">Managed assistants</a></nav>
+  </header>
+
+  <div class="hero">
+    <h1>Know where your buyers are, and what will make them listen.</h1>
+    <p class="lead">Every week we research where your target customers gather, find relevant conversations and potential buyers, and help you test ways to reach them. Markets keep moving, so the research does too.</p>
+    <a class="btn" href="mailto:hello@naelao.com?subject=Intelligence%20pilot">Apply for a founding pilot</a>
+  </div>
+
+  <section id="what">
+    <h2>What you get</h2>
+    <div class="grid">
+      <div class="card"><b>A starting review</b><span>Your product, its positioning and the buyer it is really for.</span></div>
+      <div class="card"><b>Weekly opportunities</b><span>Researched people, communities and conversations, each with sources and why it matters.</span></div>
+      <div class="card"><b>Angles to test</b><span>Outreach and content ideas drawn from what buyers are actually saying.</span></div>
+      <div class="card"><b>A weekly review</b><span>What we learned, what worked, and what to change next week.</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>How we measure it</h2>
+    <ul>
+      <li>Qualified opportunities found</li>
+      <li>Conversations started and replies received</li>
+      <li>Trials or sales, where they can be traced to the work</li>
+    </ul>
+    <p class="note">We don't promise customers or revenue. We promise careful research, clear sources and honest weekly reporting. Who sends any outreach, from which accounts, and with what approval is agreed with you up front.</p>
+  </section>
+
+  <section id="pilot">
+    <h2>Founding pilot</h2>
+    <div class="price">
+      <div class="amount">From $300<small> / month</small></div>
+      <p>A 30-day pilot for one product and one target customer segment. Scope and price are confirmed on a short call before anything starts.</p>
+      <a class="btn" href="mailto:hello@naelao.com?subject=Intelligence%20pilot">Apply for a pilot</a>
+    </div>
+  </section>
+
+  <footer>
+    <div>© 2026 Naelao · <a href="mailto:hello@naelao.com">hello@naelao.com</a> · Also from Naelao: <a href="https://naelao.com">managed AI assistants for service businesses</a></div>
+  </footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,13 @@
+id: D08.M5.a              catalog: C0647      owner-domain: D08 External computers
+contract: Sandboxes computer start, execute and reconcile paths require an admitted owner/provider scope, journal intent before dispatch, bind execution receipts to allocation generation, and inspect uncertain outcomes before any retry.
+callers: Sandboxes Hono routes `/computers/:id/start|sleep`, `/computers/:id/executions`, transition/execution reconcile → Agent37 provider; project/Space routes carry AgentPort identity and authorization when applicable.
+stores: D1 computer/allocation/operation/execution rows; encrypted request/result receipts; provider execution names and generation; allocation reconciliation receipts.
+tests: `agent37-runtime-routes.test.ts` — rollout/billing-consent refusal, durable allocation journal and idempotent start, transition reconciliation with owner confirmation and generation fence, encrypted execution receipts and stable named execution after timeout, unknown outcome returns uncertain and explicit reconcile inspects/reuses the same execution identity, artifact uncertainty reconcile, revocation during transfer, shared-computer tenant/project account isolation and concurrency; `allocation-reconciliation.test.ts` and `provider-deletion-reconciliation.test.ts` — read-only inspection after unknown outcomes and no duplicate create/delete dispatch; `index.test.ts` — signed router boundary and idempotent create.
+cost classes used: T0 local Vitest; T1 behavior simulated by provider fixtures only
+metrics: focused route/admission/reconciliation suites = 31/31; provider call after missing billing consent = 0; replayed provider create after idempotent request = 0; uncertain execution is replayed only with the same named execution within the recovery window.
+defects: none opened in this slice.
+rulings: keep uncertain provider results unresolved and require inspect/reconcile before another operation; provider fixtures do not count as live T1 behavior — cost if wrong: the owner waits for manual reconciliation rather than risk duplicate compute or charge.
+competitors read: none yet; required D08 component-method research remains open.
+claims: none recorded.
+optimizations tried: persist encrypted request receipt before dispatch and reuse Agent37 stable execution name for bounded same-operation recovery.
+status: open — local route-level control/admission/reconciliation tests pass; live Agent37 acceptance and the complete `POST /computers/:id/*` authorization/idempotency matrix remain blocked on authorized provider credentials/staging and missing route fixtures for AgentPort share/revoke and artifact publication/sync.
