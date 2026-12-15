@@ -1,3 +1,13 @@
+### 2026-12-15 — W1/D06 — verify restored tree and staging
+Commit: `0babcf727d4083e8bb789406116524e11684786d`  Evidence: local/model-free, CI, staging-deploy only.
+Passed: 22/22 focused shell tests on the restored commit; [staging deploy and dependency health](https://github.com/b45406809-ux/Naelao-1/actions/runs/49451040916) passed. [CI](https://github.com/b45406809-ux/Naelao-1/actions/runs/49451040987) passed lint, typecheck, browser fixture, 6545 worker/package assertions (7 skipped) and 180/180 cross-layer; root passed 3380/3382.
+Metrics: 4085 tracked files restored; net diff from 351d6c3 is three tested shell files plus this queue file. No new model calls or production changes.
+Defects: the prior hosted push used an incomplete Git tree; normal follow-up restored it without history rewrite. Separate Gemini workflow rejected an existing patch, with no patch applied and no staging impact. D-076 remains open.
+Rulings: Verify the candidate tree hash against a full local Git tree and check the exact intended changed paths before moving the default ref — prevents a missing base-tree parameter from replacing unrelated files — cost if wrong: abort a safe publication and require a fresh comparison.
+Outside changes seen: none after the restored base.
+Remains: exact live stream refusal code, original-chat planner publication after external approval, and the existing measured-model and per-run-cost benchmark assertions.
+Next action: test original-chat publication without exposing any child-session result directly. Use an eligible staging approval journey with tail evidence only after the current budget, credential and authorization gates are verified.
+
 ### 2026-12-15 — W1/D06 — chat run watcher fallback on ticket failure
 Commit: `018bad1fa7b429389d127888b73ac91fa0426c97`  Evidence: local/model-free
 Passed: 22/22 across run-poll-recovery, run-failure-policy, and live-run-bus; scoped Biome checks, quality inventory and git diff --check.
