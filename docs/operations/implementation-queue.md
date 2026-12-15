@@ -1,3 +1,13 @@
+### 2026-12-15 — W1/D06/D06.M6.3 — Isolate approval-held goal recovery
+Commit: `7b69b26d6639ced2c398d8ae494aee750f5a5d4e`  Evidence: local/model-free; staging deployment only.
+Passed: 68/68 existing goal-DAG and approval-resume tests. One temporary diagnostic failed as expected and was removed; git diff --check passed. Exact staging deploy 49497796660 passed; CI 49497796740 failed only the two measured benchmark assertions.
+Metrics: launch recorded one approval-held worker and mapped it to needs_review; explicit re-entry with a successful receipt available made zero recovery reads and zero duplicate launches.
+Defects: D-076 open. The diagnostic proves this local goal-journal gap, not that the staging incident used this branch or that approval starts re-entry.
+Rulings: Preserve no-redispatch and cancellation fences — distinguish a terminal receipt for the original approval-held attempt from a general needs_review retry — cost if wrong: a broad recovery rule could resume unrelated reviews or downstream work.
+Outside changes seen: none after the verified base.
+Remains: narrow recovery across approval-held journals, independent wake delivery and authorized staging proof.
+Next action: add a regression that requires a matching confirmed receipt on explicit re-entry, preserves review without a valid receipt and reuses decision and verification gates before any downstream work.
+
 ### 2026-12-15 — W1/D06/D06.M6.3 — Verify the resumed receipt through the planner reader
 Base: `776fa24534a6720379ea214b268f80763af46249`; this checkpoint contains the test. Evidence: local/model-free.
 Passed: 34/34 delegation-admission and delegated-worker-approval-resume tests; git diff --check. Prior base staging deploy 49479487189 succeeded; CI 49479487275 still has the two existing benchmark failures.
