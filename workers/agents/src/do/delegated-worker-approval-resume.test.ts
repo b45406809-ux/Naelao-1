@@ -106,6 +106,39 @@ describe("delegated worker approval resume", () => {
     ]);
   });
 
+  it("keeps a private worker answer out of history while a planner answer targets the original chat", async () => {
+    const sendToSpaces = vi.fn(async (_request: Request) => Response.json({ ok: true }));
+    const agent = new NaelaoAgentDO({
+      storage: createDOStorage(),
+      id: { toString: () => "fixture-do" },
+    } as never, {
+      PLATFORM_SECRET: secret, SPACES_WORKER: { fetch: sendToSpaces },
+    } as never);
+    const writer = agent as unknown as {
+      writeAgentAnswerToSession(
+        sessionId: string, spaceId: string, tenantId: string, text: string,
+        agentId: string, metadata: undefined, runId: string,
+      ): Promise<boolean>;
+    };
+
+    await expect(writer.writeAgentAnswerToSession(
+      "subagent-browser-worker", "space", "tenant", "private worker output", "worker-agent", undefined, "worker-run",
+    )).resolves.toBe(true);
+    expect(sendToSpaces).not.toHaveBeenCalled();
+
+    await expect(writer.writeAgentAnswerToSession(
+      "original-chat", "space", "tenant", "Planner's final answer", "planner-agent", undefined, "planner-run",
+    )).resolves.toBe(true);
+    expect(sendToSpaces).toHaveBeenCalledTimes(1);
+    const request = sendToSpaces.mock.calls[0]![0];
+    expect(new URL(request.url).pathname).toBe("/spaces/space/sessions/original-chat/messages");
+    expect(request.method).toBe("POST");
+    expect(request.headers.get("x-naelao-tenant-id")).toBe("tenant");
+    expect(await request.json()).toEqual({
+      role: "assistant", content: "Planner's final answer", agent_id: "planner-agent", client_message_id: "run:planner-run",
+    });
+  });
+
   it("reconstructs the exact signed attempt and runtime capability for a confirmed resume", async () => {
     const workerId = `${"a".repeat(64)}:resume-task`;
     const delegation: DelegationContract = {

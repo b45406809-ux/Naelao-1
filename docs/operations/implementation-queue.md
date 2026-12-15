@@ -1,3 +1,13 @@
+### 2026-12-15 — W1/D06/D06.M6.3 — Protect the original-chat publication boundary
+Base: `38424d62b424839d0f00cac66193a7dede4ccf65`; this checkpoint contains the test. Evidence: local/model-free.
+Passed: 34/34 delegation-admission and delegated-worker-approval-resume tests; git diff --check.
+Metrics: the real answer writer makes zero Spaces requests for a private worker answer and exactly one for the explicitly supplied original-chat planner answer, with the expected tenant header and planner-run idempotency key.
+Defects: D-076 remains open. This check calls the writer directly with a stub Spaces binding; it does not show that approving a worker causes the planner to publish.
+Rulings: Keep worker output private and verify the planner's separate publication boundary — avoids promoting private data or confusing a callback with a chat answer — cost if wrong: an extra missing publication path still needs an end-to-end fix.
+Outside changes seen: none after the base.
+Remains: trace and verify planner consumption after external approval, classify the actual staging 403 and obtain admitted benchmark receipts.
+Next action: drive the planner's completion with a deterministic worker-result fixture, then test staging only with the approved receipt capture and spend gates.
+
 ### 2026-12-15 — W1/D06 — verify restored tree and staging
 Commit: `0babcf727d4083e8bb789406116524e11684786d`  Evidence: local/model-free, CI, staging-deploy only.
 Passed: 22/22 focused shell tests on the restored commit; [staging deploy and dependency health](https://github.com/b45406809-ux/Naelao-1/actions/runs/49451040916) passed. [CI](https://github.com/b45406809-ux/Naelao-1/actions/runs/49451040987) passed lint, typecheck, browser fixture, 6545 worker/package assertions (7 skipped) and 180/180 cross-layer; root passed 3380/3382.
