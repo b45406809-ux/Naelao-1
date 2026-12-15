@@ -943,7 +943,7 @@
     {"worker":"email","method":"DELETE","path":"/v1/webhooks/:id","router_var":"app","file":"workers/email/src/index.ts","line":314,"hints":["webhook"]},
     {"worker":"eval","method":"GET","path":"/evals","router_var":"app","file":"workers/eval/src/index.ts","line":467,"hints":[]},
     {"worker":"eval","method":"POST","path":"/evals","router_var":"app","file":"workers/eval/src/index.ts","line":428,"hints":[]},
-    {"worker":"eval","method":"GET","path":"/evals/:id/results","router_var":"app","file":"workers/eval/src/index.ts","line":745,"hints":[]},
+    {"worker":"eval","method":"GET","path":"/evals/:id/results","router_var":"app","file":"workers/eval/src/index.ts","line":764,"hints":[]},
     {"worker":"eval","method":"POST","path":"/evals/:id/run","router_var":"app","file":"workers/eval/src/index.ts","line":506,"hints":[]},
     {"worker":"eval","method":"POST","path":"/evals/fixtures/generate","router_var":"app","file":"workers/eval/src/index.ts","line":385,"hints":[]},
     {"worker":"eval","method":"GET","path":"/health","router_var":"app","file":"workers/eval/src/index.ts","line":381,"hints":["health"]},

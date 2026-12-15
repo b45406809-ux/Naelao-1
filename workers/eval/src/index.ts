@@ -559,6 +559,9 @@ app.post("/evals/:id/run", async (c) => {
     return c.json({ error_code: "bad_request", message: "trace_only must be a boolean" }, 400);
   }
   const mode = runBody.mode === "agent" ? "agent" : "text";
+  if (runBody.trace_only === true && mode !== "agent") {
+    return c.json({ error_code: "bad_request", message: "trace_only requires agent mode" }, 400);
+  }
   if (mode === "agent" && !runBody.session_id) {
     return c.json({ error_code: "bad_request", message: "session_id is required for mode=agent" }, 400);
   }
@@ -643,6 +646,22 @@ app.post("/evals/:id/run", async (c) => {
           trace_score: traceScore,
           trace_passed: tracePassed,
           trace_total: traceTotal,
+        });
+        continue;
+      }
+
+      if (evalCase.judge === false || runBody.trace_only === true) {
+        // Missing trace evidence is ungraded, not permission to spend on another model call.
+        results.push({
+          case_index: i,
+          score: 0,
+          correctness: 0,
+          semantic_validity: 0,
+          judge_error: "trace_unavailable",
+          reason: traceDetail ?? "No usable trace grade; judge disabled.",
+          actual_output: agentResult.answer,
+          agent_run_id: agentResult.runId,
+          latency_ms: agentResult.latency_ms,
         });
         continue;
       }
