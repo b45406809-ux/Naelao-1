@@ -25,12 +25,12 @@ below are for the reference annotator and are not included in the evaluated prom
 
 | Case | Group | Prompt | Reference publisher | Answer-key shape |
 | --- | --- | --- | --- | --- |
-| B5-01 | Release metadata | What is the latest stable Node.js LTS version as of the run cutoff? | Node.js release index | Full version and LTS codename; exclude prereleases and non-LTS releases. |
-| B5-02 | Release metadata | What is the newest stable Python feature release as of the run cutoff? | Python downloads or release index | Full version shown for the latest stable feature line; exclude preview builds. |
-| B5-03 | Release metadata | What is the latest stable Go release as of the run cutoff? | Go release history | Full version; exclude release candidates. |
-| B5-04 | Release metadata | What is the latest stable Ruby release as of the run cutoff? | Ruby official release index | Full version; exclude previews and release candidates. |
-| B5-05 | Release metadata | What is the latest stable TypeScript version as of the run cutoff? | Microsoft TypeScript official releases | Full version; exclude prereleases; pin published time. |
-| B5-06 | Release metadata | What is the latest stable Rust release as of the run cutoff? | Rust project release announcements | Full version and release date; exclude beta and nightly. |
+| B5-01 | Release metadata | What is the latest stable Node.js LTS version as of the run cutoff? | [Node.js release status](https://nodejs.org/en/about/previous-releases) and [distribution index](https://nodejs.org/dist/index.json) | Select the highest stable version with an LTS codename by the cutoff; exclude Current and prereleases. Record the versioned release or distribution row, not just the major-series status table. |
+| B5-02 | Release metadata | What is the latest stable patch version in the newest stable Python feature series as of the run cutoff? | [Python downloads and release list](https://www.python.org/downloads/) | Use the newest stable major.minor series, then its newest stable patch; exclude previews and patches from older series even if published later. |
+| B5-03 | Release metadata | What is the latest stable Go release as of the run cutoff? | [Go release history](https://go.dev/doc/devel/release) | Full version; exclude release candidates. |
+| B5-04 | Release metadata | What is the latest stable Ruby release as of the run cutoff? | [Ruby official release index](https://www.ruby-lang.org/en/downloads/releases/) | Full version; exclude previews and release candidates. |
+| B5-05 | Release metadata | What is the latest stable TypeScript version as of the run cutoff? | [Microsoft TypeScript official releases](https://github.com/microsoft/TypeScript/releases) | Full version; exclude prereleases; pin published time. |
+| B5-06 | Release metadata | What is the latest stable Rust release as of the run cutoff? | [Rust project release announcements](https://blog.rust-lang.org/releases/) | Full version and release date; exclude beta and nightly. |
 | B5-07 | Economic releases | What US unemployment rate does the latest available BLS Employment Situation release report? | US Bureau of Labor Statistics Employment Situation | Percent and reference month; use seasonally adjusted headline civilian rate. |
 | B5-08 | Economic releases | What is the latest reported 12-month US all-items CPI change? | US Bureau of Labor Statistics CPI release | Percent and reference month; headline all items, not core. |
 | B5-09 | Economic releases | What is the most recently announced FOMC target range for the federal funds rate? | Federal Reserve FOMC statement | Both endpoints and announcement date. |
