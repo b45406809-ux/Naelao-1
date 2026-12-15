@@ -1,3 +1,13 @@
+### 2026-12-15 — W1/D06/D08b — Block legacy benchmark entry points before inference
+Commit: `c9c758531db535696d76e3db88a664eb8b5be320`  Evidence: local/model-free.
+Passed: 2/2 Bash syntax checks, 4/4 invocations with or without synthetic arguments, and zero mocked credential/command accesses.
+Metrics: both legacy scripts exit 78 before reading credentials, opening sessions, or making network calls; no benchmark results produced.
+Defects: no runtime incidents inferred. The old quota endpoints are real Workers AI inference, not admission checks.
+Rulings: Retire both entry points without an opt-out and keep the historical body below the guard — avoids an accidental provider call or the old default API target — cost if wrong: historical unenrolled benchmarking requires a separately approved modern route.
+Outside changes seen: based on default `bf0402380`; indexed exact-name caller search found one helper invoking the other, no workflow caller.
+Remains: PR review, authorized GLM-only staging benchmarks, measured model/cost receipts, and W1 closeout.
+Next action: use only the master-spec staging benchmark and spend-ledger process; verify #115’s trace-only guard before paid work.
+
 ### 2026-12-15 — W1/D06/D06.M6.3 — Isolate approval-held goal recovery
 Commit: `7b69b26d6639ced2c398d8ae494aee750f5a5d4e`  Evidence: local/model-free; staging deployment only.
 Passed: 68/68 existing goal-DAG and approval-resume tests. One temporary diagnostic failed as expected and was removed; git diff --check passed. Exact staging deploy 49497796660 passed; CI 49497796740 failed only the two measured benchmark assertions.
