@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# This legacy Workers AI matrix is not admitted for the current W1 benchmark.
+# Its quota probe is a live inference request, not a read-only budget check.
+# Fail before reading credentials, creating sessions, or calling any provider.
+printf '%s\n' 'Retired: this helper makes live Workers AI calls. Follow the master spec staging benchmark and spend-ledger procedure instead.' >&2
+exit 78
+
 # Wait for the Workers AI rolling-24h allocation to free up, then run the capability matrix.
 #
 # The allocation is a rolling window, not a daily reset (see run-model-matrix.sh). Capacity returns
