@@ -1,3 +1,12 @@
+### 2026-12-16 — W1/W2 D03.W3 — owner authority reads move to projects.owner_user_id (substep)
+Spec: §10 D03.W3 (line 1224) and the W1 owner source ruling (D03.W1 record). Authority read: the bot-avatar owner check (`workers/spaces/src/do/SpaceDO.ts`, avatar route) read `project_members.role='owner'`; it now reads `projects.owner_user_id`.
+Change: the bot-ownership transfer now also sets `projects.owner_user_id` to the recipient (unconditionally for the validated active bot in the Space), so the two owner sources move together.
+Fixtures: avatar and transfer test seeds set `owner_user_id` (the spec's "every bot has one owner" invariant); the simulated transfer in `project-avatar-route.test.ts` updates `owner_user_id` too. Test changes add assertions only; none removed.
+Passed (local, model-free): full `workers/spaces` vitest 189/189 files; `tsc --noEmit` exit 0. Targeted: transfer, avatar, creation, migration and pause tests.
+Ruling: owner reads use `projects.owner_user_id`; `project_members` owner rows stay written until the remaining reads move (18 read sites; 2 owner-only checks found, the rest are membership checks). Cost if wrong: an admin-owned legacy row with NULL `owner_user_id` would lose avatar rights until the v188 backfill reruns — none expected, since every bot is backfilled.
+Remains for D03.W3: other owner-only reads in `SpaceDO.ts` (for example lines ~11315 and ~11569) and the remaining `project_members` writes (creation line ~10819; transfer delete/insert ~11457, ~11858); `visibility` retirement.
+Next action: read the next owner-only `project_members` reads and migrate them with the same pattern.
+
 ### 2026-12-16 — W1/W2 D03.W3 — project_members write retirement (partial, not closed)
 Spec: §10 D03.W3 (spec line 1224: retire `project_members` writes and `visibility`; POST/DELETE `/projects/:pid/members` return 410; GET returns owner only; shell stops calling them).
 Verified (local, model-free, `tests/vitest.config.ts`): `tests/unit/project-assistant-mode.test.ts` and `tests/unit/project-collaboration-t1-t3.test.ts` pass 2/2 files; `workers/spaces/src/do/group-threads.test.ts` passes. HTTP and DO member writes return 410 `project_membership_retired`; GET lists only the owner; shell calls no project-member route (its only `/members` call is for groups, `apps/shell/src/lib/api.ts:2184`).

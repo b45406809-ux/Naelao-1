@@ -8,7 +8,7 @@ function setup() {
   applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
   const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "bot-transfer-test" } as never);
   for (const [id, ownerId] of [["bot-a", "owner-a"], ["bot-b", "owner-b"], ["bot-c", "owner-c"]]) {
-    storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id,created_by) VALUES(?, 'space-a', ?, 'private', 'active', 'agent', ?)", id, id, ownerId);
+    storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id,created_by,owner_user_id) VALUES(?, 'space-a', ?, 'private', 'active', 'agent', ?, ?)", id, id, ownerId, ownerId);
     storage.sql.exec("INSERT INTO project_members(project_id,user_id,role) VALUES(?,?,'owner')", id, ownerId);
     storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('space-a',?,'member')", ownerId);
   }
@@ -89,6 +89,7 @@ describe("bot ownership transfer", () => {
     expect((await call("GET", "/projects/bot-a/automation-access?space_id=space-a&user_id=owner-a")).status).toBe(403);
     expect((await call("GET", "/projects/bot-a/automation-access?space_id=space-a&user_id=owner-b")).status).toBe(200);
     expect(storage.sql.exec("SELECT created_by FROM projects WHERE id='bot-a'").toArray()).toEqual([{ created_by: "owner-b" }]);
+    expect(storage.sql.exec("SELECT owner_user_id FROM projects WHERE id='bot-a'").toArray()).toEqual([{ owner_user_id: "owner-b" }]);
     expect(storage.sql.exec("SELECT user_id,role FROM project_members WHERE project_id='bot-a'").toArray()).toEqual([{ user_id: "owner-b", role: "owner" }]);
     expect(storage.sql.exec("SELECT owner_user_id FROM bot_guest_model_policies WHERE project_id='bot-a'").toArray()).toEqual([{ owner_user_id: "owner-b" }]);
     expect(storage.sql.exec("SELECT owner_user_id,policy FROM bot_mention_policies WHERE project_id='bot-a'").toArray()).toEqual([{ owner_user_id: "owner-b", policy: "nobody" }]);

@@ -11268,8 +11268,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (!project || project.status !== "active" || !this.hasLiveSpaceMembership(project.space_id, actorId)) {
       return Response.json({ error_code: "not_found" }, { status: 404 });
     }
-    const projectOwner = queryOne<{ role: string }>(this.ctx.storage.sql as never,
-      "SELECT role FROM project_members WHERE project_id=? AND user_id=?", projectId, actorId)?.role === "owner";
+    const projectOwner = queryOne<{ owner_user_id: string | null }>(this.ctx.storage.sql as never,
+      "SELECT owner_user_id FROM projects WHERE id=?", projectId)?.owner_user_id === actorId;
     if (!projectOwner && !this.isSpaceOwnerOrAdmin(actorId, project.space_id)) {
       return Response.json({ error_code: "forbidden", message: "Only this Bot's owner or a Space owner/admin can change its avatar" }, { status: 403 });
     }
@@ -11854,6 +11854,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       execute(this.ctx.storage.sql as never,
         "UPDATE projects SET created_by=? WHERE id=? AND space_id=? AND created_by=? AND status='active'",
         transfer.to_user_id, transfer.project_id, transfer.space_id, transfer.from_user_id);
+      // D03.W1: owner_user_id is the single owner source for authority checks; keep it in step with the transfer.
+      execute(this.ctx.storage.sql as never,
+        "UPDATE projects SET owner_user_id=? WHERE id=? AND space_id=? AND status='active'",
+        transfer.to_user_id, transfer.project_id, transfer.space_id);
       execute(this.ctx.storage.sql as never,
         "DELETE FROM project_members WHERE project_id=? AND user_id=?", transfer.project_id, transfer.from_user_id);
       execute(this.ctx.storage.sql as never,

@@ -34,7 +34,7 @@ describe("PUT /spaces/:spaceId/projects/:projectId/avatar authorization", () => 
       SPACE_DO_MIGRATIONS
     );
     storage.sql.exec(
-      "INSERT INTO projects(id,space_id,name,visibility,status,created_by) VALUES('bot-a','space-a','Alpha','private','active','owner-a')"
+      "INSERT INTO projects(id,space_id,name,visibility,status,created_by,owner_user_id) VALUES('bot-a','space-a','Alpha','private','active','owner-a','owner-a')"
     );
     storage.sql.exec(
       "INSERT INTO space_members(space_id,user_id,role) VALUES('space-a','owner-a','member'),('space-a','owner-b','member'),('space-a','other','member'),('space-a','admin','admin')"
@@ -112,6 +112,7 @@ describe("PUT /spaces/:spaceId/projects/:projectId/avatar authorization", () => 
     storage.sql.exec(
       "INSERT INTO project_members(project_id,user_id,role) VALUES('bot-a','owner-b','owner')"
     );
+    storage.sql.exec("UPDATE projects SET owner_user_id='owner-b' WHERE id='bot-a'");
     expect((await put("owner-a", "origami-drop:flame:teal")).status).toBe(403);
     expect((await put("owner-b", "origami-drop:cloud:pink")).status).toBe(200);
     expect((await put("admin", "origami-drop:pebble:violet")).status).toBe(200);

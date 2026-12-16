@@ -17,7 +17,7 @@ function setup() {
     { PLATFORM_SECRET: "project-avatar-test" } as never
   );
   storage.sql.exec(
-    "INSERT INTO projects(id,space_id,name,visibility,status,created_by) VALUES('bot-a','space-a','Alpha','private','active','owner-a'),('bot-b','space-a','Beta','private','active','owner-b')"
+    "INSERT INTO projects(id,space_id,name,visibility,status,created_by,owner_user_id) VALUES('bot-a','space-a','Alpha','private','active','owner-a','owner-a'),('bot-b','space-a','Beta','private','active','owner-b','owner-b')"
   );
   storage.sql.exec(
     "INSERT INTO space_members(space_id,user_id,role) VALUES('space-a','owner-a','member'),('space-a','owner-b','member'),('space-a','member','member')"
