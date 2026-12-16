@@ -1,3 +1,7 @@
+### 2026-12-16 — W1 — remaining D10 items closed
+Commits: cost_credits writers stopped on new rows (`NaelaoAgentDO.ts` plan-LLM writer; `project-llm-usage.ts` shared builder), history readable; per-member 5h and weekly windows (migration v189 in `SpaceDO.ts`, enforcement in `debitUserWindowBudgets`). Ruling: per-member windows use the D10.M4.1 kinds (spec line 3967) and UTC alignment (R-D10-4). Passed: full `workers/agents` 442/442 files; `workers/spaces` `worker-preferences.test.ts` and `space-bot.test.ts` pass; `git diff --check` clean.
+Still Blocked: D08b replay (real recorded responses), benchmark assertions (admitted evidence), live staging journeys (authorized staging and NQA02 spend). Unsafe-integer priced-row decision: charged as `charge_micros` from token count; flagged for owner review.
+
 ### 2026-12-16 — W1 — closure pass (owner goal: finish W1; owner delegated all rulings)
 Evidence: local/model-free. Spec references: §12.1 (wave closes when each leaf is closed or `Blocked:` with a resume condition), D10.M1.1 (line 3929), D06.M6 / worker DO eviction (line 2137).
 Commits: `4108d497c` D10 new usage rows write `charge_micros` (`project-llm-usage.ts`, pinned tests updated to the new contract, none deleted); `f361c0b2c` planner answer publishes once per run (`planner_answer_publications` durable table in `NaelaoAgentDO.ts`, checked before the Spaces call); `1c4d59e0d` UTC year-end and leap-day window test.
