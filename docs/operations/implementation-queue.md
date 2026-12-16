@@ -1,3 +1,17 @@
+### 2026-12-16 — W1 — goal pass: parallel spec-grounded leaf check (owner goal "finish W1")
+Base: `4bec990e5`. Evidence: local/model-free.
+Passed: D10 `credit-window-admission.test.ts` 5/5 with a new UTC year-end and leap-day window test (spec D10.M4.1, T0-25 UTC default; Ruling R-D10-4). No source change.
+Findings (spec-grounded, not closed):
+- D06 loop budget: already implemented (`loop-budget.ts:124`, margin = max(6k, 1.2 × largest call), spec line 2759). Spec lines 2394/2439/2761 are stale and still describe the fixed 6k margin.
+- D10 T0-28 per-member caps: code exists (SpaceDO migration v186, `PUT /worker-preference-limits`, `debitUserDailyBudget`); the daily cap is covered 15/15. 5h/week per-member windows are still missing. The D10-M2-M4 record's "no admin surface yet" is stale.
+- D10 non-UTC Space billing tz (T0-25): blocked; resume when the owner or spec defines a Space billing-tz setting (schema, storage, admin route).
+- D08b M1-a T1 replay: blocked; resume when recorded Cloudflare and Tavily search-provider responses exist under `tests/fixtures/`, from an approved source.
+- D06 planner exactly-once publication: blocked on an owner ruling. The spec asks for one visible reply and zero duplicate side effects (line 1346; D06.M6 line 2809). The writer relies on the server-side `client_message_id` key, but the test requires the DO to skip the binding call entirely. The failing test `workers/agents/src/do/planner-approval-wake.test.ts` stays untracked until the owner rules.
+Defects: none new. Benchmark assertions still gated on admitted evidence.
+Rulings: no test was weakened; the new D10 test was added only.
+Remains: W1 is not closed. Gated items are listed above plus the earlier inventory (live staging, NQA02 spend, owner decisions, PR closures).
+Next action: owner rulings on the planner dedupe and on whether D10 non-UTC and per-member windows are in scope.
+
 ### 2026-12-16 — W1 — integrated open PR branches into the W1 branch (owner request: "merge all to default branch")
 Base: `bf0402380`; merges: `codex/w1-stream-tenant-ownership` (#112), `dot/w1-worker-result-ack` (#114), `dot/w1-eval-trace-only` (#115), `dot/w1-block-legacy-live-matrix` (#116), `dot/w1-approval-held-goal-recovery` (#113). Evidence: local, model-free.
 Passed: full `workers/agents` vitest suite 441/441 test files; `workers/eval` 3/3 files; `git diff --check` clean; agents `tsc` shows no errors outside `src/communications/`.

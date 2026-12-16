@@ -23,6 +23,12 @@ describe("allowance credit windows", () => {
       resetsAt: "2026-12-08T05:00:00.000Z" });
   });
 
+  it("resets the UTC billing day across year-end and leap-day boundaries", () => {
+    expect(nextUtcBillingDayReset(new Date("2026-12-31T23:59:59.999Z"))).toBe("2027-01-01T00:00:00.000Z");
+    expect(nextUtcBillingDayReset(new Date("2028-02-28T12:00:00.000Z"))).toBe("2028-02-29T00:00:00.000Z");
+    expect(nextUtcBillingDayReset(new Date("2028-02-29T23:59:59.999Z"))).toBe("2028-03-01T00:00:00.000Z");
+  });
+
   it("resets the default UTC billing day at midnight and validates numeric inputs", () => {
     expect(nextUtcBillingDayReset(new Date("2026-12-08T23:59:59.999Z"))).toBe("2026-12-09T00:00:00.000Z");
     expect(() => creditWindowLimitMicros({ window: "day", allowanceCredits: 0, percentage: 12 })).toThrow(RangeError);
