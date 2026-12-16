@@ -9,7 +9,7 @@ describe("projectLlmUsageEvent", () => {
       .toEqual({ charge_micros: 70_000 });
     expect(planLlmReservationSettlement({ tokenCredits: 0, priceMissing: true }))
       .toEqual({ price_missing: true });
-    expect(planLlmReservationSettlement({ tokenCredits: 8, priceMissing: false })).toEqual({ cost_credits: 8 });
+    expect(planLlmReservationSettlement({ tokenCredits: 8, priceMissing: false })).toEqual({ charge_micros: 80_000 });
   });
 
   it("builds the service branch payload with only canonical micros and the stable run key", () => {
@@ -26,7 +26,7 @@ describe("projectLlmUsageEvent", () => {
   it("keeps legacy fallback and unpriced service semantics", () => {
     const input = { spaceId: "s", projectId: "p", runId: "service-run", modelId: "openrouter/example/model",
       tokens: 10, tokenCredits: 4, rateCardVersion: "v", priceMissing: false };
-    expect(serviceProjectLlmUsageEvent(input)).toHaveProperty("cost_credits", 4);
+    expect(serviceProjectLlmUsageEvent(input)).toHaveProperty("charge_micros", 40_000);
     expect(serviceProjectLlmUsageEvent({ ...input, priceMissing: true })).not.toHaveProperty("cost_credits");
   });
 

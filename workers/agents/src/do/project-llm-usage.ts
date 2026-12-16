@@ -56,7 +56,7 @@ export function serviceProjectLlmUsageEvent(input: {
     ...(input.cachedInputTokens !== undefined ? { cachedInputTokens: input.cachedInputTokens } : {}),
     ...(input.chargeMicros !== undefined ? { chargeMicros: input.chargeMicros,
       ...(input.providerCostMicros !== undefined ? { providerCostMicros: input.providerCostMicros } : {}) }
-      : !input.priceMissing ? { costCredits: input.tokenCredits } : {}),
+      : !input.priceMissing ? { chargeMicros: input.tokenCredits * 10_000 } : {}),
     rateCardVersion: input.rateCardVersion, payer: "platform",
   });
 }
@@ -66,7 +66,7 @@ export function planLlmReservationSettlement(input: {
 }): { cost_credits?: number; charge_micros?: number; price_missing?: true } {
   return {
     ...(input.chargeMicros !== undefined ? { charge_micros: input.chargeMicros }
-      : !input.priceMissing ? { cost_credits: input.tokenCredits } : {}),
+      : !input.priceMissing ? { charge_micros: input.tokenCredits * 10_000 } : {}),
     ...(input.priceMissing ? { price_missing: true as const } : {}),
   };
 }
