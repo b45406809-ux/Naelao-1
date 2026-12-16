@@ -3496,14 +3496,6 @@ app.get("/spaces/:spaceId/kb/search", async (c) => {
     const access = await requireProjectAccess(c, projectId);
     if (access instanceof Response) return access;
   }
-  // §A1.19: opt-in per request (the caller — e.g. the knowledge-base prebuilt or dashboard —
-  // decides), not a stored per-space policy. Falls back to the legacy hybrid pipeline whenever
-  // AutoRAG isn't configured on this worker, even if the caller asked for it — never a hard
-  // error for an unconfigured optional integration.
-  // AutoRAG currently exposes no metadata-filter parameter. It must remain disabled here rather
-  // than retrieve broadly and filter afterward (which would leak ranking density).
-  const useAutoRag: boolean = false;
-
   if (!query || query.trim().length === 0 || query.length > 1_000) {
     throw badRequest("q parameter is required and cannot exceed 1000 characters");
   }
@@ -3522,7 +3514,7 @@ app.get("/spaces/:spaceId/kb/search", async (c) => {
   };
   const retrievalPredicate = buildRetrievalPredicate("k", { tenantId, spaceId, projectId: scope.projectId, userId, roleRank });
   const policyVersion = c.env.RETRIEVAL_POLICY_VERSION ?? "1";
-  let mode: "autorag" | "hybrid" = useAutoRag ? "autorag" : "hybrid";
+  const mode = "hybrid" as const;
   const telemetry: Record<string, number> = {};
   const timed = async <T>(name: string, operation: () => Promise<T>): Promise<T> => {
     const started = performance.now();
@@ -3548,44 +3540,6 @@ app.get("/spaces/:spaceId/kb/search", async (c) => {
         ? { contentHash: row.content_hash } : {}),
     };
   };
-  if (useAutoRag) {
-    try {
-      const autoRagInstance = c.env.AUTORAG_KB_INSTANCE;
-      if (!autoRagInstance) throw new Error("AutoRAG instance is not configured");
-      const response = await timed("autorag_search_ms", () =>
-        c.env.AI.autorag(autoRagInstance).search({
-          query: query.trim(),
-          max_num_results: topK,
-          rewrite_query: true,
-        })
-      ) as { data?: Array<{ filename?: string; score?: number; content?: Array<{ text?: string }> }> };
-      const data = (await Promise.all((response.data ?? [])
-        .filter((item) => {
-          const prefix = `autorag/${spaceId}/${projectId ?? "_space"}/`;
-          return typeof item.filename === "string" && item.filename.startsWith(prefix);
-        })
-        .map(async (item, index) => {
-          const filename = item.filename;
-          if (!filename) return null;
-          const leaf = filename.split("/").pop();
-          if (!leaf) return null;
-          const docId = leaf.replace(/\.md$/, "");
-          return {
-            chunk_id: `autorag:${docId}:${index}`,
-            doc_id: docId,
-            content: await wrapContextChunk({ content: (item.content ?? []).map((part) => part.text ?? "").join("\n") }),
-            score: item.score ?? 0,
-            citation: { document_id: docId, chunk_id: `autorag:${docId}:${index}`, byte_start: 0, byte_end: 0 },
-          };
-        }))).filter((item) => item !== null);
-      return c.json({ data, context_instruction: UNTRUSTED_CONTEXT_INSTRUCTION, cached: false, retrieval_mode: "autorag", confidence: data[0]?.score ?? 0,
-        live_grounding: false, latency_ms: telemetry["autorag_search_ms"] ?? 0 });
-    } catch {
-      // AutoRAG is optional. Preserve availability by falling back to the fully scoped hybrid
-      // pipeline rather than exposing provider/configuration failures to callers.
-      mode = "hybrid";
-    }
-  }
   const deletionPending = await hasPendingKnowledgeDocumentDeletion(c.env.PLATFORM_DB, tenantId, spaceId);
   const cacheEnabled = c.env.KNOWLEDGE_RESPONSE_CACHE_ENABLED === "true";
   const cacheGeneration = await readSemanticCacheGeneration(c.env.SEMANTIC_CACHE_KV, tenantId, spaceId).catch(() => null);

@@ -1,4 +1,5 @@
 import { readBoundedResponseText } from "@naelao/http";
+import type { McpSessionHandle } from "./mcp-session-store.js";
 
 /**
  * MCP Streamable HTTP client (spec D11.M2.1 and D11.M2.2). Initializes a session, carries the
@@ -84,6 +85,8 @@ class Session {
     private readonly url: string,
     private readonly headers: Record<string, string>,
     private readonly fetchImpl: McpFetch,
+    /** D11.8.5: optional stored session id, shared across calls for the same server and user. */
+    private readonly store?: McpSessionHandle,
   ) {}
 
   async initialize(): Promise<void> {
@@ -96,6 +99,7 @@ class Session {
     const reply = await readReply(resp, id);
     if (reply.error) throw new McpProtocolError("initialize_failed", reply.error.message ?? "initialize failed");
     this.sessionId = resp.headers.get("mcp-session-id");
+    if (this.store && this.sessionId) await this.store.set(this.sessionId);
     await this.fetchImpl(this.url, {
       method: "POST",
       headers: { ...this.headers, "content-type": "application/json", accept: ACCEPT, "mcp-protocol-version": MCP_PROTOCOL_VERSION, ...(this.sessionId ? { "mcp-session-id": this.sessionId } : {}) },
@@ -108,7 +112,12 @@ class Session {
   /** One request; on a 404 (expired session) re-initializes and retries exactly once. */
   async request(method: string, params: Record<string, unknown>, timeoutMs: number): Promise<unknown> {
     if (!this.initialized) {
-      await this.initialize();
+      const cached = this.store ? await this.store.get() : null;
+      if (cached) {
+        this.sessionId = cached;
+      } else {
+        await this.initialize();
+      }
       this.initialized = true;
     }
     let retried = false;
@@ -138,8 +147,9 @@ export async function listAllMcpTools(
   base: string,
   headers: Record<string, string>,
   fetchImpl: McpFetch = (input, init) => fetch(input, init),
+  store?: McpSessionHandle,
 ): Promise<unknown[]> {
-  const session = new Session(endpointUrl(base), headers, fetchImpl);
+  const session = new Session(endpointUrl(base), headers, fetchImpl, store);
   const tools: unknown[] = [];
   const seen = new Set<string>();
   let cursor: string | undefined;
@@ -164,7 +174,8 @@ export async function callMcpTool(
   name: string,
   args: unknown,
   fetchImpl: McpFetch = (input, init) => fetch(input, init),
+  store?: McpSessionHandle,
 ): Promise<unknown> {
-  const session = new Session(endpointUrl(endpoint), headers, fetchImpl);
+  const session = new Session(endpointUrl(endpoint), headers, fetchImpl, store);
   return session.request("tools/call", { name, arguments: args }, CALL_TIMEOUT_MS);
 }

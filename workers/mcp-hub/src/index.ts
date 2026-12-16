@@ -10,6 +10,9 @@ import { authorizeUserPortConnectorTool } from "./agentport-connector-gate.js";
 import { revokeUserPortAliasBinding } from "./userport-revocation.js";
 import { APP_GRANT_APPROVED_HEADER, APP_GRANT_KIND_HEADER, checkBotAppGrant, readActionKind } from "./bot-app-grant-gate.js";
 import { callMcpTool, listAllMcpTools, McpProtocolError } from "./mcp-client.js";
+import { durableMcpSessionHandle, mcpSessionKey, type McpSessionHandle } from "./mcp-session-store.js";
+import { resolveServerToolGrant } from "./tool-scope-resolver.js";
+export { McpSessionDO } from "./mcp-session-store.js";
 
 export interface Env {
   ENVIRONMENT: string;
@@ -17,6 +20,8 @@ export interface Env {
   PLATFORM_DB: D1Database;
   /** Credentials worker — resolves auth_secret_name → plaintext at call time (never stored here). */
   CREDENTIALS_WORKER?: Fetcher;
+  /** D11.8.5: per server-and-user MCP session ids. Optional until the binding is deployed. */
+  MCP_SESSIONS?: DurableObjectNamespace;
   /** Spec G-BF02 (universal-tools doctrine): PLATFORM-PROVIDED provider keys. Naelao holds ONE
    *  Composio key as a Workers Secret so provider-backed connectors work with zero
    *  builder configuration (the Claude/ChatGPT bundled-connector model) — never the BYO
@@ -393,6 +398,8 @@ export async function buildAuthHeaders(
         body: JSON.stringify({
           ...(actingUserId ? { on_behalf_of_user_id: actingUserId } : {}),
           ...(preferScope ? { prefer_scope: preferScope } : {}),
+          // D11.8.3: the credential may only leave for the destination its server was registered with.
+          ...(server.url ? { target_url: server.url } : {}),
         }),
       }
     )
@@ -757,7 +764,7 @@ app.get("/v1/spaces/:spaceId/mcp-servers/:serverId/tools", async (c) => {
 
   // D11.M2.1/M2.2: initialize a Streamable HTTP session, follow tools/list cursors (bounded).
   try {
-    return c.json({ tools: await listAllMcpTools(server.url, headers) });
+    return c.json({ tools: await listAllMcpTools(server.url, headers, undefined, sessionStoreFor(c.env, server.id, tenantId, spaceId, c.req.header("x-naelao-user-id") || null)) });
   } catch (error) {
     if (error instanceof McpProtocolError && error.code === "tool_error") return c.json({ error_code: "tool_error", message: error.message }, 422);
     console.error("[mcp-hub] tools/list failed:", error);
@@ -893,26 +900,7 @@ app.post("/v1/spaces/:spaceId/connector-aliases/:alias/tools/call", async (c) =>
   ).bind(tenantId, spaceId, c.req.param("alias"), userId, projectId, storedRequiredScope, storedRequiredScope)
     .first<{ id: string; server_id: string; scope: string; granted_scopes_json: string }>();
   if (!row) return c.json({ error_code: "not_found", message: "Connector alias not found in the requested scope" }, 404);
-  let grantedScopes: string[] = [];
-  try {
-    const parsed = JSON.parse(row.granted_scopes_json) as unknown;
-    if (Array.isArray(parsed)) grantedScopes = parsed.filter((scope): scope is string => typeof scope === "string");
-  } catch {
-    // Corrupt scope metadata fails closed: write actions require re-authorization.
-  }
-  const missingScopes = missingToolScopes(callBody.tool_name ?? "", grantedScopes);
-  if (missingScopes.length) {
-    await c.env.PLATFORM_DB.prepare(
-      `INSERT INTO connector_alias_audit (id,tenant_id,space_id,alias_id,alias,action,actor_id,project_id)
-       VALUES (?,?,?,?,?,'scope_denied',?,?)`
-    ).bind(crypto.randomUUID(), tenantId, spaceId, row.id, c.req.param("alias"), userId || "system", projectId || null).run();
-    return c.json({
-      error_code: "scope_upgrade_required",
-      missing_scopes: missingScopes,
-      authorization_url: `/spaces/${encodeURIComponent(spaceId)}/connectors/${encodeURIComponent(c.req.param("alias"))}/oauth/start?scopes=${encodeURIComponent(missingScopes.join(" "))}`,
-      card: { type: "scope_upgrade_required", alias: c.req.param("alias"), missing_scopes: missingScopes },
-    }, 409);
-  }
+  // D11.8.7: the scope gate runs once, in the server route this forwards to (resolveServerToolGrant).
   await c.env.PLATFORM_DB.prepare(
     `INSERT INTO connector_alias_audit (id,tenant_id,space_id,alias_id,alias,action,actor_id,project_id)
      VALUES (?,?,?,?,?,'called',?,?)`
@@ -962,6 +950,31 @@ app.post("/v1/spaces/:spaceId/mcp-servers/:serverId/tools/call", async (c) => {
   }
   if (!body.tool_name) {
     return c.json({ error_code: "bad_request", message: "tool_name is required" }, 400);
+  }
+
+  // D11.8.7: the single scope gate for every tool call, alias-routed or direct by server id.
+  const toolGrant = await resolveServerToolGrant(c.env.PLATFORM_DB, {
+    tenantId, spaceId, serverId, userId: c.req.header("x-naelao-user-id") ?? "",
+    projectId: c.req.header("x-naelao-project-id") ?? "", aliasId: c.req.header("x-naelao-connector-alias-id") ?? "",
+    requestedScope: c.req.header("x-naelao-connector-scope") ?? "",
+  });
+  if (toolGrant.kind === "denied") {
+    return c.json({ error_code: "connector_alias_required", message: "No connector alias visible to this caller grants this server" }, 403);
+  }
+  if (toolGrant.kind === "granted") {
+    const missingScopes = missingToolScopes(body.tool_name, toolGrant.grantedScopes);
+    if (missingScopes.length) {
+      await c.env.PLATFORM_DB.prepare(
+        `INSERT INTO connector_alias_audit (id,tenant_id,space_id,alias_id,alias,action,actor_id,project_id)
+         VALUES (?,?,?,?,?,'scope_denied',?,?)`
+      ).bind(crypto.randomUUID(), tenantId, spaceId, toolGrant.aliasId, server.name, c.req.header("x-naelao-user-id") || "system", c.req.header("x-naelao-project-id") || null).run();
+      return c.json({
+        error_code: "scope_upgrade_required",
+        missing_scopes: missingScopes,
+        authorization_url: `/spaces/${encodeURIComponent(spaceId)}/connectors/${encodeURIComponent(server.name)}/oauth/start?scopes=${encodeURIComponent(missingScopes.join(" "))}`,
+        card: { type: "scope_upgrade_required", alias: server.name, missing_scopes: missingScopes },
+      }, 409);
+    }
   }
 
   // Per-bot app permissions (bot_app_grants): no row = as before. Checked before DLP, AgentPort
@@ -1047,7 +1060,7 @@ app.post("/v1/spaces/:spaceId/mcp-servers/:serverId/tools/call", async (c) => {
 
   // D11.M2.3: a tool result with isError stays a result for the caller; protocol errors map to 422/502.
   try {
-    return c.json({ result: await callMcpTool(server.url, headers, body.tool_name, body.input) });
+    return c.json({ result: await callMcpTool(server.url, headers, body.tool_name, body.input, undefined, sessionStoreFor(c.env, server.id, tenantId, spaceId, c.req.header("x-naelao-user-id") || null)) });
   } catch (error) {
     if (error instanceof McpProtocolError && error.code === "tool_error") return c.json({ error_code: "tool_error", message: error.message }, 422);
     console.error("[mcp-hub] tools/call failed:", error);
@@ -1056,5 +1069,11 @@ app.post("/v1/spaces/:spaceId/mcp-servers/:serverId/tools/call", async (c) => {
 });
 
 app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));
+
+/** D11.8.5: the stored session is keyed by tenant, space, server and acting user. */
+function sessionStoreFor(env: Env, serverId: string, tenantId: string, spaceId: string, userId: string | null): McpSessionHandle | undefined {
+  if (!env.MCP_SESSIONS) return undefined;
+  return durableMcpSessionHandle(env.MCP_SESSIONS, mcpSessionKey({ tenantId, spaceId, serverId, userId }));
+}
 
 export default { fetch: app.fetch } satisfies ExportedHandler<Env>;
