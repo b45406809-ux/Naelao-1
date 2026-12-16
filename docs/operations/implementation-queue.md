@@ -1,3 +1,13 @@
+### 2026-12-16 — W2 — D02.W7 role vocabulary in packages/types: CLOSED(v) local
+Spec: D02.8 item 7 (line 1086): "Unify role vocabulary in packages/types (SpaceRole, BotRole) and import in roles.ts. Accept: tsc across shell + spaces; hand-mirrored rank removed."
+Before: the rank `{viewer:0, member:1, admin:2, owner:3}` was written twice: `apps/shell/src/lib/roles.ts` and `workers/spaces/src/space-auth.ts`, with comments asking humans to keep them in step.
+Change: `packages/types/src/space-roles.ts` is the single source (`SPACE_ROLE_RANK`, `SpaceRole`, `spaceRoleAtLeast`), exported from `packages/types/src/index.ts`. Shell `roles.ts` and spaces `space-auth.ts` import it; both local rank tables are removed. `SpaceRole` is re-exported from both modules so existing imports keep working.
+Verified (local): `packages/types/src/space-roles.test.ts` 2/2 (ordering; null/unknown = no access). `workers/spaces` space-auth importers 35/35 (`group-workspace-authority-route`, `do/group-threads`). Shell `member-roles.test.ts` 4/4. Spaces `tsc` exit 0. Shell `tsc`: no errors in role modules (other shell errors pre-existing and not in these files). Inventory regenerated: no diff.
+Note: `packages/types/dist` is gitignored; it was rebuilt locally because `@naelao/types` resolves to dist at runtime. CI builds packages first.
+Not in this leaf: `BotRole` unification (not present as a separate table in the code today; recorded as no-op for this substep).
+Progress: 13/25 advanced.
+Next: D14-06 static non-literal fetch rule (lane A), D02.W3 members page (lane D).
+
 ### 2026-12-16 — W2 — D15-08 explicit history truncation: CLOSED(v) local
 Spec: D15.M1.5 (spec line 5776–5777: "revision older than retention (500 events) → explicit `history_truncated`, never silently empty"); D15.8 item 8 (line 5916).
 Before: the coordinator (`workers/agents/src/workspace/WorkspaceCoordinatorDO.ts` `/v1/history` ~2070/2073, `/v1/changes` ~2174) returned 200 with `resetRequired: true` and no `history_truncated` field. Consumers and tests depend on `resetRequired`.

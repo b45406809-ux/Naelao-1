@@ -16,9 +16,9 @@
 import { createMiddleware } from "hono/factory";
 import { KNOWLEDGE_ROLE_MASK, type KnowledgeRole } from "@naelao/security";
 
-export type SpaceRole = "viewer" | "member" | "admin" | "owner";
+import { SPACE_ROLE_RANK, type SpaceRole } from "@naelao/types";
 
-const ROLE_RANK: Record<SpaceRole, number> = { viewer: 0, member: 1, admin: 2, owner: 3 };
+export type { SpaceRole };
 
 function parseSpaceRole(value: string): SpaceRole | null {
   return value === "viewer" || value === "member" || value === "admin" || value === "owner"
@@ -92,7 +92,7 @@ export function requireSpaceMembership(methodMinRole: Partial<Record<string, Spa
       return c.json({ error_code: "forbidden", message: "Not a member of this Space" }, 403);
     }
     const minRole = methodMinRole[c.req.method] ?? "admin";
-    if (ROLE_RANK[callerRole] < ROLE_RANK[minRole]) {
+    if (SPACE_ROLE_RANK[callerRole] < SPACE_ROLE_RANK[minRole]) {
       return c.json({ error_code: "forbidden", message: "Insufficient role for this action" }, 403);
     }
     return next();
