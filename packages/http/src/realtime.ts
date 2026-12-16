@@ -12,6 +12,8 @@
  * (fireMatchingTriggers, notifyApprovalRequested).
  */
 
+import { mintInternalTokenV2 } from "./internal-token-v2.js";
+
 export interface RealtimeBroadcastEnv {
   /** Service binding to naelao-ws-gateway. Optional — degrades to a silent no-op when unbound,
    *  same posture as every other optional binding in this platform. Named to match this
@@ -35,15 +37,24 @@ export async function broadcastSpaceEvent(
 ): Promise<void> {
   if (!env.WS_GATEWAY || !tenantId || !spaceId) return;
   try {
+    const bodyText = JSON.stringify({ spaceId, event, data });
+    const token = await mintInternalTokenV2(env.PLATFORM_SECRET, {
+      tenantId,
+      userId: "",
+      role: "",
+      method: "POST",
+      path: "/broadcast",
+      body: bodyText,
+    });
     await env.WS_GATEWAY.fetch(
       new Request("http://ws-gateway/broadcast", {
         method: "POST",
         headers: {
           "content-type": "application/json",
           "x-naelao-tenant-id": tenantId,
-          "x-naelao-platform-secret": env.PLATFORM_SECRET,
+          "x-naelao-internal-token": token,
         },
-        body: JSON.stringify({ spaceId, event, data }),
+        body: bodyText,
       })
     );
   } catch {

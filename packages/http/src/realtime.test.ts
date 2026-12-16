@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { broadcastSpaceEvent } from "./realtime.js";
+import { verifyInternalTokenV2 } from "./internal-token-v2.js";
 
 describe("best-effort realtime broadcasts", () => {
   it("sends scoped event data to the gateway and ignores HTTP failures", async () => {
@@ -21,9 +22,24 @@ describe("best-effort realtime broadcasts", () => {
     expect((request as Request).headers.get("x-naelao-tenant-id")).toBe(
       "tenant-1"
     );
-    expect((request as Request).headers.get("x-naelao-platform-secret")).toBe(
-      "platform-secret"
-    );
+    // D20.8.1: the raw platform secret is never sent; the body is bound by a v2 token.
+    expect((request as Request).headers.get("x-naelao-platform-secret")).toBeNull();
+    const token = (request as Request).headers.get("x-naelao-internal-token") ?? undefined;
+    const bodyText = await (request as Request).clone().text();
+    expect(
+      await verifyInternalTokenV2(
+        token,
+        { tenantId: "tenant-1", userId: "", role: "", method: "POST", path: "/broadcast", body: bodyText },
+        "platform-secret"
+      )
+    ).toBe(true);
+    expect(
+      await verifyInternalTokenV2(
+        token,
+        { tenantId: "tenant-1", userId: "", role: "", method: "POST", path: "/broadcast", body: bodyText + " " },
+        "platform-secret"
+      )
+    ).toBe(false);
     await expect((request as Request).json()).resolves.toEqual({
       spaceId: "space-1",
       event: "project.updated",

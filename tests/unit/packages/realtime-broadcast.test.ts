@@ -14,7 +14,7 @@ function fetcherOf(handler: (req: Request) => Promise<Response> | Response): { f
 }
 
 describe("broadcastSpaceEvent", () => {
-  it("POSTs to /broadcast with the tenant header, platform secret header, and the event payload", async () => {
+  it("POSTs to /broadcast with the tenant header, a v2 internal token (no raw secret), and the event payload", async () => {
     let seenUrl = "";
     let seenHeaders: Record<string, string> = {};
     let seenBody: unknown = null;
@@ -32,7 +32,8 @@ describe("broadcastSpaceEvent", () => {
 
     expect(seenUrl).toBe("http://ws-gateway/broadcast");
     expect(seenHeaders["x-naelao-tenant-id"]).toBe("tenant-1");
-    expect(seenHeaders["x-naelao-platform-secret"]).toBe("test-secret");
+    expect(seenHeaders["x-naelao-platform-secret"]).toBeUndefined();
+    expect(seenHeaders["x-naelao-internal-token"]).toMatch(/^t=\d+,n=[0-9a-f]{32},v2=[0-9a-f]{64}$/);
     expect(seenBody).toEqual({ spaceId: "space-1", event: "project.created", data: { project_id: "p1" } });
   });
 
