@@ -90,7 +90,7 @@ export default function ProjectThreadPage() {
   if (loadFailed) {
     return (
       <div className="page-view">
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>Couldn't load this thread. Try again from the project.</p>
+        <p style={{ color: "var(--text3)", fontSize: 13 }}>Couldn't load this thread. Try again from the bot.</p>
       </div>
     );
   }

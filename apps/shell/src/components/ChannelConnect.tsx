@@ -20,6 +20,8 @@ import { ExtensionSettingsForm } from "@/components/ExtensionSettingsForm";
 import { ExtensionAgentMaintenanceDelegation } from "@/components/ExtensionAgentMaintenanceDelegation";
 import { WhatsAppMemberAccessPanel } from "@/components/WhatsAppMemberAccessPanel";
 import { MicroAppStorageStatus, projectGadgetStorageApps } from "@/components/MicroAppStorageStatus";
+import { TelegramConnectControls } from "@/components/channels/TelegramConnectControls";
+import { SlackConnectButton, SlackRoutingControls } from "@/components/channels/SlackConnectControls";
 import { extensionResourceCostDisclosure, previewExtensionResourceRequirements } from "@/lib/extension-resource-preview";
 import { previewExtensionPublisherProvenance } from "@/lib/extension-publisher-provenance";
 import { projectInstalledExtensionReleaseProvenance } from "@/lib/extension-release-provenance";
@@ -307,7 +309,7 @@ function ExtensionSessionControls({ spaceId, projectId, session, installation }:
   }, [enabled, spaceId, projectId, installation.instance_id, session]);
   if (!enabled) return null;
   async function clear() {
-    if (busy || !window.confirm("Delete all saved conversation state for this extension in this project? Message history is not deleted.")) return;
+    if (busy || !window.confirm("Delete all saved conversation state for this extension in this bot? Message history is not deleted.")) return;
     setBusy(true); setError(null); setNotice(null);
     try {
       const result = await clearChannelExtensionSessionState(spaceId, projectId, installation.instance_id, session);
@@ -414,31 +416,19 @@ function ExtensionConnectionControls({ spaceId, projectId, session, installation
   }
   return <div style={{ margin: "6px 0 4px 12px", fontSize: 11.5, color: "var(--text2)" }}>
     <span>{connection.id} · {connection.provider}: {loading ? "checking…" : status?.status === "active" ? `connected to ${status.account_label ?? status.account_id}` : status?.status === "error" || status?.status === "expired" ? "needs reconnect" : "not connected"}</span>
-    {canManage && connection.provider === "slack" && <button type="button" className="btn-ghost" style={{ marginLeft: 8, fontSize: 11 }} disabled={busy || loading} onClick={() => void (status?.status === "active" ? disconnect() : connect())}>
-      {busy ? "Working…" : status?.status === "active" ? "Disconnect" : "Connect Slack workspace"}
-    </button>}
-    {canManage && connection.provider === "telegram" && <>
-      {status?.status === "active" ? <button type="button" className="btn-ghost" style={{ marginLeft: 8, fontSize: 11 }} disabled={busy || loading} onClick={() => void disconnect()}>{busy ? "Disconnecting…" : "Disconnect Telegram bot"}</button>
-        : <form onSubmit={event => { event.preventDefault(); void connectTelegram(); }} style={{ display: "flex", gap: 5, marginTop: 5 }}>
-          <input type="password" autoComplete="new-password" aria-label={`Telegram bot token for ${connection.id}`} placeholder="Paste the token from BotFather" value={telegramToken} onChange={change => setTelegramToken(change.target.value)} style={{ minWidth: 220, flex: 1, background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 5, padding: 5 }} />
-          <button type="submit" className="btn-ghost" disabled={busy || !telegramToken.trim()}>{busy ? "Connecting…" : "Connect Telegram bot"}</button>
-        </form>}
-      {status?.status !== "active" && <div style={{ marginTop: 3, fontSize: 10.5, color: "var(--text3)" }}>Create a bot with BotFather. The token is sent directly to Naelao’s credential vault and is not shown again.</div>}
-    </>}
+    <SlackConnectButton canManage={canManage} provider={connection.provider} status={status} busy={busy} loading={loading}
+      onConnect={() => void connect()} onDisconnect={() => void disconnect()} />
+    <TelegramConnectControls canManage={canManage} provider={connection.provider} connectionId={connection.id} status={status} busy={busy} loading={loading}
+      token={telegramToken} onTokenChange={setTelegramToken} onConnect={() => void connectTelegram()} onDisconnect={() => void disconnect()} />
     {canManage && connection.provider === "whatsapp" && <>
       {status?.status === "active" ? <button type="button" className="btn-ghost" style={{ marginLeft: 8, fontSize: 11 }} disabled={busy || loading} onClick={() => void disconnect()}>{busy ? "Disconnecting…" : "Disconnect WhatsApp"}</button>
         : <WhatsAppConnectForm connectionId={connection.id} token={whatsAppToken} phoneId={whatsAppPhoneId} busy={busy}
           onTokenChange={setWhatsAppToken} onPhoneIdChange={setWhatsAppPhoneId} onSubmit={() => void connectWhatsApp()} />}
       {status?.status !== "active" && <div style={{ marginTop: 3, fontSize: 10.5, color: "var(--text3)" }}>Use a Meta system-user token with WhatsApp Business Messaging access. It is verified against Meta and stored in Naelao’s credential vault. The shared Meta app webhook must also be configured by an administrator.</div>}
     </>}
-    {canManage && connection.provider === "slack" && status?.status === "active" && <div style={{ marginTop: 6 }}>
-      <div style={{ fontSize: 11, color: "var(--text3)" }}>Choose where this extension responds. Each Slack conversation can route to only one extension in this Space.</div>
-      <button type="button" className="btn-ghost" style={{ marginTop: 4, fontSize: 10.5 }} disabled={busy} onClick={() => void loadRoutes()}>{busy ? "Loading…" : availableRoutes.length ? "Refresh Slack conversations" : "Load Slack conversations"}</button>
-      {availableRoutes.length > 0 && <><select multiple aria-label={`Slack conversation routing for ${connection.id}`} value={routingKeys} onChange={change => setRoutingKeys(Array.from(change.target.selectedOptions, option => option.value))} style={{ display: "block", width: "100%", maxWidth: 360, minHeight: 84, marginTop: 5, background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 5, padding: 5 }}>
-        {availableRoutes.map(item => <option key={item.id} value={item.id}>{item.name}{item.private ? " · private" : ""}</option>)}
-      </select><button type="button" className="btn-ghost" style={{ marginTop: 5, fontSize: 10.5 }} disabled={busy || !routingKeys.length} onClick={() => void saveRoutes()}>{busy ? "Saving…" : `Route ${routingKeys.length} conversation${routingKeys.length === 1 ? "" : "s"}`}</button></>}
-      {availableRoutes.length === 0 && !busy && <span style={{ display: "block", marginTop: 3 }}>Select a conversation the bot has joined before routing messages to this extension.</span>}
-    </div>}
+    <SlackRoutingControls canManage={canManage} provider={connection.provider} connectionId={connection.id} status={status} busy={busy}
+      availableRoutes={availableRoutes} routingKeys={routingKeys} onRoutingKeysChange={setRoutingKeys}
+      onLoadRoutes={() => void loadRoutes()} onSaveRoutes={() => void saveRoutes()} />
     {error && <span role="alert" style={{ display: "block", color: "var(--danger, #b42318)" }}>{error}</span>}
     {notice && <span role="status" style={{ display: "block" }}>{notice}</span>}
   </div>;
@@ -729,7 +719,7 @@ function ExtensionReleaseControls({ spaceId, projectId, session, installation }:
       ...(addedCapabilities.length ? [`Added capabilities: ${addedCapabilities.join(", ")}`] : []),
     ];
     const prompt = [`Roll back this installation of ${installation.extension_id} to version ${selected}?`,
-      `This affects installation ${installation.instance_id} in project ${projectId}.`,
+      `This affects installation ${installation.instance_id} in bot ${projectId}.`,
       ...(authority.length ? [authority.join("\n"), "Approve this permission and capability expansion?"] : []),
     ].join("\n\n");
     if (!window.confirm(prompt)) return;
@@ -956,7 +946,7 @@ export function ChannelConnect({
             && capabilities.has("extension.settings.read") && permissions.has("extension.settings.read");
         }));
       })
-      .catch((err) => { if (!cancelled) { setExtensionInstallations([]); setOtherProjectInstallations([]); setSettingsOnlyInstallations([]); setPublisherKeys([]); setExtensionLoadError(err instanceof Error ? err.message : "Couldn't load project extensions."); } })
+      .catch((err) => { if (!cancelled) { setExtensionInstallations([]); setOtherProjectInstallations([]); setSettingsOnlyInstallations([]); setPublisherKeys([]); setExtensionLoadError(err instanceof Error ? err.message : "Couldn't load extensions."); } })
       .finally(() => { if (!cancelled) setExtensionsLoading(false); });
     return () => { cancelled = true; };
   }, [spaceId, projectId, session, canManage]);
@@ -1125,7 +1115,7 @@ export function ChannelConnect({
         if (!review.apply_supported || !review.update_review_token || (review.update_review_expires_at ?? 0) <= Date.now())
           throw new Error(review.apply_block_reason ?? "This update requires a separate owner review contract.");
         if (review.gadget_migrations?.length && !window.confirm([
-          "This reviewed update applies append-only SQL migrations to the selected Project Gadget.",
+          "This reviewed update applies append-only SQL migrations to the selected Gadget.",
           ...review.gadget_migrations.flatMap(gadget => gadget.migrations.map(migration =>
             `${gadget.id} v${migration.version}: ${migration.description}\n${migration.up}`)),
           "These additive schema changes remain if you later roll back the package version. Apply them?",
@@ -1276,9 +1266,9 @@ export function ChannelConnect({
       setExtensionInstallations(channels);
       const channelInstances = new Set(channels.map(item => item.instance_id));
       setOtherProjectInstallations(all.installations.filter(item => item.instance.project_id === projectId && ["active", "disabled", "staging"].includes(item.instance.status) && !!item.instance.instance_id && !channelInstances.has(item.instance.instance_id)));
-      setExtensionNotice("The same staged Project update resumed. Its request ID and publisher signature were revalidated.");
+      setExtensionNotice("The same staged update resumed. Its request ID and publisher signature were revalidated.");
       onChanged();
-    } catch (err) { setError(err instanceof Error ? err.message : "Couldn't recover this staged Project update."); }
+    } catch (err) { setError(err instanceof Error ? err.message : "Couldn't recover this staged update."); }
     finally { setRecoveringProjectUpdate(null); }
   }
 
@@ -1287,7 +1277,7 @@ export function ChannelConnect({
     const image = runtimeCatalogue.find(item => item.id === imageId);
     const runtime = image?.install_manifest?.containers?.[0];
     if (!image?.available || image.plan_available === false || !runtime) return;
-    if (!window.confirm(`Install ${image.name} for this project? It will run with ${runtime.resources.cpuCores} CPU cores and ${runtime.resources.memoryMb} MiB memory. The deployment and subscription plan will be checked again by Naelao.`)) return;
+    if (!window.confirm(`Install ${image.name} for this bot? It will run with ${runtime.resources.cpuCores} CPU cores and ${runtime.resources.memoryMb} MiB memory. The deployment and subscription plan will be checked again by Naelao.`)) return;
     setInstallingRuntime(imageId); setError(null);
     try {
       const result = await installRuntime(spaceId, session, imageId, { scope: "PROJECT_SHARED", projectId });
@@ -1306,7 +1296,7 @@ export function ChannelConnect({
       {extensionLoadError && <div role="alert" style={{ marginBottom: 10, color: "var(--danger, #b42318)", fontSize: 12 }}>{extensionLoadError}</div>}
       {extensionNotice && <div role="status" style={{ marginBottom: 10, color: "var(--text2)", fontSize: 12 }}>{extensionNotice}</div>}
       {projectId && canManage && <details style={{ marginBottom: 12, padding: 12, border: "1px solid var(--border)", borderRadius: 8 }}>
-        <summary style={{ cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Install an approved project runtime</summary>
+        <summary style={{ cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Install an approved runtime</summary>
         <p style={{ fontSize: 11.5, color: "var(--text3)", margin: "8px 0" }}>Only deployment-approved images are installable. Naelao checks your current plan before installation and again before execution. A capability listed by a template does not mean its runtime is installed.</p>
         {runtimeSlotLimit !== null && <p style={{ fontSize: 11.5, color: "var(--text3)" }}>Runtime slots used: {otherProjectInstallations.reduce((total, item) => total + (item.manifest.containers?.length ?? 0), 0)} / {runtimeSlotLimit} for this project. Paused runtimes retain their slots; uninstall one to free capacity.</p>}
         {runtimeCatalogueError && <p role="alert" style={{ color: "var(--danger, #b42318)", fontSize: 11.5 }}>{runtimeCatalogueError}</p>}
@@ -1329,8 +1319,8 @@ export function ChannelConnect({
         <form onSubmit={installChannelExtension} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <label style={{ fontSize: 11.5, color: "var(--text2)" }}>Installation scope
             <select value={installScope} onChange={event => setInstallScope(event.target.value as "PROJECT_BOUND" | "PROJECT_SHARED")} style={{ display: "block", marginTop: 4, background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 7, padding: "6px 8px" }}>
-              <option value="PROJECT_BOUND">This project</option>
-              <option value="PROJECT_SHARED">Shared across project members</option>
+              <option value="PROJECT_BOUND">This bot</option>
+              <option value="PROJECT_SHARED">Shared across bot members</option>
             </select>
           </label>
           <label style={{ fontSize: 11.5, color: "var(--text2)" }} htmlFor="channel-extension-manifest">Install manifest JSON</label>
@@ -1351,7 +1341,7 @@ export function ChannelConnect({
           <div><button type="submit" className="btn-ghost" disabled={installingExtension || !installManifestDraft.trim() || (declaredChannelAttachmentModes(installManifestDraft).size > 0 && !attachmentAccessApproved)}>{installingExtension ? "Installing…" : "Validate and install"}</button></div>
         </form>
         <div style={{ marginTop: 14, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
-          <div style={{ fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>Installed project handlers</div>
+          <div style={{ fontSize: 11.5, fontWeight: 600, marginBottom: 6 }}>Installed bot handlers</div>
           {extensionsLoading && <div role="status" style={{ fontSize: 11, color: "var(--text3)" }}>Loading installed handlers…</div>}
           {!extensionsLoading && extensionInstallations.length === 0 && <div style={{ fontSize: 11, color: "var(--text3)" }}>No channel handlers installed.</div>}
           {extensionInstallations.map(installation => <div key={installation.instance_id} style={{ padding: "7px 0", borderTop: "1px solid var(--border)" }}>
@@ -1390,8 +1380,8 @@ export function ChannelConnect({
         })}
       </details>}
       {projectId && canManage && <details style={{ marginBottom: 12, padding: 12, border: "1px solid var(--border)", borderRadius: 8 }}>
-        <summary style={{ cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Install a project Canvas/Gadget extension</summary>
-        <p style={{ fontSize: 11.5, color: "var(--text3)", margin: "8px 0" }}>This release can combine CanvasMount HTML, project-bound Gadget databases, external channel handlers, and Durable Workflow worker steps under one versioned extension ID. Canvas parts appear in the project Canvas selector and keep their own installed-instance scope. Channel handlers receive only the restricted external channel context. Workflow steps can call only the operation names declared in the bundle and enabled for the acting user by the host. Provider credentials are not package-bound here; connect channels through the existing provider controls. Review the manifest and every artifact before installing.</p>
+        <summary style={{ cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Install a Canvas/Gadget extension</summary>
+        <p style={{ fontSize: 11.5, color: "var(--text3)", margin: "8px 0" }}>This release can combine CanvasMount HTML, bot-bound Gadget databases, external channel handlers, and Durable Workflow worker steps under one versioned extension ID. Canvas parts appear in the bot Canvas selector and keep their own installed-instance scope. Channel handlers receive only the restricted external channel context. Workflow steps can call only the operation names declared in the bundle and enabled for the acting user by the host. Provider credentials are not package-bound here; connect channels through the existing provider controls. Review the manifest and every artifact before installing.</p>
         <section aria-label="Trusted extension publishers" style={{ margin: "10px 0", padding: 10, border: "1px solid var(--border)", borderRadius: 7 }}>
           <div style={{ fontSize: 11.5, fontWeight: 600 }}>Trusted publishers for this Space</div>
           <p style={{ fontSize: 11, color: "var(--text3)", margin: "4px 0 8px" }}>Register a publisher public key separately from its packages. Private signing keys stay with the publisher. Revocation blocks new work and disables its installations; already admitted work can finish.</p>
@@ -1462,7 +1452,7 @@ export function ChannelConnect({
             <input id="canvas-publisher-signature" value={canvasPublisherSignature} onChange={event => setCanvasPublisherSignature(event.target.value)} required placeholder="Sign the canonical manifest and original artifact map with @naelao/agent-sdk" />
           </label>
           <div style={{ fontSize: 10.5, color: "var(--text3)" }}>Create and retain your P-256 private key outside Naelao. Sign the host-canonical manifest and exact original path-to-source map, then paste the returned signature. Example: <code>const manifestJson = canonicalExtensionManifestForPublisher(manifest); const signed = await signExtensionPublisherRelease(signingInput); signed.signature</code>. These helpers are exported by <code>@naelao/agent-sdk</code>. Only the signature is sent to Naelao.</div>
-          <label style={{ display: "flex", gap: 7, alignItems: "center", fontSize: 11.5 }}><input type="checkbox" checked={canvasInstallConfirmed} onChange={event => setCanvasInstallConfirmed(event.target.checked)} />I reviewed the bundle declarations, every artifact, each workflow toolNames grant, and any channel attachment access, including image bytes sent to the channel handler. Gadgets are project-bound; external channel handlers cannot access planner/member tools or credentials.</label>
+          <label style={{ display: "flex", gap: 7, alignItems: "center", fontSize: 11.5 }}><input type="checkbox" checked={canvasInstallConfirmed} onChange={event => setCanvasInstallConfirmed(event.target.checked)} />I reviewed the bundle declarations, every artifact, each workflow toolNames grant, and any channel attachment access, including image bytes sent to the channel handler. Gadgets are bot-bound; external channel handlers cannot access planner/member tools or credentials.</label>
           <label style={{ display: "flex", gap: 7, alignItems: "center", fontSize: 11.5 }}><input type="checkbox" checked={confirmUpgrade} onChange={event => setConfirmUpgrade(event.target.checked)} />Approve a forward version upgrade for this extension ID</label>
           <div><button type="submit" className="btn-ghost" disabled={installingExtension || !canvasManifestDraft.trim() || !canvasInstallConfirmed || !canvasPublisherKeyId || !canvasPublisherSignature.trim()}>{installingExtension ? "Installing…" : "Review and install Canvas bundle"}</button></div>
         </form>

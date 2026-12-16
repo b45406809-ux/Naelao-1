@@ -831,6 +831,9 @@ importers:
       '@naelao/http':
         specifier: workspace:*
         version: link:../../packages/http
+      '@naelao/idempotency':
+        specifier: workspace:*
+        version: link:../../packages/idempotency
       '@naelao/llm-gateway':
         specifier: workspace:*
         version: link:../../packages/llm-gateway

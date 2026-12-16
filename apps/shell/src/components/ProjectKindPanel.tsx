@@ -28,7 +28,7 @@ function WorkspaceFilesPanel({ spaceId, projectId, creds }: { spaceId: string; p
   }
 
   if (loading) return <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading files…</p>;
-  if (files.length === 0) return <p style={{ color: "var(--text3)", fontSize: 13 }}>No files in this project's workspace yet — your agent's generated artifacts appear here.</p>;
+  if (files.length === 0) return <p style={{ color: "var(--text3)", fontSize: 13 }}>No files in this bot's workspace yet — your agent's generated artifacts appear here.</p>;
   return (
     <>
       <div className="settings-block">

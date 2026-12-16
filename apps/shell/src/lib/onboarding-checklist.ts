@@ -33,3 +33,24 @@ export const DEFAULT_ONBOARDING_STEPS: readonly Omit<OnboardingStep, "done">[] =
   { id: "connect_channel", label: "Connect a channel", optional: true },
   { id: "invite_member", label: "Invite a teammate", optional: true },
 ];
+
+// Builds the checklist from what the account actually has. `bots` carries only the fields needed to
+// tell the space's own bot (role "space") apart from bots a person created.
+export interface OnboardingAccountState {
+  bots: readonly { role?: string | null }[];
+  threadCount: number;
+  fileCount: number;
+  channelCount: number;
+  memberCount: number;
+}
+
+export function onboardingStepsFromAccount(state: OnboardingAccountState): OnboardingStep[] {
+  const done: Record<OnboardingStep["id"], boolean> = {
+    create_bot: state.bots.some((bot) => bot.role !== "space"),
+    first_message: state.threadCount > 0,
+    add_knowledge: state.fileCount > 0,
+    connect_channel: state.channelCount > 0,
+    invite_member: state.memberCount > 1,
+  };
+  return DEFAULT_ONBOARDING_STEPS.map((step) => ({ ...step, done: done[step.id] }));
+}

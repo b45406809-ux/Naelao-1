@@ -127,27 +127,8 @@ import { ChatComposerFrame } from "./chat/ChatComposerFrame";
 import { GroupMemberBar } from "./chat/GroupMemberBar";
 import { authorLabel, consultThreadSummary, messagePreview, providerForModel } from "./chat/chat-message-helpers";
 import { isWorkspaceTab, renderUserMessage, workspaceTabIcon, type WorkspaceTab } from "./chat/chat-workspace-tabs";
+import { BILLING_ERROR_CODES, POLL_INTERVAL_MS, STALL_TIMEOUT_MS, nextPollDeadline } from "@/lib/run-poll-progress";
 
-const POLL_INTERVAL_MS = 1500;
-// A STALL deadline, not a total cap. It used to be a flat 60s ceiling on the whole run, which
-// fired "Timed out waiting for a response" even while the agent was legitimately still working —
-// routine now that a multi-step research/delegation run is unbounded and easily runs past a
-// minute. The deadline is reset every tick that shows real progress (a new step, or the reply
-// growing), so a run that keeps moving never trips it; it only fires after this long with NO
-// progress at all — a genuine stall. Even then the run is durable and keeps going server-side, so
-// the foreground surfaces a soft "still running in the background" notice (reattached on the next
-// reload/interaction) rather than a red error.
-const STALL_TIMEOUT_MS = 120_000;
-
-/** Existing header control for non-canvas conversation routes only. */
-// A run the server still reports as running is alive even when its visible steps do not change:
-// a delegated worker can work for minutes inside one Delegate step. Keep watching it in the
-// foreground up to this ceiling instead of declaring a stall after two quiet minutes.
-const RUNNING_WATCH_CAP_MS = 30 * 60_000;
-// A run that failed on one of these is not just "an error" — there's something real to DO about
-// it (upgrade the Space plan or wait for the quota reset), so it gets the UpgradeDialog instead of
-// a bare red banner. See UpgradeDialog's own doc for what each code offers.
-const BILLING_ERROR_CODES = new Set(["insufficient_credits", "subscription_inactive", "quota_exceeded", "infra_quota_exceeded"]);
 
 
 
@@ -1049,8 +1030,7 @@ export function Chat({
       // independently-retrying poll call layered on every 1.5s on top of the ones still winding
       // down, compounding load on exactly the thing that's already having trouble.
       let inFlight = false;
-      // A signature of the last progress we saw (step count + reply length). When it changes, the
-      // run is genuinely moving, so the stall deadline is pushed out — see STALL_TIMEOUT_MS.
+      // The progress signature and stall deadline policy live in @/lib/run-poll-progress.
       let lastProgressSig = "";
       pollDeadlineRef.current = Date.now() + STALL_TIMEOUT_MS;
       const watchStartedAt = Date.now();
@@ -1091,19 +1071,9 @@ export function Chat({
             }
             // Genuine progress (a new step, or the reply growing) resets the stall deadline, so a
             // legitimately long multi-step run is never told it timed out.
-            // The server caps live_steps (older entries shift out), so length alone stops changing;
-            // include the latest step's identity and content as well.
-            const lastStep = run.live_steps?.[run.live_steps.length - 1];
-            const stepSig = lastStep
-              ? `${lastStep.seq}|${lastStep.phase}|${lastStep.name ?? ""}|${lastStep.ok ?? ""}|${lastStep.duration_ms ?? ""}|${lastStep.tokens ?? ""}|${(lastStep.detail ?? "").length}`
-              : "";
-            const sig = `${run.live_steps?.length ?? 0}:${stepSig}:${(growing ?? "").length}`;
-            if (sig !== lastProgressSig) {
-              lastProgressSig = sig;
-              pollDeadlineRef.current = Date.now() + STALL_TIMEOUT_MS;
-            } else if ((run.status === "running" || run.status === "queued") && Date.now() - watchStartedAt < RUNNING_WATCH_CAP_MS) {
-              pollDeadlineRef.current = Math.min(Date.now() + STALL_TIMEOUT_MS, watchStartedAt + RUNNING_WATCH_CAP_MS);
-            }
+            const next = nextPollDeadline({ now: Date.now(), watchStartedAt, currentDeadline: pollDeadlineRef.current, previousSignature: lastProgressSig, run });
+            pollDeadlineRef.current = next.deadline;
+            lastProgressSig = next.signature;
             return;
           }
           settled = true;
@@ -2772,7 +2742,7 @@ export function Chat({
             ) : null}
             ideas={!threadId && visibleMessages.length === 0 && !input.trim() ? (
               <div className="composer-ideas" aria-label="Ideas">
-                {['Draft a plan for this venture', 'Review the latest project context', 'Create a useful first deliverable'].map((idea) => (
+                {['Draft a plan for this venture', 'Review the latest bot context', 'Create a useful first deliverable'].map((idea) => (
                   <button key={idea} type="button" onClick={() => setInput(idea)}>{idea}</button>
                 ))}
               </div>

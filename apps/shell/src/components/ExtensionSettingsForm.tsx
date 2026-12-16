@@ -161,7 +161,7 @@ export function ExtensionSettingsForm({ spaceId, appId, schema, session, canConf
       {ownerDraftHasUnsavedEdits && <p role="status" style={{ margin: "6px 0 0", color: "var(--warning, #8a5a00)" }}>Save the edited draft before publishing it.</p>}
     </div>}
     {migrationRequired && <p role="status" style={{ color: "var(--warning, #8a5a00)", fontSize: 13 }}>This extension changed its settings schema. Review the compatible values and save to confirm the current configuration. Incompatible or retired fields are omitted from this form.</p>}
-    {projectScope && !loading && serverCanConfigure === false && <p role="status" style={{ color: "var(--text3)", fontSize: 12 }}>You can review this installation's settings. Project management permission is required to change them.</p>}
+    {projectScope && !loading && serverCanConfigure === false && <p role="status" style={{ color: "var(--text3)", fontSize: 12 }}>You can review this installation's settings. Bot management permission is required to change them.</p>}
     {loading ? <p role="status">Loading settings…</p> : schema.fields.filter(isVisible).map(renderField)}
     {error && <p role="alert" style={{ color: "var(--danger, #c33)" }}>{error}</p>}
     {notice && <p role="status">{notice}</p>}

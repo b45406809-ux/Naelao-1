@@ -63,6 +63,8 @@ import {
   type SpaceAnalytics,
 } from "@/lib/api";
 import { relativeTime } from "@/lib/relativeTime";
+import { OnboardingChecklist } from "@/components/onboarding/OnboardingChecklist";
+import { onboardingStepsFromAccount, summarizeOnboarding } from "@/lib/onboarding-checklist";
 import { ApprovedActionsEditor } from "@/components/ApprovedActionsEditor";
 import { canManageSpaceSettings } from "@/lib/roles";
 import { presentAutonomyPolicy } from "@naelao/agent-sdk";
@@ -523,6 +525,17 @@ export default function DashboardPage() {
   const threadHref = (t: ThreadSummary) =>
     botChatHref(product.slug, t.viewer_group_bot_ids?.[0] ?? t.group_host_bot_id ?? t.project_id ?? "", t.id);
 
+  // 11.G3: the first-run checklist reads the same account lists the page already loads. It is hidden
+  // once the required steps are done, so it never takes space from an established workspace.
+  const onboardingSteps = onboardingStepsFromAccount({
+    bots,
+    threadCount: threads.length,
+    fileCount: files.length,
+    channelCount: channels.length,
+    memberCount: members.length,
+  });
+  const onboardingDone = summarizeOnboarding(onboardingSteps).complete;
+
   return (
     <div className="ld-page">
       <div className="ld-inner">
@@ -572,6 +585,12 @@ export default function DashboardPage() {
             <span>Couldn&apos;t load this week&apos;s numbers.</span>
             <button type="button" className="ld-btn ld-btn-sm" onClick={() => setAnalyticsRetryTick((t) => t + 1)}>Retry</button>
           </div>
+        )}
+
+        {!loading && !onboardingDone && (
+          <section className="ld-card" aria-label="Getting started">
+            <OnboardingChecklist steps={onboardingSteps} />
+          </section>
         )}
 
         {/* Stat tiles — LPDash row of four; MDash keeps the first two. */}
@@ -784,7 +803,7 @@ export default function DashboardPage() {
             {analytics && (
               <MoreSection title="Background activity — heartbeats and workspace">
                 <div className="ld-mini-stats">
-                  <div className="ld-mini-stat"><span className="ld-label">Projects</span><strong>{analytics.structure.projects}</strong></div>
+                  <div className="ld-mini-stat"><span className="ld-label">Bots</span><strong>{analytics.structure.projects}</strong></div>
                   <div className="ld-mini-stat"><span className="ld-label">Threads</span><strong>{analytics.structure.threads}</strong></div>
                   <div className="ld-mini-stat"><span className="ld-label">Heartbeats did work</span><strong>{analytics.heartbeats.completed_with_work}</strong></div>
                   <div className="ld-mini-stat"><span className="ld-label">Heartbeats failed</span><strong className={analytics.heartbeats.failed > 0 ? "ld-bad" : undefined}>{analytics.heartbeats.failed}</strong></div>

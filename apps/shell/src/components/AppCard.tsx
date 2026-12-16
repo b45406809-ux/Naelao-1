@@ -67,7 +67,7 @@ export function AppCard({
 
       <div className="app-card-desc">{app.description}</div>
       {app.connected && <div className="settings-row-sub" style={{ marginTop: 7 }}>
-        {app.personal ? "Personal connection: only you can use this account." : "Space connection: the Space assistant and project agents can use it where their project permissions allow."}
+        {app.personal ? "Personal connection: only you can use this account." : "Space connection: the Space assistant and bots can use it where their bot permissions allow."}
       </div>}
 
       <div className="app-card-footer">

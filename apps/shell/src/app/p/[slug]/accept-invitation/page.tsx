@@ -46,7 +46,7 @@ export default function AcceptSpaceInvitationPage() {
     <AuthFrame
       wide
       title={`Join ${product.product_name} Space`}
-      sub="Accepting adds your verified Product account to the invited Space. Any selected template role remains a review proposal; it does not grant additional Project, app, Knowledge, channel, assistant, or spending access."
+      sub="Accepting adds your verified Product account to the invited Space. Any selected template role remains a review proposal; it does not grant additional bot, app, Knowledge, channel, assistant, or spending access."
     >
       {!accepted && !isHydrated && <p role="status" className="lau-note">Checking your sign-in…</p>}
       {!accepted && isHydrated && !isAuthenticated && (

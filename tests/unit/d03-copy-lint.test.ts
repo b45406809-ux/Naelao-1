@@ -21,7 +21,6 @@ const BASELINE: Record<string, number> = {
   "app/p/[slug]/(shell)/projects/[projectId]/page.tsx": 33,
   "components/AssistantSidePanels.tsx": 25,
   "components/ManagedRuntimeProfilesPanel.tsx": 17,
-  "components/ChannelConnect.tsx": 14,
   "components/SpaceCoordinationPanel.tsx": 8,
   "components/ConnectorAliases.tsx": 6,
   "components/WorkflowPlanComposer.tsx": 5,
@@ -42,20 +41,6 @@ const BASELINE: Record<string, number> = {
   "components/viewports/MicroAppCanvas.tsx": 2,
   "components/workers/CreateWorker.tsx": 2,
   "app/p/[slug]/(shell)/spaces/[spaceId]/departments/[departmentId]/page.tsx": 2,
-  "components/ComposerDock.tsx": 1,
-  "components/AssistantDelegationCard.tsx": 1,
-  "components/Chat.tsx": 1,
-  "components/ProjectKindPanel.tsx": 1,
-  "components/AppCard.tsx": 1,
-  "components/ExtensionSettingsForm.tsx": 1,
-  "app/p/[slug]/(shell)/projects/[projectId]/threads/[threadId]/page.tsx": 1,
-  "app/p/[slug]/(shell)/projects/all/page.tsx": 1,
-  "app/p/[slug]/(shell)/agents/[agentId]/page.tsx": 1,
-  "app/p/[slug]/(shell)/workflows/page.tsx": 1,
-  "app/p/[slug]/(shell)/knowledge/page.tsx": 1,
-  "app/p/[slug]/(shell)/threads/[threadId]/page.tsx": 1,
-  "app/p/[slug]/(shell)/dashboard/page.tsx": 1,
-  "app/p/[slug]/accept-invitation/page.tsx": 1,
 };
 
 const WORD = /\bprojects?\b/i;

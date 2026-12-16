@@ -16,6 +16,7 @@
     "@cloudflare/voice-twilio": "0.1.1",
     "@naelao/agent-sdk": "workspace:*",
     "@naelao/analytics-schema": "workspace:*",
+    "@naelao/idempotency": "workspace:*",
     "@naelao/billing-core": "workspace:*",
     "@naelao/crypto": "workspace:*",
     "@naelao/entitlements": "workspace:*",

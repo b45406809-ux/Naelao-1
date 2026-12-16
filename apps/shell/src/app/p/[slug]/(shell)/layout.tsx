@@ -25,6 +25,7 @@ import { useProductAuth } from "@/lib/auth-provider";
 import { ActiveSpaceProvider, useActiveSpace } from "@/lib/active-space-context";
 import { PresentationProfileProvider } from "@/lib/presentation-profile";
 import { botChatHref, botHref } from "@/lib/bot-routes";
+import { SHELL_WORKSPACE_NAV } from "@/lib/shell-nav";
 import { foldLiveRun, type LiveRunState, subscribeLiveRun } from "@/lib/live-run-bus";
 import {
   apiUrlFor,
@@ -62,22 +63,8 @@ const LIVE_PRIMARY_NAV: LiveNavEntry[] = [
   { key: "discover", icon: "compass", label: "Discover" },
 ];
 
-const LIVE_WORKSPACE: Array<{
-  key: string;
-  label: string;
-  icon: NonNullable<PaletteItem["icon"]>;
-}> = [
-  { key: "knowledge", label: "Knowledge", icon: "book" },
-  { key: "connectors", label: "Apps", icon: "plug" },
-  { key: "workflows", label: "Workflows", icon: "flow" },
-  { key: "files", label: "Files", icon: "folder" },
-  { key: "spaces", label: "Spaces", icon: "spaces" },
-  { key: "analytics", label: "Analytics", icon: "chart" },
-  { key: "usage", label: "Usage", icon: "gauge" },
-  { key: "notifications", label: "Activity", icon: "bell" },
-  { key: "plan", label: "Plan", icon: "card" },
-  { key: "settings", label: "Settings", icon: "gear" },
-];
+// Help and billing sit here (shell-nav.ts) so they are one ⌘K jump away.
+const LIVE_WORKSPACE = SHELL_WORKSPACE_NAV;
 
 /** Page titles for the phone top bar. */
 const LIVE_TITLES: Record<string, string> = {
@@ -478,7 +465,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
     id: `ws-${item.key}`,
     label: item.label,
     icon: item.icon,
-    run: () => go(item.key),
+    run: () => go(item.href),
   }));
   const paletteBots: PaletteItem[] = sortedBots.map((bot) => ({
     id: `bot-${bot.id}`,

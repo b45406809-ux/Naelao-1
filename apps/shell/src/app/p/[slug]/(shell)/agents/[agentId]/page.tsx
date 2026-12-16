@@ -130,7 +130,7 @@ export default function AgentDetailPage() {
             <span>{name}</span>
           </h1>
           <span className="lp-bx-tagline">
-            {agent?.description ?? "A specialist agent in this space. It works on the projects it's assigned to."}
+            {agent?.description ?? "A specialist agent in this space. It works on the bots it's assigned to."}
           </span>
         </header>
 

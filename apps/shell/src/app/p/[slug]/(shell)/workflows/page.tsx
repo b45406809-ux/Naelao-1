@@ -153,7 +153,7 @@ export default function WorkflowsPage() {
         return key === undefined ? item : { ...item, avatar_key: key };
       });
       setProjects(active); setProjectId(active[0]?.id ?? "");
-    }).catch(cause => { if (live) setError(describeWorkflowError(cause, "Couldn't load projects.")); })
+    }).catch(cause => { if (live) setError(describeWorkflowError(cause, "Couldn't load bots.")); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; unsubscribeAvatars(); };
   }, [activeSpaceId, session, retry]);

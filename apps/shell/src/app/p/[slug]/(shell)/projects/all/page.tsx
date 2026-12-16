@@ -52,7 +52,7 @@ export default function ProjectsAllPage() {
       const created = await createBotProject(activeSpaceId, creds, name.trim(), description.trim() || undefined);
       setHired(created);
     } catch (err) {
-      show(err instanceof Error ? err.message : "Failed to create project");
+      show(err instanceof Error ? err.message : "Failed to create bot");
     } finally {
       setCreating(false);
     }

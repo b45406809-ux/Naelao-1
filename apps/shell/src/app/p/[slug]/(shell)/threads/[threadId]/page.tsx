@@ -70,7 +70,7 @@ export default function ThreadChatPage() {
   // session even for a thread that already HAS one.
   if (!thread) return <div className="page-view">Loading…</div>;
 
-  if (thread.project_id && !project) return <div className="page-view">Loading project…</div>;
+  if (thread.project_id && !project) return <div className="page-view">Loading bot…</div>;
   if (project) return <ProjectCanvas project={project} threads={projectThreads} thread={thread} spaceId={activeSpaceId} slug={product.slug} session={creds} supportContact={supportContact} />;
   return (
     <Chat

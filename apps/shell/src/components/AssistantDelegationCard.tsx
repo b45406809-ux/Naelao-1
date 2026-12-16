@@ -18,7 +18,7 @@ import { Markdown } from "./Markdown";
 import type { Message } from "@/lib/api";
 
 function agentDisplayName(id?: string | null): string {
-  if (!id) return "a project agent";
+  if (!id) return "a bot agent";
   return id
     .replace(/^launchpad-/, "")
     .replace(/-v\d+$/, "")

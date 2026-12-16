@@ -16,8 +16,9 @@ export const SVG_BOT = `<svg fill="currentColor" viewBox="0 0 20 20"><path fill-
 // One committed message. Committed rows are appended once and never re-rendered, so a token stream does not re-parse
 // the whole conversation.
 export function renderRowHtml(m: WidgetMessage): string {
-  if (m.role === "user") return `<div class="msg-user">${escapeHtml(m.content)}</div>`;
-  return `<div class="msg-bot"><div class="bot-avatar">${SVG_BOT}</div><div class="bot-bubble">${escapeHtml(m.content)}</div></div>`;
+  // dir="auto" lets the browser pick the direction from the text, so Arabic or Hebrew replies read right to left.
+  if (m.role === "user") return `<div class="msg-user" dir="auto">${escapeHtml(m.content)}</div>`;
+  return `<div class="msg-bot"><div class="bot-avatar">${SVG_BOT}</div><div class="bot-bubble" dir="auto">${escapeHtml(m.content)}</div></div>`;
 }
 
 export function renderEmptyHtml(): string {
@@ -51,4 +52,30 @@ export function randomId(prefix: string, cryptoApi: { getRandomValues?: (a: Uint
   }
   fallbackCounter += 1;
   return prefix + Date.now().toString(16) + fallbackCounter.toString(16).padStart(4, "0");
+}
+
+// Focus trap for the open panel. `index` is the focused control in the panel's list (-1 when focus is outside it).
+// Returns the next index, wrapping at both ends; -1 when there is nothing to focus.
+export function nextFocusIndex(index: number, count: number, backwards: boolean): number {
+  if (count <= 0) return -1;
+  if (index < 0 || index >= count) return backwards ? count - 1 : 0;
+  return backwards ? (index - 1 + count) % count : (index + 1) % count;
+}
+
+// Reconnect backoff for the run status poll after a transient network failure: 0.5 s, 1 s, 2 s … capped at 8 s.
+export function reconnectDelayMs(attempt: number): number {
+  const safe = Number.isFinite(attempt) && attempt > 0 ? Math.floor(attempt) : 0;
+  return Math.min(500 * 2 ** Math.min(safe, 10), 8000);
+}
+
+// The visitor id is stored per space, so two sites embedding different spaces on one origin keep separate ids.
+// Only letters, digits, underscore and hyphen survive from the space id, so it cannot break out of the storage key.
+export function endUserStorageKey(spaceId: string): string {
+  const safe = spaceId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+  return `naelao_euid:${safe || "default"}`;
+}
+
+// The panel follows the host document's direction when the host sets one; otherwise the browser decides per text.
+export function widgetDir(documentDir: string | null | undefined): "ltr" | "rtl" | "auto" {
+  return documentDir === "rtl" || documentDir === "ltr" ? documentDir : "auto";
 }

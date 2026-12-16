@@ -1,4 +1,7 @@
-import { SVG_BOT, randomId, renderEmptyHtml, renderRowHtml, renderTailHtml } from "./widget-core";
+import { SVG_BOT, endUserStorageKey, nextFocusIndex, randomId, reconnectDelayMs, renderEmptyHtml, renderRowHtml, renderTailHtml, widgetDir } from "./widget-core";
+
+// Network failures on the run poll are retried this many times, with backoff, before the reply is given up.
+const MAX_RECONNECT_ATTEMPTS = 3;
 
 // G-W01..W08: <naelao-chat> — zero-dependency embeddable chat web component.
 // Usage: <script src="naelao-chat.js"></script>
@@ -132,7 +135,7 @@ class NaelaoChat extends HTMLElement {
 
   private loadOrCreateEndUserId(): string {
     try {
-      const key = "naelao_euid";
+      const key = endUserStorageKey(this.spaceId);
       const existing = localStorage.getItem(key);
       if (existing) return existing;
       const id = randomId("euid_", globalThis.crypto);
@@ -178,7 +181,7 @@ class NaelaoChat extends HTMLElement {
   </div>
   <div class="messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation"></div>
   <div class="input-area">
-    <textarea rows="1" placeholder="Type a message…" aria-label="Message"></textarea>
+    <textarea rows="1" dir="auto" placeholder="Type a message…" aria-label="Message"></textarea>
     <button class="send-btn" disabled aria-label="Send">${SVG_SEND}</button>
   </div>
   <div class="branding">Powered by Naelao</div>
@@ -188,11 +191,28 @@ class NaelaoChat extends HTMLElement {
     this.msgList = this.shadow.querySelector(".messages") as HTMLElement;
     this.committedCount = 0;
     this.tailEl = null;
+    this.panel.dir = widgetDir(document.documentElement.dir);
     this.textarea = this.shadow.querySelector("textarea") as HTMLTextAreaElement;
     this.sendBtn = this.shadow.querySelector(".send-btn") as HTMLButtonElement;
 
     this.shadow.querySelector(".widget-btn")!.addEventListener("click", () => this.togglePanel());
     this.shadow.querySelector(".close-btn")!.addEventListener("click", () => this.closePanel());
+    // Focus stays inside the open panel (Tab / Shift+Tab wrap), and Escape closes it and returns focus to the launcher.
+    this.panel.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        this.closePanel();
+        (this.shadow.querySelector(".widget-btn") as HTMLElement | null)?.focus();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const items = Array.from(this.panel.querySelectorAll<HTMLElement>("button, textarea")).filter((el) => !(el as HTMLButtonElement).disabled);
+      const next = nextFocusIndex(items.indexOf(this.shadow.activeElement as HTMLElement), items.length, e.shiftKey);
+      if (next >= 0) {
+        e.preventDefault();
+        items[next]!.focus();
+      }
+    });
     this.sendBtn.addEventListener("click", () => void this.send());
     this.textarea.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void this.send(); }
@@ -356,12 +376,14 @@ class NaelaoChat extends HTMLElement {
 
   private async pollRun(runId: string): Promise<void> {
     const deadline = Date.now() + 60_000;
+    let transientFailures = 0;
     while (Date.now() < deadline) {
       await sleep(1500);
       try {
         const run = await this.apiFetch<AgentRunResponse>(
           `/v1/spaces/${this.spaceId}/sessions/${this.sessionId}/agent/runs/${runId}`
         );
+        transientFailures = 0;
         if (run.status === "running") {
           if (run.final_answer) { this.streamingText = run.final_answer; this.renderMessages(); }
           continue;
@@ -376,6 +398,12 @@ class NaelaoChat extends HTMLElement {
         this.renderMessages();
         return;
       } catch (err) {
+        // A dropped connection (fetch rejects with a TypeError) is retried with backoff rather than ending the reply.
+        if (err instanceof TypeError && transientFailures < MAX_RECONNECT_ATTEMPTS) {
+          transientFailures += 1;
+          await sleep(reconnectDelayMs(transientFailures));
+          continue;
+        }
         this.runStatus = "idle";
         this.errorMsg = err instanceof Error ? err.message : "Poll error.";
         this.renderMessages();

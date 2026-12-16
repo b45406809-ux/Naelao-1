@@ -561,7 +561,7 @@ export function ComposerDock({
       {panel === "agent" && (
         <div className="dock-panel">
           <div className="dock-panel-head">
-            <span className="dock-panel-title">Workers — this project</span>
+            <span className="dock-panel-title">Workers — this bot</span>
             <span className="dock-panel-note">who answers your next message</span>
           </div>
           <div className="dock-panel-body">

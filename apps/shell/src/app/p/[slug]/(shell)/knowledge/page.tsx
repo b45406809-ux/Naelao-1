@@ -154,7 +154,7 @@ export default function KnowledgePage() {
     if (!creds || !title.trim() || !content.trim()) return;
     const submittedContent = content.trim();
     if (knowledgeContentByteLength(submittedContent) > SPACE_KNOWLEDGE_MAX_CONTENT_BYTES) {
-      show("Space-wide Knowledge content is limited to 1 MiB. Add larger documents from a project Knowledge Base, which supports up to 5 MiB.");
+      show("Space-wide Knowledge content is limited to 1 MiB. Add larger documents from a bot Knowledge Base, which supports up to 5 MiB.");
       return;
     }
     setSaving(true);
