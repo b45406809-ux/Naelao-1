@@ -1,3 +1,12 @@
+### 2026-12-16 — W2 — D02.W9 misfiled D02 catalog rows re-homed: CLOSED(v) (docs)
+Spec: D02.1 note (line ~952: ten files "belong to D15/D17/D21"); D02.8 item 9 (line 1087); Appendix A catalog (section "Domains come from path rules in catalog.py", line ~6747).
+Finding: `catalog.py` is not in the repo, so Appendix A is the only domain catalog. The D02 Appendix A section held the ten rows.
+Change (`docs/specs/naelao-master-spec.md`, Appendix A): moved C0985, C0986, C0988, C0989, C0990, C0995 to D21; C0991, C1032, C1041 to D15; C1046 to D17. IDs unchanged. A one-line Ruling note sits under the D02 table with the count deltas (D02 −10, D15 +3, D17 +1, D21 +6). The generated summary counts are pre-move values.
+Verified: each row sits under its new section (awk check). The spec diff is 12 insertions and 10 deletions.
+Ruling: BuilderAccountDO, FeatureFlagDO, LockDO, TransactionCoordinatorDO, conformance-state and cf-saas go to D21 (platform); MicroAppDO, dynamic-pages and product-user-micro-app go to D15 (publishing); website-connections goes to D17. Cost if wrong: an owner must re-home a row when the generator returns.
+Progress: 10/25 advanced.
+Next: D14-01 ws-gateway trust (lane A), then D01.W6 CSP test (lead).
+
 ### 2026-12-16 — W2 — D14-02 router strips all x-naelao-* request headers: CLOSED(v) local
 Spec: D14.8 item 2 (line 5692): "Router strips all x-naelao-* request headers ... Check: T0 30-header test." D14-02 is the leaf.
 Before: the router deleted 5–6 named headers per site (17 sites); a client could forward any other `x-naelao-*` header.
