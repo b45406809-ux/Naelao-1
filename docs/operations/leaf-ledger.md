@@ -8,38 +8,38 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 
 | Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| W1 | 45 | 9 | 4 | 1 | 27 | 4 | 20% |
+| W1 | 45 | 23 | 15 | 1 | 0 | 6 | 51% |
 | W2 | 49 | 17 | 6 | 1 | 0 | 25 | 35% |
-| W3 | 32 | 2 | 1 | 0 | 0 | 29 | 6% |
+| W3 | 32 | 3 | 3 | 0 | 0 | 26 | 9% |
 | W4 | 45 | 0 | 0 | 0 | 0 | 45 | 0% |
 | W5 | 32 | 0 | 0 | 0 | 0 | 32 | 0% |
 | W6 | 54 | 0 | 0 | 0 | 0 | 54 | 0% |
 | W7 | 27 | 0 | 0 | 0 | 0 | 27 | 0% |
 | W8 | 19 | 0 | 0 | 0 | 0 | 19 | 0% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 28 | 11 | 2 | 27 | 250 | 9% |
+| **All** | 318 | 43 | 24 | 2 | 0 | 249 | 14% |
 
 ## W1
 
 | Leaf | Domain | Spec line | Title | Depends | Status | Note |
 |---|---|---:|---|---|---|---|
-| D06.8.1 | D06 | 2954 | Pin the routing constant |  | verify |  |
-| D06.8.2 | D06 | 2957 | Fix reasoner default model (`reasoner.ts |  | verify |  |
-| D06.8.3 | D06 | 2958 | Capture cached tokens |  | verify |  |
-| D06.8.4 | D06 | 2960 | Send `session_id` (run id) on every OpenRouter chat body (ai-client + llm-gateway) |  | verify |  |
-| D06.8.5 | D06 | 2961 | Retry 500/502/504 with jitter (`retryDelayMs`) |  | verify |  |
-| D06.8.6 | D06 | 2962 | Budget margin = max(6k, 1.2 × largest call so far) (`loop-budget.ts`) |  | verify |  |
-| D06.8.7 | D06 | 2963 | Cache `activeCatalog` per run (compute once in loop, pass down) |  | verify |  |
-| D06.8.8 | D06 | 2964 | Remove duplicate op names |  | verify |  |
-| D06.8.9 | D06 | 2966 | Split `DECISION_INSTRUCTIONS` into planner/worker/specialist variants; planner text has no Bash |  | verify |  |
-| D06.8.10 | D06 | 2968 | Build the T1 token-replay tool (`scripts/token-replay.mjs`) |  | verify |  |
-| D06.8.11 | D06 | 2970 | Append-only message layout in `GatewayReasoner.decide` (static context message + assistant/tool pairs + tail) |  | verify |  |
-| D06.8.12 | D06 | 2973 | Fold steps in blocks of 5 (stable prefix) |  | verify |  |
-| D06.8.13 | D06 | 2974 | Create `scripts/glm-tool-choice-bench.mjs` + 60-task dataset `tests/eval-datasets/tool-choice-v1.jsonl`; run n |  | verify |  |
-| D06.8.14 | D06 | 2976 | Remove legacy `/run` (return 410) and `computeLlmCostUsd`; delete `privateLoraInferenceInput` |  | verify |  |
-| D06.8.15 | D06 | 2978 | Replace `grounded_answer` with OpenRouter web plugin on GLM or remove the op |  | verify |  |
-| D06.8.16 | D06 | 2980 | Update `ai-client.ts` header to the owner decision (no Workers AI) |  | verify |  |
-| D06.8.17 | D06 | 2981 | Fault-injection replay suite D06-B5 |  | verify |  |
+| D06.8.1 | D06 | 2954 | Pin the routing constant |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
+| D06.8.2 | D06 | 2957 | Fix reasoner default model (`reasoner.ts |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
+| D06.8.3 | D06 | 2958 | Capture cached tokens |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
+| D06.8.4 | D06 | 2960 | Send `session_id` (run id) on every OpenRouter chat body (ai-client + llm-gateway) |  | partial | requests send `user`, not session_id; add run id to both chat bodies + T0 |
+| D06.8.5 | D06 | 2961 | Retry 500/502/504 with jitter (`retryDelayMs`) |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
+| D06.8.6 | D06 | 2962 | Budget margin = max(6k, 1.2 × largest call so far) (`loop-budget.ts`) |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
+| D06.8.7 | D06 | 2963 | Cache `activeCatalog` per run (compute once in loop, pass down) |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
+| D06.8.8 | D06 | 2964 | Remove duplicate op names |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
+| D06.8.9 | D06 | 2966 | Split `DECISION_INSTRUCTIONS` into planner/worker/specialist variants; planner text has no Bash |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
+| D06.8.10 | D06 | 2968 | Build the T1 token-replay tool (`scripts/token-replay.mjs`) |  | open | scripts/token-replay.mjs and t34 fixtures missing; offline, no model call |
+| D06.8.11 | D06 | 2970 | Append-only message layout in `GatewayReasoner.decide` (static context message + assistant/tool pairs + tail) |  | partial | prefix-layout T0 green; REASONER_MESSAGE_LAYOUT gate absent; staging D06-B1/B2 cached share >=60% open |
+| D06.8.12 | D06 | 2973 | Fold steps in blocks of 5 (stable prefix) |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
+| D06.8.13 | D06 | 2974 | Create `scripts/glm-tool-choice-bench.mjs` + 60-task dataset `tests/eval-datasets/tool-choice-v1.jsonl`; run n |  | open | glm-tool-choice-bench.mjs, tool-choice-v1.jsonl (60 tasks) and report missing; n=3 run is live spend under the ledger |
+| D06.8.14 | D06 | 2976 | Remove legacy `/run` (return 410) and `computeLlmCostUsd`; delete `privateLoraInferenceInput` |  | partial | legacy /run removed but returns no explicit 410 |
+| D06.8.15 | D06 | 2978 | Replace `grounded_answer` with OpenRouter web plugin on GLM or remove the op |  | partial | grounded_answer gone; vestigial ANTHROPIC apiKey plumbing remains (index.ts ~3004/3411/3925); add no-key T0 |
+| D06.8.16 | D06 | 2980 | Update `ai-client.ts` header to the owner decision (no Workers AI) |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
+| D06.8.17 | D06 | 2981 | Fault-injection replay suite D06-B5 |  | partial | fault-injection 6 + failure-table 6 pass; T1 100k slice bound, T1 40s 502 card, T0 60-op auto-disclosure unmapped |
 | D08.8.1 | D08 | 3307 | Build shell-compat corpus generator (`scripts/gen-shell-compat.mjs`) and fixtures |  | partial | corpus and generator exist; no consumer (D08.8.2) |
 | D08.8.2 | D08 | 3308 | Differential test `just-bash-compat.test.ts` against both shells |  | open | needs differential test over cases.json |
 | D08.8.3 | D08 | 3310 | NPR6 live proof (blocked on owner/NQA02 gate per queue) → then production flag (NPR7) |  | open | staging NPR6 retry: settle reservation npr6-item9-staging-2026-12-11 first |
@@ -58,16 +58,16 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D08b.8.6 | D08b | 3538 | Third-party request handling |  | closed | verified: browser 44/44, fixture site 7/7, web-search T0 5/5, trace-checks 8/8 |
 | D08b.8.7 | D08b | 3540 | Researcher citation trace check in `workers/eval/src/trace-checks.ts` (cited URL ∈ fetched URLs) |  | closed | verified: browser 44/44, fixture site 7/7, web-search T0 5/5, trace-checks 8/8 |
 | D08b.8.8 | D08b | 3541 | Run D08b-B5 then D08b-B2 (T4 with browser-use locally) |  | open | browser-use not installed; B5 then B2 benchmark under spend ledger |
-| D10.8.2 | D10 | 4114 | `billing-core` |  | verify |  |
-| D10.8.3 | D10 | 4115 | Decision settlement writes `charge_micros` with margin; fix `decision-usage.ts` to share the converter |  | verify |  |
-| D10.8.5 | D10 | 4117 | Fix display (`getUsageForWindow`) to use the same predicate as admission |  | verify |  |
-| D10.8.7 | D10 | 4119 | Price-missing → deferred settlement queue instead of 0 |  | verify |  |
-| D10.8.8 | D10 | 4120 | Settle-after-release records usage |  | verify |  |
-| D10.8.9 | D10 | 4121 | Bot daily cap via reservation (enable composed limits on staging only, flag stays off in production) |  | verify |  |
-| D10.8.11 | D10 | 4123 | Credit windows (5h/day/week) in shadow mode (spec B7) |  | verify |  |
-| D10.8.12 | D10 | 4124 | Usage summary in one unit with per-bot/per-chat; UI update |  | verify |  |
-| D10.8.13 | D10 | 4125 | Connector tests for Whop/Gumroad; mark write tools as side-effect ops |  | verify |  |
-| D10.8.14 | D10 | 4126 | Daily OpenRouter reconciliation job + alert |  | verify |  |
+| D10.8.2 | D10 | 4114 | `billing-core` |  | partial | settle path openrouter-payer.ts:90,:102 still floors with Math.max(1,..); remove floor + T0 |
+| D10.8.3 | D10 | 4115 | Decision settlement writes `charge_micros` with margin; fix `decision-usage.ts` to share the converter |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
+| D10.8.5 | D10 | 4117 | Fix display (`getUsageForWindow`) to use the same predicate as admission |  | partial | add T0 that display predicate equals admission predicate (quota.ts:323) |
+| D10.8.7 | D10 | 4119 | Price-missing → deferred settlement queue instead of 0 |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
+| D10.8.8 | D10 | 4120 | Settle-after-release records usage |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
+| D10.8.9 | D10 | 4121 | Bot daily cap via reservation (enable composed limits on staging only, flag stays off in production) |  | partial | cap enforced (8/8); staging composed-limit run open (staging flag only) |
+| D10.8.11 | D10 | 4123 | Credit windows (5h/day/week) in shadow mode (spec B7) |  | partial | shadow evaluator wired; staging shadow run open |
+| D10.8.12 | D10 | 4124 | Usage summary in one unit with per-bot/per-chat; UI update |  | partial | per-chat breakdown present; staging T2-3 open |
+| D10.8.13 | D10 | 4125 | Connector tests for Whop/Gumroad; mark write tools as side-effect ops |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
+| D10.8.14 | D10 | 4126 | Daily OpenRouter reconciliation job + alert |  | partial | reconciliation module has no caller; wire into billing scheduled() daily cron + alert; T1-5 |
 
 ## W2
 
@@ -147,10 +147,10 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D04.W10 | D04 | 1439 | Group live delivery via ws-gateway subscription per thread |  | open |  |
 | D04.W11 | D04 | 1440 | Group roster caching in SpaceDO thread read; drop N+1 in `resolveThreadGroup` |  | open |  |
 | D04.W12 | D04 | 1441 | Rewrite `docs/research/collab-like-team-bots.md` Rulings that conflict with decisions 2/4/5 (Space plan pays a |  | open |  |
-| D10.8.1 | D10 | 4113 | Add `charge_micros`, `provider_cost_micros`, `price_status`, `payer_id`, `originator_user_id`, `chat_id` colum |  | open |  |
-| D10.8.4 | D10 | 4116 | Settle route writes `project_id`, `payer_id`; agents pass them |  | open |  |
-| D10.8.6 | D10 | 4118 | Plan admission for automation runs |  | open |  |
-| D10.8.10 | D10 | 4122 | `resolvePayer` + guest model/fallback + price/balance reply (with D04 groups) |  | open |  |
+| D10.8.1 | D10 | 4113 | Add `charge_micros`, `provider_cost_micros`, `price_status`, `payer_id`, `originator_user_id`, `chat_id` colum |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
+| D10.8.4 | D10 | 4116 | Settle route writes `project_id`, `payer_id`; agents pass them |  | partial | Ruling: attribution comes from the held reservation row (agent need not send it); confirm T0-12 |
+| D10.8.6 | D10 | 4118 | Plan admission for automation runs |  | open | automation admission / reserve-before-dispatch missing; with D09.8.11 |
+| D10.8.10 | D10 | 4122 | `resolvePayer` + guest model/fallback + price/balance reply (with D04 groups) |  | partial | resolvePayer has no caller outside its test; wire into send path; guest handling (W3) |
 | P24.2 | P24 | 10162 | Registry and lifecycle |  | open |  |
 | P24.3 | P24 | 10191 | Membership and authority |  | open |  |
 | P24.4 | P24 | 10228 | Execution and isolation |  | open |  |

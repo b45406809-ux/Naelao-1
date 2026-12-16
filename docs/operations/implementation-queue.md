@@ -2,16 +2,16 @@
 
 | Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| W1 | 45 | 9 | 4 | 1 | 27 | 4 | 20% |
+| W1 | 45 | 23 | 15 | 1 | 0 | 6 | 51% |
 | W2 | 49 | 17 | 6 | 1 | 0 | 25 | 35% |
-| W3 | 32 | 2 | 1 | 0 | 0 | 29 | 6% |
+| W3 | 32 | 3 | 3 | 0 | 0 | 26 | 9% |
 | W4 | 45 | 0 | 0 | 0 | 0 | 45 | 0% |
 | W5 | 32 | 0 | 0 | 0 | 0 | 32 | 0% |
 | W6 | 54 | 0 | 0 | 0 | 0 | 54 | 0% |
 | W7 | 27 | 0 | 0 | 0 | 0 | 27 | 0% |
 | W8 | 19 | 0 | 0 | 0 | 0 | 19 | 0% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 28 | 11 | 2 | 27 | 250 | 9% |
+| **All** | 318 | 43 | 24 | 2 | 0 | 249 | 14% |
 
 Reading the table: `closed` means T0 tests seen failing, code wired into its real caller, suites green, pushed. `verify` marks W1 leaves recorded closed in earlier passes that are still being re-run against their tests; D08 and D08b were re-verified on 2026-12-16 (D08b.8.4, the fixture site, is built and passing, so the CLAUDE.md resume pointer is stale). Most staging-evidence items earlier recorded as Blocked are workable: spec §9.1 (owner, 2026-12-16) authorizes staging deploys, staging flags, synthetic example.com accounts and live staging tests.
 
