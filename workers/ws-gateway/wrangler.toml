@@ -2,6 +2,8 @@ name = "naelao-ws-gateway"
 main = "src/index.ts"
 compatibility_date = "2024-12-01"
 compatibility_flags = ["nodejs_compat"]
+# D14-01: no public workers.dev hostname; the gateway is reachable only through its routes and service bindings.
+workers_dev = false
 
 [[durable_objects.bindings]]
 name = "WS_HUB"
@@ -16,9 +18,11 @@ PLATFORM_APEX = "naelao.com"
 ENVIRONMENT = "development"
 
 [env.staging]
+workers_dev = false
 vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging" }
 
 [env.production]
+workers_dev = false
 vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "production" }
 
 [[env.staging.durable_objects.bindings]]

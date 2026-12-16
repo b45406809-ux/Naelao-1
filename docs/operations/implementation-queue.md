@@ -1,3 +1,15 @@
+### 2026-12-16 — W2 — D14-01 ws-gateway trust: signed ticket required on upgrade; workers.dev off: CLOSED(v) local, minter open
+Spec: D14.8 item 1 (line 5690): "add `workers_dev = false` to every env, require a signed ticket on upgrade. Checks: new T0 tests; tsc. Accept: a forged-tenant upgrade gets 401."
+Before: `workers/ws-gateway/src/index.ts` `/ws` upgrade trusted the `x-naelao-tenant-id` header and checked only origin. `wrangler.toml` had no `workers_dev` key in any env.
+Change: `workers/ws-gateway/src/ws-ticket.ts` (HMAC-SHA256 over tenant|space|user|exp with PLATFORM_SECRET; format `<exp>.<hex>`; constant-time compare). The upgrade branch returns 401 unless `ticket` verifies for the request's tenant, spaceId and userId. `wrangler.toml`: `workers_dev = false` at top level, `[env.staging]` and `[env.production]`.
+Verified (local): `tests/unit/ws-gateway-ticket.test.ts` 6/6 (valid ticket; missing ticket; forged tenant; other Space/user; expired; wrong secret or tampered signature). Gateway `tsc` exit 0.
+Not verified by a test: the route wiring in `WsHubDO.fetch` (read by inspection; the gateway has no route-level test harness). Label: local.
+Ruling: the ticket is the only accepted upgrade credential. Cost if wrong: browsers cannot connect until the minter lands. Today the shell connects directly with no ticket and no tenant header, so it could not connect before either.
+Open (ready, not blocked): D14-01b ticket minter — the router issues a ticket for an authenticated Space/user and the shell appends it. Next action: add `POST /v1/spaces/:id/ws-ticket` in the router that mints via `signWsTicket` (needs the shared secret, already bound to the router).
+Deploy: `workers_dev = false` takes effect at the next staging or production deploy of the gateway; production deploys remain owner-gated (§9.1).
+Progress: 11/25 advanced.
+Next: D14-01b minter (lane A) and D14-06 static non-literal fetch rule.
+
 ### 2026-12-16 — W2 — D02.W9 misfiled D02 catalog rows re-homed: CLOSED(v) (docs)
 Spec: D02.1 note (line ~952: ten files "belong to D15/D17/D21"); D02.8 item 9 (line 1087); Appendix A catalog (section "Domains come from path rules in catalog.py", line ~6747).
 Finding: `catalog.py` is not in the repo, so Appendix A is the only domain catalog. The D02 Appendix A section held the ten rows.

@@ -1,5 +1,6 @@
 // WebSocket Gateway via Durable Object — one WsHubDO per tenant, manages live WS connections
 // Dashboard clients connect to receive live session/agent events.
+import { verifyWsTicket } from "./ws-ticket.js";
 import { DurableObject } from "cloudflare:workers";
 import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
 import { restoreWsSessionMeta, type WsSessionMeta } from "./session-meta";
@@ -187,6 +188,21 @@ export class WsHubDO extends DurableObject<Env> {
       // WebSocket upgrade
       if (request.headers.get("Upgrade") !== "websocket") {
         return new Response("Expected WebSocket upgrade", { status: 400 });
+      }
+
+      // D14-01: the upgrade must carry a platform-signed ticket for this tenant/Space/user.
+      // A forged tenant header or query value alone is refused.
+      const ticketScope = {
+        tenantId,
+        spaceId: url.searchParams.get("spaceId") ?? undefined,
+        userId: url.searchParams.get("userId") ?? undefined,
+      };
+      const ticketOk = await verifyWsTicket(this.env.PLATFORM_SECRET, url.searchParams.get("ticket") ?? "", ticketScope, Math.floor(Date.now() / 1000));
+      if (!ticketOk) {
+        return new Response(JSON.stringify({ error_code: "unauthorized", message: "Invalid or missing WebSocket ticket" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        });
       }
 
       // G-AL03: Reject WebSocket upgrades from unauthorized origins
