@@ -1,3 +1,28 @@
+## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
+
+| Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| W1 | 45 | 0 | 0 | 0 | 45 | 0 | 0% |
+| W2 | 49 | 17 | 6 | 1 | 0 | 25 | 35% |
+| W3 | 32 | 2 | 1 | 0 | 0 | 29 | 6% |
+| W4 | 45 | 0 | 0 | 0 | 0 | 45 | 0% |
+| W5 | 32 | 0 | 0 | 0 | 0 | 32 | 0% |
+| W6 | 54 | 0 | 0 | 0 | 0 | 54 | 0% |
+| W7 | 27 | 0 | 0 | 0 | 0 | 27 | 0% |
+| W8 | 19 | 0 | 0 | 0 | 0 | 19 | 0% |
+| W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
+| **All** | 318 | 19 | 7 | 1 | 45 | 246 | 6% |
+
+Reading the table: `closed` means T0 tests seen failing, code wired into its real caller, suites green, pushed. W1 shows `verify` because its leaves were recorded closed in earlier passes but are being re-run against their tests before the number is trusted. Most staging-evidence items earlier recorded as Blocked are workable: spec §9.1 (owner, 2026-12-16) authorizes staging deploys, staging flags, synthetic example.com accounts and live staging tests.
+
+### 2026-12-16 — W2 — Haiku lane pass checkpoint (ends `4cc810be6`, CI repair `0a76ac6f1`)
+Progress: 22 leaves advanced in this goal (13 before, 9 closed this pass), 2 partial.
+CLOSED (local or mock evidence): D14-09 approval authority (`workers/agents/src/index.ts`; T0-1/2/3 in `agent-approval-authority.test.ts`); D14-01b ws-ticket minter (router route, 4/4); D14-06 static non-literal fetch rule (ratchet allowlist, 8/8; line 5698); D15-01 checkpoint cleanup on early return (coordinator 225/225); D15-06 artifact space-ownership check, foreign space 404 (41/41); D15-07 portal-router host proxy hardening (8/8); D14-03 guardedFetch and D14-05 exfil taint at package level (56/56).
+PARTIAL: D14-03 (OpenRouter DLP rule T0-4 missing; `curl-network.ts` not migrated, D14-04); D14-05 (worker approval gate not wired); D15-03 (append-only table and DO route; Space-route owner auth, archive carry and CSV export open); D02.W6 (helper done; layout effects not migrated, lint rule missing); D02.W3 (Suspend/Remove in Settings > Members; gateway route check, T2 at 4 viewports and axe open).
+CI repair: the lane commits failed three root test files beyond the benchmark baseline (`approval-authority`, `artifact-worker`, `d028-triage`) plus a knowledge typecheck error that predated them; all fixed (`32101f28d`, `0a76ac6f1`). Remaining baseline: the two benchmark assertions; the first CI run on `0a76ac6f1` decides.
+Rulings: (1) approval authority applies the bot-owner rule only to rows that record `approver_user_id`; rows without one are Space-level approvals decided by the Space owner/admin, as the list queries already assume. Cost if wrong: a private-chat approval created without an owner id could be decided by an admin; verify that every chat-origin approval path sets `approverUserId` (open item). (2) A foreign tenant's space is reported 404, not an empty list (not enumerable). (3) The ws-ticket signer is copied into the router with a sync comment; tests import the verifier and catch drift. (4) D15-01 deletes uncommitted objects directly; a concurrent byte-identical publish could reference a deleted object (owner review).
+Lanes running: none yet. Next: dispatch domain lanes from the ledger (W1 verification lanes D06, D08, D08b, D10; W2 remainder D14, D01, D02, D15; first lanes on W3–W9).
+
 ### 2026-12-16 — W2 — pass checkpoint (Haiku run, resumed from 25daca71e)
 Progress: 13/25 advanced in this goal (D02.W9, D02.W4, D02.W7, D14-01, D14-02, D15-08, plus D02.W1/W2, D01.W1–W5 from before).
 CLOSED this pass (local evidence, with spec lines):

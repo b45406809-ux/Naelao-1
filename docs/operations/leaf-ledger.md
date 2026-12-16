@@ -1,0 +1,383 @@
+# Leaf ledger (finish line for W1–W9)
+
+Generated from `docs/specs/naelao-master-spec.md` Part 10 "ordered work list" of every domain, Part 24 sections 24.2–24.9 (W3) and Part 11 gap features G1–G15 (W9). A leaf is **closed** only when its T0 tests were seen failing, the code is wired into its real caller, affected tsc and suites are green, and it is committed and pushed. Statuses: `closed`, `partial`, `open`, `verify` (W1 items recorded closed in the queue but not yet re-run), `blocked`, `waiting`. `depends` is read from the item text where it names one.
+
+Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pools, guests and payer attribution are placed in W3; the rest of D10 is W1.
+
+## Wave progress
+
+| Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| W1 | 45 | 0 | 0 | 0 | 45 | 0 | 0% |
+| W2 | 49 | 17 | 6 | 1 | 0 | 25 | 35% |
+| W3 | 32 | 2 | 1 | 0 | 0 | 29 | 6% |
+| W4 | 45 | 0 | 0 | 0 | 0 | 45 | 0% |
+| W5 | 32 | 0 | 0 | 0 | 0 | 32 | 0% |
+| W6 | 54 | 0 | 0 | 0 | 0 | 54 | 0% |
+| W7 | 27 | 0 | 0 | 0 | 0 | 27 | 0% |
+| W8 | 19 | 0 | 0 | 0 | 0 | 19 | 0% |
+| W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
+| **All** | 318 | 19 | 7 | 1 | 45 | 246 | 6% |
+
+## W1
+
+| Leaf | Domain | Spec line | Title | Depends | Status | Note |
+|---|---|---:|---|---|---|---|
+| D06.8.1 | D06 | 2954 | Pin the routing constant |  | verify |  |
+| D06.8.2 | D06 | 2957 | Fix reasoner default model (`reasoner.ts |  | verify |  |
+| D06.8.3 | D06 | 2958 | Capture cached tokens |  | verify |  |
+| D06.8.4 | D06 | 2960 | Send `session_id` (run id) on every OpenRouter chat body (ai-client + llm-gateway) |  | verify |  |
+| D06.8.5 | D06 | 2961 | Retry 500/502/504 with jitter (`retryDelayMs`) |  | verify |  |
+| D06.8.6 | D06 | 2962 | Budget margin = max(6k, 1.2 × largest call so far) (`loop-budget.ts`) |  | verify |  |
+| D06.8.7 | D06 | 2963 | Cache `activeCatalog` per run (compute once in loop, pass down) |  | verify |  |
+| D06.8.8 | D06 | 2964 | Remove duplicate op names |  | verify |  |
+| D06.8.9 | D06 | 2966 | Split `DECISION_INSTRUCTIONS` into planner/worker/specialist variants; planner text has no Bash |  | verify |  |
+| D06.8.10 | D06 | 2968 | Build the T1 token-replay tool (`scripts/token-replay.mjs`) |  | verify |  |
+| D06.8.11 | D06 | 2970 | Append-only message layout in `GatewayReasoner.decide` (static context message + assistant/tool pairs + tail) |  | verify |  |
+| D06.8.12 | D06 | 2973 | Fold steps in blocks of 5 (stable prefix) |  | verify |  |
+| D06.8.13 | D06 | 2974 | Create `scripts/glm-tool-choice-bench.mjs` + 60-task dataset `tests/eval-datasets/tool-choice-v1.jsonl`; run n |  | verify |  |
+| D06.8.14 | D06 | 2976 | Remove legacy `/run` (return 410) and `computeLlmCostUsd`; delete `privateLoraInferenceInput` |  | verify |  |
+| D06.8.15 | D06 | 2978 | Replace `grounded_answer` with OpenRouter web plugin on GLM or remove the op |  | verify |  |
+| D06.8.16 | D06 | 2980 | Update `ai-client.ts` header to the owner decision (no Workers AI) |  | verify |  |
+| D06.8.17 | D06 | 2981 | Fault-injection replay suite D06-B5 |  | verify |  |
+| D08.8.1 | D08 | 3307 | Build shell-compat corpus generator (`scripts/gen-shell-compat.mjs`) and fixtures |  | verify |  |
+| D08.8.2 | D08 | 3308 | Differential test `just-bash-compat.test.ts` against both shells |  | verify |  |
+| D08.8.3 | D08 | 3310 | NPR6 live proof (blocked on owner/NQA02 gate per queue) → then production flag (NPR7) |  | verify |  |
+| D08.8.4 | D08 | 3312 | Classify on AST instead of regex (`execution-ladder.ts`) |  | verify |  |
+| D08.8.5 | D08 | 3313 | Cache pip deps per container (`code-exec.ts` PYTHON_HARNESS venv keyed by sorted deps) |  | verify |  |
+| D08.8.6 | D08 | 3315 | Roster/native tool name test (D08.M6.a); fix brief wording to name real callable syntax |  | verify |  |
+| D08.8.7 | D08 | 3317 | Add `workers/sandboxes/src/routes.test.ts` covering all 34 routes' auth/tenant/idempotency |  | verify |  |
+| D08.8.8 | D08 | 3318 | Modal host spec-validation tests (`host.test.ts` exists? add cases) |  | verify |  |
+| D08.8.9 | D08 | 3319 | Persistent cwd/env across Bash calls in tier 1 (run-scoped) |  | verify |  |
+| D08.8.10 | D08 | 3320 | Retire `virtual-posix.ts` after production flag flip and a week without escalations regressions. | production flag flip and a week without escalation | verify |  |
+| D08b.8.1 | D08b | 3531 | Add `workers/browser/src/index.test.ts` (auth, tenant, op allowlist, body limit) |  | verify |  |
+| D08b.8.2 | D08b | 3532 | Add `cloudflare-web-search.test.ts` and provider-selection tests |  | verify |  |
+| D08b.8.3 | D08b | 3533 | Fix or remove `grounded_answer` (shared with D06.8 step 15). |  | verify |  |
+| D08b.8.4 | D08b | 3534 | Build the local fixture website and T1 browser tests (form, Enter, 200 assets, injection) |  | verify |  |
+| D08b.8.5 | D08b | 3536 | Add `press` action and paginated observation in `BrowserSessionDO.ts` + `assertBrowserAction` |  | verify |  |
+| D08b.8.6 | D08b | 3538 | Third-party request handling |  | verify |  |
+| D08b.8.7 | D08b | 3540 | Researcher citation trace check in `workers/eval/src/trace-checks.ts` (cited URL ∈ fetched URLs) |  | verify |  |
+| D08b.8.8 | D08b | 3541 | Run D08b-B5 then D08b-B2 (T4 with browser-use locally) |  | verify |  |
+| D10.8.2 | D10 | 4114 | `billing-core` |  | verify |  |
+| D10.8.3 | D10 | 4115 | Decision settlement writes `charge_micros` with margin; fix `decision-usage.ts` to share the converter |  | verify |  |
+| D10.8.5 | D10 | 4117 | Fix display (`getUsageForWindow`) to use the same predicate as admission |  | verify |  |
+| D10.8.7 | D10 | 4119 | Price-missing → deferred settlement queue instead of 0 |  | verify |  |
+| D10.8.8 | D10 | 4120 | Settle-after-release records usage |  | verify |  |
+| D10.8.9 | D10 | 4121 | Bot daily cap via reservation (enable composed limits on staging only, flag stays off in production) |  | verify |  |
+| D10.8.11 | D10 | 4123 | Credit windows (5h/day/week) in shadow mode (spec B7) |  | verify |  |
+| D10.8.12 | D10 | 4124 | Usage summary in one unit with per-bot/per-chat; UI update |  | verify |  |
+| D10.8.13 | D10 | 4125 | Connector tests for Whop/Gumroad; mark write tools as side-effect ops |  | verify |  |
+| D10.8.14 | D10 | 4126 | Daily OpenRouter reconciliation job + alert |  | verify |  |
+
+## W2
+
+| Leaf | Domain | Spec line | Title | Depends | Status | Note |
+|---|---|---:|---|---|---|---|
+| D01.W1 | D01 | 910 | Neutral signup responses (builder + product) |  | partial | builder path done; notice mail + product signup contract Blocked (Part 1.2, outward mail) |
+| D01.W2 | D01 | 914 | Login without active subscription |  | closed | local; Router throttle; outbox tests; fragment contract |
+| D01.W3 | D01 | 916 | Per-account login throttle (D1 counter or DO) for both populations |  | closed | local; Router throttle; outbox tests; fragment contract |
+| D01.W4 | D01 | 917 | Add tests for `builder-password-reset-outbox.ts` and auth routes (zero named tests today). |  | closed | local; Router throttle; outbox tests; fragment contract |
+| D01.W5 | D01 | 918 | Magic link token moved to URL fragment; shell login reads fragment |  | closed | local; Router throttle; outbox tests; fragment contract |
+| D01.W6 | D01 | 919 | Cookie session default for shell via `/api/naelao`; CSP on shell/dash/portal |  | open |  |
+| D01.W7 | D01 | 920 | TOTP 2FA (builders first) |  | open |  |
+| D01.W8 | D01 | 921 | OIDC Google sign-in for product users (staging only until owner approves prod) |  | open |  |
+| D01.W9 | D01 | 923 | Unify hashers and reset/verify outbox into `packages/auth` |  | open |  |
+| D01.W10 | D01 | 925 | Staging seed endpoint + personas (shared with D02–D04) |  | open |  |
+| D02.W1 | D02 | 1075 | `PATCH /spaces/ |  | closed | local |
+| D02.W2 | D02 | 1078 | `POST /spaces/ |  | closed | local |
+| D02.W3 | D02 | 1079 | Members page actions (shell) |  | partial | unit + wiring; T2/axe, layout migration open |
+| D02.W4 | D02 | 1080 | Restrict sub-space role assignment (`owner` only by root owner) |  | closed | local |
+| D02.W5 | D02 | 1081 | Oversight projection (D02.M3.1) + route probe suite |  | open |  |
+| D02.W6 | D02 | 1083 | Fix D-045 with an abortable, Space-keyed fetch helper used by all shell effects |  | partial | unit + wiring; T2/axe, layout migration open |
+| D02.W7 | D02 | 1084 | Unify role vocabulary in `packages/types` (`SpaceRole`, `BotRole`) and import in `roles.ts` |  | closed | local |
+| D02.W8 | D02 | 1086 | Space ownership transfer (offer/accept) |  | open |  |
+| D02.W9 | D02 | 1087 | Move misfiled D02 rows in the catalog (lead). |  | closed | local |
+| D14-01 | D14 | 5689 | Fix the ws-gateway trust |  | closed | local/mock |
+| D14-02 | D14 | 5692 | Router strips all `x-naelao-*` request headers |  | closed | local/mock |
+| D14-03 | D14 | 5693 | Unified egress `guardedFetch` in `packages/security` (compose `authorizeEgressUrl`, `fetchPinned`, DLP, redire |  | partial | package level, not yet wired into callers (curl-network, worker gate) |
+| D14-04 | D14 | 5695 | Route shell curl through `guardedFetch` with purpose `shell`; non-allowlisted hosts with a body → gate `Bash.n |  | open |  |
+| D14-05 | D14 | 5697 | Exfiltration taint check (D14.M3.3) |  | partial | package level, not yet wired into callers (curl-network, worker gate) |
+| D14-06 | D14 | 5698 | Static rule |  | closed | local/mock |
+| D14-07 | D14 | 5699 | Internal token v2 (bind user/role/method/path/body/nonce) with dual-accept for one deploy, then v1 removal |  | open |  |
+| D14-08 | D14 | 5701 | HKDF key separation for repo, public-action, page-client and desk tokens. |  | open |  |
+| D14-09 | D14 | 5702 | Approval authority = bot owner; sessionId check; list privacy |  | closed | local/mock |
+| D14-10 | D14 | 5703 | Evidence map keyed by (name, input hash); code-point key ordering in `stableStringify`. |  | open |  |
+| D14-11 | D14 | 5704 | `shellCommandWords` bypass corpus (60 shapes) plus a property test; then switch to the just-bash AST. |  | open |  |
+| D14-12 | D14 | 5705 | Envelope label fix; injection classifier behind a flag; SEC-CLASSIFIER suite. |  | open |  |
+| D14-13 | D14 | 5706 | Split output moderation from injection regexes; benign reply corpus. |  | open |  |
+| D14-14 | D14 | 5707 | Structured limits evaluator plus revision linkage (owner decision 6). |  | open |  |
+| D14-15 | D14 | 5708 | RiskGuardDO |  | open |  |
+| D14-16 | D14 | 5710 | Tenant-predicate static check plus the SEC-TENANT staging suite. |  | open |  |
+| D14-17 | D14 | 5711 | Delete or wire dead primitives (`signGatekeeperToken`, `inspectAutomationCircuit`, `security-gateway`) |  | open |  |
+| D14-18 | D14 | 5713 | Remove the account-wide CF token from the workflows staging worker |  | blocked | owner-scoped Cloudflare token |
+| D15-01 | D15 | 5909 | Checkpoint cleanup on every early return (delete content keys and intent) |  | closed | local |
+| D15-02 | D15 | 5910 | Reference model test (fast-check) for stage/checkpoint/merge/erase/GC interleavings. |  | open |  |
+| D15-03 | D15 | 5911 | Public action append-only storage plus a submissions list |  | partial | DO table + route; Space route auth, archive, CSV open |
+| D15-04 | D15 | 5912 | Desk Drop |  | open |  |
+| D15-05 | D15 | 5913 | Typed, HKDF-derived repository mount tokens (depends on D14-08). | D14-08 | open |  |
+| D15-06 | D15 | 5914 | Artifact worker |  | closed | local |
+| D15-07 | D15 | 5915 | Portal-router |  | closed | local |
+| D15-08 | D15 | 5916 | Revision history truncation is explicit (`history_truncated`). |  | closed | local |
+| D15-09 | D15 | 5917 | Publish preflight scan (secrets, PII, off-site forms). |  | open |  |
+| D15-10 | D15 | 5918 | Checkpoint timeline UI plus restore (shell); Playwright T2. |  | open |  |
+| D15-11 | D15 | 5919 | Hide stub viewports; record Ruling R-D15-3. |  | open |  |
+| D15-12 | D15 | 5920 | Stream large stages without base64; measure WS-CHECKPOINT-LAT before and after. |  | open |  |
+
+## W3
+
+| Leaf | Domain | Spec line | Title | Depends | Status | Note |
+|---|---|---:|---|---|---|---|
+| D03.W1 | D03 | 1218 | Add `owner_user_id` to `projects` (SpaceDO migration), backfill from `project_members.role='owner'` → `created |  | closed | local |
+| D03.W2 | D03 | 1221 | Owner authority guard |  | closed | local |
+| D03.W3 | D03 | 1223 | Retire `project_members` writes and `visibility` (keep columns read-only one release); remove `/projects/ |  | partial | owner reads + transfer done; member writes return 410 |
+| D03.W4 | D03 | 1225 | Transfer offer/accept routes + UI |  | open |  |
+| D03.W5 | D03 | 1226 | Pause state + banners + scheduler/channel hooks |  | open |  |
+| D03.W6 | D03 | 1227 | Name validation, plan bot-count cap, idempotency key on create |  | open |  |
+| D03.W7 | D03 | 1228 | Bot page split + copy lint ("project" → "bot") |  | open |  |
+| D03.W8 | D03 | 1229 | Delete with 30-day soft delete + erasure verification job |  | open |  |
+| D04.W1 | D04 | 1421 | Fail-closed `createThread` default (owner/private) + T0 tests A-D04-M1.2-1 |  | open |  |
+| D04.W2 | D04 | 1423 | Delete `workers/threads` (worker, wrangler, tests, catalog row; close D-035 part) |  | open |  |
+| D04.W3 | D04 | 1425 | Add `chat_kind` column + migration mapping + `ChatKind = owner/group/customer` in `packages/types`; update `ch |  | open |  |
+| D04.W4 | D04 | 1427 | Visibility probe suite generated from `routes.json` |  | open |  |
+| D04.W5 | D04 | 1429 | Server-side mention routing in the spaces message route; shared parser in `packages/agent-sdk` (unicode handle |  | open |  |
+| D04.W6 | D04 | 1433 | Group host + guest presets + invite/accept + effective-access function at the action gate |  | open |  |
+| D04.W7 | D04 | 1435 | Caller-pays admission (with D10) |  | open |  |
+| D04.W8 | D04 | 1437 | Bot→bot chain caps and originator billing |  | open |  |
+| D04.W9 | D04 | 1438 | Transcript cursor paging + virtualized list in `Chat.tsx` |  | open |  |
+| D04.W10 | D04 | 1439 | Group live delivery via ws-gateway subscription per thread |  | open |  |
+| D04.W11 | D04 | 1440 | Group roster caching in SpaceDO thread read; drop N+1 in `resolveThreadGroup` |  | open |  |
+| D04.W12 | D04 | 1441 | Rewrite `docs/research/collab-like-team-bots.md` Rulings that conflict with decisions 2/4/5 (Space plan pays a |  | open |  |
+| D10.8.1 | D10 | 4113 | Add `charge_micros`, `provider_cost_micros`, `price_status`, `payer_id`, `originator_user_id`, `chat_id` colum |  | open |  |
+| D10.8.4 | D10 | 4116 | Settle route writes `project_id`, `payer_id`; agents pass them |  | open |  |
+| D10.8.6 | D10 | 4118 | Plan admission for automation runs |  | open |  |
+| D10.8.10 | D10 | 4122 | `resolvePayer` + guest model/fallback + price/balance reply (with D04 groups) |  | open |  |
+| P24.2 | P24 | 10162 | Registry and lifecycle |  | open |  |
+| P24.3 | P24 | 10191 | Membership and authority |  | open |  |
+| P24.4 | P24 | 10228 | Execution and isolation |  | open |  |
+| P24.5 | P24 | 10290 | Workflows, schedules and billing |  | open |  |
+| P24.6 | P24 | 10319 | Product surfaces |  | open |  |
+| P24.7 | P24 | 10341 | Convert existing Groups |  | open |  |
+| P24.8 | P24 | 10369 | Lifecycle and rollout |  | open |  |
+| P24.9 | P24 | 10385 | Required end-to-end evidence |  | open |  |
+
+## W4
+
+| Leaf | Domain | Spec line | Title | Depends | Status | Note |
+|---|---|---:|---|---|---|---|
+| D05.8.1 | D05 | 2050 | Original goal for memory |  | open |  |
+| D05.8.2 | D05 | 2051 | Unicode tokenizer shared module |  | open |  |
+| D05.8.3 | D05 | 2052 | Fact delete authorization |  | open |  |
+| D05.8.4 | D05 | 2053 | Single gate per recall |  | open |  |
+| D05.8.5 | D05 | 2054 | Decay math fix + no decay for owner facts |  | open |  |
+| D05.8.6 | D05 | 2055 | Visibility model (Ruling R-B1/R-B2) |  | open |  |
+| D05.8.7 | D05 | 2056 | Replace tier-4 check with chat kind (depends on D04 chat-kind work) | D04 | open |  |
+| D05.8.8 | D05 | 2057 | Supersede-with-history upsert + entity normalisation |  | open |  |
+| D05.8.9 | D05 | 2058 | Calibrated relevance gate | seeds 1 and 4 | open |  |
+| D05.8.10 | D05 | 2059 | Per-bot episodic/semantic store (Ruling R-B3) |  | open |  |
+| D05.8.11 | D05 | 2060 | Calibrated merge/rank |  | open |  |
+| D05.8.12 | D05 | 2061 | FTS5 for episodic, fabric and conversation.search |  | open |  |
+| D05.8.13 | D05 | 2062 | Cross-chat search scope |  | open |  |
+| D05.8.14 | D05 | 2063 | Background compaction + window-proportional budget + structured summary |  | open |  |
+| D05.8.15 | D05 | 2064 | Trim order |  | open |  |
+| D05.8.16 | D05 | 2065 | Automatic fact extraction (flagged `MEMORY_EXTRACTION_ENABLED`, staging only) |  | open |  |
+| D05.8.17 | D05 | 2066 | Retention tests |  | open |  |
+| D05.8.18 | D05 | 2067 | Remove AutoRAG dead branch |  | open |  |
+| D05.8.19 | D05 | 2068 | Token-true chunking + multilingual embedding evaluation |  | open |  |
+| D05.8.20 | D05 | 2069 | Memory panel edit/source/export + "remembered" chip + temporary chat |  | open |  |
+| D05.8.21 | D05 | 2070 | Run NMB-1/2/4/6 and publish results in `docs/quality/memory-bench.md` with dataset versions, commit, cost. |  | open |  |
+| D07.8.1 | D07 | 2204 | Rewrite `PLANNER_FIRST_PROTOCOL` to name planner tools only; T0 tool-name consistency test |  | open |  |
+| D07.8.2 | D07 | 2205 | Fix result relay |  | open |  |
+| D07.8.3 | D07 | 2206 | Planner summary wording after approved resume (no "waiting" after run) | approved resume | open |  |
+| D07.8.4 | D07 | 2207 | Default plan budget from entitlement |  | open |  |
+| D07.8.5 | D07 | 2208 | `workers.build` fail closed without catalogue |  | open |  |
+| D07.8.6 | D07 | 2209 | Planner shell write paths (`sort -o`, `awk system()`) audit |  | open |  |
+| D07.8.7 | D07 | 2210 | Replace Gemini/Groq in `goal-architecture-benchmark.test.ts` with `openrouter/z-ai/glm-5.3-flash` + cheapest r |  | open |  |
+| D07.8.8 | D07 | 2211 | Worker context |  | open |  |
+| D07.8.9 | D07 | 2212 | Async goals (Ruling R-B8) |  | open |  |
+| D07.8.10 | D07 | 2213 | Contract TTL refresh for long workers |  | open |  |
+| D07.8.11 | D07 | 2214 | Bot→bot chain billing/depth/reply caps (coordinate with D04/D10) |  | open |  |
+| D07.8.12 | D07 | 2215 | UI live progress/steer + tests for `SubagentStudio`, maintenance delegation. |  | open |  |
+| D07.8.13 | D07 | 2216 | Resume NPR6/NPR7 per plan doc (owner authorization gates apply). |  | open |  |
+| D07.8.14 | D07 | 2217 | Run NPB-1..3; publish `docs/quality/planning-bench.md`. |  | open |  |
+| D17.8.1 | D17 | 2355 | Marketplace worker tests (new `workers/marketplace/src/index.test.ts`) |  | open |  |
+| D17.8.2 | D17 | 2356 | Install-gated reviews + reviewer display name |  | open |  |
+| D17.8.3 | D17 | 2357 | FTS listing search (D1 FTS5 table + migration via normal migration flow, staging first) |  | open |  |
+| D17.8.4 | D17 | 2358 | Tests for `template-resource-requirements.ts`, `extension-activation-summary.ts`, reference templates without  |  | open |  |
+| D17.8.5 | D17 | 2359 | NQA10 J2.4 activation defaults + plan-denied fallback (queue's next action) |  | open |  |
+| D17.8.6 | D17 | 2360 | Template seed facts/knowledge (depends on D05 step 6) | D05 | open |  |
+| D17.8.7 | D17 | 2361 | Agent Skills import/export + built-in skills moved to `SKILL.md` files loaded at build time |  | open |  |
+| D17.8.8 | D17 | 2362 | Extension manifest fuzz test; settings form RTL test. |  | open |  |
+| D17.8.9 | D17 | 2363 | UI tests for extensions/plugins pages, `TemplateResourceProposals`. |  | open |  |
+| D17.8.10 | D17 | 2364 | NSB-2/NSB-3 staging runs; publish `docs/quality/templates-bench.md`. |  | open |  |
+
+## W5
+
+| Leaf | Domain | Spec line | Title | Depends | Status | Note |
+|---|---|---:|---|---|---|---|
+| D09.8.1 | D09 | 3886 | Fix D09-B1 |  | open |  |
+| D09.8.2 | D09 | 3887 | Fix D09-B10 |  | open |  |
+| D09.8.3 | D09 | 3888 | Extract the `case "scheduled_job"` body into `workers/agents/src/scheduled-job-consumer.ts` with injected `now |  | open |  |
+| D09.8.4 | D09 | 3889 | Add `ScheduledJobRulesV1` + `compareRules` in `packages/security/src/scheduled-job-rules.ts` with T0-9…T0-14. |  | open |  |
+| D09.8.5 | D09 | 3890 | Migration `03xx_scheduled_job_revisions.sql` |  | open |  |
+| D09.8.6 | D09 | 3891 | Spaces API |  | open |  |
+| D09.8.7 | D09 | 3892 | Time-zone cron (`cronMatchesInZone`, `computeNextRunInZone`) in `packages/events` |  | open |  |
+| D09.8.8 | D09 | 3893 | One-shot `schedule.kind='once'`; migrate `_one_shot` rows |  | open |  |
+| D09.8.9 | D09 | 3894 | Per-minute due sweep using `next_run_at`; `sweep_key` = due minute |  | open |  |
+| D09.8.10 | D09 | 3895 | Action gate |  | open |  |
+| D09.8.11 | D09 | 3896 | Billing admission for automation runs (with D10 step 6) |  | open |  |
+| D09.8.12 | D09 | 3897 | `schedule` tool ops create/update/pause with source message id and capacity cap |  | open |  |
+| D09.8.13 | D09 | 3898 | UI |  | open |  |
+| D09.8.14 | D09 | 3899 | Remove legacy `project-crons` route and `registerProjectCron` |  | open |  |
+| D09.8.15 | D09 | 3900 | Reminder workflow idempotency + tests; Workflow harness tests for the 5 untested workflows. |  | open |  |
+| D09.8.16 | D09 | 3901 | Enable sweeper cron on staging. |  | open |  |
+| D18.8.1 | D18 | 4199 |  |  | open |  |
+| D18.8.2 | D18 | 4199 | Preferences table/API + precedence (T0-4). |  | open |  |
+| D18.8.3 | D18 | 4199 | Quiet hours + digest (T0-5…T0-8). |  | open |  |
+| D18.8.4 | D18 | 4199 | Fix D-021 re-dispatch semantics (T0-11…T0-13). |  | open |  |
+| D18.8.5 | D18 | 4199 | Reconciler cron (T0-17). |  | open |  |
+| D18.8.6 | D18 | 4199 | Privacy classes (T0-3, T2-1). |  | open |  |
+| D18.8.7 | D18 | 4199 | Unsubscribe headers. |  | open |  |
+| D18.8.8 | D18 | 4199 | UI preferences page with tests. |  | open |  |
+| D20.8.1 | D20 | 4336 |  |  | open |  |
+| D20.8.2 | D20 | 4336 | Audience filtering in WsHubDO (T0-15, T2-1). |  | open |  |
+| D20.8.3 | D20 | 4336 | Seq + catch-up buffer (T0-16, T0-17). |  | open |  |
+| D20.8.4 | D20 | 4336 | Adopt `@naelao/idempotency` in one inbound path (Twilio) then all (T0-1…T0-3). |  | open |  |
+| D20.8.5 | D20 | 4336 | Remove secret from webhook queue message (load by delivery id). |  | open |  |
+| D20.8.6 | D20 | 4336 | Subscriptions API + delivery consumer + catalogue (T0-6…T0-11). |  | open |  |
+| D20.8.7 | D20 | 4336 | Consumer contract tests for each queue (T0-19). |  | open |  |
+| D20.8.8 | D20 | 4336 | Shard hub per space when large (T1-1). |  | open |  |
+
+## W6
+
+| Leaf | Domain | Spec line | Title | Depends | Status | Note |
+|---|---|---:|---|---|---|---|
+| D11.8.1 | D11 | 4617 | Add failing T0 test proving E-1 (register + credential → bearer to arbitrary host) |  | open |  |
+| D11.8.2 | D11 | 4618 | Fix E-1 |  | open |  |
+| D11.8.3 | D11 | 4619 | Add `allowed_hosts_json` to `space_credentials` (migration) and enforce in `/plaintext` caller contexts and `/ |  | open |  |
+| D11.8.4 | D11 | 4620 | Extract `McpHttpClient` (initialize, session, SSE, pagination, exact URL) into `workers/mcp-hub/src/mcp-client |  | open |  |
+| D11.8.5 | D11 | 4621 | Session store |  | open |  |
+| D11.8.6 | D11 | 4622 | Replace hard-coded `REQUIRED_TOOL_SCOPES` with classification from annotations + override table; unknown = wri |  | open |  |
+| D11.8.7 | D11 | 4623 | Route all tool calls (alias or server) through one resolver so scope gate cannot be bypassed |  | open |  |
+| D11.8.8 | D11 | 4624 | Fix project scope |  | open |  |
+| D11.8.9 | D11 | 4625 | OAuth |  | open |  |
+| D11.8.10 | D11 | 4626 | Webhook replay window + event dedupe |  | open |  |
+| D11.8.11 | D11 | 4627 | Collapse Composio clients into one module; add per-user connected accounts |  | open |  |
+| D11.8.12 | D11 | 4628 | Metering |  | open |  |
+| D11.8.13 | D11 | 4629 | Filter alias list to caller's own personal aliases |  | open |  |
+| D11.8.14 | D11 | 4630 | Tool search (progressive disclosure) + B2 benchmark run, record results. |  | open |  |
+| D11.8.15 | D11 | 4631 | UI tests for connectors page and inline card (Playwright T2) + axe. |  | open |  |
+| D12.8.1 | D12 | 4814 | T0 test for E-3 (forward throws → must not 200) |  | open |  |
+| D12.8.2 | D12 | 4815 | Introduce `channel-ingress` queue |  | open |  |
+| D12.8.3 | D12 | 4816 | Move dedupe claim before transcription/LLM for all channels (generalize `ingestProviderEvent`) |  | open |  |
+| D12.8.4 | D12 | 4817 | Fix BYO Telegram media token |  | open |  |
+| D12.8.5 | D12 | 4818 | Discord |  | open |  |
+| D12.8.6 | D12 | 4819 | Outbound formatter + splitter module `workers/notifications/src/channel-format.ts`, used for every channel; bu |  | open |  |
+| D12.8.7 | D12 | 4820 | Retry/429 + receipts + status webhooks |  | open |  |
+| D12.8.8 | D12 | 4821 | WhatsApp 24-h window tracker + template send |  | open |  |
+| D12.8.9 | D12 | 4822 | SMS STOP/HELP/START + suppression |  | open |  |
+| D12.8.10 | D12 | 4823 | Shard customer chats across DOs |  | open |  |
+| D12.8.11 | D12 | 4824 | Widget auth |  | open |  |
+| D12.8.12 | D12 | 4825 | Remove stale AI Gateway comments in channel paths |  | open |  |
+| D12.8.13 | D12 | 4826 | Split `ChannelConnect.tsx` per channel and add Playwright tests. |  | open |  |
+| D12.8.14 | D12 | 4827 | Run B6–B9, record in `docs/quality/` results. |  | open |  |
+| D12b.8.1 | D12b | 4923 | T0 header-matrix tests for loop guard; implement guard in the agents email→chat path |  | open |  |
+| D12b.8.2 | D12b | 4924 | Parse Authentication-Results; store verdicts; expose `sender_verified` to the bot prompt envelope |  | open |  |
+| D12b.8.3 | D12b | 4925 | Quote stripping module + B11 |  | open |  |
+| D12b.8.4 | D12b | 4926 | Unify inbound parsing on `workers/email/src/inbound.ts`; delete `channels/cloudflare-email.ts` parser after ca | callers move. Accept | open |  |
+| D12b.8.5 | D12b | 4927 | `EmailProvider` interface over Naelao Email and AgentMail |  | open |  |
+| D12b.8.6 | D12b | 4928 | `Auto-Submitted` + `List-Unsubscribe` headers on bot mail |  | open |  |
+| D12b.8.7 | D12b | 4929 | Run B10–B12; B13 only with owner approval (outward messages gate). |  | open |  |
+| D13.8.1 | D13 | 5125 | T0 test |  | open |  |
+| D13.8.2 | D13 | 5126 | Make backpressure and bad frames non-fatal; queue 3 utterances |  | open |  |
+| D13.8.3 | D13 | 5127 | Adaptive VAD + configurable end-silence |  | open |  |
+| D13.8.4 | D13 | 5128 | Streaming TTS playback and low-pass resampler |  | open |  |
+| D13.8.5 | D13 | 5129 | Owner voice fast path |  | open |  |
+| D13.8.6 | D13 | 5130 | Remove `/api/voice/transcribe` (D-023) and fix D-024 reconciliation |  | open |  |
+| D13.8.7 | D13 | 5131 | Unify STT default selection from B16 table; one constant |  | open |  |
+| D13.8.8 | D13 | 5132 | AI disclosure default + consent tests |  | open |  |
+| D13.8.9 | D13 | 5133 | Run B14–B17; record results. |  | open |  |
+| D16.8.1 | D16 | 5311 | T0 test counting authority calls per 100 output frames (expect 100+ today); add a 60 s authority cache + push  |  | open |  |
+| D16.8.2 | D16 | 5312 | Heartbeat extends `expiresAt` (hard cap 24 h) |  | open |  |
+| D16.8.3 | D16 | 5313 | Path fuzz test + Windows/macOS normalization in `allowed()` and the daemon |  | open |  |
+| D16.8.4 | D16 | 5314 | Job mode with R2 output and 30 min cap |  | open |  |
+| D16.8.5 | D16 | 5315 | AgentPort MCP version negotiation + annotations |  | open |  |
+| D16.8.6 | D16 | 5316 | CLI |  | open |  |
+| D16.8.7 | D16 | 5317 | AgentPort events via queue push instead of cron-only |  | open |  |
+| D16.8.8 | D16 | 5318 | Playwright tests for `ProjectComputersPanel` |  | open |  |
+| D16.8.9 | D16 | 5319 | Run B18–B21; record. |  | open |  |
+
+## W7
+
+| Leaf | Domain | Spec line | Title | Depends | Status | Note |
+|---|---|---:|---|---|---|---|
+| D22.W1 | D22 | 1601 | `ui-routes.json` inventory + CI gate (D22.M3.1) |  | open |  |
+| D22.W2 | D22 | 1603 | Align Playwright projects with `journeys.json` viewports; add staging mode that points API at staging with see |  | open |  |
+| D22.W3 | D22 | 1605 | axe sweep test over all routes × 4 viewports; file each violation as a defect |  | open |  |
+| D22.W4 | D22 | 1607 | Fix focus visibility tokens in `packages/ui/styles.css` (` |  | open |  |
+| D22.W5 | D22 | 1609 | Chat list `role="log"` + polite live region on completion + `dir="auto"` |  | open |  |
+| D22.W6 | D22 | 1610 | Composer IME safety + mobile visual viewport |  | open |  |
+| D22.W7 | D22 | 1611 | Split `lib/api.ts` by domain (`api/auth.ts`, `api/spaces.ts`, `api/chats.ts`…), re-export barrel for one relea |  | open |  |
+| D22.W8 | D22 | 1613 | Split `Chat.tsx` into transport hook, list, composer, panels; add RTL tests for each |  | open |  |
+| D22.W9 | D22 | 1615 | Widget |  | open |  |
+| D22.W10 | D22 | 1617 | i18n framework in shell (ICU catalog, pseudo-locale CI) |  | open |  |
+| D22.W11 | D22 | 1618 | CSP + security headers for shell/dash/portal |  | open |  |
+| D22.W12 | D22 | 1619 | PWA manifest + offline read cache |  | open |  |
+| D22.W13 | D22 | 1620 | Performance budgets in CI (bundle + Lighthouse CI on staging) |  | open |  |
+| D23-01 | D23 | 6179 | Add `_headers`, favicon, OG tags, canonical, robots, sitemap, 404 |  | open |  |
+| D23-02 | D23 | 6180 | Add a Pages deploy workflow for `sites/*` (preview on PR, production project deploy only with owner approval |  | open |  |
+| D23-03 | D23 | 6181 | Link checker plus banned-phrase lint in CI. |  | open |  |
+| D23-04 | D23 | 6182 | Capability mapping attributes plus a register check. |  | open |  |
+| D23-05 | D23 | 6183 | Contact form → dogfood bot with Turnstile (depends on D12 widget) | D12 | open |  |
+| D23-06 | D23 | 6184 | Privacy and terms pages (Blocked |  | open |  |
+| D24-01 | D24 | 6285 | client-sdk request core (encoding, timeout, retries, errors) plus tests. |  | open |  |
+| D24-02 | D24 | 6286 | SDK↔routes.json contract test. |  | open |  |
+| D24-03 | D24 | 6287 | Bot/chat naming with deprecated aliases. |  | open |  |
+| D24-04 | D24 | 6288 | Real-SQL D1 test helper; delete `InMemoryD1`. |  | open |  |
+| D24-05 | D24 | 6289 | Direct tests for crypto, idempotency, logger, tracing, events, entitlements, config, webhooks (one commit per  |  | open |  |
+| D24-06 | D24 | 6290 | Merge duplicate SSRF and bounded-body code. |  | open |  |
+| D24-07 | D24 | 6291 | API snapshot in CI. |  | open |  |
+| D24-08 | D24 | 6292 | Fast-decision client OpenRouter-only. |  | open |  |
+
+## W8
+
+| Leaf | Domain | Spec line | Title | Depends | Status | Note |
+|---|---|---:|---|---|---|---|
+| D19.8.1 | D19 | 4270 |  |  | open |  |
+| D19.8.2 | D19 | 4270 | Adopt `@naelao/analytics-schema` in analytics ingest (T0-3). |  | open |  |
+| D19.8.3 | D19 | 4270 | `error_code`-first classification (T0-8, T0-9, FAIL-CLASS). |  | open |  |
+| D19.8.4 | D19 | 4270 | Trace id propagation helper + lint (T0-1). |  | open |  |
+| D19.8.5 | D19 | 4270 | Run timeline storage + API. |  | open |  |
+| D19.8.6 | D19 | 4270 | Synthetics on staging with correct URLs. |  | open |  |
+| D19.8.7 | D19 | 4270 | Eval CI gate. |  | open |  |
+| D19.8.8 | D19 | 4270 | Audit coverage lint. |  | open |  |
+| D19.8.9 | D19 | 4270 | Decide |  | open |  |
+| D21-01 | D21 | 6076 | `deploy-all-workers.sh` |  | open |  |
+| D21-02 | D21 | 6077 | Remove `production` from `deploy.yml` choices until owner approval (record Ruling R-D21-3); `production` envir |  | open |  |
+| D21-03 | D21 | 6079 | Remove the one-off reconcile step; generic stale-lock reconcile with receipt check. |  | open |  |
+| D21-04 | D21 | 6080 | TOML test |  | open |  |
+| D21-05 | D21 | 6081 | Router `index.test.ts` |  | open |  |
+| D21-06 | D21 | 6082 | Provisioner |  | open |  |
+| D21-07 | D21 | 6083 | Migration lint |  | open |  |
+| D21-08 | D21 | 6084 | Rulings for each undeployed worker (security-gateway, admin, sweeper, synthetics, threads, assistant, modal-ho |  | open |  |
+| D21-09 | D21 | 6085 | Cost receipts per resource and per bot; alert at owner budget. |  | open |  |
+| D21-10 | D21 | 6086 | Router custom domain for staging when the owner confirms the zone (Blocked |  | open |  |
+
+## W9
+
+| Leaf | Domain | Spec line | Title | Depends | Status | Note |
+|---|---|---:|---|---|---|---|
+| 11.G1 | P11 | 6427 | Billing self-service: plans page, upgrade/downgrade, payment method, invoices, usage alerts at 50/80 |  | open |  |
+| 11.G2 | P11 | 6428 | Data export (everything a user/Space owns) and account deletion |  | open |  |
+| 11.G3 | P11 | 6429 | Onboarding that reaches a useful bot in < 3 minutes |  | open |  |
+| 11.G4 | P11 | 6430 | Help and docs in-app (searchable), plus "ask the Naelao helper" bot |  | open |  |
+| 11.G5 | P11 | 6431 | Status page and incident banner |  | open |  |
+| 11.G6 | P11 | 6432 | Mobile apps or installable PWA with push notifications |  | open |  |
+| 11.G7 | P11 | 6433 | Public API keys with scopes and per-key usage |  | open |  |
+| 11.G8 | P11 | 6434 | Bring-your-own-key (OpenRouter key) |  | open |  |
+| 11.G9 | P11 | 6435 | Model choice per bot with cost preview |  | open |  |
+| 11.G10 | P11 | 6436 | Templates gallery of complete business bots (receptionist, sales follow-up, support, research, conte |  | open |  |
+| 11.G11 | P11 | 6437 | Sponsored events / public Spaces with credit pools, leaderboard, showcase |  | open |  |
+| 11.G12 | P11 | 6438 | Activity/audit log for owners and admins |  | open |  |
+| 11.G13 | P11 | 6439 | Import from ChatGPT/Claude (chats, memory) |  | open |  |
+| 11.G14 | P11 | 6440 | Offline-safe drafts and retry for sends |  | open |  |
+| 11.G15 | P11 | 6441 | Accessibility statement and localization of all system messages |  | open |  |
