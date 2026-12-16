@@ -21,7 +21,7 @@ Change: `sites/naelao-com/index.html` replaced with the owner-chosen design (var
 Ruling: Follow the owner's 2026-12-16 instruction over D23.0 ("naelao.com explains the managed-assistant offer") — the newer owner-authored text wins — cost if wrong: restore the previous index.html from git history.
 Honesty: every How-it-works step is marked COMING and maps to a capability id; the page says these companies do not run themselves; the preview company is labelled as an example.
 Deploy (owner-authorized 2026-12-16): `wrangler pages deploy sites/naelao-com --project-name=naelao-site --branch=main` → deployment 14310cc6; https://naelao-site.pages.dev/ returns 200 with the new title, CSP and HSTS; font served as font/woff2.
-Blocked: naelao.com and www.naelao.com custom domains — they were "deactivated"; a re-validation request moved both to "pending" with "CNAME record not set". The session token cannot read or edit DNS. Resume when the owner adds proxied CNAME records `naelao.com` and `www` → `naelao-site.pages.dev` in the naelao.com zone; Pages then activates the domains automatically.
+Resolved 2026-12-16: the owner added proxied CNAME records `@` and `www` → `naelao-site.pages.dev`; both Pages domains are "active" and https://naelao.com/ and https://www.naelao.com/ return 200 with the new title, CSP and HSTS.
 Open: D23.M2.1 waitlist form with Turnstile (CTA is still `mailto:`), privacy and terms (owner text).
 
 ### 2026-12-16 — W1–W9 — lane batch 2 checkpoint (ends `fe5b93c51`)
