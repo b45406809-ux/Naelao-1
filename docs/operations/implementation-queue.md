@@ -1,3 +1,11 @@
+### 2026-12-16 — W2 — D01.W3 per-account login throttle: CLOSED(v) locally; staging T2 open; auth-side duplicate reverted
+Spec: D01.M1.2 (line 779–790, test 3: account throttle after 20 failures/15 min, generic message); D01.M2.2 test 3 (line ~800, product population); D01.8 item 3 (line 916), accept A-D01-M1.2-3, M2.2-3.
+Finding: the account-level throttle already exists at the Router (`workers/router/src/index.ts` `accountLoginThrottle`, DO-backed, lines ~353–381). `workers/router/src/account-login-throttle-routing.test.ts` 1 test × 2 populations (`/v1/auth/login` builder; `/v1/spaces/:id/end-users/login` product) passes: 20 failures from distinct IPs → 21st returns the same body and is not forwarded upstream. Label: local (unit-level, fake DO).
+Attempted and reverted: I first added a second worker-level counter in `workers/auth` (new migration 0347). It duplicated the Router throttle with a second window and a D1 write per failure, so it was removed. Working tree restored to HEAD; no commit contains it. Nothing from that attempt is on the branch.
+Remains (D01.W3 not fully closed): (a) the 15-minute window expiry is not asserted by the router test (only the 20-count path); (b) the T2 credential-stuffing run from 50 IPs (M1.2 test 3 full) is a staging test and is not run. Resume: add a window-expiry case to the router test (local), and run the staging T2 under §9.1 (staging live test, allowed).
+Note: `git status` showed a file (`workers/auth/src/register-privacy.test.ts`) on disk that differed from my last read. After the revert the tree is clean and equals HEAD; if an outside edit existed, it is not on this branch.
+Next action: D01.W4 (tests for builder-password-reset-outbox; zero named tests today per spec line 912).
+
 ### 2026-12-16 — W2 — D01.W2 login without active subscription: CLOSED(v) (local)
 Spec: D01.M1.2 (lines 779–786, test 1: lapsed subscription → 200 with billing_state inactive, token only on billing routes); D01.8 item 2 (line 914–915), accept A-D01-M1.2-1.
 - Login returns `billing_state: "inactive"` in body and JWT when no subscription row exists (`workers/auth/src/index.ts` lines ~281 and ~292; login query LEFT JOIN subscriptions).
