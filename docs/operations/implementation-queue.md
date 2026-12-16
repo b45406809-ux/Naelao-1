@@ -20,7 +20,9 @@ Evidence: local only (site lint 0 findings; 16/16 d23 tests; Playwright render a
 Change: `sites/naelao-com/index.html` replaced with the owner-chosen design (variant A: "Not a software factory. A company factory."), plus favicon, social image, 404 colours and self-hosted Space Grotesk 500/700 (OFL, from @fontsource) under `fonts/`. CSP is unchanged: no script, no outside fonts.
 Ruling: Follow the owner's 2026-12-16 instruction over D23.0 ("naelao.com explains the managed-assistant offer") — the newer owner-authored text wins — cost if wrong: restore the previous index.html from git history.
 Honesty: every How-it-works step is marked COMING and maps to a capability id; the page says these companies do not run themselves; the preview company is labelled as an example.
-Open: D23.M2.1 waitlist form with Turnstile (CTA is still `mailto:`), privacy and terms (owner text), and the production deploy and custom-domain state (naelao.com and www are "deactivated" on Pages project `naelao-site`).
+Deploy (owner-authorized 2026-12-16): `wrangler pages deploy sites/naelao-com --project-name=naelao-site --branch=main` → deployment 14310cc6; https://naelao-site.pages.dev/ returns 200 with the new title, CSP and HSTS; font served as font/woff2.
+Blocked: naelao.com and www.naelao.com custom domains — they were "deactivated"; a re-validation request moved both to "pending" with "CNAME record not set". The session token cannot read or edit DNS. Resume when the owner adds proxied CNAME records `naelao.com` and `www` → `naelao-site.pages.dev` in the naelao.com zone; Pages then activates the domains automatically.
+Open: D23.M2.1 waitlist form with Turnstile (CTA is still `mailto:`), privacy and terms (owner text).
 
 ### 2026-12-16 — W1–W8 — lane batch 1 checkpoint (ends `43d7e7c38`)
 Committed: D24 SDK and shared libraries (`5003439f3`), W1 billing and loop leaves (`504e3a3d9`), D02/D15 (`1ba6ece59`), D17 marketplace (`c77eaae87`), D14 security hardening (`ce468f7d1`), D18/D19/D20/D12b/D11 (`43d7e7c38`). Push protection rejected literal secret-shaped fixtures once; fixtures are now assembled at runtime.
