@@ -8,6 +8,7 @@ import { readBoundedRequestBytes } from "./routes/bounded-request-body";
 import { listPlatformNotifications, markPlatformNotificationRead } from "./platform-notifications";
 import { isErasureLifecycleAccess, isTenantActive } from "./tenant-status";
 import { evictProductSessionToken, productSessionCacheKey, resolveProductSessionCached } from "./product-session-cache";
+import { stripNaelaoRequestHeaders } from "./naelao-header-strip.js";
 export { RateLimitDO } from "./RateLimitDO";
 
 export interface Env {
@@ -666,11 +667,7 @@ app.get("/v1/products/by-slug/:slug", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
   const headers = new Headers(c.req.raw.headers);
-  headers.delete("x-naelao-tenant-id");
-  headers.delete("x-naelao-user-id");
-  headers.delete("x-naelao-role");
-  headers.delete("x-naelao-scopes");
-  headers.delete("x-naelao-internal-token");
+  stripNaelaoRequestHeaders(headers);
   return c.env.SPACES_WORKER.fetch(
     new Request(u.toString(), {
       method: c.req.method,
@@ -697,11 +694,7 @@ app.get("/v1/spaces/:spaceId/shell/manifest", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
   const headers = new Headers(c.req.raw.headers);
-  headers.delete("x-naelao-tenant-id");
-  headers.delete("x-naelao-user-id");
-  headers.delete("x-naelao-role");
-  headers.delete("x-naelao-scopes");
-  headers.delete("x-naelao-internal-token");
+  stripNaelaoRequestHeaders(headers);
   return c.env.SPACES_WORKER.fetch(
     new Request(u.toString(), {
       method: c.req.method,
@@ -1561,11 +1554,7 @@ async function proxyTo(
   // `if (claims)`, so any route reachable without auth would forward the caller's own
   // (attacker-controlled) x-naelao-tenant-id / x-naelao-role straight through to the
   // downstream worker, which trusts them as-is.
-  headers.delete("x-naelao-tenant-id");
-  headers.delete("x-naelao-user-id");
-  headers.delete("x-naelao-role");
-  headers.delete("x-naelao-scopes");
-  headers.delete("x-naelao-internal-token");
+  stripNaelaoRequestHeaders(headers);
   // WS-7 (audit plan): x-naelao-end-user-id was never stripped here — a latent client-controlled
   // identity header (not an active authz bypass today, since the business gate keys off
   // x-naelao-user-id, but closed for defense in depth). Genuinely-public routes that accept an
@@ -1573,10 +1562,8 @@ async function proxyTo(
   // handlers. Those paths now participate in product-session resolution and the Spaces worker
   // binds the target ID to verified claims; callers may still supply it in the query while the
   // router uses it only to locate and verify the matching session.
-  headers.delete("x-naelao-end-user-id");
   // Never accept this private planner context from a caller. It is populated only after
   // authentication, from the product end user's own roster row, for the agent-run request.
-  headers.delete("x-naelao-preferred-language");
   const ts = Date.now().toString();
   if (claims) {
     headers.set("x-naelao-tenant-id", claims.tid);

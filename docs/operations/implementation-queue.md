@@ -1,3 +1,12 @@
+### 2026-12-16 — W2 — D14-02 router strips all x-naelao-* request headers: CLOSED(v) local
+Spec: D14.8 item 2 (line 5692): "Router strips all x-naelao-* request headers ... Check: T0 30-header test." D14-02 is the leaf.
+Before: the router deleted 5–6 named headers per site (17 sites); a client could forward any other `x-naelao-*` header.
+Change: `workers/router/src/naelao-header-strip.ts` `stripNaelaoRequestHeaders` removes every `x-naelao-*` name (case-insensitive). Applied at all 17 strip sites in `workers/router/src/index.ts`. In `proxyTo` the strip runs before the router sets verified headers from JWT claims (line ~1557 before ~1569), so the router's own headers are unchanged.
+Verified (local): `naelao-header-strip.test.ts` 2/2 (30 internal names removed, authorization and content-type kept; case-insensitive). Router full suite 283/283 across 32 files. Router `tsc` exit 0. Inbound reads from `c.req` (end-user, space, approval IDs) still work because only the forwarded copy is stripped.
+Ruling: stripping all `x-naelao-*` from forwarded requests is the spec's D14-02 text. Cost if wrong: a downstream that relied on a client-set `x-naelao-*` header breaks; none found by the suite.
+Progress: 9/25 advanced (D02.W1, W2, W4; D01.W1–W5; D14-02).
+Next: D02.W9 catalog rows (lead), then D14-01 (ws-gateway trust) via lane A.
+
 ### 2026-12-16 — W2 PASS CHECKPOINT (goal: W2 leaf list; finish condition NOT met; budget 25 not reached: 8 advanced)
 Spec: §12.1 W2 row (line 6689); leaf list entry above (`db143cc45`).
 
