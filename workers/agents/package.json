@@ -15,6 +15,7 @@
     "@cloudflare/dynamic-workflows": "0.1.1",
     "@cloudflare/voice-twilio": "0.1.1",
     "@naelao/agent-sdk": "workspace:*",
+    "@naelao/analytics-schema": "workspace:*",
     "@naelao/billing-core": "workspace:*",
     "@naelao/crypto": "workspace:*",
     "@naelao/entitlements": "workspace:*",
