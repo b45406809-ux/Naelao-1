@@ -684,11 +684,12 @@ export function validateExtensionManifest(value: unknown, context?: ExtensionVal
 export function validateExtensionManifest(value: unknown, context?: ExtensionValidationContext): ExtensionManifest | LegacyExtensionManifest {
   assert(value !== null && typeof value === "object" && !Array.isArray(value), "object_required");
   const raw = value as Record<string, unknown>;
+  // Kernel overrides are rejected on both paths; the legacy path below only skips the unknown-key check (installed Phase 1 manifests).
+  rejectKernelOverrides(raw);
   if ("version" in raw) {
     if (raw.bundle !== undefined) throw new Error("legacy_extension_bundle_requires_modular_manifest");
     return validateLegacyManifest(raw);
   }
-  rejectKernelOverrides(raw);
   const allowed = new Set(["id", "releaseVersion", "type", "declaredPermissions", "capabilityRequirements", "gadgets", "daemons", "commands", "channels", "containers", "bundle", "shared_filesystem", "widgetSubscriptions", "settingsSchema", "settingsActivation", "dependencies", "resourceRequirements"]);
   for (const key of Object.keys(raw)) assert(allowed.has(key), `unknown_field:${key}`);
   assert(typeof raw.id === "string", "invalid_id");

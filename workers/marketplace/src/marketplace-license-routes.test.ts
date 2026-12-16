@@ -126,7 +126,8 @@ describe("marketplace listing license lifecycle", () => {
     }, { ENVIRONMENT: "test", PLATFORM_SECRET: secret, PLATFORM_DB: state.db, BILLING_WORKER: billing } as never);
 
     expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ error_code: "marketplace_checkout_return_url_unconfigured" });
+    // The shared error envelope adds request_id; the contract is the error code.
+    expect(await response.json()).toMatchObject({ error_code: "marketplace_checkout_return_url_unconfigured", request_id: expect.any(String) });
     expect(billing.fetch).not.toHaveBeenCalled();
   });
 

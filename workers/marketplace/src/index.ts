@@ -277,21 +277,29 @@ app.patch("/v1/marketplace/:id/review", async (c) => {
 app.post("/v1/marketplace/:id/reviews", async (c) => {
   const { tenantId, userId } = identity(c);
   if (!tenantId || !userId) return c.json({ error_code: "unauthorized" }, 401);
-  const parsed = await readJsonBody<{ rating: number; body?: string; comment?: string }>(c.req.raw);
+  const parsed = await readJsonBody<{ rating: number; body?: string; comment?: string; reviewer_name?: string }>(c.req.raw);
   if (!parsed.ok) return bodyError(c, parsed.status);
   const body = parsed.body;
   if (!body || typeof body !== "object" || Array.isArray(body)) return c.json({ error_code: "bad_request" }, 400);
   if (!Number.isInteger(body.rating) || body.rating < 1 || body.rating > 5) return c.json({ error_code: "bad_request" }, 400);
+  if (body.reviewer_name !== undefined && typeof body.reviewer_name !== "string") return c.json({ error_code: "bad_request" }, 400);
+  const reviewerName = (typeof body.reviewer_name === "string" ? body.reviewer_name.trim().slice(0, 80) : "") || "Member";
   const reviewText: unknown = body.body ?? body.comment ?? null;
   if (reviewText !== null && typeof reviewText !== "string") return c.json({ error_code: "bad_request" }, 400);
   if (typeof reviewText === "string" && new TextEncoder().encode(reviewText).byteLength > 5_000) return c.json({ error_code: "review_size_limit" }, 413);
   const listing = await c.env.PLATFORM_DB.prepare("SELECT id FROM marketplace_listings WHERE id = ? AND status = 'published'").bind(c.req.param("id")).first();
   if (!listing) return c.json({ error_code: "not_found" }, 404);
+  // Install-gated reviews (K1.b, ruling R-B10): only a tenant that forked or licensed the listing may review it.
+  const [fork, purchase] = await Promise.all([
+    c.env.PLATFORM_DB.prepare("SELECT id FROM marketplace_forks WHERE tenant_id = ? AND listing_id = ? LIMIT 1").bind(tenantId, c.req.param("id")).first<{ id: string }>(),
+    c.env.PLATFORM_DB.prepare("SELECT id FROM marketplace_license_purchases WHERE tenant_id = ? AND listing_id = ? LIMIT 1").bind(tenantId, c.req.param("id")).first<{ id: string }>(),
+  ]);
+  if (!fork && !purchase) return c.json({ error_code: "review_requires_install" }, 403);
   const id = crypto.randomUUID(); const now = new Date().toISOString();
   await c.env.PLATFORM_DB.batch([
     c.env.PLATFORM_DB.prepare(`INSERT INTO marketplace_reviews (id, listing_id, tenant_id, reviewer_name, rating, body, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (listing_id, tenant_id) DO UPDATE SET rating = excluded.rating, body = excluded.body, updated_at = excluded.updated_at`)
-      .bind(id, c.req.param("id"), tenantId, userId, body.rating, reviewText, now, now),
+      .bind(id, c.req.param("id"), tenantId, reviewerName, body.rating, reviewText, now, now),
     c.env.PLATFORM_DB.prepare(`UPDATE marketplace_listings SET avg_rating = (SELECT AVG(rating) FROM marketplace_reviews WHERE listing_id = ?),
       rating_count = (SELECT COUNT(*) FROM marketplace_reviews WHERE listing_id = ?), updated_at = ? WHERE id = ?`).bind(c.req.param("id"), c.req.param("id"), now, c.req.param("id")),
   ]);
@@ -301,7 +309,7 @@ app.get("/v1/marketplace/:id/reviews", async (c) => {
   const listing = await c.env.PLATFORM_DB.prepare("SELECT 1 FROM marketplace_listings WHERE id = ? AND status = 'published'")
     .bind(c.req.param("id")).first();
   if (!listing) return c.json({ error_code: "not_found" }, 404);
-  const rows = await c.env.PLATFORM_DB.prepare("SELECT id, 'Member' AS author_name, rating, body, created_at FROM marketplace_reviews WHERE listing_id = ? ORDER BY created_at DESC LIMIT ?")
+  const rows = await c.env.PLATFORM_DB.prepare("SELECT id, reviewer_name AS author_name, rating, body, created_at FROM marketplace_reviews WHERE listing_id = ? ORDER BY created_at DESC LIMIT ?")
     .bind(c.req.param("id"), positive(c.req.query("limit"), 20, 100)).all();
   return c.json({ data: rows.results });
 });
