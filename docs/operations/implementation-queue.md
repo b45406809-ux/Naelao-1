@@ -1,3 +1,37 @@
+### 2026-12-16 — W2 PASS CHECKPOINT (goal: W2 leaf list; finish condition NOT met; budget 25 not reached: 8 advanced)
+Spec: §12.1 W2 row (line 6689); leaf list entry above (`db143cc45`).
+
+Closed (verified, local unless noted):
+- D02.W1 member role/suspend/DELETE — `member-role-change.test.ts` + `member-leave.test.ts` pass.
+- D02.W2 leave with owned-bot blocking — `member-leave.test.ts` pass.
+- D02.W4 sub-space owner assignment — FIXED (`1c1b3dae0`): `canAssignSubspaceMemberRole` (`subspace-member-role.test.ts` 3/3). Route-level test still open.
+- D01.W1 builder neutral signup — `register-privacy.test.ts` 1/1 and `tests/unit/auth-worker.test.ts` 1/1 (builder path only).
+- D01.W2 lapsed login → `billing_state inactive` — `tests/unit/auth-worker.test.ts` new test 1/1 (run); router `inactive-billing-routing.test.ts` 1/1.
+- D01.W3 per-account throttle — Router `account-login-throttle-routing.test.ts` 1 test × 2 populations (local). Window-expiry case and staging T2 still open.
+- D01.W4 reset-outbox tests — 6/6 pass (added lease reclaim and terminal-ambiguous tests). Defect recorded (terminal ambiguous clears the notification ID; Ruling proposed, not applied).
+- D01.W5 magic-link fragment — shell 2/2 and product-end-user-auth 33/33 pass; T2 WhatsApp flow Blocked.
+
+Blocked (resume conditions):
+- D01.W5 T2 WhatsApp browser flow: external messaging sender; owner-approved synthetic sender or staging test number under §9.1.
+- D01.W1 existing-address notice mail: outward messages to real people (§9.1); and the product signup response/session contract: Part 1.2 product decision.
+- D01.W3 staging T2 credential-stuffing from 50 IPs: staging live test (allowed under §9.1); run it, then close.
+- D14-18 remove account-wide CF token from workflows: owner action (scoped token creation).
+
+Open, ready (next actions):
+- D02.W3 members page actions (shell, T2 on 4 viewports): next = read the shell members page and its T2 spec.
+- D02.W5 oversight projection + route probe suite: next = `routes.json` message-bearing routes.
+- D02.W6 abortable Space-keyed fetch helper (D-045): next = grep shell effects for un-aborted fetches.
+- D02.W7 role vocabulary in packages/types: next = grep hand-mirrored rank tables.
+- D02.W8 Space ownership transfer offer/accept: check overlap with D03 transfer first.
+- D02.W9 misfiled catalog rows (lead): next = read the D02 catalog rows.
+- D01.W6 cookie session default + CSP on shell/dash/portal (spec line 840): multi-app, several substeps; next = CSP header test on shell.
+- D01.W7 TOTP 2FA; D01.W8 OIDC (staging only; prod owner-gated); D01.W9 unify hashers; D01.W10 staging seed endpoint.
+- D14-01..17 (18 items minus D14-18): next = D14-01 ws-gateway trust (`workers_dev = false`, signed ticket).
+- D15-01..12: next = D15-01 checkpoint cleanup on early return.
+
+Next action for this goal's resume: D02.W3 (or D14-01, both independent). Start with the cheapest T0 leaves: D14-02 router header strip, D02.W9 catalog rows.
+Ruling carried: duplicate auth-worker throttle was reverted (Router throttle already exists) — keeps one account throttle with one window.
+
 ### 2026-12-16 — W2 — D01.W5 magic-link token in URL fragment: CLOSED(v) for the fragment contract; T2 Blocked
 Spec: D01.M2.3 (WhatsApp OTP and magic link; token in fragment, not query); D01.8 item 5 (line 918–919); accept M2.3-4.
 Verified (local, model-free, re-run this pass): `apps/shell/src/lib/product-login-link.test.ts` 2/2; `tests/unit/product-end-user-auth.test.ts` 33/33 (root config). The captured WhatsApp request body carries a fragment URL and no query token.
