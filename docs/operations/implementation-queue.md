@@ -1,3 +1,10 @@
+### 2026-12-16 — W2 — D01.W5 magic-link token in URL fragment: CLOSED(v) for the fragment contract; T2 Blocked
+Spec: D01.M2.3 (WhatsApp OTP and magic link; token in fragment, not query); D01.8 item 5 (line 918–919); accept M2.3-4.
+Verified (local, model-free, re-run this pass): `apps/shell/src/lib/product-login-link.test.ts` 2/2; `tests/unit/product-end-user-auth.test.ts` 33/33 (root config). The captured WhatsApp request body carries a fragment URL and no query token.
+Blocked (external, resume condition): the T2 J1.6 WhatsApp browser flow (hydration → redeem → session) needs the WhatsApp sender, which is an external messaging provider; §9.1 keeps outward messages to real people gated. Resume: an owner-approved synthetic sender or a staging-only test number under §9.1, and a T2 journey.
+Note: `D01-05` record cites `/tmp/naelao-w1-current` for its earlier run. That is historical evidence; this pass re-ran the suites in the repo.
+Next action: D01.W6 (cookie session default via `/api/naelao`; CSP on shell/dash/portal; acceptance M3.1-1/2).
+
 ### 2026-12-16 — W2 — D01.W4 builder reset outbox tests: added lease and terminal-ambiguous coverage; defect recorded
 Spec: D01.M1.3 (line ~790: durable outbox with retry), D01.8 item 4 (line 917: "zero named tests today" — now stale: `tests/unit/auth-builder-password-reset-outbox.test.ts` already had 4 tests).
 Added (local, model-free, fake D1): (a) a live lease held by another worker is not re-sent; an expired lease is reclaimed and sent once; (b) a transport failure on each of the 12 attempts (`MAX_ATTEMPTS`, `workers/auth/src/builder-password-reset-outbox.ts` line 4) ends `ambiguous` with `notification_transport_ambiguous`, reuses one notification ID across all 12 sends, and a later dispatch sends nothing. Suite: 6/6 pass; `workers/auth` tsc exit 0.
