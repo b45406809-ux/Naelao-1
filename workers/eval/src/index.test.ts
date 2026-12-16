@@ -99,4 +99,49 @@ describe("eval suite ingress bounds", () => {
     const resultRows = batchRows.filter((row) => row.values);
     expect(resultRows[0]?.values?.[7]).toBe("Hello there");
   });
+  it.each(["empty checks", "trace unavailable", "missing run id", "case opts out"])("does not invoke the judge in trace-only mode: %s", async (scenario) => {
+    const { env, batchRows } = testEnv({
+      activeSpace: true,
+      suite: { id: "suite-id", space_id: "space-a", tenant_id: "tenant-a", cases_json: JSON.stringify([{
+        input: "say hello",
+        ...(scenario === "case opts out" ? { judge: false } : {}),
+        ...(scenario === "empty checks" ? {} : { trace_checks: [{ type: "cited_urls_fetched" }] }),
+      }]) },
+    });
+    env.AGENTS_WORKER = { fetch: async (request: Request) => request.url.endsWith("/agent/run")
+      ? Response.json({ status: "completed", runId: scenario === "missing run id" ? undefined : "run-id", finalAnswer: "Hello there" })
+      : new Response(null, { status: 503 }) } as unknown as Fetcher;
+    const judge = vi.fn(async () => new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", judge);
+
+    const response = await app.request("/evals/suite-id/run", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a" },
+      body: JSON.stringify({ mode: "agent", session_id: "session-a", trace_only: scenario !== "case opts out" }),
+    }, env);
+
+    expect(response.status).toBe(200);
+    expect(judge).not.toHaveBeenCalled();
+    expect(await response.json()).toMatchObject({
+      scored_count: 0, judge_errors: 1, results: [{ judge_error: "trace_unavailable", actual_output: "Hello there" }],
+    });
+    expect(batchRows[0]?.values?.[9]).toBeNull();
+  });
+
+  it("rejects trace-only text mode before running the judge", async () => {
+    const { env } = testEnv({
+      activeSpace: true,
+      suite: { id: "suite-id", space_id: "space-a", tenant_id: "tenant-a", cases_json: JSON.stringify([{ input: "hello" }]) },
+    });
+    const judge = vi.fn(async () => new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", judge);
+    const response = await app.request("/evals/suite-id/run", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a" },
+      body: JSON.stringify({ mode: "text", trace_only: true }),
+    }, env);
+    expect(response.status).toBe(400);
+    expect(judge).not.toHaveBeenCalled();
+  });
+
 });

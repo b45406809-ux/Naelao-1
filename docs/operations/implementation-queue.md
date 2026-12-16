@@ -16,6 +16,13 @@ Rulings: Report only failed parent acknowledgement status at the sender — dist
 Outside changes seen: PR #113 remains separate and unmerged; no changes from its branch included.
 Remains: review, authorized staging deployment, an admitted single-run tail capture and original-chat confirmation.
 Next action: read the `worker_session_update` / `parent_ack` fact during the approved D-076 staging journey; distinguish a rejected callback from a persisted result that never wakes the planner.
+### 2026-12-15 — W1/D08b/D08b.8 item 8 — Keep trace-only evals from calling a judge
+Commit: this change. Evidence: local/model-free; no provider calls or staging evidence.
+Passed: Eval Worker 20/20, TypeScript, generated inventory, and git diff --check.
+Metrics: Four synthetic missing-trace or no-judge cases made zero judge calls and were recorded as ungraded; trace-only text mode returned 400 with zero judge calls.
+Rulings: Missing trace evidence excludes a case rather than falling through to a paid judge — trace-only must honor its spend intent without treating missing telemetry as a model failure — cost if wrong: fewer scored cases when traces fail, visible in the summary.
+Remains: D08b-B5 is open; corpus and live authorization, reservation, and run-date answer keys remain required. B2 follows B5.
+Next action: review the guard and rerun CI before staging; verify live only when the approved route and budget are available.
 
 ### 2026-12-15 — W1/D06/D06.M6.3 — Isolate approval-held goal recovery
 Commit: `7b69b26d6639ced2c398d8ae494aee750f5a5d4e`  Evidence: local/model-free; staging deployment only.
