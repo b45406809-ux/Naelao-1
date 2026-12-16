@@ -145,8 +145,11 @@ export async function transcribeDictation(env: DictationEnv, input: DictationInp
   let fallbackFrom: string | undefined = resolved.fellBackFrom;
   let fallbackReason: string | undefined = resolved.reason;
   let response = await dispatch(usedModel);
+  // Attempts whose outcome is unknown (timeout or network loss after dispatch) may still have been billed by the provider.
+  const unknownAttempts: string[] = [];
   if (unavailable(response) && usedModel === DEFAULT_STT_MODEL) {
-    // One retry on the fallback model. Only the call that succeeds is settled; the hold is shared, so nothing is double charged.
+    // One retry on the fallback model. The hold is shared, so the reservation is settled once, for the call that answered.
+    if (response === null) unknownAttempts.push(usedModel);
     await response?.body?.cancel().catch(() => undefined);
     fallbackFrom = usedModel; fallbackReason = response === null ? "provider_unavailable" : `provider_error_${response.status}`;
     usedModel = STT_FALLBACK_MODEL;
@@ -170,7 +173,9 @@ export async function transcribeDictation(env: DictationEnv, input: DictationInp
   const billedSeconds = typeof result.usage?.seconds === "number" && Number.isFinite(result.usage.seconds) && result.usage.seconds >= 0 ? result.usage.seconds : seconds;
   const reportedCost = typeof result.usage?.cost === "number" && Number.isFinite(result.usage.cost) && result.usage.cost >= 0 ? result.usage.cost : undefined;
   if (payer.payer === "platform") {
-    const costUsd = reportedCost ?? estimateSttCostUsd(usedModel, billedSeconds);
+    // D-024: an unknown attempt is charged at its estimated price so a provider-side charge is not left unbilled. Ruling: estimate, not reconcile — cost if wrong: over-billing a timed-out call that the provider never charged.
+    const unknownCost = unknownAttempts.reduce((sum, model) => sum + estimateSttCostUsd(model, billedSeconds), 0);
+    const costUsd = (reportedCost ?? estimateSttCostUsd(usedModel, billedSeconds)) + unknownCost;
     try {
       const settle = await billing("settle", {
         run_id: runId, seconds: Math.min(billedSeconds, 3600), model_id: usedModel, cost_usd: costUsd,

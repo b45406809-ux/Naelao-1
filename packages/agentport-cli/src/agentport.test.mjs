@@ -39,6 +39,34 @@ test("CLI sends a scoped service-list request to AgentPort", async () => {
   assert.equal(seen.authorization, "Bearer ap_live_test");
 });
 
+test("D16.8.6 auth login reads the password from stdin when it is not on the command line", async () => {
+  const child = spawn(process.execPath, [resolve(here, "agentport.js"), "auth", "login", "--email", "dev@example.test"], {
+    env: { ...process.env, AGENTPORT_API_URL: baseUrl, AGENTPORT_API_KEY: "", AGENTPORT_USER_TOKEN: "" },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.setEncoding("utf8").on("data", chunk => stderr += chunk);
+  child.stdin.end("correct-horse-battery\n");
+  const result = await new Promise(resolveExit => child.on("close", (code, signal) => resolveExit({ code, signal })));
+  assert.equal(result.code, 0, stderr);
+  assert.equal(seen.url, "/v1/auth/login");
+  assert.deepEqual(JSON.parse(seen.body), { email: "dev@example.test", password: "correct-horse-battery" });
+});
+
+test("D16.8.6 a password passed with --json is accepted but warned about, and never echoed", async () => {
+  const child = spawn(process.execPath, [resolve(here, "agentport.js"), "auth", "login", "--json", JSON.stringify({ email: "dev@example.test", password: "argv-secret-value" })], {
+    env: { ...process.env, AGENTPORT_API_URL: baseUrl, AGENTPORT_API_KEY: "" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stdout = ""; let stderr = "";
+  child.stdout.setEncoding("utf8").on("data", chunk => stdout += chunk);
+  child.stderr.setEncoding("utf8").on("data", chunk => stderr += chunk);
+  const result = await new Promise(resolveExit => child.on("close", (code, signal) => resolveExit({ code, signal })));
+  assert.equal(result.code, 0, stderr);
+  assert.match(stderr, /command line/);
+  assert.doesNotMatch(stdout + stderr, /argv-secret-value/);
+});
+
 test("CLI lists provider message references without fetching or sending content", async () => {
   const child = spawn(process.execPath, [resolve(here, "agentport.js"), "messages", "references", "--thread", "thread/1", "--agent", "agent 1"], {
     env: { ...process.env, AGENTPORT_API_URL: baseUrl, AGENTPORT_API_KEY: "ap_live_test" },

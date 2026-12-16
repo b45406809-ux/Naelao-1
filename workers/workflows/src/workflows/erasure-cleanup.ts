@@ -6,7 +6,7 @@ const MAX_DOCUMENT_CHUNKS = 12_000;
 const R2_DELETE_BATCH_SIZE = 100;
 const KV_DELETE_BATCH_SIZE = 100;
 export const SPACE_ERASURE_TABLES = [
-  "active_sessions", "thread_sessions", "threads", "kb_document_mutation_leases",
+  "active_sessions", "run_timeline_steps", "space_ownership_transfers", "thread_sessions", "threads", "kb_document_mutation_leases",
   // Knowledge operational state; refresh schedules reference documents and are removed first.
   "kb_source_refresh_schedules", "kb_source_refresh_operations", "kb_document_idempotency_requests",
   "kb_search_cache_freshness", "kb_website_crawl_pages", "kb_website_crawl_operations",
