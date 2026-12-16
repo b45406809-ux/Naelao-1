@@ -14,6 +14,8 @@ import {
   mintInternalToken,
 } from "@naelao/http";
 import { usageSummaryHandler } from "./usage-summary.js";
+import { evaluateUsageAlerts, normalizeUsageAlertThresholds } from "./usage-alerts.js";
+import { buildModelCatalogPreview } from "./model-cost-preview.js";
 // G-D05: Billing worker — Lemon Squeezy webhooks, checkout, subscription sync.
 // Vendor cutover: Lemon Squeezy is the ONLY billing provider — the builder's own platform-plan
 // checkout/portal (previously the last Stripe-backed path) now runs through the same LS store as
@@ -248,6 +250,40 @@ app.get("/billing/subscription", async (c) => {
       kb_docs: kbDocsQuota,
       api_calls: apiCallsQuota,
     },
+  });
+});
+
+// ── GET /billing/plans (P11 G1) ───────────────────────────────────────────────
+// Display-only plan catalogue for the plans page. Prices and credits are not enforced here.
+app.get("/billing/plans", (c) =>
+  c.json({ plans: Object.values(PLANS).map(p => ({ tier: p.tier, monthly_price_usd: p.monthlyPriceUsd,
+    monthly_credits: p.monthlyCredits, max_parallel_workers: p.maxParallelWorkers, byok_only: p.byokOnly })) }));
+
+// ── GET /billing/model-catalog (P11 G9) ───────────────────────────────────────
+// Curated models with price per 1k tokens and the estimate for a typical task. Read-only, no auth.
+app.get("/billing/model-catalog", (c) => c.json(buildModelCatalogPreview()));
+
+// ── GET /billing/usage-alerts?thresholds=50,80,100 (P11 G1) ───────────────────
+// Authenticated: reports which 50/80/100% usage alerts each plan metric has reached.
+app.get("/billing/usage-alerts", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  const raw = c.req.query("thresholds");
+  const thresholds = normalizeUsageAlertThresholds(raw === undefined ? undefined
+    : raw.split(",").map(v => Number(v.trim())));
+  if (!thresholds) return c.json({ error_code: "invalid_thresholds", message: "Thresholds must be a non-empty subset of 50, 80, 100" }, 400);
+  const sub = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM subscriptions WHERE org_id = ?").bind(orgId).first<{ plan_tier: string }>();
+  const planTier = sub?.plan_tier ?? "free";
+  const metrics = ["spaces", "kb_docs", "api_calls"] as const;
+  const quotas = await Promise.all(metrics.map(m => checkQuota(c.env.QUOTA_CACHE, c.env.PLATFORM_DB, orgId, m, planTier)));
+  return c.json({
+    plan_tier: planTier,
+    thresholds,
+    metrics: Object.fromEntries(metrics.map((m, i) => {
+      const quota = quotas[i]!;
+      return [m, { current: quota.current, limit: quota.limit,
+        alerts: evaluateUsageAlerts({ current: quota.current, limit: quota.limit, thresholds }) }];
+    })),
   });
 });
 
