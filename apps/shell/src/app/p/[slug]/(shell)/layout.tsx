@@ -16,6 +16,7 @@ import { Toast, useToast, useTheme } from "@naelao/ui";
 import { NaelaoLoadingSplash } from "@naelao/ui";
 import { describeSpacesLoadFailure } from "@/lib/spaces-load-error";
 import { subscribeToBotListChanges } from "@/lib/bot-list-events";
+import { createSpaceFetcher, sessionRequestInit } from "@/lib/space-fetch";
 import { LiveSidebar, type LiveNavEntry } from "@/components/live/LiveSidebar";
 import { CommandPalette, type PaletteItem } from "@/components/live/CommandPalette";
 import { MobileTabBar, MobileTopBar, useIsMobile } from "@/components/live/MobileChrome";
@@ -26,11 +27,8 @@ import { PresentationProfileProvider } from "@/lib/presentation-profile";
 import { botChatHref, botHref } from "@/lib/bot-routes";
 import { foldLiveRun, type LiveRunState, subscribeLiveRun } from "@/lib/live-run-bus";
 import {
-  getShellManifest,
+  apiUrlFor,
   getMe,
-  listProjects,
-  ensureSpaceBot,
-  listThreads,
   listMySpaces,
   listAllApprovals,
   type ShellManifest,
@@ -211,6 +209,9 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   }, [isHydrated, isAuthenticated, product.slug, router]);
 
   const creds = session ? { sessionToken: session.session_token, endUserId: session.end_user_id } : null;
+  // D02.W6 / D-045: every Space-keyed shell effect goes through one fetcher. Switching the active
+  // Space aborts the previous Space's requests and drops late responses, so no stale data renders.
+  const spaceFetcher = React.useMemo(() => createSpaceFetcher(), []);
 
   // Launchpad is the product identity; conversations belong to a user's Space.
   React.useEffect(() => {
@@ -244,21 +245,24 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   // access it (via /spaces/:id) but never actually work inside it.
   React.useEffect(() => {
     if (!creds) return;
-    let cancelled = false;
     setManifest(null);
     setSupportContact(null);
-    getMe(product.space_id, creds).then(setMe).catch(() => {});
-    if (!spacesLoaded || spacesError || !spaces.some((space) => space.id === activeSpaceId)) return () => { cancelled = true; };
-    getShellManifest(activeSpaceId, creds).then((m) => {
-      if (cancelled) return;
-      setManifest(m);
-      setSupportContact(m.legal?.support_contact ?? null);
-    }).catch(() => { if (!cancelled) show("Couldn't load workspace"); });
     // …with one deliberate exception: `me` is the PERSON, not the workspace. A ProductUserDO is
     // one instance per (root Space × endUserId), so profile lookup stays on the product root.
-    return () => { cancelled = true; };
+    getMe(product.space_id, creds).then(setMe).catch(() => {});
+    if (!spacesLoaded || spacesError || !spaces.some((space) => space.id === activeSpaceId)) return;
+    spaceFetcher.activate(activeSpaceId);
+    void spaceFetcher.request<ShellManifest>(activeSpaceId, apiUrlFor(creds, `/v1/spaces/${activeSpaceId}/shell/manifest`), undefined, sessionRequestInit(creds))
+      .then((result) => {
+        if (result.kind === "ok") {
+          setManifest(result.data);
+          setSupportContact(result.data.legal?.support_contact ?? null);
+        } else if (result.kind === "error") {
+          show("Couldn't load workspace");
+        }
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, activeSpaceId, product.space_id, product.slug, spacesLoaded, spacesError, spaces]);
+  }, [session, activeSpaceId, product.space_id, product.slug, spacesLoaded, spacesError, spaces, spaceFetcher]);
 
   React.useEffect(() => {
     if (!session || !canListBots) return;
@@ -268,9 +272,12 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
     let disposed = false;
     const refresh = () => {
       const revision = ++request;
-      void listProjects(activeSpaceId, sidebarCreds).then((items) => {
-        if (!disposed && revision === request) setBotList({ spaceId: activeSpaceId, viewerId, items });
-      }).catch(() => {});
+      spaceFetcher.activate(activeSpaceId);
+      void spaceFetcher.request<{ data: Project[]; count: number }>(activeSpaceId,
+        apiUrlFor(sidebarCreds, `/v1/spaces/${activeSpaceId}/projects`), undefined, sessionRequestInit(sidebarCreds))
+        .then((result) => {
+          if (result.kind === "ok" && !disposed && revision === request) setBotList({ spaceId: activeSpaceId, viewerId, items: result.data.data });
+        });
     };
     const unsubscribe = subscribeToBotListChanges(activeSpaceId, viewerId, ({ avatar, created }) => {
       if (created) setBotList((current) => {
@@ -287,7 +294,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
     });
     refresh();
     return () => { disposed = true; unsubscribe(); };
-  }, [session, activeSpaceId, canListBots]);
+  }, [session, activeSpaceId, canListBots, spaceFetcher]);
 
 
   // Keep both recent conversation groups live while the shell stays mounted. Ignore late results
@@ -300,13 +307,22 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
     setProjectThreads([]);
     const sidebarCreds = { sessionToken: session.session_token, endUserId: session.end_user_id };
     const refresh = () => {
-      ensureSpaceBot(activeSpaceId, sidebarCreds).then(async (bot) => {
-        if (cancelled) return;
-        setSpaceBotId(bot.id);
-        const items = await listThreads(activeSpaceId, sidebarCreds, { projectId: bot.id });
-        if (!cancelled) setSessions([...items].filter((t) => !t.parent_thread_id).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, SIDEBAR_RECENT_SESSIONS + 1));
-      }).catch(() => {});
-      listThreads(activeSpaceId, sidebarCreds).then((items) => { if (!cancelled) setProjectThreads(items); }).catch(() => {});
+      spaceFetcher.activate(activeSpaceId);
+      void spaceFetcher.request<Project>(activeSpaceId, apiUrlFor(sidebarCreds, `/v1/spaces/${activeSpaceId}/space-bot`),
+        undefined, sessionRequestInit(sidebarCreds, { method: "POST", body: "{}" }))
+        .then(async (botResult) => {
+          if (cancelled || botResult.kind !== "ok") return;
+          const bot = botResult.data;
+          setSpaceBotId(bot.id);
+          const threads = await spaceFetcher.request<{ data: ThreadSummary[]; count: number }>(activeSpaceId,
+            apiUrlFor(sidebarCreds, `/v1/spaces/${activeSpaceId}/threads?project_id=${encodeURIComponent(bot.id)}`), undefined, sessionRequestInit(sidebarCreds));
+          if (!cancelled && threads.kind === "ok") {
+            setSessions([...threads.data.data].filter((t) => !t.parent_thread_id).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, SIDEBAR_RECENT_SESSIONS + 1));
+          }
+        });
+      void spaceFetcher.request<{ data: ThreadSummary[]; count: number }>(activeSpaceId,
+        apiUrlFor(sidebarCreds, `/v1/spaces/${activeSpaceId}/threads`), undefined, sessionRequestInit(sidebarCreds))
+        .then((result) => { if (!cancelled && result.kind === "ok") setProjectThreads(result.data.data); });
     };
     refresh();
     const onSessionCreated = (event: Event) => {
@@ -315,7 +331,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener("naelao:session-created", onSessionCreated);
     return () => { cancelled = true; window.removeEventListener("naelao:session-created", onSessionCreated); };
-  }, [activeSpaceId, session?.session_token, session?.end_user_id, spacesLoaded, spacesError, spaces]);
+  }, [activeSpaceId, session?.session_token, session?.end_user_id, spacesLoaded, spacesError, spaces, spaceFetcher]);
 
   // Approvals are scoped to a Space (HITLApprovalDO is addressed `hitl:{spaceId}`), so check the
   // root and each Space in the switcher rather than only the currently selected one. An approval

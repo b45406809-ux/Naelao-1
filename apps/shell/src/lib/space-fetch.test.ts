@@ -1,7 +1,7 @@
 // D02.W6 / D-045: a Space-keyed fetch helper. Requests are keyed by Space; switching the active
 // Space aborts the previous Space's in-flight requests and discards late responses for it.
 import { describe, expect, it } from "vitest";
-import { createSpaceFetcher } from "./space-fetch";
+import { createSpaceFetcher, sessionRequestInit } from "./space-fetch";
 
 type Pending = { url: string; signal: AbortSignal | undefined; resolve: (body: unknown) => void };
 
@@ -99,5 +99,29 @@ describe("createSpaceFetcher (D02.W6)", () => {
     owner.abort();
     expect(calls[0]!.signal?.aborted).toBe(true);
     expect((await pending).kind).toBe("aborted");
+  });
+});
+
+describe("sessionRequestInit and request init (D02.W6 layout effects)", () => {
+  it("sends the session as the bearer token and end-user header, and keeps a POST body", async () => {
+    const seen: Array<{ init: RequestInit | undefined }> = [];
+    const fetchImpl = (async (_url: string, init?: RequestInit) => {
+      seen.push({ init: init ?? undefined });
+      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch;
+    const fetcher = createSpaceFetcher({ fetch: fetchImpl });
+    await fetcher.request("s1", "/v1/spaces/s1/space-bot", undefined,
+      sessionRequestInit({ sessionToken: "tok", endUserId: "u1" }, { method: "POST", body: "{}" }));
+    const headers = new Headers(seen[0]!.init!.headers);
+    expect(headers.get("authorization")).toBe("Bearer tok");
+    expect(headers.get("x-naelao-end-user-id")).toBe("u1");
+    expect(seen[0]!.init!.method).toBe("POST");
+    expect(seen[0]!.init!.body).toBe("{}");
+  });
+
+  it("uses the cookie transport without a bearer header", () => {
+    const init = sessionRequestInit({ sessionToken: "cookie", endUserId: "u1" });
+    expect(new Headers(init.headers).get("authorization")).toBeNull();
+    expect(init.credentials).toBe("include");
   });
 });

@@ -105,6 +105,11 @@ export async function requestOwnerVoiceTicket(
 
 export { ApiError } from "./request";
 
+/** Absolute URL for an API path under the session's transport (cookie sessions go through the same-origin proxy). */
+export function apiUrlFor(session: { sessionToken: string } | undefined, path: string): string {
+  return `${session?.sessionToken === "cookie" ? "/api/naelao" : API_URL}${path}`;
+}
+
 export async function apiFetch<T>(path: string, options: RequestInit & {
   session?: SessionCredentials;
   onRetry?: (attempt: number, max: number) => void;

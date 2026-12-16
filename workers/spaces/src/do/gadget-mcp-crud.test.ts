@@ -273,6 +273,9 @@ describe("Gadget MCP record operations", () => {
       version_before,version_after,reason,idempotency_key_sha256,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
     "receiveStock", "owner-a", "sku-1", 3, 4, 7, 1, 2, "PO-1", "c".repeat(64), 101);
 
+    // D15-03: public form submissions are append-only and travel with the archive (INSERT OR IGNORE on restore).
+    sourceStorage.sql.exec("INSERT INTO public_page_action_submissions(submission_id,slug,action,action_key,payload_json,created_at) VALUES(?,?,?,?,?,?)",
+      "submission-1", "contact", "submit", "contact-key", "{\"name\":\"Ana\"}", "2026-12-01T00:00:00.000Z");
     const internalHeaders = async (tenantId = "tenant-archive") => ({ "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(secret, tenantId) });
     const exported = await source.fetch(new Request("http://gadget/internal/archive/export", { method: "POST", headers: await internalHeaders(),
@@ -287,6 +290,7 @@ describe("Gadget MCP record operations", () => {
     expect(archive.snapshot.tables.map(table => table.name)).toContain("gadget_business_action_events");
     expect(archive.snapshot.tables.map(table => table.name)).not.toContain("gadget_metadata");
     expect(archive.snapshot.tables.map(table => table.name)).not.toContain("canvas_presence");
+    expect(archive.snapshot.tables.map(table => table.name)).toContain("public_page_action_submissions");
 
     const targetStorage = createDOStorage(), target = microAppWithStorage(targetStorage, secret);
     const targetInit = await target.fetch(new Request("http://gadget/initialize", { method: "POST", headers: { "content-type": "application/json" },
@@ -340,6 +344,8 @@ describe("Gadget MCP record operations", () => {
     expect(targetStorage.sql.exec("SELECT action_id FROM gadget_business_action_receipts").toArray()).toHaveLength(1);
     expect(targetStorage.sql.exec("SELECT product_id FROM gadget_business_action_events").toArray()).toHaveLength(1);
     expect(targetStorage.sql.exec("SELECT id FROM scoped_records").toArray()).toHaveLength(1);
+    expect(targetStorage.sql.exec<{ submission_id: string }>("SELECT submission_id FROM public_page_action_submissions").toArray()
+      .map(row => row.submission_id)).toEqual(["submission-1"]);
     const replay = await restore();
     expect(replay.status).toBe(200);
     expect(await replay.json()).toMatchObject({ replayed: true });

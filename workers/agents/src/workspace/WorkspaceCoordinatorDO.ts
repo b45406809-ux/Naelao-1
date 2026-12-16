@@ -217,6 +217,17 @@ function base64(value: Uint8Array): string {
   for (let i = 0; i < value.length; i += 0x8000) binary += String.fromCharCode(...value.subarray(i, i + 0x8000));
   return btoa(binary);
 }
+// Change-set hash that a stage-based checkpoint produced before the digest form (D15-12). Used only
+// to match an existing receipt, so the common path never builds base64.
+async function legacyStageChangeSetHash(stage: StageRecord, bytesByPath: Map<string, Uint8Array>): Promise<string> {
+  const rows = stage.changes.map(item => {
+    const extras = { ...(item.executable === undefined ? {} : { executable: item.executable }), ...(item.contentType ? { contentType: item.contentType } : {}) };
+    return item.sha256 === null
+      ? { path: item.path, expectedHash: item.expectedHash, contentBase64: null, ...extras }
+      : { path: item.path, expectedHash: item.expectedHash, contentBase64: base64(bytesByPath.get(item.path)!), ...extras };
+  });
+  return sha256Hex(new TextEncoder().encode(JSON.stringify(rows)));
+}
 function workspaceConflictMetricCategory(reason: unknown): WorkspaceOpsMetricCategory {
   switch (reason) {
     case "delete_edit_or_path_collision": return "delete_edit";
@@ -2220,23 +2231,36 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
     if (session.fence !== body.fence) return fail("stale_fence", 409);
     if (!await this.hasCurrentSessionAuthority(session)) return fail("writer_lease_expired", 409);
     let changes: Change[];
+    // D15-12: a stage-based checkpoint keeps the staged bytes as bytes. It never re-encodes them
+    // to base64; the legacy base64 change-set hash is rebuilt only to match an older receipt.
+    let stagedRecord: StageRecord | null = null;
+    const stagedBytes = new Map<string, Uint8Array>();
+    let stagedDigest: string | null = null;
     if (body.stageId !== undefined) {
       const staged = await this.ctx.storage.get<StageRecord>(stageKey(sessionId, String(body.stageId)));
       if (!staged) return fail("workspace_stage_not_found", 409);
+      stagedRecord = staged;
       const stageScope = await this.ctx.storage.get<WorkspaceScope>("scope");
       if (!stageScope) return fail("workspace_scope_missing", 503);
       changes = [];
+      const digestRows: unknown[] = [];
       for (const item of staged.changes) {
-        if (item.sha256 === null) changes.push({ path: item.path, expectedHash: item.expectedHash, contentBase64: null, ...(item.executable === undefined ? {} : { executable: item.executable }), ...(item.contentType ? { contentType: item.contentType } : {}) });
-        else {
+        const extras = { ...(item.executable === undefined ? {} : { executable: item.executable }), ...(item.contentType ? { contentType: item.contentType } : {}) };
+        if (item.sha256 === null) {
+          changes.push({ path: item.path, expectedHash: item.expectedHash, contentBase64: null, ...extras });
+          digestRows.push({ path: item.path, expectedHash: item.expectedHash, sha256: null, ...extras });
+        } else {
           if (!item.objectKey?.startsWith(stagingPrefix(stageScope))) return fail("workspace_stage_scope_mismatch", 403);
           const object = await this.env.SCRIPTS_R2!.get(item.objectKey);
           if (!object || object.size !== item.size) return fail("workspace_stage_unavailable", 503);
           const bytes = new Uint8Array(await object.arrayBuffer());
           if (await sha256Hex(bytes) !== item.sha256) return fail("workspace_stage_corrupt", 503);
-          changes.push({ path: item.path, expectedHash: item.expectedHash, contentBase64: base64(bytes), ...(item.executable === undefined ? {} : { executable: item.executable }), ...(item.contentType ? { contentType: item.contentType } : {}) });
+          stagedBytes.set(item.path, bytes);
+          changes.push({ path: item.path, expectedHash: item.expectedHash, contentBase64: "", ...extras });
+          digestRows.push({ path: item.path, expectedHash: item.expectedHash, sha256: item.sha256, size: item.size, ...extras });
         }
       }
+      stagedDigest = JSON.stringify(digestRows);
     } else changes = body.changes as Change[];
     const paths = new Set<string>();
     for (const change of changes) {
@@ -2245,10 +2269,15 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
           (change.contentType !== undefined && !validateWorkspaceContentType(change.contentType))) return fail("invalid_checkpoint");
       paths.add(change.path);
     }
-    const encodedChanges = JSON.stringify(changes);
-    const changeSetHash = await sha256Hex(new TextEncoder().encode(encodedChanges));
+    const changeSetHash = stagedDigest !== null
+      ? await sha256Hex(new TextEncoder().encode(`stage-digest-v1\n${stagedDigest}`))
+      : await sha256Hex(new TextEncoder().encode(JSON.stringify(changes)));
     const oldReceipt = await this.ctx.storage.get<WorkspacePublicationReceipt>(receiptKey(session.branch, idempotencyKey));
-    if (oldReceipt) return oldReceipt.changeSetHash === changeSetHash ? json({ publication: oldReceipt }) : fail("idempotency_conflict", 409);
+    if (oldReceipt) {
+      // Receipts written before the digest form carry the base64 change-set hash of the same stage.
+      const matches = oldReceipt.changeSetHash === changeSetHash || (stagedRecord !== null && oldReceipt.changeSetHash === await legacyStageChangeSetHash(stagedRecord, stagedBytes));
+      return matches ? json({ publication: oldReceipt }) : fail("idempotency_conflict", 409);
+    }
     const current = await this.ctx.storage.get<WorkspaceHead>(headKey(session.branch));
     if (!current) return fail("workspace_not_found", 404);
     if (current.revision !== body.baseRevision) return json({ error_code: "base_revision_mismatch", currentRevision: current.revision }, 409);
@@ -2283,7 +2312,7 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
           if (old) { next.delete(change.path); totalBytes -= old.size; }
         } else {
           let bytes: Uint8Array;
-          try { bytes = unbase64(change.contentBase64); } catch { await this.discardUncommittedUpload(uploadIntentId, newlyStoredContentKeys); return fail("invalid_file_content"); }
+          try { bytes = stagedBytes.get(change.path) ?? unbase64(change.contentBase64); } catch { await this.discardUncommittedUpload(uploadIntentId, newlyStoredContentKeys); return fail("invalid_file_content"); }
           if (bytes.byteLength > MAX_FILE_BYTES) { await this.discardUncommittedUpload(uploadIntentId, newlyStoredContentKeys); return fail("workspace_file_limit_exceeded", 413); }
           const hash = await sha256Hex(bytes);
           const objectKey = `${contentPrefix(current.scope)}${hash}`;

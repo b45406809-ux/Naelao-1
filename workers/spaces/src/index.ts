@@ -6,6 +6,8 @@ import { registerSpaceCoordinationRoutes } from "./routes/space-coordination.js"
 import { registerSpaceProvisioningRetryRoute } from "./routes/space-provisioning-retry.js";
 import { registerMemberRemovalRoutes, registerMemberRoleRoutes, type MemberProjector } from "./member-role-change.js";
 import { decideSpaceLeave } from "./member-leave.js";
+import { registerOwnershipTransferRoutes } from "./space-ownership-transfer.js";
+import { registerPublicSubmissionRoutes } from "./routes/public-page-submissions.js";
 import { decideBotUpdate, isBotOwner } from "./bot-owner-authority.js";
 import { registerChatRetentionRoutes, sweepChatRetention } from "./chat-retention.js";
 import { attachDepartmentLeads, parseLeadPatch, setDepartmentLead } from "./department-leads.js";
@@ -594,6 +596,8 @@ const projectSpaceMember: MemberProjector = async (c, spaceId, tenantId, userId,
 };
 registerMemberRoleRoutes(app, projectSpaceMember);
 registerMemberRemovalRoutes(app, projectSpaceMember);
+registerOwnershipTransferRoutes(app, projectSpaceMember);
+registerPublicSubmissionRoutes(app);
 
 // D02.W2 Space leave. D1 is the access authority, so the membership row is removed there first
 // (the last-owner rule re-checked inside the batch); the Space DO's member list is then updated as

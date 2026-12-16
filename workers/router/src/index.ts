@@ -782,6 +782,13 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // GET lists members; PATCH /memberships/:endUserId changes one member's role. The Spaces Worker
   // requires a current owner/admin, owner-only owner changes, no self-promotion and a last owner.
   /^\/spaces\/([^/]+)\/memberships(?:\/[^/]+)?$/,
+  // D02.W3: suspend one member; owner/admin and last-owner guards run at the Spaces Worker.
+  /^\/spaces\/([^/]+)\/memberships\/[^/]+\/suspend$/,
+  // D02.W8: offer, accept and cancel a Space ownership transfer; the Spaces Worker requires the
+  // current owner to offer and only the named offeree to accept.
+  /^\/spaces\/([^/]+)\/ownership-transfers(?:\/[^/]+\/(?:accept|cancel))?$/,
+  // D15-03: owner/admin-only list of a public page's submissions (JSON or CSV) at the Spaces Worker.
+  /^\/spaces\/([^/]+)\/apps\/[^/]+\/public-submissions$/,
   // Per-Space chat-history retention; owner/admin only at the Spaces Worker.
   /^\/spaces\/([^/]+)\/chat-retention$/,
   // Authenticated Product users may redeem a copy-only owner invitation. The Spaces Worker

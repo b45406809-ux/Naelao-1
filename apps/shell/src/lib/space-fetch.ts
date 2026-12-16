@@ -16,7 +16,16 @@ export interface SpaceFetcher {
   activate(spaceId: string): void;
   activeSpaceId(): string | null;
   /** Fetch `path` on behalf of `spaceId`. Never rejects; the outcome is in `kind`. */
-  request<T>(spaceId: string, path: string, signal?: AbortSignal): Promise<SpaceFetchResult<T>>;
+  request<T>(spaceId: string, path: string, signal?: AbortSignal, init?: RequestInit): Promise<SpaceFetchResult<T>>;
+}
+
+/** Request options that carry the end-user session, matching the shell's apiFetch headers. */
+export function sessionRequestInit(session: { sessionToken: string; endUserId: string }, init: RequestInit = {}): RequestInit {
+  const headers = new Headers(init.headers);
+  headers.set("Content-Type", "application/json");
+  if (session.sessionToken !== "cookie") headers.set("Authorization", `Bearer ${session.sessionToken}`);
+  headers.set("x-naelao-end-user-id", session.endUserId);
+  return { ...init, headers, ...(session.sessionToken === "cookie" ? { credentials: "include" as const } : {}) };
 }
 
 export function createSpaceFetcher(options: { fetch?: typeof fetch } = {}): SpaceFetcher {
@@ -34,7 +43,7 @@ export function createSpaceFetcher(options: { fetch?: typeof fetch } = {}): Spac
     }
   }
 
-  async function request<T>(spaceId: string, path: string, signal?: AbortSignal): Promise<SpaceFetchResult<T>> {
+  async function request<T>(spaceId: string, path: string, signal?: AbortSignal, init: RequestInit = {}): Promise<SpaceFetchResult<T>> {
     if (active === null) activate(spaceId);
     if (signal?.aborted) return { kind: "aborted", spaceId };
 
@@ -49,7 +58,7 @@ export function createSpaceFetcher(options: { fetch?: typeof fetch } = {}): Spac
     set.add(controller);
 
     try {
-      const response = await doFetch(path, { signal: controller.signal });
+      const response = await doFetch(path, { ...init, signal: controller.signal });
       if (active !== spaceId) return { kind: "stale", spaceId };
       if (controller.signal.aborted) return { kind: "aborted", spaceId };
       if (!response.ok) {

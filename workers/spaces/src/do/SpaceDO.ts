@@ -15166,7 +15166,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
             ? !this.hasLiveSpaceMembership(spaceId, viewerId)
             : project.created_by !== viewerId))
           : (project.visibility === "private" && (!viewerId ||
-              (this.getProjectMemberRole(projectId, viewerId) === null && !this.isSpaceOwnerOrAdmin(viewerId, project.space_id)))))
+              (this.getProjectMemberRole(projectId, viewerId) === null && project.created_by !== viewerId))))
       ) {
         return Response.json(
           { error_code: "not_found", message: "Project not found" },
@@ -16474,7 +16474,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         project.space_id !== row.space_id ||
         (legacySharingRetired ? (!viewerId || project.created_by !== viewerId) :
           (project.visibility === "private" && (!viewerId ||
-            (this.getProjectMemberRole(row.project_id, viewerId) === null && !this.isSpaceOwnerOrAdmin(viewerId, row.space_id)))))
+            (this.getProjectMemberRole(row.project_id, viewerId) === null && project.created_by !== viewerId))))
       ) {
         return Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
       }

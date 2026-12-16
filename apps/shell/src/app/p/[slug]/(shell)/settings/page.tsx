@@ -33,7 +33,8 @@ import { canManageSpaceSettings } from "@/lib/roles";
 import { PRESENTATION_PROFILE_LABELS, usePresentationProfile, type PresentationProfile, type TechnicalDetailFilter } from "@/lib/presentation-profile";
 import { PlanLimitNotice } from "@/components/PlanLimitNotice";
 import { previewEffort } from "@/lib/plan-api";
-import { memberActionsFor } from "@/lib/member-actions";
+import { MemberActionButtons } from "./member-action-buttons";
+import { MEMBER_PAGE_SIZE, pageOfMembers } from "@/lib/member-page";
 import { memberRoleErrorText } from "@/lib/member-roles";
 import { SpaceComputerPanel } from "@/components/SpaceComputerPanel";
 import { readPlanLimitInfo, type PlanLimitInfo } from "@/lib/plan-format";
@@ -680,67 +681,6 @@ function PresentationSettings() {
 
 // ── Members ─────────────────────────────────────────────────────────────────
 
-/** D02.W3: suspend or remove one member. Removal asks for a second click. The server re-checks
- *  every request; the buttons only show what the member actions rule allows. */
-function MemberActionButtons({ member, name, spaceId, session, actorRole, actorId, activeOwnerCount, onRemoved, onSuspended }: {
-  member: SpaceMember;
-  name: string;
-  spaceId: string;
-  session: SessionCredentials | null;
-  actorRole: string | null | undefined;
-  actorId: string | null | undefined;
-  activeOwnerCount: number;
-  onRemoved: (endUserId: string) => void;
-  onSuspended: (endUserId: string) => void;
-}) {
-  const [pending, setPending] = React.useState<"remove" | null>(null);
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-  const actions = memberActionsFor({
-    actorId, actorRole, targetId: member.end_user_id, targetRole: member.role, activeOwnerCount,
-    targetSuspended: member.status === "suspended",
-  });
-  if (!session || (!actions.canRemove && !actions.canSuspend)) return null;
-
-  async function run(action: "remove" | "suspend") {
-    if (!session) return;
-    setBusy(true);
-    setError(null);
-    try {
-      if (action === "remove") {
-        await removeSpaceMember(spaceId, member.end_user_id, session);
-        onRemoved(member.end_user_id);
-      } else {
-        await suspendSpaceMember(spaceId, member.end_user_id, session);
-        onSuspended(member.end_user_id);
-      }
-      setPending(null);
-    } catch (caught) {
-      setError(caught instanceof ApiError && caught.errorCode ? memberRoleErrorText(caught.errorCode) : "Couldn't update this member. Try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <span className="lpa-member-actions">
-      {actions.canSuspend && (
-        <button type="button" className="lpa-btn lpa-btn-sm" disabled={busy} aria-label={`Suspend ${name}`} onClick={() => void run("suspend")}>Suspend</button>
-      )}
-      {actions.canRemove && pending !== "remove" && (
-        <button type="button" className="lpa-btn lpa-btn-sm" disabled={busy} aria-label={`Remove ${name}`} onClick={() => setPending("remove")}>Remove</button>
-      )}
-      {actions.canRemove && pending === "remove" && (
-        <>
-          <button type="button" className="lpa-btn lpa-btn-sm" disabled={busy} aria-label={`Confirm removing ${name}`} onClick={() => void run("remove")}>Confirm remove</button>
-          <button type="button" className="lpa-btn lpa-btn-sm" disabled={busy} onClick={() => setPending(null)}>Cancel</button>
-        </>
-      )}
-      {error && <span className="lst-role-error" role="alert">{error}</span>}
-    </span>
-  );
-}
-
 function MembersTab({ members, spaceId, productSlug, session, canManage, canInviteAdmin, actorRole, actorId, activeOwnerCount, onMemberRole, onMemberRemoved, onMemberSuspended }: {
   members: SpaceMember[];
   spaceId: string;
@@ -755,16 +695,33 @@ function MembersTab({ members, spaceId, productSlug, session, canManage, canInvi
   onMemberRemoved: (endUserId: string) => void;
   onMemberSuspended: (endUserId: string) => void;
 }) {
+  // D02.M4.2: a large Space pages through its members and can be searched by name or email.
+  const [memberQuery, setMemberQuery] = React.useState("");
+  const [memberPage, setMemberPage] = React.useState(0);
+  const paged = pageOfMembers(members, { query: memberQuery, page: memberPage });
   return (
     <div>
       <div className="lpa-set-title">Members</div>
       <div className="lpa-set-intro">People who have access to this Space, and invitations.</div>
 
+      {members.length > MEMBER_PAGE_SIZE && (
+        <input
+          type="search"
+          className="lpa-input"
+          aria-label="Search members"
+          placeholder="Search by name or email"
+          value={memberQuery}
+          onChange={(event) => { setMemberQuery(event.target.value); setMemberPage(0); }}
+          style={{ margin: "0 0 10px", maxWidth: 320 }}
+        />
+      )}
       <div className="lpa-set-group" aria-label="Space members">
         {members.length === 0 ? (
           <div className="lpa-empty">No members yet.</div>
+        ) : paged.total === 0 ? (
+          <div className="lpa-empty">No member matches that search.</div>
         ) : (
-          members.map((m) => {
+          paged.items.map((m) => {
             const name = m.display_name?.trim() || m.email?.trim() || "Member";
             return (
               <div key={m.end_user_id} className="lpa-person-row">
@@ -783,6 +740,13 @@ function MembersTab({ members, spaceId, productSlug, session, canManage, canInvi
           })
         )}
       </div>
+      {paged.pageCount > 1 && (
+        <nav aria-label="Members pages" className="lpa-member-pager" style={{ display: "flex", gap: 8, alignItems: "center", margin: "8px 0" }}>
+          <button type="button" className="lpa-btn lpa-btn-sm" disabled={paged.page === 0} onClick={() => setMemberPage(paged.page - 1)}>Previous</button>
+          <span className="lpa-set-sub">Page {paged.page + 1} of {paged.pageCount} · {paged.total} members</span>
+          <button type="button" className="lpa-btn lpa-btn-sm" disabled={paged.page >= paged.pageCount - 1} onClick={() => setMemberPage(paged.page + 1)}>Next</button>
+        </nav>
+      )}
       <p className="lpa-note" style={{ margin: "10px 0 16px" }}>Admins can pause any bot or remove it from a group. They can never read someone's private chats with their own bots.</p>
 
       <SpaceMemberOnboardingPanel spaceId={spaceId} session={session} canManage={canManage} canInviteAdmin={canInviteAdmin} members={members} />

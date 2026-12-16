@@ -8,6 +8,7 @@ import { digestExtensionManifest, validateExtensionManifest, RECEIVE_STOCK_INPUT
 import { decodeMicroAppArchiveValue, encodeMicroAppArchiveValue, isMicroAppArchiveSnapshot,
   MAX_MICRO_APP_ARCHIVE_SNAPSHOT_BYTES, MAX_MICRO_APP_ARCHIVE_TABLE_ROWS, type MicroAppArchiveSnapshot } from "./microapp-archive.js";
 import { publicPageArtifactSha256, validatePublicPageDraft, type PublicPageDraft } from "../dynamic-page-review.js";
+import { scanPublicPagePreflight } from "./public-page-preflight.js";
 
 export interface MicroAppDOEnv { PLATFORM_SECRET: string }
 
@@ -90,7 +91,10 @@ const PLATFORM_TABLES = new Set([
 ]);
 const ARCHIVE_PLATFORM_TABLES = ["gadget_data", "gadget_schema_migrations", "gadget_extension_schema_update_receipts",
   "gadget_business_action_receipts", "gadget_business_action_events", "gadget_action_audit", "gadget_public_pages",
-  "consumed_public_action_nonces", "canvas_collaboration_events"] as const;
+  "consumed_public_action_nonces", "canvas_collaboration_events", "public_page_action_submissions"] as const;
+// Submissions are carried by archive exports from D15-03 on. Older snapshots omit the table, so its
+// absence from a snapshot is not an incomplete set; restore merges rows with INSERT OR IGNORE.
+const OPTIONAL_ARCHIVE_TABLES = new Set<string>(["public_page_action_submissions"]);
 const ARCHIVE_REQUEST_MAX_BYTES = MAX_MICRO_APP_ARCHIVE_SNAPSHOT_BYTES + 16 * 1024;
 function isGadgetId(value: unknown): value is string { return typeof value === "string" && GADGET_ID_PATTERN.test(value); }
 
@@ -825,7 +829,7 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
     const archivedNames = new Set(snapshot.tables.map(table => table.name));
     for (const name of allowed) {
       const definition = [...this.ctx.storage.sql.exec<{ sql: string | null }>("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", name)][0]?.sql;
-      if (typeof definition === "string" && !definition.startsWith("CREATE VIRTUAL TABLE") && !archivedNames.has(name))
+      if (typeof definition === "string" && !definition.startsWith("CREATE VIRTUAL TABLE") && !archivedNames.has(name) && !OPTIONAL_ARCHIVE_TABLES.has(name))
         return Response.json({ error_code: "micro_app_archive_table_set_incomplete", table: name }, { status: 422 });
     }
     for (const archived of snapshot.tables) {
@@ -1301,6 +1305,9 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
     let draft;
     try { draft = validatePublicPageDraft(body.draft); }
     catch (error) { return Response.json({ error: error instanceof Error ? error.message : "invalid_public_page" }, { status: 400 }); }
+    // D15-09: secrets block the review card; PII and off-site findings travel with it as warnings.
+    const preflight = scanPublicPagePreflight(draft.html);
+    if (preflight.status === "blocked") return Response.json({ error: "public_page_preflight_blocked", findings: preflight.findings }, { status: 422 });
     const artifactSha256 = await publicPageArtifactSha256(draft);
     const reviewId = crypto.randomUUID(), expiresAt = Date.now() + 10 * 60_000;
     this.ctx.storage.sql.exec("DELETE FROM public_page_review_receipts WHERE expires_at <= ?", Date.now());
@@ -1308,7 +1315,7 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       reviewId, body.actor_id, draft.slug, artifactSha256, expiresAt);
     this.ctx.storage.sql.exec(`DELETE FROM public_page_review_receipts WHERE rowid IN (
       SELECT rowid FROM public_page_review_receipts ORDER BY expires_at DESC LIMIT -1 OFFSET 5000)`);
-    return Response.json({ review_id: reviewId, artifact_sha256: artifactSha256, expires_at: expiresAt, draft });
+    return Response.json({ review_id: reviewId, artifact_sha256: artifactSha256, expires_at: expiresAt, draft, preflight });
   }
 
   private async publishReviewedPage(request: Request): Promise<Response> {
@@ -1318,6 +1325,9 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
     let draft;
     try { draft = validatePublicPageDraft(body.draft); }
     catch (error) { return Response.json({ error: error instanceof Error ? error.message : "invalid_public_page" }, { status: 400 }); }
+    // D15-09: re-scan at publish time; a blocked page never reaches the publication row.
+    const preflight = scanPublicPagePreflight(draft.html);
+    if (preflight.status === "blocked") return Response.json({ error: "public_page_preflight_blocked", findings: preflight.findings }, { status: 422 });
     const artifactSha256 = await publicPageArtifactSha256(draft);
     const receipt = [...this.ctx.storage.sql.exec<{ actor_id: string; slug: string; artifact_sha256: string; expires_at: number }>(
       "SELECT actor_id,slug,artifact_sha256,expires_at FROM public_page_review_receipts WHERE review_id=?", body.review_id)][0];
