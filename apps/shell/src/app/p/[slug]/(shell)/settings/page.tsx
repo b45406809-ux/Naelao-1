@@ -33,6 +33,8 @@ import { canManageSpaceSettings } from "@/lib/roles";
 import { PRESENTATION_PROFILE_LABELS, usePresentationProfile, type PresentationProfile, type TechnicalDetailFilter } from "@/lib/presentation-profile";
 import { PlanLimitNotice } from "@/components/PlanLimitNotice";
 import { previewEffort } from "@/lib/plan-api";
+import { memberActionsFor } from "@/lib/member-actions";
+import { memberRoleErrorText } from "@/lib/member-roles";
 import { SpaceComputerPanel } from "@/components/SpaceComputerPanel";
 import { readPlanLimitInfo, type PlanLimitInfo } from "@/lib/plan-format";
 import { AssistantChannelsPanel } from "@/components/AssistantChannelsPanel";
@@ -53,6 +55,8 @@ import {
   listMySpaces,
   getShellManifest,
   listSpaceMembers,
+  removeSpaceMember,
+  suspendSpaceMember,
   getAssistantPolicy,
   updateAssistantPolicy,
   updateModelConfig,
@@ -168,6 +172,13 @@ export default function SettingsPage() {
   const activeOwnerCount = members.filter((m) => m.role === "owner" && (!m.status || m.status === "active")).length;
   const setMemberRole = React.useCallback((endUserId: string, role: SpaceMember["role"]) => {
     setMembers((list) => list.map((m) => (m.end_user_id === endUserId ? { ...m, role } : m)));
+  }, []);
+  // D02.W3: a removed member leaves the list; a suspended member stays listed with its status.
+  const dropMember = React.useCallback((endUserId: string) => {
+    setMembers((list) => list.filter((m) => m.end_user_id !== endUserId));
+  }, []);
+  const suspendMemberLocal = React.useCallback((endUserId: string) => {
+    setMembers((list) => list.map((m) => (m.end_user_id === endUserId ? { ...m, status: "suspended" } : m)));
   }, []);
   const current = SECTIONS.find((item) => item.id === tab) ?? SECTIONS[1]!;
   const spaceName = activeSpaceName ?? product.product_name;
@@ -333,6 +344,8 @@ export default function SettingsPage() {
                 actorId={me?.end_user_id}
                 activeOwnerCount={activeOwnerCount}
                 onMemberRole={setMemberRole}
+                onMemberRemoved={dropMember}
+                onMemberSuspended={suspendMemberLocal}
               />
             ) : <>
               <h2 className="lst-card-title">People</h2>
@@ -667,7 +680,68 @@ function PresentationSettings() {
 
 // ── Members ─────────────────────────────────────────────────────────────────
 
-function MembersTab({ members, spaceId, productSlug, session, canManage, canInviteAdmin, actorRole, actorId, activeOwnerCount, onMemberRole }: {
+/** D02.W3: suspend or remove one member. Removal asks for a second click. The server re-checks
+ *  every request; the buttons only show what the member actions rule allows. */
+function MemberActionButtons({ member, name, spaceId, session, actorRole, actorId, activeOwnerCount, onRemoved, onSuspended }: {
+  member: SpaceMember;
+  name: string;
+  spaceId: string;
+  session: SessionCredentials | null;
+  actorRole: string | null | undefined;
+  actorId: string | null | undefined;
+  activeOwnerCount: number;
+  onRemoved: (endUserId: string) => void;
+  onSuspended: (endUserId: string) => void;
+}) {
+  const [pending, setPending] = React.useState<"remove" | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const actions = memberActionsFor({
+    actorId, actorRole, targetId: member.end_user_id, targetRole: member.role, activeOwnerCount,
+    targetSuspended: member.status === "suspended",
+  });
+  if (!session || (!actions.canRemove && !actions.canSuspend)) return null;
+
+  async function run(action: "remove" | "suspend") {
+    if (!session) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (action === "remove") {
+        await removeSpaceMember(spaceId, member.end_user_id, session);
+        onRemoved(member.end_user_id);
+      } else {
+        await suspendSpaceMember(spaceId, member.end_user_id, session);
+        onSuspended(member.end_user_id);
+      }
+      setPending(null);
+    } catch (caught) {
+      setError(caught instanceof ApiError && caught.errorCode ? memberRoleErrorText(caught.errorCode) : "Couldn't update this member. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <span className="lpa-member-actions">
+      {actions.canSuspend && (
+        <button type="button" className="lpa-btn lpa-btn-sm" disabled={busy} aria-label={`Suspend ${name}`} onClick={() => void run("suspend")}>Suspend</button>
+      )}
+      {actions.canRemove && pending !== "remove" && (
+        <button type="button" className="lpa-btn lpa-btn-sm" disabled={busy} aria-label={`Remove ${name}`} onClick={() => setPending("remove")}>Remove</button>
+      )}
+      {actions.canRemove && pending === "remove" && (
+        <>
+          <button type="button" className="lpa-btn lpa-btn-sm" disabled={busy} aria-label={`Confirm removing ${name}`} onClick={() => void run("remove")}>Confirm remove</button>
+          <button type="button" className="lpa-btn lpa-btn-sm" disabled={busy} onClick={() => setPending(null)}>Cancel</button>
+        </>
+      )}
+      {error && <span className="lst-role-error" role="alert">{error}</span>}
+    </span>
+  );
+}
+
+function MembersTab({ members, spaceId, productSlug, session, canManage, canInviteAdmin, actorRole, actorId, activeOwnerCount, onMemberRole, onMemberRemoved, onMemberSuspended }: {
   members: SpaceMember[];
   spaceId: string;
   productSlug: string;
@@ -678,6 +752,8 @@ function MembersTab({ members, spaceId, productSlug, session, canManage, canInvi
   actorId: string | null | undefined;
   activeOwnerCount: number;
   onMemberRole: (endUserId: string, role: SpaceMember["role"]) => void;
+  onMemberRemoved: (endUserId: string) => void;
+  onMemberSuspended: (endUserId: string) => void;
 }) {
   return (
     <div>
@@ -699,6 +775,8 @@ function MembersTab({ members, spaceId, productSlug, session, canManage, canInvi
                 </span>
                 <MemberRolePill member={m} spaceId={spaceId} session={session} actorRole={actorRole} actorId={actorId}
                   activeOwnerCount={activeOwnerCount} onChange={onMemberRole} />
+                <MemberActionButtons member={m} name={name} spaceId={spaceId} session={session} actorRole={actorRole} actorId={actorId}
+                  activeOwnerCount={activeOwnerCount} onRemoved={onMemberRemoved} onSuspended={onMemberSuspended} />
                 <span className="lpa-set-sub">{m.role === "owner" || m.role === "admin" ? "Can pause bots and manage the Space" : "Uses their own bots"}</span>
               </div>
             );

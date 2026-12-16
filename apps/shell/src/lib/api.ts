@@ -4859,6 +4859,16 @@ export async function updateSpaceMemberRole(spaceId: string, endUserId: string, 
   });
 }
 
+/** D02.W3: owner/admin removes a member from the Space (DELETE membership). */
+export async function removeSpaceMember(spaceId: string, endUserId: string, session: SessionCredentials): Promise<{ end_user_id: string; removed: boolean }> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/memberships/${encodeURIComponent(endUserId)}`, { method: "DELETE", session });
+}
+
+/** D02.W3: owner/admin suspends a member; the member keeps no access until reinstated. */
+export async function suspendSpaceMember(spaceId: string, endUserId: string, session: SessionCredentials): Promise<{ end_user_id: string; suspended: boolean; changed: boolean }> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/memberships/${encodeURIComponent(endUserId)}/suspend`, { method: "POST", body: "{}", session });
+}
+
 /** Chat-history retention window in days; null keeps chats forever (the default). */
 export type ChatRetentionDays = 30 | 90 | 365 | null;
 
