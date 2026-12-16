@@ -1,0 +1,60 @@
+name: Public sites preview
+
+# D23-02 preview path only. Each pull request that touches sites/** gets a Cloudflare Pages preview
+# deployment on its own branch alias. Production deployment of these live public sites is NOT in this
+# workflow: it stays owner-gated (master spec D23-02) and needs a separate, approved workflow.
+
+permissions:
+  contents: read
+  pull-requests: write
+
+on:
+  pull_request:
+    paths:
+      - "sites/**"
+      - "infra/scripts/d23-site-lint.mjs"
+      - "tests/unit/d23-*.test.ts"
+      - ".github/workflows/sites-pages-preview.yml"
+
+env:
+  NODE_VERSION: "22"
+  PNPM_VERSION: "9"
+
+jobs:
+  lint:
+    name: Site lint and head checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Site link, phrase and head checks
+        run: |
+          node infra/scripts/d23-site-lint.mjs sites/naelao-com
+          npx vitest run --config tests/vitest.config.ts tests/unit/d23-site-head.test.ts tests/unit/d23-site-lint.test.ts tests/unit/d23-capability-map.test.ts
+
+  preview-naelao-com:
+    name: Preview naelao.com site (Pages branch alias)
+    runs-on: ubuntu-latest
+    needs: [lint]
+    # Fork pull requests do not receive the Cloudflare token.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy preview branch
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_PAGES_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          PAGES_PROJECT: ${{ vars.PAGES_PROJECT_NAELAO_COM }}
+        run: |
+          test -n "$PAGES_PROJECT" || { echo "PAGES_PROJECT_NAELAO_COM variable not set"; exit 1; }
+          npx --yes wrangler@3 pages deploy sites/naelao-com \
+            --project-name="$PAGES_PROJECT" \
+            --branch="pr-${{ github.event.pull_request.number }}"

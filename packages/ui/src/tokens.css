@@ -22,6 +22,7 @@
   --accent2: #7b73f5;
   --accent-dim: rgba(91, 82, 240, 0.1);
   --accent-glow: rgba(91, 82, 240, 0.2);
+  --focus-ring: #5b52f0;
   --user-bubble: #1a1917;
   --user-text: #f5f4f0;
   --ai-bubble: #f0efeb;
@@ -51,6 +52,7 @@
   --accent2: #9b95f8;
   --accent-dim: rgba(123, 115, 245, 0.12);
   --accent-glow: rgba(123, 115, 245, 0.25);
+  --focus-ring: #7b73f5;
   --user-bubble: #272523;
   --user-text: #f0ede6;
   --ai-bubble: #1e1d1b;
@@ -79,6 +81,7 @@
     --accent2: #9b95f8;
     --accent-dim: rgba(123, 115, 245, 0.12);
     --accent-glow: rgba(123, 115, 245, 0.25);
+    --focus-ring: #7b73f5;
     --user-bubble: #272523;
     --user-text: #f0ede6;
     --ai-bubble: #1e1d1b;

@@ -419,6 +419,13 @@ export function Chat({
   const [composerCaret, setComposerCaret] = React.useState(0);
   const [mentionPickerFocused, setMentionPickerFocused] = React.useState(false);
   const [isLoading, setIsLoading] = React.useState(false);
+  // D22.W5: streaming deltas stay silent; only a completed reply is announced (polite status region).
+  const [replyAnnouncement, setReplyAnnouncement] = React.useState("");
+  const wasLoadingRef = React.useRef(false);
+  React.useEffect(() => {
+    if (wasLoadingRef.current && !isLoading) setReplyAnnouncement("Reply ready.");
+    wasLoadingRef.current = isLoading;
+  }, [isLoading]);
   const [stopping, setStopping] = React.useState(false);
   const [streamingContent, setStreamingContent] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
@@ -2176,7 +2183,7 @@ export function Chat({
                 value={editDraft}
                 onChange={(event) => setEditDraft(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void submitEdit(m.id); }
+                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submitEdit(m.id); }
                   if (event.key === "Escape") setEditingId(null);
                 }}
                 rows={2}
@@ -2250,7 +2257,8 @@ export function Chat({
   );
   const liveView = (
     <>
-      <div ref={liveListRef} className="chat-area lpc-list" aria-live="polite">
+      <div role="status" aria-live="polite" data-testid="chat-reply-announcer" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>{replyAnnouncement}</div>
+      <div ref={liveListRef} className="chat-area lpc-list" role="log" aria-live="off" aria-relevant="additions" aria-label="Conversation">
         {projectId && <ProjectPullRequestPanel spaceId={spaceId} projectId={projectId} session={session} />}
         {liveRows}
         {isLoading && streamingContent && (
@@ -2597,13 +2605,13 @@ export function Chat({
                     <div data-technical-detail="execution_trace"><PersistedActivitySequence spaceId={spaceId} sessionId={chatSessionId} runId={m.metadata.run_id} session={session} /></div>
                   )}
                   {editingId === m.id ? (
-                    <div className="bubble user" style={{ display: "grid", gap: 6, minWidth: 260 }}>
+                    <div className="bubble user" dir="auto" style={{ display: "grid", gap: 6, minWidth: 260 }}>
                       <textarea
                         className="msg-input"
                         value={editDraft}
                         onChange={(e) => setEditDraft(e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submitEdit(m.id); }
+                          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submitEdit(m.id); }
                           if (e.key === "Escape") setEditingId(null);
                         }}
                         rows={2}
@@ -2771,7 +2779,7 @@ export function Chat({
               </div>
               <div style={{ minWidth: 0 }}>
                 {liveActivity.length > 0 && <ActivitySequence steps={liveActivity} animate live />}
-                <div className="bubble streaming-bubble"><RevealText text={streamingContent} animate markdown onAction={handleWidgetAction} /><span className="typing-cursor" aria-hidden="true" style={{ opacity: 0.55, marginLeft: 1 }}>▍</span></div>
+                <div className="bubble streaming-bubble" dir="auto"><RevealText text={streamingContent} animate markdown onAction={handleWidgetAction} /><span className="typing-cursor" aria-hidden="true" style={{ opacity: 0.55, marginLeft: 1 }}>▍</span></div>
               </div>
             </div>
           )}
@@ -3008,7 +3016,7 @@ export function Chat({
                   ref={inputRef}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                       e.preventDefault();
                       void handleSubmit();
                     }
