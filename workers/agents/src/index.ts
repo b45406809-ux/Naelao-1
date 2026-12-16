@@ -5837,11 +5837,18 @@ async function requireApprovalAuthority(
     const row = await readApprovalRow(getHitlDo(c.env as AgentsEnv, spaceId), approvalId);
     const assignedOwner = typeof row?.["approver_user_id"] === "string" ? row["approver_user_id"] : null;
     const groupScoped = typeof row?.["approval_group_thread_id"] === "string" || typeof row?.["approval_guest_bot_id"] === "string";
-    if (assignedOwner || groupScoped) {
+    // D14.M2.2: a private-chat action is decided only by its bot owner. A Space owner/admin never
+    // decides it, because they cannot read that chat. A row with no recorded owner is refused.
+    if (row && !groupScoped) {
       const membership = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId, tenantId);
-      if (!assignedOwner || userId !== assignedOwner || !membership || !row || !await approvalGroupScopeIsCurrent(c.env as AgentsEnv, tenantId, spaceId, userId, row))
-        throw forbidden("This approval is assigned to the guest bot's owner or its group access has changed");
+      if (!assignedOwner || userId !== assignedOwner || !membership) throw forbidden("Only the bot owner can decide this approval");
       return tenantId;
+    }
+    // Group-scoped action: the assigned guest-bot owner with current group access may decide it.
+    // Otherwise the Space owner/admin checks below apply, since they can read group chats.
+    if (row && groupScoped && assignedOwner && userId === assignedOwner) {
+      const membership = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId, tenantId);
+      if (membership && await approvalGroupScopeIsCurrent(c.env as AgentsEnv, tenantId, spaceId, userId, row)) return tenantId;
     }
   }
   if(role==="product_end_user") {
