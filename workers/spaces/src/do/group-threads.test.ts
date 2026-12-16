@@ -68,7 +68,7 @@ describe("group threads", () => {
     expect(await created.json()).toMatchObject({ project_id: "p2", group_project_ids: ["p2", "p1"] });
     const got = (await (await call("GET", "/threads/t1?space_manager=1")).json()) as T;
     expect(got.group_project_ids).toEqual(["p2", "p1"]);
-    const plain = await call("POST", "/threads", { id: "t2", space_id: "s1", project_id: "p3" });
+    const plain = await call("POST", "/threads", { id: "t2", space_id: "s1", project_id: "p3", created_by: "owner-p3", thread_tier: "tier_2_task" });
     expect(((await plain.json()) as T).group_project_ids).toBeNull();
     for (const pid of ["p1", "p2"]) {
       const list = (await (await call("GET", `/threads?space_id=s1&project_id=${pid}&space_manager=1`)).json()) as { data: T[] };

@@ -24,7 +24,7 @@ describe("bot ownership transfer", () => {
     const notOwner = await call("POST", "/projects/bot-a/ownership-transfers", { actor_user_id: "owner-b", recipient_user_id: "owner-c" });
     expect(notOwner.status).toBe(404);
     const missingMember = await call("POST", "/projects/bot-a/ownership-transfers", { actor_user_id: "owner-a", recipient_user_id: "outside" });
-    expect(missingMember.status).toBe(400);
+    expect(missingMember.status).toBe(409);
 
     storage.sql.exec("INSERT INTO project_members(project_id,user_id,role) VALUES('bot-a','owner-c','viewer')");
     const sharedBot = await call("POST", "/projects/bot-a/ownership-transfers", { actor_user_id: "owner-a", recipient_user_id: "owner-b" });

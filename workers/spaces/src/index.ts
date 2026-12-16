@@ -7708,9 +7708,9 @@ app.post("/spaces/:spaceId/project-templates/:templateId/stamp", async (c) => {
 // §A1.17 Phase T1: project members (real ACL, not just presence). §A1.17 Phase T3: exclusive-
 // mode thread activation.
 app.use("/spaces/:spaceId/projects/:projectId/members", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
-app.use("/spaces/:spaceId/projects/:projectId/members", requireSpaceMembership({ GET: "member", POST: "admin" }));
+app.use("/spaces/:spaceId/projects/:projectId/members", requireSpaceMembership({ GET: "member", POST: "member" }));
 app.use("/spaces/:spaceId/projects/:projectId/members/:userId", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
-app.use("/spaces/:spaceId/projects/:projectId/members/:userId", requireSpaceMembership({ DELETE: "admin" }));
+app.use("/spaces/:spaceId/projects/:projectId/members/:userId", requireSpaceMembership({ DELETE: "member" }));
 const botOwnershipTransferInboxPath = "/spaces/:spaceId/bot-ownership-transfers";
 const botOwnershipTransferRequestPath = "/spaces/:spaceId/projects/:projectId/ownership-transfers";
 const botOwnershipTransferActionPath = "/spaces/:spaceId/bot-ownership-transfers/:transferId/:action";
@@ -7794,24 +7794,12 @@ app.get("/spaces/:spaceId/projects/:projectId/members", async (c) => {
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 
-app.post("/spaces/:spaceId/projects/:projectId/members", async (c) => {
-  const { spaceId, projectId } = c.req.param();
-  const tenantId = c.req.header("x-naelao-tenant-id") ?? getCallerIdentity(c).tenantId;
-  if (!tenantId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
-  const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  const body = await c.req.json().catch(() => ({}));
-  const res = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}/members`, "POST", JSON.stringify({ ...body, tenant_id: tenantId }));
-  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
-});
-
-app.delete("/spaces/:spaceId/projects/:projectId/members/:userId", async (c) => {
-  const { spaceId, projectId, userId } = c.req.param();
-  const tenantId = c.req.header("x-naelao-tenant-id") ?? getCallerIdentity(c).tenantId;
-  if (!tenantId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
-  const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  const res = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}`, "DELETE");
-  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
-});
+// D03.W3: bots have one owner. Member writes are retired at the route, for every caller, before any
+// Durable Object write is forwarded. Sharing a bot is a group membership instead.
+const projectMemberWriteRetired = (c: { json: (body: unknown, status: 410) => Response }) =>
+  c.json({ error_code: "project_membership_retired", message: "Bots have one owner; share through a group instead" }, 410);
+app.post("/spaces/:spaceId/projects/:projectId/members", (c) => projectMemberWriteRetired(c));
+app.delete("/spaces/:spaceId/projects/:projectId/members/:userId", (c) => projectMemberWriteRetired(c));
 
 // ── F-39: R2 workspace file viewer ─────────────────────────────────────────────
 // A project's agent writes artifacts (generated dashboards, reports, exports) into its R2

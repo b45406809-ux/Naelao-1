@@ -66,6 +66,7 @@ import { isSpaceSharedDependencyPinList, isSpaceSharedGadgetMigrationRetentionPl
   supportsVersionOnlySpaceSharedPackageUpdate } from "../extension-update-contract.js";
 import { PRODUCT_USER_CHAT_EXPORT_MAX_BYTES, PRODUCT_USER_CHAT_EXPORT_MAX_MESSAGES,
   PRODUCT_USER_CHAT_EXPORT_MAX_SESSIONS } from "../product-user-data-export.js";
+import { normalizeBotName } from "../bot-name.js";
 import { isCurrentProjectBoundExtensionUpdate, type ProjectBoundExtensionUpdateClaims } from "../project-extension-update-review.js";
 import { createSubspaceBlackboardMessage, isImmediateActiveSiblingPair, parseSubspaceResourceRef, readStoredSubspaceResourceRef,
   serializeSubspaceResourceRef, visibleSubspaceBlackboardMessages, type SubspaceResourceRef,
@@ -118,6 +119,19 @@ function normalizeBlueprintProjectKnowledgeSelections(blueprint: SpaceBlueprint,
 
 /** Agent binding for member-created bots; the same default planner the Space bot uses. */
 const DEFAULT_MEMBER_BOT_AGENT_ID = "naelao-agent";
+/** D03.W4: how long a bot ownership offer stays acceptable (see expireStaleBotOwnershipTransfers). */
+const BOT_OWNERSHIP_OFFER_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** D04.M1.1 chat kind for a thread being created. Mirrors the migration-190 mapping. */
+function chatKindForNewThread(input: { kind: string; tier: string; systemInternal: number; groupProjectIdsJson: string | null; createdBy: string | null }): "owner" | "group" | "customer" | null {
+  if (input.kind === "channel") return "customer";
+  if (input.systemInternal === 1 || input.tier === "tier_3_consult" || input.kind === "sub_agent") return null;
+  if (input.tier === "tier_4_scratchpad") return "owner";
+  if (input.tier === "tier_1_team") return "group";
+  if (input.groupProjectIdsJson !== null) return "group";
+  if (input.tier === "tier_2_task" && input.createdBy) return "owner";
+  return "group";
+}
 
 // Owner-managed access grants require fresh approval after archive recovery. Additive restore may
 // insert missing rows from old archives, so it must never replay a grant that was revoked later.
@@ -4070,6 +4084,27 @@ const MIGRATIONS: Migration[] = [
         (SELECT sm.user_id FROM space_members sm WHERE sm.space_id = projects.space_id AND sm.role = 'owner' ORDER BY sm.joined_at, sm.user_id LIMIT 1)
       ) WHERE owner_user_id IS NULL;
       CREATE INDEX IF NOT EXISTS idx_projects_owner ON projects(owner_user_id)`,
+  },
+  {
+    // D04.M1.1: chat_kind ∈ {owner, group, customer} on threads, mapped from the legacy tier/kind shape.
+    // Internal threads (tier 3 consults, sub-agents, system_internal) get NULL: they are not chat kinds.
+    // A tier-2 primary thread becomes an owner chat only when its creator is the only human author.
+    version: 190,
+    description: "threads.chat_kind (D04.M1.1) mapped from legacy thread_tier/thread_kind",
+    up: `ALTER TABLE threads ADD COLUMN chat_kind TEXT CHECK (chat_kind IN ('owner','group','customer'));
+      UPDATE threads SET chat_kind = CASE
+        WHEN thread_kind = 'channel' THEN 'customer'
+        WHEN system_internal = 1 OR thread_tier = 'tier_3_consult' OR thread_kind = 'sub_agent' THEN NULL
+        WHEN thread_tier = 'tier_4_scratchpad' THEN 'owner'
+        WHEN thread_tier = 'tier_1_team' THEN 'group'
+        WHEN group_project_ids IS NOT NULL THEN 'group'
+        WHEN thread_tier = 'tier_2_task' AND thread_kind = 'primary' AND created_by IS NOT NULL
+          AND (SELECT COUNT(DISTINCT m.author_id) FROM messages m
+               WHERE m.session_id = threads.session_id AND m.author_type = 'user' AND m.author_id IS NOT NULL
+                 AND m.author_id <> threads.created_by) = 0 THEN 'owner'
+        ELSE 'group' END
+      WHERE chat_kind IS NULL;
+      CREATE INDEX IF NOT EXISTS idx_threads_chat_kind ON threads(space_id, chat_kind);`,
   },
 ];
 
@@ -10606,6 +10641,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { error_code: "bad_request", message: bindingError },
         { status: 400 }
       );
+    // D03.M2.1: a member-created bot is named 1-80 characters after NFC normalisation.
+    if (body.created_by) {
+      const botName = normalizeBotName(body.name);
+      if (!botName.ok) return Response.json({ error_code: botName.error_code, message: botName.message }, { status: 400 });
+      body.name = botName.name;
+    }
 
     // F-33/F-35: `kind` support (default 'workspace', unchanged for existing callers). Validate
     // against the Business Feature Projects registry; role-gate feature kinds; stamp
@@ -11791,13 +11832,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       return Response.json({ error_code: "not_found", message: "Owned bot not found" }, { status: 404 });
     }
     if (!this.hasLiveSpaceMembership(project.space_id, recipient)) {
-      return Response.json({ error_code: "recipient_not_in_space", message: "The recipient must be an active member of this Space" }, { status: 400 });
+      return Response.json({ error_code: "recipient_not_in_space", message: "The recipient must be an active member of this Space" }, { status: 409 });
     }
     const members = this.isLegacySharingRetired(project.space_id) ? [] : queryAll<{ user_id: string }>(this.ctx.storage.sql as never,
       "SELECT user_id FROM project_members WHERE project_id=?", projectId);
     if (members.some((member) => member.user_id !== actor && member.user_id !== recipient)) {
       return Response.json({ error_code: "legacy_project_membership_requires_migration", message: "Resolve existing bot sharing before transferring ownership" }, { status: 409 });
     }
+    this.expireStaleBotOwnershipTransfers(projectId);
     const pending = queryOne<{ id: string }>(this.ctx.storage.sql as never,
       "SELECT id FROM bot_ownership_transfers WHERE project_id=? AND status='pending'", projectId);
     if (pending) return Response.json({ error_code: "ownership_transfer_pending" }, { status: 409 });
@@ -11809,13 +11851,33 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     return Response.json({ data: { id, project_id: projectId, recipient_user_id: recipient, status: "pending", created_at: createdAt } }, { status: 201 });
   }
 
+  /** D03.W4: an offer nobody accepts within BOT_OWNERSHIP_OFFER_TTL_MS stops being pending. The row is
+   *  closed as 'canceled' with resolved_at (the status CHECK has no 'expired' value; no schema change).
+   *  Ruling: 14 days from created_at — cost if wrong: a recipient who waits longer must get a new offer. */
+  private expireStaleBotOwnershipTransfers(projectId?: string): void {
+    const cutoff = new Date(Date.now() - BOT_OWNERSHIP_OFFER_TTL_MS).toISOString();
+    const now = new Date().toISOString();
+    if (projectId) {
+      execute(this.ctx.storage.sql as never,
+        "UPDATE bot_ownership_transfers SET status='canceled',resolved_at=? WHERE project_id=? AND status='pending' AND created_at<?",
+        now, projectId, cutoff);
+      return;
+    }
+    execute(this.ctx.storage.sql as never,
+      "UPDATE bot_ownership_transfers SET status='canceled',resolved_at=? WHERE status='pending' AND created_at<?", now, cutoff);
+  }
+
   private async actOnBotOwnershipTransfer(transferId: string, action: "accept" | "decline" | "cancel", request: Request): Promise<Response> {
     const body = await request.json<{ actor_user_id?: string }>().catch(() => ({} as { actor_user_id?: string }));
     const actor = body.actor_user_id?.trim() ?? "";
-    const transfer = queryOne<{ id: string; space_id: string; project_id: string; from_user_id: string; to_user_id: string; status: string }>(this.ctx.storage.sql as never,
-      "SELECT id,space_id,project_id,from_user_id,to_user_id,status FROM bot_ownership_transfers WHERE id=?", transferId);
+    const transfer = queryOne<{ id: string; space_id: string; project_id: string; from_user_id: string; to_user_id: string; status: string; created_at: string }>(this.ctx.storage.sql as never,
+      "SELECT id,space_id,project_id,from_user_id,to_user_id,status,created_at FROM bot_ownership_transfers WHERE id=?", transferId);
     if (!transfer || transfer.status !== "pending" || !actor || !this.hasLiveSpaceMembership(transfer.space_id, actor)) {
       return Response.json({ error_code: "not_found", message: "Pending ownership transfer not found" }, { status: 404 });
+    }
+    if (action === "accept" && Date.parse(transfer.created_at) < Date.now() - BOT_OWNERSHIP_OFFER_TTL_MS) {
+      this.expireStaleBotOwnershipTransfers(transfer.project_id);
+      return Response.json({ error_code: "ownership_transfer_expired", message: "This offer expired before it was accepted" }, { status: 409 });
     }
     if ((action === "cancel" && actor !== transfer.from_user_id) ||
         (action !== "cancel" && actor !== transfer.to_user_id)) {
@@ -15237,6 +15299,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (viewerId) {
       clauses.push("(NOT EXISTS (SELECT 1 FROM bot_group_memberships gh WHERE gh.group_thread_id=threads.id AND gh.role='host' AND gh.status='accepted') OR EXISTS (SELECT 1 FROM bot_group_memberships gm WHERE gm.group_thread_id=threads.id AND gm.bot_owner_user_id=? AND gm.status='accepted'))");
       args.push(viewerId);
+      // D04.M1.2: an owner-private (tier 4) chat is listed only to its creator, never to other members or managers.
+      clauses.push("(thread_tier IS NOT 'tier_4_scratchpad' OR created_by = ?)");
+      args.push(viewerId);
     } else {
       clauses.push("NOT EXISTS (SELECT 1 FROM bot_group_memberships gh WHERE gh.group_thread_id=threads.id AND gh.role='host' AND gh.status='accepted')");
     }
@@ -16196,18 +16261,28 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     }
     // A person's primary chat with the Space bot is private to them by default (it replaces the
     // per-user Space Assistant session); an explicit thread_tier still wins.
-    const spaceBotPrimary = kind === "primary" && !body.thread_tier && Boolean(body.created_by ?? body.user_id) && Boolean(body.project_id) &&
-      Boolean(queryOne(this.ctx.storage.sql as never, "SELECT 1 AS found FROM projects WHERE id = ? AND role = 'space'", body.project_id));
-    const tier = body.thread_tier ?? (kind === "sub_agent" ? "tier_3_consult" : spaceBotPrimary ? "tier_4_scratchpad" : "tier_2_task");
+    // D04.M1.2 fail-closed default: a thread created without an explicit tier is private to its
+    // creator (or to the bot owner when the caller has no user, e.g. an API key or workflow), so it
+    // is never visible to other members by accident. Sub-agent threads keep their consult tier.
+    // Group threads (group_project_ids) are shared by definition and keep the shared tier.
+    const isGroupThread = body.group_project_ids !== undefined && body.group_project_ids !== null;
+    const tier = body.thread_tier ?? (kind === "sub_agent" ? "tier_3_consult" : isGroupThread ? "tier_2_task" : "tier_4_scratchpad");
     const validTiers = ["tier_1_team", "tier_2_task", "tier_3_consult", "tier_4_scratchpad"];
     if (!validTiers.includes(tier)) {
       return Response.json({ error_code: "bad_request", message: "invalid thread_tier" }, { status: 400 });
     }
-    const createdBy = body.created_by ?? body.user_id ?? null;
+    let createdBy = body.created_by ?? body.user_id ?? null;
+    if (!createdBy && body.thread_tier === undefined && tier === "tier_4_scratchpad" && body.project_id) {
+      // D04.M1.2: no caller identity on a defaulted private thread -> owned by the bot owner.
+      createdBy = queryOne<{ owner_user_id: string | null }>(this.ctx.storage.sql as never,
+        "SELECT COALESCE(owner_user_id, created_by) AS owner_user_id FROM projects WHERE id = ?", body.project_id)?.owner_user_id ?? null;
+    }
     if (body.group_project_ids !== undefined && body.group_project_ids !== null && this.isLegacySharingRetired(body.space_id)) {
       return Response.json({ error_code: "legacy_sharing_retired", message: "Legacy group chat membership is retired; use bot group invitations" }, { status: 409 });
     }
-    if (tier === "tier_4_scratchpad" && !createdBy) {
+    // An explicit private tier needs a creator here. A defaulted private tier is checked after the
+    // project is validated (below), so an unknown project still answers 404 first.
+    if (tier === "tier_4_scratchpad" && !createdBy && body.thread_tier !== undefined) {
       return Response.json({ error_code: "bad_request", message: "Scratchpads require a creating user" }, { status: 400 });
     }
     if (Array.isArray(body.group_project_ids) && typeof body.group_project_ids[0] === "string") {
@@ -16239,6 +16314,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       ) {
         return Response.json({ error_code: "not_found", message: "Project not found" }, { status: 404 });
       }
+    }
+    // D04.M1.2: a defaulted private thread with no caller and no bot owner has no one to be private to.
+    if (tier === "tier_4_scratchpad" && !createdBy && body.thread_tier === undefined) {
+      return Response.json({ error_code: "thread_kind_required", message: "Pass thread_tier, or a created_by user, for a private thread" }, { status: 400 });
     }
     if (body.parent_thread_id) {
       const parent = queryOne<{ space_id: string; project_id: string | null; status: string }>(
@@ -16341,6 +16420,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         groupProjectIdsJson,
         clientEncrypted
       );
+      execute(this.ctx.storage.sql as never, "UPDATE threads SET chat_kind = ? WHERE id = ?",
+        chatKindForNewThread({ kind, tier, systemInternal, groupProjectIdsJson, createdBy }), id);
       await fireCreated(id, body.project_id ?? null);
       const row = queryOne(
         this.ctx.storage.sql as never,
@@ -16394,6 +16475,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         groupProjectIdsJson,
         clientEncrypted
       );
+      execute(this.ctx.storage.sql as never, "UPDATE threads SET chat_kind = ? WHERE id = ?",
+        chatKindForNewThread({ kind, tier, systemInternal, groupProjectIdsJson, createdBy }), id);
       await fireCreated(id, body.project_id ?? null);
     }
     const row = queryOne(
