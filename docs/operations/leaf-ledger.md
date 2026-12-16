@@ -8,7 +8,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 
 | Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| W1 | 45 | 0 | 0 | 0 | 45 | 0 | 0% |
+| W1 | 45 | 9 | 4 | 1 | 27 | 4 | 20% |
 | W2 | 49 | 17 | 6 | 1 | 0 | 25 | 35% |
 | W3 | 32 | 2 | 1 | 0 | 0 | 29 | 6% |
 | W4 | 45 | 0 | 0 | 0 | 0 | 45 | 0% |
@@ -17,7 +17,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W7 | 27 | 0 | 0 | 0 | 0 | 27 | 0% |
 | W8 | 19 | 0 | 0 | 0 | 0 | 19 | 0% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 19 | 7 | 1 | 45 | 246 | 6% |
+| **All** | 318 | 28 | 11 | 2 | 27 | 250 | 9% |
 
 ## W1
 
@@ -40,24 +40,24 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D06.8.15 | D06 | 2978 | Replace `grounded_answer` with OpenRouter web plugin on GLM or remove the op |  | verify |  |
 | D06.8.16 | D06 | 2980 | Update `ai-client.ts` header to the owner decision (no Workers AI) |  | verify |  |
 | D06.8.17 | D06 | 2981 | Fault-injection replay suite D06-B5 |  | verify |  |
-| D08.8.1 | D08 | 3307 | Build shell-compat corpus generator (`scripts/gen-shell-compat.mjs`) and fixtures |  | verify |  |
-| D08.8.2 | D08 | 3308 | Differential test `just-bash-compat.test.ts` against both shells |  | verify |  |
-| D08.8.3 | D08 | 3310 | NPR6 live proof (blocked on owner/NQA02 gate per queue) → then production flag (NPR7) |  | verify |  |
-| D08.8.4 | D08 | 3312 | Classify on AST instead of regex (`execution-ladder.ts`) |  | verify |  |
-| D08.8.5 | D08 | 3313 | Cache pip deps per container (`code-exec.ts` PYTHON_HARNESS venv keyed by sorted deps) |  | verify |  |
-| D08.8.6 | D08 | 3315 | Roster/native tool name test (D08.M6.a); fix brief wording to name real callable syntax |  | verify |  |
-| D08.8.7 | D08 | 3317 | Add `workers/sandboxes/src/routes.test.ts` covering all 34 routes' auth/tenant/idempotency |  | verify |  |
-| D08.8.8 | D08 | 3318 | Modal host spec-validation tests (`host.test.ts` exists? add cases) |  | verify |  |
-| D08.8.9 | D08 | 3319 | Persistent cwd/env across Bash calls in tier 1 (run-scoped) |  | verify |  |
-| D08.8.10 | D08 | 3320 | Retire `virtual-posix.ts` after production flag flip and a week without escalations regressions. | production flag flip and a week without escalation | verify |  |
-| D08b.8.1 | D08b | 3531 | Add `workers/browser/src/index.test.ts` (auth, tenant, op allowlist, body limit) |  | verify |  |
-| D08b.8.2 | D08b | 3532 | Add `cloudflare-web-search.test.ts` and provider-selection tests |  | verify |  |
-| D08b.8.3 | D08b | 3533 | Fix or remove `grounded_answer` (shared with D06.8 step 15). |  | verify |  |
-| D08b.8.4 | D08b | 3534 | Build the local fixture website and T1 browser tests (form, Enter, 200 assets, injection) |  | verify |  |
-| D08b.8.5 | D08b | 3536 | Add `press` action and paginated observation in `BrowserSessionDO.ts` + `assertBrowserAction` |  | verify |  |
-| D08b.8.6 | D08b | 3538 | Third-party request handling |  | verify |  |
-| D08b.8.7 | D08b | 3540 | Researcher citation trace check in `workers/eval/src/trace-checks.ts` (cited URL ∈ fetched URLs) |  | verify |  |
-| D08b.8.8 | D08b | 3541 | Run D08b-B5 then D08b-B2 (T4 with browser-use locally) |  | verify |  |
+| D08.8.1 | D08 | 3307 | Build shell-compat corpus generator (`scripts/gen-shell-compat.mjs`) and fixtures |  | partial | corpus and generator exist; no consumer (D08.8.2) |
+| D08.8.2 | D08 | 3308 | Differential test `just-bash-compat.test.ts` against both shells |  | open | needs differential test over cases.json |
+| D08.8.3 | D08 | 3310 | NPR6 live proof (blocked on owner/NQA02 gate per queue) → then production flag (NPR7) |  | open | staging NPR6 retry: settle reservation npr6-item9-staging-2026-12-11 first |
+| D08.8.4 | D08 | 3312 | Classify on AST instead of regex (`execution-ladder.ts`) |  | partial | AST classifier 30/30; false-escalation metric not met (45 parser throws on corpus) |
+| D08.8.5 | D08 | 3313 | Cache pip deps per container (`code-exec.ts` PYTHON_HARNESS venv keyed by sorted deps) |  | open | no pip venv cache keyed by deps; T0 then implement |
+| D08.8.6 | D08 | 3315 | Roster/native tool name test (D08.M6.a); fix brief wording to name real callable syntax |  | partial | roster T0 5/5; T3 n=10 live not run (spend ledger) |
+| D08.8.7 | D08 | 3317 | Add `workers/sandboxes/src/routes.test.ts` covering all 34 routes' auth/tenant/idempotency |  | closed | verified: sandboxes routes 105/105; modal-host 85/85 |
+| D08.8.8 | D08 | 3318 | Modal host spec-validation tests (`host.test.ts` exists? add cases) |  | closed | verified: sandboxes routes 105/105; modal-host 85/85 |
+| D08.8.9 | D08 | 3319 | Persistent cwd/env across Bash calls in tier 1 (run-scoped) |  | partial | cwd/export T0 passes; staging item 9 unverified after 2026-12-11 failure |
+| D08.8.10 | D08 | 3320 | Retire `virtual-posix.ts` after production flag flip and a week without escalations regressions. | production flag flip and a week without escalation | blocked | production JUST_BASH_ENABLED flip by owner after clean NPR6 proof and a clean week |
+| D08b.8.1 | D08b | 3531 | Add `workers/browser/src/index.test.ts` (auth, tenant, op allowlist, body limit) |  | closed | verified: browser 44/44, fixture site 7/7, web-search T0 5/5, trace-checks 8/8 |
+| D08b.8.2 | D08b | 3532 | Add `cloudflare-web-search.test.ts` and provider-selection tests |  | closed | verified: browser 44/44, fixture site 7/7, web-search T0 5/5, trace-checks 8/8 |
+| D08b.8.3 | D08b | 3533 | Fix or remove `grounded_answer` (shared with D06.8 step 15). |  | closed | verified: browser 44/44, fixture site 7/7, web-search T0 5/5, trace-checks 8/8 |
+| D08b.8.4 | D08b | 3534 | Build the local fixture website and T1 browser tests (form, Enter, 200 assets, injection) |  | closed | verified: browser 44/44, fixture site 7/7, web-search T0 5/5, trace-checks 8/8 |
+| D08b.8.5 | D08b | 3536 | Add `press` action and paginated observation in `BrowserSessionDO.ts` + `assertBrowserAction` |  | closed | verified: browser 44/44, fixture site 7/7, web-search T0 5/5, trace-checks 8/8 |
+| D08b.8.6 | D08b | 3538 | Third-party request handling |  | closed | verified: browser 44/44, fixture site 7/7, web-search T0 5/5, trace-checks 8/8 |
+| D08b.8.7 | D08b | 3540 | Researcher citation trace check in `workers/eval/src/trace-checks.ts` (cited URL ∈ fetched URLs) |  | closed | verified: browser 44/44, fixture site 7/7, web-search T0 5/5, trace-checks 8/8 |
+| D08b.8.8 | D08b | 3541 | Run D08b-B5 then D08b-B2 (T4 with browser-use locally) |  | open | browser-use not installed; B5 then B2 benchmark under spend ledger |
 | D10.8.2 | D10 | 4114 | `billing-core` |  | verify |  |
 | D10.8.3 | D10 | 4115 | Decision settlement writes `charge_micros` with margin; fix `decision-usage.ts` to share the converter |  | verify |  |
 | D10.8.5 | D10 | 4117 | Fix display (`getUsageForWindow`) to use the same predicate as admission |  | verify |  |
