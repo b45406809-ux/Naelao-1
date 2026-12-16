@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0346_product_account_security_journal_products_tenant",
+  "requiredSchemaVersion": "0352_run_timeline_steps",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1387,6 +1387,30 @@
     {
       "filename": "0346_product_account_security_journal_products_tenant.sql",
       "sha256": "d37b4f6ada98a8762761151d6647b4b5816000885bba66eafc3f60490ffe768a"
+    },
+    {
+      "filename": "0347_builder_totp.sql",
+      "sha256": "8402708ccfdc823028938ed379aa206a1802f35b75352c6cf7c75a0367aaf769"
+    },
+    {
+      "filename": "0348_space_ownership_transfers.sql",
+      "sha256": "d319bb874ee42b30d4ebfd23b2bcfa7c05f4f9f3e133c3afb04362fedd78171a"
+    },
+    {
+      "filename": "0349_notification_preferences.sql",
+      "sha256": "b10de2eac6084285cf25b47e0a5dff6a6b6a97de023c174a7628e02b62a339f6"
+    },
+    {
+      "filename": "0350_email_sender_auth.sql",
+      "sha256": "d736bced39c7b2c8e4b89cb6a87bb2eed71f81a2127d68c60f3e93bb66efcdba"
+    },
+    {
+      "filename": "0351_credential_allowed_hosts.sql",
+      "sha256": "fa900b3ea3fe83197a18ca67ceaf2fc1e9c83ac8c691d6807333c16ef8be573d"
+    },
+    {
+      "filename": "0352_run_timeline_steps.sql",
+      "sha256": "0503fa1ff206d2ebccf1a27cb804f69b586b106f62c3bfb7824a4fec2e6ee742"
     }
   ]
 }
