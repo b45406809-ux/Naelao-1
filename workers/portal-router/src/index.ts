@@ -212,7 +212,14 @@ function proxyToPortal(c: Context<{ Bindings: Env }>, mapping: DomainMapping, ho
   originalUrl.protocol = portalOrigin.protocol;
   originalUrl.port = portalOrigin.port;
 
-  const upstreamHeaders = new Headers(c.req.raw.headers);
+  // D15.M7.2: the client's own identity headers and cookies belong to the API domain, not the portal.
+  // Forwarding them would let a visitor forge x-naelao-* identity or replay session cookies upstream.
+  const upstreamHeaders = new Headers();
+  for (const [name, value] of c.req.raw.headers) {
+    const lower = name.toLowerCase();
+    if (lower.startsWith("x-naelao-") || lower === "cookie" || lower === "host") continue;
+    upstreamHeaders.append(name, value);
+  }
   upstreamHeaders.set("x-naelao-space-id", mapping.spaceId);
   upstreamHeaders.set("x-naelao-tenant-id", mapping.tenantId);
   upstreamHeaders.set("x-naelao-portal-host", host);
@@ -221,18 +228,10 @@ function proxyToPortal(c: Context<{ Bindings: Env }>, mapping: DomainMapping, ho
     method: c.req.method,
     headers: upstreamHeaders,
     body: c.req.raw.body,
-    redirect: "follow",
+    // Portal redirects go back to the browser unchanged; the router never follows them upstream.
+    redirect: "manual",
   }));
 }
-
-// GET / — route verified product-portal domains. Storefront and checkout routes were removed;
-// domain-specific commerce belongs to installed extensions or connected services.
-app.get("/", async (c) => {
-  const host = c.req.header("host") ?? "";
-  const portal = await resolvePortal(host, c.env);
-  if (portal) return proxyToPortal(c, portal, host);
-  return c.html("<h1>Not found</h1>", 404);
-});
 
 // ALL /proxy — explicit product-portal ingress (kept for direct/rewritten routing).
 // In production this worker sits behind *.naelao.app and any verified custom domains.
@@ -243,6 +242,16 @@ app.all("/proxy", async (c) => {
     return c.json({ error_code: "not_found", message: "Portal not found for this domain" }, 404);
   }
   return proxyToPortal(c, mapping, host);
+});
+
+// ALL * — every path on a verified product-portal host is proxied (D15.M7.2). Storefront and checkout
+// routes were removed; domain-specific commerce belongs to installed extensions or connected services.
+// Registered after the internal routes above, so those keep precedence. Unknown hosts get a 404 on every path.
+app.all("*", async (c) => {
+  const host = c.req.header("host") ?? "";
+  const portal = await resolvePortal(host, c.env);
+  if (portal) return proxyToPortal(c, portal, host);
+  return c.html("<h1>Not found</h1>", 404);
 });
 
 app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));

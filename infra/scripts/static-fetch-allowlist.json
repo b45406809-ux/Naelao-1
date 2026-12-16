@@ -1,0 +1,198 @@
+{
+  "_meta": {
+    "rule": "D14-06 (master spec line 5698)",
+    "note": "Ratchet baseline. A file listed here may keep up to maxCalls dynamic fetch calls. Lower maxCalls or remove entries as callers migrate to guardedFetch; never raise maxCalls for new code."
+  },
+  "entries": [
+    {
+      "path": "packages/agent-sdk/src/avos-features.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "packages/agentport-cli/src/agentport.js",
+      "maxCalls": 2,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "packages/billing-core/src/index.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "packages/billing-core/src/providers/lemon-squeezy.ts",
+      "maxCalls": 6,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "packages/billing-core/src/providers/whop-platform-plan.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "packages/bridge/src/runtime.mjs",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "packages/client-sdk/src/index.ts",
+      "maxCalls": 2,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "packages/llm-gateway/src/gateway.ts",
+      "maxCalls": 2,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "packages/webhooks/src/index.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/agents/src/communications/agentmail.ts",
+      "maxCalls": 2,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/agents/src/communications/higgsfield.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/agents/src/communications/providers/agentmail.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/agents/src/connectors/composio.ts",
+      "maxCalls": 5,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/agents/src/connectors/oauth.ts",
+      "maxCalls": 3,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/agents/src/connectors/pipedream.ts",
+      "maxCalls": 4,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/agents/src/do/TaskDO.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/agents/src/index.ts",
+      "maxCalls": 10,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/agents/src/script-engine/observe.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/agents/src/script-engine/package-egress.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/agents/src/script-engine/prebuilt/code-exec.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/analytics/src/query.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/assistant/src/index.ts",
+      "maxCalls": 2,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/billing/src/index.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/billing/src/ls-products.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/billing/src/payout-reconciliation.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/connector-gumroad/src/index.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/connector-whop/src/index.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/credentials/src/index.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/knowledge/src/index.ts",
+      "maxCalls": 4,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/mcp-hub/src/composio.ts",
+      "maxCalls": 2,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/mcp-hub/src/index.ts",
+      "maxCalls": 5,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/mcp-hub/src/pipedream.ts",
+      "maxCalls": 4,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/notifications/src/index.ts",
+      "maxCalls": 7,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/portal-router/src/index.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/spaces/src/cf-saas.ts",
+      "maxCalls": 3,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/spaces/src/do/TransactionCoordinatorDO.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/spaces/src/product-end-user-routes.ts",
+      "maxCalls": 2,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/threads/src/index.ts",
+      "maxCalls": 1,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    }
+  ]
+}

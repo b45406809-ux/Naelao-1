@@ -9,6 +9,7 @@ import { listPlatformNotifications, markPlatformNotificationRead } from "./platf
 import { isErasureLifecycleAccess, isTenantActive } from "./tenant-status";
 import { evictProductSessionToken, productSessionCacheKey, resolveProductSessionCached } from "./product-session-cache";
 import { stripNaelaoRequestHeaders } from "./naelao-header-strip.js";
+import { signWsTicket, WS_TICKET_TTL_SECONDS } from "./ws-ticket";
 export { RateLimitDO } from "./RateLimitDO";
 
 export interface Env {
@@ -1679,6 +1680,26 @@ api.all("/spaces/:spaceId/credentials/:credId", async (c) =>
 api.post("/spaces/:spaceId/sessions/:sessionId/voice-ticket", async (c) =>
   proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
 );
+
+// D14-01b: mint the WebSocket ticket the ws-gateway requires on upgrade. The router issues it only
+// to a verified caller with a Space membership row in the claimed tenant; the ticket binds that
+// tenant, Space and user and expires after WS_TICKET_TTL_SECONDS.
+api.post("/spaces/:spaceId/ws-ticket", async (c) => {
+  const claims = c.get("claims");
+  const spaceId = c.req.param("spaceId");
+  if (!claims || !spaceId) return c.json({ error_code: "unauthorized", message: "Authentication required" }, 401);
+  const member = await c.env.PLATFORM_DB.prepare(
+    `SELECT sm.role
+       FROM spaces s
+       JOIN space_members sm ON sm.space_id = s.id
+      WHERE s.id = ? AND s.tenant_id = ? AND s.status != 'deleted'
+        AND sm.end_user_id = ? AND sm.suspended_at IS NULL`
+  ).bind(spaceId, claims.tid, claims.sub).first<{ role: string }>();
+  if (!member) return c.json({ error_code: "forbidden", message: "Not a member of this Space" }, 403);
+  const expiresAt = Math.floor(Date.now() / 1000) + WS_TICKET_TTL_SECONDS;
+  const ticket = await signWsTicket(c.env.PLATFORM_SECRET, { tenantId: claims.tid, spaceId, userId: claims.sub }, expiresAt);
+  return c.json({ ticket, expires_at: expiresAt });
+});
 api.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   const claims = c.get("claims");
   let preferredLanguage: string | null = null;

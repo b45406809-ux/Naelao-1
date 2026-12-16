@@ -125,6 +125,22 @@ app.use(
     (c) => (c as unknown as { env: ArtifactEnv }).env.PLATFORM_SECRET
   )
 );
+// D15-06: the HMAC token proves the tenant, not that the path's space belongs to it. Every
+// space-scoped route verifies space↔tenant against the platform database before touching storage.
+// A foreign or unknown space is reported as not found, never as forbidden, so it is not enumerable.
+async function requireSpaceOwnedByTenant(
+  c: Context<{ Bindings: ArtifactEnv }>,
+  next: () => Promise<void>
+): Promise<void> {
+  const tenantId = requireTenant(c);
+  const spaceId = c.req.param("spaceId") ?? "";
+  const space = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id=? AND tenant_id=?")
+    .bind(spaceId, tenantId).first();
+  if (!space) throw notFound("Space");
+  await next();
+}
+app.use("/spaces/:spaceId/artifacts", requireSpaceOwnedByTenant);
+app.use("/spaces/:spaceId/artifacts/*", requireSpaceOwnedByTenant);
 
 // Repository operations are routed to exactly one Durable Object per tenant/space/project. The
 // caller cannot select a DO id or R2 prefix directly; both are derived from authenticated scope.
@@ -136,6 +152,7 @@ app.use(
     (c) => (c as unknown as { env: ArtifactEnv }).env.PLATFORM_SECRET
   )
 );
+app.use("/spaces/:spaceId/projects/:projectId/repository/*", requireSpaceOwnedByTenant);
 app.post(
   "/spaces/:spaceId/projects/:projectId/repository/mount-token",
   async (c) => {

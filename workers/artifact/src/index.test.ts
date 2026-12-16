@@ -1,8 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { mintInternalToken } from "@naelao/http";
+import { createFakeD1 } from "../../../tests/stubs/d1-sqlite.js";
 import worker, { type ArtifactEnv } from "./index.js";
 
 const platformSecret = "artifact-list-test-secret";
+
+// Space-to-tenant verification (D15-06) reads the platform database before any artifact handler runs.
+function platformDb() {
+  return createFakeD1([
+    "CREATE TABLE spaces(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, status TEXT NOT NULL)",
+    "INSERT INTO spaces VALUES('space-1','tenant-1','active')",
+  ]);
+}
 
 function object(index: number) {
   return {
@@ -27,6 +36,7 @@ describe("Artifact list pagination", () => {
     const env = {
       ENVIRONMENT: "test",
       PLATFORM_SECRET: platformSecret,
+      PLATFORM_DB: platformDb(),
       ARTIFACT_BUCKET: { put } as unknown as R2Bucket,
     } as ArtifactEnv;
     const token = await mintInternalToken(platformSecret, "tenant-1");
@@ -45,6 +55,7 @@ describe("Artifact list pagination", () => {
     const env = {
       ENVIRONMENT: "test",
       PLATFORM_SECRET: platformSecret,
+      PLATFORM_DB: platformDb(),
       ARTIFACT_BUCKET: { put } as unknown as R2Bucket,
     } as ArtifactEnv;
     const token = await mintInternalToken(platformSecret, "tenant-1");
@@ -77,6 +88,7 @@ describe("Artifact list pagination", () => {
     const env = {
       ENVIRONMENT: "test",
       PLATFORM_SECRET: platformSecret,
+      PLATFORM_DB: platformDb(),
       ARTIFACT_BUCKET: { list } as unknown as R2Bucket,
     } as ArtifactEnv;
 
@@ -100,6 +112,7 @@ describe("Artifact list pagination", () => {
     const env = {
       ENVIRONMENT: "test",
       PLATFORM_SECRET: platformSecret,
+      PLATFORM_DB: platformDb(),
       ARTIFACT_BUCKET: { list } as unknown as R2Bucket,
     } as ArtifactEnv;
 
@@ -119,6 +132,7 @@ describe("Artifact list pagination", () => {
     const env = {
       ENVIRONMENT: "test",
       PLATFORM_SECRET: platformSecret,
+      PLATFORM_DB: platformDb(),
       ARTIFACT_BUCKET: {
         list: async () => ({ objects: [stored], truncated: false }),
         get: async () => stored,

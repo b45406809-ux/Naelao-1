@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { mintInternalToken } from "@naelao/http";
+import { createFakeD1 } from "../../../tests/stubs/d1-sqlite.js";
 import artifactWorker from "./index.js";
 
 describe("artifact request body bounds", () => {
@@ -24,6 +25,10 @@ describe("artifact request body bounds", () => {
       request,
       {
         PLATFORM_SECRET: secret,
+        PLATFORM_DB: createFakeD1([
+          "CREATE TABLE spaces(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, status TEXT NOT NULL)",
+          "INSERT INTO spaces VALUES('space-a','tenant-a','active')",
+        ]),
         ARTIFACT_BUCKET: { put } as never,
       } as never,
     );
