@@ -1,3 +1,13 @@
+### 2026-12-16 — W1 — integrated open PR branches into the W1 branch (owner request: "merge all to default branch")
+Base: `bf0402380`; merges: `codex/w1-stream-tenant-ownership` (#112), `dot/w1-worker-result-ack` (#114), `dot/w1-eval-trace-only` (#115), `dot/w1-block-legacy-live-matrix` (#116), `dot/w1-approval-held-goal-recovery` (#113). Evidence: local, model-free.
+Passed: full `workers/agents` vitest suite 441/441 test files; `workers/eval` 3/3 files; `git diff --check` clean; agents `tsc` shows no errors outside `src/communications/`.
+Conflicts: queue entries kept from both sides. Route test kept the W1 harness and added the PR's cross-tenant test. For #113 vs the D-076 fix on `goal-dag.ts`, kept the PR's single implementation (adds runtime metrics, decision and verification guards, and a save on recovery); my three regression tests remain.
+Environment: built local `dist` for `packages/*` lacking it (tsc only, not committed).
+Defects: none new; CI benchmark assertions remain open.
+Rulings: merged all five PRs as instructed; #113's implementation supersedes the earlier D-076 change — cost if wrong: the superseded hunk's tests are the only check on the non-PR variant.
+Remains: PRs #112–#116 are still open on GitHub and need closing by the owner's choice.
+Next action: planner wake/completion fixture for a single original-chat publication.
+
 ### 2026-12-16 — W1/D06/D06.M6.3 — D-076 approval-held re-entry reconciliation
 Base: `bf0402380ceb1a7873ff6e5004b0de0eddd3c4de`. Evidence: local/model-free (no live model, no deploy).
 Passed: `goal-dag.test.ts` + `delegated-worker-approval-resume.test.ts` 71/71 (68 baseline + 3 new). New test "reconciles an approval-held review on explicit re-entry only with a matching confirmed receipt" was red before the fix (0 recover calls) and is green after. Negative tests (no receipt keeps review open with dependents blocked; different-worker receipt rejected) pass before and after. `git diff --check` passed. `tsc --noEmit` reports 7 errors, all in `src/communications/*` (missing `@agentport/sdk` build), none in `script-engine/goal-dag.ts`.
@@ -32,6 +42,15 @@ Rulings: Retire both entry points without an opt-out and keep the historical bod
 Outside changes seen: based on default `bf0402380`; indexed exact-name caller search found one helper invoking the other, no workflow caller.
 Remains: PR review, authorized GLM-only staging benchmarks, measured model/cost receipts, and W1 closeout.
 Next action: use only the master-spec staging benchmark and spend-ledger process; verify #115’s trace-only guard before paid work.
+### 2026-12-15 — W1/D06/D06.M6.3 — Recover an approval-held worker on explicit goal re-entry
+Base: `bf0402380ceb1a7873ff6e5004b0de0eddd3c4de`; this checkpoint contains the change. Evidence: local/model-free.
+Passed: 103/103 goal-DAG, delegated approval resume, and delegation admission tests; inventory check and git diff --check.
+Metrics: one matching successful receipt recovered, verified, and persisted without a second worker dispatch; three incomplete, absent or mismatched receipts stayed on review. An uncertain required verifier also preserved review.
+Defects: D-076 remains open for automatic planner wake and publication into the original chat. This change only handles explicit re-entry with the same journal.
+Rulings: Recover only an approval-held result for the same worker and keep existing decision and verification gates — prevents a general review retry or cancellation bypass — cost if wrong: an unsupported recovery shape stays held, or a separate wake path still needs repair.
+Outside changes seen: none after the verified base.
+Remains: prove automatic dispatch to the correct planner and published chat answer, and verify staging.
+Next action: check exact CI and staging; trace the continuation trigger and test its original-chat delivery when the staging gates admit it.
 
 ### 2026-12-15 — W1/D06/D06.M6.3 — Isolate approval-held goal recovery
 Commit: `7b69b26d6639ced2c398d8ae494aee750f5a5d4e`  Evidence: local/model-free; staging deployment only.

@@ -23,6 +23,47 @@ describe("durable goal DAG", () => {
     const graph = await executeGoalDag([task("a"), task("b"), task("c", ["a"])], parallel.host);
     expect(graph.routing).toEqual({ mode: "parallel", taskCount: 3, selectedConcurrency: 3, hostConcurrencyCeiling: 4 });
   });
+  it("recovers a completed approval-held worker once on explicit goal re-entry without dispatching it again", async () => {
+    const f = fixture();
+    f.host.taskBlackboardEnabled = false;
+    f.host.launch = vi.fn(async (_task, id) => ({ id, ok: false, status: "awaiting_human_input" }));
+    const held = await executeGoalDag([task("a")], f.host);
+    expect(held.tasks.a).toMatchObject({ status: "needs_review", result: { status: "awaiting_human_input" } });
+    f.host.recover = vi.fn(async id => ({ id, ok: true, output: "approved result" }));
+    f.host.verify = vi.fn(async () => ({ outcome: "passed" as const, reason: "verified" }));
+    const resumed = await executeGoalDag([task("a")], f.host);
+    expect(resumed.tasks.a).toMatchObject({ status: "completed", result: { output: "approved result" } });
+    expect(f.snapshot().tasks.a?.status).toBe("completed");
+    await executeGoalDag([task("a")], f.host);
+    expect(f.host.recover).toHaveBeenCalledExactlyOnceWith("worker:a");
+    expect(f.host.verify).toHaveBeenCalledTimes(1);
+    expect(f.host.launch).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    undefined,
+    { id: "worker:other", ok: true, status: "done" },
+    { id: "worker:a", ok: false, status: "awaiting_human_input" },
+  ])("preserves an approval hold without a matching successful receipt: %j", async receipt => {
+    const f = fixture({ tasks: { a: { status: "needs_review", workerId: "worker:a",
+      result: { id: "worker:a", ok: false, status: "awaiting_human_input" },
+    } } });
+    f.host.recover = vi.fn(async () => receipt);
+    const result = await executeGoalDag([task("a")], f.host);
+    expect(result.tasks.a).toMatchObject({ status: "needs_review", result: { status: "awaiting_human_input" } });
+    expect(f.host.launch).not.toHaveBeenCalled();
+  });
+  it("keeps recovered work under review when the required verification cannot confirm it", async () => {
+    const f = fixture({ verificationRequired: true, tasks: { a: { status: "needs_review", workerId: "worker:a",
+      result: { id: "worker:a", ok: false, status: "awaiting_human_input" },
+    } } });
+    f.host.recover = vi.fn(async id => ({ id, ok: true, status: "done" }));
+    f.host.verify = vi.fn(async () => ({ outcome: "uncertain" as const, reason: "missing evidence" }));
+    const result = await executeGoalDag([task("a")], f.host);
+    expect(result.tasks.a).toMatchObject({ status: "needs_review", verification: { outcome: "uncertain" } });
+    await executeGoalDag([task("a")], f.host);
+    expect(f.host.recover).toHaveBeenCalledTimes(1);
+    expect(f.host.launch).not.toHaveBeenCalled();
+  });
   it("recomputes the topology ceiling from current host policy on resume", async () => {
     const resumed = fixture({ routing: { mode: "parallel", taskCount: 2, selectedConcurrency: 4, hostConcurrencyCeiling: 4 }, tasks: { a: { status: "pending", workerId: "worker:a" }, b: { status: "pending", workerId: "worker:b" } } });
     resumed.host.concurrency = 1;
