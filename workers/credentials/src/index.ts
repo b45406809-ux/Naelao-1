@@ -20,7 +20,7 @@ import { badRequest, errorResponse, forbidden, mintInternalToken, notFound, requ
 import { decryptAuthenticated, encryptAuthenticated, generateDek, unwrapDek, wrapDek, type EncryptedEnvelope } from "@naelao/crypto";
 import { Hono } from "hono";
 import { authorizeEgressRedirect, authorizeEgressUrl, isSpaceNetworkEgressDenied, readSpaceEgressPolicy, scanAndScrubEgress } from "@naelao/security";
-import { credentialHostAllowed, parseAllowedHostsJson } from "./credential-host-binding.js";
+import { credentialHostAllowed, normalizeAllowedHosts, parseAllowedHostsJson } from "./credential-host-binding.js";
 
 const OPENROUTER_MODEL_ENDPOINTS = new Set([
   "/api/v1/chat/completions",
@@ -812,6 +812,7 @@ app.post("/spaces/:spaceId/credentials", async (c) => {
     project_id?: string;
     is_override?: boolean;
     shared_with_user_ids?: string[] | null;
+    allowed_hosts?: string[];
   };
   try {
     const parsed: unknown = await c.req.json();
@@ -853,6 +854,13 @@ app.post("/spaces/:spaceId/credentials", async (c) => {
     throw forbidden("Only owner/admin may set a business-shared credential or override");
   }
   const sharedWithUserIds = validateSharedUserIds(body.shared_with_user_ids);
+  // D11.8.3: optional exact-host list. Omitted on a re-save keeps the stored list.
+  let allowedHostsJson: string | null = null;
+  if (body.allowed_hosts !== undefined) {
+    const hostList = normalizeAllowedHosts(body.allowed_hosts);
+    if (!hostList.ok) throw badRequest(hostList.reason);
+    allowedHostsJson = JSON.stringify(hostList.hosts);
+  }
   if (sharedWithUserIds !== null) {
     if (scope !== "space" || isOverride || projectId) {
       throw badRequest("shared_with_user_ids is only valid with scope='space' and is_override=false");
@@ -883,9 +891,10 @@ app.post("/spaces/:spaceId/credentials", async (c) => {
       : "(space_id, name) WHERE scope = 'space' AND project_id IS NULL";
   await c.env.PLATFORM_DB.prepare(
     `INSERT INTO space_credentials
-       (id, space_id, tenant_id, name, scope, user_id, project_id, is_override, shared_with_user_ids, encrypted_value, iv, key_version, description, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (id, space_id, tenant_id, name, scope, user_id, project_id, is_override, shared_with_user_ids, encrypted_value, iv, key_version, description, created_by, created_at, updated_at, allowed_hosts_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT ${conflictTarget} DO UPDATE SET
+       allowed_hosts_json = COALESCE(excluded.allowed_hosts_json, space_credentials.allowed_hosts_json),
        is_override = excluded.is_override,
        shared_with_user_ids = excluded.shared_with_user_ids,
        encrypted_value = excluded.encrypted_value,
@@ -910,7 +919,8 @@ app.post("/spaces/:spaceId/credentials", async (c) => {
       body.description ?? null,
       userId,
       now,
-      now
+      now,
+      allowedHostsJson
     )
     .run();
 
@@ -918,6 +928,7 @@ app.post("/spaces/:spaceId/credentials", async (c) => {
     {
       id,
       name: body.name,
+      allowed_hosts: allowedHostsJson ? JSON.parse(allowedHostsJson) as string[] : null,
       scope: projectId ? "project" : scope,
       credential_scope: credentialScopeForRow({ scope, project_id: projectId ?? null }),
       project_id: projectId ?? null,
@@ -1079,11 +1090,13 @@ app.post("/v1/internal/spaces/:spaceId/credentials/:name/plaintext", async (c) =
   let onBehalfOfUserId: string | null = null;
   let requestedProjectId: string | undefined;
   let preferScope: "business" | "personal" | undefined;
+  let targetUrl: string | undefined;
   try {
-    const body = await c.req.json<{ on_behalf_of_user_id?: string; prefer_scope?: "business" | "personal"; project_id?: string }>();
+    const body = await c.req.json<{ on_behalf_of_user_id?: string; prefer_scope?: "business" | "personal"; project_id?: string; target_url?: string }>();
     onBehalfOfUserId = body.on_behalf_of_user_id ?? null;
     preferScope = body.prefer_scope;
     requestedProjectId = body.project_id;
+    targetUrl = typeof body.target_url === "string" ? body.target_url : undefined;
   } catch {
     // Empty/absent body is fine — resolves at the space level.
   }
@@ -1100,6 +1113,17 @@ app.post("/v1/internal/spaces/:spaceId/credentials/:name/plaintext", async (c) =
     return c.json({ error_code: "personal_credential_required", message: "No personal credential is connected for this member" }, 404);
   }
   const { row, tier } = resolved;
+
+  // D11.8.3: a credential with a host list only leaves for a declared destination on that list.
+  // A caller that names no destination cannot be checked, so it is refused (fail closed).
+  const allowedHosts = parseAllowedHostsJson(row.allowed_hosts_json);
+  if (allowedHosts !== null) {
+    let destination: URL | null = null;
+    try { destination = targetUrl ? new URL(targetUrl) : null; } catch { destination = null; }
+    if (!destination || !credentialHostAllowed(allowedHosts, destination)) {
+      return c.json({ error_code: "credential_host_denied", message: "This credential is not allowed for that destination host" }, 403);
+    }
+  }
 
   // The credential row's tenant and owning space select its wrapped data key. These may differ
   // from the requested space when a product-root credential is inherited.

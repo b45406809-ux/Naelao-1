@@ -21,8 +21,6 @@ import {
   isKnownProjectKind,
   roleMeetsMinimum,
   selectMatchingRules,
-  computeNextRun,
-  validateCronExpression,
 } from "@naelao/events";
 import type {
   ConditionContext,
@@ -4106,6 +4104,20 @@ const MIGRATIONS: Migration[] = [
       WHERE chat_kind IS NULL;
       CREATE INDEX IF NOT EXISTS idx_threads_chat_kind ON threads(space_id, chat_kind);`,
   },
+  {
+    // D05.8.8: supersede-with-history. A changed fact keeps each replaced attribute as a row here.
+    version: 191,
+    description: "project_fact_history (D05.8.8) records each attribute a project fact superseded",
+    up: `CREATE TABLE IF NOT EXISTS project_fact_history (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        fact_id TEXT NOT NULL,
+        previous_attribute TEXT NOT NULL,
+        new_attribute TEXT NOT NULL,
+        changed_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_project_fact_history_fact ON project_fact_history(project_id, fact_id, changed_at);`,
+  },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -4127,6 +4139,11 @@ const GROUP_FIRST_PARTY_EXTENSIONS = Object.freeze([
   { id: "ext_group_task_board", version: "1.0.0", name: "Shared task board", description: "Create, claim, submit, and review work inside this group.", default_installed: true },
   { id: "ext_group_leaderboard", version: "1.0.0", name: "Group leaderboard", description: "Rank bots by tasks accepted by the group host.", default_installed: false },
 ] as const);
+
+/** D05.8.8: the key form used to match a project fact's entity or relation. */
+function normalizeFactKeyPart(value: string): string {
+  return value.normalize("NFC").trim().toLowerCase();
+}
 
 export const SPACE_DO_MIGRATIONS = MIGRATIONS;
 
@@ -7472,9 +7489,6 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           : Response.json({ error_code: "connector_alias_not_found" }, { status: 404 });
       }
 
-      if (method === "POST" && url.pathname === "/internal/project-crons") {
-        return this.registerProjectCron(await request.json());
-      }
       if (method === "GET" && url.pathname === "/internal/calendar/reminders") {
         return this.listCalendarReminders(url.searchParams);
       }
@@ -12879,10 +12893,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   private isPrivateChatOf(threadId: string | null, userId: string): boolean {
     if (!threadId || !userId) return false;
-    const thread = queryOne<{ thread_tier: string; created_by: string | null }>(this.ctx.storage.sql as never,
+    // D05.8.7: the chat kind (D04.M1.1) decides, not the legacy tier. An unset chat_kind is not an
+    // owner chat, so the memory stays team-scoped (fail closed).
+    const thread = queryOne<{ chat_kind: string | null; created_by: string | null }>(this.ctx.storage.sql as never,
       // Runs pass their chat session id; a thread id works too.
-      "SELECT thread_tier, created_by FROM threads WHERE id = ? OR session_id = ? LIMIT 1", threadId, threadId);
-    return thread?.thread_tier === "tier_4_scratchpad" && thread.created_by === userId;
+      "SELECT chat_kind, created_by FROM threads WHERE id = ? OR session_id = ? LIMIT 1", threadId, threadId);
+    return thread?.chat_kind === "owner" && thread.created_by === userId;
   }
 
   /** Owner and Manager (project owner/editor) — plus space owners/admins — review team learnings. */
@@ -12895,12 +12911,24 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   private upsertProjectFact(projectId: string, fact: { entity: string; relation: string; attribute: string }, requiredRoleRank: number, ownerUserId: string | null): { id: string; created: boolean } {
     const now = new Date().toISOString();
-    const existing = queryOne<{ id: string }>(
+    // D05.8.8: entity and relation match after Unicode NFC, trimming and case folding, so
+    // "Acme"/" acme " or "uses"/"USES" are one fact, not a duplicate.
+    const entityKey = normalizeFactKeyPart(fact.entity);
+    const relationKey = normalizeFactKeyPart(fact.relation);
+    const existing = queryOne<{ id: string; attribute: string }>(
       this.ctx.storage.sql as never,
-      "SELECT id FROM project_facts WHERE project_id = ? AND entity = ? AND relation = ? AND COALESCE(owner_user_id, '') = ?",
-      projectId, fact.entity, fact.relation, ownerUserId ?? "",
+      `SELECT id, attribute FROM project_facts WHERE project_id = ? AND LOWER(TRIM(entity)) = ? AND LOWER(TRIM(relation)) = ? AND COALESCE(owner_user_id, '') = ?`,
+      projectId, entityKey, relationKey, ownerUserId ?? "",
     );
     if (existing) {
+      // A changed attribute supersedes the previous one; the replaced value stays in history.
+      if (existing.attribute !== fact.attribute) {
+        execute(
+          this.ctx.storage.sql as never,
+          "INSERT INTO project_fact_history (id, project_id, fact_id, previous_attribute, new_attribute, changed_at) VALUES (?, ?, ?, ?, ?, ?)",
+          crypto.randomUUID(), projectId, existing.id, existing.attribute, fact.attribute, now,
+        );
+      }
       execute(
         this.ctx.storage.sql as never,
         "UPDATE project_facts SET attribute = ?, trust_score = 1.0, required_role_rank = MAX(required_role_rank, ?), updated_at = ? WHERE id = ?",
@@ -13055,6 +13083,21 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   private deleteProjectFact(projectId: string, factId: string, params: URLSearchParams): Response {
     const roleRank = Math.max(0, Math.min(3, Number.parseInt(params.get("role_rank") ?? "0", 10) || 0));
+    // D05.8.3: a personal fact (owner_user_id set) is deleted only by its owner. The role rank
+    // alone is not enough, because it is asserted by the caller and any member could otherwise
+    // erase another member's private memory. Team facts (owner_user_id NULL) keep the rank rule.
+    const actor = params.get("user_id") ?? "";
+    const target = queryOne<{ owner_user_id: string | null }>(
+      this.ctx.storage.sql as never,
+      "SELECT owner_user_id FROM project_facts WHERE id = ? AND project_id = ? AND required_role_rank <= ?",
+      factId,
+      projectId,
+      roleRank
+    );
+    if (!target) return Response.json({ deleted: false });
+    if (target.owner_user_id !== null && target.owner_user_id !== actor) {
+      return Response.json({ error_code: "forbidden", message: "Only the owner of this personal fact can delete it" }, { status: 403 });
+    }
     execute(
       this.ctx.storage.sql as never,
       "DELETE FROM project_facts WHERE id = ? AND project_id = ? AND required_role_rank <= ?",
@@ -18713,37 +18756,6 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         grant_type: null,
       });
     }
-  }
-
-  /** Register a cron in the owning SpaceDO so every project (and bot identity) uses one
-   * authoritative schedule. The project ownership check is in the same serialized state plane
-   * as the insert, preventing a cross-space project id from being smuggled into a job. */
-  registerProjectCron(input: unknown): Response {
-    const body = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
-    const spaceId = String(body["space_id"] ?? "");
-    const projectId = String(body["project_id"] ?? "");
-    const botId = String(body["bot_id"] ?? "");
-    const cronExpression = String(body["cron_expression"] ?? "");
-    const scriptPath = String(body["script_path"] ?? "");
-    if (!spaceId || !projectId || !botId || !scriptPath) {
-      return Response.json({ error_code: "invalid_project_cron", message: "space_id, project_id, bot_id, and script_path are required" }, { status: 400 });
-    }
-    const cronError = validateCronExpression(cronExpression);
-    if (cronError) return Response.json({ error_code: "invalid_cron", message: cronError }, { status: 400 });
-    const project = queryOne<{ id: string }>(this.ctx.storage.sql as never,
-      "SELECT id FROM projects WHERE id = ? AND space_id = ?", projectId, spaceId);
-    if (!project) return Response.json({ error_code: "project_not_in_space" }, { status: 404 });
-    const now = Date.now();
-    const id = typeof body["id"] === "string" && body["id"] ? body["id"] : crypto.randomUUID();
-    const nextRun = computeNextRun(cronExpression, now);
-    if (nextRun === null) return Response.json({ error_code: "cron_has_no_next_run" }, { status: 400 });
-    const nextRunAt = new Date(nextRun).toISOString();
-    execute(this.ctx.storage.sql as never,
-      `INSERT INTO project_scheduled_jobs
-       (id,space_id,project_id,bot_id,cron_expression,script_path,state,next_run_at,created_at)
-       VALUES (?,?,?,?,?,?,?,?,?)`, id, spaceId, projectId, botId, cronExpression, scriptPath,
-      JSON.stringify(body["state"] ?? {}), nextRunAt, new Date(now).toISOString());
-    return Response.json({ id, space_id: spaceId, project_id: projectId, bot_id: botId, cron_expression: cronExpression, script_path: scriptPath, next_run_at: nextRunAt }, { status: 201 });
   }
 
   private getCalendarAvailability(params: URLSearchParams): Response {

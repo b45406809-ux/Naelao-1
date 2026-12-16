@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 626,
+    "rows": 632,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -505,16 +505,22 @@
     {"worker":"marketplace","scope":"top-level","kind":"service","binding":"BILLING_WORKER","target":"naelao-billing"},
     {"worker":"marketplace","scope":"top-level","kind":"vectorize","binding":"SPACE_TYPES_INDEX","target":"naelao-space-types"},
     {"worker":"mcp-hub","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"database_id_set":true}},
+    {"worker":"mcp-hub","scope":"production","kind":"do_migration","binding":"v1-mcp-sessions","target":null,"detail":{"new_sqlite_classes":["McpSessionDO"]}},
+    {"worker":"mcp-hub","scope":"production","kind":"durable_object","binding":"MCP_SESSIONS","target":"McpSessionDO"},
     {"worker":"mcp-hub","scope":"production","kind":"service","binding":"AGENTPORT_WORKER","target":"agentport-api-production"},
     {"worker":"mcp-hub","scope":"production","kind":"service","binding":"AGENTS_WORKER","target":"naelao-agents-production"},
     {"worker":"mcp-hub","scope":"production","kind":"service","binding":"BILLING_WORKER","target":"naelao-billing-production"},
     {"worker":"mcp-hub","scope":"production","kind":"service","binding":"CREDENTIALS_WORKER","target":"naelao-credentials-production"},
     {"worker":"mcp-hub","scope":"staging","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-staging","detail":{"database_id_set":true}},
+    {"worker":"mcp-hub","scope":"staging","kind":"do_migration","binding":"v1-mcp-sessions","target":null,"detail":{"new_sqlite_classes":["McpSessionDO"]}},
+    {"worker":"mcp-hub","scope":"staging","kind":"durable_object","binding":"MCP_SESSIONS","target":"McpSessionDO"},
     {"worker":"mcp-hub","scope":"staging","kind":"service","binding":"AGENTPORT_WORKER","target":"agentport-api-staging"},
     {"worker":"mcp-hub","scope":"staging","kind":"service","binding":"AGENTS_WORKER","target":"naelao-agents-staging"},
     {"worker":"mcp-hub","scope":"staging","kind":"service","binding":"BILLING_WORKER","target":"naelao-billing-staging"},
     {"worker":"mcp-hub","scope":"staging","kind":"service","binding":"CREDENTIALS_WORKER","target":"naelao-credentials-staging"},
     {"worker":"mcp-hub","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"database_id_set":true}},
+    {"worker":"mcp-hub","scope":"top-level","kind":"do_migration","binding":"v1-mcp-sessions","target":null,"detail":{"new_sqlite_classes":["McpSessionDO"]}},
+    {"worker":"mcp-hub","scope":"top-level","kind":"durable_object","binding":"MCP_SESSIONS","target":"McpSessionDO"},
     {"worker":"mcp-hub","scope":"top-level","kind":"service","binding":"AGENTPORT_WORKER","target":"naelao-agentport"},
     {"worker":"mcp-hub","scope":"top-level","kind":"service","binding":"AGENTS_WORKER","target":"naelao-agents"},
     {"worker":"mcp-hub","scope":"top-level","kind":"service","binding":"BILLING_WORKER","target":"naelao-billing"},

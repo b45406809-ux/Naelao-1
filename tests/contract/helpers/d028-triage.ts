@@ -2,6 +2,11 @@ import { PRODUCT_END_USER_PATH_PATTERNS } from "../../../workers/router/src/inde
 import { read, sourceFiles } from "./repo";
 import { routerRoutes } from "./router-routes";
 
+/** The shell API wrappers live in apps/shell/src/lib/api.ts (barrel) and apps/shell/src/lib/api/*.ts (D22.W7 split). */
+function isShellApiWrapperFile(file: string): boolean {
+  return file === "apps/shell/src/lib/api.ts" || file.startsWith("apps/shell/src/lib/api/");
+}
+
 /**
  * D-028 triage aid (static analysis only, no network). For every literal shell `/v1` path that is not on the product
  * end-user allowlist it records:
@@ -86,7 +91,7 @@ function dynamicWrapperPaths(
   fn: string,
   src: string
 ): string[] | null {
-  if (file !== "apps/shell/src/lib/api.ts") return null;
+  if (!isShellApiWrapperFile(file)) return null;
   // These Shell operations interpolate a finite action union into the last path segment. Expand
   // the declared values so exact router allowlist alternatives are recognized as product-user
   // routes instead of being reported as a generic `:p` allowlist gap.
@@ -242,7 +247,7 @@ export function buildD028Triage(): {
     const ref = new RegExp(`\\b${escaped}\\b`);
     return shellFiles.some(
       (candidate) =>
-        candidate !== "apps/shell/src/lib/api.ts" && ref.test(read(candidate))
+        !isShellApiWrapperFile(candidate) && ref.test(read(candidate))
     );
   };
 
@@ -286,7 +291,7 @@ export function buildD028Triage(): {
         const ranks = Object.values(merged);
         const gate = ROUTER_OWNER_GATES.find((g) => g.re.test(concrete));
         const uncalledApiWrapper =
-          file === "apps/shell/src/lib/api.ts" && !hasExternalShellCaller(fn);
+          isShellApiWrapperFile(file) && !hasExternalShellCaller(fn);
 
         let principal: D028Entry["principal_required"];
         let basis: string;

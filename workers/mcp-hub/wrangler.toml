@@ -100,6 +100,15 @@ binding = "AGENTPORT_WORKER"
 service = "agentport-api-production"
 
 # NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+# D11.8.5: per server-and-user MCP session ids (holds no credentials). Applied per environment.
+[[durable_objects.bindings]]
+name = "MCP_SESSIONS"
+class_name = "McpSessionDO"
+
+[[migrations]]
+tag = "v1-mcp-sessions"
+new_sqlite_classes = ["McpSessionDO"]
+
 [observability]
 enabled = true
 
@@ -108,3 +117,19 @@ enabled = true
 
 [env.production.observability]
 enabled = true
+
+[[env.staging.durable_objects.bindings]]
+name = "MCP_SESSIONS"
+class_name = "McpSessionDO"
+
+[[env.staging.migrations]]
+tag = "v1-mcp-sessions"
+new_sqlite_classes = ["McpSessionDO"]
+
+[[env.production.durable_objects.bindings]]
+name = "MCP_SESSIONS"
+class_name = "McpSessionDO"
+
+[[env.production.migrations]]
+tag = "v1-mcp-sessions"
+new_sqlite_classes = ["McpSessionDO"]
