@@ -180,7 +180,7 @@ export function buildProjectMemoryStore(opts: ProjectMemoryClientOptions): Memor
 
     async forget(id) {
       const roleRank = roleRankFor(opts.roleRank?.());
-      await callSpacesWorker(opts, `/memory/facts/${encodeURIComponent(id)}?role_rank=${roleRank}`, "DELETE").catch(() => {});
+      await callSpacesWorker(opts, `/memory/facts/${encodeURIComponent(id)}?role_rank=${roleRank}${opts.userId ? `&user_id=${encodeURIComponent(opts.userId)}` : ""}`, "DELETE").catch(() => {});
     },
 
     async recordFabric(entry) {

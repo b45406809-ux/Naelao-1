@@ -8920,7 +8920,6 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       };
     }
     const reasoner = new GatewayReasoner({
-      apiKey: body.apiKey ?? "",
       ...(this.env.ENVIRONMENT === "test" && this.env.MODEL_GATEWAY ? {
         fetcher: (input, init) => this.env.MODEL_GATEWAY!.fetch(new Request(input, init)),
       } : {}),
@@ -14052,7 +14051,6 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
     const channelReservation = { enabled: false, projectId: "", runId: "", sequence: 0, reserved: false, estimatedCredits: 0, estimatedTokens: 0 };
     const reasoner = new GatewayReasoner({
-      apiKey: body.apiKey ?? "",
       ...(this.env.ENVIRONMENT === "test" && this.env.MODEL_GATEWAY ? {
         fetcher: (input, init) => this.env.MODEL_GATEWAY!.fetch(new Request(input, init)),
       } : {}),
