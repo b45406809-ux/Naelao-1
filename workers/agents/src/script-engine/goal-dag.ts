@@ -459,6 +459,18 @@ export async function executeGoalDag(tasks: GoalTask[], host: GoalDagHost): Prom
       }
       await save();
     }
+    // D-076: an approval-held worker stays in review until its own confirmed receipt arrives.
+    // Only a matching ok receipt for the same worker may reopen the result; the gates below then
+    // run before any downstream task can launch. No receipt keeps the review open.
+    if (state.status === "needs_review" && !state.cancellation && state.result?.ok === false && state.result.status === "awaiting_human_input") {
+      let receipt: GoalWorkerResult | undefined;
+      try { receipt = await host.recover(state.workerId); } catch { /* no confirmed receipt: stay in review */ }
+      if (receipt?.ok === true && receipt.id === state.workerId) {
+        state.result = receipt;
+        state.status = "completed";
+        await save();
+      }
+    }
     if (state.status === "verifying") { state.status = "needs_review"; state.verification = { outcome: "uncertain", reason: "Verification interrupted" }; await save(); }
     if ((state.status === "pending" || state.status === "completed") && task.decision_refs?.length) {
       let validation: { ok: true } | { ok: false; reason: string };

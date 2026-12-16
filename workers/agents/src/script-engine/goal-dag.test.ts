@@ -672,6 +672,31 @@ describe("durable goal DAG", () => {
     expect((await executeGoalDag([task("a")], f.host)).tasks.a?.result?.output).toBe("committed");
     expect(f.host.launch).not.toHaveBeenCalled();
   });
+  it("reconciles an approval-held review on explicit re-entry only with a matching confirmed receipt", async () => {
+    const f = fixture({ tasks: { a: { status: "needs_review", workerId: "worker:a", result: { id: "worker:a", ok: false, status: "awaiting_human_input" } } } });
+    f.host.recover = vi.fn(async id => ({ id, ok: true, output: "approved-output" }));
+    const result = await executeGoalDag([task("a")], f.host);
+    expect(f.host.recover).toHaveBeenCalledWith("worker:a");
+    expect(f.host.launch).not.toHaveBeenCalled();
+    expect(result.tasks.a?.status).toBe("completed");
+    expect(f.snapshot().tasks.a).toMatchObject({ status: "completed", result: { id: "worker:a", ok: true, output: "approved-output" } });
+  });
+  it("keeps approval-held review open without a matching receipt", async () => {
+    const f = fixture({ tasks: { a: { status: "needs_review", workerId: "worker:a", result: { id: "worker:a", ok: false, status: "awaiting_human_input" } }, b: { status: "pending", workerId: "worker:b" } } });
+    f.host.recover = vi.fn(async () => undefined);
+    await executeGoalDag([task("a"), task("b", ["a"])], f.host);
+    expect(f.snapshot().tasks.a?.status).toBe("needs_review");
+    expect(f.snapshot().tasks.b?.status).toBe("blocked");
+    expect(f.host.launch).not.toHaveBeenCalled();
+  });
+  it("rejects a receipt for a different worker id", async () => {
+    const f = fixture({ tasks: { a: { status: "needs_review", workerId: "worker:a", result: { id: "worker:a", ok: false, status: "awaiting_human_input" } } } });
+    f.host.recover = vi.fn(async () => ({ id: "worker:other", ok: true, output: "x" }));
+    await executeGoalDag([task("a")], f.host);
+    expect(f.snapshot().tasks.a?.status).toBe("needs_review");
+    expect(f.snapshot().tasks.a?.result).toMatchObject({ id: "worker:a", ok: false });
+    expect(f.host.launch).not.toHaveBeenCalled();
+  });
   it("persists a stable dispatch identity before delivery and uses the existing worker session", async () => {
     const f = fixture();
     const dispatchIds: string[] = [];

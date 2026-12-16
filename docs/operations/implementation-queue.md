@@ -1,3 +1,13 @@
+### 2026-12-16 — W1/D06/D06.M6.3 — D-076 approval-held re-entry reconciliation
+Base: `bf0402380ceb1a7873ff6e5004b0de0eddd3c4de`. Evidence: local/model-free (no live model, no deploy).
+Passed: `goal-dag.test.ts` + `delegated-worker-approval-resume.test.ts` 71/71 (68 baseline + 3 new). New test "reconciles an approval-held review on explicit re-entry only with a matching confirmed receipt" was red before the fix (0 recover calls) and is green after. Negative tests (no receipt keeps review open with dependents blocked; different-worker receipt rejected) pass before and after. `git diff --check` passed. `tsc --noEmit` reports 7 errors, all in `src/communications/*` (missing `@agentport/sdk` build), none in `script-engine/goal-dag.ts`.
+Metrics: re-entry with a matching confirmed receipt makes one recover read and zero launches; decision-ref, verification, observation and publish gates run through the existing `completed` path.
+Defects: D-076 narrowed, not closed. Only `awaiting_human_input` results are reconciled; `outcome_uncertain` and `awaiting_planner_input` still need separate rulings.
+Rulings: Reconcile only `needs_review` + `awaiting_human_input` + no cancellation, and only on an ok receipt whose `id` equals the task's worker id — keeps no-redispatch and cancellation fences — cost if wrong: an approval whose receipt is delayed stays in review until the next re-entry.
+Outside changes seen: none after `bf0402380`.
+Remains: planner wake/completion driven by a deterministic worker-result fixture (publishes once to original chat); independent wake delivery; authorized staging proof.
+Next action: add a fixture-driven planner completion test for an approval that publishes exactly once to the original chat.
+
 ### 2026-12-15 — W1/D06/D06.M6.3 — Isolate approval-held goal recovery
 Commit: `7b69b26d6639ced2c398d8ae494aee750f5a5d4e`  Evidence: local/model-free; staging deployment only.
 Passed: 68/68 existing goal-DAG and approval-resume tests. One temporary diagnostic failed as expected and was removed; git diff --check passed. Exact staging deploy 49497796660 passed; CI 49497796740 failed only the two measured benchmark assertions.
