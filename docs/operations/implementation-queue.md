@@ -15,6 +15,13 @@
 
 Reading the table: `closed` means T0 tests seen failing, code wired into its real caller, suites green, pushed. `verify` marks W1 leaves recorded closed in earlier passes that are still being re-run against their tests; D08 and D08b were re-verified on 2026-12-16 (D08b.8.4, the fixture site, is built and passing, so the CLAUDE.md resume pointer is stale). Most staging-evidence items earlier recorded as Blocked are workable: spec §9.1 (owner, 2026-12-16) authorizes staging deploys, staging flags, synthetic example.com accounts and live staging tests.
 
+### 2026-12-16 — D23 — naelao.com becomes the company-factory coming-soon page (owner request)
+Evidence: local only (site lint 0 findings; 16/16 d23 tests; Playwright render at 1280/390/360 px with no horizontal overflow and the self-hosted font loaded).
+Change: `sites/naelao-com/index.html` replaced with the owner-chosen design (variant A: "Not a software factory. A company factory."), plus favicon, social image, 404 colours and self-hosted Space Grotesk 500/700 (OFL, from @fontsource) under `fonts/`. CSP is unchanged: no script, no outside fonts.
+Ruling: Follow the owner's 2026-12-16 instruction over D23.0 ("naelao.com explains the managed-assistant offer") — the newer owner-authored text wins — cost if wrong: restore the previous index.html from git history.
+Honesty: every How-it-works step is marked COMING and maps to a capability id; the page says these companies do not run themselves; the preview company is labelled as an example.
+Open: D23.M2.1 waitlist form with Turnstile (CTA is still `mailto:`), privacy and terms (owner text), and the production deploy and custom-domain state (naelao.com and www are "deactivated" on Pages project `naelao-site`).
+
 ### 2026-12-16 — W1–W8 — lane batch 1 checkpoint (ends `43d7e7c38`)
 Committed: D24 SDK and shared libraries (`5003439f3`), W1 billing and loop leaves (`504e3a3d9`), D02/D15 (`1ba6ece59`), D17 marketplace (`c77eaae87`), D14 security hardening (`ce468f7d1`), D18/D19/D20/D12b/D11 (`43d7e7c38`). Push protection rejected literal secret-shaped fixtures once; fixtures are now assembled at runtime.
 Rulings: `cloudflare:sockets` is wired into the agent DO for shell egress and aliased to a test stub (cost: the stub throws if a test reaches real egress). Migrations 0348 to 0352 numbered by the lead. Notify schema gains `kind`.
