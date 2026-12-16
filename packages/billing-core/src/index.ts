@@ -227,3 +227,4 @@ export * from "./openrouter-payer.js";
 export * from "./openrouter-stt-catalog.js";
 export * from "./plan-classes.js";
 export * from "./media-models.js";
+export * from "./guest-run-decision.js";
