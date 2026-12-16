@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { withShellCsp } from "./lib/auth-csp";
 
 // Single-product mode: when NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG is set, the shell serves that product at
 // the root. "/x" is rewritten internally to "/p/<slug>/x", and old "/p/<slug>/x" links redirect to "/x"
@@ -13,7 +14,12 @@ function defaultProductBotRoute(pathname: string, prefix: string): string | null
   return null;
 }
 
+// D01.M3.1: every shell page response carries the CSP (see lib/auth-csp.ts).
 export function middleware(req: NextRequest) {
+  return withShellCsp(routeRequest(req));
+}
+
+function routeRequest(req: NextRequest) {
   if (!SLUG) return NextResponse.next();
   const { pathname } = req.nextUrl;
   const prefix = `/p/${SLUG}`;

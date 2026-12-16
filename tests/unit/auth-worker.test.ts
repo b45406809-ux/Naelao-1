@@ -27,9 +27,10 @@ const TOKEN_VERSION_MIGRATION = readFileSync(join(__dirname, "../../infra/migrat
 const RESET_TOKENS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0057_builder_password_reset_tokens.sql"), "utf8");
 const RESET_TOKEN_EXPIRY_INDEX_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0123_builder_reset_token_expiry_index.sql"), "utf8");
 const RESET_EMAIL_OUTBOX_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0245_builder_password_reset_email_outbox.sql"), "utf8");
+const TOTP_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0347_builder_totp.sql"), "utf8"); // D01.W7
 
 function makeEnv() {
-  const fakeDb = createFakeD1([USERS_MIGRATION, ORGS_MIGRATION, BILLING_MIGRATION, TOKEN_VERSION_MIGRATION, RESET_TOKENS_MIGRATION, RESET_TOKEN_EXPIRY_INDEX_MIGRATION, RESET_EMAIL_OUTBOX_MIGRATION]);
+  const fakeDb = createFakeD1([USERS_MIGRATION, ORGS_MIGRATION, BILLING_MIGRATION, TOKEN_VERSION_MIGRATION, RESET_TOKENS_MIGRATION, RESET_TOKEN_EXPIRY_INDEX_MIGRATION, RESET_EMAIL_OUTBOX_MIGRATION, TOTP_MIGRATION]);
   const notifyCalls: Array<{ to: string; subject: string; body: string; notification_id?: string; tenantId: string | null }> = [];
   return {
     ENVIRONMENT: "test",

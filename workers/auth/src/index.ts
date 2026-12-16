@@ -1,7 +1,10 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { cors, requestId, errorResponse, badRequest, unauthorized, HttpError, readBoundedRequestText, RequestBodyTooLargeError, mintInternalToken, verifyInternalToken } from "@naelao/http";
-import { signJwt, verifyJwt, AuthError } from "@naelao/auth";
+import { signJwt, verifyJwt, AuthError, hashPassword as hashPasswordHash, verifyPassword } from "@naelao/auth";
 import { dispatchBuilderPasswordResetEmail, dispatchPendingBuilderPasswordResetEmails, enqueueBuilderPasswordResetEmail } from "./builder-password-reset-outbox.js";
+import { generateBackupCodes, generateTotpSecret, hashBackupCode, otpauthUri, verifyTotp } from "./totp.js";
+import { issueTotpChallenge, openTotpSecret, sealTotpSecret, verifyTotpChallenge } from "./totp-box.js";
+import { STAGING_SEED_HEADER, cleanupStagingBuilderPersonas, isValidRunId, seedStagingBuilderPersonas, stagingSeedAllowed } from "./staging-seed.js";
 
 export interface AuthEnv {
   ENVIRONMENT: string;
@@ -17,6 +20,8 @@ export interface AuthEnv {
    *  unset rather than guessing a production domain — when unset, the email still carries a raw
    *  token the dashboard's reset page accepts pasted in by hand. */
   BUILDER_DASHBOARD_URL?: string;
+  /** D01.W10: staging-only seed token (32+ chars). Unset outside staging. */
+  STAGING_SEED_TOKEN?: string;
 }
 
 // G-A11: Validate required secrets at startup
@@ -39,24 +44,14 @@ function jwtExpirySeconds(env: AuthEnv): number {
   return env.JWT_EXPIRY_SECONDS === undefined ? 3600 : Number(env.JWT_EXPIRY_SECONDS);
 }
 
-// G-B02: PBKDF2 password helpers (100,000 iterations, SHA-256, 32-byte salt). Cloudflare
-// Workers' WebCrypto PBKDF2 implementation caps iterations at 100,000 — a real deployment threw
-// "NotSupportedError: Pbkdf2 failed: iteration counts above 100000 are not supported" at 600,000
-// (confirmed via a live wrangler tail session on this exact worker; Node's crypto has no such
-// cap, so this never surfaced in unit tests). verifyPassword reads the count from the stored
-// hash, so this is backward-compatible with any hash stored under a different count.
-
-interface PasswordHash {
-  hash: string;
-  salt: string;
-  iterations: number;
-}
+// G-B02: builder password records use the shared PBKDF2 hasher (100,000 iterations, the Cloudflare
+// Workers WebCrypto cap). Records written before the algorithm tag existed still verify.
 
 const DUMMY_PASSWORD_HASH = JSON.stringify({
   hash: "0".repeat(64),
   salt: "00".repeat(32),
   iterations: 100_000,
-} satisfies PasswordHash);
+});
 const MAX_PASSWORD_BYTES = 1024;
 const MAX_RESET_TOKEN_BYTES = 128;
 const MAX_AUTH_REQUEST_BYTES = 16 * 1024;
@@ -78,85 +73,9 @@ async function readJsonObject(request: Request): Promise<Record<string, unknown>
   }
 }
 
+// D01.W9: the builder PBKDF2 hasher is the shared one in @naelao/auth. Records are stored as JSON.
 async function hashPassword(password: string): Promise<string> {
-  const saltBytes = crypto.getRandomValues(new Uint8Array(32));
-  const iterations = 100_000;
-  const enc = new TextEncoder();
-
-  const keyMaterial = await crypto.subtle.importKey(
-    "raw",
-    enc.encode(password),
-    { name: "PBKDF2" },
-    false,
-    ["deriveBits"]
-  );
-
-  const derived = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", hash: "SHA-256", salt: saltBytes, iterations },
-    keyMaterial,
-    256
-  );
-
-  const toHex = (buf: Uint8Array): string =>
-    Array.from(buf)
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-
-  const ph: PasswordHash = {
-    hash: toHex(new Uint8Array(derived)),
-    salt: toHex(saltBytes),
-    iterations,
-  };
-  return JSON.stringify(ph);
-}
-
-async function verifyPassword(
-  password: string,
-  storedJson: string
-): Promise<boolean> {
-  let stored: PasswordHash;
-  try {
-    stored = JSON.parse(storedJson) as PasswordHash;
-    if (
-      !stored ||
-      typeof stored.hash !== "string" || !/^[0-9a-f]{64}$/i.test(stored.hash) ||
-      typeof stored.salt !== "string" || !/^[0-9a-f]{64}$/i.test(stored.salt) ||
-      !Number.isSafeInteger(stored.iterations) || stored.iterations < 1 || stored.iterations > 100_000
-    ) return false;
-  } catch {
-    return false;
-  }
-
-  const saltBytes = new Uint8Array(
-    (stored.salt.match(/.{2}/g) ?? []).map((h) => parseInt(h, 16))
-  );
-  const enc = new TextEncoder();
-
-  let derived: ArrayBuffer;
-  try {
-    const keyMaterial = await crypto.subtle.importKey(
-      "raw", enc.encode(password), { name: "PBKDF2" }, false, ["deriveBits"]
-    );
-    derived = await crypto.subtle.deriveBits(
-      { name: "PBKDF2", hash: "SHA-256", salt: saltBytes, iterations: stored.iterations },
-      keyMaterial,
-      256
-    );
-  } catch {
-    return false;
-  }
-
-  const hashHex = Array.from(new Uint8Array(derived))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-
-  // Constant-time comparison to prevent timing attacks
-  if (hashHex.length !== stored.hash.length) return false;
-  let diff = 0;
-  for (let i = 0; i < hashHex.length; i++) {
-    diff |= (hashHex.charCodeAt(i) ^ stored.hash.charCodeAt(i));
-  }
-  return diff === 0;
+  return JSON.stringify(await hashPasswordHash(password));
 }
 
 // Launch-readiness audit follow-up: builders had no account-recovery path at all — a forgotten
@@ -229,7 +148,7 @@ app.post("/login", async (c) => {
   const matchingUsers = await db
     .prepare(
       `SELECT u.id, u.email, u.password_hash, u.status, u.org_id,
-              u.token_version, m.role, s.plan_tier
+              u.token_version, u.totp_enabled, m.role, s.plan_tier
        FROM users u
        JOIN org_members m ON m.user_id = u.id AND m.org_id = u.org_id
        LEFT JOIN subscriptions s ON s.id = (
@@ -248,6 +167,7 @@ app.post("/login", async (c) => {
       status: string;
       org_id: string;
       token_version: number;
+      totp_enabled: number;
       role: string;
       plan_tier: string | null;
     }>();
@@ -262,6 +182,13 @@ app.post("/login", async (c) => {
   const passwordHash = user?.status === "active" ? user.password_hash : DUMMY_PASSWORD_HASH;
   const passwordMatch = await verifyPassword(body.password, passwordHash);
   if (!user || user.status !== "active" || !passwordMatch) throw unauthorized("Invalid email or password");
+
+  // D01.W7: with 2FA on, the password proves only the first factor. A short challenge (not a session)
+  // is returned; POST /login/2fa completes sign-in.
+  if (user.totp_enabled === 1) {
+    const challenge = await issueTotpChallenge(user.id, c.env.JWT_SECRET, Date.now());
+    return c.json({ two_factor_required: true, challenge, request_id: c.get("requestId") }, 200);
+  }
 
   // Update last_login_at
   await db
@@ -295,6 +222,165 @@ app.post("/login", async (c) => {
     },
     200
   );
+});
+
+// ── D01.W7 builder TOTP 2FA: enrolment, confirmation, step-up sign-in and backup codes ───────
+const TOTP_LOCK_THRESHOLD = 5;
+const TOTP_LOCK_MS = 15 * 60 * 1000;
+
+// Bearer session check used by the self-service 2FA routes; same revocation rule as /verify.
+async function requireCurrentSession(c: Context<{ Bindings: AuthEnv }>) {
+  const authHeader = c.req.header("authorization") ?? "";
+  if (!authHeader.startsWith("Bearer ")) throw unauthorized("Missing Authorization header");
+  let claims;
+  try {
+    claims = await verifyJwt(authHeader.slice(7), c.env.JWT_SECRET);
+  } catch (err) {
+    if (err instanceof AuthError) throw unauthorized(err.message);
+    throw err;
+  }
+  const row = await c.env.PLATFORM_DB.prepare("SELECT token_version, status FROM users WHERE id = ?1")
+    .bind(claims.sub).first<{ token_version: number; status: string }>();
+  if (!row || row.status !== "active" || (claims.tv ?? 0) !== row.token_version) throw unauthorized("JWT has been revoked");
+  return claims;
+}
+
+app.post("/2fa/enroll", async (c) => {
+  const claims = await requireCurrentSession(c);
+  const db = c.env.PLATFORM_DB;
+  const row = await db.prepare("SELECT totp_enabled FROM users WHERE id = ?1").bind(claims.sub).first<{ totp_enabled: number }>();
+  if (row?.totp_enabled === 1) return c.json({ error_code: "already_enabled", message: "Two-factor sign-in is already on." }, 409);
+  const secret = generateTotpSecret();
+  const sealed = await sealTotpSecret(secret, claims.sub, c.env.PLATFORM_SECRET);
+  await db.prepare("UPDATE users SET totp_secret_enc = ?1, totp_last_step = NULL, totp_failed_attempts = 0, totp_locked_until_ms = NULL WHERE id = ?2 AND totp_enabled = 0")
+    .bind(sealed, claims.sub).run();
+  return c.json({ secret, otpauth_uri: otpauthUri({ secret, accountLabel: claims.email }), request_id: c.get("requestId") }, 200);
+});
+
+app.post("/2fa/confirm", async (c) => {
+  const claims = await requireCurrentSession(c);
+  const body = await readJsonObject(c.req.raw);
+  if (typeof body.code !== "string") throw badRequest("code required");
+  const db = c.env.PLATFORM_DB;
+  const row = await db.prepare("SELECT totp_secret_enc, totp_enabled FROM users WHERE id = ?1")
+    .bind(claims.sub).first<{ totp_secret_enc: string | null; totp_enabled: number }>();
+  if (row?.totp_enabled === 1) return c.json({ error_code: "already_enabled", message: "Two-factor sign-in is already on." }, 409);
+  if (!row?.totp_secret_enc) return c.json({ error_code: "not_enrolled", message: "Start two-factor setup first." }, 400);
+  const secret = await openTotpSecret(row.totp_secret_enc, claims.sub, c.env.PLATFORM_SECRET);
+  const now = Date.now();
+  const result = await verifyTotp(secret, body.code, now);
+  if (!result.ok) return c.json({ error_code: "invalid_code", message: "That code is not valid. Check the time on your device and try again." }, 400);
+  const backupCodes = generateBackupCodes();
+  const hashes = await Promise.all(backupCodes.map((code) => hashBackupCode(code)));
+  await db.batch([
+    db.prepare("DELETE FROM user_backup_codes WHERE user_id = ?1").bind(claims.sub),
+    ...hashes.map((hash) => db.prepare("INSERT INTO user_backup_codes (user_id, code_hash) VALUES (?1, ?2)").bind(claims.sub, hash)),
+    db.prepare("UPDATE users SET totp_enabled = 1, totp_last_step = ?1 WHERE id = ?2 AND totp_enabled = 0").bind(result.step, claims.sub),
+  ]);
+  // Backup codes are shown once; only their hashes are stored.
+  return c.json({ enabled: true, backup_codes: backupCodes, request_id: c.get("requestId") }, 200);
+});
+
+app.post("/login/2fa", async (c) => {
+  const body = await readJsonObject(c.req.raw);
+  if (typeof body.challenge !== "string") throw badRequest("challenge required");
+  const hasCode = typeof body.code === "string";
+  const hasBackup = typeof body.backup_code === "string";
+  if (hasCode === hasBackup) throw badRequest("Send exactly one of code or backup_code");
+  const invalidChallenge = { error_code: "invalid_challenge", message: "Sign in again to continue." };
+  const now = Date.now();
+  const userId = await verifyTotpChallenge(body.challenge as string, c.env.JWT_SECRET, now);
+  if (!userId) return c.json(invalidChallenge, 401);
+  const db = c.env.PLATFORM_DB;
+  const user = await db.prepare(
+    `SELECT u.id, u.email, u.status, u.org_id, u.token_version, u.totp_enabled, u.totp_secret_enc,
+            u.totp_last_step, u.totp_failed_attempts, u.totp_locked_until_ms, m.role, s.plan_tier
+       FROM users u
+       JOIN org_members m ON m.user_id = u.id AND m.org_id = u.org_id
+       LEFT JOIN subscriptions s ON s.id = (
+         SELECT active.id FROM subscriptions active
+         WHERE active.org_id = u.org_id AND active.status = 'active'
+         ORDER BY active.created_at DESC LIMIT 1
+       )
+       WHERE u.id = ?1 LIMIT 1`
+  ).bind(userId).first<{
+    id: string; email: string; status: string; org_id: string; token_version: number; totp_enabled: number;
+    totp_secret_enc: string | null; totp_last_step: number | null; totp_failed_attempts: number;
+    totp_locked_until_ms: number | null; role: string; plan_tier: string | null;
+  }>();
+  if (!user || user.status !== "active" || user.totp_enabled !== 1 || !user.totp_secret_enc) return c.json(invalidChallenge, 401);
+  if (user.totp_locked_until_ms !== null && user.totp_locked_until_ms > now) {
+    return c.json({ error_code: "too_many_attempts", message: "Too many wrong codes. Wait 15 minutes and sign in again." }, 429);
+  }
+
+  let accepted = false;
+  if (hasCode) {
+    const secret = await openTotpSecret(user.totp_secret_enc, user.id, c.env.PLATFORM_SECRET);
+    const result = await verifyTotp(secret, body.code as string, now, user.totp_last_step ?? undefined);
+    if (result.ok) {
+      // Conditional update makes acceptance atomic: a concurrent use of the same step loses.
+      const claimed = await db.prepare("UPDATE users SET totp_last_step = ?1 WHERE id = ?2 AND (totp_last_step IS NULL OR totp_last_step < ?1)")
+        .bind(result.step, user.id).run();
+      accepted = (claimed.meta.changes ?? 0) > 0;
+    }
+  } else {
+    const hash = await hashBackupCode(body.backup_code as string);
+    const used = await db.prepare("UPDATE user_backup_codes SET used_at = datetime('now') WHERE user_id = ?1 AND code_hash = ?2 AND used_at IS NULL")
+      .bind(user.id, hash).run();
+    accepted = (used.meta.changes ?? 0) > 0;
+  }
+
+  if (!accepted) {
+    const failures = user.totp_failed_attempts + 1;
+    const locking = failures >= TOTP_LOCK_THRESHOLD;
+    await db.prepare("UPDATE users SET totp_failed_attempts = ?1, totp_locked_until_ms = ?2 WHERE id = ?3")
+      .bind(locking ? 0 : failures, locking ? now + TOTP_LOCK_MS : null, user.id).run();
+    return c.json({ error_code: "invalid_code", message: "That code is not valid." }, 401);
+  }
+
+  await db.prepare("UPDATE users SET totp_failed_attempts = 0, totp_locked_until_ms = NULL, last_login_at = datetime('now') WHERE id = ?1")
+    .bind(user.id).run();
+  const token = await signJwt(
+    {
+      sub: user.id,
+      tid: user.org_id,
+      email: user.email,
+      role: user.role as "owner" | "admin" | "editor" | "viewer",
+      scopes: ["api:access"],
+      tv: user.token_version ?? 0,
+      ...(user.plan_tier === null ? { billing_state: "inactive" as const } : {}),
+    },
+    c.env.JWT_SECRET,
+    jwtExpirySeconds(c.env)
+  );
+  return c.json(
+    {
+      data: {
+        token,
+        user: { id: user.id, email: user.email, role: user.role, plan_tier: user.plan_tier,
+          ...(user.plan_tier === null ? { billing_state: "inactive" as const } : {}) },
+      },
+      request_id: c.get("requestId"),
+    },
+    200
+  );
+});
+
+// ── D01.W10 staging personas (refused unless ENVIRONMENT=staging and the seed token matches) ──
+app.post("/internal/staging/seed", async (c) => {
+  if (!stagingSeedAllowed(c.env, c.req.header(STAGING_SEED_HEADER))) return c.json({ error_code: "not_found" }, 404);
+  const body = await readJsonObject(c.req.raw);
+  if (typeof body.run_id !== "string" || !isValidRunId(body.run_id)) throw badRequest("run_id must be 3-32 lowercase letters, digits or hyphens");
+  const personas = await seedStagingBuilderPersonas(c.env.PLATFORM_DB, body.run_id, c.env.STAGING_SEED_TOKEN!, c.env.PLATFORM_SECRET);
+  return c.json({ run_id: body.run_id, personas, request_id: c.get("requestId") }, 200);
+});
+
+app.post("/internal/staging/cleanup", async (c) => {
+  if (!stagingSeedAllowed(c.env, c.req.header(STAGING_SEED_HEADER))) return c.json({ error_code: "not_found" }, 404);
+  const body = await readJsonObject(c.req.raw);
+  if (typeof body.run_id !== "string" || !isValidRunId(body.run_id)) throw badRequest("run_id must be 3-32 lowercase letters, digits or hyphens");
+  const removed = await cleanupStagingBuilderPersonas(c.env.PLATFORM_DB, body.run_id);
+  return c.json({ run_id: body.run_id, removed_personas: removed, request_id: c.get("requestId") }, 200);
 });
 
 // ── POST /register ────────────────────────────────────────────────────────────
