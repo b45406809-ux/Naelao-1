@@ -1,0 +1,46 @@
+{
+  "fixture_id": "tavily-empty-basic",
+  "provider": "tavily",
+  "endpoint": "https://api.tavily.com/search",
+  "request": {
+    "query": "zzqx-nonexistent-term-4417",
+    "max_results": 3,
+    "search_depth": "basic"
+  },
+  "recorded_status": 200,
+  "recorded_body": {
+    "query": "zzqx-nonexistent-term-4417",
+    "follow_up_questions": null,
+    "answer": null,
+    "images": [],
+    "results": [
+      {
+        "url": "https://www.quora.com/What-does-it-mean-when-something-in-mathematics-is-undefined",
+        "title": "What does it mean when something in mathematics is undefined? - Quora",
+        "score": 0.08404061,
+        "content": "Something went wrong. Wait a moment and try again.\n\nUndefined Words\n\nMathematical Concepts\n\nUndefined Values\n\nUndefined Quantity\n\nUndefined Symbols\n\nUndefined Terms\n+ 4 [...] \nIn textbooks you will tend to be given results that are pretty well understood, but in research there are periods of development where some concept is understood in a loose way without yet having a rigorous definition.\n\nIn many cases a mathematical phrase is said to be “undefined” because the kind of thing that it describes doesn’t exist.",
+        "raw_content": null,
+        "id": "c68324-00"
+      },
+      {
+        "url": "https://www.quora.com/What-is-the-mathematical-formula-or-equation-for-nothing-i-e-nonexistence",
+        "title": "What is the mathematical formula or equation for nothing (i.e. nonexistence)? - Quora",
+        "score": 0.08269734,
+        "content": "Something went wrong. Wait a moment and try again.\n\nAbstract Concepts\n\nMathematical Formulas\n\nPhilosophy of Mathematics\n\nMathematical Equations\n+ 5\nWhat is the mathematical formula or equation for nothing (i.e. nonexistence)?\n\n· \n\nSep 6\n\n“Nothing” or “nonexistence” in mathematics is represented by context-dependent objects that capture emptiness or absence. Common formalizations:\n* Empty set (⊘ or {}): the canonical mathematical object denoting “no elements.” Properties: [...] \n“Nothing” or “nonexistence” in mathematics is represented by context-dependent objects that capture emptiness or absence. Common formalizations:\n* Empty set (⊘ or {}): the canonical mathematical object denoting “no elements.” Properties:\n+ For any x, x ∉ ∅.\n+ Cardinality | ∅ | = 0.\n+ ∅ is unique (axiom of extensionality).\n* Zero (0): the additive identity in rings, groups, vector spaces — “nothing” with respect to addition. Properties: [...] \nSummary: mathematics does not have a single universal symbol for metaphysical “nothing”; instead it uses multiple precise symbols—∅, 0, ε, ⊥, measure-0, etc.—each capturing a different formal notion of nonexistence or absence depending on the structure and meaning required.\n\nBen Thayer\n\nIndependent math learner \n · \nAuthor has 95 answers and 2.3M answer views\n\n · \n\n6y\n\nThink about what an equation is.",
+        "raw_content": null,
+        "id": "4f64d8-01"
+      },
+      {
+        "url": "https://satoshihada.github.io/complexity-zoo/ComplexityZoo_Z_zqp.html",
+        "title": "ComplexityZoo_Z_zqp.html",
+        "score": 0.06572466,
+        "content": "# Class Description\n##### ZQP: Zero-Error Extension Of EQP\n\nThe class of questions that can be answered by a QTM that answers yes, no, or \"maybe\". If the correct answer is yes, then P[no] = 0, and vice-versa; and the probability of maybe is at most 1/2. Since some of the probabilities have to vanish, ZQP has the same technical caveats as EQP.\n\nDefined independently in ( \"Zooref\") and in ( \"Zooref\"). [...] \n# Linked From 2 Classes\nContains ZQP and RBQP, and is contained in BQP.\n\nMore about...\n\n##### ZBQP: Strict Quantum ZPP\n\nDefined as RBQP ∩ coRBQP. Equivalently, the class of problems in NP ∩ coNP such that both positive and negative witnesses are in FBQP.\n\nFor example, the language of square-free numbers is in ZBQP, because factoring is in FBQP and a factorization can be certified in ZPP (indeed in P, by ( \"Zooref\")). [...] Unlike EQP or ZQP, ZBQP would generalize ZPP in practice if quantum computers existed, in the sense that it provides proven answers.\n\nContains ZPP and is contained in RBQP and ZQP. Also, ZBQPZBQP = ZBQP. Defined here to clarify EQP and ZQP.\n\nMore about...",
+        "raw_content": null,
+        "id": "892607-02"
+      }
+    ],
+    "response_time": 0.59,
+    "request_id": "828d7f81-dd8b-4923-9cd3-92aadc12ad42"
+  },
+  "evidence_label": "staging"
+}

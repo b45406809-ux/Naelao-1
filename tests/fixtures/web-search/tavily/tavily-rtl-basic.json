@@ -1,0 +1,46 @@
+{
+  "fixture_id": "tavily-rtl-basic",
+  "provider": "tavily",
+  "endpoint": "https://api.tavily.com/search",
+  "request": {
+    "query": "Arabic news websites",
+    "max_results": 3,
+    "search_depth": "basic"
+  },
+  "recorded_status": 200,
+  "recorded_body": {
+    "query": "Arabic news websites",
+    "follow_up_questions": null,
+    "answer": null,
+    "images": [],
+    "results": [
+      {
+        "url": "https://www.w3newspapers.com/arabic",
+        "title": "Arabic Newspapers Online - Today's Latest News from the Arab World",
+        "score": 0.8480936,
+        "content": "# Arabic Newspapers Online – Top Dailies from the Arab World for the Latest News\n## Arabic Digital News Sites\n* ### Al Jazeera (Arabic)\nQatar-based global news network offering comprehensive Arabic coverage, live reports, and analysis from correspondents around the world.\n* ### Al Arabiya\nPopular pan-Arab digital platform providing live updates, video news, and analysis from across the Middle East.\n* ### Sky News Arabia\n24-hour Arabic news site offering breaking stories, interviews, and multimedia coverage from Abu Dhabi.\n* ### France 24 (Arabic) [...] \nInternational broadcaster delivering Arabic-language news, reports, and special features on world events.\n* ### RT Arabic\nArabic edition of the Russian network RT presenting world, politics, and opinion content.\n* ### DW (Deutsche Welle) Arabic\nArabic service of Deutsche Welle featuring global and regional news, analysis, and cultural stories.\n* ### Asharq News\nModern Saudi-owned digital network focusing on business, politics, and technology coverage.\n* ### Independent Arabia [...] \nArabic edition of \\The Independent\\ delivering investigative features and opinion pieces for regional readers.\n* ### Arabi21\nOnline portal focusing on Arab and international affairs, opinion columns, and social issues.\n* ### Rai al-Youm\nLondon-based Arabic site publishing commentaries and editorials on Middle East politics.\n* ### Sabq",
+        "raw_content": null,
+        "id": "6e65fa-00"
+      },
+      {
+        "url": "http://www.araboo.com/dir/arab-news",
+        "title": "Arab News",
+        "score": 0.8097278,
+        "content": "Zawya.comGo  \nArab business and finance portal. Features news, articles, stock quotes and a sector-wise round up of the regional economy.  \nzawya.com\n\nCNNArabic.comGo  \nOne of the leading online news and information sites. Providing latest and uptodate Arabic and International news and events.  \narabic.cnn.com\n\nGulf NewsGo  \nOnline version of the daily newspaper. Includes headlines, polls, articles, analysis, commentaries and weather updates.  \ngulfnews.com [...] Middle East Economic DigestGo  \nProvides weekly news, research and analysis for the Middle East and North Africa. Includes economic, business and trade news. Also features economic forecasts, articles and a calendar of events.  \nmeed.com\n\nMoheetGo  \nA major International and Arab News site in Arabic language.  \nmoheet.com\n\nMideast WireGo  \nProvides daily summaries and translations of news from the Arabic and Persian media (newspapers, radio, television) in the Middle East.  \nmideastwire.com [...] Bab.comGo  \nOnline Arabic news website, updated regularly. Also contains a large directory with many Arabic links and services.  \nbab.com\n\nTrade ArabiaGo  \nProvides Middle East business news and information.  \ntradearabia.com\n\nArab NewsGo  \nEditorials from Saudi Arabia's English language daily newspapers.  \narabnews.com",
+        "raw_content": null,
+        "id": "cfe64e-01"
+      },
+      {
+        "url": "https://w3newspapers.com/arabic",
+        "title": "Arabic Newspapers Online",
+        "score": 0.80882335,
+        "content": "# Arabic Newspapers Online\n## Top Arabic Newspapers\nLong-running\n  \n  Palestinian daily covering local and regional affairs. Known for broad Middle East coverage.\n\n## Arabic Digital News Sites\n\nLeading Arabic digital news platforms offering breaking updates, video, analysis, and live coverage.\n- Al Jazeera (Arabic)\nQatar-based global news network offering comprehensive Arabic coverage, live reports, and analysis from correspondents around the world.\n- Al Arabiya [...] \nPopular pan-Arab digital platform providing live updates, video news, and analysis from across the Middle East.\n- Sky News Arabia\n24-hour Arabic news site offering breaking stories, interviews, and multimedia coverage from Abu Dhabi.\n- France 24 (Arabic)\nInternational broadcaster delivering Arabic-language news, reports, and special features on world events.\n- RT Arabic\nArabic edition of the\n  \n  Russian network RT presenting world, politics, and opinion content.\n- DW (Deutsche Welle) Arabic [...] \nArabic service of Deutsche Welle featuring global and regional news, analysis, and cultural stories.\n- Asharq News\nModern Saudi-owned digital network focusing on business, politics, and technology coverage.\n- Independent Arabia\nArabic edition of\n  \n  The Independent delivering investigative features and opinion pieces for regional readers.\n- Arabi21\nOnline portal focusing on Arab and international affairs, opinion columns, and social issues.\n- Rai al-Youm",
+        "raw_content": null,
+        "id": "3e4c87-02"
+      }
+    ],
+    "response_time": 0.64,
+    "request_id": "b0b4a4fb-9fee-4ee2-905c-f1954cc58717"
+  },
+  "evidence_label": "staging"
+}

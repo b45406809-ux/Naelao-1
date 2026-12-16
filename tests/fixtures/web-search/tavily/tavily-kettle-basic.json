@@ -1,0 +1,46 @@
+{
+  "fixture_id": "tavily-kettle-basic",
+  "provider": "tavily",
+  "endpoint": "https://api.tavily.com/search",
+  "request": {
+    "query": "boiling water kettle safety tips",
+    "max_results": 3,
+    "search_depth": "basic"
+  },
+  "recorded_status": 200,
+  "recorded_body": {
+    "query": "boiling water kettle safety tips",
+    "follow_up_questions": null,
+    "answer": null,
+    "images": [],
+    "results": [
+      {
+        "url": "https://help.dualit.com/en-US/kettles---be-aware-safety-advice-254941",
+        "title": "Kettles - Be Aware Safety Advice",
+        "score": 0.84038997,
+        "content": "# Boiling water safely\nWhen filling the kettle, open/remove the lid to fill- don't fill via the spout. Make sure the lid is fully closed before switching on and don't open or remove the lid while the kettle is boiling.\n\nNever fill with water above the bottom of the 'MAX' marker on the kettle window. Overfilling could lead to boiling water spilling from the kettle and causing injury. [...] Take care when lifting the kettle to pour as the body will be hot. Keep the kettle and its power base away from the edges of worktops and where children can reach .\n\n# Where to keep your kettle\n\narticle image\n\nFinding a safe place to keep your kettle",
+        "raw_content": null,
+        "id": "3a8670-00"
+      },
+      {
+        "url": "https://drwater.store/blogs/news/electric-kettle-boil-water-safety-procedures",
+        "title": "Using an Electric Kettle to Boil Water: Safety and Procedures\n – Dr.Water",
+        "score": 0.8269914,
+        "content": "# Using an Electric Kettle to Boil Water: Safety and Procedures\n## What Makes Boiling Water in an Electric Kettle Safe (or Unsafe)?\n* Auto shut-off systems prevent overheating by cutting off electricity once the water reaches the boiling point.\n* Boil-dry protection stops the kettle from operating if there’s no water inside, reducing fire hazards.\n* Electrical safety is crucial. So, poor wiring, faulty power connections, or voltage fluctuations can increase the risk of short circuits.\n* Heat-resistant exteriors and double-wall insulation keep the outer surface cool to prevent burns. [...] \n## How to Use an Electric Kettle Safely: Best Practices\nWhether you're using a kettle daily or occasionally, following proper safety measures can ensure both longevity and safe operation. Here are some best practices to keep in mind.\n\n### 1. Check Water Levels Before Boiling\n\nAlways fill the kettle within the recommended range. It must be above the minimum but below the maximum fill line. Overfilling can cause boiling water to spill out, leading to burns or electrical hazards. [...] On the other hand, turning on an empty kettle can overheat and damage the heating element, shortening its lifespan.\n\n### 2. Place on a Stable and Dry Surface\n\nTo prevent accidental tipping or slipping, always set your kettle on a flat, stable, and dry surface.\n\nAvoid placing it too close to sinks or water sources, as electrical components can be damaged by excess moisture.",
+        "raw_content": null,
+        "id": "11292e-01"
+      },
+      {
+        "url": "https://kirkwood-deli.com/articles/electric-kettle-safety-tips-for-making-drinks",
+        "title": "Electric Kettle Safety Tips for Making Hot Drinks",
+        "score": 0.7826625,
+        "content": "# Electric Kettle Safety Tips for Making Drinks\n## Fill the kettle within its marks\nWater level is the first electric kettle safety precaution, because too little water exposes the element and too much water can bubble out. Use the level marks on the side or inside the kettle and stop at the maximum line. A kettle filled above that line can send boiling water and steam from the spout and the lid area. [...] \n## Check the lid before you switch on\nA closed lid is a kettle safety rule that costs nothing and prevents a lot of scalding. With the lid open or loose, boiling water can splash out and steam escapes straight up toward your hand and face. Latch or click the lid shut and confirm it sits flat before you press the switch.",
+        "raw_content": null,
+        "id": "fc1735-02"
+      }
+    ],
+    "response_time": 0.76,
+    "request_id": "d1148929-709c-4da3-bf56-5ac34c8a94b6"
+  },
+  "evidence_label": "staging"
+}
