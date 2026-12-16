@@ -1,3 +1,11 @@
+### 2026-12-16 — W2 — D01.W2 login without active subscription: CLOSED(v) (local)
+Spec: D01.M1.2 (lines 779–786, test 1: lapsed subscription → 200 with billing_state inactive, token only on billing routes); D01.8 item 2 (line 914–915), accept A-D01-M1.2-1.
+- Login returns `billing_state: "inactive"` in body and JWT when no subscription row exists (`workers/auth/src/index.ts` lines ~281 and ~292; login query LEFT JOIN subscriptions).
+- New test `tests/unit/auth-worker.test.ts` "lets a lapsed builder ... (D01.M1.2-1)": 1/1 pass, run with `tests/vitest.config.ts` (verified it executed). Label: local.
+- Router enforces the billing-route allow-list for the inactive claim (`workers/router/src/index.ts` ~1382); `workers/router/src/inactive-billing-routing.test.ts` 1/1 pass. Label: local.
+Not in this leaf: the timing test (M1.2 test 2) and throttle (test 3) belong to D01.W3.
+Next action: D01.W3 per-account login throttle (A-D01-M1.2-3, M2.2-3).
+
 ### 2026-12-16 — W2 — D01.W1 builder neutral signup: verified locally; product path and notice mail Blocked
 Spec: D01.M1.1 (line 766–778: identical response for existing vs new email; tests 1–5); D01.8 item 1 (line 911); D01.W1 accept A-D01-M1.1-1.
 Verified this pass (local, model-free): `workers/auth/src/register-privacy.test.ts` 1/1 file; `tests/unit/auth-worker.test.ts` 1/1 file (run with `tests/vitest.config.ts`). Covers identical 202 for new vs existing, concurrent duplicates → one account, AgentPort failure → neutral and no account, bidi stripping in org_name.

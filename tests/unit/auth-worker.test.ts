@@ -211,6 +211,19 @@ describe("POST /login — builder sign-in", () => {
     expect(body.data.user.email).toBe("jane@acme.com");
   });
 
+  it("lets a lapsed builder (no active subscription) log in with billing_state inactive in the body and token (D01.M1.2-1)", async () => {
+    const env = makeEnv();
+    await registerAndLogin(env, "lapsed@acme.com", "hunter2222");
+    await env.__db.prepare("DELETE FROM subscriptions WHERE org_id IN (SELECT org_id FROM users WHERE lower(email) = ?)")
+      .bind("lapsed@acme.com").run();
+    const res = await authWorker.fetch(req("/login", { email: "lapsed@acme.com", password: "hunter2222" }), env as never, execCtx);
+    expect(res.status).toBe(200);
+    const body = await res.json() as { data: { token: string; user: { billing_state?: string } } };
+    expect(body.data.user.billing_state).toBe("inactive");
+    const claims = await verifyJwt(body.data.token, env.JWT_SECRET);
+    expect(claims).toHaveProperty("billing_state", "inactive");
+  });
+
   it("rejects a wrong password", async () => {
     const env = makeEnv();
     await authWorker.fetch(req("/register", { email: "jane@acme.com", password: "hunter2222" }), env as never, execCtx);
