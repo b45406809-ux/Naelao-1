@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { webSearchSourceUrl } from "./cloudflare-web-search.js";
 
@@ -39,10 +39,9 @@ function normalizeTavilyBody(body: { results?: TavilyResult[] }) {
 }
 
 function loadFixtures(): TavilyFixture[] {
-  return readdirSync(FIXTURE_DIR)
-    .filter((name) => name.endsWith(".json"))
-    .sort()
-    .map((name) => JSON.parse(readFileSync(new URL(name, FIXTURE_DIR), "utf8")) as TavilyFixture);
+  // Explicit list: the workers typings do not expose readdirSync. Keep in sync with tests/fixtures/web-search/tavily/.
+  const names = ["tavily-empty-basic.json", "tavily-kettle-basic.json", "tavily-rtl-basic.json"];
+  return names.map((name) => JSON.parse(readFileSync(new URL(name, FIXTURE_DIR), "utf8")) as TavilyFixture);
 }
 
 describe("Tavily web search replay (D08b.M1.a T1)", () => {
