@@ -89,6 +89,8 @@ async function extensionCallCostSummaries(
 export interface AssistantPhonePolicy {
   allowWebsiteVerification?: boolean;
   allowSpeechInput?: boolean;
+  /** D13.8.8: AI disclosure at call start. Defaults on; only an explicit false turns it off. */
+  aiDisclosure?: boolean;
   /** Owner preference for a future, caller-consented Telnyx extension audio path. The
    *  independent streaming rollout flag remains off until its host media pipeline is accepted. */
   allowTelnyxExtensionVoice?: boolean;
@@ -149,6 +151,8 @@ export function validatePhonePolicy(value: unknown): AssistantPhonePolicy {
     throw new Error("invalid_phone_policy");
   if (p.allowTelnyxExtensionVoice !== undefined && typeof p.allowTelnyxExtensionVoice !== "boolean")
     throw new Error("invalid_phone_policy");
+  if (p.aiDisclosure !== undefined && typeof p.aiDisclosure !== "boolean")
+    throw new Error("invalid_phone_policy");
   const extensionVoiceProfileId = p.extensionVoiceProfileId === undefined ? "economy-eve" : p.extensionVoiceProfileId;
   const extensionVoice = typeof extensionVoiceProfileId === "string"
     ? approvedAssistantVoice(extensionVoiceProfileId, "economy") : null;
@@ -156,6 +160,7 @@ export function validatePhonePolicy(value: unknown): AssistantPhonePolicy {
   return {
     allowWebsiteVerification: p.allowWebsiteVerification === true,
     allowSpeechInput: p.allowSpeechInput === true,
+    aiDisclosure: p.aiDisclosure !== false,
     allowTelnyxExtensionVoice: p.allowTelnyxExtensionVoice === true,
     extensionVoiceProfileId,
     maxDailyActions: p.maxDailyActions,

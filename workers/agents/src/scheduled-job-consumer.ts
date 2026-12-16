@@ -5,6 +5,13 @@
  * passed in through `deps` and `Date.now()` for the sweep instant routed through `deps.now`.
  */
 import { isCronDue } from "@naelao/events";
+import {
+  evaluateScheduledJobGate,
+  MAX_SCHEDULED_JOB_RUN_CREDITS,
+  parseScheduledJobRulesV1,
+  type ScheduledJobGateDecision,
+  type ScheduledJobRulesV1,
+} from "@naelao/security";
 import { isWithinScheduledQuietHours } from "@naelao/types";
 import {
   claimScheduledJobDispatch, manualScheduledJobClaimCurrent, markScheduledJobDispatchOutcomeUnknown,
@@ -27,6 +34,40 @@ export interface ScheduledJobRow {
   quiet_hours_timezone: string;
   approved_actions_json: string;
   max_run_credits: number;
+}
+
+/** D09.8.10: runs per UTC day for one job. Ruling: the job row has no per-day column until the
+ * revision model (D09.8.5), so the run-start cap is the minute-grain ceiling (1440 runs). Cost if
+ * wrong: a job that should be limited tighter needs its revision's max_runs_per_day, not this. */
+export const SCHEDULED_JOB_DAILY_RUN_CAP = 1440;
+
+/** Run-start rules for a job row. A row with no stored credit ceiling (0) takes the platform
+ * maximum, which matches the consumer's existing "no ceiling" meaning for sessionCreditCeiling. */
+export function scheduledJobRunStartRules(row: Pick<ScheduledJobRow, "max_run_credits">): ScheduledJobRulesV1 {
+  const parsed = parseScheduledJobRulesV1({
+    max_run_credits: row.max_run_credits > 0 ? Math.min(row.max_run_credits, MAX_SCHEDULED_JOB_RUN_CREDITS) : MAX_SCHEDULED_JOB_RUN_CREDITS,
+    max_runs_per_day: SCHEDULED_JOB_DAILY_RUN_CAP,
+  });
+  if (!parsed.ok) throw new Error(`scheduled_job_run_start_rules_invalid:${parsed.reason}`);
+  return parsed.rules;
+}
+
+/** Counts this job's recorded runs since UTC midnight and asks the gate whether a new run may start. */
+export async function scheduledJobRunStartDecision(
+  db: D1Database,
+  row: Pick<ScheduledJobRow, "id" | "max_run_credits">,
+  now: number,
+): Promise<ScheduledJobGateDecision> {
+  const dayStart = Math.floor(now / 86_400_000) * 86_400_000;
+  const counted = await db
+    .prepare("SELECT COUNT(*) AS n FROM scheduled_job_runs WHERE job_id = ? AND fired_at >= ?")
+    .bind(row.id, dayStart)
+    .first<{ n: number }>();
+  return evaluateScheduledJobGate(
+    scheduledJobRunStartRules(row),
+    { runCreditsUsed: 0, runsToday: Number(counted?.n ?? 0), outboundThisRun: 0, outboundToday: 0 },
+    { kind: "run_start" },
+  );
 }
 
 export interface ScheduledJobConsumerDeps {
@@ -103,6 +144,12 @@ export async function handleScheduledJobMessage(
     // queued routine cannot keep invoking a planner/script after the project was archived or
     // hibernated. An unavailable authority check retries the queue and fails closed.
     if (!await isProjectRoutineEligible(env, row)) return;
+    // D09.8.10: the run-start gate is checked before a claim is taken. Manual runs were claimed by the route.
+    const gate = await scheduledJobRunStartDecision(env.PLATFORM_DB, row, now);
+    if (!gate.allow) {
+      await recordScheduledJobRun(env, row, { ok: false, outcomeStatus: "skipped", error: gate.reason, firedAt: now });
+      return;
+    }
     sweepKey = msg.sweepKey ?? Math.floor(now / 3_600_000);
     const claimed = await claimScheduledJobDispatch(env.PLATFORM_DB, { jobId: row.id, sweepKey, now });
     if (!claimed) return; // duplicate this sweep, paused during enqueue, or another active run.

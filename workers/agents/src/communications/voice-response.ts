@@ -1,4 +1,5 @@
 import { xml } from "./phone-provider.js";
+import { prependCallStartDisclosure, resolveCallPolicy, type CallPolicyInput } from "../voice/call-consent.js";
 /** Extensions return data, never executable TwiML or credential-bearing callback URLs. */
 export function renderExtensionVoiceResponse(
   value: unknown,
@@ -42,4 +43,18 @@ export function renderExtensionVoiceResponse(
       throw new Error("invalid_extension_voice_action");
     })
     .join("");
+}
+
+/**
+ * D13.8.8: customer call TwiML. The AI disclosure opens the first response of a call, and
+ * speech input is only rendered when the consent policy allows it (denied consent is keypad-only).
+ */
+export function renderCustomerVoiceResponse(
+  value: unknown,
+  callback: string,
+  options: { event: "answer" | "menu"; policy: CallPolicyInput },
+): string {
+  const callPolicy = resolveCallPolicy(options.policy);
+  const twiml = renderExtensionVoiceResponse(value, callback, callPolicy.allowSpeechInput);
+  return options.event === "answer" ? prependCallStartDisclosure(twiml, callPolicy) : twiml;
 }

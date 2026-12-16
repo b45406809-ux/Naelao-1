@@ -49,7 +49,7 @@ import { canAssignChannelInboxTo } from "./channel-inbox-assignee.js";
 import { roleRankFor } from "./script-engine/project-memory-client.js";
 import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES } from "./voice/dictation-stt.js";
 import { planSttCatalog, DEFAULT_STT_MODEL } from "@naelao/billing-core";
-import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyInternalToken, verifyQaSeedRequest, isQaLabTenant } from "@naelao/http";
+import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyInternalToken, verifyQaSeedRequest, isQaLabTenant, deriveSubkey } from "@naelao/http";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
 import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, isSpeedLevel, applyPlanSpeedPolicy, type EffortLevel } from "@naelao/billing-core";
 import { isValidWorkerUsageSelector } from "./worker-usage-selector.js";
@@ -60,6 +60,7 @@ import { fetchOpenRouterCatalog, fetchPublicOpenRouterCatalog, isCheaperCompatib
 import { runOpenRouterEntitlementPreflight } from "./shared/openrouter-entitlement.js";
 import { recommendOpenRouterModels } from "./shared/openrouter-model-recommendations.js";
 import { parseMentions, detectImplicitSignals, classifyFailure, type MentionableAgent } from "@naelao/events";
+import { classifyFailureCodeFirst } from "@naelao/analytics-schema";
 import { NaelaoAgentDO, ASSISTANT_MEMORY_SCOPE, citationsFromTrace } from "./do/NaelaoAgentDO.js";
 import type { TraceStep } from "./script-engine/types.js";
 import { HITLApprovalDO } from "./do/HITLApprovalDO.js";
@@ -2028,7 +2029,8 @@ async function mintGroupMentionDispatchToken(secret: string, tenantId: string, s
   const timestamp = Date.now().toString();
   const encodedOriginator = encodeURIComponent(chain.originatorUserId);
   const payload = `group-mention-dispatch:${tenantId}:${spaceId}:${sessionId}:${userId}:${chain.chainId}:${chain.depth}:${chain.replyCount}:${encodedOriginator}:${timestamp}`;
-  return `t=${timestamp},c=${chain.chainId},d=${chain.depth},r=${chain.replyCount},o=${encodedOriginator},v1=${await signHmac(payload, secret)}`;
+  // D14-08: the dispatch MAC uses the HKDF "internal" subkey, never the raw PLATFORM_SECRET.
+  return `t=${timestamp},c=${chain.chainId},d=${chain.depth},r=${chain.replyCount},o=${encodedOriginator},v1=${await signHmac(payload, await deriveSubkey(secret, "internal"))}`;
 }
 
 async function verifyGroupMentionDispatch(request: Request, secret: string, tenantId: string, spaceId: string, sessionId: string,
@@ -2044,7 +2046,7 @@ async function verifyGroupMentionDispatch(request: Request, secret: string, tena
   if (!Number.isSafeInteger(timestamp) || Math.abs(Date.now() - timestamp) > GROUP_MENTION_DISPATCH_TTL_MS
     || depth < 1 || depth > 3 || replyCount < 1 || replyCount > 10 || originatorUserId !== userId) return null;
   const payload = `group-mention-dispatch:${tenantId}:${spaceId}:${sessionId}:${userId}:${match[2]}:${depth}:${replyCount}:${match[5]}:${match[1]}`;
-  if (!await verifyHmac(payload, match[6], secret)) return null;
+  if (!await verifyHmac(payload, match[6], await deriveSubkey(secret, "internal"))) return null;
   return { chainId: match[2], depth, replyCount, originatorUserId };
 }
 
@@ -3617,7 +3619,8 @@ async function recordWakeFailure(
   tenantId: string,
   trigger: string,
   detail: string,
-  status?: number
+  status?: number,
+  errorCode: string | null = null
 ): Promise<void> {
   if (!env.SPACES_WORKER || !tenantId) return;
   try {
@@ -3633,7 +3636,8 @@ async function recordWakeFailure(
         agent_id: "naelao-agent",
         event_type: "run_failed",
         trigger_source: trigger,
-        failure_kind: classifyFailure(detail, status).kind,
+        // D19.8.3: the producer's error_code decides the kind; text classification is the fallback.
+        failure_kind: classifyFailureCodeFirst({ errorCode, text: detail, fallback: (t) => classifyFailure(t, status).kind }).kind,
         summary: `${trigger} wake-up failed: ${detail.slice(0, 400)}`,
       }),
     }));
@@ -13585,7 +13589,8 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
         }));
         if (!beat.ok) {
           const detail = await beat.text().catch(() => `HTTP ${beat.status}`);
-          await recordWakeFailure(env, msg.spaceId, msg.tenantId, "heartbeat", `${link.channel}: ${detail}`, beat.status);
+          const errorCode = (() => { try { const v = (JSON.parse(detail) as { error_code?: unknown }).error_code; return typeof v === "string" ? v : null; } catch { return null; } })();
+          await recordWakeFailure(env, msg.spaceId, msg.tenantId, "heartbeat", `${link.channel}: ${detail}`, beat.status, errorCode);
         }
       }
       await stub.fetch(new Request("http://agent-do/memory/maintenance", {

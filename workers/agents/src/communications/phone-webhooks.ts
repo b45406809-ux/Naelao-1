@@ -473,11 +473,12 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
           dispatched,
           8192
         );
+        // D13.8.8: disclosure on answer; consent policy decides whether speech input is rendered.
         return response(
-          (await import("./voice-response.js")).renderExtensionVoiceResponse(
+          (await import("./voice-response.js")).renderCustomerVoiceResponse(
             result.response,
             root + "/menu",
-            policy.allowSpeechInput === true,
+            { event: event === "answer" ? "answer" : "menu", policy: { aiDisclosure: policy.aiDisclosure !== false, allowSpeechInput: policy.allowSpeechInput === true } },
           )
         );
       } catch {

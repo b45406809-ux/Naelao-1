@@ -130,6 +130,10 @@ import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswer
 import { channelConnectorCallUsageEvent, chargeMicrosFromCredits, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage.js";
 import { enqueueUsageEvent, flushUsageEventOutbox, initUsageEventOutbox, type UsageEventOutboxSql } from "./usage-event-outbox.js";
 import { classifyFailure } from "@naelao/events";
+import { classifyFailureCodeFirst } from "@naelao/analytics-schema";
+// D19.8.3: a run's own error_code decides its failure kind; text classification is the fallback.
+const failureKindOf = (text: string, errorCode: string | null | undefined, origin?: "model" | "infrastructure") =>
+  classifyFailureCodeFirst({ errorCode: errorCode ?? null, text, fallback: (t) => classifyFailure(t, undefined, origin).kind }).kind;
 import type { ReasoningRequest, GatewayOpts } from "../shared/ai-client.js";
 import { createMediaClient, type MediaClient } from "../shared/openrouter-media.js";
 import { authorizedFailoversForModel, byokProviderForModel, BYOK_PROVIDER_KEY_FIELD, openRouterComplete, OPENROUTER_KEY_MISSING_CODE, OPENROUTER_KEY_MISSING_MESSAGE } from "../shared/ai-client.js";
@@ -9663,7 +9667,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         repeatedMutationCalls,
         // origin matters: see ScriptRunResult.failure_origin. A model give_up misclassified as
         // a self-clearing capacity failure freezes every future wake-up.
-        ...(failed ? { failureKind: classifyFailure(failureText, undefined, result.result?.failure_origin).kind } : {}),
+        ...(failed ? { failureKind: failureKindOf(failureText, result.result?.error_code, result.result?.failure_origin) } : {}),
         summary: result.result?.ok
           ? (typeof result.result.output === "string" ? result.result.output.slice(0, 500) : `Goal: ${body.goal.slice(0, 200)}`)
           : (failureText ? failureText.slice(0, 500) : "Run did not complete successfully"),
@@ -9680,7 +9684,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // The classification decides how loudly to say it. A quota that resets on its own is a
         // heads-up; a tool that keeps throwing is something the owner should actually look at.
         // Notifying at 'warning' for both trains people to ignore the whole channel.
-        const classification = classifyFailure(failureText);
+        // The kind name round-trips through classifyFailure to keep the summary and clears_on_its_own fields.
+        const classification = classifyFailure(failureKindOf(failureText, result.result?.error_code));
         // A run the person themselves stopped is not a failure notification waiting to happen —
         // they are the one who just did it, right there, watching. logAgentActivity's run_failed
         // row above still records it (a real, honest fact for the audit trail); this is only the
@@ -9721,7 +9726,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // Exceptions can terminate a run before runScriptLoop has a chance to return its ordinary
       // `{ ok:false }` result. Preserve the same continuation offer in that path, including only
       // actions recorded as having executed; the current in-flight action is never guessed done.
-      if (!continuation?.rehearsal && sessionId && body.goal && classifyFailure(errMessage).kind !== "user_cancelled") {
+      if (!continuation?.rehearsal && sessionId && body.goal && failureKindOf(errMessage, null) !== "user_cancelled") {
         const steps = (this.liveRuns.get(runId)?.steps ?? [])
           .filter(step => step.phase === "run" && typeof step.name === "string" && typeof step.ok === "boolean"
             && !!step.params && typeof step.params === "object" && !Array.isArray(step.params))
@@ -9744,7 +9749,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         assistantScope: isSubAgent ? "worker" : projectScoped ? "project_assistant" : "space_assistant",
         rootRunId: delegation?.rootRunId ?? (typeof body.context?.["root_run_id"] === "string" ? body.context["root_run_id"] : runId),
         ...(delegation ? { parentRunId: delegation.parentRunId, workerId: delegation.workerId } : {}),
-        failureKind: classifyFailure(errMessage).kind,
+        failureKind: failureKindOf(errMessage, null),
         triggerSource: typeof body.context?.["trigger"] === "string" ? String(body.context["trigger"]) : "chat",
       });
       this.finishLiveRun(runId, { status: "failed", error: errMessage });

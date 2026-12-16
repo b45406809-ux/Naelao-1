@@ -257,6 +257,8 @@ export interface ScriptRunResult {
    * refused to work because of a Workers AI failure from the previous day.
    */
   failure_origin?: "model" | "infrastructure";
+  /** D19.8.3: the producer's stable error code. Read before any free-text classification. */
+  error_code?: string;
 }
 
 /** A candidate returned by script.find. */

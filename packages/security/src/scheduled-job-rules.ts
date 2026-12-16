@@ -260,3 +260,67 @@ export function compareRules(
   if (tighten) return "tighten";
   return "neutral";
 }
+
+/** Counters the host keeps for the run and the day (D09.8.10). Values are what was already spent. */
+export interface ScheduledJobGateCounters {
+  runCreditsUsed: number;
+  runsToday: number;
+  outboundThisRun: number;
+  outboundToday: number;
+}
+
+export type ScheduledJobGateRequest =
+  | { kind: "run_start" }
+  | {
+      kind: "action";
+      action: string;
+      /** Present when the action sends a message. recipientHash is the hashed contact id (D09.M5.3). */
+      outbound?: { channel: string; recipientHash: string | null; messages: number };
+    };
+
+export type ScheduledJobGateDenial =
+  | "runs_per_day_exhausted"
+  | "run_credits_exhausted"
+  | "action_denied"
+  | "action_not_allowed"
+  | "outbound_channel_denied"
+  | "recipient_not_allowed"
+  | "outbound_run_cap"
+  | "outbound_day_cap";
+
+export type ScheduledJobGateDecision = { allow: true } | { allow: false; reason: ScheduledJobGateDenial };
+
+/**
+ * D09.8.10 action gate. Pure: the host loads the revision's rules and the counters, calls this
+ * before each run start and before each tool action, and fails the action when it is denied.
+ *
+ * Ruling: an empty allowed_actions list denies every action (default deny). Ruling: an empty
+ * recipient_allowlist permits any recipient on an allowed channel; the per-run and per-day message
+ * caps still bound volume, and both default to 0, so outbound stays off unless the revision sets it.
+ * Cost if wrong: a revision that relied on an empty list to mean "anything" must list its actions.
+ */
+export function evaluateScheduledJobGate(
+  rules: ScheduledJobRulesV1,
+  counters: ScheduledJobGateCounters,
+  request: ScheduledJobGateRequest,
+): ScheduledJobGateDecision {
+  if (request.kind === "run_start") {
+    if (counters.runsToday >= rules.max_runs_per_day) return { allow: false, reason: "runs_per_day_exhausted" };
+    if (counters.runCreditsUsed >= rules.max_run_credits) return { allow: false, reason: "run_credits_exhausted" };
+    return { allow: true };
+  }
+  if (counters.runCreditsUsed >= rules.max_run_credits) return { allow: false, reason: "run_credits_exhausted" };
+  if (rules.denied_actions.includes(request.action)) return { allow: false, reason: "action_denied" };
+  if (!rules.allowed_actions.includes(request.action)) return { allow: false, reason: "action_not_allowed" };
+  const out = request.outbound;
+  if (out) {
+    if (!rules.outbound.channels.includes(out.channel)) return { allow: false, reason: "outbound_channel_denied" };
+    const allowlist = rules.outbound.recipient_allowlist;
+    if (allowlist.length > 0 && (out.recipientHash === null || !allowlist.includes(out.recipientHash))) {
+      return { allow: false, reason: "recipient_not_allowed" };
+    }
+    if (counters.outboundThisRun + out.messages > rules.outbound.max_messages_per_run) return { allow: false, reason: "outbound_run_cap" };
+    if (counters.outboundToday + out.messages > rules.outbound.max_messages_per_day) return { allow: false, reason: "outbound_day_cap" };
+  }
+  return { allow: true };
+}
