@@ -31,6 +31,12 @@ function llmUsageEvent(eventType: "project_llm_tokens" | "llm_tokens", input: {
   };
 }
 
+/** D10.M1.1: a credit-derived micro-USD charge is written only when it is a safe non-negative integer. */
+export function chargeMicrosFromCredits(tokenCredits: number): number | undefined {
+  const micros = tokenCredits * 10_000;
+  return Number.isSafeInteger(micros) && micros >= 0 ? micros : undefined;
+}
+
 export function projectLlmUsageEvent(input: {
   spaceId: string; projectId: string; runId: string; modelId: string; tokens: number;
   inputTokens?: number; outputTokens?: number; cachedInputTokens?: number;
@@ -54,7 +60,8 @@ export function serviceProjectLlmUsageEvent(input: {
     ...(input.cachedInputTokens !== undefined ? { cachedInputTokens: input.cachedInputTokens } : {}),
     ...(input.chargeMicros !== undefined ? { chargeMicros: input.chargeMicros,
       ...(input.providerCostMicros !== undefined ? { providerCostMicros: input.providerCostMicros } : {}) }
-      : !input.priceMissing ? { chargeMicros: input.tokenCredits * 10_000 } : {}),
+      
+      : (() => { const micros = chargeMicrosFromCredits(input.tokenCredits); return !input.priceMissing && micros !== undefined ? { chargeMicros: micros } : {}; })()),
     rateCardVersion: input.rateCardVersion, payer: "platform",
   });
 }
@@ -64,7 +71,8 @@ export function planLlmReservationSettlement(input: {
 }): { cost_credits?: number; charge_micros?: number; price_missing?: true } {
   return {
     ...(input.chargeMicros !== undefined ? { charge_micros: input.chargeMicros }
-      : !input.priceMissing ? { charge_micros: input.tokenCredits * 10_000 } : {}),
+      
+      : (() => { const micros = chargeMicrosFromCredits(input.tokenCredits); return !input.priceMissing && micros !== undefined ? { charge_micros: micros } : {}; })()),
     ...(input.priceMissing ? { price_missing: true as const } : {}),
   };
 }

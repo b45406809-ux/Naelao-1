@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { channelConnectorCallUsageEvent, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage";
+import { chargeMicrosFromCredits, channelConnectorCallUsageEvent, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage";
 
 describe("projectLlmUsageEvent", () => {
   it("uses canonical micros for known plan prices and leaves unknown prices uncharged", () => {
@@ -76,5 +76,17 @@ describe("projectLlmUsageEvent", () => {
       idempotency_key: "channel-delivery:i:r", project_id: "p", installation_id: "i", run_id: "r",
       connector_provider: "whatsapp", subject_hash: "a".repeat(64), payer_kind: "unknown", decision: "failed",
     });
+  });
+});
+
+describe("charge_micros from credits (D10.M1.1)", () => {
+  it("never writes an unsafe or negative integer charge", () => {
+    expect(chargeMicrosFromCredits(Number.MAX_SAFE_INTEGER)).toBeUndefined();
+    expect(chargeMicrosFromCredits(-1)).toBeUndefined();
+    expect(chargeMicrosFromCredits(Number.NaN)).toBeUndefined();
+    expect(planLlmReservationSettlement({ tokenCredits: Number.MAX_SAFE_INTEGER, priceMissing: false })).not.toHaveProperty("charge_micros");
+  });
+  it("keeps a safe charge exact", () => {
+    expect(chargeMicrosFromCredits(8)).toBe(80_000);
   });
 });

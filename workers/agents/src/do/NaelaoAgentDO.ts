@@ -126,7 +126,7 @@ import { moderateText } from "@naelao/moderation";
 import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, tokenChargeMicrosAtPrice, tokenChargeMicros, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
-import { channelConnectorCallUsageEvent, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage.js";
+import { channelConnectorCallUsageEvent, chargeMicrosFromCredits, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage.js";
 import { enqueueUsageEvent, flushUsageEventOutbox, initUsageEventOutbox, type UsageEventOutboxSql } from "./usage-event-outbox.js";
 import { classifyFailure } from "@naelao/events";
 import type { ReasoningRequest, GatewayOpts } from "../shared/ai-client.js";
@@ -12630,7 +12630,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           ...(projectId ? { project_id: projectId } : {}),
           model_id: modelId, provider, ...(llmChargeMicros !== undefined ? { charge_micros: llmChargeMicros,
             ...(providerCostMicros !== undefined ? { provider_cost_micros: providerCostMicros } : {}) }
-            : priceMissing ? {} : { charge_micros: tokenCredits * 10_000 }),
+            : priceMissing || chargeMicrosFromCredits(tokenCredits) === undefined ? {} : { charge_micros: chargeMicrosFromCredits(tokenCredits) }),
           rate_card_version: runRateCard,
           payer_kind: "plan_quota", payer_id: tenantId, ...(userId ? { originator_user_id: userId } : {}), decision: "charged",
           ...tokenSplit, ...(priceMissing ? { price_missing: true,

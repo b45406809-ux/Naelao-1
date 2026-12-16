@@ -1,3 +1,11 @@
+### 2026-12-16 — W1 D10.M1.1 — unsafe charge_micros writers and CI baseline restored
+Spec: D10.M1.1 unified micro-USD (line 3929) and its T0-3 clause that rejects NaN, negative and oversized amounts (line 3932).
+Commits: `792fbecff` regenerated the quality inventory (route set unchanged, 1060 routes; CI quality-inventory test passes). This substep: one helper `chargeMicrosFromCredits` in `project-llm-usage.ts` is the only place credits become micros; all three writers (two in `project-llm-usage.ts`, one in `NaelaoAgentDO.ts`) use it.
+Passed: `project-llm-usage.test.ts` and `no-workers-ai-fallback.test.ts`, including new regression tests for an unsafe value (no `charge_micros` written), a negative value, NaN and a safe exact value. Full `workers/agents` suite 442/442. `tsc` has no errors outside `src/communications/`. Label: local.
+Ruling: when credits cannot become a safe non-negative micro amount, omit `charge_micros` instead of writing zero or an unsafe number — keeps the ledger exact and never invents a charge — cost if wrong: that rare row is unbilled and needs an owner review of the path that produced it.
+Remains: the owner review above; CI baseline is the two known benchmark failures.
+Next action: pick the next ready leaf from the W1 queue under spec §12.2 format.
+
 ### 2026-12-16 — W1 D08b / eval / journeys — goal checkpoint (W1–W9)
 Spec: §9.1 item 2 (GLM evals within ledger ceiling); §14.3 reserve-then-settle (8796); §22.4 OpenRouter sole provider (9991); D08b.M1.a T1 (3385).
 Evidence labels stated per result:
