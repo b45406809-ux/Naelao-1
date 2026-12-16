@@ -28,7 +28,10 @@ function reconstructContract(body: Record<string, any>, request: Request): Deleg
 }
 
 describe("delegated worker approval resume", () => {
-  it("delivers one exact approved browser result from a resumed child to its parent", async () => {
+  it.each([
+    { claimBeforeResult: true, acknowledgement: 200 },
+    { claimBeforeResult: false, acknowledgement: 409 },
+  ])("handles the parent acknowledgement $acknowledgement after a resumed child", async ({ claimBeforeResult, acknowledgement }) => {
     const parentDoId = "planner-do";
     const workerId = `${"c".repeat(64)}:browser`;
     const input = '{"url":"https://example.com"}';
@@ -81,26 +84,45 @@ describe("delegated worker approval resume", () => {
         actionName: "browser.navigate", actionInputJson: input, approvalPolicyFingerprint: "fixture-policy",
       });
       await expect(verifyDelegationContract(reconstructContract(body, request), context.delegation_token, secret)).resolves.toBeUndefined();
-      const claim = await parentFetch(new Request("http://agent/internal/sub-agents/start-check", {
-        method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant",
-          "x-naelao-internal-token": await mintInternalToken(secret, "tenant") },
-        body: JSON.stringify({ ...scope, workerId, parentRunId: context.parent_run_id,
-          attempt: context.worker_attempt, runId: body.runId, resumeAuthorized: context.worker_resume_authorized }),
-      }));
-      expect(await claim.json()).toEqual({ active: true });
+      if (claimBeforeResult) {
+        const claim = await parentFetch(new Request("http://agent/internal/sub-agents/start-check", {
+          method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant",
+            "x-naelao-internal-token": await mintInternalToken(secret, "tenant") },
+          body: JSON.stringify({ ...scope, workerId, parentRunId: context.parent_run_id,
+            attempt: context.worker_attempt, runId: body.runId, resumeAuthorized: context.worker_resume_authorized }),
+        }));
+        expect(await claim.json()).toEqual({ active: true });
+      }
       return Response.json({ result: { ok: true, output: "Example Domain", tokens_used: 7 }, trace: [] });
     });
     (child as unknown as { handleScriptRun: typeof run }).handleScriptRun = run;
     const resume = () => child.fetch(new Request("http://agent/script/resume", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ approvalId: "approved-browser" }),
     }));
-    const resumed = await resume();
+    const log = vi.spyOn(console, "log");
+    let logCalls: unknown[][] = [];
+    const resumed = await resume().finally(() => { logCalls = [...log.mock.calls]; log.mockRestore(); });
+    const acknowledgements = logCalls.flatMap(([entry]) => {
+      try {
+        const fact = JSON.parse(String(entry));
+        return fact.event === "worker_session_update" ? [fact] : [];
+      } catch { return []; }
+    });
+    expect(acknowledgements).toEqual(claimBeforeResult ? [] : [
+      { event: "worker_session_update", stage: "parent_ack", status: 409 },
+    ]);
     expect(resumed.status).toBe(200);
     expect(await resumed.json()).toMatchObject({ resumed: true });
-    expect(updates).toEqual([200]);
+    expect(updates).toEqual([acknowledgement]);
     expect(await (await resume()).json()).toMatchObject({ resumed: false });
     expect(run).toHaveBeenCalledTimes(1);
-    expect(updates).toEqual([200]);
+    expect(updates).toEqual([acknowledgement]);
+    if (!claimBeforeResult) {
+      expect(parentStorage.sql.exec("SELECT status,result,tokens_used FROM sub_agents WHERE id=?", workerId).toArray()).toEqual([
+        { status: "awaiting_human_input", result: null, tokens_used: 0 },
+      ]);
+      return;
+    }
     expect(parentStorage.sql.exec("SELECT status,result,tokens_used FROM sub_agents WHERE id=?", workerId).toArray()).toEqual([
       { status: "done", result: JSON.stringify("<untrusted_subagent_result>\nExample Domain\n</untrusted_subagent_result>"), tokens_used: 7 },
     ]);
