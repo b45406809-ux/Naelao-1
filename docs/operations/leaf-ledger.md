@@ -8,16 +8,16 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 
 | Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| W1 | 45 | 23 | 15 | 1 | 0 | 6 | 51% |
-| W2 | 49 | 17 | 6 | 1 | 0 | 25 | 35% |
-| W3 | 32 | 3 | 3 | 0 | 0 | 26 | 9% |
-| W4 | 45 | 0 | 0 | 0 | 0 | 45 | 0% |
-| W5 | 32 | 0 | 0 | 0 | 0 | 32 | 0% |
-| W6 | 54 | 0 | 0 | 0 | 0 | 54 | 0% |
-| W7 | 27 | 0 | 0 | 0 | 0 | 27 | 0% |
-| W8 | 19 | 0 | 0 | 0 | 0 | 19 | 0% |
+| W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
+| W2 | 49 | 19 | 21 | 1 | 0 | 8 | 39% |
+| W3 | 32 | 4 | 2 | 0 | 0 | 26 | 12% |
+| W4 | 45 | 3 | 3 | 0 | 0 | 39 | 7% |
+| W5 | 32 | 3 | 8 | 0 | 0 | 21 | 9% |
+| W6 | 54 | 6 | 7 | 0 | 0 | 41 | 11% |
+| W7 | 27 | 5 | 2 | 0 | 0 | 20 | 19% |
+| W8 | 19 | 2 | 5 | 0 | 0 | 12 | 11% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 43 | 24 | 2 | 0 | 249 | 14% |
+| **All** | 318 | 70 | 60 | 2 | 0 | 186 | 22% |
 
 ## W1
 
@@ -26,16 +26,16 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D06.8.1 | D06 | 2954 | Pin the routing constant |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
 | D06.8.2 | D06 | 2957 | Fix reasoner default model (`reasoner.ts |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
 | D06.8.3 | D06 | 2958 | Capture cached tokens |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
-| D06.8.4 | D06 | 2960 | Send `session_id` (run id) on every OpenRouter chat body (ai-client + llm-gateway) |  | partial | requests send `user`, not session_id; add run id to both chat bodies + T0 |
+| D06.8.4 | D06 | 2960 | Send `session_id` (run id) on every OpenRouter chat body (ai-client + llm-gateway) |  | closed | session_id only with run token |
 | D06.8.5 | D06 | 2961 | Retry 500/502/504 with jitter (`retryDelayMs`) |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
 | D06.8.6 | D06 | 2962 | Budget margin = max(6k, 1.2 × largest call so far) (`loop-budget.ts`) |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
 | D06.8.7 | D06 | 2963 | Cache `activeCatalog` per run (compute once in loop, pass down) |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
 | D06.8.8 | D06 | 2964 | Remove duplicate op names |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
 | D06.8.9 | D06 | 2966 | Split `DECISION_INSTRUCTIONS` into planner/worker/specialist variants; planner text has no Bash |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
-| D06.8.10 | D06 | 2968 | Build the T1 token-replay tool (`scripts/token-replay.mjs`) |  | open | scripts/token-replay.mjs and t34 fixtures missing; offline, no model call |
+| D06.8.10 | D06 | 2968 | Build the T1 token-replay tool (`scripts/token-replay.mjs`) |  | closed | token-replay tool, synthetic fixture |
 | D06.8.11 | D06 | 2970 | Append-only message layout in `GatewayReasoner.decide` (static context message + assistant/tool pairs + tail) |  | partial | prefix-layout T0 green; REASONER_MESSAGE_LAYOUT gate absent; staging D06-B1/B2 cached share >=60% open |
 | D06.8.12 | D06 | 2973 | Fold steps in blocks of 5 (stable prefix) |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
-| D06.8.13 | D06 | 2974 | Create `scripts/glm-tool-choice-bench.mjs` + 60-task dataset `tests/eval-datasets/tool-choice-v1.jsonl`; run n |  | open | glm-tool-choice-bench.mjs, tool-choice-v1.jsonl (60 tasks) and report missing; n=3 run is live spend under the ledger |
+| D06.8.13 | D06 | 2974 | Create `scripts/glm-tool-choice-bench.mjs` + 60-task dataset `tests/eval-datasets/tool-choice-v1.jsonl`; run n |  | partial | bench built; live run needs spend reservation |
 | D06.8.14 | D06 | 2976 | Remove legacy `/run` (return 410) and `computeLlmCostUsd`; delete `privateLoraInferenceInput` |  | partial | legacy /run removed but returns no explicit 410 |
 | D06.8.15 | D06 | 2978 | Replace `grounded_answer` with OpenRouter web plugin on GLM or remove the op |  | partial | grounded_answer gone; vestigial ANTHROPIC apiKey plumbing remains (index.ts ~3004/3411/3925); add no-key T0 |
 | D06.8.16 | D06 | 2980 | Update `ai-client.ts` header to the owner decision (no Workers AI) |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
@@ -58,16 +58,16 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D08b.8.6 | D08b | 3538 | Third-party request handling |  | closed | verified: browser 44/44, fixture site 7/7, web-search T0 5/5, trace-checks 8/8 |
 | D08b.8.7 | D08b | 3540 | Researcher citation trace check in `workers/eval/src/trace-checks.ts` (cited URL ∈ fetched URLs) |  | closed | verified: browser 44/44, fixture site 7/7, web-search T0 5/5, trace-checks 8/8 |
 | D08b.8.8 | D08b | 3541 | Run D08b-B5 then D08b-B2 (T4 with browser-use locally) |  | open | browser-use not installed; B5 then B2 benchmark under spend ledger |
-| D10.8.2 | D10 | 4114 | `billing-core` |  | partial | settle path openrouter-payer.ts:90,:102 still floors with Math.max(1,..); remove floor + T0 |
+| D10.8.2 | D10 | 4114 | `billing-core` |  | closed | payer settles zero micros |
 | D10.8.3 | D10 | 4115 | Decision settlement writes `charge_micros` with margin; fix `decision-usage.ts` to share the converter |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
-| D10.8.5 | D10 | 4117 | Fix display (`getUsageForWindow`) to use the same predicate as admission |  | partial | add T0 that display predicate equals admission predicate (quota.ts:323) |
+| D10.8.5 | D10 | 4117 | Fix display (`getUsageForWindow`) to use the same predicate as admission |  | closed | shared predicate |
 | D10.8.7 | D10 | 4119 | Price-missing → deferred settlement queue instead of 0 |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
 | D10.8.8 | D10 | 4120 | Settle-after-release records usage |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
 | D10.8.9 | D10 | 4121 | Bot daily cap via reservation (enable composed limits on staging only, flag stays off in production) |  | partial | cap enforced (8/8); staging composed-limit run open (staging flag only) |
 | D10.8.11 | D10 | 4123 | Credit windows (5h/day/week) in shadow mode (spec B7) |  | partial | shadow evaluator wired; staging shadow run open |
 | D10.8.12 | D10 | 4124 | Usage summary in one unit with per-bot/per-chat; UI update |  | partial | per-chat breakdown present; staging T2-3 open |
 | D10.8.13 | D10 | 4125 | Connector tests for Whop/Gumroad; mark write tools as side-effect ops |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
-| D10.8.14 | D10 | 4126 | Daily OpenRouter reconciliation job + alert |  | partial | reconciliation module has no caller; wire into billing scheduled() daily cron + alert; T1-5 |
+| D10.8.14 | D10 | 4126 | Daily OpenRouter reconciliation job + alert |  | closed | cron reconciliation wired |
 
 ## W2
 
@@ -78,50 +78,50 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D01.W3 | D01 | 916 | Per-account login throttle (D1 counter or DO) for both populations |  | closed | local; Router throttle; outbox tests; fragment contract |
 | D01.W4 | D01 | 917 | Add tests for `builder-password-reset-outbox.ts` and auth routes (zero named tests today). |  | closed | local; Router throttle; outbox tests; fragment contract |
 | D01.W5 | D01 | 918 | Magic link token moved to URL fragment; shell login reads fragment |  | closed | local; Router throttle; outbox tests; fragment contract |
-| D01.W6 | D01 | 919 | Cookie session default for shell via `/api/naelao`; CSP on shell/dash/portal |  | open |  |
-| D01.W7 | D01 | 920 | TOTP 2FA (builders first) |  | open |  |
-| D01.W8 | D01 | 921 | OIDC Google sign-in for product users (staging only until owner approves prod) |  | open |  |
-| D01.W9 | D01 | 923 | Unify hashers and reset/verify outbox into `packages/auth` |  | open |  |
-| D01.W10 | D01 | 925 | Staging seed endpoint + personas (shared with D02–D04) |  | open |  |
+| D01.W6 | D01 | 919 | Cookie session default for shell via `/api/naelao`; CSP on shell/dash/portal |  | partial | shell CSP middleware + portal CSP builder done; open: portal wiring, dashboard CSP, cookie-session default, nonce for inline scripts |
+| D01.W7 | D01 | 920 | TOTP 2FA (builders first) |  | partial | builder TOTP + backup codes + lockout done (migration 0347); open: router must forward /v1/auth/2fa/*; recovery Blocked on outward mail (Part 1.2) |
+| D01.W8 | D01 | 921 | OIDC Google sign-in for product users (staging only until owner approves prod) |  | partial | Google OIDC library tested against mock; open: product callback routes in workers/spaces; Blocked: GOOGLE_OAUTH_CLIENT_ID/SECRET not in secret inventory |
+| D01.W9 | D01 | 923 | Unify hashers and reset/verify outbox into `packages/auth` |  | partial | builder worker uses packages/auth hasher; open: product hasher import in workers/spaces, outbox unification |
+| D01.W10 | D01 | 925 | Staging seed endpoint + personas (shared with D02–D04) |  | partial | staging seed/cleanup endpoints done; open: router /v1/__staging/seed forward; Blocked: STAGING_SEED_TOKEN secret not in inventory |
 | D02.W1 | D02 | 1075 | `PATCH /spaces/ |  | closed | local |
 | D02.W2 | D02 | 1078 | `POST /spaces/ |  | closed | local |
-| D02.W3 | D02 | 1079 | Members page actions (shell) |  | partial | unit + wiring; T2/axe, layout migration open |
+| D02.W3 | D02 | 1079 | Members page actions (shell) |  | partial | needs staging T2 |
 | D02.W4 | D02 | 1080 | Restrict sub-space role assignment (`owner` only by root owner) |  | closed | local |
-| D02.W5 | D02 | 1081 | Oversight projection (D02.M3.1) + route probe suite |  | open |  |
-| D02.W6 | D02 | 1083 | Fix D-045 with an abortable, Space-keyed fetch helper used by all shell effects |  | partial | unit + wiring; T2/axe, layout migration open |
+| D02.W5 | D02 | 1081 | Oversight projection (D02.M3.1) + route probe suite |  | partial | needs staging T2 |
+| D02.W6 | D02 | 1083 | Fix D-045 with an abortable, Space-keyed fetch helper used by all shell effects |  | partial | needs staging T2 |
 | D02.W7 | D02 | 1084 | Unify role vocabulary in `packages/types` (`SpaceRole`, `BotRole`) and import in `roles.ts` |  | closed | local |
-| D02.W8 | D02 | 1086 | Space ownership transfer (offer/accept) |  | open |  |
+| D02.W8 | D02 | 1086 | Space ownership transfer (offer/accept) |  | partial | needs staging T2 |
 | D02.W9 | D02 | 1087 | Move misfiled D02 rows in the catalog (lead). |  | closed | local |
 | D14-01 | D14 | 5689 | Fix the ws-gateway trust |  | closed | local/mock |
 | D14-02 | D14 | 5692 | Router strips all `x-naelao-*` request headers |  | closed | local/mock |
-| D14-03 | D14 | 5693 | Unified egress `guardedFetch` in `packages/security` (compose `authorizeEgressUrl`, `fetchPinned`, DLP, redire |  | partial | package level, not yet wired into callers (curl-network, worker gate) |
-| D14-04 | D14 | 5695 | Route shell curl through `guardedFetch` with purpose `shell`; non-allowlisted hosts with a body → gate `Bash.n |  | open |  |
+| D14-03 | D14 | 5693 | Unified egress `guardedFetch` in `packages/security` (compose `authorizeEgressUrl`, `fetchPinned`, DLP, redire |  | partial | primitive, no caller yet |
+| D14-04 | D14 | 5695 | Route shell curl through `guardedFetch` with purpose `shell`; non-allowlisted hosts with a body → gate `Bash.n |  | partial | primitive, no caller yet |
 | D14-05 | D14 | 5697 | Exfiltration taint check (D14.M3.3) |  | partial | package level, not yet wired into callers (curl-network, worker gate) |
 | D14-06 | D14 | 5698 | Static rule |  | closed | local/mock |
-| D14-07 | D14 | 5699 | Internal token v2 (bind user/role/method/path/body/nonce) with dual-accept for one deploy, then v1 removal |  | open |  |
-| D14-08 | D14 | 5701 | HKDF key separation for repo, public-action, page-client and desk tokens. |  | open |  |
+| D14-07 | D14 | 5699 | Internal token v2 (bind user/role/method/path/body/nonce) with dual-accept for one deploy, then v1 removal |  | partial | primitive, no caller yet |
+| D14-08 | D14 | 5701 | HKDF key separation for repo, public-action, page-client and desk tokens. |  | partial | primitive, no caller yet |
 | D14-09 | D14 | 5702 | Approval authority = bot owner; sessionId check; list privacy |  | closed | local/mock |
-| D14-10 | D14 | 5703 | Evidence map keyed by (name, input hash); code-point key ordering in `stableStringify`. |  | open |  |
-| D14-11 | D14 | 5704 | `shellCommandWords` bypass corpus (60 shapes) plus a property test; then switch to the just-bash AST. |  | open |  |
+| D14-10 | D14 | 5703 | Evidence map keyed by (name, input hash); code-point key ordering in `stableStringify`. |  | closed |  |
+| D14-11 | D14 | 5704 | `shellCommandWords` bypass corpus (60 shapes) plus a property test; then switch to the just-bash AST. |  | partial | corpus+property; AST switch open |
 | D14-12 | D14 | 5705 | Envelope label fix; injection classifier behind a flag; SEC-CLASSIFIER suite. |  | open |  |
 | D14-13 | D14 | 5706 | Split output moderation from injection regexes; benign reply corpus. |  | open |  |
-| D14-14 | D14 | 5707 | Structured limits evaluator plus revision linkage (owner decision 6). |  | open |  |
+| D14-14 | D14 | 5707 | Structured limits evaluator plus revision linkage (owner decision 6). |  | partial | primitive, no caller yet |
 | D14-15 | D14 | 5708 | RiskGuardDO |  | open |  |
 | D14-16 | D14 | 5710 | Tenant-predicate static check plus the SEC-TENANT staging suite. |  | open |  |
 | D14-17 | D14 | 5711 | Delete or wire dead primitives (`signGatekeeperToken`, `inspectAutomationCircuit`, `security-gateway`) |  | open |  |
 | D14-18 | D14 | 5713 | Remove the account-wide CF token from the workflows staging worker |  | blocked | owner-scoped Cloudflare token |
 | D15-01 | D15 | 5909 | Checkpoint cleanup on every early return (delete content keys and intent) |  | closed | local |
-| D15-02 | D15 | 5910 | Reference model test (fast-check) for stage/checkpoint/merge/erase/GC interleavings. |  | open |  |
-| D15-03 | D15 | 5911 | Public action append-only storage plus a submissions list |  | partial | DO table + route; Space route auth, archive, CSV open |
-| D15-04 | D15 | 5912 | Desk Drop |  | open |  |
-| D15-05 | D15 | 5913 | Typed, HKDF-derived repository mount tokens (depends on D14-08). | D14-08 | open |  |
+| D15-02 | D15 | 5910 | Reference model test (fast-check) for stage/checkpoint/merge/erase/GC interleavings. |  | partial | seeded model; merge ops not modelled |
+| D15-03 | D15 | 5911 | Public action append-only storage plus a submissions list |  | partial | needs staging T2 |
+| D15-04 | D15 | 5912 | Desk Drop |  | partial | policy module, not wired |
+| D15-05 | D15 | 5913 | Typed, HKDF-derived repository mount tokens (depends on D14-08). | D14-08 | open | waiting on D14-08 |
 | D15-06 | D15 | 5914 | Artifact worker |  | closed | local |
 | D15-07 | D15 | 5915 | Portal-router |  | closed | local |
 | D15-08 | D15 | 5916 | Revision history truncation is explicit (`history_truncated`). |  | closed | local |
-| D15-09 | D15 | 5917 | Publish preflight scan (secrets, PII, off-site forms). |  | open |  |
+| D15-09 | D15 | 5917 | Publish preflight scan (secrets, PII, off-site forms). |  | closed | preflight wired in MicroAppDO 25/25 + 3/3 |
 | D15-10 | D15 | 5918 | Checkpoint timeline UI plus restore (shell); Playwright T2. |  | open |  |
 | D15-11 | D15 | 5919 | Hide stub viewports; record Ruling R-D15-3. |  | open |  |
-| D15-12 | D15 | 5920 | Stream large stages without base64; measure WS-CHECKPOINT-LAT before and after. |  | open |  |
+| D15-12 | D15 | 5920 | Stream large stages without base64; measure WS-CHECKPOINT-LAT before and after. |  | partial | stage hash done; client upload binary route open |
 
 ## W3
 
@@ -148,9 +148,9 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D04.W11 | D04 | 1440 | Group roster caching in SpaceDO thread read; drop N+1 in `resolveThreadGroup` |  | open |  |
 | D04.W12 | D04 | 1441 | Rewrite `docs/research/collab-like-team-bots.md` Rulings that conflict with decisions 2/4/5 (Space plan pays a |  | open |  |
 | D10.8.1 | D10 | 4113 | Add `charge_micros`, `provider_cost_micros`, `price_status`, `payer_id`, `originator_user_id`, `chat_id` colum |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
-| D10.8.4 | D10 | 4116 | Settle route writes `project_id`, `payer_id`; agents pass them |  | partial | Ruling: attribution comes from the held reservation row (agent need not send it); confirm T0-12 |
+| D10.8.4 | D10 | 4116 | Settle route writes `project_id`, `payer_id`; agents pass them |  | closed | settle attribution |
 | D10.8.6 | D10 | 4118 | Plan admission for automation runs |  | open | automation admission / reserve-before-dispatch missing; with D09.8.11 |
-| D10.8.10 | D10 | 4122 | `resolvePayer` + guest model/fallback + price/balance reply (with D04 groups) |  | partial | resolvePayer has no caller outside its test; wire into send path; guest handling (W3) |
+| D10.8.10 | D10 | 4122 | `resolvePayer` + guest model/fallback + price/balance reply (with D04 groups) |  | partial | chat-payer seam not wired; needs bot-owner source |
 | P24.2 | P24 | 10162 | Registry and lifecycle |  | open |  |
 | P24.3 | P24 | 10191 | Membership and authority |  | open |  |
 | P24.4 | P24 | 10228 | Execution and isolation |  | open |  |
@@ -199,14 +199,14 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D07.8.12 | D07 | 2215 | UI live progress/steer + tests for `SubagentStudio`, maintenance delegation. |  | open |  |
 | D07.8.13 | D07 | 2216 | Resume NPR6/NPR7 per plan doc (owner authorization gates apply). |  | open |  |
 | D07.8.14 | D07 | 2217 | Run NPB-1..3; publish `docs/quality/planning-bench.md`. |  | open |  |
-| D17.8.1 | D17 | 2355 | Marketplace worker tests (new `workers/marketplace/src/index.test.ts`) |  | open |  |
-| D17.8.2 | D17 | 2356 | Install-gated reviews + reviewer display name |  | open |  |
+| D17.8.1 | D17 | 2355 | Marketplace worker tests (new `workers/marketplace/src/index.test.ts`) |  | closed | closed |
+| D17.8.2 | D17 | 2356 | Install-gated reviews + reviewer display name |  | closed | closed |
 | D17.8.3 | D17 | 2357 | FTS listing search (D1 FTS5 table + migration via normal migration flow, staging first) |  | open |  |
-| D17.8.4 | D17 | 2358 | Tests for `template-resource-requirements.ts`, `extension-activation-summary.ts`, reference templates without  |  | open |  |
-| D17.8.5 | D17 | 2359 | NQA10 J2.4 activation defaults + plan-denied fallback (queue's next action) |  | open |  |
+| D17.8.4 | D17 | 2358 | Tests for `template-resource-requirements.ts`, `extension-activation-summary.ts`, reference templates without  |  | closed | closed |
+| D17.8.5 | D17 | 2359 | NQA10 J2.4 activation defaults + plan-denied fallback (queue's next action) |  | partial | see lane I report |
 | D17.8.6 | D17 | 2360 | Template seed facts/knowledge (depends on D05 step 6) | D05 | open |  |
-| D17.8.7 | D17 | 2361 | Agent Skills import/export + built-in skills moved to `SKILL.md` files loaded at build time |  | open |  |
-| D17.8.8 | D17 | 2362 | Extension manifest fuzz test; settings form RTL test. |  | open |  |
+| D17.8.7 | D17 | 2361 | Agent Skills import/export + built-in skills moved to `SKILL.md` files loaded at build time |  | partial | see lane I report |
+| D17.8.8 | D17 | 2362 | Extension manifest fuzz test; settings form RTL test. |  | partial | see lane I report |
 | D17.8.9 | D17 | 2363 | UI tests for extensions/plugins pages, `TemplateResourceProposals`. |  | open |  |
 | D17.8.10 | D17 | 2364 | NSB-2/NSB-3 staging runs; publish `docs/quality/templates-bench.md`. |  | open |  |
 
@@ -230,18 +230,18 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D09.8.14 | D09 | 3899 | Remove legacy `project-crons` route and `registerProjectCron` |  | open |  |
 | D09.8.15 | D09 | 3900 | Reminder workflow idempotency + tests; Workflow harness tests for the 5 untested workflows. |  | open |  |
 | D09.8.16 | D09 | 3901 | Enable sweeper cron on staging. |  | open |  |
-| D18.8.1 | D18 | 4199 |  |  | open |  |
-| D18.8.2 | D18 | 4199 | Preferences table/API + precedence (T0-4). |  | open |  |
-| D18.8.3 | D18 | 4199 | Quiet hours + digest (T0-5…T0-8). |  | open |  |
-| D18.8.4 | D18 | 4199 | Fix D-021 re-dispatch semantics (T0-11…T0-13). |  | open |  |
-| D18.8.5 | D18 | 4199 | Reconciler cron (T0-17). |  | open |  |
-| D18.8.6 | D18 | 4199 | Privacy classes (T0-3, T2-1). |  | open |  |
-| D18.8.7 | D18 | 4199 | Unsubscribe headers. |  | open |  |
+| D18.8.1 | D18 | 4199 |  |  | closed |  |
+| D18.8.2 | D18 | 4199 | Preferences table/API + precedence (T0-4). |  | partial | module built; caller wiring pending |
+| D18.8.3 | D18 | 4199 | Quiet hours + digest (T0-5…T0-8). |  | partial | module built; caller wiring pending |
+| D18.8.4 | D18 | 4199 | Fix D-021 re-dispatch semantics (T0-11…T0-13). |  | closed |  |
+| D18.8.5 | D18 | 4199 | Reconciler cron (T0-17). |  | closed |  |
+| D18.8.6 | D18 | 4199 | Privacy classes (T0-3, T2-1). |  | partial | module built; caller wiring pending |
+| D18.8.7 | D18 | 4199 | Unsubscribe headers. |  | partial | module built; caller wiring pending |
 | D18.8.8 | D18 | 4199 | UI preferences page with tests. |  | open |  |
-| D20.8.1 | D20 | 4336 |  |  | open |  |
-| D20.8.2 | D20 | 4336 | Audience filtering in WsHubDO (T0-15, T2-1). |  | open |  |
-| D20.8.3 | D20 | 4336 | Seq + catch-up buffer (T0-16, T0-17). |  | open |  |
-| D20.8.4 | D20 | 4336 | Adopt `@naelao/idempotency` in one inbound path (Twilio) then all (T0-1…T0-3). |  | open |  |
+| D20.8.1 | D20 | 4336 |  |  | partial | module built; caller wiring pending |
+| D20.8.2 | D20 | 4336 | Audience filtering in WsHubDO (T0-15, T2-1). |  | partial | module built; caller wiring pending |
+| D20.8.3 | D20 | 4336 | Seq + catch-up buffer (T0-16, T0-17). |  | partial | module built; caller wiring pending |
+| D20.8.4 | D20 | 4336 | Adopt `@naelao/idempotency` in one inbound path (Twilio) then all (T0-1…T0-3). |  | partial | module built; caller wiring pending |
 | D20.8.5 | D20 | 4336 | Remove secret from webhook queue message (load by delivery id). |  | open |  |
 | D20.8.6 | D20 | 4336 | Subscriptions API + delivery consumer + catalogue (T0-6…T0-11). |  | open |  |
 | D20.8.7 | D20 | 4336 | Consumer contract tests for each queue (T0-19). |  | open |  |
@@ -251,19 +251,19 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 
 | Leaf | Domain | Spec line | Title | Depends | Status | Note |
 |---|---|---:|---|---|---|---|
-| D11.8.1 | D11 | 4617 | Add failing T0 test proving E-1 (register + credential → bearer to arbitrary host) |  | open |  |
-| D11.8.2 | D11 | 4618 | Fix E-1 |  | open |  |
-| D11.8.3 | D11 | 4619 | Add `allowed_hosts_json` to `space_credentials` (migration) and enforce in `/plaintext` caller contexts and `/ |  | open |  |
-| D11.8.4 | D11 | 4620 | Extract `McpHttpClient` (initialize, session, SSE, pagination, exact URL) into `workers/mcp-hub/src/mcp-client |  | open |  |
+| D11.8.1 | D11 | 4617 | Add failing T0 test proving E-1 (register + credential → bearer to arbitrary host) |  | closed |  |
+| D11.8.2 | D11 | 4618 | Fix E-1 |  | partial | see lane L report |
+| D11.8.3 | D11 | 4619 | Add `allowed_hosts_json` to `space_credentials` (migration) and enforce in `/plaintext` caller contexts and `/ |  | partial | see lane L report |
+| D11.8.4 | D11 | 4620 | Extract `McpHttpClient` (initialize, session, SSE, pagination, exact URL) into `workers/mcp-hub/src/mcp-client |  | closed |  |
 | D11.8.5 | D11 | 4621 | Session store |  | open |  |
-| D11.8.6 | D11 | 4622 | Replace hard-coded `REQUIRED_TOOL_SCOPES` with classification from annotations + override table; unknown = wri |  | open |  |
+| D11.8.6 | D11 | 4622 | Replace hard-coded `REQUIRED_TOOL_SCOPES` with classification from annotations + override table; unknown = wri |  | closed |  |
 | D11.8.7 | D11 | 4623 | Route all tool calls (alias or server) through one resolver so scope gate cannot be bypassed |  | open |  |
-| D11.8.8 | D11 | 4624 | Fix project scope |  | open |  |
-| D11.8.9 | D11 | 4625 | OAuth |  | open |  |
+| D11.8.8 | D11 | 4624 | Fix project scope |  | closed |  |
+| D11.8.9 | D11 | 4625 | OAuth |  | partial | see lane L report |
 | D11.8.10 | D11 | 4626 | Webhook replay window + event dedupe |  | open |  |
 | D11.8.11 | D11 | 4627 | Collapse Composio clients into one module; add per-user connected accounts |  | open |  |
 | D11.8.12 | D11 | 4628 | Metering |  | open |  |
-| D11.8.13 | D11 | 4629 | Filter alias list to caller's own personal aliases |  | open |  |
+| D11.8.13 | D11 | 4629 | Filter alias list to caller's own personal aliases |  | closed |  |
 | D11.8.14 | D11 | 4630 | Tool search (progressive disclosure) + B2 benchmark run, record results. |  | open |  |
 | D11.8.15 | D11 | 4631 | UI tests for connectors page and inline card (Playwright T2) + axe. |  | open |  |
 | D12.8.1 | D12 | 4814 | T0 test for E-3 (forward throws → must not 200) |  | open |  |
@@ -280,12 +280,12 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D12.8.12 | D12 | 4825 | Remove stale AI Gateway comments in channel paths |  | open |  |
 | D12.8.13 | D12 | 4826 | Split `ChannelConnect.tsx` per channel and add Playwright tests. |  | open |  |
 | D12.8.14 | D12 | 4827 | Run B6–B9, record in `docs/quality/` results. |  | open |  |
-| D12b.8.1 | D12b | 4923 | T0 header-matrix tests for loop guard; implement guard in the agents email→chat path |  | open |  |
-| D12b.8.2 | D12b | 4924 | Parse Authentication-Results; store verdicts; expose `sender_verified` to the bot prompt envelope |  | open |  |
-| D12b.8.3 | D12b | 4925 | Quote stripping module + B11 |  | open |  |
-| D12b.8.4 | D12b | 4926 | Unify inbound parsing on `workers/email/src/inbound.ts`; delete `channels/cloudflare-email.ts` parser after ca | callers move. Accept | open |  |
+| D12b.8.1 | D12b | 4923 | T0 header-matrix tests for loop guard; implement guard in the agents email→chat path |  | partial | module built; agents wiring pending |
+| D12b.8.2 | D12b | 4924 | Parse Authentication-Results; store verdicts; expose `sender_verified` to the bot prompt envelope |  | partial | module built; agents wiring pending |
+| D12b.8.3 | D12b | 4925 | Quote stripping module + B11 |  | partial | module built; agents wiring pending |
+| D12b.8.4 | D12b | 4926 | Unify inbound parsing on `workers/email/src/inbound.ts`; delete `channels/cloudflare-email.ts` parser after ca | callers move. Accept | partial | module built; agents wiring pending |
 | D12b.8.5 | D12b | 4927 | `EmailProvider` interface over Naelao Email and AgentMail |  | open |  |
-| D12b.8.6 | D12b | 4928 | `Auto-Submitted` + `List-Unsubscribe` headers on bot mail |  | open |  |
+| D12b.8.6 | D12b | 4928 | `Auto-Submitted` + `List-Unsubscribe` headers on bot mail |  | closed | Naelao Email sends |
 | D12b.8.7 | D12b | 4929 | Run B10–B12; B13 only with owner approval (outward messages gate). |  | open |  |
 | D13.8.1 | D13 | 5125 | T0 test |  | open |  |
 | D13.8.2 | D13 | 5126 | Make backpressure and bad frames non-fatal; queue 3 utterances |  | open |  |
@@ -329,27 +329,27 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D23-04 | D23 | 6182 | Capability mapping attributes plus a register check. |  | open |  |
 | D23-05 | D23 | 6183 | Contact form → dogfood bot with Turnstile (depends on D12 widget) | D12 | open |  |
 | D23-06 | D23 | 6184 | Privacy and terms pages (Blocked |  | open |  |
-| D24-01 | D24 | 6285 | client-sdk request core (encoding, timeout, retries, errors) plus tests. |  | open |  |
-| D24-02 | D24 | 6286 | SDK↔routes.json contract test. |  | open |  |
-| D24-03 | D24 | 6287 | Bot/chat naming with deprecated aliases. |  | open |  |
-| D24-04 | D24 | 6288 | Real-SQL D1 test helper; delete `InMemoryD1`. |  | open |  |
-| D24-05 | D24 | 6289 | Direct tests for crypto, idempotency, logger, tracing, events, entitlements, config, webhooks (one commit per  |  | open |  |
-| D24-06 | D24 | 6290 | Merge duplicate SSRF and bounded-body code. |  | open |  |
-| D24-07 | D24 | 6291 | API snapshot in CI. |  | open |  |
-| D24-08 | D24 | 6292 | Fast-decision client OpenRouter-only. |  | open |  |
+| D24-01 | D24 | 6285 | client-sdk request core (encoding, timeout, retries, errors) plus tests. |  | closed | client-sdk core 10/10 |
+| D24-02 | D24 | 6286 | SDK↔routes.json contract test. |  | closed | routes gate |
+| D24-03 | D24 | 6287 | Bot/chat naming with deprecated aliases. |  | partial | guard only, no mutation proof |
+| D24-04 | D24 | 6288 | Real-SQL D1 test helper; delete `InMemoryD1`. |  | closed | real-SQL D1 helper |
+| D24-05 | D24 | 6289 | Direct tests for crypto, idempotency, logger, tracing, events, entitlements, config, webhooks (one commit per  |  | closed | 8 package suites, 3 real fixes |
+| D24-06 | D24 | 6290 | Merge duplicate SSRF and bounded-body code. |  | open | red test needs router/email re-exports |
+| D24-07 | D24 | 6291 | API snapshot in CI. |  | closed | API snapshot gate |
+| D24-08 | D24 | 6292 | Fast-decision client OpenRouter-only. |  | partial | owner decision on routing and model |
 
 ## W8
 
 | Leaf | Domain | Spec line | Title | Depends | Status | Note |
 |---|---|---:|---|---|---|---|
-| D19.8.1 | D19 | 4270 |  |  | open |  |
-| D19.8.2 | D19 | 4270 | Adopt `@naelao/analytics-schema` in analytics ingest (T0-3). |  | open |  |
-| D19.8.3 | D19 | 4270 | `error_code`-first classification (T0-8, T0-9, FAIL-CLASS). |  | open |  |
-| D19.8.4 | D19 | 4270 | Trace id propagation helper + lint (T0-1). |  | open |  |
-| D19.8.5 | D19 | 4270 | Run timeline storage + API. |  | open |  |
+| D19.8.1 | D19 | 4270 |  |  | closed |  |
+| D19.8.2 | D19 | 4270 | Adopt `@naelao/analytics-schema` in analytics ingest (T0-3). |  | closed |  |
+| D19.8.3 | D19 | 4270 | `error_code`-first classification (T0-8, T0-9, FAIL-CLASS). |  | partial | module built; caller wiring pending |
+| D19.8.4 | D19 | 4270 | Trace id propagation helper + lint (T0-1). |  | partial | module built; caller wiring pending |
+| D19.8.5 | D19 | 4270 | Run timeline storage + API. |  | partial | module built; caller wiring pending |
 | D19.8.6 | D19 | 4270 | Synthetics on staging with correct URLs. |  | open |  |
-| D19.8.7 | D19 | 4270 | Eval CI gate. |  | open |  |
-| D19.8.8 | D19 | 4270 | Audit coverage lint. |  | open |  |
+| D19.8.7 | D19 | 4270 | Eval CI gate. |  | partial | module built; caller wiring pending |
+| D19.8.8 | D19 | 4270 | Audit coverage lint. |  | partial | module built; caller wiring pending |
 | D19.8.9 | D19 | 4270 | Decide |  | open |  |
 | D21-01 | D21 | 6076 | `deploy-all-workers.sh` |  | open |  |
 | D21-02 | D21 | 6077 | Remove `production` from `deploy.yml` choices until owner approval (record Ruling R-D21-3); `production` envir |  | open |  |

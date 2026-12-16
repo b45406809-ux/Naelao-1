@@ -2,18 +2,26 @@
 
 | Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| W1 | 45 | 23 | 15 | 1 | 0 | 6 | 51% |
-| W2 | 49 | 17 | 6 | 1 | 0 | 25 | 35% |
-| W3 | 32 | 3 | 3 | 0 | 0 | 26 | 9% |
-| W4 | 45 | 0 | 0 | 0 | 0 | 45 | 0% |
-| W5 | 32 | 0 | 0 | 0 | 0 | 32 | 0% |
-| W6 | 54 | 0 | 0 | 0 | 0 | 54 | 0% |
-| W7 | 27 | 0 | 0 | 0 | 0 | 27 | 0% |
-| W8 | 19 | 0 | 0 | 0 | 0 | 19 | 0% |
+| W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
+| W2 | 49 | 19 | 21 | 1 | 0 | 8 | 39% |
+| W3 | 32 | 4 | 2 | 0 | 0 | 26 | 12% |
+| W4 | 45 | 3 | 3 | 0 | 0 | 39 | 7% |
+| W5 | 32 | 3 | 8 | 0 | 0 | 21 | 9% |
+| W6 | 54 | 6 | 7 | 0 | 0 | 41 | 11% |
+| W7 | 27 | 5 | 2 | 0 | 0 | 20 | 19% |
+| W8 | 19 | 2 | 5 | 0 | 0 | 12 | 11% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 43 | 24 | 2 | 0 | 249 | 14% |
+| **All** | 318 | 70 | 60 | 2 | 0 | 186 | 22% |
 
 Reading the table: `closed` means T0 tests seen failing, code wired into its real caller, suites green, pushed. `verify` marks W1 leaves recorded closed in earlier passes that are still being re-run against their tests; D08 and D08b were re-verified on 2026-12-16 (D08b.8.4, the fixture site, is built and passing, so the CLAUDE.md resume pointer is stale). Most staging-evidence items earlier recorded as Blocked are workable: spec §9.1 (owner, 2026-12-16) authorizes staging deploys, staging flags, synthetic example.com accounts and live staging tests.
+
+### 2026-12-16 — W1–W8 — lane batch 1 checkpoint (ends `43d7e7c38`)
+Committed: D24 SDK and shared libraries (`5003439f3`), W1 billing and loop leaves (`504e3a3d9`), D02/D15 (`1ba6ece59`), D17 marketplace (`c77eaae87`), D14 security hardening (`ce468f7d1`), D18/D19/D20/D12b/D11 (`43d7e7c38`). Push protection rejected literal secret-shaped fixtures once; fixtures are now assembled at runtime.
+Rulings: `cloudflare:sockets` is wired into the agent DO for shell egress and aliased to a test stub (cost: the stub throws if a test reaches real egress). Migrations 0348 to 0352 numbered by the lead. Notify schema gains `kind`.
+Blocked: D08.8.10 production flag; D01.W7 recovery mail (outward mail); D01.W8 Google client secrets and `STAGING_SEED_TOKEN` (names not in §9.1 inventory).
+Outside changes seen: none.
+Open wiring (no caller yet): packages/http realtime.ts v2 token for `/broadcast`; D12b modules into agents inbound; D10.8.10 bot-owner payer; D14-03/04/07/08/14 callers; D19.8.3/4 call sites; D06.8.15 apiKey removal; D24-06 re-exports.
+Lanes running: none (batch 1 reported). Next: dispatch batch 2 (W3 D03/D04, W4 D05/D07, W5 D09, W6 D13/D16, W7 D22/D23, and a wiring lane).
 
 ### 2026-12-16 — W2 — Haiku lane pass checkpoint (ends `4cc810be6`, CI repair `0a76ac6f1`)
 Progress: 22 leaves advanced in this goal (13 before, 9 closed this pass), 2 partial.
