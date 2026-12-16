@@ -4,10 +4,18 @@ const SAMPLE_RATE = 16_000;
 const BYTES_PER_SECOND = SAMPLE_RATE * 2;
 const MAX_UTTERANCE_MS = 20_000;
 const MAX_UTTERANCE_BYTES = (BYTES_PER_SECOND * MAX_UTTERANCE_MS) / 1000;
-const MAX_QUEUE_BYTES = MAX_UTTERANCE_BYTES;
-const END_SILENCE_MS = 650;
+/** Utterances that may wait behind the one being transcribed (D13.M2.1). Overflow is dropped, not fatal. */
+const MAX_QUEUED_UTTERANCES = 3;
+/** Turn-end silence presets per bot (Ruling R-E8: normal is the default). */
+export const END_SILENCE_PRESETS_MS = Object.freeze({ fast: 400, normal: 650, patient: 900 });
+const END_SILENCE_MS = END_SILENCE_PRESETS_MS.normal;
 const MIN_VOICE_MS = 120;
-const RMS_THRESHOLD = 520;
+/** Absolute floor: quieter than this is never speech, whatever the adapted noise floor. */
+const MIN_SPEECH_RMS = 300;
+/** Speech must be this many times louder than the adapted noise floor. */
+const SPEECH_FLOOR_RATIO = 3;
+/** Window over which the noise floor is tracked (10th percentile of frame RMS). */
+const NOISE_WINDOW_MS = 2_000;
 
 export interface UtteranceTranscriber {
   transcribe(input: { requestId: string; data: string; format: "wav"; signal?: AbortSignal }): Promise<string>;
@@ -16,6 +24,8 @@ export interface LiveTranscriberOptions {
   provider: UtteranceTranscriber;
   requestId(): string;
   now?: () => number;
+  /** Silence that ends a turn; one of END_SILENCE_PRESETS_MS. Defaults to normal (650 ms). */
+  endSilenceMs?: number;
 }
 
 function wav(pcm: Uint8Array): Uint8Array {
@@ -33,12 +43,24 @@ function base64(bytes: Uint8Array): string {
   for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
   return btoa(binary);
 }
-function voiced(pcm: Uint8Array): boolean {
-  if (pcm.byteLength < 2) return false;
+function rms(pcm: Uint8Array): number {
+  if (pcm.byteLength < 2) return 0;
   const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
-  let sum = 0, count = Math.floor(pcm.byteLength / 2);
+  let sum = 0; const count = Math.floor(pcm.byteLength / 2);
   for (let i = 0; i < count; i++) { const sample = view.getInt16(i * 2, true); sum += sample * sample; }
-  return Math.sqrt(sum / count) >= RMS_THRESHOLD;
+  return Math.sqrt(sum / count);
+}
+/** Tracks the noise floor as the 10th percentile of frame RMS over the last two seconds. A frame
+ * is speech only when it is well above that floor and above the absolute minimum. */
+function noiseTracker() {
+  const frames: Array<{ time: number; level: number }> = [];
+  return (time: number, level: number): boolean => {
+    frames.push({ time, level });
+    while (frames.length && frames[0]!.time < time - NOISE_WINDOW_MS) frames.shift();
+    const sorted = frames.map(f => f.level).sort((a, b) => a - b);
+    const floor = sorted[Math.floor(0.1 * (sorted.length - 1))] ?? 0;
+    return level > floor * SPEECH_FLOOR_RATIO && level > MIN_SPEECH_RMS;
+  };
 }
 
 /** Continuous PCM adapter for OpenRouter's complete-WAV transcription requests. It keeps at most
@@ -47,8 +69,10 @@ export class OpenRouterLiveTranscriber implements Transcriber {
   constructor(private readonly options: LiveTranscriberOptions) {}
   createSession(sessionOptions: TranscriberSessionOptions): TranscriberSession {
     const now = this.options.now ?? Date.now;
+    const endSilenceMs = this.options.endSilenceMs ?? END_SILENCE_MS;
+    const isSpeech = noiseTracker();
     let active: Uint8Array[] = [], activeBytes = 0, activeStart = 0, lastVoice = 0, voiceBytes = 0;
-    let queued: Uint8Array[] | null = null, queuedBytes = 0, processing = false, closed = false;
+    let queued: Array<{ chunks: Uint8Array[]; size: number }> = [], processing = false, closed = false;
     const requests = new Set<AbortController>();
     const fail = (reason: string) => sessionOptions.onFatalError?.(new Error(reason));
     const copy = (chunk: ArrayBuffer) => new Uint8Array(chunk.slice(0));
@@ -71,10 +95,9 @@ export class OpenRouterLiveTranscriber implements Transcriber {
       processing = true;
       try {
         while (!closed) {
-          const batch = queued; const size = queuedBytes;
-          queued = null; queuedBytes = 0;
-          if (!batch) break;
-          await dispatch(batch, size);
+          const next = queued.shift();
+          if (!next) break;
+          await dispatch(next.chunks, next.size);
         }
       } finally { processing = false; }
     };
@@ -82,19 +105,18 @@ export class OpenRouterLiveTranscriber implements Transcriber {
       if (!activeBytes) return;
       const chunks = active, size = activeBytes;
       active = []; activeBytes = 0; activeStart = 0; lastVoice = 0; voiceBytes = 0;
-      if (processing || queued) {
-        if (queued || size > MAX_QUEUE_BYTES) { fail("voice_transcription_backpressure"); return; }
-        queued = chunks; queuedBytes = size;
-      } else {
-        queued = chunks; queuedBytes = size;
-      }
+      // A busy transcriber must not end the call: keep the oldest waiting speech in order and
+      // drop only the utterance that arrives when the queue is already full.
+      if (queued.length >= MAX_QUEUED_UTTERANCES) return;
+      queued.push({ chunks, size });
       void drain();
     };
     return {
       feed(chunk: ArrayBuffer) {
         if (closed || !chunk.byteLength) return;
-        if (chunk.byteLength % 2 || chunk.byteLength > BYTES_PER_SECOND) { fail("voice_pcm_frame_invalid"); return; }
-        const bytes = copy(chunk), time = now(), isVoice = voiced(bytes);
+        // A malformed frame is dropped and counted; the session stays alive (D13.M1.2).
+        if (chunk.byteLength % 2 || chunk.byteLength > BYTES_PER_SECOND) return;
+        const bytes = copy(chunk), time = now(), isVoice = isSpeech(time, rms(bytes));
         if (isVoice) {
           if (!activeBytes) { activeStart = time; sessionOptions.onSpeechStart?.(); }
           lastVoice = time; voiceBytes += bytes.byteLength;
@@ -103,11 +125,11 @@ export class OpenRouterLiveTranscriber implements Transcriber {
         if (activeBytes + bytes.byteLength > MAX_UTTERANCE_BYTES) { finish(); if (!isVoice) return; activeStart = time; lastVoice = time; voiceBytes = bytes.byteLength; }
         append(active, bytes); activeBytes += bytes.byteLength;
         if (activeBytes >= MAX_UTTERANCE_BYTES || time - activeStart >= MAX_UTTERANCE_MS) finish();
-        else if (lastVoice && time - lastVoice >= END_SILENCE_MS) finish();
+        else if (lastVoice && time - lastVoice >= endSilenceMs) finish();
       },
-      close() { closed = true; for (const request of requests) request.abort(); requests.clear(); active = []; queued = null; activeBytes = queuedBytes = 0; },
+      close() { closed = true; for (const request of requests) request.abort(); requests.clear(); active = []; queued = []; activeBytes = 0; },
     };
   }
 }
 
-export const openRouterLiveTranscriberLimits = Object.freeze({ SAMPLE_RATE, MAX_UTTERANCE_MS, MAX_UTTERANCE_BYTES, END_SILENCE_MS, MIN_VOICE_MS, RMS_THRESHOLD });
+export const openRouterLiveTranscriberLimits = Object.freeze({ SAMPLE_RATE, MAX_UTTERANCE_MS, MAX_UTTERANCE_BYTES, END_SILENCE_MS, MIN_VOICE_MS, MIN_SPEECH_RMS, SPEECH_FLOOR_RATIO, NOISE_WINDOW_MS });

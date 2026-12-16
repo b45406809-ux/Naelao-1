@@ -117,6 +117,19 @@ describe("dictation via OpenRouter STT", () => {
       expect(h.providerCalls).toHaveLength(1);
     }
   });
+  it("D-024: a timed-out first attempt that later succeeds on the fallback is billed for the unknown attempt too", async () => {
+    let n = 0;
+    const h = harness();
+    const r = await transcribeDictation(h.env, h.input({ fetchImpl: (async () => {
+      if (n++ === 0) throw new Error("timeout");
+      return new Response(JSON.stringify({ text: "hi", usage: { seconds: 1, cost: 0.00001 } }));
+    }) as unknown as typeof fetch }));
+    expect(r).toMatchObject({ ok: true });
+    const settles = h.billingCalls.filter((c) => c.path === "settle");
+    expect(settles).toHaveLength(1);
+    // The first request may have been billed by the provider even though we never saw its answer.
+    expect(settles[0]!.body.cost_usd as number).toBeGreaterThan(0.00001);
+  });
   it("both fail: one hold released, nothing settled", async () => {
     const h = harness({ provider: () => new Response("{}", { status: 502 }) });
     expect(await transcribeDictation(h.env, h.input())).toMatchObject({ ok: false, status: 502 });

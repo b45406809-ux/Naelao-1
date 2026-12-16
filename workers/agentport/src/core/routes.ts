@@ -5,7 +5,7 @@ import { createSealedAgentKey, openSealedSecret, sealSecret, signAgentCredential
 import { parseThreadSessionBinding, type ThreadSessionBinding } from "./thread-session-binding.js";
 import { validEmailAddress, validInboundWebhookUrl } from "../email.js";
 import { WEBHOOK_SECRET_PURPOSE, deleteNaelaoEmailMailbox, naelaoEmailRequest, nemailIdempotencyKey, type NaelaoEmailResult } from "../naelao-email.js";
-import { eventWebhookSecret } from "../notifications.js";
+import { deliverEventNotifications, eventWebhookSecret } from "../notifications.js";
 
 interface AgentPortEnv {
   PLATFORM_DB: D1Database; PLATFORM_SECRET: string; AGENTPORT_JWT_SECRET?: string; AGENTPORT_ISSUER?: string; PLATFORM_APEX?: string;
@@ -13,6 +13,14 @@ interface AgentPortEnv {
   EMAIL_PROVISIONING_ENABLED?: string;
 }
 const routes = new Hono<{ Bindings: AgentPortEnv; Variables: { tenantId: string } }>();
+
+/** D16.M8.3: wake webhook consumers as soon as their deliveries are stored, instead of waiting for the
+ * next cron tick. The scheduled sweep remains the retry path, so a missing execution context is not an error. */
+function pushEventNotifications(c: Context<{ Bindings: AgentPortEnv; Variables: { tenantId: string } }>) {
+  const env = { PLATFORM_DB: c.env.PLATFORM_DB, AGENTPORT_JWT_SECRET: c.env.AGENTPORT_JWT_SECRET ?? "" };
+  try { c.executionCtx.waitUntil(deliverEventNotifications(env).catch(() => undefined)); }
+  catch { /* No execution context: the scheduled sweep delivers. */ }
+}
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const stamp = () => new Date().toISOString();
 const id = (prefix: string) => `${prefix}_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -757,6 +765,7 @@ routes.post("/events", async (c) => {
   for (const sub of subscriptions.results ?? []) await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO agentport_event_deliveries
     (id,tenant_id,event_id,subscription_id,agent_id,available_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`)
     .bind(id("dlv"), tenantId, eventId, sub.id, sub.agent_id, at, at, at).run();
+  pushEventNotifications(c);
   return c.json({ accepted: true, duplicate: !inserted.meta.changes, id: eventId }, 202);
 });
 
@@ -1101,6 +1110,7 @@ routes.post("/channels/:channelId/message-events/inbound", async (c) => {
     .bind(tenantId, channel.service_id, channel.account_id).all<{ id: string; agent_id: string }>();
   for (const sub of subscriptions.results ?? []) await db.prepare(`INSERT OR IGNORE INTO agentport_event_deliveries(id,tenant_id,event_id,subscription_id,agent_id,available_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`)
     .bind(id("dlv"), tenantId, eventId, sub.id, sub.agent_id, at, at, at).run();
+  pushEventNotifications(c);
   return c.json({ accepted: true, duplicate: !inserted.meta.changes, messageReference: { providerMessageId, threadId: thread.id, senderRole, trustLevel }, eventId, contentLocation: "channel_provider" }, 202);
 });
 

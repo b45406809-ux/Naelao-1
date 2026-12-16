@@ -60,6 +60,23 @@ describe("standalone AgentPort API", () => {
     }) }), bindings);
     expect(await bound.json()).toMatchObject({ result: { content: [{ type: "text", text: expect.stringContaining('"error_code":"thread_unavailable"') }], isError: true } });
   });
+  it("D16.M9 echoes a supported requested MCP version, falls back to the latest, and marks read-only tools", async () => {
+    const bindings = env(["agentport:read", "agentport:write"]);
+    const initialize = async (protocolVersion: string) => {
+      const response = await app.fetch(new Request("https://agentport.test/mcp", { method: "POST", headers: { authorization: bindings.bearer, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion } }) }), bindings);
+      return (await response.json() as { result: { protocolVersion: string } }).result.protocolVersion;
+    };
+    expect(await initialize("2025-06-18")).toBe("2025-06-18");
+    expect(await initialize("2025-11-25")).toBe("2025-11-25");
+    expect(await initialize("1999-01-01")).toBe("2026-07-28");
+    const list = await app.fetch(new Request("https://agentport.test/mcp", { method: "POST", headers: { authorization: bindings.bearer, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) }), bindings);
+    const tools = (await list.json() as { result: { tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean } }> } }).result.tools;
+    const byName = new Map(tools.map(tool => [tool.name, tool]));
+    expect(byName.get("agentport_inspect")?.annotations?.readOnlyHint).toBe(true);
+    expect(byName.get("agentport_services_list")?.annotations?.readOnlyHint).toBe(true);
+    expect(byName.get("agentport_channels_list")?.annotations?.readOnlyHint).toBe(true);
+    expect(byName.get("agentport_accounts_create")?.annotations?.readOnlyHint).not.toBe(true);
+  });
   it("registers developer identity inside AgentPort and rate limits signup", async () => {
     const bindings = env();
     const response = await app.fetch(new Request("https://agentport.test/v1/auth/register", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "192.0.2.1" }, body: JSON.stringify({ email: "dev@example.test", password: "long-test-password" }) }), bindings);

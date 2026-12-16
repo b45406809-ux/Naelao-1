@@ -4,7 +4,8 @@ const apiKey = process.env.AGENTPORT_API_KEY;
 function usage() {
   console.error(`AgentPort CLI
 
-Usage: agentport auth <register|login|password> --json '{"email":"...","password":"..."}'
+Usage: agentport auth <register|login> --email you@example.com   (password is prompted or read from stdin)
+       agentport auth <register|login|password> --json '{"email":"...","password":"..."}'   (warns: argv is visible)
        agentport keys create --json '{"scopes":["agentport:read","agentport:write"]}'
        agentport <services|agents|accounts|email|channels|threads|messages|events|activity|keys> <command> [--flag value]
 
@@ -24,9 +25,40 @@ async function request(method, path, data, token = apiKey) {
   console.log(JSON.stringify(result, null, 2));
   return result;
 }
+/** Reads one line from piped stdin, or from a terminal with echo off. Secrets never go on argv. */
+async function readSecret(label) {
+  if (!process.stdin.isTTY) {
+    const chunks = [];
+    for await (const chunk of process.stdin) chunks.push(chunk);
+    return Buffer.concat(chunks).toString("utf8").split(/\r?\n/)[0];
+  }
+  return new Promise((resolveRead, reject) => {
+    process.stderr.write(`${label}: `);
+    const stdin = process.stdin, value = [];
+    stdin.setRawMode(true); stdin.setEncoding("utf8"); stdin.resume();
+    const cleanup = () => { stdin.off("data", onData); stdin.setRawMode(false); stdin.pause(); };
+    const onData = (chunk) => {
+      for (const ch of chunk) {
+        if (ch === "\r" || ch === "\n") { cleanup(); process.stderr.write("\n"); resolveRead(value.join("")); return; }
+        if (ch === "\u0003") { cleanup(); reject(new Error("cancelled")); return; }
+        if (ch === "\u007f" || ch === "\b") value.pop(); else value.push(ch);
+      }
+    };
+    stdin.on("data", onData);
+  });
+}
 const [resource, command, ...rest] = process.argv.slice(2);
 const flags = argsOf(rest);
-const input = flags.json ? JSON.parse(flags.json) : undefined;
+let input = flags.json ? JSON.parse(flags.json) : undefined;
+const SECRET_FIELDS = ["password", "newPassword", "oldPassword"];
+if (input && SECRET_FIELDS.some(field => typeof input[field] === "string")) {
+  console.error("Warning: a password on the command line is visible in shell history and process lists. Omit it to be prompted, or pipe it on stdin.");
+}
+if (resource === "auth" && ["register", "login"].includes(command) && !input && flags.email) {
+  // Prompted credentials: the password is read from stdin or the terminal, never from argv.
+  const password = await readSecret("Password");
+  input = { email: flags.email, password, ...(flags.name ? { name: flags.name } : {}) };
+}
 if (resource === "auth" && ["register", "login"].includes(command) && input) {
   const response = await fetch(`${baseUrl}/v1/auth/${command}`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(input) });
   const result = await response.json();

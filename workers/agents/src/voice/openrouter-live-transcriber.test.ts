@@ -14,6 +14,8 @@ describe("OpenRouter live PCM utterance bridge", () => {
     const provider = { transcribe: vi.fn(async () => "hello") };
     const transcript = vi.fn();
     const session = new OpenRouterLiveTranscriber({ provider, requestId: () => "call-turn-1", now: () => now }).createSession({ onUtterance: transcript });
+    // Lead-in silence lets the adaptive noise floor settle before speech (D13.M1.1).
+    for (let n = 0; n < 50; n++) { session.feed(pcm(0)); now += 20; }
     for (let n = 0; n < 8; n++) { session.feed(pcm(1200)); now += 20; }
     for (let n = 0; n < 34; n++) { session.feed(pcm(0)); now += 20; }
     await vi.waitFor(() => expect(transcript).toHaveBeenCalledWith("hello"));
@@ -33,6 +35,7 @@ describe("OpenRouter live PCM utterance bridge", () => {
     const provider = { transcribe: vi.fn(async () => "ok") };
     const transcript = vi.fn();
     const session = new OpenRouterLiveTranscriber({ provider, requestId: () => crypto.randomUUID(), now: () => now }).createSession({ onUtterance: transcript });
+    for (let n = 0; n < 50; n++) { session.feed(pcm(0)); now += 20; }
     for (let n = 0; n < 1_050; n++) { session.feed(pcm(1200)); now += 20; }
     await vi.waitFor(() => expect(provider.transcribe).toHaveBeenCalled());
     for (const call of provider.transcribe.mock.calls) {

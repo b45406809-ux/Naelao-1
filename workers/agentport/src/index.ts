@@ -543,6 +543,10 @@ app.all("/v1/*", c => forward(c, new URL(c.req.url).pathname.replace(/^\/v1/, ""
 
 // MCP Streamable HTTP endpoint. It uses the same bearer key and REST methods; subscriptions
 // remain durable in AgentPort's inbox and do not rely on the lifetime of this HTTP connection.
+const MCP_SUPPORTED_VERSIONS: readonly string[] = ["2026-07-28", "2025-11-25", "2025-06-18"];
+const MCP_LATEST_VERSION = "2026-07-28";
+/** Tools that never change AgentPort state (D16.M9 tool annotations). */
+const MCP_READ_ONLY_TOOLS = new Set(["agentport_search", "agentport_inspect", "agentport_services_list", "agentport_channels_list", "agentport_threads_list", "agentport_message_references_list", "agentport_events_subscription", "agentport_events_pending"]);
 app.post("/mcp", async c => {
   const auth = await authenticate(c);
   if (!auth) return c.json({ error_code: "unauthorized" }, 401);
@@ -551,7 +555,8 @@ app.post("/mcp", async c => {
   if (request.method === "notifications/initialized" || request.method === "notifications/cancelled") return new Response(null, { status: 202 });
   if (request.method === "initialize") {
     const requested = (request.params as { protocolVersion?: string } | undefined)?.protocolVersion;
-    const protocolVersion = requested === "2025-11-25" ? requested : "2026-07-28";
+    // Echo a requested version this server implements (its tools subset is identical in all three); otherwise answer with the latest.
+    const protocolVersion = requested && MCP_SUPPORTED_VERSIONS.includes(requested) ? requested : MCP_LATEST_VERSION;
     return c.json({ jsonrpc: "2.0", id: request.id ?? null, result: { protocolVersion, capabilities: { tools: { listChanged: false } }, serverInfo: { name: "AgentPort", version: "1.0.0" } } });
   }
   if (request.method === "ping") return c.json({ jsonrpc: "2.0", id: request.id ?? null, result: {} });
@@ -581,7 +586,7 @@ app.post("/mcp", async c => {
     { name: "agentport_events_claim", description: "Claim a pending delivery with an expiring lease for one consumer.", inputSchema: { type: "object", properties: { eventId: { type: "string" }, deliveryId: { type: "string" }, agentId: { type: "string" }, consumerId: { type: "string" }, ttlSeconds: { type: "integer" } }, required: ["eventId", "agentId", "consumerId"] } },
     { name: "agentport_events_ack", description: "Acknowledge, retry, or dead-letter an event delivery claimed by this consumer.", inputSchema: { type: "object", properties: { eventId: { type: "string" }, deliveryId: { type: "string" }, agentId: { type: "string" }, consumerId: { type: "string" }, result: { type: "string", enum: ["delivered", "retry", "dead_letter"] } }, required: ["eventId", "agentId", "consumerId", "result"] } },
     { name: "agentport_activity_acquire", description: "Acquire or renew an expiring lease showing this consumer is handling a subscription. It does not lock the account.", inputSchema: { type: "object", properties: { agentId: { type: "string" }, subscriptionId: { type: "string" }, consumerId: { type: "string" }, ttlSeconds: { type: "integer" } }, required: ["agentId", "subscriptionId", "consumerId"] } },
-  ] } });
+  ].map(tool => MCP_READ_ONLY_TOOLS.has(tool.name) ? { ...tool, annotations: { readOnlyHint: true } } : tool) } });
   if (request.method !== "tools/call") return c.json({ jsonrpc: "2.0", id: request.id ?? null, error: { code: -32601, message: "Method not found" } }, 404);
   const params = request.params as { name?: string; arguments?: Record<string, unknown> } | undefined;
   const args = params?.arguments ?? {}; let path = ""; let method = "GET";
