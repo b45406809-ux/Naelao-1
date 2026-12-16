@@ -12630,7 +12630,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           ...(projectId ? { project_id: projectId } : {}),
           model_id: modelId, provider, ...(llmChargeMicros !== undefined ? { charge_micros: llmChargeMicros,
             ...(providerCostMicros !== undefined ? { provider_cost_micros: providerCostMicros } : {}) }
-            : priceMissing ? {} : { cost_credits: tokenCredits }),
+            : priceMissing ? {} : { charge_micros: tokenCredits * 10_000 }),
           rate_card_version: runRateCard,
           payer_kind: "plan_quota", payer_id: tenantId, ...(userId ? { originator_user_id: userId } : {}), decision: "charged",
           ...tokenSplit, ...(priceMissing ? { price_missing: true,

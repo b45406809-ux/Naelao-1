@@ -17,7 +17,7 @@ describe("no hidden Workers AI fallback", () => {
   });
 
   it("openrouter model ids are attributed to the openrouter provider", () => {
-    const event = projectLlmUsageEvent({ spaceId: "s", projectId: "p", runId: "r", modelId: GLM, tokens: 1, costCredits: 0, rateCardVersion: "v", payer: "platform" });
+    const event = projectLlmUsageEvent({ spaceId: "s", projectId: "p", runId: "r", modelId: GLM, tokens: 1, chargeMicros: 0, rateCardVersion: "v", payer: "platform" });
     expect(event["provider"]).toBe("openrouter");
   });
 });
