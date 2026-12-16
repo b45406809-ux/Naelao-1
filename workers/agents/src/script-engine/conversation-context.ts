@@ -72,6 +72,23 @@ export const DEFAULT_CONVERSATION_LIMITS: ConversationLimits = {
   maxMessageChars: 2000,
 };
 
+/** D05.M4.1: the recent window is 15 percent of the model window, clamped to 3,000..24,000 tokens. */
+export const CONVERSATION_WINDOW_SHARE = 0.15;
+export const CONVERSATION_BUDGET_MIN_TOKENS = 3_000;
+export const CONVERSATION_BUDGET_MAX_TOKENS = 24_000;
+
+export function conversationBudgetForWindow(windowTokens: number | undefined): number {
+  if (windowTokens === undefined || !Number.isFinite(windowTokens) || windowTokens <= 0) {
+    return DEFAULT_CONVERSATION_LIMITS.maxTokens;
+  }
+  const proportional = Math.round(windowTokens * CONVERSATION_WINDOW_SHARE);
+  return Math.min(CONVERSATION_BUDGET_MAX_TOKENS, Math.max(CONVERSATION_BUDGET_MIN_TOKENS, proportional));
+}
+
+export function conversationLimitsForWindow(windowTokens: number | undefined): ConversationLimits {
+  return { ...DEFAULT_CONVERSATION_LIMITS, maxTokens: conversationBudgetForWindow(windowTokens) };
+}
+
 export const COMPACTION_TURN_THRESHOLD = 25;
 export const COMPACTION_TOKEN_RATIO_THRESHOLD = 0.8;
 export const COMPACTION_RECENT_TURNS = 6;
@@ -117,11 +134,15 @@ export function estimateTokens(text: string): number {
 
 function truncateMessage(m: ConversationMessage, maxChars: number): ConversationMessage {
   if (m.content.length <= maxChars) return m;
+  // Never cut between the halves of a surrogate pair (emoji and other astral characters).
+  let cut = maxChars;
+  const previous = m.content.charCodeAt(cut - 1);
+  if (cut > 0 && previous >= 0xd800 && previous <= 0xdbff) cut -= 1;
   return {
     ...m,
     // Say it was cut. A silently truncated message reads as a complete one that simply ended
     // oddly, which is exactly the kind of thing a model will confidently misinterpret.
-    content: `${m.content.slice(0, maxChars)}… [truncated, ${m.content.length - maxChars} more characters — search the full history if this matters]`,
+    content: `${m.content.slice(0, cut)}… [truncated, ${m.content.length - cut} more characters — search the full history if this matters]`,
   };
 }
 

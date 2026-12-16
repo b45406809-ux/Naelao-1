@@ -197,6 +197,7 @@ import { runCheckedWorkerIntegration, WORKER_VALIDATION_CONFIG_PATH,
 import { withWorkspaceManifestRead } from "../script-engine/workspace-r2-compat.js";
 import {
   buildConversationContext,
+  conversationLimitsForWindow,
   messagesToSummarize,
   buildSummaryPrompt,
   shouldCompactContext,
@@ -5711,7 +5712,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             ...(runtimeEnv.callerRole ? { callerRole: runtimeEnv.callerRole } : {}),
             maxTier: runtimeEnv.maxTier ?? 6, localOnly: runtimeEnv.airGappedOnly === true,
             ...(workerCapabilities ? { workerCapabilities } : {}),
-            ...(workerCapabilities?.enabledPrebuilts.includes("knowledge-base") ? { knowledgeScopes: ["space"] as Array<"space"> } : {}),
+            // D07.P10: a worker of a project-bound parent may also search that project's knowledge base.
+            ...(workerCapabilities?.enabledPrebuilts.includes("knowledge-base") ? { knowledgeScopes: (projectId ? ["space", "project"] : ["space"]) as Array<"space" | "project"> } : {}),
             ...(runtimeEnv.localModelMachine ? { localModelMachine: runtimeEnv.localModelMachine } : {}),
             ...(workspaceBranch ? { workspaceBranch } : {}),
             ...(existing && Array.isArray(savedConfiguration?.filePaths)
@@ -8397,6 +8399,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // leaf task they were specifically dispatched to finish.
     const isLeaf = isSubAgent && !delegation?.planner;
     const executionTurn = isLeaf || namedProjectSpecialist;
+    // D05.8.1: keep the user's own words. Framing rewrites body.goal with the planner contract, and
+    // memory recall and automatic notes must never see or store that contract.
+    const userGoal = body.goal;
     body.goal = framePlannerFirstGoal(body.goal, { worker: executionTurn });
     if (!body.goal) return this.finishScriptFailure(runId, "goal requires an objective", 400, "bad_request");
 
@@ -9161,7 +9166,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         try {
           const recalled = await engineEnv.memoryStore.recall({
             ...(userId ? { userId } : {}),
-            text: body.goal,
+            text: userGoal,
             limit: INGRESS_MEMORY_MAX_ITEMS,
           });
           memoryContext = renderIngressMemory(recalled, userId);
@@ -9585,7 +9590,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           await engineEnv.memoryStore.recordFabric({
             ...(userId ? { userId } : {}),
             sessionId,
-            summary: `Goal: ${body.goal.slice(0, 300)}\nOutcome: ${result.result.output.slice(0, 500)}`,
+            summary: `Goal: ${userGoal.slice(0, 300)}\nOutcome: ${result.result.output.slice(0, 500)}`,
             keyInsights: result.notes.slice(-5),
           });
         } catch {
@@ -9604,7 +9609,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         try {
           await engineEnv.memoryStore.remember({
             ...(userId ? { userId } : {}),
-            text: `Goal: ${body.goal.slice(0, 300)}\nOutcome: ${result.result.output.slice(0, 500)}`,
+            text: `Goal: ${userGoal.slice(0, 300)}\nOutcome: ${result.result.output.slice(0, 500)}`,
             importance: 0.3,
           });
         } catch {
@@ -14778,7 +14783,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (historyIncomplete) {
         summary = "Older transcript history exceeds the automatic compaction scan limit. Details may be missing; do not infer that an absent fact was never discussed.";
       }
-      const context = buildConversationContext(messages, summary);
+      // D05.M4.1: the recent window scales with the model window instead of a fixed 3,000 tokens.
+      const context = buildConversationContext(messages, summary, conversationLimitsForWindow(modelContextTokens));
       this.workingContexts.set(workingKey, context);
       return context;
     } catch {

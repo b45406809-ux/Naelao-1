@@ -1,0 +1,321 @@
+/**
+ * D09.8 step 3: the `scheduled_job` dispatch body, extracted from handleAgentTick so the branch
+ * table is testable with injected deps. Behaviour is unchanged: the body below is the former
+ * `case "scheduled_job"` moved verbatim (dedented), with the index-local helpers and wakePolicy
+ * passed in through `deps` and `Date.now()` for the sweep instant routed through `deps.now`.
+ */
+import { isCronDue } from "@naelao/events";
+import { isWithinScheduledQuietHours } from "@naelao/types";
+import {
+  claimScheduledJobDispatch, manualScheduledJobClaimCurrent, markScheduledJobDispatchOutcomeUnknown,
+  releaseScheduledJobDispatch, scheduledJobDispatchSnapshotCurrent, scheduledJobExecutionIdentity,
+} from "./scheduled-job-dispatch.js";
+// Type-only: no runtime cycle with index.ts, which imports this module.
+import type * as Index from "./index.js";
+
+export interface ScheduledJobRow {
+  id: string; space_id: string; tenant_id: string; project_id: string;
+  cron_expression: string; script_name: string; params: string; last_run_at: number | null;
+  created_at: string; updated_at: string; consecutive_failures: number;
+  /** Which agent's own DO/config to wake. NULL = "naelao-agent" (the Space Assistant),
+   *  unchanged default behavior from before these columns existed (migration 0043). */
+  agent_id: string | null;
+  /** When set, fire the full reasoning loop with this goal instead of script_name directly. */
+  goal: string | null;
+  quiet_hours_start: string | null;
+  quiet_hours_end: string | null;
+  quiet_hours_timezone: string;
+  approved_actions_json: string;
+  max_run_credits: number;
+}
+
+export interface ScheduledJobConsumerDeps {
+  /** Sweep instant for the non-manual due check (Date.now() in production). */
+  now: () => number;
+  wakePolicy: { airGappedOnly?: boolean };
+  recordScheduledJobRun: typeof Index.recordScheduledJobRun;
+  updateScheduledJobRunOutcome: typeof Index.updateScheduledJobRunOutcome;
+  recordScheduledJobFailure: typeof Index.recordScheduledJobFailure;
+  buildWakeUpBrief: typeof Index.buildWakeUpBrief;
+  isProjectRoutineEligible: typeof Index.isProjectRoutineEligible;
+  wakeAgentGoal: typeof Index.wakeAgentGoal;
+  fireScriptDirectly: typeof Index.fireScriptDirectly;
+  sweepUndeliveredNotifications: typeof Index.sweepUndeliveredNotifications;
+  safeParse: typeof Index.safeParse;
+  parseTimestampMs: typeof Index.parseTimestampMs;
+}
+
+export async function handleScheduledJobMessage(
+  env: Index.AgentsEnv,
+  msg: Index.AgentTickMessage,
+  deps: ScheduledJobConsumerDeps,
+): Promise<void> {
+  const nowFn = deps.now;
+  const {
+    wakePolicy, recordScheduledJobRun, updateScheduledJobRunOutcome, recordScheduledJobFailure, buildWakeUpBrief,
+    isProjectRoutineEligible, wakeAgentGoal, fireScriptDirectly, sweepUndeliveredNotifications, safeParse, parseTimestampMs,
+  } = deps;
+  if (!msg.jobId) return;
+  // Re-fetch fresh rather than trusting the enqueue-time snapshot: at-least-once delivery
+  // means this message could be redelivered after the job was already disabled or its
+  // script_name/params changed — always act on current state.
+  const row = await env.PLATFORM_DB.prepare(
+    `SELECT id, space_id, tenant_id, project_id, cron_expression, script_name, params, agent_id, goal,
+            approved_actions_json, max_run_credits,
+            quiet_hours_start, quiet_hours_end, quiet_hours_timezone, last_run_at, created_at, updated_at, consecutive_failures
+       FROM scheduled_jobs WHERE id = ? AND space_id = ? AND tenant_id = ? AND enabled = 1`
+  ).bind(msg.jobId, msg.spaceId, msg.tenantId).first<ScheduledJobRow>();
+  const manual = msg.manual;
+  if (manual) {
+    // "Run from here": the route already claimed (job, negative sweepKey). Act only while that
+    // exact claim is still running; a redelivery after it finished is a no-op.
+    if (typeof msg.sweepKey !== "number" || msg.sweepKey >= 0) return;
+    const manualClaim = { jobId: msg.jobId, sweepKey: msg.sweepKey, claimToken: manual.claimToken };
+    if (!await manualScheduledJobClaimCurrent(env.PLATFORM_DB, manualClaim)) return;
+    if (!row) { // paused or deleted after the request was accepted
+      await releaseScheduledJobDispatch(env.PLATFORM_DB, { ...manualClaim, status: "skipped" });
+      return;
+    }
+    if (!await isProjectRoutineEligible(env, row).catch(async (error: unknown) => {
+      await releaseScheduledJobDispatch(env.PLATFORM_DB, { ...manualClaim, status: "failed" });
+      throw error;
+    })) {
+      await recordScheduledJobRun(env, row, { ok: false, outcomeStatus: "skipped", error: "project_not_active",
+        firedAt: Date.now(), requestedBy: manual.requestedBy });
+      await releaseScheduledJobDispatch(env.PLATFORM_DB, { ...manualClaim, status: "skipped" });
+      return;
+    }
+  }
+  if (!row) return; // deleted or already disabled since enqueue — nothing to do.
+  void sweepUndeliveredNotifications(env, row.space_id, row.tenant_id);
+
+  const now = nowFn();
+  let sweepKey: number;
+  let claimToken: string;
+  if (manual) {
+    sweepKey = msg.sweepKey!;
+    claimToken = manual.claimToken;
+  } else {
+    const lastRunAt = row.last_run_at ?? parseTimestampMs(row.created_at) ?? now;
+    if (!isCronDue(row.cron_expression, lastRunAt, now)) return; // stale or duplicate queue delivery.
+    if (isWithinScheduledQuietHours({ start: row.quiet_hours_start, end: row.quiet_hours_end, timeZone: row.quiet_hours_timezone }, now)) return;
+    // Project state lives in the owning SpaceDO, not PLATFORM_DB. Recheck at consumption so a
+    // queued routine cannot keep invoking a planner/script after the project was archived or
+    // hibernated. An unavailable authority check retries the queue and fails closed.
+    if (!await isProjectRoutineEligible(env, row)) return;
+    sweepKey = msg.sweepKey ?? Math.floor(now / 3_600_000);
+    const claimed = await claimScheduledJobDispatch(env.PLATFORM_DB, { jobId: row.id, sweepKey, now });
+    if (!claimed) return; // duplicate this sweep, paused during enqueue, or another active run.
+    claimToken = claimed;
+  }
+  // Everything below is the one dispatch path shared by cron ticks and manual runs; a manual
+  // run only adds who asked for it to the run history.
+  const requestedBy = manual?.requestedBy;
+  const recordRun = (opts: Parameters<typeof recordScheduledJobRun>[2]) =>
+    recordScheduledJobRun(env, row, requestedBy ? { ...opts, requestedBy } : opts);
+  const serviceIdentity = scheduledJobExecutionIdentity({ jobId: row.id, revision: row.updated_at, sweepKey });
+  const dispatchStarted = Date.now();
+  let claimStatus: "completed" | "failed" | "skipped" | "outcome_unknown" = "failed";
+  let directEffectMayHaveStarted = false;
+  let directAttemptReceipt: Record<string, unknown> | null = null;
+  try {
+    // Goal-based scheduled wakes get the compact diagnostics context used by connector polls.
+    // This stays outside the persisted job goal, and lookup failure degrades to the standing
+    // advance directive instead of suppressing the scheduled work.
+    const wakeBrief = row.goal ? await buildWakeUpBrief(env, row.space_id, row.tenant_id) : null;
+    // Recheck after preparation so a pause, revoke, or owner edit racing the row read or claim
+    // cannot authorize the old target. The persisted run/session carries this exact revision;
+    // effect scope is still enforced by the Project and agent's current host policies.
+    const stillAuthorized = await scheduledJobDispatchSnapshotCurrent(env.PLATFORM_DB, {
+      jobId: row.id, spaceId: row.space_id, tenantId: row.tenant_id, updatedAt: row.updated_at,
+      projectId: row.project_id, cronExpression: row.cron_expression, scriptName: row.script_name,
+      params: row.params, agentId: row.agent_id, goal: row.goal, quietHoursStart: row.quiet_hours_start,
+      quietHoursEnd: row.quiet_hours_end, quietHoursTimezone: row.quiet_hours_timezone,
+    });
+    if (!stillAuthorized) {
+      await recordRun({ ok: false, error: "authorization_changed_before_dispatch", firedAt: now, outcomeStatus: "authorization_changed" });
+      claimStatus = "skipped";
+      return;
+    }
+    const directParams = row.goal ? undefined : JSON.parse(row.params || "{}") as Record<string, unknown>;
+    if (!row.goal) {
+      // This marker and receipt must be durable before the AgentDO call. A lost queue
+      // acknowledgement after this point blocks all later sweeps until an owner/admin
+      // checks the exact run and records an explicit reconciliation.
+      directAttemptReceipt = {
+        version: 1,
+        job_id: row.id,
+        sweep_key: sweepKey,
+        run_id: serviceIdentity.runId,
+        authorization_revision: row.updated_at,
+        script_name: row.script_name,
+        dispatch_started_at: Date.now(),
+        outcome: "dispatching",
+      };
+      const attemptReceipt = JSON.stringify(directAttemptReceipt);
+      claimStatus = "outcome_unknown";
+      directEffectMayHaveStarted = true;
+      await markScheduledJobDispatchOutcomeUnknown(env.PLATFORM_DB, {
+        jobId: row.id, sweepKey, claimToken, runId: serviceIdentity.runId, attemptReceipt,
+        spaceId: row.space_id, tenantId: row.tenant_id, projectId: row.project_id, firedAt: now,
+        ...(requestedBy ? { requestedBy } : {}),
+      });
+    }
+    // A goal-based row (migration 0043) wakes the full reasoning loop against the named
+    // agent's own DO; everything else keeps the pre-existing direct-script-fire behavior.
+    const doResp = row.goal
+      ? await wakeAgentGoal(env, {
+          spaceId: row.space_id,
+          tenantId: row.tenant_id,
+          ...(row.agent_id ? { agentId: row.agent_id } : {}),
+          ...(row.project_id ? { projectId: row.project_id } : {}),
+          runId: serviceIdentity.runId,
+          serviceIdentity: { id: serviceIdentity.serviceIdentityId, authorizationRevision: serviceIdentity.authorizationRevision },
+          ...(row.max_run_credits > 0 ? { sessionCreditCeiling: row.max_run_credits } : {}),
+          goal: [wakeBrief, row.goal].filter(Boolean).join("\n"),
+          ...(wakePolicy.airGappedOnly ? { airGappedOnly: true } : {}),
+        })
+      : await fireScriptDirectly(env, {
+          spaceId: row.space_id,
+          tenantId: row.tenant_id,
+          ...(row.agent_id ? { agentId: row.agent_id } : {}),
+          ...(row.project_id ? { projectId: row.project_id } : {}),
+          scriptName: row.script_name,
+          params: directParams!,
+          runId: serviceIdentity.runId,
+          serviceIdentity: { id: serviceIdentity.serviceIdentityId, authorizationRevision: serviceIdentity.authorizationRevision },
+          ...(wakePolicy.airGappedOnly ? { airGappedOnly: true } : {}),
+        });
+    if (!row.goal && !doResp.ok && doResp.status < 500) {
+      // AgentDO returns 4xx for validation, authorization, and admission checks before
+      // tools.run. Those establish that the direct operation did not start.
+      const errText = await doResp.text().catch(() => `HTTP ${doResp.status}`);
+      directAttemptReceipt = {
+        ...directAttemptReceipt,
+        outcome: "failed_before_effect",
+        http_status: doResp.status,
+        error: errText.slice(0, 2000),
+      };
+      const conflict = doResp.status === 409;
+      await updateScheduledJobRunOutcome(env, serviceIdentity.runId, {
+        outcomeStatus: conflict ? "skipped" : "failed", ok: false, error: errText, durationMs: Date.now() - dispatchStarted,
+        attemptReceipt: JSON.stringify(directAttemptReceipt),
+      });
+      directEffectMayHaveStarted = false;
+      if (!conflict) await recordScheduledJobFailure(env, row, now, errText);
+      claimStatus = conflict ? "skipped" : "failed";
+    } else if (!row.goal) {
+      type DirectScriptResponse = { result?: { ok?: unknown; error?: unknown; engine?: unknown; tier?: unknown;
+        duration_ms?: unknown; runtime_receipt?: { execution_id?: unknown; backend?: unknown } } };
+      const parsedPayload: unknown = doResp.ok ? await doResp.clone().json().catch(() => null) : null;
+      const payload: DirectScriptResponse | null = parsedPayload && typeof parsedPayload === "object"
+        ? parsedPayload as DirectScriptResponse : null;
+      const result = payload?.result;
+      if (doResp.ok && result?.ok === true) {
+        directAttemptReceipt = {
+          ...directAttemptReceipt,
+          outcome: "completed",
+          http_status: doResp.status,
+          result: {
+            ok: true,
+            engine: typeof result.engine === "string" ? result.engine : undefined,
+            tier: typeof result.tier === "number" ? result.tier : undefined,
+            duration_ms: typeof result.duration_ms === "number" ? result.duration_ms : undefined,
+            execution_id: typeof result.runtime_receipt?.execution_id === "string" ? result.runtime_receipt.execution_id : undefined,
+            backend: typeof result.runtime_receipt?.backend === "string" ? result.runtime_receipt.backend : undefined,
+          },
+        };
+        const paramsValue = safeParse(row.params);
+        const oneShot = !!paramsValue && typeof paramsValue === "object"
+          && (paramsValue as Record<string, unknown>)._one_shot === true;
+        await env.PLATFORM_DB.prepare(
+          `UPDATE scheduled_jobs SET last_run_at = ?, consecutive_failures = 0, last_error = NULL${oneShot ? ", enabled = 0" : ""} WHERE id = ?`
+        ).bind(now, row.id).run();
+        const receipt = JSON.stringify(directAttemptReceipt);
+        await updateScheduledJobRunOutcome(env, serviceIdentity.runId, {
+          outcomeStatus: "completed", ok: true, durationMs: Date.now() - dispatchStarted, attemptReceipt: receipt,
+        });
+        directEffectMayHaveStarted = false;
+        claimStatus = "completed";
+      } else {
+        const responseError = doResp.ok
+          ? (typeof result?.error === "string" ? result.error.slice(0, 2000) : "scheduled_script_result_unavailable")
+          : await doResp.text().catch(() => `HTTP ${doResp.status}`);
+        directAttemptReceipt = {
+          ...directAttemptReceipt,
+          outcome: "unknown",
+          http_status: doResp.status,
+          error: responseError,
+          ...(result && result.ok === false ? { result: {
+            ok: false,
+            engine: typeof result.engine === "string" ? result.engine : undefined,
+            tier: typeof result.tier === "number" ? result.tier : undefined,
+            duration_ms: typeof result.duration_ms === "number" ? result.duration_ms : undefined,
+            execution_id: typeof result.runtime_receipt?.execution_id === "string" ? result.runtime_receipt.execution_id : undefined,
+            backend: typeof result.runtime_receipt?.backend === "string" ? result.runtime_receipt.backend : undefined,
+          } } : {}),
+        };
+        const receipt = JSON.stringify(directAttemptReceipt);
+        await updateScheduledJobRunOutcome(env, serviceIdentity.runId, {
+          outcomeStatus: "outcome_unknown", ok: false, error: responseError,
+          durationMs: Date.now() - dispatchStarted, attemptReceipt: receipt,
+        });
+        directEffectMayHaveStarted = false;
+        claimStatus = "outcome_unknown";
+      }
+    } else if (doResp.status === 409) {
+      // wakeAgentGoal's own pending-run check — the assistant is still working a prior wake.
+      // Deliberately not a success OR a failure: last_run_at/consecutive_failures are left
+      // exactly as they were so the next due tick retries against a (hopefully) free instance.
+      // Still recorded in the run-history log (migration 0071) — a builder looking at recent
+      // fires should be able to see "skipped, still busy" rather than an unexplained gap.
+      console.log(`[scheduled-jobs] skipped job=${row.id} space=${row.space_id}: assistant still running a prior wake`);
+      await recordRun({ ok: false, skippedBusy: true, firedAt: now });
+      claimStatus = "skipped";
+    } else if (doResp.ok) {
+      // Step 12: a self-wake scheduled via schedule.wake_me with a delay is one-shot
+      // (params._one_shot) — disable it after it fires once rather than letting the pinned
+      // minute/hour/day cron recur a year later.
+      let oneShot = false;
+      try { oneShot = (JSON.parse(row.params || "{}") as Record<string, unknown>)["_one_shot"] === true; } catch { /* keep recurring */ }
+      await env.PLATFORM_DB.prepare(
+        `UPDATE scheduled_jobs SET last_run_at = ?, consecutive_failures = 0, last_error = NULL${oneShot ? ", enabled = 0" : ""} WHERE id = ?`
+      ).bind(now, row.id).run();
+      await recordRun({ ok: true, durationMs: Date.now() - dispatchStarted, firedAt: now });
+      claimStatus = "completed";
+    } else {
+      const errText = await doResp.text().catch(() => `HTTP ${doResp.status}`);
+      console.error(`[scheduled-jobs] fire failed job=${row.id} space=${row.space_id}: ${doResp.status}`);
+      await recordScheduledJobFailure(env, row, now, errText);
+      await recordRun({ ok: false, error: errText, durationMs: Date.now() - dispatchStarted, firedAt: now });
+      claimStatus = "failed";
+    }
+  } catch (err) {
+    const message = (err as Error).message;
+    console.error(`[scheduled-jobs] job failed id=${row.id} space=${row.space_id}:`, message);
+    if (directEffectMayHaveStarted) {
+      directAttemptReceipt = { ...directAttemptReceipt, outcome: "unknown", error: message.slice(0, 2000) };
+      const receipt = JSON.stringify(directAttemptReceipt);
+      try {
+        await updateScheduledJobRunOutcome(env, serviceIdentity.runId, {
+          outcomeStatus: "outcome_unknown", ok: false, error: message,
+          durationMs: Date.now() - dispatchStarted, attemptReceipt: receipt,
+        });
+      } catch (persistError) {
+        console.error(`[scheduled-jobs] unknown receipt update failed job=${row.id}:`, (persistError as Error).message);
+      }
+      claimStatus = "outcome_unknown";
+    } else {
+      await recordScheduledJobFailure(env, row, now, message);
+      await recordRun({ ok: false, error: message, durationMs: Date.now() - dispatchStarted, firedAt: now });
+      claimStatus = "failed";
+    }
+  } finally {
+    await releaseScheduledJobDispatch(env.PLATFORM_DB, {
+      jobId: row.id, sweepKey, claimToken, status: claimStatus,
+      ...(!row.goal ? { runId: serviceIdentity.runId } : {}),
+      ...(directAttemptReceipt ? { attemptReceipt: JSON.stringify(directAttemptReceipt) } : {}),
+    });
+  }
+  return;
+}

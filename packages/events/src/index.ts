@@ -526,6 +526,135 @@ export function computeNextRun(
   return null;
 }
 
+// ── D09.M2.2 / D09.M2.3: time-zone aware cron (wall-clock matching in an IANA zone) ───────────
+// A schedule's fields match wall-clock time in its own zone. DST rules (Ruling D09-TZ-1):
+//   - gap (a local time that does not exist): fires once, at the first valid minute after the gap;
+//   - overlap (a local time that occurs twice): fires once, at the first occurrence;
+//   - both fixed-time and step expressions use the same rule (Ruling D09-TZ-2: step fields are
+//     expanded to wall-clock values, so a repeated hour is not re-fired for a second pass).
+// Cost if wrong: a */15 job in a fall-back hour fires one pass instead of two; fix by adding a
+// second pass rule to wallToInstants without changing callers.
+
+const TZ_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/;
+const tzFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const MS_PER_MINUTE = 60_000;
+const MS_PER_DAY = 86_400_000;
+
+/** Whether `tz` is an IANA zone name the runtime knows. Rejects path-like and free-form input
+ * before Intl sees it. */
+export function isValidTimeZone(tz: string): boolean {
+  if (typeof tz !== "string" || !TZ_NAME_PATTERN.test(tz)) return false;
+  try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; }
+}
+
+function zoneFormatter(tz: string): Intl.DateTimeFormat {
+  let f = tzFormatterCache.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric",
+      hour: "numeric", minute: "numeric", second: "numeric",
+    });
+    tzFormatterCache.set(tz, f);
+  }
+  return f;
+}
+
+/** Offset (wall clock minus UTC, ms) of `tz` at the given instant. */
+function offsetMsAt(instantMs: number, tz: string): number {
+  const parts = zoneFormatter(tz).formatToParts(new Date(instantMs));
+  const pick = (type: string) => Number(parts.find((p) => p.type === type)!.value);
+  const wallAsUtc = Date.UTC(pick("year"), pick("month") - 1, pick("day"), pick("hour"), pick("minute"), pick("second"));
+  const wholeSecond = instantMs - (((instantMs % 1000) + 1000) % 1000);
+  return wallAsUtc - wholeSecond;
+}
+
+interface WallFields { year: number; month: number; day: number; hour: number; minute: number; weekday: number }
+
+function wallFieldsAt(instantMs: number, tz: string): WallFields {
+  const parts = zoneFormatter(tz).formatToParts(new Date(instantMs));
+  const pick = (type: string) => Number(parts.find((p) => p.type === type)!.value);
+  const year = pick("year"), month = pick("month"), day = pick("day");
+  return { year, month, day, hour: pick("hour"), minute: pick("minute"),
+    weekday: new Date(Date.UTC(year, month - 1, day)).getUTCDay() };
+}
+
+/** Wall-clock match of a parsed cron expression against an instant, evaluated in `tz`. */
+export function cronMatchesInZone(cron: ParsedCron, instantMs: number, tz: string): boolean {
+  const w = wallFieldsAt(instantMs, tz);
+  return fieldMatches(cron.minute, w.minute) && fieldMatches(cron.hour, w.hour) &&
+    fieldMatches(cron.dayOfMonth, w.day) && fieldMatches(cron.month, w.month) && fieldMatches(cron.dayOfWeek, w.weekday);
+}
+
+/** Map a wall-clock minute in `tz` to real instants. Normal: one instant. Overlap: both, earliest
+ * first (the caller fires the first). Gap: the first valid instant after the gap. */
+function wallToInstants(year: number, month: number, day: number, hour: number, minute: number, tz: string): number[] {
+  const u = Date.UTC(year, month - 1, day, hour, minute);
+  const offsets = [...new Set([offsetMsAt(u - MS_PER_DAY, tz), offsetMsAt(u + MS_PER_DAY, tz)])];
+  const valid: number[] = [];
+  for (const off of offsets) {
+    const instant = u - off;
+    if (offsetMsAt(instant, tz) === off && !valid.includes(instant)) valid.push(instant);
+  }
+  if (valid.length > 0) return valid.sort((a, b) => a - b);
+  // Gap: find the first minute whose offset is the post-transition offset.
+  const post = offsetMsAt(u + MS_PER_DAY, tz);
+  let lo = Math.floor((u - MS_PER_DAY) / MS_PER_MINUTE);
+  let hi = Math.floor((u + MS_PER_DAY) / MS_PER_MINUTE);
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (offsetMsAt(mid * MS_PER_MINUTE, tz) === post) hi = mid; else lo = mid;
+  }
+  return [hi * MS_PER_MINUTE];
+}
+
+function fieldValuesOf(field: ParsedCronField, max: number): number[] {
+  if (field.wildcard) return Array.from({ length: max + 1 }, (_, i) => i);
+  return [...field.values].sort((a, b) => a - b);
+}
+
+/** Next UTC instant strictly after `afterMs` at which the expression's wall clock in `tz` matches,
+ * or null when none falls within `lookaheadMs` (default 366 days). Throws `invalid_timezone` for an
+ * unknown zone; a malformed expression throws the parser's error. */
+export function computeNextRunInZone(
+  cronExpression: string,
+  afterMs: number,
+  tz: string,
+  lookaheadMs: number = CRON_NEXT_RUN_MAX_LOOKAHEAD_MS,
+): number | null {
+  if (!isValidTimeZone(tz)) throw new Error("invalid_timezone");
+  const cron = parseCronExpression(cronExpression);
+  const hours = fieldValuesOf(cron.hour, 23);
+  const minutes = fieldValuesOf(cron.minute, 59);
+  const startWall = wallFieldsAt(afterMs, tz);
+  const firstDay = Date.UTC(startWall.year, startWall.month - 1, startWall.day);
+  const lastDay = Math.floor((afterMs + lookaheadMs) / MS_PER_DAY) * MS_PER_DAY + MS_PER_DAY;
+  for (let dayMs = firstDay; dayMs <= lastDay; dayMs += MS_PER_DAY) {
+    const d = new Date(dayMs);
+    const year = d.getUTCFullYear(), month = d.getUTCMonth() + 1, day = d.getUTCDate();
+    if (!fieldMatches(cron.dayOfMonth, day) || !fieldMatches(cron.month, month) || !fieldMatches(cron.dayOfWeek, d.getUTCDay())) continue;
+    let best: number | null = null;
+    for (const hour of hours) {
+      for (const minute of minutes) {
+        // Only the first occurrence of a wall-clock minute is eligible (overlap rule): the second
+        // pass through a repeated hour must not fire again.
+        const instants = wallToInstants(year, month, day, hour, minute, tz);
+        const first = instants[0]!;
+        if (first > afterMs && first <= afterMs + lookaheadMs && (best === null || first < best)) best = first;
+      }
+    }
+    if (best !== null) return best;
+  }
+  return null;
+}
+
+/** Write-time check for a schedule's expression and zone. Returns an error code/message or null. */
+export function validateScheduleInZone(cronExpression: string, tz: string, nowMs: number): string | null {
+  if (!isValidTimeZone(tz)) return "invalid_timezone";
+  const parseError = validateCronExpression(cronExpression);
+  if (parseError) return parseError;
+  return computeNextRunInZone(cronExpression, nowMs, tz) === null ? "fires less than once a year" : null;
+}
+
 // ── Project automations: expected-runtime watchdog (Phase 5 plugins/skills batch) ───
 // scheduled_job_runs (migration 0071) already records duration_ms per fire — this reads that
 // existing history to flag two distinct, real operational signals a builder/assistant should

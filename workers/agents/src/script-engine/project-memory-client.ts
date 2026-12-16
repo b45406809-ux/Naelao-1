@@ -20,6 +20,9 @@
 
 import type { MemoryStore, MemoryRecallResult, FabricEntry, WikiArticle } from "./types.js";
 import { gateMemory } from "./memory/gate-memory.js";
+import { rankMemoryResults } from "./memory/rank.js";
+
+export { memoryRankScore, rankMemoryResults } from "./memory/rank.js";
 import { projectFactRelevance, type FastDecisionGateway } from "@naelao/agent-sdk";
 
 export interface ProjectMemoryClientOptions {
@@ -72,8 +75,25 @@ const FACT_RELEVANCE_CRITERIA = [
   "exactly answers the query",
 ] as const;
 
-/** Apply OpenRouter decisions to structured facts without making remote availability a correctness dependency. */
+/**
+ * Apply OpenRouter decisions to structured facts without making remote availability a correctness dependency.
+ *
+ * D05.8.4: rows that an earlier gate already admitted carry `gated: true` and pass through
+ * unchanged, so the store, the composite and the prebuilt recall never score the same row twice.
+ */
 export async function gateStructuredFacts(
+  query: string,
+  allCandidates: MemoryRecallResult[],
+  fastDecision?: FastDecisionGateway,
+): Promise<MemoryRecallResult[]> {
+  const admitted = allCandidates.filter((candidate) => candidate.gated === true);
+  const candidates = allCandidates.filter((candidate) => candidate.gated !== true);
+  if (candidates.length === 0) return admitted;
+  const gated = await gateFreshStructuredFacts(query, candidates, fastDecision);
+  return [...admitted, ...gated.map((row) => ({ ...row, gated: true as const }))].sort((a, b) => b.score - a.score);
+}
+
+async function gateFreshStructuredFacts(
   query: string,
   candidates: MemoryRecallResult[],
   fastDecision?: FastDecisionGateway,
@@ -240,13 +260,7 @@ export function buildHybridMemoryStore(local: MemoryStore, project: MemoryStore,
         project.recall(query).catch(() => [] as MemoryRecallResult[]),
         local.recall(query),
       ]);
-      const seen = new Map<string, MemoryRecallResult>();
-      for (const r of [...projectResults, ...localResults]) {
-        const key = r.text.toLowerCase();
-        const prior = seen.get(key);
-        if (!prior || r.score > prior.score) seen.set(key, r);
-      }
-      const merged = [...seen.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+      const merged = rankMemoryResults([...projectResults, ...localResults]).slice(0, limit);
       const structured = await gateStructuredFacts(
         query.text,
         merged.filter((candidate) => candidate.layer === "structured_fact"),

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { renderIngressMemory } from "./NaelaoAgentDO.js";
 
 describe("renderIngressMemory", () => {
@@ -37,5 +39,29 @@ describe("renderIngressMemory", () => {
 
   it("excludes actor-attributed personal rows when the run has no actor", () => {
     expect(renderIngressMemory([{ user_id: "alice", text: "private", score: 1 }])).toBeUndefined();
+  });
+});
+
+// D05.8.1: the planner-first framing rewrites body.goal before the run starts. Memory recall and
+// the automatic fabric/episodic notes must use the user's own words, never the framed contract.
+describe("original goal reaches memory", () => {
+  const source = readFileSync(fileURLToPath(new URL("./NaelaoAgentDO.ts", import.meta.url)), "utf8");
+  const framingIndex = source.indexOf("body.goal = framePlannerFirstGoal(");
+
+  it("captures the user goal before planner-first framing rewrites it", () => {
+    const capture = source.indexOf("const userGoal = body.goal");
+    expect(capture).toBeGreaterThan(-1);
+    expect(capture).toBeLessThan(framingIndex);
+  });
+
+  it("recalls with the user goal, not the framed goal", () => {
+    expect(source).toMatch(/recall\(\{\s*\.\.\.\(userId \? \{ userId \} : \{\}\),\s*text: userGoal,/);
+    expect(source).not.toMatch(/recall\(\{[^}]*text: body\.goal,/s);
+  });
+
+  it("stores fabric and episodic notes from the user goal only", () => {
+    expect(source).toContain("summary: `Goal: ${userGoal.slice(0, 300)}");
+    expect(source).toContain("text: `Goal: ${userGoal.slice(0, 300)}");
+    expect(source).not.toContain("Goal: ${body.goal.slice(0, 300)}");
   });
 });

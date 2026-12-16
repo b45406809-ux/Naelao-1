@@ -20,7 +20,7 @@ export interface DelegationContract {
   /** Host-selected subset of the worker agent's configured tools and learned skills. */
   workerCapabilities?: { enabledPrebuilts: string[]; selectedSkills: string[] };
   /** Knowledge scopes the parent has already authorized; current KB service exposes Space scope. */
-  knowledgeScopes?: Array<"space">;
+  knowledgeScopes?: Array<"space" | "project">;
   maxTier: number; localOnly: boolean; localModelMachine?: string;
 }
 function resource(contract: DelegationContract): string {
@@ -50,10 +50,13 @@ function resource(contract: DelegationContract): string {
       && new Set(values).size === values.length;
     if (!selection || !validNames(selection.enabledPrebuilts) || !validNames(selection.selectedSkills)) throw new Error("delegation_worker_capabilities_invalid");
   }
+  // D07.P10: "project" knowledge is available only to a worker whose parent is inside that project.
   if (contract.knowledgeScopes !== undefined && (!Array.isArray(contract.knowledgeScopes)
-    || contract.knowledgeScopes.length > 1 || contract.knowledgeScopes.some(scope => scope !== "space"))) {
+    || contract.knowledgeScopes.length > 2 || contract.knowledgeScopes.some(scope => scope !== "space" && scope !== "project")
+    || new Set(contract.knowledgeScopes).size !== contract.knowledgeScopes.length)) {
     throw new Error("delegation_knowledge_scope_invalid");
   }
+  if (contract.knowledgeScopes?.includes("project") && !contract.projectId) throw new Error("delegation_knowledge_scope_project_requires_project");
   if (contract.knowledgeScopes?.length && !contract.workerCapabilities?.enabledPrebuilts.includes("knowledge-base"))
     throw new Error("delegation_knowledge_scope_without_tool");
   const requirements=validateWorkerModelRequirements(contract.modelRequirements);
@@ -63,7 +66,9 @@ function resource(contract: DelegationContract): string {
     ...(contract.resumeAuthorized === undefined ? [] : [contract.resumeAuthorized]),
     contract.depth, contract.planner, contract.maxTokens, contract.maxSteps, contract.model, contract.role, contract.callerRole ?? null, contract.workspaceBranch ?? null, contract.maxTier, contract.localOnly, contract.localModelMachine ?? null, contract.runtimeCapability ?? null, contract.filePaths === undefined ? null : [...contract.filePaths].sort(), contract.knowledgeScopes === undefined ? null : [...contract.knowledgeScopes].sort(),
     contract.workerCapabilities === undefined ? null : [ [...contract.workerCapabilities.enabledPrebuilts].sort(), [...contract.workerCapabilities.selectedSkills].sort() ],
-    ...(requirements ? [[...requirements.inputModalities].sort(), requirements.minContextTokens] : [])]);
+    ...(requirements ? [[...requirements.inputModalities].sort(), requirements.minContextTokens] : []),
+    // Signed only when present, so contracts issued before this field keep their signature.
+    ...(contract.knowledgeScopes === undefined ? [] : [[...contract.knowledgeScopes].sort()])]);
 }
 const context = (contract: DelegationContract) => ({ tenantId: contract.tenantId, spaceId: contract.spaceId,
   ...(contract.projectId ? { projectId: contract.projectId } : {}), actorId: contract.actorId,

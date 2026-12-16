@@ -89,9 +89,15 @@ function fakeSql(): SqlStorageLike & { rows: { structured_facts: any[]; episodic
               .slice(0, limit),
         };
       }
-      if (/^SELECT \* FROM structured_facts WHERE \? - last_used >= \?/i.test(q)) {
+      if (/^SELECT \* FROM structured_facts WHERE kind <> 'fact' AND \? - MAX\(last_used/i.test(q)) {
         const [now, tick] = params as [number, number];
-        return { toArray: () => rows.structured_facts.filter((f) => now - f.last_used >= tick) };
+        return { toArray: () => rows.structured_facts.filter((f) => (f.kind ?? "fact") !== "fact" && now - Math.max(f.last_used, f.last_decayed_at ?? f.last_used) >= tick) };
+      }
+      if (/^UPDATE structured_facts SET trust_score = \?, last_decayed_at/i.test(q)) {
+        const [trust_score, last_decayed_at, updated_at, id] = params;
+        const r = rows.structured_facts.find((f) => f.id === id);
+        if (r) Object.assign(r, { trust_score, last_decayed_at, updated_at });
+        return { toArray: () => [] };
       }
 
       if (/^INSERT INTO episodic_log/i.test(q)) {
@@ -140,6 +146,9 @@ function fakeSql(): SqlStorageLike & { rows: { structured_facts: any[]; episodic
         return { toArray: () => [] };
       }
 
+      // D05.8.5/8.12 schema additions: the fake keeps rows only, so column adds and the FTS index are no-ops.
+      if (/^(ALTER TABLE structured_facts ADD COLUMN|CREATE VIRTUAL TABLE IF NOT EXISTS episodic_fts|CREATE TRIGGER IF NOT EXISTS episodic_fts_|INSERT INTO episodic_fts)/i.test(q)) return { toArray: () => [] };
+      if (/FROM episodic_fts/i.test(q)) return { toArray: () => [] };
       throw new Error(`fakeSql: unhandled query: ${q}`);
     },
   };
@@ -274,6 +283,7 @@ describe("memory-os — maintenance (decay, promotion, pruning)", () => {
     // Force last_used far enough in the past that decay crosses the prune floor.
     sql.rows.structured_facts[0].last_used = Date.now() - 365 * 24 * 60 * 60 * 1000;
     sql.rows.structured_facts[0].decay_rate = 0.5;
+    sql.rows.structured_facts[0].kind = "learned"; // D05.8.5: owner-taught facts never decay
 
     const result = await runMemoryMaintenance({ sql, spaceId: "space1" });
     expect(result.pruned_facts).toBe(1);

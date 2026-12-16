@@ -1,0 +1,22 @@
+import { describe, expect, it } from "vitest";
+import { PLANNER_FIRST_PROTOCOL, PLANNER_TOOL_NAMES } from "./planner-first.js";
+
+// D07.8.1 / D07.P1.a: the planner protocol must name only tools the planner actually has. The
+// planner has no shell, so a Bash instruction was refused and wasted a step.
+describe("planner protocol matches planner tools", () => {
+  it("never tells the planner to use Bash", () => {
+    expect(PLANNER_FIRST_PROTOCOL).not.toMatch(/\bBash\b/);
+  });
+
+  it("names only planner tools when it mentions a tool", () => {
+    const mentioned = new Set(PLANNER_FIRST_PROTOCOL.match(/\b(?:Read|Glob|Grep|Delegate|Discover|Naelao|AskUser|Bash|Write|Edit|Shell)\b/g) ?? []);
+    const unknown = [...mentioned].filter((name) => !PLANNER_TOOL_NAMES.includes(name as never));
+    expect(unknown).toEqual([]);
+  });
+
+  it("routes coordination commands through the Naelao tool", () => {
+    expect(PLANNER_FIRST_PROTOCOL).toContain("Naelao tool");
+    expect(PLANNER_FIRST_PROTOCOL).toContain("goal plan --json");
+    expect(PLANNER_FIRST_PROTOCOL).not.toContain("'naelao goal plan");
+  });
+});

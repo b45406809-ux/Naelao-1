@@ -34,6 +34,9 @@ describe("D13.8.3 adaptive voice activity", () => {
     const onSpeechStart = vi.fn();
     const session = new OpenRouterLiveTranscriber({ provider: { transcribe: vi.fn(async () => "x") }, requestId: () => "r", now: () => clock.now })
       .createSession({ onSpeechStart });
+    // The first 500 ms are a warm-up where only the absolute minimum decides (a call can open with speech).
+    for (let n = 0; n < 50; n++) { session.feed(tone1k(1200)); clock.now += FRAME_MS; }
+    onSpeechStart.mockClear();
     for (let n = 0; n < 100; n++) { session.feed(tone1k(1200)); clock.now += FRAME_MS; }
     expect(onSpeechStart).not.toHaveBeenCalled();
     session.close();

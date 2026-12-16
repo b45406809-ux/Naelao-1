@@ -1,3 +1,4 @@
+import { getPlanLimits } from "@naelao/entitlements";
 import { describe, expect, it, vi } from "vitest";
 import { decisionTools } from "./reasoner.js";
 import { estimateTextTokens } from "@naelao/agent-sdk";
@@ -54,8 +55,8 @@ describe("Batch 04 universal kernel", () => {
     expect(PLANNER_FIRST_PROTOCOL).toContain("read the existing project_journal decision");
     expect(PLANNER_FIRST_PROTOCOL).toContain("admin or owner reviews");
     expect(PLANNER_FIRST_PROTOCOL).toContain("recorded workspace head");
-    expect(PLANNER_FIRST_PROTOCOL).toContain("naelao project agents list");
-    expect(PLANNER_FIRST_PROTOCOL).toContain("native AskUser action");
+    expect(PLANNER_FIRST_PROTOCOL).toContain("'project agents list'");
+    expect(PLANNER_FIRST_PROTOCOL).toContain("AskUser tool");
     expect(PLANNER_FIRST_PROTOCOL).toContain("Never put a clarification question in an answer message");
     expect(UNIVERSAL_AGENT_BASELINE_PREBUILTS).toContain("project-coordination");
     expect(UNIVERSAL_AGENT_BASELINE_PREBUILTS).toContain("space-coordination");
@@ -213,7 +214,7 @@ describe("Batch 04 universal kernel", () => {
     const result = await goalPlanner.operations["engine.plan_and_delegate_goal"]!({ objective: "secure auth", tasks }, { env: { orchestration: { persistGoalTasks, spawnSubAgent, executeGoalDag } } as never, run: vi.fn() });
     expect(executeGoalDag).toHaveBeenCalledWith("secure auth", [{ ...tasks[0], context_affinity: "shared" }]);
     expect(spawnSubAgent).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ max_output_tokens_per_worker: 2000, context_isolation: "no_parent_conversation" });
+    expect(result).toMatchObject({ max_output_tokens_per_worker: getPlanLimits("free").max_worker_tokens, context_isolation: "no_parent_conversation" });
     executeGoalDag.mockResolvedValueOnce({ tasks: { a: { status: "failed", workerId: "a" } } });
     await expect(goalPlanner.operations["engine.plan_and_delegate_goal"]!({ objective: "secure auth", tasks }, { env: { orchestration: { persistGoalTasks, spawnSubAgent, executeGoalDag } } as never, run: vi.fn() }))
       .resolves.toMatchObject({

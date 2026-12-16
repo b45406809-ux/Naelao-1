@@ -1,4 +1,5 @@
 import type { UniversalAgentRole } from "@naelao/agent-sdk";
+import { getPlanLimits } from "@naelao/entitlements";
 import type { PrebuiltScript } from "./index.js";
 import { DEFAULT_SUB_AGENT_BUDGET_TOKENS, MAX_SUB_AGENT_BUDGET_TOKENS } from "../sub-agent-output.js";
 import { childFanout } from "../delegation-contract.js";
@@ -250,7 +251,9 @@ export const goalPlanner: PrebuiltScript = {
       const name = String(args.name ?? "custom").trim().slice(0, 48) || "custom";
       const tools = list(args.tools), skills = list(args.skills), task = String(args.task ?? "").trim();
       if (!task || !tools.length) throw new Error("usage: naelao workers build --name <name> --tools <op,op> [--skills <a,b>] --task <text>");
-      const unknown = ctx.commands ? tools.filter((tool) => !ctx.commands!.has(tool)) : [];
+      // D07.8.5: without the catalogue the tool names cannot be verified, so refuse rather than accept.
+      if (!ctx.commands) throw new Error("worker_tool_catalogue_unavailable");
+      const unknown = tools.filter((tool) => !ctx.commands!.has(tool));
       if (unknown.length) throw new Error(`unknown tools: ${unknown.join(", ")} (find them with: naelao tools search <query>)`);
       return ctx.run("engine.plan_and_delegate_goal", { objective: task, tasks: [{ id: "t1", title: `${name}: ${task.slice(0, 80)}`,
         subtask_spec: workerBrief({ title: name, tools, shell: [], skills }, task), assigned_role: `custom:${name}`,
@@ -262,7 +265,8 @@ export const goalPlanner: PrebuiltScript = {
     async "engine.plan_and_delegate_goal"(args, ctx) {
       const objective = String(args.objective ?? "").trim();
       if (!objective) throw new Error("objective is required");
-      const planBudget = ctx.env.workerTokenBudget ?? DEFAULT_SUB_AGENT_BUDGET_TOKENS;
+      // D07.8.4: an absent plan budget falls back to the free-plan entitlement, not a fixed 2,000 tokens.
+      const planBudget = ctx.env.workerTokenBudget ?? getPlanLimits("free").max_worker_tokens;
       const delegationDepth = ctx.env.delegationDepth ?? 1;
       const tasks = parseTasks(args.tasks, planBudget, delegationDepth > 1);
       const plannerTasks = tasks.filter(task => task.planner === true);

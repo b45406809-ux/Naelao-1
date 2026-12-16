@@ -2,7 +2,8 @@ import { utf8Length } from "./token-estimate.js";
 
 /** Preflight the complete model input. A byte-based estimate is deliberately conservative and
  * is only a guardrail; provider usage and overflow responses remain authoritative. */
-const OPTIONAL_FIELDS = ["memory_context", "conversation", "observation", "candidate_scripts", "available_operations", "steps_so_far", "earlier_steps", "repair_target", "plan"] as const;
+// D05.8.15: memory_context is small and high value, so it is trimmed last among optional fields.
+const OPTIONAL_FIELDS = ["conversation", "observation", "candidate_scripts", "available_operations", "steps_so_far", "earlier_steps", "repair_target", "plan", "memory_context"] as const;
 export const MAX_REASONER_INPUT_TOKENS = 32_000;
 export { utf8Length };
 

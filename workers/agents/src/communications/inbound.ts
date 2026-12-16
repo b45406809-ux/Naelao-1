@@ -12,6 +12,10 @@ import {
   type CommunicationScope,
 } from "./core.js";
 import { dispatchCommunicationCommand } from "./routes.js";
+// D12b.8.1-3: pure modules built by lane L in workers/email/src (no worker-specific imports).
+import { botReplyAllowed, classifyAutoReply } from "../../../email/src/loop-guard.js";
+import { parseAuthenticationResults, senderVerified } from "../../../email/src/auth-results.js";
+import { stripQuotedText } from "../../../email/src/quote-strip.js";
 /** Returns false without consuming the stream when the address belongs to the legacy reply path. */
 export async function receiveAssistantEmail(
   message: ForwardableEmailMessage,
@@ -101,6 +105,20 @@ export async function receiveAssistantEmail(
     .bind(identity.id)
     .run();
   const externalId = parsed.messageId;
+  // D12b.8.2: the receiving MTA prepends its own Authentication-Results. Cloudflare exposes
+  // repeated headers combined with ", "; keep only the topmost header (the one this MTA added),
+  // which starts with an authserv-id followed by ";". Ruling: DMARC pass is the only verified
+  // sender signal; it is exposed to the bot but never raises the trust level. Cost if wrong: a
+  // legitimate sender without DMARC is shown as unverified.
+  const topAuthResults = (message.headers.get("authentication-results") ?? "")
+    .split(/,\s*(?=[a-z0-9][a-z0-9.-]*\s*;)/i)[0] ?? "";
+  const authVerdicts = parseAuthenticationResults(topAuthResults ? [{ key: "Authentication-Results", value: topAuthResults }] : []);
+  const verifiedSender = senderVerified(authVerdicts);
+  // D12b.8.1: RFC 3834 loop guard. Auto-generated or system mail is stored but never wakes the bot.
+  const autoReply = classifyAutoReply({
+    headers: [...message.headers].map(([key, value]) => ({ key, value })),
+    from: parsed.from,
+  }).autoReply;
   if (
     await env.PLATFORM_DB.prepare(
       "SELECT id FROM assistant_communication_messages WHERE identity_id=? AND provider_message_id=?"
@@ -200,7 +218,8 @@ export async function receiveAssistantEmail(
         }
       : {}),
     untrusted: true,
-    sender_authenticated: false,
+    sender_authenticated: verifiedSender,
+    auth_verdicts: authVerdicts,
   });
   const replyThread = /\+thread-([A-Za-z0-9._:-]{1,160})$/.exec(local)?.[1];
   const references = (message.headers.get("in-reply-to") ?? "").slice(0, 998);
@@ -269,9 +288,17 @@ export async function receiveAssistantEmail(
       }
     }
   }
+  // D12b.8.1: per-thread bot-reply budget for the last hour. Over budget, the message is kept in
+  // the inbox but does not wake the bot, so a bot-to-bot exchange cannot loop.
+  const threadBotReplies = await env.PLATFORM_DB.prepare(
+    "SELECT COUNT(*) AS n FROM assistant_communication_messages WHERE identity_id=? AND thread_id=? AND direction='outbound' AND created_at>=datetime('now','-1 hour')"
+  )
+    .bind(identity.id, prior?.thread ?? id)
+    .first<{ n: number }>();
+  const mayWake = !autoReply && botReplyAllowed(threadBotReplies?.n ?? 0);
   // Approved owner commands already start their own run. Ordinary inbound email uses the same
   // durable wake queue as messaging channels and is scoped to the Space or project assistant.
-  if (!commandDispatched && env.CHANNEL_SESSIONS) {
+  if (!commandDispatched && mayWake && env.CHANNEL_SESSIONS) {
     await env.CHANNEL_SESSIONS.send({
       type: "inbound_channel",
       channel_type: "email",
@@ -280,7 +307,8 @@ export async function receiveAssistantEmail(
       ...(identity.project_id ? { project_id: identity.project_id } : {}),
       request_id: crypto.randomUUID(),
       end_user_id: parsed.from.toLowerCase(),
-      content: `Subject: ${subject}\n\n${parsed.text.replace(/\[naelao:[a-f0-9]{64}\]/gi, "[owner command]").slice(0, 8_000)}`,
+      // D12b.8.3: the bot reads only the sender's new text; quoted history stays in R2 only.
+      content: `Subject: ${subject}\n\n${stripQuotedText(parsed.text).replace(/\[naelao:[a-f0-9]{64}\]/gi, "[owner command]").slice(0, 8_000)}`,
       metadata: {
         provider: identity.email_provider,
         providerMessageId: externalId,
@@ -288,6 +316,7 @@ export async function receiveAssistantEmail(
         identityId: identity.id,
         projectId: identity.project_id,
         trustLevel: "unverified",
+        senderVerified: verifiedSender,
         attachments: attachments.map(({ id: attachmentId, filename, mimeType, sizeBytes }) => ({ id: attachmentId, filename, mimeType, sizeBytes })),
       },
     });

@@ -693,6 +693,8 @@ export interface MemoryRecallResult {
   role_rank?: number;
   /** Minimum role rank required by a shared project fact. */
   required_role_rank?: number;
+  /** Set once a structured-fact sentry gate admitted this row; later gates pass it through (D05.8.4). */
+  gated?: true;
   user_id?: string;
 }
 
@@ -1300,7 +1302,7 @@ export interface ScriptEngineEnv {
   /** Host-verified exact deliverable paths for a delegated task. An empty list grants no files. */
   workspaceFileScope?: string[];
   /** Host-verified knowledge base scopes for this worker session. */
-  knowledgeScopes?: Array<"space">;
+  knowledgeScopes?: Array<"space" | "project">;
   /** For minting the internal HMAC token any direct (non-router) service-binding call to
    *  another worker (spacesWorker, knowledgeWorker, ...) needs — see mintInternalToken,
    *  @naelao/http. Optional so environments that never make such a call (most script tests)

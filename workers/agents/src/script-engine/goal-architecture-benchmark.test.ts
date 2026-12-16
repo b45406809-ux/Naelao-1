@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { CLEF_FLASH_MODEL, SystemOneDecisionClient } from "@naelao/agent-sdk";
+import { GLM_5_3_FLASH_OPENROUTER_ID, OPENROUTER_CHEAPEST_PROVIDER_ROUTING } from "@naelao/billing-core";
 import { executeGoalDag, type GoalDagHost, type GoalDagJournal, type GoalTaskState } from "./goal-dag.js";
 import { collectGoalEvidence, type GoalEvidence } from "./goal-evidence.js";
 import { type GoalTask, validateGoalDag } from "./prebuilt/goal-planner.js";
@@ -363,8 +364,8 @@ describe("goal architecture benchmark", () => {
     const expectedCaseCount = caseCount * repeatCount;
     const heldoutIds = new Set(selectedObjectives.filter(item => holdoutOnly || objectives.indexOf(item) >= 4).map(item => item.id));
     const providers = [
-      { id: "gemini", model: "gemini-3.5-flash-lite", key: (process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY || "").split(",")[0]?.trim(), url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", confirmed: process.env.GEMINI_FREE_TIER_CONFIRMED === "true", allowed: process.env.GEMINI_GOAL_CALLS_ALLOWED === "true" },
-      { id: "groqcloud", model: process.env.GROQ_FREE_MODEL_ID || "openai/gpt-oss-20b", key: (process.env.GROQ_API_KEYS || process.env.GROQ_API_KEY || "").split(",")[0]?.trim(), url: "https://api.groq.com/openai/v1/chat/completions", confirmed: process.env.GROQ_FREE_TIER_CONFIRMED === "true", allowed: process.env.GROQ_GOAL_CALLS_ALLOWED === "true" },
+      // D07.8.7: the only live planner model is GLM 5.3 Flash on OpenRouter, cheapest provider first.
+      { id: "openrouter", model: GLM_5_3_FLASH_OPENROUTER_ID, key: (process.env.OPENROUTER_API_KEY || "").trim(), url: "https://openrouter.ai/api/v1/chat/completions", confirmed: process.env.OPENROUTER_BENCHMARK_BUDGET_CONFIRMED === "true", allowed: process.env.OPENROUTER_GOAL_CALLS_ALLOWED === "true" },
     ];
     const results: Array<Record<string, unknown>> = [];
     const summaryPercentile = (values: number[], q: number) => values.length ? Number([...values].sort((a, b) => a - b)[Math.ceil(q * values.length) - 1]!.toFixed(1)) : null;
@@ -399,10 +400,8 @@ describe("goal architecture benchmark", () => {
         try {
           response = await fetch(provider.url, {
             method: "POST", signal: AbortSignal.timeout(12_000),
-            headers: provider.id === "gemini" ? { "content-type": "application/json", "x-goog-api-key": provider.key } : { "content-type": "application/json", authorization: `Bearer ${provider.key}` },
-            body: provider.id === "gemini"
-              ? JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 512, responseMimeType: "application/json", temperature: 0 } })
-              : JSON.stringify({ model: provider.model, messages: [{ role: "user", content: prompt }], max_completion_tokens: 512, reasoning_effort: "low", response_format: { type: "json_object" } }),
+            headers: { "content-type": "application/json", authorization: `Bearer ${provider.key}` },
+            body: JSON.stringify({ model: provider.model, messages: [{ role: "user", content: prompt }], max_completion_tokens: 512, reasoning_effort: "low", response_format: { type: "json_object" }, ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING }),
           });
         } catch (error) {
           cases.push({ id: objective.id, repeat, state: "request_failed", attempted: true, failure: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network_error", latencyMs: Number((performance.now() - started).toFixed(1)) });
@@ -423,9 +422,7 @@ describe("goal architecture benchmark", () => {
           cases.push({ id: objective.id, repeat, state: "invalid_response", attempted: true, latencyMs });
           continue;
         }
-        const rawText = provider.id === "gemini"
-          ? body?.candidates?.[0]?.content?.parts?.map((part: { text?: string }) => part.text ?? "").join("") ?? ""
-          : body?.choices?.[0]?.message?.content ?? "";
+        const rawText = body?.choices?.[0]?.message?.content ?? "";
         let parsed: unknown;
         try { parsed = JSON.parse(rawText); } catch {
           cases.push({ id: objective.id, repeat, state: "invalid_plan_json", attempted: true, latencyMs, inputTokens: Number(body?.usageMetadata?.promptTokenCount ?? body?.usage?.prompt_tokens) || null, outputTokens: Number(body?.usageMetadata?.candidatesTokenCount ?? body?.usage?.completion_tokens) || null });

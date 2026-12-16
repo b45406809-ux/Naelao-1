@@ -11,13 +11,36 @@ const STOP_WORDS = new Set([
   "which", "who", "why", "with", "you",
 ]);
 
+const CJK_CHARACTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const WORD_RUN = /[\p{L}\p{N}\p{M}]+/gu;
+
+/**
+ * Unicode-aware memory tokens shared by every recall surface.
+ *
+ * NFKC-normalises and lowercases the text, keeps letters, numbers and combining marks (so Hindi
+ * matras and Arabic harakat stay inside their word), and splits CJK runs into character bigrams
+ * because those scripts have no spaces. English stop words are removed; other languages keep
+ * their function words, which is cheap for IDF-style scoring and avoids guessing a language.
+ */
+export function memoryTokens(value: string): string[] {
+  const normalized = value.normalize("NFKC").toLowerCase();
+  const tokens: string[] = [];
+  for (const match of normalized.matchAll(WORD_RUN)) {
+    const word = match[0];
+    if (CJK_CHARACTER.test(word)) {
+      const chars = [...word];
+      if (chars.length === 1) tokens.push(word);
+      for (let index = 0; index + 1 < chars.length; index += 1) tokens.push(`${chars[index]}${chars[index + 1]}`);
+      continue;
+    }
+    const isAscii = /^[\x00-\x7f]+$/.test(word);
+    if (isAscii ? word.length > 2 && !STOP_WORDS.has(word) : [...word].length >= 2) tokens.push(word);
+  }
+  return [...new Set(tokens)];
+}
+
 export function meaningfulFactTokens(value: string): string[] {
-  return [...new Set(
-    value
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter((token) => token.length > 2 && !STOP_WORDS.has(token))
-  )];
+  return memoryTokens(value);
 }
 
 export function projectFactRelevance(query: string, fact: string): number {

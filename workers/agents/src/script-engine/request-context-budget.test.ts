@@ -73,3 +73,20 @@ describe("complete reasoner request budget", () => {
     expect(result.inputChars).toBeLessThanOrEqual(MAX_REASONER_INPUT_TOKENS * 3.2);
   });
 });
+
+// D05.8.15: memory_context is small and high value, so it is the last optional field to be trimmed.
+describe("reasoner context trim order", () => {
+  it("trims observation and earlier steps before memory_context", () => {
+    const user = JSON.stringify({
+      goal: "find the launch budget",
+      memory_context: "launch budget is 100 (owner-approved)",
+      observation: "x".repeat(40_000),
+      earlier_steps: "y".repeat(40_000),
+    });
+    const bounded = boundReasonerRequestContext("system", user, {}, 24_000, 1500, 0, 12_000);
+    const parsed = JSON.parse(bounded.user) as Record<string, unknown>;
+    expect(bounded.trimmedFields).toEqual(expect.arrayContaining(["observation"]));
+    expect(bounded.trimmedFields).not.toContain("memory_context");
+    expect(parsed["memory_context"]).toBe("launch budget is 100 (owner-approved)");
+  });
+});

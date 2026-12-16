@@ -38,8 +38,12 @@ function reqWorker(ctx: PrebuiltOpContext): Fetcher {
   return ctx.env.knowledgeWorker;
 }
 
-function requireWorkerKnowledgeScope(ctx: PrebuiltOpContext, write = false): void {
-  if (ctx.env.workerSessionId && !ctx.env.knowledgeScopes?.includes("space"))
+/** D07.P10: a worker reads the space knowledge base when granted "space", and its own project's
+ * knowledge base when granted "project" inside that project. Writes never come from a worker. */
+export function requireWorkerKnowledgeScope(ctx: Pick<PrebuiltOpContext, "env">, write = false): void {
+  const scopes = ctx.env.knowledgeScopes ?? [];
+  const granted = scopes.includes("space") || (scopes.includes("project") && Boolean(ctx.env.projectId));
+  if (ctx.env.workerSessionId && !granted)
     throw new Error("knowledge_base_scope_not_granted_to_worker");
   if (ctx.env.workerSessionId && write)
     throw new Error("worker_knowledge_base_write_requires_parent_execution");

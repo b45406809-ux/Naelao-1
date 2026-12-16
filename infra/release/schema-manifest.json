@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0352_run_timeline_steps",
+  "requiredSchemaVersion": "0353_scheduled_job_revisions",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1411,6 +1411,10 @@
     {
       "filename": "0352_run_timeline_steps.sql",
       "sha256": "0503fa1ff206d2ebccf1a27cb804f69b586b106f62c3bfb7824a4fec2e6ee742"
+    },
+    {
+      "filename": "0353_scheduled_job_revisions.sql",
+      "sha256": "9db2f9a2ad81fb43290000f8b92b4a93fb8cddf49899a19c6544c35e5d0dff3b"
     }
   ]
 }

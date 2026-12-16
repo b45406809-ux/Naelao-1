@@ -21,7 +21,8 @@
 
 import type { Embedder, VectorIndex, MemoryStore, MemoryRecallResult, FabricEntry, WikiArticle } from "./types.js";
 import { gateMemory } from "./memory/gate-memory.js";
-import { projectFactRelevance } from "@naelao/agent-sdk";
+import { memoryTokens, projectFactRelevance } from "@naelao/agent-sdk";
+import { rankMemoryResults } from "./memory/rank.js";
 
 /** The minimal DO SQLite surface this module needs (matches `this.ctx.storage.sql`). */
 export interface SqlStorageLike {
@@ -107,9 +108,18 @@ export function initMemorySchema(sql: SqlStorageLike): void {
       trust_score REAL NOT NULL DEFAULT ${DEFAULT_TRUST_SCORE},
       decay_rate  REAL NOT NULL DEFAULT ${DEFAULT_DECAY_RATE},
       last_used   INTEGER NOT NULL DEFAULT (unixepoch('now') * 1000),
-      updated_at  INTEGER NOT NULL DEFAULT (unixepoch('now') * 1000)
+      updated_at  INTEGER NOT NULL DEFAULT (unixepoch('now') * 1000),
+      -- D05.8.5: 'fact' is an owner-taught truth and never decays; 'learned' is inferred and decays.
+      kind        TEXT NOT NULL DEFAULT 'fact',
+      -- Decay baseline. Advanced by whole ticks only, so repeated passes never compound.
+      last_decayed_at INTEGER
     )
   `);
+  // Existing Durable Objects keep their old table; add the D05.8.5 columns idempotently. Legacy
+  // rows default to kind 'fact', so they stop decaying the same way new owner facts do.
+  const factColumns = new Set((sql.exec(`PRAGMA table_info(structured_facts)`).toArray() as Array<{ name: string }>).map((c) => c.name));
+  if (!factColumns.has("kind")) sql.exec(`ALTER TABLE structured_facts ADD COLUMN kind TEXT NOT NULL DEFAULT 'fact'`);
+  if (!factColumns.has("last_decayed_at")) sql.exec(`ALTER TABLE structured_facts ADD COLUMN last_decayed_at INTEGER`);
   sql.exec(`CREATE INDEX IF NOT EXISTS idx_facts_entity ON structured_facts(entity)`);
   sql.exec(`CREATE INDEX IF NOT EXISTS idx_facts_user ON structured_facts(user_id)`);
   sql.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_facts_unique ON structured_facts(user_id, entity, relation)`);
@@ -126,6 +136,13 @@ export function initMemorySchema(sql: SqlStorageLike): void {
   `);
   sql.exec(`CREATE INDEX IF NOT EXISTS idx_episodic_user ON episodic_log(user_id, created_at DESC)`);
   sql.exec(`CREATE INDEX IF NOT EXISTS idx_episodic_promo ON episodic_log(promoted, importance)`);
+  // D05.8.12: porter-stemmed full-text index kept in step by triggers, so every insert, forget and
+  // retention prune is reflected without a second write path. Existing rows are backfilled once.
+  sql.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS episodic_fts USING fts5(id UNINDEXED, text, tokenize = 'porter unicode61')`);
+  sql.exec(`CREATE TRIGGER IF NOT EXISTS episodic_fts_ai AFTER INSERT ON episodic_log BEGIN INSERT INTO episodic_fts (id, text) VALUES (new.id, new.text); END`);
+  sql.exec(`CREATE TRIGGER IF NOT EXISTS episodic_fts_ad AFTER DELETE ON episodic_log BEGIN DELETE FROM episodic_fts WHERE id = old.id; END`);
+  const ftsCount = (sql.exec(`SELECT COUNT(*) AS c FROM episodic_fts`).toArray() as Array<{ c: number }>)[0]?.c ?? 0;
+  if (ftsCount === 0) sql.exec(`INSERT INTO episodic_fts (id, text) SELECT id, text FROM episodic_log`);
 
   // Layer 4 (Fabric) — spec's fabric_store, scoped per-user like every other layer here (the
   // spec's AssistantDO is single-tenant per DO; ours shares one DO's SQLite across users in
@@ -166,6 +183,8 @@ interface StructuredFactRow {
   trust_score: number;
   decay_rate: number;
   last_used: number;
+  kind?: string;
+  last_decayed_at?: number | null;
   updated_at: number;
 }
 
@@ -318,10 +337,8 @@ export function buildMemoryStore(opts: MemoryOSOptions): MemoryStore {
       // whose results are re-read by the model, so a near-miss is far cheaper than a silent miss.
       const factTerms = [
         ...new Set(
-          query.text
-            .toLowerCase()
-            .split(/[^a-z0-9]+/)
-            .filter((t) => t.length > 2)
+          // D05.8.2: Unicode-aware tokens, so non-Latin scripts and accented words still match.
+          memoryTokens(query.text)
             .map((t) => `%${t.replace(/[%_]/g, (c) => `\\${c}`)}%`)
         ),
       ];
@@ -367,16 +384,28 @@ export function buildMemoryStore(opts: MemoryOSOptions): MemoryStore {
       // Episodic log: recent free-text matches.
       // Same token matching as structured facts above, and for the same reason: an agent asks
       // "what did they say about the price", not the exact substring it once wrote down.
-      const episodicClause = factTerms.map(() => `text LIKE ? ESCAPE '\\'`).join(" OR ");
-      const episodicRows = opts.sql
-        .exec(
-          `SELECT * FROM episodic_log WHERE user_id IN (?, ?) AND promoted = 0 AND (${episodicClause}) ORDER BY created_at DESC LIMIT ?`,
-          userId,
-          UNSCOPED,
-          ...factTerms,
-          limit
-        )
-        .toArray() as EpisodicRow[];
+      // D05.8.12: FTS5 over the same Unicode tokens (porter stemming, so "invoicing" finds "invoice").
+      // Punctuation-only queries have no tokens and keep the bounded LIKE scan.
+      const episodicTokens = memoryTokens(query.text);
+      const episodicRows = episodicTokens.length
+        ? opts.sql
+          .exec(
+            `SELECT l.* FROM episodic_fts f JOIN episodic_log l ON l.id = f.id WHERE episodic_fts MATCH ? AND l.user_id IN (?, ?) AND l.promoted = 0 ORDER BY l.created_at DESC LIMIT ?`,
+            episodicTokens.map((t) => `"${t.replace(/"/g, '""')}"`).join(" OR "),
+            userId,
+            UNSCOPED,
+            limit
+          )
+          .toArray() as EpisodicRow[]
+        : opts.sql
+          .exec(
+            `SELECT * FROM episodic_log WHERE user_id IN (?, ?) AND promoted = 0 AND (${factTerms.map(() => `text LIKE ? ESCAPE '\\'`).join(" OR ")}) ORDER BY created_at DESC LIMIT ?`,
+            userId,
+            UNSCOPED,
+            ...factTerms,
+            limit
+          )
+          .toArray() as EpisodicRow[];
       const episodicResults: MemoryRecallResult[] = episodicRows.map((r) => ({
         id: r.id,
         layer: "episodic",
@@ -463,14 +492,8 @@ export function buildMemoryStore(opts: MemoryOSOptions): MemoryStore {
         }
       }
 
-      // Merge + dedupe by text, highest score wins, sorted desc, capped at `limit`.
-      const seen = new Map<string, MemoryRecallResult>();
-      for (const r of [...factResults, ...semanticResults, ...episodicResults]) {
-        const key = r.text.toLowerCase();
-        const prior = seen.get(key);
-        if (!prior || r.score > prior.score) seen.set(key, r);
-      }
-      return [...seen.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+      // Merge + dedupe by text, best calibrated rank wins, sorted desc, capped at `limit` (D05.8.11).
+      return rankMemoryResults([...factResults, ...semanticResults, ...episodicResults]).slice(0, limit);
     },
 
     async forget(id, userId) {
@@ -623,17 +646,32 @@ export async function runMemoryMaintenance(opts: MemoryOSOptions): Promise<Memor
   const result: MemoryMaintenanceResult = { decayed: 0, pruned_facts: 0, promoted: 0, pruned_episodic: 0 };
 
   // 1. Decay: facts untouched for >= one tick lose trust proportional to their own decay_rate.
-  const staleFacts = opts.sql
-    .exec(`SELECT * FROM structured_facts WHERE ? - last_used >= ?`, now, DECAY_TICK_MS)
-    .toArray() as StructuredFactRow[];
+  // D05.8.5: only learned (non-'fact') rows decay. The baseline is the later of the last use and
+  // the last decay; we advance it by whole ticks, so repeated passes over one interval never
+  // compound and a clock that moves backwards yields zero ticks.
+  const staleFacts = (opts.sql
+    .exec(
+      `SELECT * FROM structured_facts WHERE kind <> 'fact' AND ? - MAX(last_used, COALESCE(last_decayed_at, last_used)) >= ?`,
+      now,
+      DECAY_TICK_MS,
+    )
+    .toArray() as StructuredFactRow[]);
   for (const f of staleFacts) {
-    const ticks = Math.floor((now - f.last_used) / DECAY_TICK_MS);
+    const baseline = Math.max(f.last_used, f.last_decayed_at ?? f.last_used);
+    const ticks = Math.floor((now - baseline) / DECAY_TICK_MS);
+    if (ticks <= 0) continue;
     const newTrust = f.trust_score * Math.pow(1 - f.decay_rate, ticks);
     if (newTrust < TRUST_FLOOR) {
       opts.sql.exec(`DELETE FROM structured_facts WHERE id = ?`, f.id);
       result.pruned_facts++;
     } else {
-      opts.sql.exec(`UPDATE structured_facts SET trust_score = ?, updated_at = ? WHERE id = ?`, newTrust, now, f.id);
+      opts.sql.exec(
+        `UPDATE structured_facts SET trust_score = ?, last_decayed_at = ?, updated_at = ? WHERE id = ?`,
+        newTrust,
+        baseline + ticks * DECAY_TICK_MS,
+        now,
+        f.id,
+      );
       result.decayed++;
     }
   }

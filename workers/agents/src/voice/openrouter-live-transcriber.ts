@@ -16,6 +16,8 @@ const MIN_SPEECH_RMS = 300;
 const SPEECH_FLOOR_RATIO = 3;
 /** Window over which the noise floor is tracked (10th percentile of frame RMS). */
 const NOISE_WINDOW_MS = 2_000;
+/** The adapted floor is only trusted after this much audio; before that the absolute minimum decides. */
+const NOISE_WARMUP_MS = 500;
 
 export interface UtteranceTranscriber {
   transcribe(input: { requestId: string; data: string; format: "wav"; signal?: AbortSignal }): Promise<string>;
@@ -58,7 +60,8 @@ function noiseTracker() {
     frames.push({ time, level });
     while (frames.length && frames[0]!.time < time - NOISE_WINDOW_MS) frames.shift();
     const sorted = frames.map(f => f.level).sort((a, b) => a - b);
-    const floor = sorted[Math.floor(0.1 * (sorted.length - 1))] ?? 0;
+    const warmed = time - frames[0]!.time >= NOISE_WARMUP_MS;
+    const floor = warmed ? sorted[Math.floor(0.1 * (sorted.length - 1))] ?? 0 : 0;
     return level > floor * SPEECH_FLOOR_RATIO && level > MIN_SPEECH_RMS;
   };
 }

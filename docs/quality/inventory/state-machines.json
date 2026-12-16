@@ -2,9 +2,9 @@
   "_meta": {
     "source": "infra/migrations/*.sql CREATE TABLE / ALTER TABLE ADD COLUMN",
     "counts": {
-      "tables_with_state_columns": 199,
+      "tables_with_state_columns": 201,
       "outbox_tables": 9,
-      "with_check_values": 160
+      "with_check_values": 161
     },
     "limitations": ["allowed_values is null when no inline CHECK(col IN (...)) exists (enforced in code only)","later table rebuilds may change CHECK lists; the first definition seen in migration order is overwritten by later ones","transitions, triggers and reconcilers are not derived (NQA09)"]
   },
@@ -180,7 +180,9 @@
     {"table":"sandbox_template_versions","outbox":false,"state_columns":[{"column":"status","allowed_values":["draft","verified","deprecated","disabled"],"default":null,"defined_in":"0173_sandboxes_platform.sql"}],"migrations":["0173_sandboxes_platform.sql"]},
     {"table":"sandbox_workspace_snapshots","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","expired","published"],"default":null,"defined_in":"0174_sandbox_workspace_bridge.sql"}],"migrations":["0174_sandbox_workspace_bridge.sql"]},
     {"table":"scheduled_job_dispatches","outbox":false,"state_columns":[{"column":"status","allowed_values":["running","completed","failed","skipped","outcome_unknown","reconciled_completed","reconciled_no_effect"],"default":null,"defined_in":"0283_scheduled_job_outcome_reconciliation.sql"}],"migrations":["0105_scheduled_job_dispatch_claims.sql","0283_scheduled_job_outcome_reconciliation.sql"]},
+    {"table":"scheduled_job_revisions","outbox":false,"state_columns":[{"column":"state","allowed_values":["active","pending_confirmation","superseded","rejected","expired"],"default":null,"defined_in":"0353_scheduled_job_revisions.sql"}],"migrations":["0353_scheduled_job_revisions.sql"]},
     {"table":"scheduled_job_runs","outbox":false,"state_columns":[{"column":"outcome_status","allowed_values":null,"default":"completed","defined_in":"0283_scheduled_job_outcome_reconciliation.sql"}],"migrations":["0071_scheduled_job_runs.sql","0283_scheduled_job_outcome_reconciliation.sql"]},
+    {"table":"scheduled_jobs","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":"active","defined_in":"0353_scheduled_job_revisions.sql"}],"migrations":["0041_scheduled_jobs.sql","0353_scheduled_job_revisions.sql"]},
     {"table":"space_blackboard_delivery","outbox":false,"state_columns":[{"column":"status","allowed_values":["pending","running","delegated"],"default":null,"defined_in":"0148_blackboard_delivery.sql"}],"migrations":["0148_blackboard_delivery.sql"]},
     {"table":"space_blackboard_requests","outbox":false,"state_columns":[{"column":"status","allowed_values":["pending","accepted","declined","completed","cancelled"],"default":null,"defined_in":"0145_blackboard_requests.sql"}],"migrations":["0145_blackboard_requests.sql"]},
     {"table":"space_blackboard_wakes","outbox":false,"state_columns":[{"column":"status","allowed_values":["pending","running","completed","held"],"default":null,"defined_in":"0149_blackboard_wake.sql"}],"migrations":["0149_blackboard_wake.sql"]},

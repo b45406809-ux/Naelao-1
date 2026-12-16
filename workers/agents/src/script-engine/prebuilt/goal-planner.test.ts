@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { goalPlanner, type GoalTask } from "./goal-planner.js";
+import { getPlanLimits } from "@naelao/entitlements";
+import { DEFAULT_SUB_AGENT_BUDGET_TOKENS } from "../sub-agent-output.js";
 
 const task = (id: string, extra: Record<string, unknown> = {}) => ({
   id, title: `Task ${id}`, subtask_spec: `Complete ${id}`, assigned_role: "DEV_OPERATOR", file_paths: [], ...extra,
@@ -75,5 +77,35 @@ describe("goal planner hierarchy limits", () => {
   it("rejects custom worker limits on ordinary planner-authored roles", async () => {
     const h = harness(1, 1_000);
     await expect(h.run([task("a", { worker_tools: ["code-exec"] })])).rejects.toThrow("worker limits require a custom worker role");
+  });
+});
+
+// D07.8.4: without a plan-supplied worker budget, the default is the free-plan entitlement, not a
+// fixed 2,000 tokens that is below a single worker call.
+describe("goal plan default budget", () => {
+  it("takes the default per-task budget from the plan entitlement", async () => {
+    const executeGoalDag = vi.fn(async (_objective: string, tasks: GoalTask[]) => ({
+      tasks: Object.fromEntries(tasks.map(item => [item.id, { status: "completed", workerId: item.id }])),
+    }));
+    const env = { delegationDepth: 1, delegationPlanner: true,
+      orchestration: { persistGoalTasks: vi.fn(async () => undefined), spawnSubAgent: vi.fn(async () => ({ id: "unused" })), executeGoalDag } };
+    await goalPlanner.operations["engine.plan_and_delegate_goal"]!({ objective: "default budget", tasks: [task("a")] }, {
+      env: env as never, run: vi.fn(),
+    });
+    const planned = executeGoalDag.mock.calls[0]![1];
+    expect(planned[0]!.budget_tokens).toBe(getPlanLimits("free").max_worker_tokens);
+    expect(planned[0]!.budget_tokens).toBeGreaterThan(DEFAULT_SUB_AGENT_BUDGET_TOKENS);
+  });
+});
+
+// D07.8.5: a custom worker is built only against the operation catalogue. Without one the tools
+// cannot be checked, so the build fails closed instead of accepting any name.
+describe("workers.build fails closed", () => {
+  it("rejects a custom worker when no operation catalogue is available", async () => {
+    const run = vi.fn();
+    await expect(goalPlanner.operations["workers.build"]!({ name: "x", tools: ["web.fetch"], task: "look" }, {
+      env: {} as never, run,
+    })).rejects.toThrow("worker_tool_catalogue_unavailable");
+    expect(run).not.toHaveBeenCalled();
   });
 });
