@@ -1,3 +1,9 @@
+### 2026-12-16 — CI — inventory regenerated after line shifts (quality-inventory test was red on f13e03f7a)
+CI run 49814569685 (head `f13e03f7a`) failed `unit/quality-inventory.test.ts` "is deterministic and matches the committed inventory" in addition to the two known benchmark failures. NEW failure, not baseline. Cause: committed inventory records line numbers; edits in `workers/router/src/index.ts` and `workers/ws-gateway/src/index.ts` moved them (route entries and secret-candidate source lines), and `workers.json` gained the `workers_dev` change.
+Fix: `node infra/scripts/quality-inventory.mjs` (same procedure as `792fbecff`). Route set unchanged: 1060 before and after. Inventory test 3/3 pass locally.
+Ruling: regenerate the inventory in the same commit as any change that moves routes or source lines — cost if wrong: the next CI run fails again on this test.
+Progress: 11/25 advanced (unchanged; this is a CI fix).
+
 ### 2026-12-16 — W2 — D14-01 ws-gateway trust: signed ticket required on upgrade; workers.dev off: CLOSED(v) local, minter open
 Spec: D14.8 item 1 (line 5690): "add `workers_dev = false` to every env, require a signed ticket on upgrade. Checks: new T0 tests; tsc. Accept: a forged-tenant upgrade gets 401."
 Before: `workers/ws-gateway/src/index.ts` `/ws` upgrade trusted the `x-naelao-tenant-id` header and checked only origin. `wrangler.toml` had no `workers_dev` key in any env.
