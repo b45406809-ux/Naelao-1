@@ -1,3 +1,7 @@
+### 2026-12-16 — CI check for `576aba1db` (D03.W3 owner-read migration)
+CI run `49810799230` (head `576aba1db`): completed failure. The only `FAIL` lines are the two known benchmark assertions in `unit/packages/model-benchmarks-and-effort.test.ts` ("the account's default working model carries our own REAL measured eval numbers" and "only records a per-run cost where one was actually measured"). Same as the baseline run `49810012893` on `350d3e92e`. Other log lines are stderr from tests that print handled errors (CHECK constraint, Analytics Engine 503, sourcemap warnings). No new failure. Label: CI.
+Staging "Deploy (launch stack)" run `49810799271` for `576aba1db`: in progress at this checkpoint; the `350d3e92e` deploy succeeded.
+
 ### 2026-12-16 — W1/W2 D03.W3 — owner authority reads move to projects.owner_user_id (substep)
 Spec: §10 D03.W3 (line 1224) and the W1 owner source ruling (D03.W1 record). Authority read: the bot-avatar owner check (`workers/spaces/src/do/SpaceDO.ts`, avatar route) read `project_members.role='owner'`; it now reads `projects.owner_user_id`.
 Change: the bot-ownership transfer now also sets `projects.owner_user_id` to the recipient (unconditionally for the validated active bot in the Space), so the two owner sources move together.
