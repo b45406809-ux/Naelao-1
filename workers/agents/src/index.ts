@@ -3002,7 +3002,6 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         tenantId,
         userId,
         projectId: verifiedProjectId,
-        apiKey: c.env.ANTHROPIC_API_KEY ?? "",
         model: resolveRunModel(body.model, modelConfig.model ?? implicitDefaultModel),
         // The public, non-secret capability snapshot validated above. Rechecked at the actual
         // provider dispatch so media/tool requirements fail closed if evidence is missing/stale.
@@ -3408,8 +3407,6 @@ app.post("/agents/:agentId/script/run", async (c) => {
         ...(body.sessionId ? { sessionId: body.sessionId } : {}),
         ...(body.projectId ? { projectId: body.projectId } : {}),
         ...(body.context ? { context: body.context } : {}),
-        // Inject the platform LLM key so webhook/cron wakes (which carry none) can reason.
-        apiKey: c.env.ANTHROPIC_API_KEY ?? "",
         model: runModel,
         ...(runModelEvidence ? { openRouterCapabilityEvidence: runModelEvidence } : {}),
         ...(wakePolicy.airGappedOnly ? { airGappedOnly: true } : {}),
@@ -3923,7 +3920,7 @@ async function dispatchChannelSessionMessage(env: AgentsEnv, message: ChannelSes
             spaceId, agentId: assistantId, tenantId, sessionId, ...(projectId ? { projectId } : {}),
             runId,
             context: { trigger: "provider_event_reference", provider_event_reference: reference, agentport_agent_id: wakeEvent.agentId, naelao_assistant_id: assistantId, session_selection: "agentport_thread" },
-            apiKey: env.ANTHROPIC_API_KEY ?? "", model: wake.model,
+            model: wake.model,
             ...(wake.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: wake.openRouterCapabilityEvidence } : {}),
             ...(wake.airGappedOnly ? { airGappedOnly: true } : {}), ...(wake.spaceContext ? { spaceContext: wake.spaceContext } : {}),
           }) }));
@@ -3996,7 +3993,7 @@ async function dispatchChannelSessionMessage(env: AgentsEnv, message: ChannelSes
     body: JSON.stringify({
       goal, spaceId, agentId: dispatchAgentId, tenantId, sessionId,
       ...(projectId ? { projectId } : {}), context,
-      apiKey: env.ANTHROPIC_API_KEY ?? "", model: wake.model,
+      model: wake.model,
       ...(wake.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: wake.openRouterCapabilityEvidence } : {}),
       ...(wake.airGappedOnly ? { airGappedOnly: true } : {}),
       ...(wake.spaceContext ? { spaceContext: wake.spaceContext } : {}),
@@ -4087,7 +4084,6 @@ async function wakeAgentGoal(
           decoupled_context: true, max_context_tokens: 2_000, worker_token_budget: workerTokenBudget,
           ...(params.serviceIdentity ? { service_identity_id: params.serviceIdentity.id,
             authorization_revision: params.serviceIdentity.authorizationRevision } : {}) },
-        apiKey: env.ANTHROPIC_API_KEY ?? "",
         model: wake.model,
         ...(wake.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: wake.openRouterCapabilityEvidence } : {}),
         ...(params.airGappedOnly || wake.airGappedOnly ? { airGappedOnly: true } : {}),
@@ -5485,7 +5481,7 @@ app.post("/spaces/:spaceId/rehearsals", async (c) => {
     body: JSON.stringify({
       goal: prompt, spaceId, agentId, tenantId, userId, ...(projectId ? { projectId } : {}),
       sessionId: `rehearsal-${rehearsalId}`, runId: rehearsalId,
-      apiKey: c.env.ANTHROPIC_API_KEY ?? "", model: wake.model,
+      model: wake.model,
       ...(wake.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: wake.openRouterCapabilityEvidence } : {}),
       ...(wake.spaceContext ? { spaceContext: wake.spaceContext } : {}),
       ...(wake.airGappedOnly ? { airGappedOnly: true } : {}),
@@ -5676,7 +5672,6 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
           spaceId: body.spaceId,
           agentId: body.agentId ?? "naelao-agent",
           tenantId: body.tenantId,
-          apiKey: c.env.ANTHROPIC_API_KEY ?? "",
           model: body.model,
           openRouterCapabilityEvidence: body.openRouterCapabilityEvidence,
           // Go-live audit A-1/A-2: previously dropped here — see AgentTaskWorkflow.ts's own
@@ -8654,7 +8649,6 @@ app.post("/connectors/:platform/webhook/:spaceId", async (c) => {
         tenantId: space.tenant_id,
         sessionId: `webhook-${platform}-${Date.now()}`,
         context: { trigger: "connector_webhook", platform, event_type: normalized.event_type, payload: normalized.payload },
-        apiKey: c.env.ANTHROPIC_API_KEY ?? "",
         model: wake.model,
         ...(wake.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: wake.openRouterCapabilityEvidence } : {}),
       }),
@@ -13584,7 +13578,7 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
         const beat = await stub.fetch(new Request("http://agent-do/channels/heartbeat", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ spaceId: msg.spaceId, agentId: "naelao-agent", tenantId: msg.tenantId, apiKey: env.ANTHROPIC_API_KEY ?? "",
+          body: JSON.stringify({ spaceId: msg.spaceId, agentId: "naelao-agent", tenantId: msg.tenantId, 
             model, channel: link.channel,
             ...(model === wakePolicy.model && wakePolicy.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: wakePolicy.openRouterCapabilityEvidence } : {}),
             spaceContext }),
@@ -13620,7 +13614,6 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
           sessionId: `poll-${msg.connectorName}-${Date.now()}`,
           context: { trigger: "connector_poll", platform: msg.connectorName, connector_id: msg.connectorId,
             authorization_revision: msg.connectorAuthorizationRevision, since },
-          apiKey: env.ANTHROPIC_API_KEY ?? "",
           model: wakePolicy.model,
           ...(wakePolicy.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: wakePolicy.openRouterCapabilityEvidence } : {}),
         }),

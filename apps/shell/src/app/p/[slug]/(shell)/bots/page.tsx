@@ -191,7 +191,7 @@ export default function ProjectBotsPage() {
 
   async function runLegacySharingAction(action: "convert" | "retire") {
     if (!session || legacySharingAction) return;
-    if (action === "retire" && !window.confirm("Retire legacy project sharing for this Space? Bots will remain owner-only, pending quarantine records stay private, and this action cannot be reversed from the app.")) return;
+    if (action === "retire" && !window.confirm("Retire legacy bot sharing for this Space? Bots will remain owner-only, pending quarantine records stay private, and this action cannot be reversed from the app.")) return;
     setLegacySharingAction(true);
     setLegacySharingError(null);
     try {

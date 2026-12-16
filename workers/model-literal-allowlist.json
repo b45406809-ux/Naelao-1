@@ -27,6 +27,7 @@
   "workers/agents/src/voice/dictation-stt.ts": "Existing model/provider identifiers; migrate with the owning worker model-policy task.",
   "workers/billing/src/index.ts": "Existing model/provider identifiers; migrate with the owning worker model-policy task.",
   "workers/billing/src/managed-service-credit-reservations.test.ts": "Existing model/provider identifiers; migrate with the owning worker model-policy task.",
+  "workers/billing/src/model-cost-preview.test.ts": "Existing model/provider identifiers; migrate with the owning worker model-policy task.",
   "workers/knowledge/src/test-openrouter.ts": "Existing model/provider identifiers; migrate with the owning worker model-policy task.",
   "workers/spaces/src/do/SpaceDO-migrations.test.ts": "Existing model/provider identifiers; migrate with the owning worker model-policy task.",
   "workers/spaces/src/do/SpaceDO.ts": "Existing model/provider identifiers; migrate with the owning worker model-policy task.",

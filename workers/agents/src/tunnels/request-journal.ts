@@ -3,6 +3,8 @@ export interface TunnelRequestRecord {
   operation: string; payloadHash: string; generation: number; deadline: number;
   status: "prepared" | "sent" | "running" | "succeeded" | "failed" | "cancelled" | "indeterminate";
   nextOutputSequence: number; outputBytes: number; stdout: string; stderr: string;
+  /** "job" invocations may run 30 min and spill output beyond the inline limit to R2 (D16.M4.2). */
+  mode?: "sync" | "job"; outputKeys?: string[];
   result?: unknown; error?: string | undefined; createdAt: number; updatedAt: number;
 }
 export interface TunnelJournalStorage {
@@ -43,7 +45,8 @@ export class TunnelRequestJournal {
       await tx.put(key, next); return next;
     });
   }
-  async output(id: string, generation: number, sequence: number, stream: "stdout" | "stderr", chunk: string): Promise<TunnelRequestRecord> {
+  async output(id: string, generation: number, sequence: number, stream: "stdout" | "stderr", chunk: string,
+    options: { spillKey?: string | undefined; maxBytes?: number | undefined } = {}): Promise<TunnelRequestRecord> {
     return this.storage.transaction(async tx => {
       const key = this.key(id), record = await tx.get<TunnelRequestRecord>(key);
       if (!record || record.generation !== generation) throw new Error("tunnel_stale_socket");
@@ -51,9 +54,13 @@ export class TunnelRequestJournal {
       if (sequence < record.nextOutputSequence) return record;
       if (sequence !== record.nextOutputSequence) throw new Error("tunnel_output_sequence_gap");
       const bytes = new TextEncoder().encode(chunk).byteLength;
-      if (bytes > 16384 || record.outputBytes + bytes > 1048576) throw new Error("tunnel_output_limit");
-      const next = { ...record, status: "running" as const, outputBytes: record.outputBytes + bytes, nextOutputSequence: sequence + 1,
-        [stream]: record[stream] + chunk, updatedAt: Date.now() };
+      if (bytes > 16384 || record.outputBytes + bytes > (options.maxBytes ?? 1048576)) throw new Error("tunnel_output_limit");
+      // A spilled chunk lives in R2 under spillKey; only its reference is recorded in the journal.
+      const next = options.spillKey
+        ? { ...record, status: "running" as const, outputBytes: record.outputBytes + bytes, nextOutputSequence: sequence + 1,
+            outputKeys: [...record.outputKeys ?? [], options.spillKey], updatedAt: Date.now() }
+        : { ...record, status: "running" as const, outputBytes: record.outputBytes + bytes, nextOutputSequence: sequence + 1,
+            [stream]: record[stream] + chunk, updatedAt: Date.now() };
       await tx.put(key, next); return next;
     });
   }

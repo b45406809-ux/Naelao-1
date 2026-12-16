@@ -3,14 +3,39 @@ import { DurableObject } from "cloudflare:workers";
 import { mintInternalToken, readBoundedRequestText, RequestBodyTooLargeError, verifyInternalToken } from "@naelao/http";
 import { assertMachineIdentity, machineSocketKey, tunnelHash, type NamedMachine, type MachineGrant, type MachineProof } from "@naelao/agent-sdk";
 import { TunnelRequestJournal, type TunnelRequestRecord } from "../tunnels/request-journal.js";
-interface LocalTunnelEnv { PLATFORM_SECRET: string; SPACES_WORKER?: Fetcher }
+interface LocalTunnelEnv { PLATFORM_SECRET: string; SPACES_WORKER?: Fetcher; TUNNEL_OUTPUT?: R2Bucket }
+const INLINE_OUTPUT_BYTES = 32768, JOB_OUTPUT_BYTES = 16 * 1024 * 1024, JOB_DEADLINE_MS = 30 * 60000, SYNC_DEADLINE_MS = 60000;
 interface Identity { tenantId: string; spaceId: string; machineId: string }
-interface SocketState extends Identity { generation: number; keyVersion: number; expiresAt: number; heartbeatAt: number }
-interface Invocation { actorId: string; projectId?: string; runId: string; requestId: string; deadline: number }
+interface SocketState extends Identity { generation: number; keyVersion: number; connectedAt: number; expiresAt: number; heartbeatAt: number }
+const SOCKET_IDLE_MS = 300000, SOCKET_HARD_CAP_MS = 24 * 3600000;
+interface Invocation { actorId: string; projectId?: string; runId: string; requestId: string; deadline: number; mode?: "sync" | "job" }
+/**
+ * Resolves a machine file path the way Windows and macOS would before any comparison: backslashes are separators,
+ * NFKC folds lookalikes, percent-encoding must not hide separators, and dot-only segments are rejected because
+ * Windows strips trailing dots and spaces. Drive-relative, UNC and device-namespace forms are refused outright.
+ */
+export function normalizeMachinePath(input: string): string | undefined {
+  if (input.includes("\0")) return undefined;
+  const path = input.replaceAll("\\", "/").normalize("NFKC");
+  if (/^[A-Za-z]:(?!\/)/.test(path) || path.startsWith("//")) return undefined;
+  const segments: string[] = [];
+  for (const raw of path.split("/")) {
+    if (raw === "") continue;
+    let decoded: string;
+    try { decoded = decodeURIComponent(raw); } catch { return undefined; }
+    if (/[\/\\\0]/.test(decoded)) return undefined;
+    if (/^[. ]+$/.test(decoded) || decoded.replace(/[. ]+$/, "") === "") return undefined;
+    segments.push(raw);
+  }
+  return (path.startsWith("/") ? "/" : "") + segments.join("/");
+}
+const fold = (path: string) => /^[A-Za-z]:/.test(path) ? path.toLowerCase() : path;
 export class LocalTunnelError extends Error { readonly code = "local_machine_unavailable"; }
 export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
   private journal = new TunnelRequestJournal(this.ctx.storage as never);
   private waiting = new Map<string, () => void>();
+  /** Per-instance authority lookup cache: at most one spaces-worker lookup per minute on the frame path. */
+  private lookupCache: { machine: NamedMachine; at: number } | undefined;
   private protocolQueue: Promise<void> = Promise.resolve();
   private async activeRequest(id: string, add: boolean) {
     await this.ctx.storage.transaction(async tx => {
@@ -30,6 +55,12 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
     if (!response.ok) throw new LocalTunnelError("tunnel_machine_revoked_or_unauthorized");
     const { machine } = await response.json<{ machine: NamedMachine }>();
     if (machineSocketKey(machine) !== machineSocketKey(identity)) throw new LocalTunnelError("tunnel_registry_identity_mismatch");
+    return machine;
+  }
+  private async cachedLookup(identity: Identity): Promise<NamedMachine> {
+    if (this.lookupCache && Date.now() - this.lookupCache.at < 60000) return this.lookupCache.machine;
+    const machine = await this.authority(identity, { action: "lookup" });
+    this.lookupCache = { machine, at: Date.now() };
     return machine;
   }
   private async identity(): Promise<Identity> {
@@ -56,7 +87,8 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
   private invocation(value: Invocation): void {
     const id = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
     if (!value || !id.test(value.actorId) || value.actorId === "system" || !id.test(value.runId) || !id.test(value.requestId)
-      || value.projectId && !id.test(value.projectId) || !Number.isFinite(value.deadline) || value.deadline <= Date.now() || value.deadline > Date.now() + 60000) throw new Error("tunnel_invocation_invalid");
+      || value.projectId && !id.test(value.projectId) || value.mode !== undefined && value.mode !== "sync" && value.mode !== "job"
+      || !Number.isFinite(value.deadline) || value.deadline <= Date.now() || value.deadline > Date.now() + (value.mode === "job" ? JOB_DEADLINE_MS : SYNC_DEADLINE_MS)) throw new Error("tunnel_invocation_invalid");
   }
   private allowed(machine: NamedMachine, invocation: Invocation, op: string, params: Record<string, unknown>): MachineGrant | undefined {
     if (machine.status !== "active") return undefined;
@@ -65,12 +97,14 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
       if (op === "inference") return grant.inference && typeof params.model === "string" && machine.hardware.models.includes(params.model);
       if (op === "exec") return typeof params.command === "string" && (grant.commands.includes(params.command) || grant.shellAccess === "sandboxed");
       if (op !== "read_file" && op !== "write_file") return false;
-      if (typeof params.path !== "string" || params.path.includes("\0")) return false;
-      const normalize = (path: string) => path.replaceAll("\\", "/").replace(/\/+$/, "");
-      const target = normalize(params.path);
-      if (target.split("/").some(part => part === ".." || part === ".")) return false;
-      return grant.roots.some(root => (root.access === "readwrite" || root.access === (op === "read_file" ? "read" : "write"))
-        && (target === normalize(root.path) || target.startsWith(normalize(root.path) + "/")));
+      if (typeof params.path !== "string") return false;
+      const target = normalizeMachinePath(params.path);
+      if (target === undefined) return false;
+      return grant.roots.some(root => {
+        const base = normalizeMachinePath(root.path);
+        if (base === undefined || !(root.access === "readwrite" || root.access === (op === "read_file" ? "read" : "write"))) return false;
+        return fold(target) === fold(base) || fold(target).startsWith(fold(base) + "/");
+      });
     });
   }
   override async fetch(request: Request): Promise<Response> {
@@ -88,6 +122,7 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
         const identity: Identity = { tenantId: body.proof.tenantId, spaceId: body.proof.spaceId, machineId: body.proof.machineId };
         const machine = await this.authority(identity, { ...body, action: "authenticate" });
         await this.bind(identity);
+        this.lookupCache = undefined;
         if (body.proof.operation !== "connect") {
           for (const ws of this.ctx.getWebSockets()) ws.close(1008, "machine identity changed");
           return Response.json({ machine });
@@ -114,13 +149,20 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
         for (const ws of this.ctx.getWebSockets()) ws.close(1000, "superseded connection");
         const pair = new WebSocketPair(), client = pair[0], server = pair[1];
         this.ctx.acceptWebSocket(server, ["machine:" + state.machineId]);
-        server.serializeAttachment({ ...state, expiresAt: Date.now() + 300000, heartbeatAt: Date.now() });
+        server.serializeAttachment({ ...state, connectedAt: Date.now(), expiresAt: Date.now() + SOCKET_IDLE_MS, heartbeatAt: Date.now() });
         await this.ctx.storage.put("socket_generation", state.generation);
         await this.ctx.storage.setAlarm(Date.now() + 15000);
         server.send(JSON.stringify({ type: "ready", generation: state.generation, expiresAt: Date.now() + 300000, heartbeatIntervalMs: 15000 }));
         return new Response(null, { status: 101, webSocket: client });
       }
       const identity = await this.internal(request);
+      if (url.pathname === "/revoke" && request.method === "POST") {
+        // Pushed by the spaces worker on revocation: drop the cached authority decision and close now.
+        this.lookupCache = undefined;
+        for (const ws of this.ctx.getWebSockets()) ws.close(1008, "machine revoked");
+        await this.disconnectGeneration(identity, await this.ctx.storage.get<number>("socket_generation") ?? 0, "revoked");
+        return Response.json({ ok: true });
+      }
       if (url.pathname === "/status" && request.method === "GET") {
         const machine = await this.authority(identity, { action: "lookup" });
         const generation = await this.ctx.storage.get<number>("socket_generation") ?? 0;
@@ -149,7 +191,7 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
         const socket = this.target(identity, machine.sequence);
         if (!socket) return Response.json({ ok: false, error: "local_machine_offline", machineId: machine.machineId }, { status: 503 });
         const prepared = await this.journal.prepare({ id: body.invocation.requestId, ...identity, actorId: body.invocation.actorId, projectId: body.invocation.projectId, runId: body.invocation.runId,
-          operation: op, payloadHash, generation: machine.sequence, deadline: body.invocation.deadline, status: "prepared", nextOutputSequence: 0, outputBytes: 0, stdout: "", stderr: "", createdAt: Date.now(), updatedAt: Date.now() },
+          operation: op, payloadHash, generation: machine.sequence, deadline: body.invocation.deadline, status: "prepared", nextOutputSequence: 0, outputBytes: 0, stdout: "", stderr: "", mode: body.invocation.mode ?? "sync", createdAt: Date.now(), updatedAt: Date.now() },
           existing ? {} : { activeLimit: 8 });
         if (!prepared.created) return this.receipt(prepared.record);
         // Persist sent before send: a crash here is uncertain, never an automatic replay.
@@ -162,6 +204,8 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
           return this.receipt((await this.journal.get(prepared.record.id))!);
         }
         await this.ctx.storage.setAlarm(Math.min(body.invocation.deadline, Date.now() + 15000));
+        // Job mode returns 202 with the request id at once; the caller polls /request/status or reads R2 output.
+        if (body.invocation.mode === "job") return this.receipt((await this.journal.get(prepared.record.id))!);
         await new Promise<void>(resolve => {
           const timer = setTimeout(() => { this.waiting.delete(prepared.record.id); resolve(); }, Math.min(25000, body.invocation.deadline - Date.now()));
           this.waiting.set(prepared.record.id, () => { clearTimeout(timer); resolve(); });
@@ -185,6 +229,7 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
     const complete = ["succeeded", "failed", "cancelled"].includes(record.status);
     return Response.json({ ok: record.status !== "indeterminate" && record.status !== "failed" && record.status !== "cancelled", status: record.status, request_id: record.id, result: complete ? record.result
       : { status: record.status, request_id: record.id, machine_id: record.machineId, stdout: record.stdout, stderr: record.stderr },
+      ...(record.outputKeys?.length ? { output_keys: record.outputKeys } : {}),
       ...(record.error ? { error: record.error } : {}) }, { status: complete ? 200 : record.status === "indeterminate" ? 409 : 202 });
   }
   override webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
@@ -198,10 +243,12 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
     try {
       const frame = JSON.parse(message) as { type: string; generation: number; original_generation?: number; payload_hash?: string; status?: string; request_id?: string; sequence?: number; stream?: "stdout" | "stderr"; chunk?: string; ok?: boolean; result?: unknown; error?: string; cancelled?: boolean };
       if (frame.generation !== state.generation || state.generation !== await this.ctx.storage.get("socket_generation") || state.expiresAt <= Date.now()) throw new Error("tunnel_stale_socket");
-      const machine = await this.authority(state, { action: "lookup" });
+      const machine = await this.cachedLookup(state);
       if (machine.status !== "active" || machine.keyVersion !== state.keyVersion || machine.sequence !== state.generation) throw new Error("tunnel_revoked");
       if (frame.type === "heartbeat") {
-        ws.serializeAttachment({ ...state, heartbeatAt: Date.now() });
+        // Each heartbeat extends the session, never beyond 24 h after connect (D16.M2.2).
+        const now = Date.now();
+        ws.serializeAttachment({ ...state, heartbeatAt: now, expiresAt: Math.min(now + SOCKET_IDLE_MS, state.connectedAt + SOCKET_HARD_CAP_MS) });
         await this.authority(state, { action: "heartbeat", proof: { sequence: state.generation, keyVersion: state.keyVersion } });
         ws.send(JSON.stringify({ type: "heartbeat_ack", generation: state.generation })); return;
       }
@@ -218,7 +265,13 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
       if (frame.type === "output") {
         if ((await this.journal.get(frame.request_id))?.status === "indeterminate") return;
         if (typeof frame.chunk !== "string" || !Number.isSafeInteger(frame.sequence) || !["stdout", "stderr"].includes(frame.stream ?? "")) throw new Error("tunnel_output_invalid");
-        await this.journal.output(frame.request_id, state.generation, frame.sequence!, frame.stream!, frame.chunk); return;
+        const record = await this.journal.get(frame.request_id);
+        const job = record?.mode === "job";
+        const inline = record ? new TextEncoder().encode(record[frame.stream!]).byteLength : 0;
+        const spillKey = job && this.env.TUNNEL_OUTPUT && inline + new TextEncoder().encode(frame.chunk).byteLength > INLINE_OUTPUT_BYTES
+          ? `tunnel-output/${frame.request_id}/${state.generation}/${frame.sequence}-${frame.stream}` : undefined;
+        if (spillKey) await this.env.TUNNEL_OUTPUT!.put(spillKey, frame.chunk);
+        await this.journal.output(frame.request_id, state.generation, frame.sequence!, frame.stream!, frame.chunk, { spillKey, maxBytes: job ? JOB_OUTPUT_BYTES : undefined }); return;
       }
       if (frame.type === "response") {
         if (new TextEncoder().encode(JSON.stringify(frame.result ?? null)).byteLength > 32768) throw new Error("tunnel_result_limit");

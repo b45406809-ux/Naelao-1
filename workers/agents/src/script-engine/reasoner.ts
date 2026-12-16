@@ -66,7 +66,6 @@ import {
 } from "../shared/ai-client.js";
 
 export interface ReasonerDeps {
-  apiKey: string;
   gateway: GatewayOpts;
   /** Host-owned transport override for isolated deterministic integration tests. Production callers
    * leave this unset and use the configured Cloudflare/provider endpoint. */

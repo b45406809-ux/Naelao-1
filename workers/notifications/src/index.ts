@@ -1,6 +1,7 @@
 // G-N01: Notifications worker — email + in-app notification consumer
 import { isNotificationKind } from "./catalogue.js";
 import { parseChannels } from "./preferences.js";
+import { CHANNEL_MAX_LENGTH, splitForChannel, type OutboundChannel } from "./channel-format.js";
 import { reconcileDeliveryAttempts, type DeliveryReconcileReport } from "./delivery-reconciler.js";
 import { badRequest, errorResponse, mintInternalToken, requestId, requireInternalHmac, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError } from "@naelao/http";
 import { Hono, type Context } from "hono";
@@ -76,6 +77,46 @@ const CHANNEL_SEND_CREDENTIAL: Record<string, string> = {
 };
 const CHANNEL_SEND_TIMEOUT_MS = 8_000;
 const PROVIDER_JSON_RESPONSE_MAX_BYTES = 16 * 1024;
+/** D12.M5.2: a 429 is a definite rejection, so it is retried after the provider's own wait (capped). */
+const CHANNEL_RETRY_AFTER_MAX_MS = 30_000;
+/** D12.M5.2: 5xx is retried three times (four attempts in total) with exponential backoff and jitter. */
+const CHANNEL_SERVER_ERROR_RETRIES = 3;
+const CHANNEL_RETRY_BASE_MS = 250;
+
+/** Provider wait from a 429: Telegram/Discord `parameters.retry_after` or `retry_after` in the body (seconds),
+ *  else the standard Retry-After header. Returns null when the provider gave no usable wait. */
+async function channelRetryAfterMs(response: Response): Promise<number | null> {
+  try {
+    const payload = await response.clone().json() as { parameters?: { retry_after?: unknown }; retry_after?: unknown };
+    const seconds = Number(payload?.parameters?.retry_after ?? payload?.retry_after);
+    if (Number.isFinite(seconds) && seconds >= 0) return Math.round(seconds * 1000);
+  } catch { /* non-JSON 429 body: fall through to the header */ }
+  const header = Number(response.headers.get("retry-after"));
+  return Number.isFinite(header) && header >= 0 ? Math.round(header * 1000) : null;
+}
+
+/** Sends one chat-provider request with D12.M5.2 retry. A fresh timeout signal is created per attempt.
+ *  Thrown errors (timeout, network) are NOT retried here: the provider may already have accepted the
+ *  message, so the caller reports the attempt as ambiguous for reconciliation instead of resending. */
+async function chatFetch(url: string, init: RequestInit): Promise<Response> {
+  let serverErrors = 0;
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(CHANNEL_SEND_TIMEOUT_MS) });
+    if (response.status === 429) {
+      const waitMs = await channelRetryAfterMs(response);
+      if (waitMs === null || waitMs > CHANNEL_RETRY_AFTER_MAX_MS || attempt >= CHANNEL_SERVER_ERROR_RETRIES + 1) return response;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      continue;
+    }
+    if (response.status >= 500 && serverErrors < CHANNEL_SERVER_ERROR_RETRIES) {
+      serverErrors += 1;
+      const backoff = CHANNEL_RETRY_BASE_MS * 2 ** (serverErrors - 1);
+      await new Promise((resolve) => setTimeout(resolve, backoff + Math.random() * CHANNEL_RETRY_BASE_MS));
+      continue;
+    }
+    return response;
+  }
+}
 
 async function readProviderJson<T>(response: Response): Promise<T | null> {
   try {
@@ -170,9 +211,26 @@ async function markExtensionConnectionError(env: NotificationsEnv, input: { tena
 }
 
 /** One reply, out to a chat channel. Returns why it didn't go rather than throwing. */
-async function sendChatMessage(
+type ChatSendOptions = { channel: string; tenantId: string; spaceId: string; to: string; message: string; actions?: Array<{ id: string; label: string }> | undefined; installationId?: string; providerConnectionId?: string; threadTs?: string; messageThreadId?: number };
+
+/** D12.M5.1: every chat channel with a provider length limit sends its text in ordered parts within that limit.
+ *  Buttons go on the last part. A failed part stops the sequence and reports how many parts were already accepted. */
+async function sendChatMessage(env: NotificationsEnv, opts: ChatSendOptions): Promise<{ delivered: boolean; reason?: string; status?: number; providerReceiptId?: string }> {
+  if (!(opts.channel in CHANNEL_MAX_LENGTH)) return sendChatMessageOnce(env, opts);
+  const parts = splitForChannel(opts.message, opts.channel as OutboundChannel);
+  if (parts.length <= 1) return sendChatMessageOnce(env, { ...opts, message: parts[0] ?? opts.message });
+  let last: Awaited<ReturnType<typeof sendChatMessageOnce>> = { delivered: false, reason: "no parts" };
+  for (let index = 0; index < parts.length; index++) {
+    const result = await sendChatMessageOnce(env, { ...opts, message: parts[index]!, actions: index === parts.length - 1 ? opts.actions : undefined });
+    if (!result.delivered) return index === 0 ? result : { ...result, reason: `${result.reason ?? "send failed"}; ${index} of ${parts.length} parts already delivered` };
+    last = result;
+  }
+  return last;
+}
+
+async function sendChatMessageOnce(
   env: NotificationsEnv,
-  opts: { channel: string; tenantId: string; spaceId: string; to: string; message: string; actions?: Array<{ id: string; label: string }>; installationId?: string; providerConnectionId?: string; threadTs?: string; messageThreadId?: number }
+  opts: ChatSendOptions
 ): Promise<{ delivered: boolean; reason?: string; status?: number; providerReceiptId?: string }> {
   const { channel, to, message } = opts;
   const actions = opts.actions?.filter(action => /^review:[a-zA-Z0-9_-]{1,48}$/.test(action.id) && typeof action.label === "string" && action.label.length > 0 && action.label.length <= 20).slice(0, 3) ?? [];
@@ -214,7 +272,7 @@ async function sendChatMessage(
     let providerReceiptId: string | undefined;
     if (channel === "telegram") {
       // `to` is the chat id the message came from, not a username.
-      resp = await fetch(`https://api.telegram.org/bot${cred}/sendMessage`, {
+      resp = await chatFetch(`https://api.telegram.org/bot${cred}/sendMessage`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ chat_id: to, text: message, ...(opts.messageThreadId ? { message_thread_id: opts.messageThreadId } : {}), ...(actions.length ? { reply_markup: { inline_keyboard: [actions.map(action => ({ text: action.label, callback_data: action.id }))] } } : {}) }),
@@ -225,7 +283,7 @@ async function sendChatMessage(
         await markExtensionConnectionError(env, { tenantId: opts.tenantId, spaceId: opts.spaceId, installationId: opts.installationId, connectionId: opts.providerConnectionId });
       }
     } else if (channel === "slack") {
-      resp = await fetch("https://slack.com/api/chat.postMessage", {
+      resp = await chatFetch("https://slack.com/api/chat.postMessage", {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${cred}` },
         body: JSON.stringify({ channel: to, text: message, ...(opts.threadTs ? { thread_ts: opts.threadTs } : {}) }),
@@ -243,7 +301,7 @@ async function sendChatMessage(
       }
       providerReceiptId = safeProviderReceiptId(payload?.ts ?? payload?.message?.ts);
     } else if (channel === "discord") {
-      resp = await fetch(`https://discord.com/api/v10/channels/${encodeURIComponent(to)}/messages`, {
+      resp = await chatFetch(`https://discord.com/api/v10/channels/${encodeURIComponent(to)}/messages`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bot ${cred}` },
         body: JSON.stringify({ content: message }),
@@ -255,7 +313,7 @@ async function sendChatMessage(
       // platform is running WhatsApp through Twilio there is no Meta phone-number id to send
       // through and the Meta branch below would report a configuration error for a channel that
       // is in fact working.
-      resp = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/Messages.json`, {
+      resp = await chatFetch(`https://api.twilio.com/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/Messages.json`, {
         method: "POST",
         headers: {
           "content-type": "application/x-www-form-urlencoded",
@@ -287,7 +345,7 @@ async function sendChatMessage(
       if (!phoneNumberId || !/^\d{5,32}$/.test(phoneNumberId) || !/^v\d+\.\d+$/.test(graphVersion)) {
         return { delivered: false, reason: "whatsapp needs a Meta access token and phone-number ID in the Space channel settings" };
       }
-      resp = await fetch(`https://graph.facebook.com/${graphVersion}/${phoneNumberId}/messages`, {
+      resp = await chatFetch(`https://graph.facebook.com/${graphVersion}/${phoneNumberId}/messages`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${accessToken}` },
         body: JSON.stringify(actions.length ? { messaging_product: "whatsapp", to, type: "interactive", interactive: {

@@ -6,8 +6,12 @@ async function fixture() {
   const data = new Map<string, unknown>(), outbox: string[] = [];
   const identity = { tenantId: "tenant", spaceId: "space", machineId: "machine" };
   data.set("machine_identity", identity); data.set("socket_generation", 1);
-  const makeSocket = () => ({ send: (message: string) => { outbox.push(message); }, close: vi.fn(),
-    deserializeAttachment: () => ({ ...identity, generation: 1, keyVersion: 1, expiresAt: Date.now() + 300000, heartbeatAt: Date.now() }) });
+  const makeSocket = () => {
+    // Attachments persist across calls, as they do in a hibernating Durable Object socket.
+    let attachment: Record<string, unknown> = { ...identity, generation: 1, keyVersion: 1, connectedAt: Date.now(), expiresAt: Date.now() + 300000, heartbeatAt: Date.now() };
+    return { send: (message: string) => { outbox.push(message); }, close: vi.fn(),
+      deserializeAttachment: () => attachment, serializeAttachment: (value: Record<string, unknown>) => { attachment = structuredClone(value); } };
+  };
   const sockets = [makeSocket()];
   let transactionTail: Promise<unknown> = Promise.resolve();
   const storage = { get: async (key: string) => data.get(key), put: async (key: string, value: unknown) => { data.set(key, structuredClone(value)); },
@@ -160,18 +164,162 @@ describe("LocalTunnelDO correlation and multiplexing", () => {
     expect(await f.storage.get("active_requests")).toEqual([]);
   });
 
+  it("does not call the authority service per output frame and closes sockets immediately on a pushed revoke", async () => {
+    const f = await fixture();
+    const pending = f.tunnel.fetch(f.invoke("request-frames", "task1"));
+    await vi.waitFor(() => expect(f.outbox).toHaveLength(1));
+    const spaces = vi.spyOn(f.env.SPACES_WORKER as unknown as { fetch: (...args: unknown[]) => Promise<Response> }, "fetch");
+    const before = spaces.mock.calls.length;
+    for (let sequence = 0; sequence < 100; sequence += 1) {
+      await f.tunnel.webSocketMessage(f.socket as never, JSON.stringify({ type: "output", request_id: "request-frames", generation: 1, sequence, stream: "stdout", chunk: "x" }));
+    }
+    // Authority lookups are cached for 60 s per named machine: at most two calls per minute.
+    expect(spaces.mock.calls.length - before).toBeLessThanOrEqual(2);
+    const revoke = await f.tunnel.fetch(new Request("https://tunnel/revoke", { method: "POST", headers: f.headers, body: "{}" }));
+    expect(revoke.status).toBe(200);
+    expect(f.socket.close).toHaveBeenCalledWith(1008, "machine revoked");
+    await pending;
+  });
+
+  it("extends the socket expiry on each heartbeat for ten minutes without closing", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    try {
+      const f = await fixture();
+      for (let step = 0; step < 40; step += 1) {
+        vi.advanceTimersByTime(15_000);
+        await f.tunnel.webSocketMessage(f.socket as never, JSON.stringify({ type: "heartbeat", generation: 1 }));
+      }
+      expect(f.socket.close).not.toHaveBeenCalled();
+      expect(f.outbox.at(-1)).toContain("heartbeat_ack");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("caps the heartbeat-extended socket expiry at 24 hours from connect", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    try {
+      const f = await fixture();
+      const connectedAt = Date.now() - (24 * 3600_000 - 60_000);
+      const attachment = (f.socket as unknown as { deserializeAttachment: () => Record<string, unknown> }).deserializeAttachment();
+      f.socket.serializeAttachment = vi.fn((value: Record<string, unknown>) => { Object.assign(attachment, value); }) as never;
+      Object.assign(attachment, { connectedAt });
+      await f.tunnel.webSocketMessage(f.socket as never, JSON.stringify({ type: "heartbeat", generation: 1 }));
+      const written = (f.socket.serializeAttachment as unknown as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0] as { expiresAt: number };
+      expect(written.expiresAt).toBe(connectedAt + 24 * 3600_000);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("fuzzes 10k file paths against a granted root with zero escapes", async () => {
+    const f = await fixture();
+    const tunnel = f.tunnel as unknown as { allowed: (machine: unknown, invocation: unknown, op: string, params: Record<string, unknown>) => unknown };
+    const root = "/home/owner/project";
+    const tokens = ["home", "owner", "project", "project-evil", "Project", "..", ".", "...", ".. ", " ..", "%2e%2e", "%2E%2E", "..%2f",
+      "\uFF0E\uFF0E", "\uFF0E", "C:", "C:..", "\\\\?\\", "//", "\\", "", "x", "a b", "\u0000", "~"];
+    let seed = 20260101;
+    const random = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+    // Independent oracle: Windows-style resolution (backslashes, NFKC, percent-decoding, trailing dots/spaces trimmed).
+    const resolves = (candidate: string): string[] | undefined => {
+      const parts: string[] = [];
+      for (const raw of candidate.replaceAll("\\", "/").normalize("NFKC").split("/")) {
+        let segment = raw; try { segment = decodeURIComponent(raw); } catch { return undefined; }
+        const trimmed = segment.replace(/[. ]+$/, "");
+        if (segment.includes("/") || segment.includes("\\")) return undefined;
+        if (trimmed === "" && segment.length > 0) return undefined;
+        if (trimmed === "..") { parts.pop(); continue; }
+        if (trimmed === "." || trimmed === "") continue;
+        parts.push(trimmed);
+      }
+      return parts;
+    };
+    const rootParts = resolves(root)!;
+    const invocation = { actorId: "owner", projectId: "project", runId: "run", requestId: "fuzz", deadline: Date.now() + 60000 };
+    const machine = { ...f.machine, status: "active", sequence: 1, keyVersion: 1 };
+    let escapes = 0, allowedCount = 0;
+    for (let i = 0; i < 10_000; i += 1) {
+      const depth = 1 + random(5);
+      const segments = Array.from({ length: depth }, () => tokens[random(tokens.length)]!);
+      const path = (random(2) ? root + "/" : "/") + segments.join("/");
+      const op = random(2) ? "read_file" : "write_file";
+      if (!tunnel.allowed(machine, invocation, op, { path, encoding: "base64" })) continue;
+      allowedCount += 1;
+      const parts = resolves(path);
+      const inside = parts !== undefined && rootParts.every((part, index) => parts[index] === part) && parts.length >= rootParts.length;
+      if (!inside) escapes += 1;
+    }
+    expect(allowedCount).toBeGreaterThan(0);
+    expect(escapes).toBe(0);
+  });
+
+  it("denies drive-relative, UNC and device-namespace paths and Windows dot-space traversal", async () => {
+    const f = await fixture();
+    const tunnel = f.tunnel as unknown as { allowed: (machine: unknown, invocation: unknown, op: string, params: Record<string, unknown>) => unknown };
+    const invocation = { actorId: "owner", projectId: "project", runId: "run", requestId: "deny", deadline: Date.now() + 60000 };
+    const cases = ["C:foo", "C:..\\secret", "\\\\server\\share\\x", "\\\\?\\C:\\x", "//server/share/x",
+      "/home/owner/project/.. ", "/home/owner/project/...", "/home/owner/project/\uFF0E\uFF0E/secret", "/home/owner/project/%2e%2e/secret", "/home/owner/project/a\u0000b"];
+    for (const path of cases) {
+      expect(tunnel.allowed(f.machine, invocation, "read_file", { path }), path).toBeUndefined();
+    }
+  });
+
+  it("compares drive-letter roots case-insensitively and keeps sibling prefixes outside", async () => {
+    const f = await fixture();
+    const tunnel = f.tunnel as unknown as { allowed: (machine: unknown, invocation: unknown, op: string, params: Record<string, unknown>) => unknown };
+    const machine = { ...f.machine, grants: [{ ...f.machine.grants[0]!, roots: [{ path: "C:/Users/owner/project", access: "readwrite" }] }] };
+    const invocation = { actorId: "owner", projectId: "project", runId: "run", requestId: "drive", deadline: Date.now() + 60000 };
+    expect(tunnel.allowed(machine, invocation, "read_file", { path: "c:/users/OWNER/project/notes.txt" })).toBeDefined();
+    expect(tunnel.allowed(machine, invocation, "read_file", { path: "C:\\Users\\owner\\project-evil\\x" })).toBeUndefined();
+  });
+
+  it("accepts a 30 minute deadline only for job mode and returns 202 without waiting", async () => {
+    const f = await fixture();
+    const jobBody = (requestId: string, deadline: number, mode?: string) => new Request("https://tunnel/exec", { method: "POST", headers: f.headers,
+      body: JSON.stringify({ op: "exec", params: { command: "task1" }, invocation: { ...f.invocation(requestId), deadline, ...(mode ? { mode } : {}) } }) });
+    const tooLong = await f.tunnel.fetch(jobBody("sync-long", Date.now() + 25 * 60_000));
+    expect(tooLong.status).toBe(403);
+    const pending = f.tunnel.fetch(jobBody("job-long", Date.now() + 30 * 60_000, "job"));
+    const started = await Promise.race([pending, new Promise<"timeout">(resolve => setTimeout(() => resolve("timeout"), 2000))]);
+    expect(started).not.toBe("timeout");
+    expect((started as Response).status).toBe(202);
+    expect(await (started as Response).json()).toMatchObject({ request_id: "job-long" });
+  });
+
+  it("spills job output beyond 32 KB to R2 and keeps inline output bounded", async () => {
+    const put = vi.fn(async () => undefined);
+    const f = await fixture();
+    (f.env as unknown as { TUNNEL_OUTPUT?: unknown }).TUNNEL_OUTPUT = { put };
+    const pending = f.tunnel.fetch(new Request("https://tunnel/exec", { method: "POST", headers: f.headers,
+      body: JSON.stringify({ op: "exec", params: { command: "task1" }, invocation: { ...f.invocation("job-output"), deadline: Date.now() + 25 * 60_000, mode: "job" } }) }));
+    await vi.waitFor(() => expect(f.outbox).toHaveLength(1));
+    const chunk = "a".repeat(16_384);
+    for (let sequence = 0; sequence < 4; sequence += 1) {
+      await f.tunnel.webSocketMessage(f.socket as never, JSON.stringify({ type: "output", request_id: "job-output", generation: 1, sequence, stream: "stdout", chunk }));
+    }
+    expect(put).toHaveBeenCalled();
+    const record = await f.storage.get("tunnel-request:job-output") as { stdout: string; outputKeys?: string[] };
+    expect(new TextEncoder().encode(record.stdout).byteLength).toBeLessThanOrEqual(32_768);
+    expect(record.outputKeys!.length).toBeGreaterThan(0);
+    expect((await pending).status).toBe(202);
+    await f.tunnel.webSocketMessage(f.socket as never, JSON.stringify({ type: "response", request_id: "job-output", generation: 1, ok: true, result: { exitCode: 0 } }));
+    const status = await f.tunnel.fetch(new Request("https://tunnel/request/status", { method: "POST", headers: f.headers, body: JSON.stringify({ invocation: f.invocation("job-output") }) }));
+    expect(await status.json()).toMatchObject({ result: { status: "succeeded", outputKeys: expect.any(Array) } });
+  });
+
   it("releases timed-out durable active slots after marking the result indeterminate", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
     const f = await fixture();
     const pending = f.tunnel.fetch(f.invoke("request-deadline", "task1"));
     await vi.waitFor(() => expect(f.outbox).toHaveLength(1));
-    vi.advanceTimersByTime(60_000);
+    for (let step = 0; step < 4; step += 1) {
+      vi.advanceTimersByTime(15_000);
+      await f.tunnel.webSocketMessage(f.socket as never, JSON.stringify({ type: "heartbeat", generation: 1 }));
+    }
     await f.tunnel.alarm();
     expect(await f.storage.get("active_requests")).toEqual([]);
     expect((await f.storage.get("tunnel-request:request-deadline") as { status: string }).status).toBe("indeterminate");
     await pending;
-    expect(JSON.parse(f.outbox[1]!).type).toBe("cancel");
+    expect(f.outbox.map(text => JSON.parse(text).type)).toContain("cancel");
     vi.useRealTimers();
   });
 });
