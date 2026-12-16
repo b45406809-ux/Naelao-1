@@ -4,14 +4,14 @@
 |---|---:|---:|---:|---:|---:|---:|---:|
 | W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
 | W2 | 49 | 19 | 21 | 1 | 0 | 8 | 39% |
-| W3 | 32 | 4 | 2 | 0 | 0 | 26 | 12% |
-| W4 | 45 | 3 | 3 | 0 | 0 | 39 | 7% |
-| W5 | 32 | 3 | 8 | 0 | 0 | 21 | 9% |
-| W6 | 54 | 6 | 7 | 0 | 0 | 41 | 11% |
-| W7 | 27 | 5 | 2 | 0 | 0 | 20 | 19% |
-| W8 | 19 | 2 | 5 | 0 | 0 | 12 | 11% |
+| W3 | 32 | 4 | 6 | 0 | 0 | 22 | 12% |
+| W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
+| W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
+| W6 | 54 | 14 | 9 | 1 | 0 | 30 | 26% |
+| W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
+| W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 70 | 60 | 2 | 0 | 186 | 22% |
+| **All** | 318 | 97 | 86 | 6 | 0 | 129 | 31% |
 
 Reading the table: `closed` means T0 tests seen failing, code wired into its real caller, suites green, pushed. `verify` marks W1 leaves recorded closed in earlier passes that are still being re-run against their tests; D08 and D08b were re-verified on 2026-12-16 (D08b.8.4, the fixture site, is built and passing, so the CLAUDE.md resume pointer is stale). Most staging-evidence items earlier recorded as Blocked are workable: spec §9.1 (owner, 2026-12-16) authorizes staging deploys, staging flags, synthetic example.com accounts and live staging tests.
 
@@ -23,6 +23,14 @@ Honesty: every How-it-works step is marked COMING and maps to a capability id; t
 Deploy (owner-authorized 2026-12-16): `wrangler pages deploy sites/naelao-com --project-name=naelao-site --branch=main` → deployment 14310cc6; https://naelao-site.pages.dev/ returns 200 with the new title, CSP and HSTS; font served as font/woff2.
 Blocked: naelao.com and www.naelao.com custom domains — they were "deactivated"; a re-validation request moved both to "pending" with "CNAME record not set". The session token cannot read or edit DNS. Resume when the owner adds proxied CNAME records `naelao.com` and `www` → `naelao-site.pages.dev` in the naelao.com zone; Pages then activates the domains automatically.
 Open: D23.M2.1 waitlist form with Turnstile (CTA is still `mailto:`), privacy and terms (owner text).
+
+### 2026-12-16 — W1–W9 — lane batch 2 checkpoint (ends `fe5b93c51`)
+Committed this batch: D13/D16 (`051285894`), D05/D07/D09/D12/D12b (`218599936`), D03/D04 server side (`f621e5066`), D21 release engineering (`e0a7b0081`), D21-02/03 workflow edit (`fe5b93c51`), D22/D23 (`883325ee1`), D24-06 (`faecede23`), realtime v2 token (`c21394891`), schema manifest entries 0347–0353 with a drift guard test (`7e9f917b0`). The staging deploy had been failing closed on "migration absent from manifest" since 0347; fixed.
+Outside changes seen: `32e8bef72` naelao.com company-factory page, `9884e3cd3` queue note on a naelao.com production deploy and DNS blocker (merged `48debd76b`); my D23 site tests and lint pass against it.
+Rulings: VAD noise floor trusted only after 500 ms of audio (a call may open with speech; constant hum from t=0 is not filtered); memory-os fake SQL gained no-op handlers for the new columns/FTS; D12.8.1 returns 503 so providers retry (cost: a message the DO already consumed can be re-delivered until D12.8.3 dedupe lands); `private-host` check shared in `@naelao/security` is now the stricter email-worker rule.
+Held back (red T0, no fix yet): `tests/unit/d21-router-index.test.ts` (request-id regex, bidi path), `tests/unit/d21-provisioner-queue.test.ts` (parallelism 4), `infra/scripts/test_d21_wrangler_env.py` (compat date bump on 17 workers, router `workers_dev`). Left untracked.
+Blocked: D13.8.7 (B16 STT table needs spend under the ledger gate), D21-10 (DNS zone), D23-05 (Turnstile keys), D23-06 (legal text), D12b.8.x outward mail.
+Lanes running: none. Next: batch 3 (Part 11 gaps, Part 24, spaces D04 remainder, shell, agents wiring, email/connectors).
 
 ### 2026-12-16 — W1–W8 — lane batch 1 checkpoint (ends `43d7e7c38`)
 Committed: D24 SDK and shared libraries (`5003439f3`), W1 billing and loop leaves (`504e3a3d9`), D02/D15 (`1ba6ece59`), D17 marketplace (`c77eaae87`), D14 security hardening (`ce468f7d1`), D18/D19/D20/D12b/D11 (`43d7e7c38`). Push protection rejected literal secret-shaped fixtures once; fixtures are now assembled at runtime.
