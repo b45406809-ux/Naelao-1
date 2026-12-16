@@ -572,6 +572,34 @@ loop:
    passes the bar; ask before irreversible or money-moving actions; never silently degrade (say so);
    explain limits in plain words with the reset time.
 
+### 9.1 Autonomous delivery authorization (owner, 2026-12-16)
+
+This section is the single authority for autonomous delivery. Where CLAUDE.md, AGENTS.md, the queue or a
+component record asks for owner approval that this section grants, this section wins and the difference is
+recorded in the queue.
+
+1. **Scope.** Haiku 5.5 subagents deliver Parts 2–12 for the waves in §12.1 (W0–W9) without asking the owner.
+   Each leaf is closed under §2.10, or explicitly `Blocked:` with a resume condition only under item 6.
+2. **Authorized without further approval, staging only:** staging deploys through the existing staging
+   workflows; staging feature-flag changes (including `MANAGED_LIMITS_COMPOSED_ENABLED`); creating synthetic
+   accounts with dummy addresses at `example.com` or `example.invalid` (no real person, no email verification
+   needed); running live staging browser and journey tests; recording real provider responses (for example
+   Tavily and Cloudflare search) as fixtures; running GLM 5.3 Flash evaluations within the spend ledger
+   ceiling (§22.4 / NQA02 gate).
+3. **Credentials.** Use GitHub Actions secrets and staging bindings by reference only. Never print, copy,
+   commit or echo a value, and never copy the session's Cloudflare token into worker secrets. Never read
+   `.env.qa-accounts` or `.qa-storage-state/`.
+4. **Still owner-gated (unchanged):** production deploy; production rollout flags (`UNIFIED_WORKSPACE_ENABLED`,
+   production `JUST_BASH_ENABLED`, `QA_SEED_ENABLED` outside staging); paid purchases; outward messages to real
+   people; destructive remote migrations; live spend beyond the configured ceiling; changes to Part 1.2 product
+   decisions.
+5. **Decide, do not ask.** Choose the default under item 1 of this Part, record a `Ruling:` line, and continue.
+   Asking is only allowed for an item 4 action.
+6. **Blocked only for:** an item 4 action, or a credential or external resource that is absent and cannot be
+   created under item 2 or 3. Record `Blocked: <action> — <resume condition>` and move to the next leaf.
+7. **Evidence labels stay honest.** Mock, local, CI and staging evidence are recorded as such. A recording or
+   measurement is never invented to satisfy a test.
+
 ---
 
 ## Part 10 — Domain specs
