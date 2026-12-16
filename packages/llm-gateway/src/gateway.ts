@@ -302,6 +302,9 @@ function buildRequestBody(request: LlmRequest): Record<string, unknown> {
   if (request.metadata?.user_id) {
     body.user = request.metadata.user_id;
   }
+  if (request.metadata?.session_id) {
+    body.session_id = request.metadata.session_id.slice(0, 128);
+  }
 
   try {
     if (

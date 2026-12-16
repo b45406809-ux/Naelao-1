@@ -77,6 +77,25 @@ describe("LLM gateway (OpenRouter direct)", () => {
     });
   });
 
+  it("T0 (D06.8.4): sends the run id as session_id on every chat body, stable across calls in one run", async () => {
+    const fetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json(openRouterOk()));
+    vi.stubGlobal("fetch", fetch);
+    const runRequest = { ...request, metadata: { session_id: "run-0123456789abcdef" } };
+    await callLlm("or-key", runRequest);
+    await callLlm("or-key", { ...runRequest, messages: [{ role: "user", content: "second turn" }] });
+    const first = JSON.parse(String(fetch.mock.calls[0]![1]?.body));
+    const second = JSON.parse(String(fetch.mock.calls[1]![1]?.body));
+    expect(first.session_id).toBe("run-0123456789abcdef");
+    expect(second.session_id).toBe(first.session_id);
+  });
+
+  it("T0 (D06.8.4): does not invent a session_id when the caller supplies no run id", async () => {
+    const fetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json(openRouterOk()));
+    vi.stubGlobal("fetch", fetch);
+    await callLlm("or-key", request);
+    expect(JSON.parse(String(fetch.mock.calls[0]![1]?.body))).not.toHaveProperty("session_id");
+  });
+
   it("translates tools, tool calls and tool results", async () => {
     const fetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
       Response.json(

@@ -19,11 +19,12 @@ import { usageSummaryHandler } from "./usage-summary.js";
 // checkout/portal (previously the last Stripe-backed path) now runs through the same LS store as
 // every other money path. stripe.ts is deleted; /webhooks/stripe removed.
 import { Hono } from "hono";
-import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, llmReservationAdmission, sttReservationAdmission, getSttUsageSummary } from "./quota.js";
+import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, llmReservationAdmission, sttReservationAdmission, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE } from "./quota.js";
 import { handleLemonSqueezyWebhook, markEventProcessedOnce, recordPlatformPlanSubscription, recordProductUserPlanSubscription, sha256Hex, unmarkEventProcessed } from "./lemon-squeezy.js";
 import { normalizePlanTier, PLANS, BILLING_CORE_RATE_CARD_VERSION, RATE_CARD_VERSION, chargeMicrosFromProviderCost, providerCostMicrosFromUsd } from "@naelao/billing-core";
 import { registerPartnerPortalRoutes } from "./partner-portal.js";
 import { reconcileDeveloperPayouts } from "./payout-reconciliation.js";
+import { runOpenRouterReconciliationSchedule } from "./openrouter-reconciliation-schedule.js";
 import { dispatchDunningOutbox } from "./dunning-outbox.js";
 import { validateDecisionUsageReceipt } from "./decision-usage.js";
 import { registerMarketplaceLicenseRoutes } from "./marketplace-licenses.js";
@@ -1192,7 +1193,7 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
     for (const window of windows) {
       if (!(window.limit > 0)) continue;
       const counts = await c.env.PLATFORM_DB.prepare(`SELECT
-        COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND recorded_at>=${window.start} AND (schema_version<2 OR payer_kind='plan_quota')),0)
+        COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND ${LLM_PLAN_USAGE_PREDICATE} AND recorded_at>=${window.start}),0)
         + COALESCE((SELECT SUM(estimated_tokens) FROM llm_token_reservations WHERE org_id=? AND status='held' AND julianday(expires_at)>julianday('now') AND created_at>=${window.start}),0)
         + COALESCE((SELECT SUM(max_tokens) FROM decision_call_reservations WHERE org_id=? AND status IN ('held','uncertain') AND created_at>=${window.start}),0) AS used`)
         .bind(orgId, orgId, orgId).first<{ used: number }>();
@@ -2604,6 +2605,8 @@ export default {
       reconcileDeveloperPayouts(env, Date.now(), event.cron === "0 0 * * *"),
       dispatchManagedServiceMeterOutbox(env),
       dispatchDunningOutbox(env),
+      runOpenRouterReconciliationSchedule({ db: env.PLATFORM_DB, cron: event.cron, scheduledTime: event.scheduledTime })
+        .catch((error: unknown) => console.error("billing_openrouter_reconciliation_failed", error instanceof Error ? error.message : "unknown")),
       expireLlmTokenReservations(env.PLATFORM_DB),
       expiredGroupPools,
       dailyWalletClose,

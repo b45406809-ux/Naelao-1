@@ -48,6 +48,24 @@ describe("OpenRouter cheapest-provider routing in the request body", () => {
   });
 });
 
+describe("T0 (D06.8.4): run id on the chat body", () => {
+  const query = { model: "z-ai/glm-5.3-flash", max_tokens: 10, system: "s", messages: [{ role: "user" as const, content: "hi" }] };
+  it("sends session_id equal to the run token, stable across calls in one run", () => {
+    const ctx = { spaceId: "space-1", sessionId: "run-0123456789abcdef" };
+    const first = JSON.parse(buildUniversalBody({ ctx, query }));
+    const second = JSON.parse(buildUniversalBody({ ctx, query }));
+    expect(first.session_id).toBe("run-0123456789abcdef");
+    expect(second.session_id).toBe(first.session_id);
+  });
+  it("caps the token at 128 characters, like the existing user field", () => {
+    const body = JSON.parse(buildUniversalBody({ ctx: { spaceId: "s", sessionId: "x".repeat(200) }, query }));
+    expect(body.session_id).toHaveLength(128);
+  });
+  it("omits session_id when no run token is known", () => {
+    expect(JSON.parse(buildUniversalBody({ ctx: { spaceId: "s" }, query }))).not.toHaveProperty("session_id");
+  });
+});
+
 describe("OpenRouter assistant reasoning context", () => {
   it("preserves opaque reasoning_details and the assistant tool turn for an in-memory follow-up", () => {
     const detail = { type: "reasoning.encrypted", data: "opaque-provider-payload", id: "r1", index: 0 };

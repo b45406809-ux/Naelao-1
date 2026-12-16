@@ -87,7 +87,7 @@ export function resolveDeferredOpenRouterPrice(input: DeferredOpenRouterPriceInp
   if (!Number.isSafeInteger(maxChargeMicros) || maxChargeMicros < 1) return { state: "review", reason: "reservation_cap_unavailable" };
   if (input.usageCostUsd !== undefined) {
     const providerCostMicros = providerCostMicrosFromUsd(input.usageCostUsd);
-    const rawCharge = Math.max(1, chargeMicrosFromProviderCost(input.usageCostUsd));
+    const rawCharge = chargeMicrosFromProviderCost(input.usageCostUsd);
     const capped = rawCharge > maxChargeMicros;
     return { state: "settle", chargeMicros: Math.min(rawCharge, maxChargeMicros), providerCostMicros,
       priceStatus: capped ? "estimated" : "priced", capped };
@@ -99,7 +99,8 @@ export function resolveDeferredOpenRouterPrice(input: DeferredOpenRouterPriceInp
     return { state: "review", reason: "list_price_unavailable" };
   }
   const estimatedUsd = inputTokens * inputUsdPerToken + outputTokens * outputUsdPerToken;
-  const rawCharge = Math.max(1, Math.ceil(estimatedUsd * 1_000_000 - 1e-9));
+  // Non-negativity clamp only (turns -0 into 0); there is deliberately no one-micro floor.
+  const rawCharge = Math.max(0, Math.ceil(estimatedUsd * 1_000_000 - 1e-9));
   const capped = rawCharge > maxChargeMicros;
   return { state: "settle", chargeMicros: Math.min(rawCharge, maxChargeMicros), priceStatus: "estimated", capped };
 }

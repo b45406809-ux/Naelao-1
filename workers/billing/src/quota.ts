@@ -63,6 +63,12 @@ export const PLAN_LIMITS: Record<string, QuotaLimits> = {
   enterprise: limitsFromEntitlements("enterprise"),
 };
 
+/** The single definition of which usage_events count against the LLM plan meter. Both the admission
+ *  gate (llmReservationAdmission, and the reserve route in index.ts) and the displayed meter
+ *  (getUsageForWindow) interpolate this, so the two cannot drift (D10.8.5). Legacy rows always count;
+ *  schema-v2 rows count only when they were charged to the plan. */
+export const LLM_PLAN_USAGE_PREDICATE = "event_type IN ('llm_tokens','decision_tokens') AND (schema_version<2 OR payer_kind='plan_quota')";
+
 /** SQL gate fragments for atomically admitting an estimated LLM request beside real usage and
  * unexpired holds. Values are returned separately so the caller can append them to the D1 INSERT. */
 export function llmReservationAdmission(orgId: string, estimatedTokens: number, limits: QuotaLimits, allowOverage: boolean, useDailyRollup = false): { predicate: string; bindings: Array<string | number> } {
@@ -80,7 +86,7 @@ export function llmReservationAdmission(orgId: string, estimatedTokens: number, 
       ? window.kind === "week"
         ? `COALESCE((SELECT SUM(total_quantity) FROM usage_quota_hourly WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND usage_hour>=(${weekHourEnd})),0) + COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND recorded_at>=strftime('%Y-%m-%dT%H:%M:%fZ',${window.start}) AND recorded_at<strftime('%Y-%m-%dT%H:00:00.000Z',${weekHourEnd}) AND (schema_version<2 OR payer_kind='plan_quota')),0) + COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND recorded_at>=${window.start} AND recorded_at<(${weekHourEnd}) AND (schema_version<2 OR payer_kind='plan_quota')),0)`
         : `COALESCE((SELECT SUM(total_quantity) FROM usage_quota_daily WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND usage_day>=date('now',${window.kind === "day" ? "'start of day'" : "'start of month'"})),0)`
-      : `COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND recorded_at>=${window.start} AND (schema_version<2 OR payer_kind='plan_quota')),0)`;
+      : `COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND ${LLM_PLAN_USAGE_PREDICATE} AND recorded_at>=${window.start}),0)`;
     bindings.push(orgId);
     if (useDailyRollup && window.kind === "week") bindings.push(orgId, orgId);
     bindings.push(orgId, orgId, window.limit as number);
@@ -320,9 +326,7 @@ async function getUsageForWindow(
   // The displayed LLM plan meter must describe the same events as llmReservationAdmission:
   // legacy rows count, while schema-v2 plan usage counts only plan_quota events. Include decision
   // tokens too, since admission reserves and charges those against the same plan allowance.
-  const eventFilter = metric === "llm_tokens"
-    ? "event_type IN ('llm_tokens','decision_tokens') AND (schema_version < 2 OR payer_kind='plan_quota')"
-    : "event_type = ?";
+  const eventFilter = metric === "llm_tokens" ? LLM_PLAN_USAGE_PREDICATE : "event_type = ?";
   const bindings = metric === "llm_tokens" ? [orgId] : [orgId, metric];
   const row = await db
     .prepare(

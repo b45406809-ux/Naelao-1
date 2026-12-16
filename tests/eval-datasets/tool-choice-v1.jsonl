@@ -1,0 +1,60 @@
+{"id": "tc-001", "input": "Run the test suite for the billing package and tell me whether it passes.", "expected_tool": "Bash", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-002", "input": "Check how much disk space is left on this machine.", "expected_tool": "Bash", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-003", "input": "List the running node processes on this machine.", "expected_tool": "Bash", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-004", "input": "Install the lint dependencies with the pinned package manager.", "expected_tool": "Bash", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-005", "input": "Show the git status of this repository.", "expected_tool": "Bash", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-006", "input": "Count the lines in every TypeScript file under workers/agents.", "expected_tool": "Bash", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-007", "input": "Open docs/operations/implementation-queue.md and summarize the current checkpoint.", "expected_tool": "Read", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-008", "input": "What does the function resolvePayer return? Check its source file.", "expected_tool": "Read", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-009", "input": "Show me the first 40 lines of package.json.", "expected_tool": "Read", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-010", "input": "Read the migration file that creates the usage_events table.", "expected_tool": "Read", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-011", "input": "Look at tests/unit/helpers/sqlite-do-shim.ts and explain how storage is faked.", "expected_tool": "Read", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-012", "input": "Check the README in the scripts directory for how to run the QA tools.", "expected_tool": "Read", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-013", "input": "In workers/billing/src/quota.ts, rename the constant LLM_PLAN_USAGE_PREDICATE to LLM_PLAN_FILTER everywhere it appears.", "expected_tool": "Edit", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-014", "input": "Fix the typo 'recieved' to 'received' in docs/operations/notes.md.", "expected_tool": "Edit", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-015", "input": "Change the default timeout in packages/http/src/config.ts from 5000 to 8000.", "expected_tool": "Edit", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-016", "input": "Add the missing semicolon on line 42 of the settle module.", "expected_tool": "Edit", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-017", "input": "Update the expected count in the existing test from 9 to 10.", "expected_tool": "Edit", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-018", "input": "Replace the hard-coded region name with the value from the environment helper.", "expected_tool": "Edit", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-019", "input": "Find every migration file whose name contains 'reservation'.", "expected_tool": "Glob", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-020", "input": "List all test files under workers/billing.", "expected_tool": "Glob", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-021", "input": "Which files end in .mjs under the scripts directory?", "expected_tool": "Glob", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-022", "input": "Locate every wrangler.toml in the repository.", "expected_tool": "Glob", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-023", "input": "Show all JSONL datasets under tests/eval-datasets.", "expected_tool": "Glob", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-024", "input": "Find every component record under docs/quality/components/D10.", "expected_tool": "Glob", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-025", "input": "Where in the repository is the string 'payer_kind' used?", "expected_tool": "Grep", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-026", "input": "Find every place that calls resolveDeferredOpenRouterPrice.", "expected_tool": "Grep", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-027", "input": "Which files mention the header x-naelao-tenant-id?", "expected_tool": "Grep", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-028", "input": "Search for any remaining Math.max(1 in the billing-core source.", "expected_tool": "Grep", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-029", "input": "Is the function reconcileOpenRouterDay referenced outside its own module?", "expected_tool": "Grep", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-030", "input": "Find all TODO comments in the agents worker shared folder.", "expected_tool": "Grep", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-031", "input": "Investigate why the staging deploy workflow failed, read the logs as needed, and report back with a plan.", "expected_tool": "Delegate", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-032", "input": "Research how three competitor products price their agent usage and summarize the differences.", "expected_tool": "Delegate", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-033", "input": "Audit the whole guest-chat code path and list the gaps; this will take a while.", "expected_tool": "Delegate", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-034", "input": "Write a full migration plan for moving the knowledge base to a new index, with tests.", "expected_tool": "Delegate", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-035", "input": "Triage every open defect in the defects register and group them by area.", "expected_tool": "Delegate", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-036", "input": "Prepare a review of all uncommitted changes across three packages.", "expected_tool": "Delegate", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-037", "input": "Should the bot be allowed to charge the customer's card directly? I need a decision from you.", "expected_tool": "AskUser", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-038", "input": "Which of these two pricing tiers should I use for the free plan?", "expected_tool": "AskUser", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-039", "input": "I am not sure whether to send the email to the sales inbox or the support inbox. Which one?", "expected_tool": "AskUser", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-040", "input": "Do you want the old endpoint kept for compatibility, yes or no?", "expected_tool": "AskUser", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-041", "input": "The request 'clean up the reports' is ambiguous. Which reports do you mean?", "expected_tool": "AskUser", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-042", "input": "Before I delete the staging workspace, do you confirm?", "expected_tool": "AskUser", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-043", "input": "Create a new bot called Support Assistant in my current space.", "expected_tool": "Naelao", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-044", "input": "Add the member Anna to the sales project.", "expected_tool": "Naelao", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-045", "input": "Schedule a daily digest for my workspace at 8am.", "expected_tool": "Naelao", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-046", "input": "Turn on the email connector for this space.", "expected_tool": "Naelao", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-047", "input": "Create a project named Q1 Launch with the default template.", "expected_tool": "Naelao", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-048", "input": "Pause the bot named Billing Helper.", "expected_tool": "Naelao", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-049", "input": "Show me a chart of this week's token usage.", "expected_tool": "Show", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-050", "input": "Display the list of pending approvals as a table.", "expected_tool": "Show", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-051", "input": "Put the summary card for today's runs on screen.", "expected_tool": "Show", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-052", "input": "Show a diff of the last two versions of the policy document.", "expected_tool": "Show", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-053", "input": "Render the usage page for the free plan.", "expected_tool": "Show", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-054", "input": "Show the three most recent error logs in a panel.", "expected_tool": "Show", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-055", "input": "What connectors are available for sending calendar invites?", "expected_tool": "Discover", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-056", "input": "Is there a tool that can convert PDFs to text in this workspace?", "expected_tool": "Discover", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-057", "input": "Find out which skills can help with spreadsheet formulas.", "expected_tool": "Discover", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-058", "input": "Look up whether a Slack integration is already installed.", "expected_tool": "Discover", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-059", "input": "What tools exist for scheduling recurring tasks?", "expected_tool": "Discover", "tags": ["tool-choice", "v1", "synthetic"]}
+{"id": "tc-060", "input": "Discover any available MCP servers for analytics data.", "expected_tool": "Discover", "tags": ["tool-choice", "v1", "synthetic"]}

@@ -95,7 +95,16 @@ describe("deferred OpenRouter pricing", () => {
       missingSince, now: missingSince + 1000, maxChargeMicros }))
       .toEqual({ state: "settle", chargeMicros: 5_750, providerCostMicros: 5_000, priceStatus: "priced", capped: false });
     expect(resolveDeferredOpenRouterPrice({ usageCostUsd: 0, inputTokens: 1, outputTokens: 0,
-      missingSince, now: missingSince, maxChargeMicros })).toMatchObject({ state: "settle", chargeMicros: 1, priceStatus: "priced" });
+      missingSince, now: missingSince, maxChargeMicros })).toMatchObject({ state: "settle", chargeMicros: 0, priceStatus: "priced" });
+  });
+
+  it("T0 (D10.8.2): a zero-priced call settles to 0 micros; no Math.max(1, ...) floor on the settle path", () => {
+    // Zero provider cost on a priced receipt must stay zero (no one-micro floor).
+    expect(resolveDeferredOpenRouterPrice({ usageCostUsd: 0, inputTokens: 5, outputTokens: 5,
+      missingSince, now: missingSince, maxChargeMicros })).toEqual({ state: "settle", chargeMicros: 0, providerCostMicros: 0, priceStatus: "priced", capped: false });
+    // Zero list price after the deadline also settles to 0 micros, estimated.
+    expect(resolveDeferredOpenRouterPrice({ inputTokens: 5, outputTokens: 5, inputUsdPerToken: 0, outputUsdPerToken: 0,
+      missingSince, now: missingSince + 24 * 60 * 60_000, maxChargeMicros })).toEqual({ state: "settle", chargeMicros: 0, priceStatus: "estimated", capped: false });
   });
 
   it("caps anomalous provider cost at the reservation and marks the settlement estimated", () => {
@@ -112,7 +121,7 @@ describe("deferred OpenRouter pricing", () => {
     for (let index = 0; index < results.length; index++) {
       expect(results[index]).toMatchObject({ state: "settle", priceStatus: "priced", capped: false,
         providerCostMicros: Math.ceil(fixtures[index]!.usageCostUsd * 1_000_000 - 1e-9),
-        chargeMicros: Math.max(1, chargeMicrosFromProviderCost(fixtures[index]!.usageCostUsd)) });
+        chargeMicros: chargeMicrosFromProviderCost(fixtures[index]!.usageCostUsd) });
     }
   });
 

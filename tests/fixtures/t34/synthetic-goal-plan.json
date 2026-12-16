@@ -1,0 +1,127 @@
+{
+  "label": "synthetic",
+  "source": "Deterministic synthetic transcript for the offline token-replay tool: three successive researcher calls. It is not a recorded t34 run; no provider call produced it.",
+  "model": "z-ai/glm-5.3-flash",
+  "calls": [
+    {
+      "agent": "researcher",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. "
+        },
+        {
+          "role": "user",
+          "content": "Plan a three-stop tour of coastal towns with ferry times and a budget summary."
+        },
+        {
+          "role": "system",
+          "content": "[step 1 of 50] tokens left 111000"
+        },
+        {
+          "role": "user",
+          "content": "Continue with the next source and report the outcome in one paragraph."
+        }
+      ]
+    },
+    {
+      "agent": "researcher",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. "
+        },
+        {
+          "role": "user",
+          "content": "Plan a three-stop tour of coastal towns with ferry times and a budget summary."
+        },
+        {
+          "role": "system",
+          "content": "[step 2 of 50] tokens left 102000"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "call-research-1",
+              "type": "function",
+              "function": {
+                "name": "WebSearch",
+                "arguments": "{\"query\": \"ferry times coastal town 1\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "call-research-1",
+          "content": "Result snippet about ferry timetables with a citation and a short summary of the page. Result snippet about ferry timetables with a citation and a short summary of the page. Result snippet about ferry timetables with a citation and a short summary of the page. Result snippet about ferry timetables with a citation and a short summary of the page. Result snippet about ferry timetables with a citation and a short summary of the page. Result snippet about ferry timetables with a citation and a short summary of the page. "
+        },
+        {
+          "role": "user",
+          "content": "Continue with the next source and report the outcome in one paragraph."
+        }
+      ]
+    },
+    {
+      "agent": "researcher",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. You are the researcher for one task of a goal. Use the declared tools, cite each source, and stop when the task is answered. Never invent tool names or sources. "
+        },
+        {
+          "role": "user",
+          "content": "Plan a three-stop tour of coastal towns with ferry times and a budget summary."
+        },
+        {
+          "role": "system",
+          "content": "[step 3 of 50] tokens left 93000"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "call-research-1",
+              "type": "function",
+              "function": {
+                "name": "WebSearch",
+                "arguments": "{\"query\": \"ferry times coastal town 1\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "call-research-1",
+          "content": "Result snippet about ferry timetables with a citation and a short summary of the page. Result snippet about ferry timetables with a citation and a short summary of the page. Result snippet about ferry timetables with a citation and a short summary of the page. Result snippet about ferry timetables with a citation and a short summary of the page. Result snippet about ferry timetables with a citation and a short summary of the page. Result snippet about ferry timetables with a citation and a short summary of the page. "
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "call-research-2",
+              "type": "function",
+              "function": {
+                "name": "WebSearch",
+                "arguments": "{\"query\": \"ferry times coastal town 2\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "call-research-2",
+          "content": "Result snippet about ferry timetables with a citation and a short summary of the page. Result snippet about ferry timetables with a citation and a short summary of the page. Result snippet about ferry timetables with a citation and a short summary of the page. Result snippet about ferry timetables with a citation and a short summary of the page. Result snippet about ferry timetables with a citation and a short summary of the page. Result snippet about ferry timetables with a citation and a short summary of the page. "
+        },
+        {
+          "role": "user",
+          "content": "Continue with the next source and report the outcome in one paragraph."
+        }
+      ]
+    }
+  ]
+}

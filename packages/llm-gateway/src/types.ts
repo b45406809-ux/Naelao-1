@@ -77,7 +77,8 @@ export interface LlmRequest {
   max_tokens: number;
   temperature?: number;
   stream?: boolean;
-  metadata?: { user_id?: string };
+  /** `session_id` is the run id: stable for every chat call of one run (OpenRouter session grouping). */
+  metadata?: { user_id?: string; session_id?: string };
 }
 
 export interface SystemBlock {

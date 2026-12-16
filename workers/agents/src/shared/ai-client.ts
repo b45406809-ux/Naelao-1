@@ -256,7 +256,7 @@ export function buildUniversalBody(opts: {
   return JSON.stringify({
     model: query.model,
     max_tokens: query.max_tokens,
-    ...(opts.ctx.sessionId ? { user: opts.ctx.sessionId.slice(0, 128) } : {}),
+    ...(opts.ctx.sessionId ? { user: opts.ctx.sessionId.slice(0, 128), session_id: opts.ctx.sessionId.slice(0, 128) } : {}),
     messages: [...(query.system ? [{ role: "system", content: query.system }] : []), ...query.messages],
     // Keep the declared action tools on compatibility retries. Removing them leaves the model
     // with prompt prose only, which makes native actions such as AskUser impossible even though
