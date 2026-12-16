@@ -1,3 +1,26 @@
+### 2026-12-16 — W1–W9 PASS CHECKPOINT (not a completion; stop condition NOT met)
+Stop condition: "no ready leaf remains in W1–W9". NOT met. Ready leaves remain (D03.W4–W8, D01/D02/D10 open items, and W2–W9 leaves with no component record). This checkpoint records state only.
+
+Closed (local evidence, model-free):
+- D03.W1 owner_user_id creation path (`workers/spaces/src/do/owner-user-id-creation.test.ts`, 2/2).
+- D03.W2 owner authority guard (`decideBotUpdate`; `bot-owner-authority*.test.ts`, 14/14).
+- D03.W3 owner-authority reads and transfer (`owner_user_id`; full spaces suite 189/189; tsc exit 0). Membership reads still on project_members; see Blocked.
+- Earlier W1 items: unsafe charge_micros guard (`32be51a16`), quality inventory regenerated (`792fbecff`).
+
+Blocked (resume conditions):
+- D03.W3 membership reads and owner-row writes — needs owner ruling on legacy project membership once writes retire.
+- W1 D08b Cloudflare and Tavily replay — needs real recorded responses under `tests/fixtures/` from an approved capture.
+- W1 GLM benchmark assertions (2 failing in CI) — needs deterministic per-case criteria and a tool-capable runner; not weakened.
+- W1 staging synthetic-account journeys — needs an authorized staging run within the ledger ceiling.
+
+Open, not started (ready work, no blocker):
+- D03.W4 transfer UI, W5 pause state, W6 validation, W7 page split, W8 soft delete.
+- D01 and D02 open items; D10 open items (M2–M4, M5-4, M9-2).
+- W2–W9 leaves without component records: create from docs/quality/components/TEMPLATE.md first.
+
+Next action (first ready item): create the W2–W9 component records from the spec, then D03.W4.
+Ruling carried: the spec wins over CLAUDE.md/queue where they differ (stale spec lines 2394, 2439, 2761 on loop margin are noted; code is the reference for the margin).
+
 ### 2026-12-16 — D03.W3 — remaining project_members reads reclassified (final checkpoint for this pass)
 Spec: §10 D03.W3 (line 1224) and D03.W1 ownership source. Checked the remaining reads in `workers/spaces/src/do/SpaceDO.ts`: lines ~11315 (legacy-share candidate membership), ~11569 (legacy-share preview membership), ~12684 (member role and assistant_mode lookup), plus membership-gating reads at ~10441, ~11392, ~11434, ~12439, ~12479 and ~12644.
 Finding: none of these is an owner-only check. They build membership sets or read role and assistant_mode for legacy sharing and access. Moving them to `projects.owner_user_id` would change behavior, so they are not a mechanical owner swap.
