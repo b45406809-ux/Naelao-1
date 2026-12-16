@@ -15,6 +15,11 @@
 
 Reading the table: `closed` means T0 tests seen failing, code wired into its real caller, suites green, pushed. `verify` marks W1 leaves recorded closed in earlier passes that are still being re-run against their tests; D08 and D08b were re-verified on 2026-12-16 (D08b.8.4, the fixture site, is built and passing, so the CLAUDE.md resume pointer is stale). Most staging-evidence items earlier recorded as Blocked are workable: spec §9.1 (owner, 2026-12-16) authorizes staging deploys, staging flags, synthetic example.com accounts and live staging tests.
 
+### 2026-12-16 — D23 — contact address is owner@naelao.com, not hello@ (owner instruction)
+Evidence: live production (every naelao.com page serves owner@naelao.com and none serves hello@); site lint 0 findings on both sites; 18/18 d23 tests.
+Change: only owner@naelao.com is registered as a mailbox, so every `mailto:` and visible address on sites/naelao-com and sites/intel now uses it. naelao.com was redeployed (deployment da20a8b2).
+Open: sites/intel (Pages project `naelao-intel`) is changed in git but not redeployed — it is a separate production site; redeploy with `cd sites && wrangler pages deploy intel --project-name=naelao-intel --branch=main` when the owner agrees. The master spec text still names hello@naelao.com (D23.1); update it when the spec is next edited.
+
 ### 2026-12-16 — D23.M3.1 — naelao.com privacy and terms pages; mailto fix (owner request)
 Evidence: local (site lint 0 findings; 18/18 d23 tests) and live production (https://naelao.com/privacy and /terms return 200; footer on home, thanks and error pages links both; the owner's own sign-up was found in the waitlist table, 1 row total).
 Change: `sites/naelao-com/privacy.html` and `terms.html` (plain-language drafts, dated 2026-12-16, each marked as not yet lawyer-reviewed), footer links, sitemap entries. Cloudflare Email Address Obfuscation was rewriting the `mailto:` links to `/cdn-cgi/l/email-protection`, which needs a script that the CSP blocks (owner screenshot); every mailto is now wrapped in `<!--email_off-->` and verified served as a plain `mailto:` link.
