@@ -5837,11 +5837,13 @@ async function requireApprovalAuthority(
     const row = await readApprovalRow(getHitlDo(c.env as AgentsEnv, spaceId), approvalId);
     const assignedOwner = typeof row?.["approver_user_id"] === "string" ? row["approver_user_id"] : null;
     const groupScoped = typeof row?.["approval_group_thread_id"] === "string" || typeof row?.["approval_guest_bot_id"] === "string";
-    // D14.M2.2: a private-chat action is decided only by its bot owner. A Space owner/admin never
-    // decides it, because they cannot read that chat. A row with no recorded owner is refused.
-    if (row && !groupScoped) {
+    // D14.M2.2: a bot-owned chat action (its row records the bot owner) is decided only by that
+    // owner. A Space owner/admin never decides a private chat's action, because they cannot read
+    // that chat. A row with no recorded owner is a Space-level approval (external agent or legacy)
+    // and keeps the Space owner/admin checks below.
+    if (row && !groupScoped && assignedOwner) {
       const membership = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId, tenantId);
-      if (!assignedOwner || userId !== assignedOwner || !membership) throw forbidden("Only the bot owner can decide this approval");
+      if (userId !== assignedOwner || !membership) throw forbidden("Only the bot owner can decide this approval");
       return tenantId;
     }
     // Group-scoped action: the assigned guest-bot owner with current group access may decide it.

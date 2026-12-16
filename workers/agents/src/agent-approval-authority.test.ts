@@ -9,10 +9,11 @@ import { app } from "./index.js";
 const secret = "approval-authority-secret";
 const APPROVE = "http://do/requests/approval-private-1/approve";
 
-function privateApprovalEnv() {
+function privateApprovalEnv(opts: { recordedOwner?: boolean } = {}) {
+  const recordedOwner = opts.recordedOwner ?? true;
   // A private-chat action: no group thread, no guest bot. Its bot owner is owner-b.
   const approval = {
-    id: "approval-private-1", approver_user_id: "owner-b", session_id: "private-session",
+    id: "approval-private-1", ...(recordedOwner ? { approver_user_id: "owner-b" } : {}), session_id: "private-session",
     status: "pending", tool_name: "invoice.create", tool_input: "{\"amount\":12}",
   };
   const hitl = { fetch: vi.fn(async (input: string | Request, init?: RequestInit) => {
@@ -86,6 +87,20 @@ describe("D14.M2.2 approval authority", () => {
 
   it("a plain member who is not the bot owner cannot approve a private-chat action (403)", async () => {
     const bindings = privateApprovalEnv();
+    const res = await approveAs("private-session", "caller-a", bindings, "product_end_user");
+    expect(res.status).toBe(403);
+    expect(bindings.hitl.fetch).not.toHaveBeenCalledWith(APPROVE, { method: "PUT" });
+  });
+
+  it("a Space-level approval with no recorded bot owner is still decided by a Space admin (200)", async () => {
+    const bindings = privateApprovalEnv({ recordedOwner: false });
+    const res = await approveAs("private-session", "admin-c", bindings, "admin");
+    expect(res.status).toBe(200);
+    expect(bindings.hitl.fetch).toHaveBeenCalledWith(APPROVE, { method: "PUT" });
+  });
+
+  it("a Space-level approval with no recorded bot owner is refused to a plain member (403)", async () => {
+    const bindings = privateApprovalEnv({ recordedOwner: false });
     const res = await approveAs("private-session", "caller-a", bindings, "product_end_user");
     expect(res.status).toBe(403);
     expect(bindings.hitl.fetch).not.toHaveBeenCalledWith(APPROVE, { method: "PUT" });

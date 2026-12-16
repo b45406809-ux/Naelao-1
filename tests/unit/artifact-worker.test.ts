@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import artifactWorker from "../../workers/artifact/src/index.js";
 import type { ArtifactEnv } from "../../workers/artifact/src/index.js";
 import { mintInternalToken } from "@naelao/http";
+import { createFakeD1 } from "../stubs/d1-sqlite.js";
 
 // Phase 5: this worker had NO test coverage at all before this pass — and, per its own rewritten
 // header comment, it had NO real auth (every identity header trusted as-is) and routes that could
@@ -41,8 +42,19 @@ function makeFakeR2(): R2Bucket {
   } as unknown as R2Bucket;
 }
 
+// The worker checks that the space belongs to the calling tenant (D15.M3.3). Test-only fixture:
+// the same space id is seeded for the tenants these tests share, which a real table's primary key
+// would not allow. tenant-b owns no space, so it must see the space as absent.
+function makePlatformDb() {
+  return createFakeD1([
+    "CREATE TABLE spaces(id TEXT, tenant_id TEXT NOT NULL, status TEXT NOT NULL)",
+    "INSERT INTO spaces VALUES('space1','tenant-1','active')",
+    "INSERT INTO spaces VALUES('space1','tenant-a','active')",
+  ]) as unknown as D1Database;
+}
+
 function makeEnv(): ArtifactEnv {
-  return { ENVIRONMENT: "test", PLATFORM_SECRET: SECRET, ARTIFACT_BUCKET: makeFakeR2() };
+  return { ENVIRONMENT: "test", PLATFORM_SECRET: SECRET, PLATFORM_DB: makePlatformDb(), ARTIFACT_BUCKET: makeFakeR2() };
 }
 
 async function req(path: string, tenantId: string, init?: RequestInit): Promise<Request> {
@@ -223,7 +235,7 @@ describe("artifact worker — tenant isolation", () => {
     expect(res.status).toBe(404);
   });
 
-  it("tenant B's list of the same space is empty even though tenant A has artifacts there", async () => {
+  it("tenant B listing the same space gets 404, never tenant A's artifacts or an empty list", async () => {
     const env = makeEnv();
     await artifactWorker.fetch(
       await req("/spaces/space1/artifacts", "tenant-a", {
@@ -235,7 +247,8 @@ describe("artifact worker — tenant isolation", () => {
       execCtx
     );
     const listRes = await artifactWorker.fetch(await req("/spaces/space1/artifacts", "tenant-b"), env, execCtx);
-    const listed = (await listRes.json()) as { count: number };
-    expect(listed.count).toBe(0);
+    // A space the caller's tenant does not own is reported absent, so spaces cannot be enumerated.
+    expect(listRes.status).toBe(404);
+    expect(JSON.stringify(await listRes.json())).not.toContain("a.txt");
   });
 });
