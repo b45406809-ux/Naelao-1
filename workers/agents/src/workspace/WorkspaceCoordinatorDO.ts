@@ -2067,10 +2067,10 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
     const versions: Array<{ revision: number; updatedAt: string; sha256?: string; size?: number; contentType?: string; deleted: boolean }> = [];
     for (let revision = afterRevision + 1; revision <= through; revision++) {
       const event = await this.ctx.storage.get<RevisionEvent>(revisionEventKey(branch, revision));
-      if (!event) return json({ branch, path, headRevision: head.revision, versions, cursor: revision - 1, hasMore: true, resetRequired: true });
+      if (!event) return json({ branch, path, headRevision: head.revision, versions, cursor: revision - 1, hasMore: true, resetRequired: true, history_truncated: true });
       if (revision !== 1 && !event.changedPaths.includes(path)) continue;
       const retained = await this.ctx.storage.get<RetainedRevision>(retainedRevisionKey(branch, revision));
-      if (!retained) return json({ branch, path, headRevision: head.revision, versions, cursor: revision - 1, hasMore: true, resetRequired: true });
+      if (!retained) return json({ branch, path, headRevision: head.revision, versions, cursor: revision - 1, hasMore: true, resetRequired: true, history_truncated: true });
       const revisionHead = { ...head, revision, manifestHash: retained.manifestHash, updatedAt: retained.createdAt };
       const entries = await this.readManifestEntries(revisionHead).catch(() => null);
       if (!entries) return fail("workspace_manifest_unavailable", 503);
@@ -2080,7 +2080,7 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
       }
       previous = current;
     }
-    return json({ branch, path, headRevision: head.revision, versions, cursor: through, hasMore: through < head.revision, resetRequired: false });
+    return json({ branch, path, headRevision: head.revision, versions, cursor: through, hasMore: through < head.revision, resetRequired: false, history_truncated: false });
   }
 
   private async sessionSnapshot(url: URL): Promise<Response> {
@@ -2171,12 +2171,12 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
       const event = await this.ctx.storage.get<RevisionEvent>(revisionEventKey(branch, revision));
       if (!event) {
         const cursor = revisions.at(-1)?.revision ?? afterRevision;
-        return json({ head, revisions, resetRequired: true, cursor, freshness: { observedRevision: head.revision, cursorRevision: cursor, stale: cursor < head.revision, source: "authoritative_workspace_head" } });
+        return json({ head, revisions, resetRequired: true, history_truncated: true, cursor, freshness: { observedRevision: head.revision, cursorRevision: cursor, stale: cursor < head.revision, source: "authoritative_workspace_head" } });
       }
       revisions.push(event);
     }
     const cursor = revisions.at(-1)?.revision ?? afterRevision;
-    return json({ head, revisions, resetRequired: false, cursor, hasMore: through < head.revision,
+    return json({ head, revisions, resetRequired: false, history_truncated: false, cursor, hasMore: through < head.revision,
       freshness: { observedRevision: head.revision, cursorRevision: cursor, stale: cursor < head.revision, source: "authoritative_workspace_head" } });
   }
 

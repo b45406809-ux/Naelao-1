@@ -1,3 +1,12 @@
+### 2026-12-16 — W2 — D15-08 explicit history truncation: CLOSED(v) local
+Spec: D15.M1.5 (spec line 5776–5777: "revision older than retention (500 events) → explicit `history_truncated`, never silently empty"); D15.8 item 8 (line 5916).
+Before: the coordinator (`workers/agents/src/workspace/WorkspaceCoordinatorDO.ts` `/v1/history` ~2070/2073, `/v1/changes` ~2174) returned 200 with `resetRequired: true` and no `history_truncated` field. Consumers and tests depend on `resetRequired`.
+Change: additive `history_truncated` boolean on every history and changes response: `true` where the revision is pruned, `false` otherwise. `resetRequired` and status codes unchanged.
+Verified (local): `workers/agents/src/workspace/WorkspaceCoordinatorDO.test.ts` 92/92 (the retention test at ~857 now asserts `history_truncated: true` on `/v1/changes` and `/v1/history` for a pruned revision; the field was absent before, so the assertion fails on the old code). Type-check: no errors in the coordinator file (remaining agents `tsc` errors are the known `src/communications/` ones).
+Ruling: the explicit flag `history_truncated` is the contract; the 410 `error_code: history_truncated` that `workers/spaces/src/workspace-versions.ts` passes through is not produced by the coordinator today. Cost if wrong: a client keyed on the 410 form will not match; none found in the repo.
+Progress: 12/25 advanced.
+Next: D14-06 static non-literal fetch rule (lane A), D02.W7 role vocabulary (lane E).
+
 ### 2026-12-16 — CI — inventory regenerated after line shifts (quality-inventory test was red on f13e03f7a)
 CI run 49814569685 (head `f13e03f7a`) failed `unit/quality-inventory.test.ts` "is deterministic and matches the committed inventory" in addition to the two known benchmark failures. NEW failure, not baseline. Cause: committed inventory records line numbers; edits in `workers/router/src/index.ts` and `workers/ws-gateway/src/index.ts` moved them (route entries and secret-candidate source lines), and `workers.json` gained the `workers_dev` change.
 Fix: `node infra/scripts/quality-inventory.mjs` (same procedure as `792fbecff`). Route set unchanged: 1060 before and after. Inventory test 3/3 pass locally.

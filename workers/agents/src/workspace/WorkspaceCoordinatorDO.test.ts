@@ -855,6 +855,11 @@ describe("WorkspaceCoordinatorDO checked publication", () => {
     }
     expect((await storage.list({ prefix: "revision:main:" })).size).toBe(500);
     expect(await (await call(instance, "/v1/changes?branch=main&afterRevision=0")).json()).toMatchObject({ head: { revision: 501 }, resetRequired: true, cursor: 0 });
+    // D15.M1.5 / D15-08: a read that needs a pruned revision says so explicitly, never silently empty.
+    expect(await (await call(instance, "/v1/changes?branch=main&afterRevision=0")).json()).toMatchObject({ history_truncated: true });
+    const pruned = await call(instance, "/v1/history?branch=main&path=revision.txt&afterRevision=0");
+    expect(pruned.status).toBe(200);
+    expect(await pruned.json()).toMatchObject({ resetRequired: true, history_truncated: true });
   });
 
   it("retains staging artifacts according to owner policy and pauses cleanup under a legal hold", async () => {
