@@ -39,10 +39,14 @@
   .lead { margin: 0; font-size: 17px; line-height: 1.55; color: var(--body); max-width: 680px; }
   .ask { width: 100%; max-width: 680px; margin-top: 10px; display: flex; align-items: center; gap: 8px; background: var(--bar);
     border-radius: 999px; padding: 7px 7px 7px 22px; text-decoration: none; color: var(--muted); font-size: 15px; text-align: left; }
-  .ask:hover { color: var(--ink); }
-  .ask span { flex: 1; }
-  .ask i { width: 44px; height: 44px; flex: none; border-radius: 50%; background: var(--ink); color: #FFFFFF; font-style: normal;
-    font-size: 16px; display: flex; align-items: center; justify-content: center; }
+  .ask:focus-within { box-shadow: 0 0 0 3px var(--blue); }
+  .ask input[type="email"] { flex: 1; min-width: 0; min-height: 44px; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: 15px; }
+  .ask input::placeholder { color: var(--muted); opacity: 1; }
+  .ask button { width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; background: var(--ink); color: #FFFFFF; font: inherit; font-size: 16px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; }
+  .ask button:hover { background: #000000; }
+  .ask button:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  .sr, .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
   .note { margin: 0; font-size: 13px; color: var(--muted); }
   .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
   .area { border-radius: 28px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
@@ -99,8 +103,13 @@
       <p class="label">The AI-native company factory</p>
       <h1 class="display"><span>Not a software factory.</span> <span>A company factory.</span></h1>
       <p class="lead">naelao is the platform for building and operating AI-native companies. Describe the company you want to run. An AI crew sets it up and does the work. You approve what matters.</p>
-      <a class="ask" href="mailto:hello@naelao.com?subject=naelao%20early%20access"><span>Get early access: email us to start the first company with us</span><i aria-hidden="true">↑</i></a>
-      <p class="note">We'll reply personally. The first blueprint opens to a small group first.</p>
+      <form class="ask" id="join" action="/api/waitlist" method="post">
+        <label class="sr" for="email">Your email for early access</label>
+        <input id="email" name="email" type="email" required maxlength="254" autocomplete="email" placeholder="Your email, to start the first company with us">
+        <div class="hp" aria-hidden="true"><label>Company <input name="company" type="text" tabindex="-1" autocomplete="off"></label></div>
+        <button type="submit" aria-label="Join the waitlist">↑</button>
+      </form>
+      <p class="note">We use your email only to tell you when naelao opens. The first blueprint opens to a small group first. Questions or removal: <a href="mailto:hello@naelao.com?subject=naelao%20waitlist">hello@naelao.com</a>.</p>
     </div>
 
     <section aria-labelledby="preview-label">
@@ -168,7 +177,7 @@
       </div>
       <div class="first">
         <div><span class="k">FIRST BLUEPRINT</span><strong class="display">Marketing &amp; content studio</strong><p>A complete agency: client briefs in, drafts reviewed, approved content delivered and invoiced.</p></div>
-        <a class="pill" href="mailto:hello@naelao.com?subject=naelao%20early%20access">Get early access</a>
+        <a class="pill" href="#join">Get early access</a>
       </div>
     </section>
   </main>

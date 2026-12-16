@@ -15,6 +15,14 @@
 
 Reading the table: `closed` means T0 tests seen failing, code wired into its real caller, suites green, pushed. `verify` marks W1 leaves recorded closed in earlier passes that are still being re-run against their tests; D08 and D08b were re-verified on 2026-12-16 (D08b.8.4, the fixture site, is built and passing, so the CLAUDE.md resume pointer is stale). Most staging-evidence items earlier recorded as Blocked are workable: spec §9.1 (owner, 2026-12-16) authorizes staging deploys, staging flags, synthetic example.com accounts and live staging tests.
 
+### 2026-12-16 — D23.M2.1 — naelao.com waitlist form stores emails in D1 (owner request)
+Evidence: local (18/18 d23 tests incl. new handler test; site lint 0 findings) and live production (curl against https://naelao.com/api/waitlist: valid → 303 /thanks and one row; duplicate → still one row; malformed → /join-error; honeypot → no row; cross-origin → 403; GET → 405; test row deleted afterwards, table empty). Browser check at 390 px: native email validation blocks a bad address.
+Change: no-JS HTML form (CSP unchanged: `script-src 'none'`, `form-action 'self'`) posts to Pages Function `sites/functions/api/waitlist.js`; D1 database `naelao-waitlist` (id 512260a5-623a-42cc-8cf7-9677ad1efa0c, table `waitlist(email UNIQUE, created_at, source)`) bound as `WAITLIST_DB` on Pages project `naelao-site` (production and preview). Spam guards: hidden honeypot field, same-origin check, 300 sign-ups per hour cap. Only the email, time and source are stored; no IP address.
+Deploy (owner-authorized): `cd sites && wrangler pages deploy naelao-com --project-name=naelao-site --branch=main` (the Functions folder must be the working directory's `functions/`, so deploy from `sites/`).
+Read the list: `wrangler d1 execute naelao-waitlist --remote --command "SELECT email, created_at FROM waitlist ORDER BY id"`.
+Ruling: Honeypot, origin check and an hourly cap instead of Turnstile — Turnstile needs a browser script and a CSP change, and the page has none — cost if wrong: a determined bot can fill the table up to the cap; add Turnstile later (D23.M2.1 full contract).
+Open: the lead does not yet reach a Naelao bot (spec D23.M2.1 dogfood), no confirmation email is sent (outward messages stay gated), and privacy and terms pages still need owner-approved text. The page carries a one-sentence use-of-email notice only.
+
 ### 2026-12-16 — D23 — naelao.com becomes the company-factory coming-soon page (owner request)
 Evidence: local only (site lint 0 findings; 16/16 d23 tests; Playwright render at 1280/390/360 px with no horizontal overflow and the self-hosted font loaded).
 Change: `sites/naelao-com/index.html` replaced with the owner-chosen design (variant A: "Not a software factory. A company factory."), plus favicon, social image, 404 colours and self-hosted Space Grotesk 500/700 (OFL, from @fontsource) under `fonts/`. CSP is unchanged: no script, no outside fonts.
