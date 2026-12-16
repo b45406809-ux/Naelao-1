@@ -1,4 +1,6 @@
 export interface AuditEntry {
+  /** Tenant the event belongs to. Defaults to "platform" for events with no tenant. */
+  tenantId?: string;
   eventType: string;
   actorId: string;
   actorRole?: string;
@@ -31,8 +33,8 @@ export async function writeAudit(
   await db
     .prepare(
       `INSERT INTO audit_log
-         (id, event_type, actor_id, actor_role, resource_type, resource_id, action, metadata_json, ip, user_agent, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, datetime('now'))`
+         (id, tenant_id, event_type, actor_id, actor_role, resource_type, resource_id, action, metadata_json, event_data, ip, user_agent, created_at)
+       VALUES (?1, ?11, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?10, datetime('now'))`
     )
     .bind(
       id,
@@ -44,7 +46,8 @@ export async function writeAudit(
       entry.action,
       metadataJson,
       entry.ip ?? null,
-      entry.userAgent ?? null
+      entry.userAgent ?? null,
+      entry.tenantId ?? "platform"
     )
     .run();
 }

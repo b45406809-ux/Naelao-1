@@ -190,4 +190,80 @@ describe("scheduled-job revisions (D09.8.6)", () => {
     }
     expect(row(h, id).max_run_credits).toBe(10);
   });
+
+  it("T0-4 property: 200 random edits keep one active revision, at most one pending, and monotonic revision numbers", async () => {
+    const h = harness();
+    const id = await createJob(h);
+    let seed = 20261216;
+    const next = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+    const crons = ["0 9 * * *", "*/15 * * * *", "0 */4 * * *", "30 8 * * 1-5", "0 0 1 * *"];
+    const actions = [["post.summary"], ["post.summary", "email.send"], [], ["email.send"]];
+    const statuses = new Map<number, number>();
+    for (let step = 0; step < 200; step++) {
+      const actor = next(2) === 0 ? "bot-owner" : "space-admin";
+      const body: Record<string, unknown> = {};
+      if (next(3) === 0) body.max_run_credits = 1 + next(60);
+      if (next(4) === 0) body.cron_expression = crons[next(crons.length)];
+      if (next(4) === 0) body.goal = `Digest variant ${next(5)}`;
+      if (next(4) === 0) body.approved_actions = actions[next(actions.length)];
+      if (Object.keys(body).length === 0) body.max_run_credits = 1 + next(60);
+      const response = await call(h.env, "PATCH", `${base}/${id}`, actor, body);
+      statuses.set(response.status, (statuses.get(response.status) ?? 0) + 1);
+      expect([200, 202, 403, 409]).toContain(response.status);
+
+      const job = row(h, id);
+      const all = h.db.db.prepare("SELECT id, revision_no, state FROM scheduled_job_revisions WHERE job_id = ? ORDER BY revision_no").all(id) as Array<{ id: string; revision_no: number; state: string }>;
+      const active = all.filter((r) => r.state === "active");
+      const pending = all.filter((r) => r.state === "pending_confirmation");
+      expect(active).toHaveLength(1);
+      expect(active[0]!.id).toBe(job.active_revision_id);
+      expect(pending.length).toBeLessThanOrEqual(1);
+      expect(job.pending_revision_id ?? null).toBe(pending[0]?.id ?? null);
+      all.forEach((r, index) => expect(r.revision_no).toBe(index + 1));
+    }
+    // The walk must exercise both the applied and the held paths, or the property says little.
+    expect(statuses.get(200) ?? 0).toBeGreaterThan(0);
+    expect(statuses.get(202) ?? 0).toBeGreaterThan(0);
+  });
+
+  it("T0-5 concurrent edits from the same parent: the loser gets 409 revision_conflict and nothing is half-written", async () => {
+    const h = harness();
+    const id = await createJob(h);
+    // Request A reads the active revision, then the owner's edit commits before A's batch runs.
+    // A's batch must then fail its precondition and change nothing.
+    let armed = true;
+    let rivalStatus = 0;
+    const racingDb = new Proxy(h.env.PLATFORM_DB, {
+      get(target, prop) {
+        if (prop === "prepare") {
+          return (sql: string) => {
+            const stmt = target.prepare(sql);
+            if (armed && sql === "SELECT * FROM scheduled_job_revisions WHERE id = ?") {
+              armed = false;
+              return { bind: (...args: unknown[]) => { const bound = stmt.bind(...args); return {
+                first: async () => {
+                  const stale = await bound.first();
+                  const rival = await call(h.env, "PATCH", `${base}/${id}`, "bot-owner", { max_run_credits: 3 });
+                  rivalStatus = rival.status;
+                  return stale;
+                },
+              }; } };
+            }
+            return stmt;
+          };
+        }
+        const value = Reflect.get(target, prop, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const racingEnv = { ...h.env, PLATFORM_DB: racingDb };
+    const loser = await call(racingEnv, "PATCH", `${base}/${id}`, "space-admin", { max_run_credits: 4 });
+    expect(rivalStatus).toBe(200);
+    expect(loser.status).toBe(409);
+    expect(await loser.json()).toMatchObject({ error_code: "revision_conflict" });
+    const all = h.db.db.prepare("SELECT state FROM scheduled_job_revisions WHERE job_id = ?").all(id) as Array<{ state: string }>;
+    expect(all.filter((r) => r.state === "active")).toHaveLength(1);
+    expect(all.map((r) => r.state).sort()).toEqual(["active", "superseded"]);
+    expect(row(h, id).max_run_credits).toBe(3);
+  });
 });

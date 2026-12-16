@@ -2,9 +2,9 @@
   "_meta": {
     "source": "infra/migrations/*.sql CREATE TABLE / ALTER TABLE ADD COLUMN",
     "counts": {
-      "tables_with_state_columns": 201,
+      "tables_with_state_columns": 202,
       "outbox_tables": 9,
-      "with_check_values": 161
+      "with_check_values": 162
     },
     "limitations": ["allowed_values is null when no inline CHECK(col IN (...)) exists (enforced in code only)","later table rebuilds may change CHECK lists; the first definition seen in migration order is overwritten by later ones","transitions, triggers and reconcilers are not derived (NQA09)"]
   },
@@ -160,6 +160,7 @@
     {"table":"project_agent_email_addresses","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","revoked"],"default":"active","defined_in":"0124_project_scoped_agent_email_addresses.sql"}],"migrations":["0124_project_scoped_agent_email_addresses.sql"]},
     {"table":"project_main_private_state_backups","outbox":false,"state_columns":[{"column":"state","allowed_values":["available","expired","erasure_notified","delete_pending","deleted"],"default":null,"defined_in":"0255_project_main_private_state_recovery.sql"}],"migrations":["0255_project_main_private_state_recovery.sql"]},
     {"table":"project_main_runtime_registry","outbox":false,"state_columns":[{"column":"state","allowed_values":["registered","active","sleeping","recovery_required","erased"],"default":"registered","defined_in":"0189_project_main_runtime_registry.sql"}],"migrations":["0189_project_main_runtime_registry.sql"]},
+    {"table":"public_api_keys","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","revoked"],"default":"active","defined_in":"0356_public_api_keys.sql"}],"migrations":["0356_public_api_keys.sql"]},
     {"table":"queue_events_log","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":"processed","defined_in":"0008_events_queue_log.sql"}],"migrations":["0008_events_queue_log.sql"]},
     {"table":"queue_health_checks","outbox":false,"state_columns":[{"column":"status","allowed_values":["unknown","incomplete","degraded"],"default":null,"defined_in":"0230_queue_health_observations.sql"}],"migrations":["0230_queue_health_observations.sql"]},
     {"table":"reseller_accounts","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","suspended"],"default":"active","defined_in":"0033_reseller_accounts.sql"}],"migrations":["0033_reseller_accounts.sql"]},

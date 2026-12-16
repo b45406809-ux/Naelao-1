@@ -282,3 +282,4 @@ export * from "./ingress.js";
 export * from "./replay-lake.js";
 export * from "./lenient-zod.js";
 export * from "./schema-repair.js";
+export * from "./delivery-consumer.js";

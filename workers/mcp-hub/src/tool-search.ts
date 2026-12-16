@@ -75,3 +75,28 @@ export function searchTools(index: ToolIndex, query: string, limit: number): Too
     .slice(0, limit)
     .map(([docId]) => index.tools[docId]!);
 }
+
+export const PROGRESSIVE_SEARCH_LIMIT = 10;
+
+export interface ToolDisclosure<T extends ToolSummary> {
+  /** "full" keeps every tool (at or below the threshold, or no search requested); "search" returns the best matches. */
+  disclosure: "full" | "search";
+  total: number;
+  tools: T[];
+}
+
+/**
+ * Disclosure for an MCP tool listing. At or below the threshold, or when the caller sends no search query, the
+ * full catalogue is returned unchanged so existing callers keep working. Above the threshold a search query
+ * returns only the top matches, so the model sees a few schemas instead of every one.
+ */
+export function disclosureForTools<T extends ToolSummary>(tools: readonly T[], query: string | undefined | null): ToolDisclosure<T> {
+  const total = tools.length;
+  if (!shouldDiscloseProgressively(total) || !query || query.trim() === "") {
+    return { disclosure: "full", total, tools: [...tools] };
+  }
+  const index = buildToolIndex(tools);
+  const matches = searchTools(index, query, PROGRESSIVE_SEARCH_LIMIT);
+  const byName = new Map(tools.map(tool => [tool.name, tool] as const));
+  return { disclosure: "search", total, tools: matches.map(match => byName.get(match.name)!) };
+}

@@ -14,7 +14,7 @@ function fakeDb() {
         bind(...args: unknown[]) {
           return {
             async run() {
-              if (sql.includes("INSERT INTO notification_preferences")) {
+              if (sql.includes("INSERT INTO notification_kind_preferences")) {
                 const [tenant, owner, kind, channels, muted, updated] = args as [string, string, string, string, string | null, string];
                 rows.set(`${tenant}|${owner}|${kind}`, { kind, channels_json: channels, muted_until: muted, updated_at: updated });
               }

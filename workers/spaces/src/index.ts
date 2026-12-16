@@ -69,7 +69,7 @@ import { registerPlanClassRoutes } from "./routes/plan-classes.js";
 import { registerNotificationPreferenceRoutes } from "./routes/notification-preferences.js";
 import { insertScheduledJobRow } from "./scheduled-job-dao.js";
 import { registerBotAppGrantRoutes } from "./routes/bot-app-grants.js";
-import { registerScheduledJobRevisionRoutes } from "./routes/scheduled-job-revisions.js";
+import { applyScheduledJobEdit, recordInitialScheduledJobRevision, refreshScheduledJobNextRunAt, registerScheduledJobRevisionRoutes } from "./routes/scheduled-job-revisions.js";
 import { registerWorkflowTemplateRoutes, resolveWorkflowTemplateJob } from "./routes/workflow-templates.js";
 import { registerSpacePlanRoutes, readPlanSubscription, initialPlanSubscription, parseConfig, enforcePlanGate, gateSettingsChange, shellPlanProjection, computerSettingsError } from "./routes/space-plan.js";
 import { registerDeskDropRoutes } from "./routes/desk-drop.js";
@@ -79,7 +79,7 @@ import { runStateDeltaFixture, validateStateDeltaSuite, type StateDeltaSuite, ty
 import type { WorkerLoaderBinding } from "../../agents/src/script-engine/code-runner.js";
 import { registerGraduationRoutes } from "./routes/graduation.js";
 import { airGappedOnlyFromConfig, applyDurableObjectJurisdiction, certifyArtifact, evaluateBlueprintSecurity, sanitizeAndScrubBlueprint, verifyArtifactCertificate, type ConformanceSuite, type ConformanceCertificate } from "@naelao/security";
-import { parseScheduledJobGrantConfig, validateScheduledJobGrantConfig } from "@naelao/security";
+import { parseScheduledJobGrantConfig, parseScheduledJobRulesV1, validateScheduledJobGrantConfig } from "@naelao/security";
 import { decodeExtensionPublisherPublicKey, extensionPublisherKeyId, extensionPublisherSigningPayload, verifyExtensionPublisherRelease,
   DOGFOOD_EXTENSION_BY_ID, DOGFOOD_EXTENSION_CANVASES, digestExtensionManifest, instantiateBlueprint, validateBlueprintSetupMigrationCompatibility,
   validateBlueprintSetupMigrations, validateBlueprintSetupSchema, validateBlueprintSetupValues, validateSpaceCoordinationSingletonKeys, validateExtensionManifest, resolveExtensionDependencyClosure,
@@ -9875,6 +9875,7 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
   const spaceId = c.req.param("spaceId");
   const owned = await loadOwnedSpace(c, spaceId);
   if (!owned.ok) return c.json({ error_code: owned.error_code, message: owned.message }, owned.status);
+  const identity = getCallerIdentity(c);
 
   const body = await c.req.json<{
     name: string;
@@ -9945,6 +9946,24 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
     workflowTemplateId,
   });
   if (!inserted) return c.json({ error_code: "scheduled_job_id_conflict" }, 409);
+  // D09.8.6 adapter: every job has an initial revision, however it was created (the revision path is
+  // the only one that reads or changes its authority). Bot owner = the creator unless a manager.
+  const creatorRole = identity.role === "product_end_user" && identity.userId
+    ? await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, identity.userId, owned.tenantId) : identity.role;
+  const creatorIsManager = creatorRole === "owner" || creatorRole === "admin";
+  const initialRules = parseScheduledJobRulesV1({
+    max_run_credits: grantConfig.maxRunCredits || 50,
+    allowed_actions: grantConfig.approvedActions,
+    quiet_hours: body.quiet_hours_start && body.quiet_hours_end
+      ? { start: body.quiet_hours_start, end: body.quiet_hours_end, tz: body.quiet_hours_timezone ?? "UTC" } : null,
+  });
+  if (!initialRules.ok) return c.json({ error_code: "bad_request", message: initialRules.reason }, 400);
+  const revisionId = await recordInitialScheduledJobRevision(c.env.PLATFORM_DB, {
+    jobId: id, ownerUserId: !creatorIsManager && identity.userId ? identity.userId : null, creatorIsManager,
+    actorUserId: identity.userId || null, cron: body.cron_expression, tz: "UTC", goal: body.goal ?? null,
+    rules: initialRules.rules, enabled: body.enabled !== false, nowMs: Date.parse(now),
+  });
+  if (!revisionId) return c.json({ error_code: "revision_conflict", message: "Schedule could not be recorded" }, 409);
 
   await fireScheduledJobEvent(c.env, spaceId, owned.tenantId, "scheduled_job.created", id, body.project_id, {
     name: body.name,
@@ -9992,14 +10011,15 @@ app.patch("/spaces/:spaceId/scheduled-jobs/:jobId", async (c) => {
     if (cronError) return c.json({ error_code: "bad_request", message: `Invalid cron_expression: ${cronError}` }, 400);
   }
 
-  // Needed only for the fired event's project scoping — the UPDATE below can't change project_id
-  // (there's no such field on this route), so a plain read-before-write is fine for an
-  // admin-only, low-frequency write, unlike a hot path that would want this folded into one query.
+  // Needed only for the fired event's project scoping. The rule fields (cron, zone-free schedule,
+  // goal, ceilings, grants, quiet hours) are NOT written here: they go through the revision path
+  // (D09.8.6 adapter), so a Space admin can only tighten and a loosening waits for the bot owner.
   const existing = await c.env.PLATFORM_DB.prepare(
-    "SELECT project_id, goal, quiet_hours_start, quiet_hours_end, quiet_hours_timezone, approved_actions_json, max_run_credits, updated_at FROM scheduled_jobs WHERE id = ? AND space_id = ? AND tenant_id = ?"
-  ).bind(jobId, spaceId, owned.tenantId).first<{ project_id: string | null; goal: string | null; quiet_hours_start: string | null; quiet_hours_end: string | null;
-    quiet_hours_timezone: string; approved_actions_json: string; max_run_credits: number; updated_at: string }>();
+    "SELECT project_id, owner_user_id, goal, quiet_hours_start, quiet_hours_end, quiet_hours_timezone, approved_actions_json, max_run_credits, enabled, updated_at FROM scheduled_jobs WHERE id = ? AND space_id = ? AND tenant_id = ?"
+  ).bind(jobId, spaceId, owned.tenantId).first<{ project_id: string | null; owner_user_id: string | null; goal: string | null; quiet_hours_start: string | null; quiet_hours_end: string | null;
+    quiet_hours_timezone: string; approved_actions_json: string; max_run_credits: number; enabled: number; updated_at: string }>();
   if (!existing) return c.json({ error_code: "not_found", message: "Scheduled job not found" }, 404);
+  if (!existing.project_id) return c.json({ error_code: "scheduled_job_state_invalid", message: "This schedule has no Project and cannot be edited here" }, 409);
   const currentGrantConfig = parseScheduledJobGrantConfig(existing.approved_actions_json, existing.max_run_credits);
   if (!currentGrantConfig) return c.json({ error_code: "scheduled_job_grant_state_invalid" }, 409);
   const grantConfig = validateScheduledJobGrantConfig(body.approved_actions ?? currentGrantConfig.approvedActions,
@@ -10007,11 +10027,11 @@ app.patch("/spaces/:spaceId/scheduled-jobs/:jobId", async (c) => {
   const effectiveGoal = body.goal === undefined ? existing.goal : body.goal;
   if (!grantConfig || (grantConfig.approvedActions.length > 0 || grantConfig.maxRunCredits > 0) && !effectiveGoal)
     return c.json({ error_code: "scheduled_job_grant_config_invalid", message: "Explicit action grants and per-run ceilings require a goal-based job." }, 400);
+  const identity = getCallerIdentity(c);
+  const callerRole = identity.role === "product_end_user" && identity.userId
+    ? await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, identity.userId, owned.tenantId) : identity.role;
   if (body.approved_actions !== undefined || body.max_run_credits !== undefined) {
-    const identity = getCallerIdentity(c);
-    const role = identity.role === "product_end_user" && identity.userId
-      ? await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, identity.userId, owned.tenantId) : identity.role;
-    if (role !== "owner" && role !== "admin") return c.json({ error_code: "space_admin_required_for_scheduled_job_grants" }, 403);
+    if (callerRole !== "owner" && callerRole !== "admin") return c.json({ error_code: "space_admin_required_for_scheduled_job_grants" }, 403);
   }
   const quietHoursError = validateScheduledQuietHours({
     start: body.quiet_hours_start === undefined ? existing?.quiet_hours_start : body.quiet_hours_start,
@@ -10020,37 +10040,56 @@ app.patch("/spaces/:spaceId/scheduled-jobs/:jobId", async (c) => {
   });
   if (quietHoursError) return c.json({ error_code: "bad_request", message: quietHoursError }, 400);
 
+  // Resuming a paused job adds runs, so it is a loosening: only the bot owner may do it (D09.M1.6).
+  const callerIsBotOwner = existing.owner_user_id !== null && identity.userId !== "" && existing.owner_user_id === identity.userId;
+  if (body.enabled === true && existing.enabled === 0 && !callerIsBotOwner) {
+    return c.json({ error_code: "owner_confirmation_required", message: "Only the bot owner can resume this schedule" }, 403);
+  }
+
+  const ruleBody: Record<string, unknown> = {};
+  if (body.cron_expression !== undefined) ruleBody.cron_expression = body.cron_expression;
+  if (body.goal !== undefined) ruleBody.goal = body.goal;
+  if (body.max_run_credits !== undefined) ruleBody.max_run_credits = grantConfig.maxRunCredits;
+  if (body.approved_actions !== undefined) ruleBody.approved_actions = grantConfig.approvedActions;
+  if (body.quiet_hours_start !== undefined || body.quiet_hours_end !== undefined || body.quiet_hours_timezone !== undefined) {
+    const start = body.quiet_hours_start === undefined ? existing.quiet_hours_start : body.quiet_hours_start;
+    const end = body.quiet_hours_end === undefined ? existing.quiet_hours_end : body.quiet_hours_end;
+    ruleBody.quiet_hours = start && end ? { start, end, tz: body.quiet_hours_timezone ?? existing.quiet_hours_timezone ?? "UTC" } : null;
+  }
+
+  let ruleOutcome: { status: number; body: Record<string, unknown> } | null = null;
+  if (Object.keys(ruleBody).length > 0) {
+    ruleOutcome = await applyScheduledJobEdit(c.env.PLATFORM_DB, {
+      spaceId, tenantId: owned.tenantId, projectId: existing.project_id, jobId,
+      caller: { tenantId: owned.tenantId, userId: identity.userId ?? "", role: callerRole ?? "" }, body: ruleBody,
+    });
+    if (ruleOutcome.status >= 400) return c.json(ruleOutcome.body, ruleOutcome.status as 400 | 403 | 404 | 409);
+  }
+
   const previousUpdatedAt = Date.parse(existing.updated_at);
   const now = new Date(Math.max(Date.now(), Number.isFinite(previousUpdatedAt) ? previousUpdatedAt + 1 : 0)).toISOString();
   const res = await c.env.PLATFORM_DB.prepare(
     `UPDATE scheduled_jobs SET
        name = COALESCE(?, name),
-       cron_expression = COALESCE(?, cron_expression),
        script_name = COALESCE(?, script_name),
        params = COALESCE(?, params),
        agent_id = COALESCE(?, agent_id),
-       goal = COALESCE(?, goal),
-       quiet_hours_start = COALESCE(?, quiet_hours_start),
-       quiet_hours_end = COALESCE(?, quiet_hours_end),
-       quiet_hours_timezone = COALESCE(?, quiet_hours_timezone),
-       approved_actions_json = COALESCE(?, approved_actions_json),
-       max_run_credits = COALESCE(?, max_run_credits),
        enabled = COALESCE(?, enabled),
        updated_at = ?
      WHERE id = ? AND space_id = ? AND tenant_id = ?`
   ).bind(
-    body.name ?? null, body.cron_expression ?? null, body.script_name ?? null,
+    body.name ?? null, body.script_name ?? null,
     body.params !== undefined ? JSON.stringify(body.params) : null,
-    body.agent_id ?? null, body.goal ?? null,
-    body.quiet_hours_start === undefined ? null : (body.quiet_hours_start || ""),
-    body.quiet_hours_end === undefined ? null : (body.quiet_hours_end || ""), body.quiet_hours_timezone ?? null,
-    body.approved_actions !== undefined || body.max_run_credits !== undefined ? JSON.stringify(grantConfig.approvedActions) : null,
-    body.approved_actions !== undefined || body.max_run_credits !== undefined ? grantConfig.maxRunCredits : null,
+    body.agent_id ?? null,
     body.enabled === undefined ? null : (body.enabled ? 1 : 0),
     now, jobId, spaceId, owned.tenantId
   ).run();
 
   if (res.meta.changes === 0) return c.json({ error_code: "not_found", message: "Scheduled job not found" }, 404);
+  // The due sweep reads next_run_at, so any change to when or whether the job runs refreshes it.
+  if (body.cron_expression !== undefined || body.enabled !== undefined) {
+    await refreshScheduledJobNextRunAt(c.env.PLATFORM_DB, spaceId, owned.tenantId, jobId, Date.now());
+  }
 
   // A pure enable/pause toggle (the shell's own toggleScheduledJob helper sends ONLY {enabled})
   // gets its own, more specific event than a content edit — a no-code trigger reacting to "this
@@ -10058,6 +10097,7 @@ app.patch("/spaces/:spaceId/scheduled-jobs/:jobId", async (c) => {
   const eventType = body.enabled !== undefined ? (body.enabled ? "scheduled_job.enabled" : "scheduled_job.paused") : "scheduled_job.updated";
   await fireScheduledJobEvent(c.env, spaceId, owned.tenantId, eventType, jobId, existing?.project_id ?? null);
 
+  if (ruleOutcome?.status === 202) return c.json({ ...ruleOutcome.body, id: jobId, updated_at: now }, 202);
   return c.json({ id: jobId, updated_at: now });
 });
 

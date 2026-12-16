@@ -4,6 +4,8 @@ import { signJwt, verifyJwt, AuthError, hashPassword as hashPasswordHash, verify
 import { dispatchBuilderPasswordResetEmail, dispatchPendingBuilderPasswordResetEmails, enqueueBuilderPasswordResetEmail } from "./builder-password-reset-outbox.js";
 import { generateBackupCodes, generateTotpSecret, hashBackupCode, otpauthUri, verifyTotp } from "./totp.js";
 import { issueTotpChallenge, openTotpSecret, sealTotpSecret, verifyTotpChallenge } from "./totp-box.js";
+import { AUDIT_VIEW_CATEGORIES, buildUnifiedAuditQuery, canViewUnifiedAudit, type AuditViewCategory } from "./audit-view.js";
+import { authorizePublicApiKey, canCreatePublicApiKey, generatePublicApiKey, normalizeScopes, type StoredPublicApiKey } from "./public-api-keys.js";
 import { STAGING_SEED_HEADER, cleanupStagingBuilderPersonas, isValidRunId, seedStagingBuilderPersonas, stagingSeedAllowed } from "./staging-seed.js";
 
 export interface AuthEnv {
@@ -642,6 +644,134 @@ app.post("/verify", async (c) => {
     if (err instanceof AuthError) throw unauthorized(err.message);
     throw err;
   }
+});
+
+// ── 11.G7 public API keys (owner creates; keys are scoped, hashed, expiring, revocable and metered per day) ──
+const PUBLIC_API_KEY_DEFAULT_DAILY_LIMIT = 10_000;
+const PUBLIC_API_KEY_MAX_DAILY_LIMIT = 1_000_000;
+
+async function requireTenantOwner(c: Context<{ Bindings: AuthEnv }>) {
+  const claims = await requireCurrentSession(c);
+  const row = await c.env.PLATFORM_DB.prepare("SELECT role FROM org_members WHERE org_id = ?1 AND user_id = ?2")
+    .bind(claims.tid, claims.sub).first<{ role: string }>();
+  if (!row || !canCreatePublicApiKey(row.role)) throw new HttpError(403, "forbidden", "Only the workspace owner can manage public API keys");
+  return claims;
+}
+
+app.post("/api-keys", async (c) => {
+  const claims = await requireTenantOwner(c);
+  const body = await readJsonObject(c.req.raw);
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (!name || name.length > 120) throw badRequest("name must be 1 to 120 characters");
+  const scopes = normalizeScopes(body.scopes);
+  if (!scopes) throw badRequest("scopes must be a non-empty list of catalogued scopes");
+  let expiresAt: string | null = null;
+  if (body.expires_at !== undefined && body.expires_at !== null) {
+    const parsed = typeof body.expires_at === "string" ? Date.parse(body.expires_at) : Number.NaN;
+    if (!Number.isFinite(parsed) || parsed <= Date.now()) throw badRequest("expires_at must be a future ISO time");
+    expiresAt = new Date(parsed).toISOString();
+  }
+  let dailyLimit = PUBLIC_API_KEY_DEFAULT_DAILY_LIMIT;
+  if (body.daily_request_limit !== undefined) {
+    if (!Number.isSafeInteger(body.daily_request_limit) || (body.daily_request_limit as number) < 1 || (body.daily_request_limit as number) > PUBLIC_API_KEY_MAX_DAILY_LIMIT) {
+      throw badRequest("daily_request_limit must be an integer from 1 to 1000000");
+    }
+    dailyLimit = body.daily_request_limit as number;
+  }
+  const key = await generatePublicApiKey();
+  await c.env.PLATFORM_DB.prepare(`INSERT INTO public_api_keys (id, tenant_id, created_by, name, key_prefix, key_hash, scopes_json, status, expires_at, daily_request_limit, created_at)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'active', ?8, ?9, ?10)`)
+    .bind(key.keyId, claims.tid, claims.sub, name, key.keyPrefix, key.keyHash, JSON.stringify(scopes), expiresAt, dailyLimit, new Date().toISOString()).run();
+  // The plaintext is returned exactly once; only the hash is stored.
+  return c.json({ id: key.keyId, name, key_prefix: key.keyPrefix, scopes, expires_at: expiresAt, daily_request_limit: dailyLimit, plaintext: key.plaintext, request_id: c.get("requestId") }, 201);
+});
+
+app.get("/api-keys", async (c) => {
+  const claims = await requireTenantOwner(c);
+  const rows = await c.env.PLATFORM_DB.prepare(`SELECT id, name, key_prefix, scopes_json, status, expires_at, daily_request_limit, created_at, revoked_at
+      FROM public_api_keys WHERE tenant_id = ?1 ORDER BY created_at, id`).bind(claims.tid)
+    .all<{ id: string; name: string; key_prefix: string; scopes_json: string; status: string; expires_at: string | null; daily_request_limit: number; created_at: string; revoked_at: string | null }>();
+  return c.json({ keys: (rows.results ?? []).map((row) => ({ id: row.id, name: row.name, key_prefix: row.key_prefix, scopes: JSON.parse(row.scopes_json) as unknown,
+    status: row.status, expires_at: row.expires_at, daily_request_limit: row.daily_request_limit, created_at: row.created_at, revoked_at: row.revoked_at })), request_id: c.get("requestId") });
+});
+
+app.delete("/api-keys/:id", async (c) => {
+  const claims = await requireTenantOwner(c);
+  const result = await c.env.PLATFORM_DB.prepare("UPDATE public_api_keys SET status = 'revoked', revoked_at = ?1 WHERE id = ?2 AND tenant_id = ?3 AND status = 'active'")
+    .bind(new Date().toISOString(), c.req.param("id"), claims.tid).run();
+  if (result.meta.changes === 0) return c.json({ error_code: "not_found", message: "No active public API key with that id." }, 404);
+  return c.json({ revoked: true, request_id: c.get("requestId") });
+});
+
+// Key-authenticated check for a single scope. Counts a request against the key's UTC-day allowance only when the
+// key is active, unexpired and carries the scope; the counter update is conditional so the limit cannot be overrun.
+app.post("/api-keys/authorize", async (c) => {
+  const body = await readJsonObject(c.req.raw);
+  const scope = normalizeScopes([body.scope]);
+  if (!scope) throw badRequest("scope must be a catalogued scope");
+  let dailyLimit = 0;
+  const result = await authorizePublicApiKey({
+    header: c.req.header("authorization"),
+    requiredScope: scope[0]!,
+    now: new Date(),
+    lookup: async (keyId) => {
+      const row = await c.env.PLATFORM_DB.prepare("SELECT id, tenant_id, key_hash, scopes_json, status, expires_at, daily_request_limit FROM public_api_keys WHERE id = ?1")
+        .bind(keyId).first<StoredPublicApiKey & { daily_request_limit: number }>();
+      dailyLimit = row?.daily_request_limit ?? 0;
+      return row ?? null;
+    },
+  });
+  if (!result.ok) {
+    return c.json({ ok: false, reason: result.reason }, result.reason === "scope_denied" ? 403 : 401);
+  }
+  const day = new Date().toISOString().slice(0, 10);
+  const counted = await c.env.PLATFORM_DB.prepare(`INSERT INTO public_api_key_usage (key_id, tenant_id, usage_date, request_count) VALUES (?1, ?2, ?3, 1)
+      ON CONFLICT(key_id, usage_date) DO UPDATE SET request_count = request_count + 1 WHERE request_count < ?4`)
+    .bind(result.keyId, result.tenantId, day, dailyLimit).run();
+  if (counted.meta.changes === 0) {
+    return c.json({ ok: false, reason: "daily_limit", error_code: "public_api_key_daily_limit" }, 429);
+  }
+  return c.json({ ok: true, key_id: result.keyId, tenantId: result.tenantId, scopes: result.scopes, request_id: c.get("requestId") });
+});
+
+// ── 11.G12 unified audit view (owners and admins of the caller's workspace only) ──
+app.get("/audit", async (c) => {
+  const claims = await requireCurrentSession(c);
+  const db = c.env.PLATFORM_DB;
+  const membership = await db.prepare("SELECT role FROM org_members WHERE org_id = ?1 AND user_id = ?2")
+    .bind(claims.tid, claims.sub).first<{ role: string }>();
+  if (!membership || !canViewUnifiedAudit(membership.role)) throw new HttpError(403, "forbidden", "Owners and admins can view the audit log");
+  const url = new URL(c.req.url);
+  let categories: AuditViewCategory[] | undefined;
+  const rawCategories = url.searchParams.get("category");
+  if (rawCategories) {
+    categories = rawCategories.split(",").map((value) => value.trim()).filter(Boolean) as AuditViewCategory[];
+    if (categories.length === 0 || !categories.every((value) => (AUDIT_VIEW_CATEGORIES as readonly string[]).includes(value))) {
+      throw badRequest("category must be one or more of the audit view categories");
+    }
+  }
+  const rawLimit = url.searchParams.get("limit");
+  const limit = rawLimit === null ? 50 : Number(rawLimit);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) throw badRequest("limit must be an integer from 1 to 200");
+  let cursor: { createdAt: string; id: string } | null = null;
+  const rawCursor = url.searchParams.get("cursor");
+  if (rawCursor) {
+    const separator = rawCursor.indexOf("|");
+    if (separator < 1 || separator === rawCursor.length - 1) throw badRequest("cursor is invalid");
+    cursor = { createdAt: rawCursor.slice(0, separator), id: rawCursor.slice(separator + 1) };
+  }
+  const query = buildUnifiedAuditQuery({ tenantId: claims.tid, ...(categories ? { categories } : {}), limit: limit + 1, cursor });
+  const rows = await db.prepare(query.sql).bind(...query.params).all<{ id: string; actor_id: string | null; actor_type: string; event_type: string; resource_type: string | null; resource_id: string | null; event_data: string; created_at: string }>();
+  const list = rows.results ?? [];
+  const page = list.slice(0, limit);
+  const last = page[page.length - 1];
+  const parseEventData = (value: string): unknown => { try { return JSON.parse(value) as unknown; } catch { return {}; } };
+  return c.json({
+    events: page.map((row) => ({ id: row.id, actor_id: row.actor_id, actor_type: row.actor_type, event_type: row.event_type,
+      resource_type: row.resource_type, resource_id: row.resource_id, event_data: parseEventData(row.event_data), created_at: row.created_at })),
+    next_cursor: list.length > limit && last ? `${last.created_at}|${last.id}` : null,
+    request_id: c.get("requestId"),
+  });
 });
 
 // ── Error handler ─────────────────────────────────────────────────────────────

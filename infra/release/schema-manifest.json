@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0353_scheduled_job_revisions",
+  "requiredSchemaVersion": "0357_marketplace_listings_fts",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1415,6 +1415,22 @@
     {
       "filename": "0353_scheduled_job_revisions.sql",
       "sha256": "9db2f9a2ad81fb43290000f8b92b4a93fb8cddf49899a19c6544c35e5d0dff3b"
+    },
+    {
+      "filename": "0354_notification_kind_preferences.sql",
+      "sha256": "533b1761c7e23beca7f7be84b3e81c008baac946378f3a80855841e79f874746"
+    },
+    {
+      "filename": "0355_audit_log_writer_columns.sql",
+      "sha256": "921e0301a3120e6138dfd326a6487ad14bb8ea107dd06323f7c57188f6d0c4f8"
+    },
+    {
+      "filename": "0356_public_api_keys.sql",
+      "sha256": "461839471d55325fcf36b922e1cd7758cc82832264163bd9c843ee80c37ab74d"
+    },
+    {
+      "filename": "0357_marketplace_listings_fts.sql",
+      "sha256": "2238a3f2aa4f7a220d8d01ae9892c4be9c59b50bbc743da1556bd73acccf63b8"
     }
   ]
 }

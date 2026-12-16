@@ -1,4 +1,5 @@
 // G-I17: MCP Tool Server Registry — registers MCP servers per Space and proxies tool calls
+import { disclosureForTools } from "./tool-search.js";
 import { Hono } from "hono";
 import { errorResponse, requestId, requireInternalHmac, mintInternalToken, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError } from "@naelao/http";
 import { checkSsrf, isSpaceNetworkEgressDenied, scanAndScrubEgress } from "@naelao/security";
@@ -707,7 +708,14 @@ app.get("/v1/spaces/:spaceId/mcp-servers/:serverId/tools", async (c) => {
 
   // D11.M2.1/M2.2: initialize a Streamable HTTP session, follow tools/list cursors (bounded).
   try {
-    return c.json({ tools: await listAllMcpTools(server.url, headers, undefined, sessionStoreFor(c.env, server.id, tenantId, spaceId, c.req.header("x-naelao-user-id") || null)) });
+    const listed = await listAllMcpTools(server.url, headers, undefined, sessionStoreFor(c.env, server.id, tenantId, spaceId, c.req.header("x-naelao-user-id") || null));
+    // D11.8.14: above 30 tools, `?q=` returns only the best matches (disclosure "search"); otherwise the full list.
+    // A tool without a string name is invalid MCP and is dropped. A missing description is optional in MCP and becomes "".
+    const named = listed
+      .filter((tool): tool is { name: string; description?: unknown } => typeof (tool as { name?: unknown })?.name === "string")
+      .map((tool) => ({ ...tool, description: typeof tool.description === "string" ? tool.description : "" }));
+    const disclosed = disclosureForTools(named, c.req.query("q"));
+    return c.json({ tools: disclosed.tools, disclosure: disclosed.disclosure, total: disclosed.total });
   } catch (error) {
     if (error instanceof McpProtocolError && error.code === "tool_error") return c.json({ error_code: "tool_error", message: error.message }, 422);
     console.error("[mcp-hub] tools/list failed:", error);

@@ -100,7 +100,7 @@ export async function checkDispatchGate(db: D1Database, input: DispatchGateConte
   try {
     const owners = [input.userId, ...(input.spaceId ? [`space:${input.spaceId}`] : [])];
     const rows = await db.prepare(
-      `SELECT owner_id, channels_json, muted_until FROM notification_preferences
+      `SELECT owner_id, channels_json, muted_until FROM notification_kind_preferences
         WHERE tenant_id = ? AND kind = ? AND owner_id IN (${owners.map(() => "?").join(", ")})`,
     ).bind(input.tenantId, input.kind, ...owners).all<PreferenceChannelRow>();
     for (const row of rows.results ?? []) {

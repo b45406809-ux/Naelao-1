@@ -1675,7 +1675,7 @@ app.get("/internal/preferences/:scope/:id", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   const ownerId = preferenceOwnerId(c.req.param("scope"), c.req.param("id"));
   if (!tenantId || !ownerId) return c.json({ error_code: "invalid_preference_scope" }, 400);
-  const rows = await c.env.PLATFORM_DB.prepare(`SELECT kind, channels_json, muted_until, updated_at FROM notification_preferences
+  const rows = await c.env.PLATFORM_DB.prepare(`SELECT kind, channels_json, muted_until, updated_at FROM notification_kind_preferences
       WHERE tenant_id = ? AND owner_id = ? ORDER BY kind`).bind(tenantId, ownerId).all<{ kind: string; channels_json: string; muted_until: string | null; updated_at: string }>();
   return c.json({ preferences: (rows.results ?? []).map((row) => ({ kind: row.kind, channels: JSON.parse(row.channels_json) as unknown,
     muted_until: row.muted_until, updated_at: row.updated_at })) });
@@ -1701,7 +1701,7 @@ app.put("/internal/preferences/:scope/:id/:kind", async (c) => {
   }
   const mutedUntil = typeof body.muted_until === "string" ? new Date(Date.parse(body.muted_until)).toISOString() : null;
   const now = new Date().toISOString();
-  await c.env.PLATFORM_DB.prepare(`INSERT INTO notification_preferences (tenant_id, owner_id, kind, channels_json, muted_until, updated_at)
+  await c.env.PLATFORM_DB.prepare(`INSERT INTO notification_kind_preferences (tenant_id, owner_id, kind, channels_json, muted_until, updated_at)
       VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(tenant_id, owner_id, kind) DO UPDATE SET channels_json = excluded.channels_json,
         muted_until = excluded.muted_until, updated_at = excluded.updated_at`)

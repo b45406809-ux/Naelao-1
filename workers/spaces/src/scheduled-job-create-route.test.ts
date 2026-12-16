@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { mintInternalToken } from "@naelao/http";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite.js";
 import spacesWorker from "./index.js";
+import { readFileSync } from "node:fs";
+
+// The POST now writes an initial revision (D09.8.6), so the harness applies the revision schema.
+const revisionMigration = readFileSync(new URL("../../../infra/migrations/0353_scheduled_job_revisions.sql", import.meta.url), "utf8");
 
 const secret = "scheduled-job-create-route-secret";
 const execCtx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
@@ -17,6 +21,7 @@ function harness() {
       max_run_credits INTEGER NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
       created_by_user_id TEXT, workflow_template_id TEXT, seed_batch_id TEXT)`,
   ]);
+  db.db.exec(revisionMigration);
   db.db.exec("INSERT INTO spaces VALUES ('space-1','tenant-1','active','Team','launchpad',NULL,NULL)");
   db.db.exec("INSERT INTO space_members VALUES ('m1','space-1','tenant-1','owner-1','owner',NULL)");
   const doCalls: string[] = [];

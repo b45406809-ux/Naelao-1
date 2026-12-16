@@ -8,10 +8,15 @@
 // Concurrency: each state change is one D1 batch whose statements all carry the same precondition
 // (the job still points at the expected active and pending revisions). The batch is atomic, so a
 // lost race changes nothing and the caller gets 409 revision_conflict.
+//
+// The Space-wide legacy routes (`/spaces/:spaceId/scheduled-jobs`) are adapters over this module:
+// `applyScheduledJobEdit` is the single edit path, and `recordInitialScheduledJobRevision` is the
+// single creation path, so both API shapes write the same rows and obey the same authority rules.
 
+import { writeAudit } from "@naelao/security";
 import type { Context, Hono } from "hono";
 import { compareRules, parseScheduledJobRulesV1, type RevisionDirection, type ScheduledJobRulesV1 } from "@naelao/security";
-import { cronMatchesDate, parseCronExpression, validateCronExpression } from "@naelao/events";
+import { computeNextRunInZone, cronMatchesDate, parseCronExpression, validateCronExpression } from "@naelao/events";
 import { insertScheduledJobRow } from "../scheduled-job-dao.js";
 import { requireSpaceMembership, resolveEndUserSpaceRole } from "../space-auth.js";
 
@@ -39,6 +44,7 @@ interface JobRow {
   owner_user_id: string | null;
   active_revision_id: string | null;
   pending_revision_id: string | null;
+  enabled: number;
   goal: string | null;
   updated_at: string;
 }
@@ -63,10 +69,26 @@ interface RevisionRow {
 interface Schedule { cron: string; tz: string }
 
 type Db = D1Database;
-type Caller = { tenantId: string; userId: string; role: string };
+/** Best-effort audit row for a schedule revision change; never blocks the response. */
+async function writeScheduleAuditEvent(db: D1Database, caller: { tenantId: string; userId: string; role: string }, action: string, jobId: string, detail: Record<string, unknown>): Promise<void> {
+  try {
+    await writeAudit(db, { tenantId: caller.tenantId, eventType: "scheduled_job_revision", actorId: caller.userId || "unknown", ...(caller.role ? { actorRole: caller.role } : {}), resourceType: "scheduled_job", resourceId: jobId, action, metadata: detail });
+  } catch {
+    // An audit outage must not undo or hide a committed schedule change.
+  }
+}
+
+export type ScheduledJobCaller = { tenantId: string; userId: string; role: string };
+
+/** Result of an edit as a plain status and JSON body, so Hono routes and legacy adapters share it. */
+export interface ScheduledJobOutcome { status: number; body: Record<string, unknown> }
 
 const DIRECTIONS = new Set(["tighten", "neutral", "loosen", "mixed"]);
 const MAX_GOAL_LENGTH = 4000;
+
+function outcome(status: number, error_code: string, message: string): ScheduledJobOutcome {
+  return { status, body: { error_code, message } };
+}
 
 function isIanaTimeZone(tz: string): boolean {
   if (tz.length > 64) return false;
@@ -83,6 +105,24 @@ function firesPerDay(cron: string): number {
     if (cronMatchesDate(parsed, new Date(start + minute * 60_000))) fires++;
   }
   return fires / 7;
+}
+
+/** Next due instant in the job's zone, or null when disabled or the expression has no future fire.
+ * The due sweep reads `next_run_at` (D09.8 item 9), so every write that changes cron, zone or the
+ * enabled flag must refresh it. */
+export function scheduledJobNextRunAt(cron: string, tz: string, enabled: boolean, nowMs: number): number | null {
+  if (!enabled) return null;
+  try { return computeNextRunInZone(cron, nowMs, tz); } catch { return null; }
+}
+
+/** Recompute `next_run_at` from the job's current cron, zone and enabled flag. Used by the legacy
+ * adapter after it changes any of those. */
+export async function refreshScheduledJobNextRunAt(db: Db, spaceId: string, tenantId: string, jobId: string, nowMs: number): Promise<void> {
+  const row = await db.prepare("SELECT cron_expression, tz, enabled FROM scheduled_jobs WHERE id = ? AND space_id = ? AND tenant_id = ?")
+    .bind(jobId, spaceId, tenantId).first<{ cron_expression: string; tz: string; enabled: number }>();
+  if (!row) return;
+  await db.prepare("UPDATE scheduled_jobs SET next_run_at = ? WHERE id = ?")
+    .bind(scheduledJobNextRunAt(row.cron_expression, row.tz, row.enabled === 1, nowMs), jobId).run();
 }
 
 function parseSchedule(json: string): Schedule | null {
@@ -104,7 +144,7 @@ function errorJson(c: Context<any>, status: 400 | 403 | 404 | 409, error_code: s
   return c.json({ error_code, message }, status);
 }
 
-async function callerOf<T extends { PLATFORM_DB: Db }>(c: Context<{ Bindings: T }>, spaceId: string): Promise<Caller> {
+async function callerOf<T extends { PLATFORM_DB: Db }>(c: Context<{ Bindings: T }>, spaceId: string): Promise<ScheduledJobCaller> {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   const userId = c.req.header("x-naelao-user-id") ?? "";
   const headerRole = c.req.header("x-naelao-role") ?? "";
@@ -123,7 +163,7 @@ async function spaceInTenant(db: Db, spaceId: string, tenantId: string): Promise
 
 async function loadJob(db: Db, spaceId: string, tenantId: string, projectId: string, jobId: string): Promise<JobRow | null> {
   return db.prepare(
-    `SELECT id, space_id, tenant_id, project_id, owner_user_id, active_revision_id, pending_revision_id, goal, updated_at
+    `SELECT id, space_id, tenant_id, project_id, owner_user_id, active_revision_id, pending_revision_id, enabled, goal, updated_at
        FROM scheduled_jobs WHERE id = ? AND space_id = ? AND tenant_id = ? AND project_id = ?`,
   ).bind(jobId, spaceId, tenantId, projectId).first<JobRow>();
 }
@@ -147,6 +187,151 @@ function dispatchColumns(rules: ScheduledJobRulesV1, schedule: Schedule, goal: s
 
 function sameRules(a: ScheduledJobRulesV1, b: ScheduledJobRulesV1): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
+}
+
+export interface InitialRevisionInput {
+  jobId: string;
+  ownerUserId: string | null;
+  /** Who made the job: a Space owner or admin (true) or a bot owner (false). */
+  creatorIsManager: boolean;
+  actorUserId: string | null;
+  cron: string;
+  tz: string;
+  goal: string | null;
+  rules: ScheduledJobRulesV1;
+  enabled: boolean;
+  nowMs: number;
+}
+
+/** Writes the single `initial` revision for a newly inserted scheduled_jobs row and points the job at
+ * it. Returns the revision id, or null when the batch did not apply (the caller reports a conflict). */
+export async function recordInitialScheduledJobRevision(db: Db, input: InitialRevisionInput): Promise<string | null> {
+  const revisionId = crypto.randomUUID();
+  const results = await db.batch([
+    db.prepare("UPDATE scheduled_jobs SET owner_user_id = ?, tz = ?, status = ?, next_run_at = ? WHERE id = ?")
+      .bind(input.ownerUserId, input.tz, input.enabled ? "active" : "paused",
+        scheduledJobNextRunAt(input.cron, input.tz, input.enabled, input.nowMs), input.jobId),
+    db.prepare(
+      `INSERT INTO scheduled_job_revisions (id, job_id, revision_no, parent_revision_id, author_kind, author_user_id,
+         source_message_id, source_chat_id, schedule_json, rules_json, instruction_text, direction, state, created_at, decided_at, decided_by)
+       VALUES (?, ?, 1, NULL, ?, ?, NULL, NULL, ?, ?, ?, 'initial', 'active', ?, ?, ?)`,
+    ).bind(revisionId, input.jobId, input.creatorIsManager ? "space_admin" : "owner", input.actorUserId || null,
+      JSON.stringify({ cron: input.cron, tz: input.tz }), JSON.stringify(input.rules), input.goal,
+      input.nowMs, input.nowMs, input.actorUserId || null),
+    db.prepare("UPDATE scheduled_jobs SET active_revision_id = ? WHERE id = ?").bind(revisionId, input.jobId),
+  ]);
+  return results.some((r) => r.meta.changes !== 1) ? null : revisionId;
+}
+
+export interface ScheduledJobEditInput {
+  spaceId: string;
+  tenantId: string;
+  projectId: string;
+  jobId: string;
+  caller: ScheduledJobCaller;
+  body: Record<string, unknown> | null;
+}
+
+/** The one edit path for scheduled job rules (D09.M1.6). Creates a revision for every real change:
+ * tighten or neutral applies at once (200); loosen or mixed waits for the bot owner (202); a Space
+ * admin who is not the bot owner cannot loosen (403 owner_confirmation_required). */
+export async function applyScheduledJobEdit(db: Db, input: ScheduledJobEditInput): Promise<ScheduledJobOutcome> {
+  const { spaceId, tenantId, projectId, jobId, caller, body } = input;
+  const job = await loadJob(db, spaceId, tenantId, projectId, jobId);
+  if (!job) return outcome(404, "not_found", "Scheduled job not found");
+  const isOwner = job.owner_user_id !== null && caller.userId !== "" && job.owner_user_id === caller.userId;
+  const isManager = caller.role === "owner" || caller.role === "admin";
+  if (!isOwner && !isManager) return outcome(403, "scheduled_job_edit_forbidden", "Only the bot owner or a Space admin can edit this schedule");
+  if (!body || typeof body !== "object") return outcome(400, "bad_request", "A JSON body is required");
+
+  const active = await loadRevision(db, job.active_revision_id);
+  if (!active) return outcome(409, "scheduled_job_state_invalid", "The schedule has no active revision");
+  if (body.expected_revision_id !== undefined && body.expected_revision_id !== active.id) {
+    return outcome(409, "revision_conflict", "The schedule changed since you loaded it");
+  }
+  const oldRules = parseRules(active.rules_json);
+  const oldSchedule = parseSchedule(active.schedule_json);
+  if (!oldRules || !oldSchedule) return outcome(409, "scheduled_job_rules_invalid", "The active revision is not readable");
+
+  const cron = body.cron_expression === undefined ? oldSchedule.cron : body.cron_expression;
+  const tz = body.tz === undefined ? oldSchedule.tz : body.tz;
+  if (typeof cron !== "string" || validateCronExpression(cron)) return outcome(400, "bad_request", "Invalid cron_expression");
+  if (typeof tz !== "string" || !isIanaTimeZone(tz)) return outcome(400, "bad_request", "tz must be an IANA zone");
+  const goal = body.goal === undefined ? active.instruction_text : body.goal;
+  if (goal !== null && typeof goal !== "string") return outcome(400, "bad_request", "goal must be a string");
+  if (typeof goal === "string" && goal.length > MAX_GOAL_LENGTH) return outcome(400, "bad_request", "goal is too long");
+
+  const parsed = parseScheduledJobRulesV1({
+    ...oldRules,
+    max_run_credits: body.max_run_credits === undefined ? oldRules.max_run_credits : body.max_run_credits,
+    allowed_actions: body.approved_actions === undefined ? oldRules.allowed_actions : body.approved_actions,
+    quiet_hours: body.quiet_hours === undefined ? oldRules.quiet_hours : body.quiet_hours,
+  });
+  if (!parsed.ok) return outcome(400, "bad_request", parsed.reason);
+  const newRules = parsed.rules;
+  const newSchedule: Schedule = { cron, tz };
+  const changed = !sameRules(newRules, oldRules) || cron !== oldSchedule.cron || tz !== oldSchedule.tz
+    || (goal ?? "") !== (active.instruction_text ?? "");
+  if (!changed) return { status: 200, body: { id: job.id, revision_id: active.id, state: "active", direction: "neutral", unchanged: true } };
+
+  const direction = compareRules(
+    { rules: oldRules, firesPerDay: firesPerDay(oldSchedule.cron), instructionText: active.instruction_text ?? "" },
+    { rules: newRules, firesPerDay: firesPerDay(cron), instructionText: goal ?? "" },
+    { authorIsOwner: isOwner },
+  );
+  if (!DIRECTIONS.has(direction)) return outcome(409, "scheduled_job_rules_invalid", "Could not classify the change");
+  const needsConfirmation = direction === "loosen" || direction === "mixed";
+  // A Space admin may only tighten (D09.M1.6, decision 2); anything loosening needs the bot owner.
+  if (!isOwner && needsConfirmation) return outcome(403, "owner_confirmation_required", "Only the bot owner can loosen this schedule");
+
+  const revisionId = crypto.randomUUID();
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const authorKind = isOwner ? "owner" : "space_admin";
+  const revisionNo = await db.prepare("SELECT COALESCE(MAX(revision_no), 0) + 1 AS next FROM scheduled_job_revisions WHERE job_id = ?")
+    .bind(job.id).first<{ next: number }>();
+  const next = revisionNo?.next ?? 2;
+  const insertSql = `INSERT INTO scheduled_job_revisions (id, job_id, revision_no, parent_revision_id, author_kind, author_user_id,
+      source_message_id, source_chat_id, schedule_json, rules_json, instruction_text, direction, state, created_at, decided_at, decided_by)
+    SELECT ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM scheduled_jobs WHERE id = ? AND active_revision_id IS ? AND pending_revision_id IS ?)`;
+  const insertArgs = (state: "active" | "pending_confirmation") => [
+    revisionId, job.id, next, active.id, authorKind, caller.userId || null, JSON.stringify(newSchedule),
+    JSON.stringify(newRules), goal, direction, state, now, state === "active" ? now : null,
+    state === "active" ? (caller.userId || null) : null,
+    job.id, active.id, job.pending_revision_id,
+  ];
+
+  if (needsConfirmation) {
+    // Loosening: the active revision stays in force; the new one waits for the bot owner.
+    const results = await db.batch([
+      db.prepare(`UPDATE scheduled_job_revisions SET state = 'superseded' WHERE job_id = ? AND state = 'pending_confirmation'
+        AND EXISTS (SELECT 1 FROM scheduled_jobs WHERE id = ? AND active_revision_id IS ? AND pending_revision_id IS ?)`)
+        .bind(job.id, job.id, active.id, job.pending_revision_id),
+      db.prepare(insertSql).bind(...insertArgs("pending_confirmation")),
+      db.prepare("UPDATE scheduled_jobs SET pending_revision_id = ?, updated_at = ? WHERE id = ? AND active_revision_id IS ? AND pending_revision_id IS ?")
+        .bind(revisionId, nowIso, job.id, active.id, job.pending_revision_id),
+    ]);
+    if (results.slice(1).some((r) => r.meta.changes !== 1)) return outcome(409, "revision_conflict", "The schedule changed; reload and try again");
+    return { status: 202, body: { id: job.id, revision_id: revisionId, state: "pending_confirmation", direction, active_revision_id: active.id } };
+  }
+
+  // Tightening or neutral: applied now, in one batch with the job pointer moved last. next_run_at
+  // is written in the same batch so the due sweep never sees the new rules with the old fire time.
+  const applied = dispatchColumns(newRules, newSchedule, goal, nowIso);
+  const results = await db.batch([
+    db.prepare(`UPDATE scheduled_job_revisions SET state = 'superseded' WHERE id = ? AND state = 'active'
+      AND EXISTS (SELECT 1 FROM scheduled_jobs WHERE id = ? AND active_revision_id = ? AND pending_revision_id IS ?)`)
+      .bind(active.id, job.id, active.id, job.pending_revision_id),
+    db.prepare(insertSql).bind(...insertArgs("active")),
+    db.prepare(`UPDATE scheduled_jobs SET cron_expression = ?, tz = ?, goal = ?, max_run_credits = ?, approved_actions_json = ?,
+        quiet_hours_start = ?, quiet_hours_end = ?, quiet_hours_timezone = ?, active_revision_id = ?, updated_at = ?, next_run_at = ?
+      WHERE id = ? AND active_revision_id = ? AND pending_revision_id IS ?`)
+      .bind(applied.cron, applied.tz, applied.goal, applied.maxRunCredits, applied.approvedActionsJson, applied.quietStart,
+        applied.quietEnd, applied.quietTz, revisionId, nowIso, scheduledJobNextRunAt(cron, tz, job.enabled === 1, now),
+        job.id, active.id, job.pending_revision_id),
+  ]);
+  if (results.some((r) => r.meta.changes !== 1)) return outcome(409, "revision_conflict", "The schedule changed; reload and try again");
+  return { status: 200, body: { id: job.id, revision_id: revisionId, state: "active", direction, active_revision_id: revisionId } };
 }
 
 export function registerScheduledJobRevisionRoutes<T extends { PLATFORM_DB: Db }>(
@@ -197,31 +382,24 @@ export function registerScheduledJobRevisionRoutes<T extends { PLATFORM_DB: Db }
     const isManager = caller.role === "owner" || caller.role === "admin";
     const ownerUserId = !isManager && caller.userId ? caller.userId : null;
     const id = crypto.randomUUID();
-    const revisionId = crypto.randomUUID();
     const now = Date.now();
     const nowIso = new Date(now).toISOString();
     const rules = parsed.rules;
+    const enabled = body.enabled !== false;
     const inserted = await insertScheduledJobRow(c.env.PLATFORM_DB, {
       id, spaceId, tenantId: caller.tenantId, projectId, name, cronExpression: cron, scriptName: "", paramsJson: "{}",
       agentId: null, goal, quietHoursStart: rules.quiet_hours?.start ?? null, quietHoursEnd: rules.quiet_hours?.end ?? null,
       quietHoursTimezone: rules.quiet_hours?.tz ?? "UTC", approvedActionsJson: JSON.stringify(rules.allowed_actions),
-      maxRunCredits: rules.max_run_credits, enabled: body.enabled !== false, createdAt: nowIso,
+      maxRunCredits: rules.max_run_credits, enabled, createdAt: nowIso,
       createdByUserId: caller.userId || null, workflowTemplateId: null,
     });
     if (!inserted) return errorJson(c, 409, "scheduled_job_id_conflict", "Schedule id already exists");
-    const db = c.env.PLATFORM_DB;
-    const results = await db.batch([
-      db.prepare("UPDATE scheduled_jobs SET owner_user_id = ?, tz = ?, status = ? WHERE id = ?")
-        .bind(ownerUserId, tz, body.enabled === false ? "paused" : "active", id),
-      db.prepare(
-        `INSERT INTO scheduled_job_revisions (id, job_id, revision_no, parent_revision_id, author_kind, author_user_id,
-           source_message_id, source_chat_id, schedule_json, rules_json, instruction_text, direction, state, created_at, decided_at, decided_by)
-         VALUES (?, ?, 1, NULL, ?, ?, NULL, NULL, ?, ?, ?, 'initial', 'active', ?, ?, ?)`,
-      ).bind(revisionId, id, isManager ? "space_admin" : "owner", caller.userId || null,
-        JSON.stringify({ cron, tz }), JSON.stringify(rules), goal, now, now, caller.userId || null),
-      db.prepare("UPDATE scheduled_jobs SET active_revision_id = ? WHERE id = ?").bind(revisionId, id),
-    ]);
-    if (results.some((r) => r.meta.changes !== 1)) return errorJson(c, 409, "revision_conflict", "Schedule could not be recorded");
+    const revisionId = await recordInitialScheduledJobRevision(c.env.PLATFORM_DB, {
+      jobId: id, ownerUserId, creatorIsManager: isManager, actorUserId: caller.userId || null,
+      cron, tz, goal, rules, enabled, nowMs: now,
+    });
+    if (!revisionId) return errorJson(c, 409, "revision_conflict", "Schedule could not be recorded");
+    await writeScheduleAuditEvent(c.env.PLATFORM_DB, caller, "create", id, { revision_id: revisionId });
     return c.json({ id, revision_id: revisionId, state: "active", direction: "initial", owner_user_id: ownerUserId }, 201);
   });
 
@@ -231,104 +409,10 @@ export function registerScheduledJobRevisionRoutes<T extends { PLATFORM_DB: Db }
     if (!(await spaceInTenant(c.env.PLATFORM_DB, spaceId, caller.tenantId))) return errorJson(c, 404, "not_found", "Space not found");
     const denied = await deps.requireAutomationProject(c, spaceId, projectId, "manage");
     if (denied) return denied;
-    const db = c.env.PLATFORM_DB;
-    const job = await loadJob(db, spaceId, caller.tenantId, projectId, jobId);
-    if (!job) return errorJson(c, 404, "not_found", "Scheduled job not found");
-    const isOwner = job.owner_user_id !== null && caller.userId !== "" && job.owner_user_id === caller.userId;
-    const isManager = caller.role === "owner" || caller.role === "admin";
-    if (!isOwner && !isManager) return errorJson(c, 403, "scheduled_job_edit_forbidden", "Only the bot owner or a Space admin can edit this schedule");
-
     const body = await c.req.json<Record<string, unknown>>().catch(() => null);
-    if (!body || typeof body !== "object") return errorJson(c, 400, "bad_request", "A JSON body is required");
-    const active = await loadRevision(db, job.active_revision_id);
-    if (!active) return errorJson(c, 409, "scheduled_job_state_invalid", "The schedule has no active revision");
-    if (body.expected_revision_id !== undefined && body.expected_revision_id !== active.id) {
-      return errorJson(c, 409, "revision_conflict", "The schedule changed since you loaded it");
-    }
-    const oldRules = parseRules(active.rules_json);
-    const oldSchedule = parseSchedule(active.schedule_json);
-    if (!oldRules || !oldSchedule) return errorJson(c, 409, "scheduled_job_rules_invalid", "The active revision is not readable");
-
-    const cron = body.cron_expression === undefined ? oldSchedule.cron : body.cron_expression;
-    const tz = body.tz === undefined ? oldSchedule.tz : body.tz;
-    if (typeof cron !== "string" || validateCronExpression(cron)) return errorJson(c, 400, "bad_request", "Invalid cron_expression");
-    if (typeof tz !== "string" || !isIanaTimeZone(tz)) return errorJson(c, 400, "bad_request", "tz must be an IANA zone");
-    const goal = body.goal === undefined ? active.instruction_text : body.goal;
-    if (goal !== null && typeof goal !== "string") return errorJson(c, 400, "bad_request", "goal must be a string");
-    if (typeof goal === "string" && goal.length > MAX_GOAL_LENGTH) return errorJson(c, 400, "bad_request", "goal is too long");
-
-    const parsed = parseScheduledJobRulesV1({
-      ...oldRules,
-      max_run_credits: body.max_run_credits === undefined ? oldRules.max_run_credits : body.max_run_credits,
-      allowed_actions: body.approved_actions === undefined ? oldRules.allowed_actions : body.approved_actions,
-      quiet_hours: body.quiet_hours === undefined ? oldRules.quiet_hours : body.quiet_hours,
-    });
-    if (!parsed.ok) return errorJson(c, 400, "bad_request", parsed.reason);
-    const newRules = parsed.rules;
-    const newSchedule: Schedule = { cron, tz };
-    const changed = !sameRules(newRules, oldRules) || cron !== oldSchedule.cron || tz !== oldSchedule.tz
-      || (goal ?? "") !== (active.instruction_text ?? "");
-    if (!changed) return c.json({ id: job.id, revision_id: active.id, state: "active", direction: "neutral", unchanged: true });
-
-    const direction = compareRules(
-      { rules: oldRules, firesPerDay: firesPerDay(oldSchedule.cron), instructionText: active.instruction_text ?? "" },
-      { rules: newRules, firesPerDay: firesPerDay(cron), instructionText: goal ?? "" },
-      { authorIsOwner: isOwner },
-    );
-    if (!DIRECTIONS.has(direction)) return errorJson(c, 409, "scheduled_job_rules_invalid", "Could not classify the change");
-    const needsConfirmation = direction === "loosen" || direction === "mixed";
-    // A Space admin may only tighten (D09.M1.6, decision 2); anything loosening needs the bot owner.
-    if (!isOwner && needsConfirmation) {
-      return errorJson(c, 403, "owner_confirmation_required", "Only the bot owner can loosen this schedule");
-    }
-
-    const revisionId = crypto.randomUUID();
-    const now = Date.now();
-    const nowIso = new Date(now).toISOString();
-    const authorKind = isOwner ? "owner" : "space_admin";
-    const revisionNo = await db.prepare("SELECT COALESCE(MAX(revision_no), 0) + 1 AS next FROM scheduled_job_revisions WHERE job_id = ?")
-      .bind(job.id).first<{ next: number }>();
-    const next = revisionNo?.next ?? 2;
-    const guard = "EXISTS (SELECT 1 FROM scheduled_jobs WHERE id = ? AND active_revision_id IS ? AND pending_revision_id IS ?)";
-    const insertSql = `INSERT INTO scheduled_job_revisions (id, job_id, revision_no, parent_revision_id, author_kind, author_user_id,
-        source_message_id, source_chat_id, schedule_json, rules_json, instruction_text, direction, state, created_at, decided_at, decided_by)
-      SELECT ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard}`;
-    const insertArgs = (state: "active" | "pending_confirmation") => [
-      revisionId, job.id, next, active.id, authorKind, caller.userId || null, JSON.stringify(newSchedule),
-      JSON.stringify(newRules), goal, direction, state, now, state === "active" ? now : null,
-      state === "active" ? (caller.userId || null) : null,
-      job.id, active.id, job.pending_revision_id,
-    ];
-
-    if (needsConfirmation) {
-      // Loosening: the active revision stays in force; the new one waits for the bot owner.
-      const results = await db.batch([
-        db.prepare(`UPDATE scheduled_job_revisions SET state = 'superseded' WHERE job_id = ? AND state = 'pending_confirmation'
-          AND EXISTS (SELECT 1 FROM scheduled_jobs WHERE id = ? AND active_revision_id IS ? AND pending_revision_id IS ?)`)
-          .bind(job.id, job.id, active.id, job.pending_revision_id),
-        db.prepare(insertSql).bind(...insertArgs("pending_confirmation")),
-        db.prepare("UPDATE scheduled_jobs SET pending_revision_id = ?, updated_at = ? WHERE id = ? AND active_revision_id IS ? AND pending_revision_id IS ?")
-          .bind(revisionId, nowIso, job.id, active.id, job.pending_revision_id),
-      ]);
-      if (results.slice(1).some((r) => r.meta.changes !== 1)) return errorJson(c, 409, "revision_conflict", "The schedule changed; reload and try again");
-      return c.json({ id: job.id, revision_id: revisionId, state: "pending_confirmation", direction, active_revision_id: active.id }, 202);
-    }
-
-    // Tightening or neutral: applied now, in one batch with the job pointer moved last.
-    const applied = dispatchColumns(newRules, newSchedule, goal, nowIso);
-    const results = await db.batch([
-      db.prepare(`UPDATE scheduled_job_revisions SET state = 'superseded' WHERE id = ? AND state = 'active'
-        AND EXISTS (SELECT 1 FROM scheduled_jobs WHERE id = ? AND active_revision_id = ? AND pending_revision_id IS ?)`)
-        .bind(active.id, job.id, active.id, job.pending_revision_id),
-      db.prepare(insertSql).bind(...insertArgs("active")),
-      db.prepare(`UPDATE scheduled_jobs SET cron_expression = ?, tz = ?, goal = ?, max_run_credits = ?, approved_actions_json = ?,
-          quiet_hours_start = ?, quiet_hours_end = ?, quiet_hours_timezone = ?, active_revision_id = ?, updated_at = ?
-        WHERE id = ? AND active_revision_id = ? AND pending_revision_id IS ?`)
-        .bind(applied.cron, applied.tz, applied.goal, applied.maxRunCredits, applied.approvedActionsJson, applied.quietStart,
-          applied.quietEnd, applied.quietTz, revisionId, nowIso, job.id, active.id, job.pending_revision_id),
-    ]);
-    if (results.some((r) => r.meta.changes !== 1)) return errorJson(c, 409, "revision_conflict", "The schedule changed; reload and try again");
-    return c.json({ id: job.id, revision_id: revisionId, state: "active", direction, active_revision_id: revisionId });
+    const out = await applyScheduledJobEdit(c.env.PLATFORM_DB, { spaceId, tenantId: caller.tenantId, projectId, jobId, caller, body });
+    if (out.status === 200 || out.status === 202) await writeScheduleAuditEvent(c.env.PLATFORM_DB, caller, out.status === 202 ? "edit_pending" : "edit", jobId, { status: out.status });
+    return c.json(out.body, out.status as 200 | 202 | 400 | 403 | 404 | 409);
   });
 
   app.post(SCHEDULE_DECISION_PATH, async (c) => {
@@ -375,12 +459,15 @@ export function registerScheduledJobRevisionRoutes<T extends { PLATFORM_DB: Db }
           WHERE id = ? AND state = 'pending_confirmation' AND ${guard}`)
           .bind(now, caller.userId, revision.id, job.id, job.active_revision_id, revision.id),
         db.prepare(`UPDATE scheduled_jobs SET cron_expression = ?, tz = ?, goal = ?, max_run_credits = ?, approved_actions_json = ?,
-            quiet_hours_start = ?, quiet_hours_end = ?, quiet_hours_timezone = ?, active_revision_id = ?, pending_revision_id = NULL, updated_at = ?
+            quiet_hours_start = ?, quiet_hours_end = ?, quiet_hours_timezone = ?, active_revision_id = ?, pending_revision_id = NULL,
+            updated_at = ?, next_run_at = ?
           WHERE id = ? AND active_revision_id = ? AND pending_revision_id = ?`)
           .bind(applied.cron, applied.tz, applied.goal, applied.maxRunCredits, applied.approvedActionsJson, applied.quietStart,
-            applied.quietEnd, applied.quietTz, revision.id, nowIso, job.id, job.active_revision_id, revision.id),
+            applied.quietEnd, applied.quietTz, revision.id, nowIso, scheduledJobNextRunAt(schedule.cron, schedule.tz, job.enabled === 1, now),
+            job.id, job.active_revision_id, revision.id),
       ]);
       if (results.some((r) => r.meta.changes !== 1)) return errorJson(c, 409, "revision_conflict", "The schedule changed; reload and try again");
+      await writeScheduleAuditEvent(db, caller, "approve", job.id, { revision_id: revision.id });
       return c.json({ id: job.id, revision_id: revision.id, state: "active", active_revision_id: revision.id });
     }
 
@@ -392,6 +479,7 @@ export function registerScheduledJobRevisionRoutes<T extends { PLATFORM_DB: Db }
         .bind(nowIso, job.id, revision.id),
     ]);
     if (results.some((r) => r.meta.changes !== 1)) return errorJson(c, 409, "revision_conflict", "The schedule changed; reload and try again");
+    await writeScheduleAuditEvent(db, caller, "reject", job.id, { revision_id: revision.id });
     return c.json({ id: job.id, revision_id: revision.id, state: "rejected" });
   });
 }

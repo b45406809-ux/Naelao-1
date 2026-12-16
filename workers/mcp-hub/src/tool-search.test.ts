@@ -1,7 +1,7 @@
 // D11.8.14 progressive disclosure: above a tool-count threshold the model sees a search tool, not the full
 // catalogue. These tests pin the lexical index used by that search tool (no model call, no network).
 import { describe, expect, it } from "vitest";
-import { PROGRESSIVE_DISCLOSURE_THRESHOLD, buildToolIndex, searchTools, shouldDiscloseProgressively, type ToolSummary } from "./tool-search.js";
+import { PROGRESSIVE_DISCLOSURE_THRESHOLD, buildToolIndex, disclosureForTools, searchTools, shouldDiscloseProgressively, type ToolSummary } from "./tool-search.js";
 
 const tools: ToolSummary[] = [
   { name: "GMAIL_LIST_MESSAGES", description: "List messages in the Gmail inbox matching a query" },
@@ -41,5 +41,32 @@ describe("tool search index", () => {
     expect(searchTools(index, "   ", 5)).toEqual([]);
     const huge = "gmail ".repeat(5000);
     expect(searchTools(index, huge, 2).length).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("D11.8.14 tool listing disclosure", () => {
+  const big = Array.from({ length: PROGRESSIVE_DISCLOSURE_THRESHOLD + 1 }, (_, i) => ({ name: `FILLER_TOOL_${i}`, description: "unrelated utility" }));
+  const catalogue: ToolSummary[] = [...big, ...tools];
+
+  it("keeps the full listing at or below the threshold, even with a query", () => {
+    const small = disclosureForTools(tools, "send an email");
+    expect(small.disclosure).toBe("full");
+    expect(small.tools).toHaveLength(tools.length);
+  });
+
+  it("keeps the full listing above the threshold when no query is sent, so existing callers are unchanged", () => {
+    const listed = disclosureForTools(catalogue, undefined);
+    expect(listed.disclosure).toBe("full");
+    expect(listed.total).toBe(catalogue.length);
+    expect(listed.tools).toHaveLength(catalogue.length);
+  });
+
+  it("returns only the best matches above the threshold when a query is sent", () => {
+    const found = disclosureForTools(catalogue, "send an email from gmail");
+    expect(found.disclosure).toBe("search");
+    expect(found.total).toBe(catalogue.length);
+    expect(found.tools[0]?.name).toBe("GMAIL_SEND_EMAIL");
+    expect(found.tools.length).toBeLessThanOrEqual(10);
+    expect(found.tools.every(tool => !tool.name.startsWith("FILLER_TOOL"))).toBe(true);
   });
 });
