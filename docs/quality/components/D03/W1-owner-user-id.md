@@ -29,7 +29,8 @@ status: local
 ## Evidence
 
 - Local: migration test 1/1 (each backfill source, plus the system bot staying NULL); 80 project/bot Spaces suites, 494/494. Spaces typecheck 0 errors.
-- Not yet: a creation-path test asserting `owner_user_id` on a new bot; an owner-only route guard (D03.W2); staging-live migration evidence.
+- Local (added 2026-12-16): `workers/spaces/src/do/owner-user-id-creation.test.ts` 2/2 — a member-created bot stores its creator as `owner_user_id`; a system-created project keeps NULL.
+- Not yet: an owner-only route guard (D03.W2); staging-live migration evidence.
 
 ## Closure
 

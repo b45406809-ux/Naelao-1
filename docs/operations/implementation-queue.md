@@ -1,3 +1,11 @@
+### 2026-12-16 — W1/W2 D03.W1 — creation-path owner test (goal pass)
+Spec: D03.W1 "every bot has one owner" and "member-created bot writes owner_user_id = created_by" (spec §10 D03.W1; record `docs/quality/components/D03/W1-owner-user-id.md`).
+Substep: added `workers/spaces/src/do/owner-user-id-creation.test.ts`. The creation code in `SpaceDO.ts` (INSERT into projects, ~line 10738) already writes `owner_user_id = created_by`; the test now proves it.
+Passed: 2/2 creation tests and 1/1 migration test (`owner-user-id-migration.test.ts`). Label: local, model-free. No source change.
+Remains for D03.W1: owner-only route guard (D03.W2); staging-live migration evidence (needs staging deploy, §9.1 allows it, not yet run).
+Outside changes seen: none; origin tip equal to `32be51a16` at start.
+Next action: D03.W2 owner-only guard — read the component record and spec §10 D03.W2 before editing.
+
 ### 2026-12-16 — W1 D10.M1.1 — unsafe charge_micros writers and CI baseline restored
 Spec: D10.M1.1 unified micro-USD (line 3929) and its T0-3 clause that rejects NaN, negative and oversized amounts (line 3932).
 Commits: `792fbecff` regenerated the quality inventory (route set unchanged, 1060 routes; CI quality-inventory test passes). This substep: one helper `chargeMicrosFromCredits` in `project-llm-usage.ts` is the only place credits become micros; all three writers (two in `project-llm-usage.ts`, one in `NaelaoAgentDO.ts`) use it.
