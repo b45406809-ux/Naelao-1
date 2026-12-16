@@ -204,4 +204,56 @@ describe("Space member daily credit cap (D10.M4.4)", () => {
     expect(overrun.json).toMatchObject({ ok: true, over_limit: true, envelope: { daily_credit_limit: 20, credits_spent_today: 25 } });
     expect((await debit("member-c", 0)).status).toBe(402);
   });
+
+  it("enforces an optional 5-hour member limit with a 402 once exhausted, independently per member", async () => {
+    const { call } = await setup();
+    await call("/worker-preference-limits?actor_id=admin", "PUT", { member_five_hour_credit_limit: 10 });
+    const debit = async (user_id: string, credits: number) => call("/internal/user-budget/debit", "POST", { space_id: "space", user_id, credits });
+    expect((await debit("member-a", 10)).json).toMatchObject({ ok: true });
+    const refused = await debit("member-a", 0);
+    expect(refused.status).toBe(402);
+    expect(refused.json).toMatchObject({ error_code: "user_window_budget_exhausted", window: "five_hour" });
+    expect((await debit("member-b", 0)).status).toBe(200);
+    expect((await debit("member-b", 9)).json).toMatchObject({ ok: true });
+    expect((await debit("member-b", 0)).status).toBe(200);
+    expect((await debit("member-b", 2)).json).toMatchObject({ ok: true, over_limit: true });
+    expect((await debit("member-b", 0)).status).toBe(402);
+  });
+
+  it("enforces an optional weekly member limit with a 402 once exhausted, independently per member", async () => {
+    const { call } = await setup();
+    await call("/worker-preference-limits?actor_id=admin", "PUT", { member_weekly_credit_limit: 30 });
+    const debit = async (user_id: string, credits: number) => call("/internal/user-budget/debit", "POST", { space_id: "space", user_id, credits });
+    expect((await debit("member-a", 30)).status).toBe(200);
+    const refused = await debit("member-a", 0);
+    expect(refused.status).toBe(402);
+    expect(refused.json).toMatchObject({ error_code: "user_window_budget_exhausted", window: "week" });
+    expect((await debit("member-b", 29)).status).toBe(200);
+    expect((await debit("member-b", 0)).status).toBe(200);
+    expect((await debit("member-a", 0)).status).toBe(402);
+  });
+
+  it("the 5-hour and weekly windows are independent of the daily cap and of each other", async () => {
+    const { call, storage } = await setup();
+    await call("/worker-preference-limits?actor_id=admin", "PUT", { member_daily_credit_limit: 100, member_five_hour_credit_limit: 10, member_weekly_credit_limit: 25 });
+    const debit = async (user_id: string, credits: number) => call("/internal/user-budget/debit", "POST", { space_id: "space", user_id, credits });
+    expect((await debit("member-a", 10)).status).toBe(200);
+    expect((await debit("member-a", 0)).json).toMatchObject({ error_code: "user_window_budget_exhausted", window: "five_hour" });
+    expect(storage.sql.exec("SELECT window_kind,credits_spent FROM space_user_window_envelopes WHERE user_id='member-a' ORDER BY window_kind").toArray())
+      .toEqual([{ window_kind: "five_hour", credits_spent: 10 }, { window_kind: "week", credits_spent: 10 }]);
+    expect((await debit("member-a", 5)).json).toMatchObject({ ok: true, envelope: { daily_credit_limit: 100, credits_spent_today: 15 } });
+    expect((await debit("member-a", 0)).json).toMatchObject({ error_code: "user_window_budget_exhausted", window: "five_hour" });
+  });
+
+  it("refuses window limits on a Project override and clears them on a Space PUT", async () => {
+    const { call } = await setup();
+    expect((await call("/worker-preference-limits?project_id=p1&actor_id=admin", "PUT", { member_five_hour_credit_limit: 5 })).status).toBe(400);
+    expect((await call("/worker-preference-limits?project_id=p1&actor_id=admin", "PUT", { member_weekly_credit_limit: 5 })).status).toBe(400);
+    expect((await call("/worker-preference-limits?actor_id=admin", "PUT", { member_five_hour_credit_limit: 0 })).status).toBe(400);
+    expect((await call("/worker-preference-limits?actor_id=admin", "PUT", { member_weekly_credit_limit: 10_000_001 })).status).toBe(400);
+    await call("/worker-preference-limits?actor_id=admin", "PUT", { member_five_hour_credit_limit: 5, member_weekly_credit_limit: 50 });
+    await call("/worker-preference-limits?actor_id=admin", "PUT", { member_weekly_credit_limit: 50 });
+    expect((await call("/worker-preference-limits")).json.limits).toMatchObject({ member_five_hour_credit_limit: null, member_weekly_credit_limit: 50 });
+    expect((await call("/internal/user-budget/debit", "POST", { space_id: "space", user_id: "member-a", credits: 1000 })).status).toBe(200);
+  });
 });

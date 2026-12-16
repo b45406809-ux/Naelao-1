@@ -4039,6 +4039,20 @@ const MIGRATIONS: Migration[] = [
     up: "ALTER TABLE worker_preference_limits ADD COLUMN member_daily_credit_limit INTEGER",
   },
   {
+    version: 189,
+    description: "optional Space-admin 5-hour and weekly credit caps per member (D10.M4.4), with per-member window envelopes",
+    up: `ALTER TABLE worker_preference_limits ADD COLUMN member_five_hour_credit_limit INTEGER;
+      ALTER TABLE worker_preference_limits ADD COLUMN member_weekly_credit_limit INTEGER;
+      CREATE TABLE IF NOT EXISTS space_user_window_envelopes (
+        space_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        window_kind TEXT NOT NULL CHECK (window_kind IN ('five_hour','week')),
+        credits_spent INTEGER NOT NULL DEFAULT 0,
+        reset_at TEXT NOT NULL,
+        PRIMARY KEY (space_id, user_id, window_kind)
+      );`,
+  },
+  {
     version: 187,
     description: "optional stable per-bot Origami Drop avatar selection",
     up: "ALTER TABLE projects ADD COLUMN avatar_key TEXT",
@@ -4058,6 +4072,17 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_projects_owner ON projects(owner_user_id)`,
   },
 ];
+
+const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
+const WEEK_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+/** 1970-01-05 (UTC) was a Monday, so weekly windows start on Monday 00:00 UTC. */
+const WEEK_WINDOW_ORIGIN_MS = 4 * 24 * 60 * 60 * 1000;
+
+/** D10.M4.4: the first UTC boundary after `nowMs` for a per-member 5-hour or weekly window. */
+function nextUserWindowResetIso(kind: "five_hour" | "week", nowMs: number): string {
+  if (kind === "five_hour") return new Date((Math.floor(nowMs / FIVE_HOUR_WINDOW_MS) + 1) * FIVE_HOUR_WINDOW_MS).toISOString();
+  return new Date((Math.floor((nowMs - WEEK_WINDOW_ORIGIN_MS) / WEEK_WINDOW_MS) + 1) * WEEK_WINDOW_MS + WEEK_WINDOW_ORIGIN_MS).toISOString();
+}
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;
   capabilities_json: string; preferred_access_mode: string | null; grants_json: string; status: string; created_at: string; result_json: string | null }
@@ -13043,7 +13068,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (!actorId || actorId.length > 128) return Response.json({ error_code: "invalid_worker_preference_limits" }, { status: 400 });
     const parsed = validateLimitsBody(await request.json().catch(() => null));
     if (!parsed.ok) return Response.json({ error_code: "invalid_worker_preference_limits" }, { status: 400 });
-    if (projectId && parsed.value.member_daily_credit_limit !== null)
+    if (projectId && (parsed.value.member_daily_credit_limit !== null || parsed.value.member_five_hour_credit_limit !== null || parsed.value.member_weekly_credit_limit !== null))
       return Response.json({ error_code: "invalid_worker_preference_limits" }, { status: 400 });
     if (typeof this.ctx.storage.transactionSync !== "function") return Response.json({ error_code: "worker_preferences_storage_unavailable" }, { status: 503 });
     const changed = this.ctx.storage.transactionSync(() => putWorkerLimits(sql, projectId, parsed.value, actorId, new Date().toISOString())).changed;
@@ -14537,7 +14562,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const spaceId = body.space_id ?? "";
     const userId = body.user_id ?? "";
     const credits = Number.isFinite(body.credits) ? Math.ceil(body.credits!) : -1;
-    const configuredMemberLimit = getWorkerLimits(this.ctx.storage.sql as never, "")?.member_daily_credit_limit;
+    const spaceLimits = getWorkerLimits(this.ctx.storage.sql as never, "");
+    const configuredMemberLimit = spaceLimits?.member_daily_credit_limit;
     const limit = configuredMemberLimit ?? (Number.isFinite(body.daily_credit_limit) ? Math.max(0, Math.floor(body.daily_credit_limit!)) : 500);
     if (!spaceId || !userId || credits < 0) return Response.json({ error_code: "bad_request" }, { status: 400 });
 
@@ -14557,7 +14583,40 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const envelope = queryOne<{ space_id: string; user_id: string; daily_credit_limit: number; credits_spent_today: number; reset_at: string }>(
       this.ctx.storage.sql as never, "SELECT * FROM space_user_budget_envelopes WHERE space_id = ? AND user_id = ?", spaceId, userId)!;
     if (updated.rowsWritten === 0) return Response.json({ ok: false, error_code: "daily_user_budget_exhausted", envelope }, { status: 402 });
-    return Response.json({ ok: true, envelope, ...(credits > 0 && envelope.credits_spent_today > limit ? { over_limit: true } : {}) });
+    const windows = this.debitUserWindowBudgets(spaceId, userId, credits, spaceLimits);
+    if (windows.exhausted) return Response.json({ ok: false, error_code: "user_window_budget_exhausted", window: windows.exhausted, envelope }, { status: 402 });
+    return Response.json({ ok: true, envelope, ...(credits > 0 && (envelope.credits_spent_today > limit || windows.over) ? { over_limit: true } : {}) });
+  }
+
+  /**
+   * D10.M4.4 optional per-member 5-hour and weekly windows. Same call site and semantics as the daily cap:
+   * a zero-credit check is refused when the window is already at its limit; a positive debit is recorded
+   * and reported with over_limit. Windows are aligned to UTC (5-hour boundaries from the epoch, weeks
+   * starting Monday 00:00 UTC) and reset lazily on the first debit after the boundary.
+   */
+  private debitUserWindowBudgets(spaceId: string, userId: string, credits: number,
+    spaceLimits: { member_five_hour_credit_limit: number | null; member_weekly_credit_limit: number | null } | null): { exhausted: "five_hour" | "week" | null; over: boolean } {
+    const sql = this.ctx.storage.sql as never;
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const windows: Array<{ kind: "five_hour" | "week"; limit: number | null }> = [
+      { kind: "five_hour", limit: spaceLimits?.member_five_hour_credit_limit ?? null },
+      { kind: "week", limit: spaceLimits?.member_weekly_credit_limit ?? null },
+    ];
+    let over = false;
+    for (const { kind, limit } of windows) {
+      if (limit === null) continue;
+      const resetAt = nextUserWindowResetIso(kind, nowMs);
+      execute(sql, "INSERT OR IGNORE INTO space_user_window_envelopes (space_id, user_id, window_kind, credits_spent, reset_at) VALUES (?, ?, ?, 0, ?)", spaceId, userId, kind, resetAt);
+      execute(sql, "UPDATE space_user_window_envelopes SET credits_spent = 0, reset_at = ? WHERE space_id = ? AND user_id = ? AND window_kind = ? AND ? >= reset_at",
+        resetAt, spaceId, userId, kind, nowIso);
+      if (credits > 0) execute(sql, "UPDATE space_user_window_envelopes SET credits_spent = credits_spent + ? WHERE space_id = ? AND user_id = ? AND window_kind = ?", credits, spaceId, userId, kind);
+      const row = queryOne<{ credits_spent: number }>(sql, "SELECT credits_spent FROM space_user_window_envelopes WHERE space_id = ? AND user_id = ? AND window_kind = ?", spaceId, userId, kind);
+      const spent = row?.credits_spent ?? 0;
+      if (credits === 0 && spent >= limit) return { exhausted: kind, over };
+      if (credits > 0 && spent > limit) over = true;
+    }
+    return { exhausted: null, over };
   }
 
   // Stored-value wallet and external-revenue ledger operations were removed from the host API.
