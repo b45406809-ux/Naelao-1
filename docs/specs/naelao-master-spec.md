@@ -597,6 +597,15 @@ recorded in the queue.
    Asking is only allowed for an item 4 action.
 6. **Blocked only for:** an item 4 action, or a credential or external resource that is absent and cannot be
    created under item 2 or 3. Record `Blocked: <action> — <resume condition>` and move to the next leaf.
+8. **Secret inventory (owner screenshot, 2026-12-16; names only, no values).** Repository GitHub Actions
+   secrets: `AGENT37_API_KEY`, `AGENTMAIL_API_KEY`, `CF_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
+   `CLOUDFLARE_API_TOKEN`, `COMPOSIO_API_KEY`, `GEMINI_API_KEYS`, `GROQ_API_KEYS`, `OPENROUTER_API_KEY`,
+   `OPENROUTER_API_KEYS`, `TAVILY_API_KEY`. No environment secrets. Workflow wiring, checked in `.github/workflows`:
+   `CF_API_TOKEN` 12, `CLOUDFLARE_API_TOKEN` 12, `CLOUDFLARE_ACCOUNT_ID` 11, `OPENROUTER_API_KEY` 4,
+   `GEMINI_API_KEYS` 3, `GROQ_API_KEYS` 2. Not referenced by any workflow yet: `TAVILY_API_KEY`,
+   `AGENT37_API_KEY`, `AGENTMAIL_API_KEY`, `COMPOSIO_API_KEY`, `OPENROUTER_API_KEYS`. The Modal binding named
+   in the D08/D16 records is not in this list. Wiring the missing Tavily reference into the search-fixture
+   recording workflow is the first authorized action under item 2.
 7. **Evidence labels stay honest.** Mock, local, CI and staging evidence are recorded as such. A recording or
    measurement is never invented to satisfy a test.
 
