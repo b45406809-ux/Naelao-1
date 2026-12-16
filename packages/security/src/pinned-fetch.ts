@@ -209,7 +209,16 @@ export async function fetchPinned(
   input: RequestInfo | URL,
   init: RequestInit,
   connector: SocketConnector,
-  options: { fetchDns?: typeof fetch; maxResponseBytes?: number; timeoutMs?: number } = {}
+  options: {
+    fetchDns?: typeof fetch;
+    maxResponseBytes?: number;
+    timeoutMs?: number;
+    /**
+     * Addresses already resolved and checked by the caller (guardedFetch). When present, no second DNS lookup
+     * happens, so a rebinding answer that arrives after the check can never change the connect target.
+     */
+    resolvedAddresses?: string[];
+  } = {}
 ): Promise<Response> {
   const request = input instanceof Request ? input : new Request(input, init);
   const url = new URL(request.url);
@@ -217,7 +226,8 @@ export async function fetchPinned(
   const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
   if ((url.protocol === "https:" && port !== 443) || (url.protocol === "http:" && port !== 80)) throw new Error("Pinned fetch only supports ports 80 and 443");
   let addresses: string[];
-  if (ipv4(url.hostname) || ipv6(url.hostname)) addresses = [normalIp(url.hostname)];
+  if (options.resolvedAddresses) addresses = options.resolvedAddresses.map(normalIp);
+  else if (ipv4(url.hostname) || ipv6(url.hostname)) addresses = [normalIp(url.hostname)];
   else addresses = await resolveHostnameIps(url.hostname, options.fetchDns ?? fetch);
   if (!addresses.length || addresses.some(isPrivateNetworkAddress)) throw new Error("Pinned fetch destination resolved to an unsafe address");
 

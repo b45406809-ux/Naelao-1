@@ -42,6 +42,8 @@ export * from "./scheduled-job-grants.js";
 export * from "./data-residency.js";
 export * from "./air-gap.js";
 export * from "./egress-policy.js";
+export * from "./guarded-fetch.js";
+export * from "./exfil-taint.js";
 export * from "./capability-policy.js";
 export * from "./marketplace-conformance.js";
 export {

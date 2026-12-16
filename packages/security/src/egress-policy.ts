@@ -11,7 +11,9 @@ export type EgressDenialCode =
   | "scheme_denied"
   | "port_denied"
   | "host_not_granted"
-  | "network_denied";
+  | "network_denied"
+  | "redirect_limit"
+  | "timeout";
 
 export class EgressPolicyError extends Error {
   constructor(
