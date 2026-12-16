@@ -68,34 +68,28 @@ function parsePeriod(raw: string | null): number {
   return 30;
 }
 
-/** Minimal structural validation for an inbound AnalyticsEvent. */
-function isValidEvent(obj: unknown): obj is AnalyticsEvent {
-  if (!obj || typeof obj !== "object") return false;
-  const e = obj as Record<string, unknown>;
-  return (
-    typeof e["eventType"] === "string" &&
-    e["eventType"].length > 0 &&
-    typeof e["tenantId"] === "string" &&
-    e["tenantId"].length > 0
-  );
-}
-
-/** Write a batch of events to Analytics Engine, silently dropping invalid ones. */
+/**
+ * Write a batch of events to Analytics Engine (D19.8.2). Validation goes through
+ * @naelao/analytics-schema: unknown event types are dropped and counted, malformed entries are
+ * skipped and counted, and metadata is PII-scrubbed before the write.
+ */
 function writeBatch(
   dataset: AnalyticsEngineDataset,
   events: unknown[]
-): number {
-  let written = 0;
+): { written: number; unknown: number; malformed: number; failed: number } {
+  const tally = { written: 0, unknown: 0, malformed: 0, failed: 0 };
   for (const raw of events) {
-    if (!isValidEvent(raw)) continue;
     try {
-      writeEvent(dataset, raw);
-      written++;
+      const kind = writeEvent(dataset, raw as AnalyticsEvent);
+      if (kind === "accept") tally.written++;
+      else if (kind === "unknown_event_type") tally.unknown++;
+      else tally.malformed++;
     } catch {
-      // Silently drop — never fail the caller due to analytics
+      // Never fail the caller due to analytics; a failed write is counted, not reported as written.
+      tally.failed++;
     }
   }
-  return written;
+  return tally;
 }
 
 // G-A11: Validate required secrets at startup
@@ -126,7 +120,7 @@ app.post("/events", async (c) => {
     return c.json({ ok: true, count: 0 });
   }
 
-  let count = 0;
+  let tally: { written: number; unknown: number; malformed: number; failed: number };
 
   if (
     body !== null &&
@@ -136,13 +130,13 @@ app.post("/events", async (c) => {
     // Batch mode
     const batch = (body as { events: unknown }).events;
     const events = Array.isArray(batch) ? batch.slice(0, 100) : [];
-    count = writeBatch(c.env.ANALYTICS, events);
+    tally = writeBatch(c.env.ANALYTICS, events);
   } else {
     // Single event mode
-    count = writeBatch(c.env.ANALYTICS, [body]);
+    tally = writeBatch(c.env.ANALYTICS, [body]);
   }
 
-  return c.json({ ok: true, count });
+  return c.json({ ok: true, count: tally.written, dropped: tally.unknown, malformed: tally.malformed, failed: tally.failed });
 });
 
 // ── GET /metrics/space/:spaceId ───────────────────────────────────────────────
@@ -211,9 +205,10 @@ app.get("/metrics/space/:spaceId", requireInternalHmac((c) => (c.env as unknown 
 });
 
 // ── GET /metrics/tenant ───────────────────────────────────────────────────────
-// Authenticated — requires x-naelao-tenant-id header.
+// Gated with requireInternalHmac (D19.8.1, T0-5): the tenant header alone was trusted before,
+// so any caller that could reach this worker could read any tenant's metrics by naming it.
 // Cached in METRICS_CACHE for 5 minutes.
-app.get("/metrics/tenant", async (c) => {
+app.get("/metrics/tenant", requireInternalHmac((c) => (c.env as unknown as AnalyticsEnv).PLATFORM_SECRET), async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   if (!tenantId) {
     return c.json(
@@ -341,12 +336,18 @@ export async function queue(
 ): Promise<void> {
   for (const message of batch.messages) {
     try {
-      if (!isValidEvent(message.body)) {
+      const kind = writeEvent(env.ANALYTICS, message.body);
+      if (kind === "malformed") {
         console.warn("[analytics/queue] invalid event — retrying to configured DLQ");
         message.retry();
         continue;
       }
-      writeEvent(env.ANALYTICS, message.body);
+      if (kind === "unknown_event_type") {
+        // Retrying cannot make an unknown type known: drop it and count it.
+        console.warn("[analytics/queue] unknown event type dropped");
+        message.ack();
+        continue;
+      }
       message.ack();
     } catch (err) {
       console.error("[analytics/queue] failed to write event:", err);

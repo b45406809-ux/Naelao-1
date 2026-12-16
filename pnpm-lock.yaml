@@ -898,6 +898,9 @@ importers:
 
   workers/analytics:
     dependencies:
+      '@naelao/analytics-schema':
+        specifier: workspace:*
+        version: link:../../packages/analytics-schema
       '@naelao/http':
         specifier: workspace:*
         version: link:../../packages/http

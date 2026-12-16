@@ -185,7 +185,7 @@ export class D1IdempotencyStore implements IdempotencyStore {
            expires_at = excluded.expires_at,
            created_at = datetime('now'),
            completed_at = NULL
-         WHERE julianday(idempotency_keys.expires_at) <= julianday('now')`
+         WHERE julianday(idempotency_keys.expires_at) <= julianday('now') OR idempotency_keys.status = 'failed'`
       )
       .bind(id, tenantId, resourceType, requestHash, expiresAt)
       .run();
@@ -280,12 +280,7 @@ export async function withIdempotency<T>(
         error_code: "conflict",
       });
     }
-    if (existing.status === "failed") {
-      throw Object.assign(
-        new Error("A request with this idempotency key has failed"),
-        { error_code: "failed" }
-      );
-    }
+    // A failed execution releases the key: the row is replaceable by lock(), so a retry runs again (D20.M1.1 T0-2).
   }
 
   const locked = await store.lock(key, tenantId, ttlSeconds, options);

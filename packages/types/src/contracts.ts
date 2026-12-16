@@ -41,6 +41,7 @@ export const NotifyRequestSchema = z.object({
   actions: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
   user_id: z.string().optional(),
   alert_kind: z.enum(NOTIFICATION_ALERT_KINDS).optional(),
+  kind: z.string().optional(),
   notification_id: z.string().regex(/^[A-Za-z0-9._:-]{1,200}$/).optional(),
   installation_id: z.string().optional(),
   provider_connection_id: z.string().optional(),

@@ -88,6 +88,8 @@ function mailbox(name: string, address: string) {
 export interface MimeInput {
   fromName: string; from: string; to: string[]; cc: string[]; subject: string; text: string | null; html: string | null;
   messageId: string; inReplyTo: string | null; references: string[]; date: Date;
+  /** Bulk-style unsubscribe targets (RFC 2369) for mail that is not a one-to-one reply. */
+  listUnsubscribe?: string | null;
 }
 export function buildMime(m: MimeInput): string {
   const h: string[] = [
@@ -99,6 +101,9 @@ export function buildMime(m: MimeInput): string {
     `Message-ID: <${m.messageId}>`,
     ...(m.inReplyTo ? [`In-Reply-To: <${m.inReplyTo}>`] : []),
     ...(m.references.length ? [`References: ${m.references.map(r => `<${r}>`).join("\r\n ")}`] : []),
+    // RFC 3834: bot replies are auto-replied; other bot-originated mail is auto-generated.
+    `Auto-Submitted: ${m.inReplyTo ? "auto-replied" : "auto-generated"}`,
+    ...(m.listUnsubscribe ? [`List-Unsubscribe: ${noCtl(m.listUnsubscribe).trim()}`] : []),
     "MIME-Version: 1.0",
   ];
   const part = (type: string, body: string) => `Content-Type: ${type}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64Wrapped(body)}\r\n`;

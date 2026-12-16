@@ -9,6 +9,7 @@ import { pipedreamConnected, pipedreamListTools, pipedreamToolCall } from "./pip
 import { authorizeUserPortConnectorTool } from "./agentport-connector-gate.js";
 import { revokeUserPortAliasBinding } from "./userport-revocation.js";
 import { APP_GRANT_APPROVED_HEADER, APP_GRANT_KIND_HEADER, checkBotAppGrant, readActionKind } from "./bot-app-grant-gate.js";
+import { callMcpTool, listAllMcpTools, McpProtocolError } from "./mcp-client.js";
 
 export interface Env {
   ENVIRONMENT: string;
@@ -87,23 +88,26 @@ export async function recordPlatformKeyUsage(env: Env, tenantId: string, spaceId
  * Format: "t=<unix>,aid=<agentId>,v1=<hmac-hex>"; HMAC payload "<spaceId>:<agentId>:<timestamp>".
  * The credentials worker verifies signature + spaceId + 60s freshness before returning plaintext.
  */
-async function generateCredentialToken(platformSecret: string, tenantId: string, spaceId: string, agentId: string, actorId?: string): Promise<string> {
+export async function generateCredentialToken(platformSecret: string, tenantId: string, spaceId: string, agentId: string, actorId?: string, projectId?: string): Promise<string> {
   const timestamp = Math.floor(Date.now() / 1000);
-  if (![tenantId, spaceId, agentId, ...(actorId ? [actorId] : [])].every((value) => /^[A-Za-z0-9._:-]{1,160}$/.test(value))) throw new Error("invalid_credential_token_scope");
+  if (![tenantId, spaceId, agentId, ...(actorId ? [actorId] : []), ...(projectId ? [projectId] : [])].every((value) => /^[A-Za-z0-9._:-]{1,160}$/.test(value))) throw new Error("invalid_credential_token_scope");
   const runId = actorId ? crypto.randomUUID() : "";
   const traceId = actorId ? crypto.randomUUID().replace(/-/g, "") : "";
   const spanId = actorId ? crypto.randomUUID().replace(/-/g, "").slice(0, 16) : "";
+  // Same layout as workers/credentials generateCredentialToken: the project id sits between agent and actor.
+  const pid = projectId ?? "";
   const signingInput = actorId
-    ? `${tenantId}:${spaceId}:${agentId}::${actorId}:${runId}::${traceId}:${spanId}:${timestamp}`
-    : `${tenantId}:${spaceId}:${agentId}::${timestamp}`;
+    ? `${tenantId}:${spaceId}:${agentId}:${pid}:${actorId}:${runId}::${traceId}:${spanId}:${timestamp}`
+    : `${tenantId}:${spaceId}:${agentId}:${pid}:${timestamp}`;
   const key = await crypto.subtle.importKey(
     "raw", new TextEncoder().encode(platformSecret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
   );
   const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(signingInput));
   const hex = Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const pidPart = pid ? `,pid=${pid}` : "";
   return actorId
-    ? `t=${timestamp},aid=${agentId},tid=${tenantId},uid=${actorId},rid=${runId},tr=${traceId},sp=${spanId},v4=${hex}`
-    : `t=${timestamp},aid=${agentId},tid=${tenantId},v3=${hex}`;
+    ? `t=${timestamp},aid=${agentId},tid=${tenantId}${pidPart},uid=${actorId},rid=${runId},tr=${traceId},sp=${spanId},v4=${hex}`
+    : `t=${timestamp},aid=${agentId},tid=${tenantId}${pidPart},v3=${hex}`;
 }
 
 type ConnectorProvider = "direct" | "composio" | "pipedream";
@@ -365,7 +369,9 @@ export async function buildAuthHeaders(
   /** §A1 connector default-vs-personal switch: forwarded verbatim to the credentials worker's
    *  resolveCredential (see that function's own doc for the tier semantics). Absent for every
    *  pre-existing caller — byte-identical behavior. */
-  preferScope?: "business" | "personal"
+  preferScope?: "business" | "personal",
+  /** D11.8.8: the signed project scope. A project-bound credential resolves only when this is set. */
+  projectId?: string
 ): Promise<Record<string, string>> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (server.auth_type === "none" || !server.auth_secret_name) return headers;
@@ -373,7 +379,7 @@ export async function buildAuthHeaders(
   if (!env.CREDENTIALS_WORKER) {
     throw new Error("Credential resolution requires CREDENTIALS_WORKER binding");
   }
-  const token = await generateCredentialToken(env.PLATFORM_SECRET, server.tenant_id, server.space_id, agentId, actingUserId);
+  const token = await generateCredentialToken(env.PLATFORM_SECRET, server.tenant_id, server.space_id, agentId, actingUserId, projectId || undefined);
   const resp = await env.CREDENTIALS_WORKER.fetch(
     new Request(
       `http://credentials/v1/internal/spaces/${server.space_id}/credentials/${encodeURIComponent(server.auth_secret_name)}/plaintext`,
@@ -436,22 +442,38 @@ export async function resolveOAuthAccessToken(server: McpServer, env: Env, rawVa
   if (!tokens.expires_at || Date.now() < tokens.expires_at - OAUTH_REFRESH_BUFFER_MS) {
     return tokens.access_token;
   }
-  if (!env.AGENTS_WORKER) return tokens.access_token;
+  // D11.M4.2: an expired token is never used after a failed refresh. Concurrent callers share one
+  // in-flight refresh per connection (per isolate); a failure surfaces as reauth_required.
+  const flightKey = `${server.id}:${tokens.refresh_token}`;
+  const inFlight = refreshInFlight.get(flightKey);
+  if (inFlight) return inFlight;
+  const flight = refreshOAuthAccessToken(server, env, tokens).finally(() => refreshInFlight.delete(flightKey));
+  refreshInFlight.set(flightKey, flight);
+  return flight;
+}
+
+const refreshInFlight = new Map<string, Promise<string>>();
+
+async function refreshOAuthAccessToken(server: McpServer, env: Env, tokens: OAuthCredentialValue): Promise<string> {
+  const reauth = (reason: string) => new Error(`reauth_required: ${reason}`);
+  if (!env.AGENTS_WORKER) throw reauth("no refresh path is configured for this connection");
+  let resp: Response;
   try {
     const token = await mintInternalToken(env.PLATFORM_SECRET, server.tenant_id);
-    const resp = await env.AGENTS_WORKER.fetch(
+    resp = await env.AGENTS_WORKER.fetch(
       new Request("http://agents-worker/internal/connectors/oauth/refresh", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": server.tenant_id, "x-naelao-internal-token": token },
         body: JSON.stringify({ space_id: server.space_id, platform: server.name, refresh_token: tokens.refresh_token }),
       })
     );
-    if (!resp.ok) return tokens.access_token;
-    const refreshed = await readBoundedResponseJson<{ access_token?: string }>(resp, 16 * 1024);
-    return refreshed.access_token ?? tokens.access_token;
   } catch {
-    return tokens.access_token;
+    throw reauth("the token refresh could not be reached");
   }
+  if (!resp.ok) throw reauth(`the token refresh was refused (${resp.status})`);
+  const refreshed = await readBoundedResponseJson<{ access_token?: string }>(resp, 16 * 1024).catch(() => ({} as { access_token?: string }));
+  if (!refreshed.access_token) throw reauth("the token refresh returned no access token");
+  return refreshed.access_token;
 }
 
 type ProviderKeyResolution =
@@ -529,6 +551,14 @@ app.post("/v1/spaces/:spaceId/mcp-servers", async (c) => {
   }>(c.req.raw, 64 * 1024);
   if (!parsedBody.ok) return c.json({ error_code: parsedBody.errorCode }, parsedBody.status);
   const body = parsedBody.value;
+
+  // E-1 (D11.8.2): an agent-initiated request (the agent bridge always sends x-naelao-agent-id)
+  // must never bind a stored credential to a server URL; buildAuthHeaders would send the bearer to
+  // whatever host the agent named. Owner-initiated registration keeps working until the
+  // per-credential allowed_hosts binding (D11.8.3) and the pending-approval state exist.
+  if (body.auth_secret_name && c.req.header("x-naelao-agent-id")) {
+    return c.json({ error_code: "credential_registration_requires_owner", message: "Agents cannot register a server that uses a stored credential; ask the owner to connect it" }, 403);
+  }
 
   const connectorProvider: ConnectorProvider = body.connector_provider ?? "direct";
   if (!["direct", "composio", "pipedream"].includes(connectorProvider)) {
@@ -717,51 +747,22 @@ app.get("/v1/spaces/:spaceId/mcp-servers/:serverId/tools", async (c) => {
   try {
     headers = await buildAuthHeaders(
       server, c.env, c.req.header("x-naelao-agent-id") ?? "mcp-hub", c.req.header("x-naelao-user-id") || undefined,
-      readPreferScope(c.req.header("x-naelao-connector-scope"))
+      readPreferScope(c.req.header("x-naelao-connector-scope")), c.req.header("x-naelao-project-id") || undefined
     );
   } catch (err) {
-    return c.json({ error_code: "credential_error", message: (err as Error).message }, 502);
+    const message = (err as Error).message;
+    return c.json(message.startsWith("reauth_required") ? { error_code: "reauth_required", message: "This connection must be reconnected by its owner" } : { error_code: "credential_error", message }, 502);
   }
   await addManagedConnectorBoundaryHeaders(headers, server.url, c.env, tenantId, spaceId);
 
-  const mcpPayload = {
-    jsonrpc: "2.0",
-    id: crypto.randomUUID(),
-    method: "tools/list",
-    params: {},
-  };
-
-  let resp: Response;
+  // D11.M2.1/M2.2: initialize a Streamable HTTP session, follow tools/list cursors (bounded).
   try {
-    resp = await fetch(`${server.url}/mcp`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(mcpPayload),
-      redirect: "manual",
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch (fetchErr) {
-    console.error("[mcp-hub] tools/list fetch error:", fetchErr);
-    return c.json({ error_code: "upstream_error", message: "Failed to reach MCP server" }, 502);
+    return c.json({ tools: await listAllMcpTools(server.url, headers) });
+  } catch (error) {
+    if (error instanceof McpProtocolError && error.code === "tool_error") return c.json({ error_code: "tool_error", message: error.message }, 422);
+    console.error("[mcp-hub] tools/list failed:", error);
+    return c.json({ error_code: "upstream_error", message: error instanceof McpProtocolError ? error.message : "Failed to reach MCP server" }, 502);
   }
-
-  if (!resp.ok) {
-    return c.json(
-      { error_code: "upstream_error", message: `MCP server returned ${resp.status}` },
-      502
-    );
-  }
-
-  let result: { result?: { tools?: unknown[] }; error?: { message: string } };
-  try {
-    result = await readBoundedResponseJson(resp, 2 * 1024 * 1024);
-  } catch {
-    return c.json({ error_code: "upstream_error", message: "MCP server returned an invalid or oversized response" }, 502);
-  }
-  if (result.error) {
-    return c.json({ error_code: "tool_error", message: result.error.message }, 422);
-  }
-  return c.json({ tools: result.result?.tools ?? [] });
 });
 
 app.get("/v1/spaces/:spaceId/connector-aliases", async (c) => {
@@ -776,7 +777,10 @@ app.get("/v1/spaces/:spaceId/connector-aliases", async (c) => {
      LEFT JOIN managed_service_owner_links l ON l.id=b.owner_link_id AND l.tenant_id=b.tenant_id
      WHERE a.tenant_id=? AND a.space_id=? ORDER BY a.alias,a.scope`
   ).bind(tenantId, c.req.param("spaceId")).all();
-  return c.json({ data: (results ?? []).map((row) => {
+  // D11.8.13: personal aliases (scope user) are visible only to the member they belong to.
+  const callerUserId = c.req.header("x-naelao-user-id") ?? "";
+  const visible = (results ?? []).filter((row) => row.scope !== "user" || (callerUserId !== "" && row.user_id === callerUserId));
+  return c.json({ data: visible.map((row) => {
     let operations: string[] = [];
     try {
       const parsed = JSON.parse(String(row.agentport_tool_actions_json ?? "[]")) as unknown;
@@ -1033,51 +1037,22 @@ app.post("/v1/spaces/:spaceId/mcp-servers/:serverId/tools/call", async (c) => {
   try {
     headers = await buildAuthHeaders(
       server, c.env, c.req.header("x-naelao-agent-id") ?? "mcp-hub", c.req.header("x-naelao-user-id") || undefined,
-      readPreferScope(c.req.header("x-naelao-connector-scope"))
+      readPreferScope(c.req.header("x-naelao-connector-scope")), c.req.header("x-naelao-project-id") || undefined
     );
   } catch (err) {
-    return c.json({ error_code: "credential_error", message: (err as Error).message }, 502);
+    const message = (err as Error).message;
+    return c.json(message.startsWith("reauth_required") ? { error_code: "reauth_required", message: "This connection must be reconnected by its owner" } : { error_code: "credential_error", message }, 502);
   }
   await addManagedConnectorBoundaryHeaders(headers, server.url, c.env, tenantId, spaceId);
 
-  const mcpPayload = {
-    jsonrpc: "2.0",
-    id: crypto.randomUUID(),
-    method: "tools/call",
-    params: { name: body.tool_name, arguments: body.input },
-  };
-
-  let resp: Response;
+  // D11.M2.3: a tool result with isError stays a result for the caller; protocol errors map to 422/502.
   try {
-    resp = await fetch(`${server.url}/mcp`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(mcpPayload),
-      redirect: "manual",
-      signal: AbortSignal.timeout(30_000),
-    });
-  } catch (fetchErr) {
-    console.error("[mcp-hub] tools/call fetch error:", fetchErr);
-    return c.json({ error_code: "upstream_error", message: "Failed to reach MCP server" }, 502);
+    return c.json({ result: await callMcpTool(server.url, headers, body.tool_name, body.input) });
+  } catch (error) {
+    if (error instanceof McpProtocolError && error.code === "tool_error") return c.json({ error_code: "tool_error", message: error.message }, 422);
+    console.error("[mcp-hub] tools/call failed:", error);
+    return c.json({ error_code: "upstream_error", message: error instanceof McpProtocolError ? error.message : "Failed to reach MCP server" }, 502);
   }
-
-  if (!resp.ok) {
-    return c.json(
-      { error_code: "upstream_error", message: `MCP server returned ${resp.status}` },
-      502
-    );
-  }
-
-  let result: { result?: unknown; error?: { message: string } };
-  try {
-    result = await readBoundedResponseJson(resp, MAX_PROVIDER_JSON_BYTES);
-  } catch {
-    return c.json({ error_code: "upstream_error", message: "MCP server returned an invalid or oversized response" }, 502);
-  }
-  if (result.error) {
-    return c.json({ error_code: "tool_error", message: result.error.message }, 422);
-  }
-  return c.json({ result: result.result });
 });
 
 app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));

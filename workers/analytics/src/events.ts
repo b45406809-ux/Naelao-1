@@ -1,5 +1,9 @@
 // G-H01: Analytics event schema and CF Analytics Engine write helper
 // Fulfills the append-only, 25M rows/day CF Analytics Engine write path.
+// The runtime registry, PII scrub and slot layout live in @naelao/analytics-schema (D19.8.2);
+// the EventType union below must match ANALYTICS_INGEST_EVENT_TYPES (drift-tested).
+
+import { decideIngest, writeIngestRecord } from "@naelao/analytics-schema";
 
 // ── Event types ───────────────────────────────────────────────────────────────
 
@@ -63,37 +67,16 @@ export interface AnalyticsEvent {
 //    blob4 = planTier       (empty string when absent)
 //    blob5 = JSON.stringify(metadata ?? {})
 
+/**
+ * Validates and writes one event (D19.8.2). Returns the ingest decision kind so callers can
+ * count unknown types and retry malformed ones. Validation and the PII scrub come from
+ * @naelao/analytics-schema; the slot layout is unchanged.
+ */
 export function writeEvent(
   dataset: AnalyticsEngineDataset,
   event: AnalyticsEvent
-): void {
-  // Validate metadata size — silently truncate to 5 pairs
-  let metadata = event.metadata ?? {};
-  const entries = Object.entries(metadata);
-  if (entries.length > 5) {
-    metadata = Object.fromEntries(entries.slice(0, 5));
-  }
-
-  dataset.writeDataPoint({
-    indexes: [
-      event.eventType,               // index1
-      event.tenantId,                // index2
-      event.spaceId ?? "",           // index3
-      event.sessionId ?? "",         // index4
-      event.userId ?? "",            // index5
-    ],
-    doubles: [
-      Date.now(),                    // double1 — timestamp unix ms
-      event.durationMs ?? 0,         // double2
-      event.tokenCount ?? 0,         // double3
-      event.rating ?? 0,             // double4
-    ],
-    blobs: [
-      event.errorCode ?? "",         // blob1
-      event.model ?? "",             // blob2
-      event.toolName ?? "",          // blob3
-      event.planTier ?? "",          // blob4
-      JSON.stringify(metadata),      // blob5
-    ],
-  });
+): "accept" | "unknown_event_type" | "malformed" {
+  const decision = decideIngest(event);
+  if (decision.kind === "accept") writeIngestRecord(dataset, decision.record);
+  return decision.kind;
 }

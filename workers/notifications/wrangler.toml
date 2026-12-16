@@ -8,6 +8,10 @@ compatibility_flags = ["nodejs_compat"]
 # downstream workers, so direct workers.dev reachability is a tenant-spoofing hole.
 workers_dev = false
 
+# D18.M3.4: apply-mode delivery reconciliation every 15 minutes.
+[triggers]
+crons = ["*/15 * * * *"]
+
 [[queues.consumers]]
 queue = "naelao-notifications-queue"
 max_batch_size = 10

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createFakeD1 } from "../stubs/d1-sqlite.js";
 import { app } from "../../workers/eval/src/index.js";
+import { mintInternalToken } from "@naelao/http";
 import type { Env } from "../../workers/eval/src/index.js";
 
 // §A1 Harness Excellence Phase HX3: workers/eval used to only ever judge a case's raw `input`
@@ -67,7 +68,9 @@ function makeEnv(db: ReturnType<typeof makeDb>, opts: { agentsWorker?: { fetch: 
 const execCtx = { waitUntil: (p: Promise<unknown>) => { void p; }, passThroughOnException() {} } as unknown as ExecutionContext;
 
 async function req(path: string, init: RequestInit, env: Env) {
-  return app.fetch(new Request(`https://eval.naelao.com${path}`, { ...init, headers: { "content-type": "application/json", "x-naelao-tenant-id": TENANT, ...(init.headers ?? {}) } }), env, execCtx);
+  // Every /evals route requires the router-issued internal HMAC (D19 hardening).
+  const token = await mintInternalToken(env.PLATFORM_SECRET, TENANT);
+  return app.fetch(new Request(`https://eval.naelao.com${path}`, { ...init, headers: { "content-type": "application/json", "x-naelao-tenant-id": TENANT, "x-naelao-internal-token": token, ...(init.headers ?? {}) } }), env, execCtx);
 }
 
 let fetchMock: ReturnType<typeof vi.fn>;

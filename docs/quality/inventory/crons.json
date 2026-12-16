@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml triggers.crons",
-    "rows": 40
+    "rows": 41
   },
   "crons": [
     {"worker":"agentport","scope":"production","script_name":"agentport-api-production (derived)","cron":"* * * * *"},
@@ -31,6 +31,7 @@
     {"worker":"knowledge","scope":"production","script_name":"naelao-knowledge-production (derived)","cron":"*/5 * * * *"},
     {"worker":"knowledge","scope":"staging","script_name":"naelao-knowledge-staging (derived)","cron":"*/5 * * * *"},
     {"worker":"knowledge","scope":"top-level","script_name":"naelao-knowledge","cron":"*/5 * * * *"},
+    {"worker":"notifications","scope":"top-level","script_name":"naelao-notifications","cron":"*/15 * * * *"},
     {"worker":"sandboxes","scope":"production","script_name":"naelao-sandboxes-production","cron":"*/5 * * * *"},
     {"worker":"sandboxes","scope":"staging","script_name":"naelao-sandboxes-staging","cron":"*/5 * * * *"},
     {"worker":"sandboxes","scope":"top-level","script_name":"naelao-sandboxes","cron":"*/5 * * * *"},

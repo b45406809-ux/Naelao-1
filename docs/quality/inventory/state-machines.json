@@ -2,9 +2,9 @@
   "_meta": {
     "source": "infra/migrations/*.sql CREATE TABLE / ALTER TABLE ADD COLUMN",
     "counts": {
-      "tables_with_state_columns": 198,
+      "tables_with_state_columns": 199,
       "outbox_tables": 9,
-      "with_check_values": 159
+      "with_check_values": 160
     },
     "limitations": ["allowed_values is null when no inline CHECK(col IN (...)) exists (enforced in code only)","later table rebuilds may change CHECK lists; the first definition seen in migration order is overwritten by later ones","transitions, triggers and reconcilers are not derived (NQA09)"]
   },
@@ -163,6 +163,7 @@
     {"table":"queue_events_log","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":"processed","defined_in":"0008_events_queue_log.sql"}],"migrations":["0008_events_queue_log.sql"]},
     {"table":"queue_health_checks","outbox":false,"state_columns":[{"column":"status","allowed_values":["unknown","incomplete","degraded"],"default":null,"defined_in":"0230_queue_health_observations.sql"}],"migrations":["0230_queue_health_observations.sql"]},
     {"table":"reseller_accounts","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","suspended"],"default":"active","defined_in":"0033_reseller_accounts.sql"}],"migrations":["0033_reseller_accounts.sql"]},
+    {"table":"run_timeline_steps","outbox":false,"state_columns":[{"column":"status","allowed_values":["ok","error"],"default":null,"defined_in":"0352_run_timeline_steps.sql"}],"migrations":["0352_run_timeline_steps.sql"]},
     {"table":"sandbox_agentport_operations","outbox":false,"state_columns":[{"column":"status","allowed_values":["pending","complete","unknown"],"default":null,"defined_in":"0213_sandbox_agentport_computer_shares.sql"}],"migrations":["0213_sandbox_agentport_computer_shares.sql"]},
     {"table":"sandbox_agentport_shares","outbox":false,"state_columns":[{"column":"status","allowed_values":["pending","active","revoking","revoked","unknown"],"default":null,"defined_in":"0213_sandbox_agentport_computer_shares.sql"}],"migrations":["0213_sandbox_agentport_computer_shares.sql"]},
     {"table":"sandbox_allocation_reconciliation_receipts","outbox":false,"state_columns":[{"column":"observed_state","allowed_values":["running","sleeping","deleted","error","unknown"],"default":null,"defined_in":"0176_phase6_erasure_reconciliation.sql"}],"migrations":["0176_phase6_erasure_reconciliation.sql"]},

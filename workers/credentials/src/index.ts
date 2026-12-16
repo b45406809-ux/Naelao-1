@@ -20,6 +20,7 @@ import { badRequest, errorResponse, forbidden, mintInternalToken, notFound, requ
 import { decryptAuthenticated, encryptAuthenticated, generateDek, unwrapDek, wrapDek, type EncryptedEnvelope } from "@naelao/crypto";
 import { Hono } from "hono";
 import { authorizeEgressRedirect, authorizeEgressUrl, isSpaceNetworkEgressDenied, readSpaceEgressPolicy, scanAndScrubEgress } from "@naelao/security";
+import { credentialHostAllowed, parseAllowedHostsJson } from "./credential-host-binding.js";
 
 const OPENROUTER_MODEL_ENDPOINTS = new Set([
   "/api/v1/chat/completions",
@@ -618,6 +619,8 @@ interface CredentialRow {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  /** JSON array of exact hostnames (migration pending); absent or null = unrestricted legacy row. */
+  allowed_hosts_json?: string | null;
 }
 
 export type CredentialResolvedTier = "business_override" | "project_bound" | "user" | "business_shared" | "product";
@@ -1274,6 +1277,10 @@ app.post("/v1/internal/spaces/:spaceId/outbound", async (c) => {
     resolved = await resolveCredential(c.env.PLATFORM_DB, spaceId, tenantId, credentialName, body.onBehalfOfUserId ?? null, tokenCheck.projectId ?? null);
   }
   if (!resolved || "notFoundReason" in resolved) throw notFound("Credential");
+  // D11.8.3: the bearer may only go to hosts its owner listed. Checked before decryption.
+  if (!credentialHostAllowed(parseAllowedHostsJson(resolved.row.allowed_hosts_json), approvedUrl)) {
+    return c.json({ error_code: "credential_host_denied", message: "This credential is not allowed for that destination host" }, 403);
+  }
   const secret = await decrypt(resolved.row.encrypted_value, resolved.row.iv, c.env, c.env.PLATFORM_DB, resolved.row.tenant_id, resolved.row.space_id, resolved.row);
 
   const supplied = new Headers(requestHeaders);

@@ -2,9 +2,11 @@
 // Dashboard clients connect to receive live session/agent events.
 import { verifyWsTicket } from "./ws-ticket.js";
 import { DurableObject } from "cloudflare:workers";
-import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError, verifyInternalTokenV2 } from "@naelao/http";
 import { restoreWsSessionMeta, type WsSessionMeta } from "./session-meta";
 import { blocksNodeEdit } from "./node-lease-gate";
+import { parseBroadcastAudience, socketMayReceive } from "./audience";
+import { SpaceEventLog } from "./event-log";
 
 interface Env {
   ENVIRONMENT: string;
@@ -52,6 +54,7 @@ interface BroadcastBody {
   spaceId?: string;
   event: string;
   data: unknown;
+  audience?: unknown;
 }
 
 interface UiActionEvent {
@@ -76,9 +79,11 @@ export class WsHubDO extends DurableObject<Env> {
   private sessions = new Map<WebSocket, WsSessionMeta>();
   private presence = new Map<string, PresenceState>();
   private persistTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly eventLog: SpaceEventLog;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.eventLog = new SpaceEventLog(ctx.storage.sql);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS presence (
       user_id TEXT PRIMARY KEY, file_path TEXT, cursor_line INTEGER, cursor_col INTEGER, last_seen INTEGER NOT NULL)`);
     for (const row of ctx.storage.sql.exec<PresenceState>("SELECT user_id, file_path, cursor_line, cursor_col, last_seen FROM presence")) {
@@ -115,6 +120,22 @@ export class WsHubDO extends DurableObject<Env> {
     );
     if (restored) this.sessions.set(ws, restored);
     return restored;
+  }
+
+  /** D20.M3.3: after a reconnect, send the events this socket may see after `rawLastSeq`, or one
+   * `resync_required` notice when the buffer no longer covers the gap. Audience is re-checked per event. */
+  private replayTo(ws: WebSocket, meta: WsSessionMeta, rawLastSeq: string): void {
+    const spaceId = meta.spaceId;
+    if (!spaceId) return;
+    const lastSeq = /^\d{1,12}$/.test(rawLastSeq) ? Number(rawLastSeq) : -1;
+    const result = this.eventLog.replay(spaceId, lastSeq);
+    if (result.kind === "resync_required") {
+      ws.send(JSON.stringify({ event: "resync_required", data: { spaceId, latestSeq: result.latestSeq } }));
+      return;
+    }
+    for (const logged of result.events) {
+      if (socketMayReceive(meta, spaceId, logged.audience)) ws.send(JSON.stringify({ event: logged.event, data: logged.data, seq: logged.seq }));
+    }
   }
 
   /** Dispatch a canvas action through the authenticated agent route and report the
@@ -227,6 +248,8 @@ export class WsHubDO extends DurableObject<Env> {
       const meta: WsSessionMeta = { tenantId, ...(spaceId !== undefined ? { spaceId } : {}), ...(userId ? { userId } : {}), ...(agentId ? { agentId } : {}), ...(sessionId ? { sessionId } : {}) };
       this.sessions.set(server, meta);
       server.serializeAttachment(meta);
+      const lastSeqParam = url.searchParams.get("lastSeq");
+      if (lastSeqParam !== null) this.replayTo(server, meta, lastSeqParam);
 
       server.addEventListener("close", () => {
         this.sessions.delete(server);
@@ -239,19 +262,38 @@ export class WsHubDO extends DurableObject<Env> {
     }
 
     if (url.pathname === "/broadcast" && request.method === "POST") {
-      // Internal endpoint: broadcast an event to all connections for this tenant.
-      // Validated by PLATFORM_SECRET so only internal workers can call this.
-      const incomingSecret = request.headers.get("x-naelao-platform-secret") ?? "";
-      const expectedSecret = this.env.PLATFORM_SECRET;
-      if (expectedSecret && incomingSecret !== expectedSecret) {
+      // Internal endpoint: broadcast an event to all connections for this tenant. D20.M3.2: the caller
+      // signs the tenant, method, path and exact body with the internal v2 MAC (constant-time, 60 s
+      // window). A missing secret fails closed; the raw platform secret is never accepted as a header.
+      const rawBody = await request.text();
+      const authorized = await verifyInternalTokenV2(
+        request.headers.get("x-naelao-internal-token") ?? undefined,
+        {
+          tenantId,
+          userId: "",
+          role: "",
+          method: request.method,
+          path: url.pathname + url.search,
+          body: rawBody,
+        },
+        this.env.PLATFORM_SECRET,
+      );
+      if (!authorized) {
         return new Response(JSON.stringify({ error: "forbidden" }), {
           status: 403,
           headers: { "Content-Type": "application/json" },
         });
       }
 
-      const body = await request.json<BroadcastBody>();
-      const payload = JSON.stringify({ event: body.event, data: body.data });
+      let body: BroadcastBody;
+      try { body = JSON.parse(rawBody) as BroadcastBody; }
+      catch { return Response.json({ error_code: "invalid_json" }, { status: 400 }); }
+      // D20.M3.2: a broadcast must name its Space; a missing Space never fans out to the whole tenant.
+      if (typeof body.spaceId !== "string" || !body.spaceId) {
+        return Response.json({ error_code: "space_id_required" }, { status: 400 });
+      }
+      const audience = parseBroadcastAudience(body.audience);
+      if (!audience.ok) return Response.json({ error_code: audience.reason }, { status: 400 });
       const targetSpaceId = body.spaceId;
 
       // Re-hydrate sessions from the Hibernation API if the DO woke from sleep
@@ -260,11 +302,14 @@ export class WsHubDO extends DurableObject<Env> {
         this.restoreSession(ws);
       }
 
+      // D20.M3.3: every accepted broadcast gets the next per-Space seq; the seq rides on the envelope.
+      const seq = this.eventLog.append(targetSpaceId, body.event, body.data, audience.audience);
+      const sequencedPayload = JSON.stringify({ event: body.event, data: body.data, seq });
       let sent = 0;
       for (const [ws, meta] of this.sessions) {
-        if (!targetSpaceId || meta.spaceId === targetSpaceId) {
+        if (socketMayReceive(meta, targetSpaceId, audience.audience)) {
           try {
-            ws.send(payload);
+            ws.send(sequencedPayload);
             sent++;
           } catch {
             this.sessions.delete(ws);

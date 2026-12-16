@@ -1,5 +1,7 @@
 // G-N01: Notifications worker — email + in-app notification consumer
-import { reconcileDeliveryAttempts } from "./delivery-reconciler.js";
+import { isNotificationKind } from "./catalogue.js";
+import { parseChannels } from "./preferences.js";
+import { reconcileDeliveryAttempts, type DeliveryReconcileReport } from "./delivery-reconciler.js";
 import { badRequest, errorResponse, mintInternalToken, requestId, requireInternalHmac, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError } from "@naelao/http";
 import { Hono, type Context } from "hono";
 import { checkSsrf, isSpaceNetworkEgressDenied } from "@naelao/security";
@@ -1292,9 +1294,21 @@ async function claimSynchronousNotification(
     ) VALUES (?,?,?,?,'attempt_ambiguous',1,1,NULL,NULL,'dispatch_in_progress',?,?,NULL,?)`)
     .bind(tenantId, notificationId, descriptor.channel, descriptor.provider, now, now, now).run();
   if (insert.meta.changes === 1) return { claimed: true, existing: null };
-  const existing = await env.PLATFORM_DB.prepare(`SELECT outcome,last_http_status,provider_receipt_id,failure_code
+  const readExisting = () => env.PLATFORM_DB.prepare(`SELECT outcome,last_http_status,provider_receipt_id,failure_code
       FROM notification_delivery_attempts WHERE tenant_id=? AND notification_id=? AND channel=? AND provider=?`)
     .bind(tenantId, notificationId, descriptor.channel, descriptor.provider).first<ExistingNotificationOutcome>();
+  const existing = await readExisting();
+  if (existing?.outcome === "not_sent") {
+    // D18.M3.1 (fixes D-021): a not_sent attempt made no provider call, so the same operation ID may dispatch
+    // again. The conditional UPDATE lets exactly one concurrent retry win the reclaim.
+    const reclaim = await env.PLATFORM_DB.prepare(`UPDATE notification_delivery_attempts
+        SET outcome='attempt_ambiguous',failure_code='dispatch_in_progress',last_http_status=NULL,provider_receipt_id=NULL,
+            attempt_count=attempt_count+1,last_attempt_at=?,accepted_at=NULL,updated_at=?
+        WHERE tenant_id=? AND notification_id=? AND channel=? AND provider=? AND outcome='not_sent'`)
+      .bind(now, now, tenantId, notificationId, descriptor.channel, descriptor.provider).run();
+    if (reclaim.meta.changes === 1) return { claimed: true, existing: null };
+    return { claimed: false, existing: (await readExisting()) ?? null };
+  }
   return { claimed: false, existing: existing ?? null };
 }
 
@@ -1377,6 +1391,8 @@ app.post("/internal/notify", async (c) => {
     message_thread_id?: string;
     /** Optional web_push alert kind (decision, failure, sign_in, credits, routine). */
     alert_kind?: string;
+    /** Optional catalogue kind (D18.M1.1). Unknown kinds are refused before any claim or egress. */
+    kind?: string;
   };
   try {
     const raw = await readBoundedRequestText(c.req.raw, MAX_NOTIFY_REQUEST_BYTES);
@@ -1387,6 +1403,7 @@ app.post("/internal/notify", async (c) => {
     if (error instanceof RequestBodyTooLargeError) return c.json({ error_code: "request_body_too_large" }, 413);
     return c.json({ error_code: "invalid_request_body" }, 400);
   }
+  if (body.kind !== undefined && !isNotificationKind(body.kind)) return c.json({ error_code: "unknown_notification_kind" }, 400);
   const notificationId = synchronousNotificationId(body.notification_id);
   if (!notificationId) return c.json({ error_code: "invalid_notification_id" }, 400);
   const descriptor = synchronousNotificationDescriptor(body.channel, c.env);
@@ -1568,6 +1585,53 @@ app.post("/internal/reconcile/delivery-attempts", async (c) => {
   });
   return c.json({ report }, 200, { "cache-control": "no-store" });
 });
+// D18.M2.1 per-user and Space-default channel preferences. Owner ids: a user id, or `space:<space_id>` for a
+// Space default. Only the router (through the internal token) reaches these routes.
+app.use("/internal/preferences/*", requireInternalHmac((c) => c.env.PLATFORM_SECRET ?? ""));
+function preferenceOwnerId(scope: string | undefined, id: string | undefined): string | null {
+  if (!id || !/^[A-Za-z0-9_.:-]{1,128}$/.test(id)) return null;
+  if (scope === "user") return id;
+  if (scope === "space") return `space:${id}`;
+  return null;
+}
+app.get("/internal/preferences/:scope/:id", async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  const ownerId = preferenceOwnerId(c.req.param("scope"), c.req.param("id"));
+  if (!tenantId || !ownerId) return c.json({ error_code: "invalid_preference_scope" }, 400);
+  const rows = await c.env.PLATFORM_DB.prepare(`SELECT kind, channels_json, muted_until, updated_at FROM notification_preferences
+      WHERE tenant_id = ? AND owner_id = ? ORDER BY kind`).bind(tenantId, ownerId).all<{ kind: string; channels_json: string; muted_until: string | null; updated_at: string }>();
+  return c.json({ preferences: (rows.results ?? []).map((row) => ({ kind: row.kind, channels: JSON.parse(row.channels_json) as unknown,
+    muted_until: row.muted_until, updated_at: row.updated_at })) });
+});
+app.put("/internal/preferences/:scope/:id/:kind", async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  const ownerId = preferenceOwnerId(c.req.param("scope"), c.req.param("id"));
+  const kind = c.req.param("kind");
+  if (!tenantId || !ownerId) return c.json({ error_code: "invalid_preference_scope" }, 400);
+  if (!isNotificationKind(kind)) return c.json({ error_code: "unknown_notification_kind" }, 400);
+  let body: { channels?: unknown; muted_until?: unknown };
+  try {
+    const parsed: unknown = JSON.parse(await readBoundedRequestText(c.req.raw, 4096));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("invalid_body");
+    body = parsed as typeof body;
+  } catch {
+    return c.json({ error_code: "invalid_request_body" }, 400);
+  }
+  const channels = parseChannels(body.channels);
+  if (!channels) return c.json({ error_code: "invalid_channels" }, 400);
+  if (body.muted_until !== undefined && body.muted_until !== null && (typeof body.muted_until !== "string" || !Number.isFinite(Date.parse(body.muted_until)))) {
+    return c.json({ error_code: "invalid_muted_until" }, 400);
+  }
+  const mutedUntil = typeof body.muted_until === "string" ? new Date(Date.parse(body.muted_until)).toISOString() : null;
+  const now = new Date().toISOString();
+  await c.env.PLATFORM_DB.prepare(`INSERT INTO notification_preferences (tenant_id, owner_id, kind, channels_json, muted_until, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(tenant_id, owner_id, kind) DO UPDATE SET channels_json = excluded.channels_json,
+        muted_until = excluded.muted_until, updated_at = excluded.updated_at`)
+    .bind(tenantId, ownerId, kind, JSON.stringify(channels), mutedUntil, now).run();
+  return c.json({ kind, channels, muted_until: mutedUntil, updated_at: now });
+});
+
 app.use("/internal/push/*", requireInternalHmac((c) => c.env.PLATFORM_SECRET ?? ""));
 app.get("/internal/push/config", (c) => {
   if (!c.env.WEB_PUSH_VAPID_PUBLIC_KEY) return c.json({ enabled: false, configured: false });
@@ -1625,7 +1689,18 @@ app.delete("/internal/push/subscription", async (c) => {
 app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));
 
 // ── Export ────────────────────────────────────────────────────────────────────
+// D18.M3.4: apply-mode reconciliation sweep, run by the */15 cron. Logs one summary line per sweep.
+export async function runDeliveryReconcileSweep(env: NotificationsEnv): Promise<DeliveryReconcileReport> {
+  const report = await reconcileDeliveryAttempts(env.PLATFORM_DB, { dryRun: false, olderThanMinutes: 15 });
+  console.log(JSON.stringify({
+    event: "notification_delivery_reconcile", dry_run: false, older_than_minutes: report.older_than_minutes,
+    scanned: report.scanned, abandoned: report.abandoned.length, ambiguous_total: report.ambiguous_total,
+  }));
+  return report;
+}
+
 export default {
   fetch: app.fetch,
   queue: queue as ExportedHandlerQueueHandler<NotificationsEnv>,
+  scheduled: (_controller, env, ctx) => { ctx.waitUntil(runDeliveryReconcileSweep(env)); },
 } satisfies ExportedHandler<NotificationsEnv>;

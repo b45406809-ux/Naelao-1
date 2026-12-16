@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mintInternalToken } from "@naelao/http";
 import { app } from "./index.js";
+
+// Every /evals route requires the router-issued internal HMAC (D19 hardening).
+const INTERNAL_TOKEN_A = await mintInternalToken("secret", "tenant-a");
 
 function testEnv(options: { activeSpace?: boolean; suite?: Record<string, unknown> } = {}) {
   const calls: string[] = [];
@@ -22,7 +26,7 @@ function testEnv(options: { activeSpace?: boolean; suite?: Record<string, unknow
 function post(body: string, headers: Record<string, string> = {}) {
   return app.request("/evals", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", ...headers },
+    headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-internal-token": INTERNAL_TOKEN_A, ...headers },
     body,
   }, testEnv().env);
 }
@@ -34,7 +38,7 @@ describe("eval suite ingress bounds", () => {
     const body = JSON.stringify({ name: "big", space_id: "space-a", cases: [], padding: "x".repeat(1024 * 1024) });
     const response = await app.request("/evals", {
       method: "POST",
-      headers: { "content-type": "application/json", "content-length": String(new TextEncoder().encode(body).length), "x-naelao-tenant-id": "tenant-a" },
+      headers: { "content-type": "application/json", "content-length": String(new TextEncoder().encode(body).length), "x-naelao-tenant-id": "tenant-a", "x-naelao-internal-token": INTERNAL_TOKEN_A },
       body,
     }, env);
     expect(response.status).toBe(413);
@@ -51,7 +55,7 @@ describe("eval suite ingress bounds", () => {
     const { env } = testEnv({ activeSpace: true, suite: { id: "suite-id", space_id: "space-a", tenant_id: "tenant-a", cases_json: "[]" } });
     const response = await app.request("/evals/suite-id/run", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a" },
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-internal-token": INTERNAL_TOKEN_A },
       body: "{bad json",
     }, env);
     expect(response.status).toBe(400);
@@ -61,7 +65,7 @@ describe("eval suite ingress bounds", () => {
     const { env, calls } = testEnv({ activeSpace: false });
     const response = await app.request("/evals", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a" },
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-internal-token": INTERNAL_TOKEN_A },
       body: JSON.stringify({ name: "suite", space_id: "space-b", cases: [{ input: "hello" }] }),
     }, env);
     expect(response.status).toBe(404);
@@ -73,7 +77,7 @@ describe("eval suite ingress bounds", () => {
     const { env, calls } = testEnv({ activeSpace: true });
     const response = await app.request("/evals", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a" },
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-internal-token": INTERNAL_TOKEN_A },
       body: JSON.stringify({ name: "  suite  ", space_id: "space-a", cases: [{ input: "hello", tags: ["smoke"] }] }),
     }, env);
     expect(response.status).toBe(201);
@@ -91,7 +95,7 @@ describe("eval suite ingress bounds", () => {
 
     const response = await app.request("/evals/suite-id/run", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a" },
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-internal-token": INTERNAL_TOKEN_A },
       body: JSON.stringify({ mode: "agent", session_id: "session-a" }),
     }, env);
 
@@ -116,7 +120,7 @@ describe("eval suite ingress bounds", () => {
 
     const response = await app.request("/evals/suite-id/run", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a" },
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-internal-token": INTERNAL_TOKEN_A },
       body: JSON.stringify({ mode: "agent", session_id: "session-a", trace_only: scenario !== "case opts out" }),
     }, env);
 
@@ -137,7 +141,7 @@ describe("eval suite ingress bounds", () => {
     vi.stubGlobal("fetch", judge);
     const response = await app.request("/evals/suite-id/run", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a" },
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-internal-token": INTERNAL_TOKEN_A },
       body: JSON.stringify({ mode: "text", trace_only: true }),
     }, env);
     expect(response.status).toBe(400);

@@ -13,8 +13,9 @@
 // (research finding: ~20% of "solved" SWE-bench entries are reward-hacked; a validation gate that
 // only pattern-matches text is not a real gate).
 import { Hono } from "hono";
-import { errorResponse, requestId, mintInternalToken, readBoundedRequestText, readBoundedResponseText, RequestBodyTooLargeError } from "@naelao/http";
+import { errorResponse, requestId, mintInternalToken, readBoundedRequestText, readBoundedResponseText, RequestBodyTooLargeError, requireInternalHmac } from "@naelao/http";
 import { callLlm } from "@naelao/llm-gateway";
+import { evaluateReleaseGate, type GateRun } from "./release-gate.js";
 import { DEFAULT_WORKING_MODEL } from "@naelao/billing-core";
 import {
   gradeTrace,
@@ -378,6 +379,11 @@ async function runAgentForCase(
 const app = new Hono<{ Bindings: Env }>();
 app.use("*", requestId);
 app.use("*", async (c, next) => { validateEnv(c.env); await next(); });
+// D19 hardening: every /evals route requires the internal HMAC the router sends on each proxied
+// request. Before this the tenant header alone was trusted. /health stays open for probes.
+const requireEvalInternal = requireInternalHmac((c) => (c.env as unknown as Env).PLATFORM_SECRET);
+app.use("/evals", requireEvalInternal);
+app.use("/evals/*", requireEvalInternal);
 app.get("/health", c => c.json({ status: "ok", service: "eval", env: c.env.ENVIRONMENT }));
 
 // Generate reviewable synthetic cases. This route never saves, runs, or certifies the output;
@@ -793,6 +799,40 @@ app.get("/evals/:id/results", async (c) => {
   ).bind(evalId, tenantId).all();
 
   return c.json({ data: results });
+});
+
+// ── GET /evals/:id/gate — release gate over two runs of one suite (D19.M3.4) ──
+// CI calls this with a baseline and a candidate run id. Both runs must belong to this suite and
+// tenant and sit in an active Space; judge-errored cases are excluded by the gate, not scored 0.
+app.get("/evals/:id/gate", async (c) => {
+  const { tenantId } = getCallerIdentity(c);
+  if (!tenantId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  const evalId = c.req.param("id");
+  const baselineId = c.req.query("baseline_run_id") ?? "";
+  const candidateId = c.req.query("candidate_run_id") ?? "";
+  if (!baselineId || !candidateId) {
+    return c.json({ error_code: "bad_request", message: "baseline_run_id and candidate_run_id are required" }, 400);
+  }
+  const loadRun = async (runId: string): Promise<GateRun | null> => {
+    const run = await c.env.PLATFORM_DB.prepare("SELECT id,space_id,model FROM eval_runs WHERE id=? AND suite_id=? AND tenant_id=?")
+      .bind(runId, evalId, tenantId).first<{ id: string; space_id: string; model: string }>();
+    if (!run || !await isActiveTenantSpace(c.env.PLATFORM_DB, tenantId, run.space_id)) return null;
+    const { results } = await c.env.PLATFORM_DB.prepare(
+      "SELECT case_index, score FROM eval_results WHERE run_id=? AND suite_id=? AND tenant_id=? ORDER BY case_index LIMIT 500"
+    ).bind(runId, evalId, tenantId).all<{ case_index: number; score: number | null }>();
+    return {
+      model: run.model ?? "",
+      cases: results.map((r) => ({ caseId: String(r.case_index), score: r.score })),
+    };
+  };
+  const baseline = await loadRun(baselineId);
+  const candidate = await loadRun(candidateId);
+  if (!baseline || !candidate) return c.json({ error_code: "not_found", message: "Run not found" }, 404);
+  return c.json({
+    baseline_run_id: baselineId,
+    candidate_run_id: candidateId,
+    ...evaluateReleaseGate(baseline, candidate),
+  });
 });
 
 app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));

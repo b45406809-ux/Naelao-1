@@ -36,8 +36,9 @@ describe("analytics tenant suspension gates", () => {
 
   it("rejects a suspended tenant before reading cached tenant metrics", async () => {
     const fixture = environment();
+    const token = await mintInternalToken("secret", "tenant");
     const response = await worker.fetch(new Request("https://analytics/metrics/tenant", {
-      headers: { "x-naelao-tenant-id": "tenant" },
+      headers: { "x-naelao-tenant-id": "tenant", "x-naelao-internal-token": token },
     }), fixture.env, {} as ExecutionContext);
     expect(response.status).toBe(404);
     expect(fixture.prepare.mock.calls[0]?.[0]).toContain("status = 'active'");

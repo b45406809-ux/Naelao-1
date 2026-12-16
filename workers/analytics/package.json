@@ -11,8 +11,9 @@
     "deploy:production": "wrangler deploy --env production"
   },
   "dependencies": {
-    "@naelao/types": "workspace:*",
+    "@naelao/analytics-schema": "workspace:*",
     "@naelao/http": "workspace:*",
+    "@naelao/types": "workspace:*",
     "hono": "^4.6.0"
   },
   "devDependencies": {

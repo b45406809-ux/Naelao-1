@@ -327,3 +327,47 @@ export class ActiveSpan {
 export function createTracer(config: TracingConfig, traceId: string): Tracer {
   return new Tracer(config, traceId);
 }
+
+// ── Trace propagation helpers (D19.8.4) ───────────────────────────────────────
+
+export interface TraceEnvelope {
+  traceId: string;
+  sampled?: boolean;
+}
+
+/**
+ * The trace a request belongs to: the incoming W3C traceparent when valid, otherwise a fresh trace
+ * id. Never throws, so an unparseable header cannot fail the request it arrived on.
+ */
+export function traceparentFor(request: Request | Headers): TraceEnvelope & { parentSpanId?: string } {
+  const headers = request instanceof Headers ? request : request.headers;
+  const incoming = parseTraceparent(headers.get("traceparent"));
+  if (incoming) {
+    return { traceId: incoming.traceId, sampled: incoming.sampled, parentSpanId: incoming.parentSpanId };
+  }
+  return { traceId: generateTraceId(), sampled: true };
+}
+
+/** Structural type of a service-binding Fetcher or a Durable Object stub. */
+export interface TraceableFetcher {
+  fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
+}
+
+/**
+ * Wraps an internal fetch target so every call carries the trace (D19.8.4). Each call gets its own
+ * child span id under the same trace id, and the x-trace-id header is set for consumers that read
+ * the legacy header. A traceparent the caller already set is left untouched.
+ */
+export function withTrace(target: TraceableFetcher, trace: TraceEnvelope): TraceableFetcher {
+  const sampled = trace.sampled ?? true;
+  return {
+    fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+      const request = new Request(input as RequestInfo, init);
+      if (!request.headers.has("traceparent")) {
+        request.headers.set("traceparent", formatTraceparent(trace.traceId, generateSpanId(), sampled));
+        request.headers.set("x-trace-id", trace.traceId.toLowerCase());
+      }
+      return target.fetch(request);
+    },
+  };
+}

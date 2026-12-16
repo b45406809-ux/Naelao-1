@@ -9,6 +9,7 @@ export interface CloudflareEmailPayload {
   subject: string;
   text: string;
   html: string;
+  headers?: Record<string, string>;
 }
 export interface CloudflareEmailBinding { send(message: CloudflareEmailPayload): Promise<{ messageId?: string } | undefined> }
 
@@ -54,7 +55,7 @@ export function plainTextFromHtml(html: string): string {
     .trim();
 }
 
-export function buildCloudflareEmail(env: EmailProviderEnv, input: { to: string; replyTo?: string | undefined; subject: string; html: string; text?: string }): CloudflareEmailPayload {
+export function buildCloudflareEmail(env: EmailProviderEnv, input: { to: string; replyTo?: string | undefined; subject: string; html: string; text?: string; headers?: Record<string, string> | undefined }): CloudflareEmailPayload {
   const subject = input.subject.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 998);
   return {
     from: parseFromAddress(env.EMAIL_FROM || DEFAULT_EMAIL_FROM),
@@ -63,6 +64,7 @@ export function buildCloudflareEmail(env: EmailProviderEnv, input: { to: string;
     subject,
     text: input.text ?? plainTextFromHtml(input.html),
     html: input.html,
+    ...(input.headers ? { headers: input.headers } : {}),
   };
 }
 
