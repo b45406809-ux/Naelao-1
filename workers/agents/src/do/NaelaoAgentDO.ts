@@ -1,3 +1,4 @@
+import { connect } from "cloudflare:sockets";
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
@@ -2211,6 +2212,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // Tier 1 Bash through the real just-bash interpreter (rollout flag, default off).
       justBashEnabled: (this.env as { JUST_BASH_ENABLED?: string }).JUST_BASH_ENABLED === "true",
       ...(this.env.SHELL_SQLITE ? { shellSqlite: this.env.SHELL_SQLITE } : {}),
+      egressConnector: connect as unknown as import("@naelao/security").SocketConnector,
       ...(templateMode ? { templateMode: resolveOperatingMode({ templateMode }).templateMode } : {}),
       platformSecret: this.env.PLATFORM_SECRET,
       ...(userId ? { userId } : {}),

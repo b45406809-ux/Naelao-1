@@ -47,6 +47,7 @@ export default defineConfig({
       ...packageAliases.map(([find, replacement]) => ({ find, replacement })),
       // Allow worker code that imports the CF runtime module to load under Node.
       { find: "cloudflare:workers", replacement: fileURLToPath(new URL("./stubs/cloudflare-workers.ts", import.meta.url)) },
+      { find: "cloudflare:sockets", replacement: fileURLToPath(new URL("./stubs/cloudflare-sockets.ts", import.meta.url)) },
       { find: "agents/voice", replacement: fileURLToPath(new URL("./stubs/agents-voice.ts", import.meta.url)) },
       { find: "agents", replacement: fileURLToPath(new URL("./stubs/agents.ts", import.meta.url)) },
       // Shell source uses this app-local alias; its components are imported by focused unit tests.

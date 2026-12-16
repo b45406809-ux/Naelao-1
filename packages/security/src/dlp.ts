@@ -1,4 +1,4 @@
-export type DlpRule = "credit_card" | "ssn" | "private_key";
+export type DlpRule = "credit_card" | "ssn" | "private_key" | "openrouter_key";
 
 export interface DlpFinding {
   rule: DlpRule;
@@ -24,6 +24,7 @@ export class EgressDlpBlockError extends Error {
 const SSN = /\b\d{3}-\d{2}-\d{4}\b/g;
 const PRIVATE_KEY =
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
+const OPENROUTER_KEY = /\bsk-or-(?:v\d+-)?[A-Za-z0-9_-]{32,}/g;
 const PAN_CANDIDATE = /(?:\d[ -]?){13,19}/g;
 const MAX_EGRESS_SCAN_CHARS = 1_000_000;
 const MAX_EGRESS_SCAN_DEPTH = 64;
@@ -65,6 +66,10 @@ export function scanAndScrubEgress<T>(
       let text = value.replace(PRIVATE_KEY, () => {
         hit("private_key");
         return "[REDACTED_PRIVATE_KEY]";
+      });
+      text = text.replace(OPENROUTER_KEY, () => {
+        hit("openrouter_key");
+        return "[REDACTED_OPENROUTER_KEY]";
       });
       text = text.replace(SSN, () => {
         hit("ssn");

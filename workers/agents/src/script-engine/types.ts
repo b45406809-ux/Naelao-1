@@ -1010,6 +1010,8 @@ export interface PlanState {
 
 /** Everything the engine needs from the host (NaelaoAgentDO) to operate. */
 export interface ScriptEngineEnv {
+  /** Pinned socket factory for shell curl (D14-04). Absent means shell curl fails closed. */
+  egressConnector?: import("@naelao/security").SocketConnector;
   /** `JUST_BASH_ENABLED === "true"`, resolved by the host. Tier 1 `Bash` then runs in the real just-bash interpreter
    * (heredocs, `mkdir -p`, full redirection, coreutils); anything it cannot run still escalates as before. */
   justBashEnabled?: boolean;

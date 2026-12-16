@@ -1,5 +1,7 @@
 export * from "./errors.js";
 export * from "./middleware.js";
+export * from "./internal-token-v2.js";
+export * from "./key-separation.js";
 export * from "./cors.js";
 export * from "./kv.js";
 export * from "./realtime.js";

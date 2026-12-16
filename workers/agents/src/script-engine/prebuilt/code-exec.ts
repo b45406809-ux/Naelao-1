@@ -40,6 +40,7 @@ import { publishWorkspaceBytesCas, readBytesWithHash, sha256Text } from "../r2-c
 import { VirtualCliDispatcher } from "../virtual-cli.js";
 import { createVaultProxy } from "../vault-proxy.js";
 import { checkSsrf, inspectMutation } from "@naelao/security";
+import { createShellEgress } from "../shell-egress.js";
 import { isDeclaredNativeCommand } from "../execution-ladder.js";
 import { assertWorkspaceFileAllowed, normalizeWorkspacePath } from "../workspace-paths.js";
 import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
@@ -264,7 +265,8 @@ async function runTier(
 export async function shellEgress(request: Request): Promise<Response> {
   const verdict = await checkSsrf(request.url);
   if (verdict.blocked) throw new Error(`curl: destination blocked (${verdict.reason ?? "policy"})`);
-  return fetch(request);
+  // No pinned connector is configured for this run, so the request is refused rather than sent unpinned (D14-04).
+  throw new Error("curl: egress unavailable (no pinned connector configured)");
 }
 
 const ISOLATE_IO_BYTES = 1_048_576;
@@ -476,7 +478,7 @@ async function runBash(
         } } : {}),
         isPlatformCommand: (name) => ctx.commands?.has(name) ?? false,
         guard: async (path) => { assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path); },
-        ...(ctx.env.airGappedOnly ? {} : { egress: shellEgress }),
+        ...(ctx.env.airGappedOnly ? {} : { egress: ctx.env.egressConnector ? createShellEgress({ connector: ctx.env.egressConnector }) : shellEgress }),
         extensions: shellExtensions(ctx, fileCallbacks.write),
         onFallback: (reason) => console.warn(`[shell] just-bash fallback reason=${reason} runner=${Boolean(ctx.env.codeRunner)} scope=${ctx.env.workspaceFileScope !== undefined} sqlite=${Boolean(ctx.env.shellSqlite)}`),
       });

@@ -4,6 +4,7 @@ import type { NaelaoJwtClaims } from "@naelao/types";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { forbidden, unauthorized } from "./errors.js";
+import { isInternalTokenV2, verifyInternalTokenV2 } from "./internal-token-v2.js";
 
 // Keep Context import used for module augmentation below
 type _CtxRef = Context;
@@ -124,7 +125,27 @@ export function requireInternalHmac(
     const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
     const token = c.req.header("x-naelao-internal-token");
     const secret = getSecret(c as unknown as { env: Record<string, string> });
-    const ok = tenantId && (await verifyInternalToken(token, tenantId, secret));
+    let ok = false;
+    if (tenantId && isInternalTokenV2(token)) {
+      // D14-07: v2 binds the identity, method, path and body of this exact request.
+      const url = new URL(c.req.url);
+      const body = await c.req.raw.clone().text();
+      ok = await verifyInternalTokenV2(
+        token,
+        {
+          tenantId,
+          userId: c.req.header("x-naelao-user-id") ?? "",
+          role: c.req.header("x-naelao-role") ?? "",
+          method: c.req.method,
+          path: url.pathname + url.search,
+          body,
+        },
+        secret
+      );
+    } else if (tenantId) {
+      // v1 (tenant and time only) is still accepted for one deploy; remove after every minter emits v2.
+      ok = await verifyInternalToken(token, tenantId, secret);
+    }
     if (!ok) {
       throw forbidden(
         "Missing or invalid internal token — this endpoint is not directly reachable"

@@ -403,6 +403,20 @@ describe("D14-03 guardedFetch: DLP on the outbound request (T0-4)", () => {
     expect(network.hops).toHaveLength(0);
   });
 
+  it("blocks an OpenRouter key in the body before any socket opens (T0-4)", async () => {
+    const network = fakeNetwork(() => http(200, {}, "x"));
+    const key = "sk-or-v1-" + "0123456789abcdef".repeat(4);
+    const error = await outcome(
+      guardedFetch(
+        "https://api.example.net/",
+        { method: "POST", body: JSON.stringify({ token: key }) },
+        options(network, { policy: { allowedHosts: ["api.example.net"] } })
+      )
+    );
+    expect(error).toBeInstanceOf(EgressDlpBlockError);
+    expect(network.hops).toHaveLength(0);
+  });
+
   it("does not block an ordinary order number", async () => {
     const network = fakeNetwork(() => http(200, {}, "ok"));
     const response = await guardedFetch(

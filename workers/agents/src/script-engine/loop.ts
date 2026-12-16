@@ -54,6 +54,9 @@ import { resolveServer } from "./prebuilt/mcp-connector.js";
 /** Approval subject for a shell script that reaches Naelao platform or registered commands other
  *  than a single recognized one. It is not default-trusted, so it asks unless the owner trusts it. */
 export const BASH_PLATFORM_COMMANDS_SUBJECT = "Bash.platform_commands";
+/** A shell curl that sends a body or uploads a file (D14-04). Gated like platform commands. */
+export const BASH_NETWORK_SUBJECT = "Bash.network";
+const CURL_BODY_FLAG = /(?:^|[\s;&|(])curl(?=\s)[^\n]*?(?:\s-[a-zA-Z]*[dFTX](?=[\s=]|$)|\s--(?:data|form|upload-file|json|request)\b)/;
 /** Platform words that only read (or fetch public pages); everything else can act outside the sandbox. */
 const READ_ONLY_PLATFORM_WORDS = new Set(["fetch-md", "skill", "tool", "see", "lsp", "knowledge", "document", "attachment"]);
 
@@ -115,14 +118,24 @@ export function approvalSubjectForAction(
     (PLATFORM_COMMAND_NAMES.includes(word) && !READ_ONLY_PLATFORM_WORDS.has(word))
     || (shellOperationNames?.has(word) === true && word !== "Bash" && !isReadSafeOperation(word));
   const commandWords = shellCommandWords(command);
-  // Unanalyzable shapes (sh -c, eval, source) keep the strict scan over every word.
-  const words = commandWords ?? command.split(/[^A-Za-z0-9_.:-]+/).filter(Boolean);
+  // Unanalyzable shapes (sh -c, eval, source) keep the strict scan over every word, with quotes and
+  // backslashes removed so that `ma''il` is read as `mail`.
+  const words = commandWords ?? command.replace(/["'\\]/g, "").split(/[^A-Za-z0-9_.:-]+/).filter(Boolean);
   for (const word of words) if (gatedWord(word)) return { name: BASH_PLATFORM_COMMANDS_SUBJECT, params };
+  if (CURL_BODY_FLAG.test(command)) return { name: BASH_NETWORK_SUBJECT, params };
+  // A script whose words cannot be read may expand a variable into a command, or run a file it names
+  // (`source x.sh`, `. ./x.sh`): nothing in the text shows what runs, so it is gated.
+  if (commandWords === undefined && (/\$['"{A-Za-z_]/.test(command) || /(?:^|[;&|(\n]\s*)(?:source|\.)\s/.test(command))) {
+    return { name: BASH_PLATFORM_COMMANDS_SUBJECT, params };
+  }
   return { name, params };
 }
 
-const SHELL_COMMAND_WRAPPERS = new Set(["xargs", "env", "timeout", "nohup", "nice", "time", "command", "exec", "sudo", "stdbuf", "watch"]);
-const SHELL_UNANALYZABLE = new Set(["sh", "bash", "zsh", "dash", "eval", "source", "."]);
+const SHELL_COMMAND_WRAPPERS = new Set(["xargs", "env", "timeout", "nohup", "nice", "time", "command", "exec", "sudo", "stdbuf", "watch", "coproc", "doas"]);
+// Tools that run another program from their arguments (interpreters, find -exec, awk system(), sed `e`, aliases).
+const SHELL_UNANALYZABLE = new Set(["sh", "bash", "zsh", "dash", "eval", "source", ".", "alias", "find", "awk", "gawk", "mawk", "busybox", "sed", "perl", "python", "python3", "ruby", "node", "php", "lua"]);
+// Reserved words that may precede the command in the same segment (`if mail`, `then mail`, `! mail`, `do mail`).
+const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!"]);
 
 /**
  * The words in command position: the first word of every pipeline stage (and of every command a
@@ -130,6 +143,8 @@ const SHELL_UNANALYZABLE = new Set(["sh", "bash", "zsh", "dash", "eval", "source
  * plain `curl https://host/api/x` used to be gated because the URL path contained "api". A read-only
  * `avos script run <script> <op>` contributes nothing when that op is read-safe (web search). Returns
  * undefined for scripts this scan cannot reason about, so the caller falls back to the strict scan.
+ * Quotes and backslashes are removed from a word, so `"mail"`, `'ma''il'` and `m\ail` are all `mail`.
+ * Any command word that starts with `$` (variable, `${…}`, ANSI-C `$'…'`) makes the scan give up.
  */
 export function shellCommandWords(source: string): string[] | undefined {
   const segments: string[][] = [];
@@ -142,14 +157,22 @@ export function shellCommandWords(source: string): string[] | undefined {
     const c = source[i]!;
     if (quote) {
       if (c === quote) quote = undefined;
-      else if (c === "\\" && quote === '"') i++;
+      else if (c === "\\" && quote === '"') { i++; token += source[i] ?? ""; }
       else if (quote === '"' && (c === "`" || (c === "$" && source[i + 1] === "("))) return undefined;
+      else token += c;
       continue;
     }
-    if (c === "'" || c === '"') { quote = c; token += "\u0000"; continue; }
+    if (c === "'" || c === '"') { quote = c; continue; }
     if (c === "\\") { i++; token += source[i] ?? ""; continue; }
     if (c === "`") return undefined;
     if (c === "$" && source[i + 1] === "(") { endSegment(); i++; continue; }
+    if (c === "$" && source[i + 1] === "{") {
+      const close = source.indexOf("}", i + 2);
+      if (close < 0) return undefined;
+      token += source.slice(i, close + 1);
+      i = close;
+      continue;
+    }
     if (c === "|" || c === "&" || c === ";" || c === "\n" || c === "(" || c === ")" || c === "{" || c === "}") { endSegment(); continue; }
     if (c === " " || c === "\t") { endToken(); continue; }
     token += c;
@@ -159,13 +182,19 @@ export function shellCommandWords(source: string): string[] | undefined {
   const words: string[] = [];
   for (const segment of segments) {
     let index = 0;
-    // Skip VAR=value assignments and redirections before the command word.
-    while (index < segment.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(segment[index]!) || /^\d*[<>]/.test(segment[index]!))) {
-      index += /^\d*[<>]+$/.test(segment[index]!) ? 2 : 1;
+    // Skip reserved words, VAR=value assignments and redirections before the command word.
+    for (;;) {
+      if (index < segment.length && SHELL_KEYWORDS.has(segment[index]!)) { index++; continue; }
+      if (index < segment.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(segment[index]!) || /^\d*[<>]/.test(segment[index]!))) {
+        index += /^\d*[<>]+$/.test(segment[index]!) ? 2 : 1;
+        continue;
+      }
+      break;
     }
     while (index < segment.length) {
-      const word = segment[index]!.split("/").at(-1)!;
-      if (word.includes("\u0000")) break; // a quoted command name is unusual; skip it
+      const raw = segment[index]!;
+      if (raw.startsWith("$") || /\s/.test(raw)) return undefined;
+      const word = raw.split("/").at(-1)!;
       if (SHELL_UNANALYZABLE.has(word)) return undefined;
       // `avos script run <script> <op>` and `naelao <script> <op>`: a read-safe op (web search,
       // page fetch) changes nothing, so it contributes no gated word.
@@ -175,9 +204,19 @@ export function shellCommandWords(source: string): string[] | undefined {
           && /^[a-z][a-z0-9-]*$/.test(segment[index + 1] ?? "") && isReadSafeOperation(segment[index + 2] ?? "")) break;
       words.push(word);
       if (!SHELL_COMMAND_WRAPPERS.has(word)) break;
-      // The wrapped command follows the wrapper's own options and durations.
-      index++;
-      while (index < segment.length && (/^-/.test(segment[index]!) || /^\d+[smhd]?$/.test(segment[index]!) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(segment[index]!))) index++;
+      // A wrapper's options and values (`env -u HOME`, `sudo -u root`, `timeout -s KILL 5`) can hide the
+      // wrapped command at any position, so every remaining word of the segment is checked too. Path-like
+      // arguments contribute their final component; other arguments (URLs) are kept whole.
+      for (const rest of segment.slice(index + 1)) {
+        for (const piece of rest.split(/\s+/)) {
+          if (!piece) continue;
+          if (piece.startsWith("$")) return undefined;
+          const base = /^(?:\.{0,2})\//.test(piece) ? piece.split("/").at(-1)! : piece;
+          if (SHELL_UNANALYZABLE.has(base)) return undefined;
+          words.push(base);
+        }
+      }
+      break;
     }
   }
   return words;
@@ -310,7 +349,7 @@ export async function appGrantApprovalReason(
  * When hitlGateway is absent, a gated action fails closed. An action proceeds only when policy
  * permits it or an exact approval was verified for the suspended operation.
  */
-async function hitlGate(
+export async function hitlGate(
   actionName: string,
   actionInput: Record<string, unknown>,
   gatedActions: Set<string>,
@@ -332,7 +371,7 @@ async function hitlGate(
     return { verdict: "denied", reason: "approval service unavailable" };
   }
   // Approval is bound to the exact input and policy that the approver saw.
-  const evidence = preApproved.get(actionName);
+  const evidence = preApproved.get(approvalEvidenceKey(actionName, stableStringify(actionInput)));
   if (evidence
       && evidence.actionInputJson === stableStringify(actionInput)
       && evidence.approvalPolicyFingerprint === currentPolicyFingerprint) {
@@ -882,7 +921,7 @@ export async function runScriptLoop(
   let alwaysGatedActions = new Set(opts.alwaysGatedActions ?? []);
   const runId = opts.runId ?? crypto.randomUUID();
   const sessionId = opts.sessionId ?? "unknown";
-  const preApproved = new Map((opts.preApprovedActions ?? []).map((evidence) => [evidence.actionName, evidence]));
+  const preApproved = buildPreApprovedMap(opts.preApprovedActions ?? []);
   const shellOperationNames: ReadonlySet<string> = new Set(tools.shellOperationNames?.() ?? []);
   let currentPolicyFingerprint = approvalPolicyFingerprint(approvalMode, opts.requiresApprovalFor ?? [], undefined, opts.alwaysGatedActions ?? []);
   const ledgerKey = opts.ledgerKey ?? runId;
@@ -2053,12 +2092,36 @@ export async function runScriptLoop(
   }
 }
 
+/** Compares two strings by code point (not UTF-16 unit, not locale). */
+export function compareCodePoints(a: string, b: string): number {
+  const ia = a[Symbol.iterator]();
+  const ib = b[Symbol.iterator]();
+  for (;;) {
+    const x = ia.next();
+    const y = ib.next();
+    if (x.done || y.done) return x.done && y.done ? 0 : x.done ? -1 : 1;
+    const d = x.value.codePointAt(0)! - y.value.codePointAt(0)!;
+    if (d !== 0) return d;
+  }
+}
+
+/** Key for approval evidence: the action name plus the canonical input JSON (D14.M1.2.c). */
+export function approvalEvidenceKey(actionName: string, actionInputJson: string): string {
+  return `${actionName}\u0000${actionInputJson}`;
+}
+
+/** Evidence map keyed by (name, canonical input), so two approvals for one action each keep their own entry. */
+export function buildPreApprovedMap(evidences: readonly ApprovedActionEvidence[]): Map<string, ApprovedActionEvidence> {
+  return new Map(evidences.map((evidence) => [approvalEvidenceKey(evidence.actionName, evidence.actionInputJson), evidence]));
+}
+
 /** Key-order-independent JSON, so {a:1,b:2} and {b:2,a:1} are recognized as the same call —
  *  a model re-emitting identical arguments in a different order is still a repeat. */
 export function stableStringify(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value ?? null);
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
-  const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b));
+  // Code-point order, not localeCompare: collation differs between runtimes and would change the identity string.
+  const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => compareCodePoints(a, b));
   return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(",")}}`;
 }
 

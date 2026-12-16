@@ -50,3 +50,4 @@ export {
   certifyStateDeltaArtifact,
   type StateDeltaConformanceReport,
 } from "./marketplace-conformance.js";
+export * from "./structured-limits.js";
