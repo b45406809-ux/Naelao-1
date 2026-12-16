@@ -1,3 +1,67 @@
+### 2026-12-16 — W2 LEAF LIST (goal Step 0; finish line for this goal)
+Spec: §12.1 wave table (line 6689) puts W2 = D14 + D01 + D02 + D15 ("zero-leak guarantee before collaboration grows"). Ordered work lists: D01.8 (line 909), D02.8 (line 1074), D14.8 (line 5688), D15.8 (line 5908). Leaves below are those ordered items. Status is from the component records and must be verified before closing.
+Status key: CLOSED(v) = closed, verified by tests this goal; READY = not built; PARTIAL = some code exists; DEPENDS = named dependency.
+
+D02 (Spaces membership), records `docs/quality/components/D02/`:
+- D02.W1 member role/suspend/DELETE — PARTIAL (record local: member-role-change 16/16). Verify then CLOSED(v).
+- D02.W2 leave with owned-bot blocking — PARTIAL (record local: member-leave 83/83 with suite). Verify then CLOSED(v).
+- D02.W3 members page actions (shell, T2 4 viewports) — READY.
+- D02.W4 sub-space owner-only role — READY.
+- D02.W5 oversight projection + route probe suite — READY.
+- D02.W6 D-045 abortable fetch helper — READY.
+- D02.W7 unify role vocabulary in packages/types — READY.
+- D02.W8 Space ownership transfer offer/accept — READY (may overlap D03 transfer code; verify).
+- D02.W9 misfiled catalog rows (lead) — READY.
+
+D01 (identity), records `docs/quality/components/D01/` (5 records D01-01..05, no status line):
+- D01.W1 neutral signup responses — verify against D01-01; likely READY.
+- D01.W2 login without active subscription — verify against D01-02; likely READY.
+- D01.W3 per-account login throttle — verify against D01-03.
+- D01.W4 tests for builder-password-reset-outbox — verify against D01-04.
+- D01.W5 magic-link token in URL fragment — verify against D01-05 (record name: whatsapp-magic-link-fragment).
+- D01.W6 cookie session + CSP — READY.
+- D01.W7 TOTP 2FA — READY.
+- D01.W8 OIDC Google (staging only; prod is owner-gated) — READY for staging; prod rollout = Blocked.
+- D01.W9 unify hashers/outbox into packages/auth — READY.
+- D01.W10 staging seed endpoint + personas — READY (check existing QA seed fixtures first).
+
+D14 (security), records `docs/quality/components/D14/` (status: M1 partial, M7 partial, M8 partial; M2–M6 not started):
+- D14-01 ws-gateway trust (workers_dev false, signed ticket) — READY.
+- D14-02 router strips x-naelao-* headers — READY.
+- D14-03 unified guardedFetch in packages/security — READY.
+- D14-04 shell curl through guardedFetch — DEPENDS D14-03.
+- D14-05 exfil taint check — DEPENDS D14-03.
+- D14-06 static rule: no non-literal fetch URL — READY.
+- D14-07 internal token v2 with dual-accept — READY.
+- D14-08 HKDF key separation — DEPENDS D14-07 (or independent; verify).
+- D14-09 approval authority = bot owner — READY.
+- D14-10 evidence map key + stableStringify ordering — READY.
+- D14-11 shellCommandWords bypass corpus — READY.
+- D14-12 envelope label fix + classifier behind flag — READY.
+- D14-13 split output moderation from injection regexes — READY.
+- D14-14 structured limits evaluator — READY (owner decision 6 is cited; treat as Ruling if unclear).
+- D14-15 RiskGuardDO behind flag — READY.
+- D14-16 tenant-predicate static check + SEC-TENANT suite — READY.
+- D14-17 delete or wire dead primitives (Ruling per item) — READY.
+- D14-18 account-wide CF token removal from workflows — Blocked: owner action (scoped token creation) under spec §9.1 exclusions.
+
+D15 (workspace/publishing), records `docs/quality/components/D15/` (M1–M7 partial):
+- D15-01 checkpoint cleanup on early return — READY (T0-1..3).
+- D15-02 fast-check reference model — READY.
+- D15-03 public action append-only + submissions — READY (MicroAppDO.ts).
+- D15-04 Desk Drop challenge/rate limit — READY.
+- D15-05 typed HKDF repository mount tokens — DEPENDS D14-08.
+- D15-06 artifact worker space↔tenant + 8-route tests — READY.
+- D15-07 portal-router proxy/headers/redirects — READY.
+- D15-08 history_truncated explicit — READY.
+- D15-09 publish preflight scan — READY.
+- D15-10 checkpoint timeline UI + restore (Playwright T2) — READY.
+- D15-11 hide stub viewports; Ruling R-D15-3 — READY.
+- D15-12 stream stages without base64 + WS-CHECKPOINT-LAT — READY (measurement is local).
+
+Totals: 49 leaves. Closed(v) candidates: 2 (D02.W1, D02.W2). Blocked: 1 (D14-18, owner action). DEPENDS: 3. READY: 43.
+Budget for this goal: 25 leaves closed or advanced. Next action: verify D02.W1 and D02.W2 with their tests, then D02.W3 (shell, T2 4 viewports).
+
 ### 2026-12-16 — W1–W9 PASS CHECKPOINT (not a completion; stop condition NOT met)
 Stop condition: "no ready leaf remains in W1–W9". NOT met. Ready leaves remain (D03.W4–W8, D01/D02/D10 open items, and W2–W9 leaves with no component record). This checkpoint records state only.
 
