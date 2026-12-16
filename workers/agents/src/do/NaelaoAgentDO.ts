@@ -1326,6 +1326,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       )
     `);
     this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS action_claims (ledger_key TEXT NOT NULL,action_name TEXT NOT NULL,params_hash TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(ledger_key,action_name,params_hash))`);
+    this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS planner_answer_publications (run_id TEXT PRIMARY KEY,published_at INTEGER NOT NULL)`);
     this.ctx.storage.sql.exec(`CREATE INDEX IF NOT EXISTS idx_action_ledger_age ON action_ledger(created_at)`);
 
     // Runs suspended at a HITL gate, waiting for a human. The checkpoint that makes an approval
@@ -14935,7 +14936,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   ): Promise<boolean> {
     // A delegated worker's session is internal (its result returns to the planner), not a chat.
     if (sessionId.startsWith("subagent-")) return true;
+    // Durable per-run marker: a repeated completion for the same planner run returns without
+    // publishing a second assistant message.
+    this.ensureInit();
     try {
+      if (runId && this.ctx.storage.sql.exec("SELECT 1 FROM planner_answer_publications WHERE run_id=?", runId).toArray().length > 0) return true;
       const response = await this.env.SPACES_WORKER.fetch(new Request(
         `http://spaces-worker/spaces/${spaceId}/sessions/${sessionId}/messages`,
         {
@@ -14952,6 +14957,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         console.error(JSON.stringify({ event: "assistant_answer_persist_failed", runId, sessionId, spaceId, status: response.status }));
         return false;
       }
+      if (runId) this.ctx.storage.sql.exec("INSERT INTO planner_answer_publications(run_id,published_at) VALUES(?,?) ON CONFLICT DO NOTHING", runId, Date.now());
       return true;
     } catch (err) {
       /* the answer was already returned to the caller; history is the only casualty */
