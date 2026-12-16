@@ -56,6 +56,7 @@ export const TIER_ONE_IDLE_TTL_MS = 14 * 86_400 * 1000;
 const PUBLIC_ACTION_TTL_MS = 15 * 60 * 1000;
 const PUBLIC_ACTION_RATE_WINDOW_MS = 60_000;
 const PUBLIC_ACTIONS_PER_CLIENT_WINDOW = 30;
+const PUBLIC_ACTION_SUBMISSIONS_LIST_LIMIT = 1000;
 const MAX_BUSINESS_ACTION_RECEIPTS = 10_000;
 const MAX_ARCHIVE_RESTORE_RECEIPTS = 10_000;
 const GADGET_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -80,6 +81,7 @@ const PLATFORM_TABLES = new Set([
   "public_page_publications",
   "public_page_takedowns",
   "public_page_action_rate_buckets",
+  "public_page_action_submissions",
   "consumed_public_action_nonces",
   "canvas_collaboration_events",
   "canvas_presence",
@@ -154,6 +156,9 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       CREATE TABLE IF NOT EXISTS consumed_public_action_nonces (nonce TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS public_page_action_rate_buckets (bucket_key TEXT NOT NULL, window_start INTEGER NOT NULL, request_count INTEGER NOT NULL,
         PRIMARY KEY(bucket_key, window_start));
+      CREATE TABLE IF NOT EXISTS public_page_action_submissions (submission_id TEXT PRIMARY KEY, slug TEXT NOT NULL, action TEXT NOT NULL,
+        action_key TEXT NOT NULL, payload_json TEXT NOT NULL, created_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS public_page_action_submissions_slug ON public_page_action_submissions(slug);
       CREATE TABLE IF NOT EXISTS canvas_collaboration_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id TEXT NOT NULL, kind TEXT NOT NULL, payload_json TEXT NOT NULL, created_at INTEGER NOT NULL
       );
@@ -234,6 +239,7 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       if (request.method === "DELETE" && url.pathname === "/page/unpublish") return await this.unpublishPage(request, url);
       if (request.method === "GET" && url.pathname === "/page/render") return await this.renderPublicPage(url);
       if (request.method === "POST" && url.pathname === "/page/action") return await this.submitPublicAction(request, url);
+      if (request.method === "GET" && url.pathname === "/page/submissions") return this.listPublicSubmissions(url);
       if (request.method === "GET" && url.pathname === "/api/storage") return this.readStorageUsage(request);
       if (request.method === "GET" && url.pathname === "/api/data") return this.readData(url);
       if (request.method === "POST" && url.pathname === "/api/data") return await this.writeData(request);
@@ -1436,12 +1442,24 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       this.ctx.storage.sql.exec("INSERT INTO consumed_public_action_nonces(nonce,expires_at) VALUES (?,?)", claims.nonce, claims.exp);
     } catch { return Response.json({ error: "public_action_token_replayed" }, { status: 409 }); }
     const now = new Date().toISOString();
+    // Append-only record of every accepted submission (D15-03, Ruling R-D15-2). The gadget_data row below
+    // remains the latest-value view for app reads; it is overwritten, the submission row is never changed.
+    this.ctx.storage.sql.exec("INSERT INTO public_page_action_submissions(submission_id,slug,action,action_key,payload_json,created_at) VALUES (?,?,?,?,?,?)",
+      crypto.randomUUID(), slug, action, claims.key, JSON.stringify(submitted), now);
     this.ctx.storage.sql.exec("INSERT INTO gadget_data(key,value_json,updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at", claims.key, JSON.stringify(submitted), now);
     this.ctx.storage.sql.exec("DELETE FROM consumed_public_action_nonces WHERE expires_at <= ?", Date.now());
     this.ctx.storage.sql.exec("DELETE FROM public_page_action_rate_buckets WHERE window_start < ?", windowStart - PUBLIC_ACTION_RATE_WINDOW_MS);
     this.ctx.storage.sql.exec(`DELETE FROM public_page_action_rate_buckets WHERE rowid IN (
       SELECT rowid FROM public_page_action_rate_buckets ORDER BY window_start DESC, request_count DESC LIMIT -1 OFFSET 5000)`);
     return Response.json({ accepted: true }, { status: 202 });
+  }
+
+  private listPublicSubmissions(url: URL): Response {
+    const slug = url.searchParams.get("slug") ?? "";
+    if (!pagePathPart(slug)) return Response.json({ error: "invalid_public_page_slug" }, { status: 400 });
+    const rows = [...this.ctx.storage.sql.exec<{ submission_id: string; action: string; payload_json: string; created_at: string }>(
+      "SELECT submission_id,action,payload_json,created_at FROM public_page_action_submissions WHERE slug = ? ORDER BY rowid LIMIT ?", slug, PUBLIC_ACTION_SUBMISSIONS_LIST_LIMIT)];
+    return Response.json({ submissions: rows.map((row) => ({ submissionId: row.submission_id, action: row.action, payload: JSON.parse(row.payload_json) as unknown, createdAt: row.created_at })) });
   }
 
   private readData(url: URL): Response {

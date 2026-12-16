@@ -2283,14 +2283,13 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
           if (old) { next.delete(change.path); totalBytes -= old.size; }
         } else {
           let bytes: Uint8Array;
-          try { bytes = unbase64(change.contentBase64); } catch { return fail("invalid_file_content"); }
-          if (bytes.byteLength > MAX_FILE_BYTES) return fail("workspace_file_limit_exceeded", 413);
+          try { bytes = unbase64(change.contentBase64); } catch { await this.discardUncommittedUpload(uploadIntentId, newlyStoredContentKeys); return fail("invalid_file_content"); }
+          if (bytes.byteLength > MAX_FILE_BYTES) { await this.discardUncommittedUpload(uploadIntentId, newlyStoredContentKeys); return fail("workspace_file_limit_exceeded", 413); }
           const hash = await sha256Hex(bytes);
           const objectKey = `${contentPrefix(current.scope)}${hash}`;
           const protectedUpload = await this.protectUpload(current.scope, uploadIntentId, objectKey);
           if (protectedUpload !== "ready") {
-            if (newlyStoredContentKeys.length) await this.env.SCRIPTS_R2!.delete(newlyStoredContentKeys);
-            await this.ctx.storage.delete(uploadIntentKey);
+            await this.discardUncommittedUpload(uploadIntentId, newlyStoredContentKeys);
             return protectedUpload === "erased" ? fail("workspace_erased", 410)
               : protectedUpload === "gc_busy" ? fail("workspace_gc_in_progress", 423)
                 : protectedUpload === "intent_limit" ? fail("workspace_upload_intent_limit", 413) : fail("workspace_scope_mismatch", 403);
@@ -2300,7 +2299,7 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
           if (uploaded) newlyStoredContentKeys.push(objectKey);
           if (!uploaded) {
             const found = await this.env.SCRIPTS_R2!.get(objectKey);
-            if (!found || await sha256Hex(new Uint8Array(await found.arrayBuffer())) !== hash) return fail("workspace_content_persist_failed", 503);
+            if (!found || await sha256Hex(new Uint8Array(await found.arrayBuffer())) !== hash) { await this.discardUncommittedUpload(uploadIntentId, newlyStoredContentKeys); return fail("workspace_content_persist_failed", 503); }
           }
           if (old) totalBytes -= old.size;
           totalBytes += bytes.byteLength;
@@ -2308,16 +2307,15 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
         }
         appliedPaths.push(change.path);
       }
-      if (next.size > MAX_ENTRIES) return fail("workspace_entry_limit_exceeded", 413);
-      if (totalBytes > MAX_WORKSPACE_BYTES) return fail("workspace_limit_exceeded", 413);
+      if (next.size > MAX_ENTRIES) { await this.discardUncommittedUpload(uploadIntentId, newlyStoredContentKeys); return fail("workspace_entry_limit_exceeded", 413); }
+      if (totalBytes > MAX_WORKSPACE_BYTES) { await this.discardUncommittedUpload(uploadIntentId, newlyStoredContentKeys); return fail("workspace_limit_exceeded", 413); }
       const encoded = canonicalManifest([...next.values()]);
       nextHash = await sha256Hex(new TextEncoder().encode(encoded));
       if (nextHash !== current.manifestHash) {
         const objectKey = manifestKey(current.scope, nextHash);
         const protectedUpload = await this.protectUpload(current.scope, uploadIntentId, objectKey);
         if (protectedUpload !== "ready") {
-          if (newlyStoredContentKeys.length) await this.env.SCRIPTS_R2!.delete(newlyStoredContentKeys);
-          await this.ctx.storage.delete(uploadIntentKey);
+          await this.discardUncommittedUpload(uploadIntentId, newlyStoredContentKeys);
           return protectedUpload === "erased" ? fail("workspace_erased", 410)
             : protectedUpload === "gc_busy" ? fail("workspace_gc_in_progress", 423)
               : protectedUpload === "intent_limit" ? fail("workspace_upload_intent_limit", 413) : fail("workspace_scope_mismatch", 403);
@@ -2326,7 +2324,7 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
         if (put) newlyStoredManifestKey = objectKey;
         if (!put) {
           const found = await this.env.SCRIPTS_R2!.get(objectKey);
-          if (!found || await sha256Hex(new Uint8Array(await found.arrayBuffer())) !== nextHash) return fail("manifest_persist_failed", 503);
+          if (!found || await sha256Hex(new Uint8Array(await found.arrayBuffer())) !== nextHash) { await this.discardUncommittedUpload(uploadIntentId, newlyStoredContentKeys); return fail("manifest_persist_failed", 503); }
         }
       } else status = "noop";
     }
@@ -2369,16 +2367,14 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
       }
       return { receipt };
     });
+    const uncommittedObjects = [...newlyStoredContentKeys, ...(newlyStoredManifestKey ? [newlyStoredManifestKey] : [])];
     if ("error" in committed) {
-      if (committed.error === "workspace_erased" || committed.error === "workspace_gc_in_progress") {
-        if (newlyStoredManifestKey) await this.env.SCRIPTS_R2!.delete(newlyStoredManifestKey);
-        if (newlyStoredContentKeys.length) await this.env.SCRIPTS_R2!.delete(newlyStoredContentKeys);
-        await this.ctx.storage.delete(uploadIntentKey);
-        return committed.error === "workspace_erased" ? fail("workspace_erased", 410) : fail("workspace_gc_in_progress", 423);
-      }
-      await this.ctx.storage.delete(uploadIntentKey);
+      await this.discardUncommittedUpload(uploadIntentId, uncommittedObjects);
+      if (committed.error === "workspace_erased") return fail("workspace_erased", 410);
+      if (committed.error === "workspace_gc_in_progress") return fail("workspace_gc_in_progress", 423);
       return fail(committed.error, committed.error === "workspace_migration_barrier_active" ? 423 : 409);
     }
+    if (committed.receipt.id !== publicationId) await this.discardUncommittedUpload(uploadIntentId, uncommittedObjects);
     await this.scheduleMetadataExpiry();
     return json({ publication: committed.receipt }, status === "conflicted" ? 409 : 200);
   }
@@ -2856,6 +2852,24 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
       await tx.put(key, { createdAt: new Date().toISOString(), objectKeys } satisfies WorkspaceUploadIntent);
       return "ready";
     });
+  }
+
+  /**
+   * Early-return cleanup for a checked publication (D15.M1.3, spec 5755-5770). Deletes the objects this
+   * checkpoint created and its upload intent. Objects still pinned by another in-flight intent are kept
+   * for that publication; anything else left behind is swept by GC.
+   */
+  private async discardUncommittedUpload(intentId: string, objectKeys: string[]): Promise<void> {
+    if (objectKeys.length) {
+      const ownKey = `upload-intent:${intentId}`;
+      const pinned = new Set<string>();
+      for (const [key, intent] of await this.ctx.storage.list<WorkspaceUploadIntent>({ prefix: "upload-intent:" })) {
+        if (key !== ownKey) for (const objectKey of intent.objectKeys ?? []) pinned.add(objectKey);
+      }
+      const deletable = objectKeys.filter((objectKey) => !pinned.has(objectKey));
+      if (deletable.length) await this.env.SCRIPTS_R2!.delete(deletable);
+    }
+    await this.ctx.storage.delete(`upload-intent:${intentId}`);
   }
 
   /**
