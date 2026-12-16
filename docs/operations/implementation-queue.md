@@ -1,3 +1,12 @@
+### 2026-12-16 — D03.W3 — remaining project_members reads reclassified (final checkpoint for this pass)
+Spec: §10 D03.W3 (line 1224) and D03.W1 ownership source. Checked the remaining reads in `workers/spaces/src/do/SpaceDO.ts`: lines ~11315 (legacy-share candidate membership), ~11569 (legacy-share preview membership), ~12684 (member role and assistant_mode lookup), plus membership-gating reads at ~10441, ~11392, ~11434, ~12439, ~12479 and ~12644.
+Finding: none of these is an owner-only check. They build membership sets or read role and assistant_mode for legacy sharing and access. Moving them to `projects.owner_user_id` would change behavior, so they are not a mechanical owner swap.
+Ruling: keep these reads on `project_members` until the legacy-sharing semantics are decided (spec D03.W3 retires the writes, not the reads of membership). Cost if wrong: a legacy-share conversion keeps using the membership rows, which are still written for the owner row only.
+Blocked: D03.W3 remaining reads and owner-row writes — resume condition: an owner ruling (or a spec clause) that defines what legacy project membership means once W3 retires writes; then migrate membership reads with their own tests.
+Closed in this pass: D03.W1 (creation test), D03.W2 (owner guard on local evidence), and the owner-authority part of D03.W3 (owner reads and transfer).
+Open leaves: D03.W3 (membership reads, visibility), D03.W4 transfer UI, W5–W8; D01, D02, D10 open items; W2–W9 unstarted leaves without component records.
+Next action: none ready without the ruling above. Other ready leaves in W2–W9 need component records from docs/quality/components/TEMPLATE.md before implementation.
+
 ### 2026-12-16 — CI check for `576aba1db` (D03.W3 owner-read migration)
 CI run `49810799230` (head `576aba1db`): completed failure. The only `FAIL` lines are the two known benchmark assertions in `unit/packages/model-benchmarks-and-effort.test.ts` ("the account's default working model carries our own REAL measured eval numbers" and "only records a per-run cost where one was actually measured"). Same as the baseline run `49810012893` on `350d3e92e`. Other log lines are stderr from tests that print handled errors (CHECK constraint, Analytics Engine 503, sourcemap warnings). No new failure. Label: CI.
 Staging "Deploy (launch stack)" run `49810799271` for `576aba1db`: in progress at this checkpoint; the `350d3e92e` deploy succeeded.
