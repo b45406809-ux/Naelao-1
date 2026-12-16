@@ -1,0 +1,35 @@
+// 11.G3: onboarding checklist state. The steps are the path to "a useful bot in under three minutes"; the caller
+// supplies done flags from real account state, this only summarises them.
+
+export interface OnboardingStep {
+  id: "create_bot" | "first_message" | "add_knowledge" | "connect_channel" | "invite_member";
+  label: string;
+  done: boolean;
+  optional?: boolean;
+}
+
+export interface OnboardingSummary {
+  done: number;
+  total: number;
+  percent: number;
+  next: OnboardingStep | null;
+  complete: boolean;
+}
+
+// Only required steps decide completion; optional steps are shown but never block "all set".
+export function summarizeOnboarding(steps: readonly OnboardingStep[]): OnboardingSummary {
+  const required = steps.filter((step) => !step.optional);
+  const done = required.filter((step) => step.done).length;
+  const total = required.length;
+  const percent = total === 0 ? 100 : Math.round((done / total) * 100);
+  const next = steps.find((step) => !step.done) ?? null;
+  return { done, total, percent, next, complete: total > 0 && done === total };
+}
+
+export const DEFAULT_ONBOARDING_STEPS: readonly Omit<OnboardingStep, "done">[] = [
+  { id: "create_bot", label: "Create a bot" },
+  { id: "first_message", label: "Send it a first message" },
+  { id: "add_knowledge", label: "Add a document it can answer from", optional: true },
+  { id: "connect_channel", label: "Connect a channel", optional: true },
+  { id: "invite_member", label: "Invite a teammate", optional: true },
+];

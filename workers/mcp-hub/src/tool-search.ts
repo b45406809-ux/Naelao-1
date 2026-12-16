@@ -1,0 +1,77 @@
+// D11.8.14 progressive disclosure for MCP tools. Above a threshold, the model receives one search tool and
+// looks up the catalogue entries it needs, instead of every tool's schema on every turn. Lexical scoring
+// (term overlap weighted by IDF over the catalogue) keeps this deterministic, free, and testable without a
+// model. A model-based or embedding ranker can replace `searchTools` later without changing callers.
+
+/** Above this many tools the catalogue is disclosed through search. */
+export const PROGRESSIVE_DISCLOSURE_THRESHOLD = 30;
+
+const MAX_QUERY_CHARS = 512;
+const MAX_QUERY_TERMS = 24;
+
+export interface ToolSummary {
+  name: string;
+  description: string;
+}
+
+export interface ToolIndex {
+  tools: ToolSummary[];
+  postings: Map<string, number[]>;
+  termCounts: Map<string, number>[];
+  lengths: number[];
+  averageLength: number;
+}
+
+export function shouldDiscloseProgressively(toolCount: number): boolean {
+  return toolCount > PROGRESSIVE_DISCLOSURE_THRESHOLD;
+}
+
+const tokenize = (text: string): string[] =>
+  text.toLowerCase().split(/[^a-z0-9]+/).filter(token => token.length > 1);
+
+export function buildToolIndex(tools: readonly ToolSummary[]): ToolIndex {
+  const postings = new Map<string, number[]>();
+  const termCounts: Map<string, number>[] = [];
+  const lengths: number[] = [];
+  tools.forEach((tool, docId) => {
+    // The name counts twice: it is the identifier the model is most likely to echo back.
+    const tokens = [...tokenize(tool.name), ...tokenize(tool.name), ...tokenize(tool.description)];
+    const counts = new Map<string, number>();
+    for (const token of tokens) counts.set(token, (counts.get(token) ?? 0) + 1);
+    termCounts.push(counts);
+    lengths.push(tokens.length);
+    for (const term of counts.keys()) {
+      const list = postings.get(term) ?? [];
+      list.push(docId);
+      postings.set(term, list);
+    }
+  });
+  const averageLength = lengths.length ? lengths.reduce((a, b) => a + b, 0) / lengths.length : 0;
+  return { tools: [...tools], postings, termCounts, lengths, averageLength };
+}
+
+/** BM25-style score over the index. Returns at most `limit` tools with a positive score, best first. */
+export function searchTools(index: ToolIndex, query: string, limit: number): ToolSummary[] {
+  const terms = [...new Set(tokenize(query.slice(0, MAX_QUERY_CHARS)))].slice(0, MAX_QUERY_TERMS);
+  if (terms.length === 0 || limit < 1 || index.tools.length === 0) return [];
+  const k1 = 1.2;
+  const b = 0.75;
+  const total = index.tools.length;
+  const scores = new Map<number, number>();
+  for (const term of terms) {
+    const docs = index.postings.get(term);
+    if (!docs) continue;
+    const idf = Math.log(1 + (total - docs.length + 0.5) / (docs.length + 0.5));
+    for (const docId of docs) {
+      const tf = index.termCounts[docId]?.get(term) ?? 0;
+      const length = index.lengths[docId] ?? 0;
+      const norm = tf * (k1 + 1) / (tf + k1 * (1 - b + b * (index.averageLength ? length / index.averageLength : 1)));
+      scores.set(docId, (scores.get(docId) ?? 0) + idf * norm);
+    }
+  }
+  return [...scores.entries()]
+    .filter(([, score]) => score > 0)
+    .sort((a, b2) => b2[1] - a[1] || index.tools[a[0]]!.name.localeCompare(index.tools[b2[0]]!.name))
+    .slice(0, limit)
+    .map(([docId]) => index.tools[docId]!);
+}

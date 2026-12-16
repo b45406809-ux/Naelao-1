@@ -232,3 +232,4 @@ export * from "./execution-environments.js";
 export * from "./generative-ui.js";
 export * from "./ag-ui.js";
 export * from "./app-tools.js";
+export * from "./mention-parser.js";

@@ -1,6 +1,7 @@
 // G-N01: Notifications worker — email + in-app notification consumer
-import { isNotificationKind } from "./catalogue.js";
+import { isNotificationKind, type NotificationKind } from "./catalogue.js";
 import { parseChannels } from "./preferences.js";
+import { checkDispatchGate } from "./dispatch-gate.js";
 import { CHANNEL_MAX_LENGTH, splitForChannel, type OutboundChannel } from "./channel-format.js";
 import { reconcileDeliveryAttempts, type DeliveryReconcileReport } from "./delivery-reconciler.js";
 import { badRequest, errorResponse, mintInternalToken, requestId, requireInternalHmac, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError } from "@naelao/http";
@@ -1499,6 +1500,24 @@ app.post("/internal/notify", async (c) => {
       return notSent("scope_check_unavailable", 503);
     }
     if (!activeSpace) return notSent("space_inactive");
+  }
+
+  // D18.8.2 / D18.8.3: a catalogue kind honours the user's and Space's channel choices, mutes and quiet
+  // hours before any egress. A deferral returns the instant the quiet window ends; the caller re-queues.
+  if (body.kind !== undefined && typeof body.user_id === "string" && body.user_id) {
+    const gate = await checkDispatchGate(c.env.PLATFORM_DB, {
+      tenantId, userId: body.user_id, spaceId: body.space_id ?? null,
+      kind: body.kind as NotificationKind, channel: descriptor.channel, now: new Date(),
+    });
+    if (!gate.allow) {
+      if (gate.reason === "quiet_hours") {
+        const outcomeRecorded = await record("not_sent", { failureCode: "quiet_hours" });
+        return c.json({ delivered: false, outcome: "not_sent", channel: descriptor.channel,
+          notification_id: notificationId, reason: "quiet_hours", deliver_after: gate.deliverAfter,
+          outcome_recorded: outcomeRecorded }, 409);
+      }
+      return notSent(gate.reason);
+    }
   }
 
   if (descriptor.channel === "email") {

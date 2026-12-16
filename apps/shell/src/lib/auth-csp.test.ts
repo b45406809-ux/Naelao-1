@@ -36,6 +36,8 @@ describe("shell Content-Security-Policy (D01.M3.1)", () => {
     const directives = parsePolicy(csp ?? "");
     const scriptSrc = directives.get("script-src") ?? [];
     expect(scriptSrc).toContain("'self'");
+    expect(scriptSrc.some((token) => token.startsWith("'nonce-"))).toBe(true);
+    expect(scriptSrc).not.toContain("'unsafe-inline'");
     expect(scriptSrc).not.toContain("*");
     expect(scriptSrc).not.toContain("'unsafe-eval'");
     expect(directives.get("object-src")).toEqual(["'none'"]);

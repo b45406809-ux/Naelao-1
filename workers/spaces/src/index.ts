@@ -69,6 +69,7 @@ import { registerPlanClassRoutes } from "./routes/plan-classes.js";
 import { registerNotificationPreferenceRoutes } from "./routes/notification-preferences.js";
 import { insertScheduledJobRow } from "./scheduled-job-dao.js";
 import { registerBotAppGrantRoutes } from "./routes/bot-app-grants.js";
+import { registerScheduledJobRevisionRoutes } from "./routes/scheduled-job-revisions.js";
 import { registerWorkflowTemplateRoutes, resolveWorkflowTemplateJob } from "./routes/workflow-templates.js";
 import { registerSpacePlanRoutes, readPlanSubscription, initialPlanSubscription, parseConfig, enforcePlanGate, gateSettingsChange, shellPlanProjection, computerSettingsError } from "./routes/space-plan.js";
 import { registerDeskDropRoutes } from "./routes/desk-drop.js";
@@ -8786,6 +8787,8 @@ app.use("/spaces/:spaceId/connectors/status", requireSpaceMembership({ GET: "mem
 app.use("/spaces/:spaceId/connectors/connect", requireSpaceMembership({ POST: "member" }));
 // Per-bot app permissions ("Who can touch what"): after the connectors/* internal-HMAC gate above.
 registerBotAppGrantRoutes(app);
+// D09.8.6: Project-scoped schedules with revisions; the Project gate is the same automation check the create route uses.
+registerScheduledJobRevisionRoutes(app, { requireAutomationProject: requireAutomationProjectAccess });
 registerWorkflowTemplateRoutes(app);
 
 // Generic authenticated proxy to the agents worker (connectors) — mints a real internal token

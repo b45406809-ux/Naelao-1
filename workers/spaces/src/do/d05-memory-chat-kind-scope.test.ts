@@ -21,12 +21,12 @@ async function harness() {
 }
 
 describe("memory write scope uses the chat kind (D05.8.7)", () => {
-  it("stores a fact learned in an owner chat as personal, whatever its legacy tier", async () => {
+  it("stores a fact learned in an owner chat as bot memory, with its author recorded, whatever its legacy tier", async () => {
     const { learn, storage } = await harness();
     const response = await learn("owner-session");
-    expect(await response.json()).toMatchObject({ scope: "personal" });
-    expect(storage.sql.exec("SELECT owner_user_id FROM project_facts WHERE project_id='project'").toArray())
-      .toEqual([{ owner_user_id: "alice" }]);
+    expect(await response.json()).toMatchObject({ scope: "team" });
+    expect(storage.sql.exec("SELECT owner_user_id, visibility FROM project_facts WHERE project_id='project'").toArray())
+      .toEqual([{ owner_user_id: "alice", visibility: "bot" }]);
   });
 
   it("does not treat a group chat as personal even when its legacy tier is tier_4_scratchpad", async () => {

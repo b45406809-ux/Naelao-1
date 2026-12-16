@@ -3,6 +3,7 @@ import { executionProfileCreditsPerHour, isExecutionProfileName, minimumPlanForE
 import { errorResponse, mintInternalToken, parseBoundedInteger, requestId, requireInternalHmac, readBoundedRequestText, RequestBodyTooLargeError } from "@naelao/http";
 import { verifyArtifactCertificate, type ConformanceCertificate } from "@naelao/security";
 import { Hono } from "hono";
+import { buildListingSearch } from "./listing-search.js";
 
 interface Env {
   ENVIRONMENT: string;
@@ -156,12 +157,21 @@ app.get("/v1/marketplace", async (c) => {
   const offset = c.req.query("offset") === undefined
     ? (page - 1) * limit
     : parseBoundedInteger(c.req.query("offset"), 0, 0, 100_000);
-  const clauses = ["status = 'published'"]; const values: unknown[] = [];
-  if (c.req.query("category")) { clauses.push("category = ?"); values.push(c.req.query("category")); }
-  if (c.req.query("q")) {
-    clauses.push("(name LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\')");
-    const pattern = `%${c.req.query("q")!.slice(0, 256).replace(/[\\%_]/g, "\\$&")}%`; values.push(pattern, pattern);
+  // D17.8.3: free-text search goes through the FTS5 index; a query with no searchable words returns nothing.
+  const q = c.req.query("q") ?? "";
+  const category = c.req.query("category") ?? undefined;
+  const sortParam = c.req.query("sort");
+  const search = q ? buildListingSearch({ q, ...(category ? { category } : {}), ...(sortParam ? { sort: sortParam } : {}), limit, offset }) : null;
+  if (q && !search) return c.json({ data: [], meta: { total: 0, page, per_page: limit } });
+  if (search) {
+    const [rows, count] = await Promise.all([
+      c.env.PLATFORM_DB.prepare(search.listSql).bind(...search.listValues).all<Listing>(),
+      c.env.PLATFORM_DB.prepare(search.countSql).bind(...search.countValues).first<{ total: number }>(),
+    ]);
+    return c.json({ data: rows.results.map(publicListing), meta: { total: count?.total ?? 0, page, per_page: limit } });
   }
+  const clauses = ["status = 'published'"]; const values: unknown[] = [];
+  if (category) { clauses.push("category = ?"); values.push(category); }
   const where = clauses.join(" AND ");
   const sort = c.req.query("sort") === "rating" ? "avg_rating DESC" : c.req.query("sort") === "newest" ? "published_at DESC" : "install_count DESC";
   const [rows, count] = await Promise.all([

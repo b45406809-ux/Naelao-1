@@ -31,13 +31,14 @@ export interface WebhookQueue {
   ): Promise<void>;
 }
 
+// The queue carries identifiers and the body only. The destination URL and the
+// signing secret are loaded from the subscription store at delivery time, so
+// queue retention and logs never hold a signing secret.
 export interface WebhookQueueMessage {
   type: "webhook_delivery";
   delivery_id: string;
   subscription_id: string;
   tenant_id: string;
-  url: string;
-  secret: string;
   event_type: string;
   payload: string;
   attempt: number;
@@ -95,6 +96,18 @@ export async function verifyWebhookSignature(
   return diff === 0;
 }
 
+export interface LoadedWebhookSubscription {
+  url: string;
+  secret: string;
+  enabled: boolean;
+}
+
+// Resolves the current destination and secret for a queued delivery. Returning
+// null (subscription deleted) or enabled=false makes the delivery fail closed.
+export type SubscriptionLoader = (
+  msg: WebhookQueueMessage
+) => Promise<LoadedWebhookSubscription | null>;
+
 // Enqueue a webhook delivery
 export async function enqueueWebhook(
   queue: WebhookQueue,
@@ -120,8 +133,6 @@ export async function enqueueWebhook(
     delivery_id: deliveryId,
     subscription_id: subscription.id,
     tenant_id: subscription.tenant_id,
-    url: subscription.url,
-    secret: subscription.secret,
     event_type: eventType,
     payload: payloadStr,
     attempt: 1,
@@ -161,7 +172,8 @@ async function fetchWebhook(url: string, init: RequestInit): Promise<Response> {
 export async function deliverWebhook(
   msg: WebhookQueueMessage,
   queue: WebhookQueue,
-  db: D1Database
+  db: D1Database,
+  loadSubscription: SubscriptionLoader
 ): Promise<void> {
   if (
     !Number.isSafeInteger(msg.attempt) ||
@@ -170,15 +182,25 @@ export async function deliverWebhook(
   ) {
     throw new Error("invalid_webhook_attempt");
   }
+  const subscription = await loadSubscription(msg);
+  if (!subscription || !subscription.enabled) {
+    await db
+      .prepare(
+        "UPDATE webhook_deliveries SET status = 'failed', attempt_count = ?, next_attempt_at = NULL, last_response_status = NULL WHERE id = ?"
+      )
+      .bind(msg.attempt, msg.delivery_id)
+      .run();
+    return;
+  }
   const timestamp = Math.floor(Date.now() / 1000);
   const signature = await signWebhookPayload(
     msg.payload,
-    msg.secret,
+    subscription.secret,
     timestamp
   );
   let response: Response;
   try {
-    response = await fetchWebhook(msg.url, {
+    response = await fetchWebhook(subscription.url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

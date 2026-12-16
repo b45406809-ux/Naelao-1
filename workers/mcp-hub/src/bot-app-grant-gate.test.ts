@@ -39,7 +39,9 @@ const grant = (project: string, level: string, owner = "", tenant = "tenant-a"):
   ({ tenant_id: tenant, space_id: "space-a", app_key: "notion", owner_user_id: owner, project_id: project, level });
 
 async function call(db: D1Database, headers: Record<string, string>, path = "tools/call") {
-  const env: Env = { ENVIRONMENT: "test", PLATFORM_SECRET: "secret", COMPOSIO_API_KEY: "platform-key", PLATFORM_DB: db } as Env;
+  // D11.M3.3: a platform-key call is refused unless its usage is recorded, so the billing sink is healthy here.
+  const billingSink = { fetch: async () => Response.json({ recorded: true }, { status: 201 }) } as unknown as Fetcher;
+  const env: Env = { ENVIRONMENT: "test", PLATFORM_SECRET: "secret", COMPOSIO_API_KEY: "platform-key", PLATFORM_DB: db, BILLING_WORKER: billingSink } as Env;
   return worker.fetch!(new Request(`https://mcp/v1/spaces/space-a/mcp-servers/srv-1/${path}`, {
     method: path === "tools" ? "GET" : "POST",
     headers: {

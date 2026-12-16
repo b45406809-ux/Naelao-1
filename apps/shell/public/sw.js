@@ -27,3 +27,32 @@ self.addEventListener("notificationclick", (event) => {
     await self.clients.openWindow(target);
   })());
 });
+
+// D22.W12 / D22.M6.3: offline shell. Only the offline page and the install icon are precached. Navigations fall back to
+// the offline page when the network is down. API responses and build assets are never cached here: API data is
+// per-user and per-Space, so a shared cache could leak it across sessions.
+const OFFLINE_CACHE = "naelao-offline-v1";
+const OFFLINE_ASSETS = ["/offline.html", "/icons/icon.svg", "/manifest.webmanifest"];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(caches.open(OFFLINE_CACHE).then((cache) => cache.addAll(OFFLINE_ASSETS)));
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil((async () => {
+    for (const key of await caches.keys()) {
+      if (key !== OFFLINE_CACHE) await caches.delete(key);
+    }
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  if (request.method !== "GET" || request.mode !== "navigate") return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/_next/")) return;
+  event.respondWith(fetch(request).catch(() => caches.match("/offline.html", { cacheName: OFFLINE_CACHE })));
+});

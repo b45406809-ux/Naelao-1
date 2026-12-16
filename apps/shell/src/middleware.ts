@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { withShellCsp } from "./lib/auth-csp";
+import { generateCspNonce, shellContentSecurityPolicy, withShellCsp } from "./lib/auth-csp";
+
+type RouteInit = { request: { headers: Headers } };
 
 // Single-product mode: when NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG is set, the shell serves that product at
 // the root. "/x" is rewritten internally to "/p/<slug>/x", and old "/p/<slug>/x" links redirect to "/x"
@@ -14,13 +16,19 @@ function defaultProductBotRoute(pathname: string, prefix: string): string | null
   return null;
 }
 
-// D01.M3.1: every shell page response carries the CSP (see lib/auth-csp.ts).
+// D01.M3.1 / D22.W11: every shell page response carries a per-request nonce CSP and the security headers
+// (see lib/auth-csp.ts). The nonce is also sent to Next on the request so its inline scripts can use it.
 export function middleware(req: NextRequest) {
-  return withShellCsp(routeRequest(req));
+  const nonce = generateCspNonce();
+  const policy = shellContentSecurityPolicy(nonce);
+  const requestHeaders = new Headers(req.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("content-security-policy", policy);
+  return withShellCsp(routeRequest(req, { request: { headers: requestHeaders } }), policy);
 }
 
-function routeRequest(req: NextRequest) {
-  if (!SLUG) return NextResponse.next();
+function routeRequest(req: NextRequest, init: RouteInit) {
+  if (!SLUG) return NextResponse.next(init);
   const { pathname } = req.nextUrl;
   const prefix = `/p/${SLUG}`;
 
@@ -29,22 +37,22 @@ function routeRequest(req: NextRequest) {
     if (target) {
       const url = req.nextUrl.clone();
       url.pathname = target;
-      return NextResponse.rewrite(url);
+      return NextResponse.rewrite(url, init);
     }
     const url = req.nextUrl.clone();
     url.pathname = pathname.slice(prefix.length) || "/";
     return NextResponse.redirect(url, 308);
   }
-  if (pathname.startsWith("/p/")) return NextResponse.next();
+  if (pathname.startsWith("/p/")) return NextResponse.next(init);
 
   const url = req.nextUrl.clone();
   const botTarget = defaultProductBotRoute(pathname, prefix);
   if (botTarget) {
     url.pathname = botTarget;
-    return NextResponse.rewrite(url);
+    return NextResponse.rewrite(url, init);
   }
   url.pathname = pathname === "/" ? prefix : `${prefix}${pathname}`;
-  return NextResponse.rewrite(url);
+  return NextResponse.rewrite(url, init);
 }
 
 export const config = {

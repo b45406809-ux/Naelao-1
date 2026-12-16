@@ -122,6 +122,9 @@ import { LiveCanvasModelSelector } from "./live/LiveCanvasModelSelector";
 import { LiveProjectAvatar } from "./live/LivePage";
 import { LiveHeaderModelPicker } from "./chat/LiveHeaderModelPicker";
 import { PersistedActivitySequence } from "./chat/PersistedActivitySequence";
+import { ChatMessageList } from "./chat/ChatMessageList";
+import { ChatComposerFrame } from "./chat/ChatComposerFrame";
+import { GroupMemberBar } from "./chat/GroupMemberBar";
 import { authorLabel, consultThreadSummary, messagePreview, providerForModel } from "./chat/chat-message-helpers";
 import { isWorkspaceTab, renderUserMessage, workspaceTabIcon, type WorkspaceTab } from "./chat/chat-workspace-tabs";
 
@@ -2078,7 +2081,7 @@ export function Chat({
   const liveView = (
     <>
       <div role="status" aria-live="polite" data-testid="chat-reply-announcer" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>{replyAnnouncement}</div>
-      <div ref={liveListRef} className="chat-area lpc-list" role="log" aria-live="off" aria-relevant="additions" aria-label="Conversation">
+      <ChatMessageList ref={liveListRef}>
         {projectId && <ProjectPullRequestPanel spaceId={spaceId} projectId={projectId} session={session} />}
         {liveRows}
         {isLoading && streamingContent && (
@@ -2147,7 +2150,7 @@ export function Chat({
           </div>
         )}
         <div ref={endRef} />
-      </div>
+      </ChatMessageList>
       <div className="chat-input-area lpc-compose">
         {groupPublishDialog}
         {chatSessionId && (
@@ -2721,7 +2724,7 @@ export function Chat({
           <div ref={endRef} />
         </div>
 
-        <div className="chat-input-area">
+        <ChatComposerFrame>
           {chatSessionId && (
             <ContextUsageMeter
               spaceId={spaceId}
@@ -2733,23 +2736,13 @@ export function Chat({
             />
           )}
           {group && (
-            <div data-testid="group-member-bar" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "6px 12px", fontSize: 11.5, color: "var(--text3)" }}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                {group.members.map((member) => (
-                  <span key={member.projectId} style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--text2)" }}>
-                    <BotAvatar id={member.projectId} name={member.botName} size={18} />
-                    {member.botName} <span style={{ color: "var(--text3)" }}>· {member.projectName}</span>
-                  </span>
-                ))}
-              </span>
-              <span>{isLoading ? "Bots are replying…" : "@name to ask one bot; no mention = everyone replies in turn"}</span>
-              {canPublishGroupFile && (
-                <button type="button" onClick={() => void openGroupPublishDialog()} disabled={publishLoading}
-                  style={{ border: "1px solid var(--border)", borderRadius: 999, padding: "5px 10px", background: "var(--surface)", color: "var(--text1)", cursor: "pointer" }}>
-                  Share a bot file
-                </button>
-              )}
-            </div>
+            <GroupMemberBar
+              members={group.members}
+              isLoading={isLoading}
+              canPublishGroupFile={canPublishGroupFile}
+              publishLoading={publishLoading}
+              onSharePublish={() => void openGroupPublishDialog()}
+            />
           )}
           {group && threadId && group.rootProjectId && group.viewerBotId && <GroupExtensions spaceId={spaceId} threadId={threadId}
             botId={group.viewerBotId} hostBotId={group.rootProjectId} acceptedPreset={group.viewerAccessPreset ?? null} session={session} />}
@@ -2889,7 +2882,7 @@ export function Chat({
           {uploadNotice && <p style={{ fontSize: 11.5, color: "var(--text3)", marginTop: 4 }}>{uploadNotice}</p>}
           {backgroundNotice && <p style={{ fontSize: 11.5, color: "var(--text3)", marginTop: 4 }}>⏳ {backgroundNotice}</p>}
           <p className="disclaimer">AI-generated responses may be inaccurate.</p>
-        </div>
+        </ChatComposerFrame>
         </>)}
       </div>
 

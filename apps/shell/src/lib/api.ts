@@ -10,3 +10,4 @@ export * from "./api/spaces";
 export * from "./api/businesses";
 export * from "./api/knowledge";
 export * from "./api/runs";
+export * from "./api/billing";

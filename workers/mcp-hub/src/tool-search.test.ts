@@ -1,0 +1,45 @@
+// D11.8.14 progressive disclosure: above a tool-count threshold the model sees a search tool, not the full
+// catalogue. These tests pin the lexical index used by that search tool (no model call, no network).
+import { describe, expect, it } from "vitest";
+import { PROGRESSIVE_DISCLOSURE_THRESHOLD, buildToolIndex, searchTools, shouldDiscloseProgressively, type ToolSummary } from "./tool-search.js";
+
+const tools: ToolSummary[] = [
+  { name: "GMAIL_LIST_MESSAGES", description: "List messages in the Gmail inbox matching a query" },
+  { name: "GMAIL_SEND_EMAIL", description: "Send an email from the connected Gmail account" },
+  { name: "NOTION_CREATE_PAGE", description: "Create a page in a Notion workspace" },
+  { name: "SLACK_POST_MESSAGE", description: "Post a message to a Slack channel" },
+  { name: "HUBSPOT_CREATE_CONTACT", description: "Create a contact record in HubSpot CRM" },
+];
+
+describe("D11.8.14 progressive disclosure", () => {
+  it("discloses the full catalogue up to the threshold and switches to search above it", () => {
+    expect(shouldDiscloseProgressively(PROGRESSIVE_DISCLOSURE_THRESHOLD)).toBe(false);
+    expect(shouldDiscloseProgressively(PROGRESSIVE_DISCLOSURE_THRESHOLD + 1)).toBe(true);
+  });
+});
+
+describe("tool search index", () => {
+  const index = buildToolIndex(tools);
+
+  it("ranks the tool whose name and description match the request first", () => {
+    const top = searchTools(index, "send an email from gmail", 3);
+    expect(top[0]?.name).toBe("GMAIL_SEND_EMAIL");
+    expect(top.length).toBeLessThanOrEqual(3);
+  });
+
+  it("matches on name tokens, case and punctuation insensitively", () => {
+    expect(searchTools(index, "hubspot contact", 1)[0]?.name).toBe("HUBSPOT_CREATE_CONTACT");
+    expect(searchTools(index, "NOTION!!", 1)[0]?.name).toBe("NOTION_CREATE_PAGE");
+  });
+
+  it("returns nothing for a query with no overlap, and never more than the limit", () => {
+    expect(searchTools(index, "weather forecast", 5)).toEqual([]);
+    expect(searchTools(index, "message", 1)).toHaveLength(1);
+  });
+
+  it("ignores empty queries and caps oversized ones", () => {
+    expect(searchTools(index, "   ", 5)).toEqual([]);
+    const huge = "gmail ".repeat(5000);
+    expect(searchTools(index, huge, 2).length).toBeLessThanOrEqual(2);
+  });
+});

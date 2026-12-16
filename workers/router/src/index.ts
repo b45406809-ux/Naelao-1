@@ -1020,6 +1020,9 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // dynamic-then-static-suffix shape that has repeatedly corrupted this codebase's Hono route
   // tables (that risk lives in the spaces worker's own route table, not this plain regex list).
   /^\/spaces\/([^/]+)\/scheduled-jobs(\/[^/]+)?$/,
+  // D09.8.6: Project-scoped schedules with revisions. Creating or editing needs the bot owner or a
+  // Space admin, checked on the spaces worker against the Project (identity here, authorization there).
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/schedules(?:\/[^/]+(?:\/revisions\/[^/]+\/(?:approve|reject))?)?$/,
   // Phase 3 item 27/28: recent-fires history for a scheduled job — same auth floor as
   // scheduled-jobs itself (resolveEndUserSpaceRole on the spaces worker).
   /^\/spaces\/([^/]+)\/scheduled-job-runs$/,
@@ -2078,6 +2081,9 @@ api.all("/billing/checkout", proxyBilling);
 api.all("/billing/portal", proxyBilling);
 api.all("/billing/dunning-notifications", proxyBilling);
 api.all("/billing/notification-deliveries", proxyBilling);
+api.all("/billing/plans", proxyBilling);
+api.all("/billing/usage-alerts", proxyBilling);
+api.all("/billing/model-catalog", proxyBilling);
 
 // Builder/platform notifications are keyed by the verified platform JWT identity in
 // PLATFORM_DB. Keep them distinct from SpaceDO notifications and ProductUserDO inbox records;

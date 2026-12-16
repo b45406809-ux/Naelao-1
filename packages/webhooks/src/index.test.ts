@@ -1,11 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  type SubscriptionLoader,
   type WebhookQueueMessage,
   deliverWebhook,
   enqueueWebhook,
   signWebhookPayload,
   verifyWebhookSignature,
 } from "./index.js";
+
+const DEFAULT_URL = "https://8.8.8.8/webhook";
+// Build the test secret at runtime so no secret-shaped literal sits in source.
+const TEST_SECRET = "whsec_" + "unit-test-value";
+
+function loaderFor(url = DEFAULT_URL, enabled = true): SubscriptionLoader {
+  return vi.fn().mockResolvedValue({ url, secret: TEST_SECRET, enabled });
+}
 
 function databaseStub() {
   const statements: Array<{ sql: string; values: unknown[] }> = [];
@@ -31,8 +40,6 @@ const message: WebhookQueueMessage = {
   delivery_id: "delivery_1",
   subscription_id: "sub_1",
   tenant_id: "tenant_1",
-  url: "https://8.8.8.8/webhook",
-  secret: "secret",
   event_type: "space.created",
   payload: '{"id":"space_1"}',
   attempt: 1,
@@ -104,16 +111,60 @@ describe("outbound webhook delivery boundaries", () => {
     expect(send).toHaveBeenCalledOnce();
   });
 
+  it("keeps the signing secret and destination URL out of the queue message", async () => {
+    const { db } = databaseStub();
+    const send = vi.fn();
+    await enqueueWebhook(
+      { send },
+      db,
+      {
+        id: "sub_1",
+        tenant_id: "tenant_1",
+        url: "https://8.8.8.8/hook",
+        events: ["space.created"],
+        secret: TEST_SECRET,
+        enabled: true,
+        created_at: "now",
+      },
+      "space.created",
+      { id: "space_1" }
+    );
+    const queued = send.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(queued).not.toHaveProperty("secret");
+    expect(queued).not.toHaveProperty("url");
+    expect(JSON.stringify(queued)).not.toContain(TEST_SECRET);
+    expect(queued).toMatchObject({
+      delivery_id: expect.any(String),
+      subscription_id: "sub_1",
+      tenant_id: "tenant_1",
+    });
+  });
+
+  it("loads the destination and secret at delivery time and fails closed when the subscription is gone or disabled", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetch);
+    const loader = vi.fn().mockResolvedValue(null);
+    const { db, statements } = databaseStub();
+    const send = vi.fn();
+    await deliverWebhook(message, { send }, db, loader);
+    expect(loader).toHaveBeenCalledWith(message);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(statements[0]?.sql).toContain("status = 'failed'");
+
+    const disabled = loaderFor(DEFAULT_URL, false);
+    const second = databaseStub();
+    await deliverWebhook(message, { send }, second.db, disabled);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(second.statements[0]?.sql).toContain("status = 'failed'");
+  });
+
   it("rechecks the destination and refuses private targets without network dispatch", async () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
     const { db, statements } = databaseStub();
     const send = vi.fn();
-    await deliverWebhook(
-      { ...message, url: "http://127.0.0.1/admin" },
-      { send },
-      db
-    );
+    await deliverWebhook(message, { send }, db, loaderFor("http://127.0.0.1/admin"));
     expect(fetch).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
     expect(statements[0]?.sql).toContain("status = 'failed'");
@@ -128,7 +179,7 @@ describe("outbound webhook delivery boundaries", () => {
     );
     vi.stubGlobal("fetch", fetch);
     const { db, statements } = databaseStub();
-    await deliverWebhook(message, { send: vi.fn() }, db);
+    await deliverWebhook(message, { send: vi.fn() }, db, loaderFor());
     expect(fetch).toHaveBeenCalledOnce();
     expect(statements[0]?.sql).toContain("status = 'failed'");
   });
@@ -142,7 +193,7 @@ describe("outbound webhook delivery boundaries", () => {
     );
     const { db, statements } = databaseStub();
     const send = vi.fn();
-    await deliverWebhook(message, { send }, db);
+    await deliverWebhook(message, { send }, db, loaderFor());
     expect(send).toHaveBeenCalledWith(
       { ...message, attempt: 2 },
       { delaySeconds: 30 }
@@ -163,7 +214,7 @@ describe("outbound webhook delivery boundaries", () => {
       );
       const { db } = databaseStub();
       const send = vi.fn();
-      await deliverWebhook({ ...message, attempt }, { send }, db);
+      await deliverWebhook({ ...message, attempt }, { send }, db, loaderFor());
       expect(send).toHaveBeenCalledWith(
         { ...message, attempt: attempt + 1 },
         { delaySeconds }
@@ -175,7 +226,7 @@ describe("outbound webhook delivery boundaries", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("timeout")));
     const { db, statements } = databaseStub();
     const send = vi.fn();
-    await deliverWebhook({ ...message, attempt: 5 }, { send }, db);
+    await deliverWebhook({ ...message, attempt: 5 }, { send }, db, loaderFor());
     expect(send).not.toHaveBeenCalled();
     expect(statements[0]?.sql).toContain("status = 'failed'");
     expect(statements[0]?.values[0]).toBe(6);
@@ -187,7 +238,7 @@ describe("outbound webhook delivery boundaries", () => {
       vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
     );
     const { db, statements } = databaseStub();
-    await deliverWebhook(message, { send: vi.fn() }, db);
+    await deliverWebhook(message, { send: vi.fn() }, db, loaderFor());
     expect(statements[0]?.sql).toContain("status = 'delivered'");
     expect(statements[0]?.values).toEqual([
       1,

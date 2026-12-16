@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { applyMigrations, type SqlStorage } from "@naelao/db";
+import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
+import { SpaceDO, SPACE_DO_MIGRATIONS } from "./SpaceDO.js";
+
+// D05.M1.2.a-b / D05.8.6 at the DO level: contact facts are isolated per contact, owner facts reach customer
+// chats, and owner-only facts stay in the owner's own chat.
+function setup() {
+  const storage = createDOStorage();
+  applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
+  const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "d05-memory-visibility" } as never);
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await space.fetch(new Request(`http://space${path}`, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined }));
+    return { status: res.status, json: (await res.json()) as Record<string, unknown> & { data?: Array<Record<string, unknown>> } };
+  };
+  storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id,created_at) VALUES('p1','s1','Shop','public','active','a1','2026-01-01T00:00:00Z')");
+  storage.sql.exec("INSERT INTO project_members(project_id,user_id,role) VALUES('p1','owner1','owner')");
+  return { call };
+}
+
+const fact = (entity: string, attribute: string) => ({ entity, relation: "refund", attribute });
+const recall = (call: ReturnType<typeof setup>["call"], query: string) =>
+  call("GET", `/projects/p1/memory/facts?q=refund&limit=5&role_rank=3${query}`).then((r) => (r.json.data ?? []).map((row) => row.attribute));
+
+describe("D05.8.6 memory visibility in the Space DO", () => {
+  it("an owner-taught fact is recalled in a customer chat; a contact's own fact is not recalled for another contact", async () => {
+    const { call } = setup();
+    await call("POST", "/threads", { id: "owner", space_id: "s1", project_id: "p1", created_by: "owner1", thread_tier: "tier_4_scratchpad" });
+    await call("POST", "/threads", { id: "shop", space_id: "s1", project_id: "p1", created_by: null, thread_tier: "tier_2_task", thread_kind: "channel" });
+    await call("POST", "/projects/p1/memory/facts?role_rank=0&user_id=owner1&thread_id=owner", fact("shop", "refund window is 30 days"));
+    expect(await recall(call, "&thread_id=shop&user_id=customer-a&contact_id=c1")).toEqual(["refund window is 30 days"]);
+    const wrote = await call("POST", "/projects/p1/memory/facts?role_rank=0&user_id=customer-a&thread_id=shop&contact_id=c1", fact("order", "refund for order 123 is pending"));
+    expect(wrote.json.scope).toBe("contact");
+    expect(await recall(call, "&thread_id=shop&user_id=customer-a&contact_id=c1")).toEqual(expect.arrayContaining(["refund for order 123 is pending"]));
+    expect(await recall(call, "&thread_id=shop&user_id=customer-b&contact_id=c2")).toEqual(["refund window is 30 days"]);
+  });
+
+  it("an owner-only fact is not recalled in a customer chat", async () => {
+    const { call } = setup();
+    await call("POST", "/threads", { id: "owner", space_id: "s1", project_id: "p1", created_by: "owner1", thread_tier: "tier_4_scratchpad" });
+    await call("POST", "/threads", { id: "shop", space_id: "s1", project_id: "p1", created_by: null, thread_tier: "tier_2_task", thread_kind: "channel" });
+    await call("POST", "/projects/p1/memory/facts?role_rank=0&user_id=owner1&thread_id=owner&private=true", fact("policy", "internal discount code is staff only"));
+    expect(await recall(call, "&thread_id=shop&user_id=customer-a&contact_id=c1")).toEqual([]);
+    expect(await recall(call, "&thread_id=owner&user_id=owner1")).toEqual(["internal discount code is staff only"]);
+  });
+});

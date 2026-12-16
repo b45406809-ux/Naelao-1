@@ -3,9 +3,8 @@ import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.j
 import { SpaceDO } from "./SpaceDO.js";
 
 // D04.W4 / D04.M1.3 visibility probe for one message-bearing read: GET /threads/:id.
-// Expectations follow the spec's visibility rule per chat kind. Cases marked `it.fails` are known
-// mismatches with the current implementation: they pass while the defect exists and must be
-// flipped to `it` (and filed in docs/quality/defects.jsonl by the lead) when the defect is fixed.
+// Expectations follow the spec's visibility rule per chat kind (D04.M1.3). All cases are plain `it`:
+// the former known mismatches were fixed by the chat-kind gate in SpaceDO.getThread.
 // Personas: alice = creator / bot owner, bob = space member and project member, carol = space
 // admin (not a creator). Outsiders with no Space membership are refused by the spaces router's
 // requireSpaceMembership gate before the request reaches SpaceDO, so this DO-level probe covers
@@ -47,9 +46,6 @@ async function harness() {
 }
 
 const personas: Persona[] = ["alice", "bob", "carol"];
-// Known mismatches against D04.M1.3 with the current implementation (filed as defects by the lead).
-const knownMismatch = new Set(["owner-chat:bob", "owner-chat:carol", "customer-chat:bob"]);
-
 describe("D04 visibility probe: GET /threads/:id per chat kind and persona (D04.W4)", () => {
   for (const kind of kinds) {
     for (const persona of personas) {
@@ -61,8 +57,7 @@ describe("D04 visibility probe: GET /threads/:id per chat kind and persona (D04.
         const status = await statusFor(kind.id, persona);
         expect(status === 200).toBe(want);
       };
-      if (knownMismatch.has(`${kind.id}:${persona}`)) it.fails(name, run);
-      else it(name, run);
+      it(name, run);
     }
   }
 });

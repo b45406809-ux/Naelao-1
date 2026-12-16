@@ -109,10 +109,11 @@ describe("marketplace catalog routes", () => {
     const state = freshState([await certifiedListing()]);
     const response = await app.request("/v1/marketplace?q=50%25_off", {}, env(state));
     expect(response.status).toBe(200);
-    const listQuery = state.queries.find(query => query.sql.includes("FROM marketplace_listings WHERE"));
-    expect(listQuery?.sql).toContain("status = 'published'");
-    expect(listQuery?.sql).toContain("ESCAPE '\\'");
-    expect(listQuery?.values).toContain("%50\\%\\_off%");
+    const listQuery = state.queries.find(query => query.sql.includes("marketplace_listings_fts MATCH"));
+    expect(listQuery?.sql).toContain("l.status = 'published'");
+    expect(listQuery?.sql).not.toContain("LIKE");
+    // Each word is a quoted prefix term, so the wildcard characters are plain words, not patterns.
+    expect(listQuery?.values[0]).toBe('"50"* "off"*');
   });
 
   it("returns 404 for a listing that is not published", async () => {

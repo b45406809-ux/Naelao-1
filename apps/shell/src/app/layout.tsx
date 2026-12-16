@@ -7,7 +7,11 @@ import "./live-mobile.css";
 export const metadata: Metadata = {
   title: "Naelao",
   description: "Sign in to your product",
+  // D22.W12: installable PWA. The manifest and offline page live in public/.
+  manifest: "/manifest.webmanifest",
 };
+
+export const viewport = { themeColor: "#4f46e5" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

@@ -1,0 +1,13 @@
+{
+  "name": "Naelao",
+  "short_name": "Naelao",
+  "description": "Your bots, chats and business workspace.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#4f46e5",
+  "icons": [
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

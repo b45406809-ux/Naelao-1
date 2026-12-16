@@ -14,6 +14,9 @@ import "@/app/live-pages.css";
 import "@/app/live-bots.css";
 import { LiveProjectAvatar } from "@/components/live/LivePage";
 import { LiveIcon } from "@/components/live/icons";
+import { BotGroupInvitationsSection } from "@/components/bots/BotGroupInvitationsSection";
+import { BotOwnershipOffersSection } from "@/components/bots/BotOwnershipOffersSection";
+import { LegacySharingMigrationSection } from "@/components/bots/LegacySharingMigrationSection";
 import { subscribeLiveRun } from "@/lib/live-run-bus";
 
 type BotsFilter = "all" | "mine" | "groups" | "paused";
@@ -685,37 +688,13 @@ export default function ProjectBotsPage() {
                   </small>
                 </summary>
 
-                {groupInvitations.length > 0 && <section aria-label="Bot group invitations" className="lp-bx-sub">
-                  <h3>Invitations for your bots</h3>
-                  {groupInvitations.map((invitation) => <div key={invitation.id} className="lp-bx-line">
-                    <span><strong>{invitation.title ?? "Bot group"}</strong> · for {botGroupNameById.get(invitation.member_bot_id) ?? "your bot"} · requests {invitation.requested_preset.replaceAll("_", " ")}{invitation.requested_target ? ` for ${invitation.requested_target}` : ""}</span>
-                    <span className="lp-bx-row-actions">
-                      <select aria-label={`Access for ${botGroupNameById.get(invitation.member_bot_id) ?? "invited bot"}`} value={acceptedGroupPresets[invitation.id] ?? invitation.requested_preset} onChange={(event) => setAcceptedGroupPresets((current) => ({ ...current, [invitation.id]: event.target.value as BotGroupAccessPreset }))}>
-                        {acceptedPresetOptions(invitation).map((preset) => <option key={preset} value={preset}>Accept {preset.replaceAll("_", " ")}</option>)}
-                      </select>
-                      <button type="button" className="lp-bx-btn lp-bx-btn-dark lp-bx-btn-sm" disabled={groupActionId !== null} onClick={() => void respondToInvitation(invitation, true)}>{groupActionId === invitation.id ? "Saving…" : "Accept"}</button>
-                      <button type="button" className="lp-bx-btn lp-bx-btn-sm" disabled={groupActionId !== null} onClick={() => void respondToInvitation(invitation, false)}>Decline</button>
-                    </span>
-                  </div>)}
-                </section>}
+                <BotGroupInvitationsSection invitations={groupInvitations} botNameById={botGroupNameById} acceptedPresets={acceptedGroupPresets}
+                  acceptedPresetOptions={acceptedPresetOptions} actionId={groupActionId}
+                  onPresetChange={(id, preset) => setAcceptedGroupPresets((current) => ({ ...current, [id]: preset }))}
+                  onRespond={(invitation, accept) => void respondToInvitation(invitation, accept)} />
 
-                {ownershipTransfers.length > 0 && <section aria-label="Bot ownership offers" className="lp-bx-sub">
-                  <h3>Bot ownership offers</h3>
-                  {ownershipTransfers.map((transfer) => {
-                    const memberName = spaceMembers.find((member) => member.end_user_id === (transfer.direction === "incoming" ? transfer.from_user_id : transfer.to_user_id))?.display_name?.trim() || "a Space member";
-                    return <div key={transfer.id} className="lp-bx-line">
-                      <span>{transfer.direction === "incoming"
-                        ? <>Accept ownership of <strong>{transfer.bot_name}</strong> from {memberName}? Existing owner chats stay private to their creator, and accepted guest groups must invite the bot again.</>
-                        : <>Ownership offer for <strong>{transfer.bot_name}</strong> is waiting for {memberName}.</>}</span>
-                      <span className="lp-bx-row-actions">
-                        {transfer.direction === "incoming" ? <>
-                          <button type="button" className="lp-bx-btn lp-bx-btn-dark lp-bx-btn-sm" disabled={ownershipActionId !== null} onClick={() => void respondToOwnershipTransfer(transfer, "accept")}>{ownershipActionId === transfer.id ? "Saving…" : "Accept ownership"}</button>
-                          <button type="button" className="lp-bx-btn lp-bx-btn-sm" disabled={ownershipActionId !== null} onClick={() => void respondToOwnershipTransfer(transfer, "decline")}>Decline</button>
-                        </> : <button type="button" className="lp-bx-btn lp-bx-btn-sm" disabled={ownershipActionId !== null} onClick={() => void respondToOwnershipTransfer(transfer, "cancel")}>{ownershipActionId === transfer.id ? "Canceling…" : "Cancel offer"}</button>}
-                      </span>
-                    </div>;
-                  })}
-                </section>}
+                <BotOwnershipOffersSection transfers={ownershipTransfers} members={spaceMembers} actionId={ownershipActionId}
+                  onRespond={(transfer, action) => void respondToOwnershipTransfer(transfer, action)} />
                 {ownershipError && <p role="alert" className="lp-bx-error">{ownershipError}</p>}
 
                 {stewardReviews.length > 0 && (
@@ -808,30 +787,8 @@ export default function ProjectBotsPage() {
                   </div>)}
                 </section>}
 
-                {canDecideReviews && <section aria-label="Legacy bot sharing migration" className="lp-bx-sub">
-                  <h3>Legacy sharing migration</h3>
-                  {legacySharingLoadError ? <p role="alert" className="lp-bx-muted">Migration status is unavailable. Refresh the page and try again.</p>
-                    : !legacySharingPreview ? <output aria-live="polite" className="lp-bx-muted">Loading this Space’s migration status…</output>
-                      : legacySharingPreview.legacy_sharing_retired
-                        ? <output aria-live="polite" className="lp-bx-muted">Legacy sharing was retired for this Space. Owner chats stay private; {legacySharingPreview.open_quarantine_records} unresolved quarantine record{legacySharingPreview.open_quarantine_records === 1 ? "" : "s"} remain in private admin metadata.</output>
-                        : <>
-                          <p className="lp-bx-muted">
-                            {legacySharingPreview.candidate_projects} shared/public bot{legacySharingPreview.candidate_projects === 1 ? "" : "s"} and {legacySharingPreview.candidate_legacy_group_chats} legacy group chat{legacySharingPreview.candidate_legacy_group_chats === 1 ? "" : "s"} remain. Conversion creates owner-approved, read-only group invitations; ambiguous records are quarantined without exposing identities here.
-                          </p>
-                          <div className="lp-bx-row-actions">
-                            {(legacySharingPreview.candidate_projects > 0 || legacySharingPreview.candidate_legacy_group_chats > 0) && <button type="button" className="lp-bx-btn lp-bx-btn-sm" disabled={legacySharingAction} onClick={() => void runLegacySharingAction("convert")}>
-                              {legacySharingAction ? "Working…" : "Convert up to 20 records"}
-                            </button>}
-                            {legacySharingPreview.candidate_projects === 0 && legacySharingPreview.candidate_legacy_group_chats === 0 && <button type="button" className="lp-bx-btn lp-bx-btn-sm" disabled={legacySharingAction} onClick={() => void runLegacySharingAction("retire")}>
-                              {legacySharingAction ? "Retiring…" : "Retire legacy sharing"}
-                            </button>}
-                          </div>
-                          <p className="lp-bx-muted">
-                            Ready: {legacySharingPreview.ready_projects} bots, {legacySharingPreview.ready_legacy_group_chats} groups · {legacySharingPreview.open_quarantine_records} unresolved private quarantine record{legacySharingPreview.open_quarantine_records === 1 ? "" : "s"}
-                          </p>
-                          {legacySharingError && <p role="alert" className="lp-bx-error">{legacySharingError}</p>}
-                        </>}
-                </section>}
+                {canDecideReviews && <LegacySharingMigrationSection loadError={legacySharingLoadError} preview={legacySharingPreview}
+                  busy={legacySharingAction} error={legacySharingError} onAction={(action) => void runLegacySharingAction(action)} />}
               </details>
             )}
           </>

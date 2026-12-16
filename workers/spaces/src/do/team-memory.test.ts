@@ -23,12 +23,12 @@ const recall = (call: ReturnType<typeof setup>["call"], query: string) =>
   call("GET", `/projects/p1/memory/facts?q=launch%20date&limit=5&role_rank=3${query}`).then((r) => (r.json.data ?? []).map((row) => row.attribute));
 
 describe("personal and team bot memory", () => {
-  it("keeps a fact learned in a private chat to that person's private chats", async () => {
+  it("keeps a fact marked private in an owner chat to that person's owner chats", async () => {
     const { call } = setup();
     await call("POST", "/threads", { id: "mine", space_id: "s1", project_id: "p1", created_by: "collab1", thread_tier: "tier_4_scratchpad", session_id: "sess-mine" });
     await call("POST", "/threads", { id: "theirs", space_id: "s1", project_id: "p1", created_by: "owner1", thread_tier: "tier_4_scratchpad" });
     await call("POST", "/threads", { id: "group", space_id: "s1", project_id: "p1", created_by: "owner1", thread_tier: "tier_1_team" });
-    const wrote = await call("POST", "/projects/p1/memory/facts?role_rank=0&user_id=collab1&thread_id=mine", fact("friday launch date"));
+    const wrote = await call("POST", "/projects/p1/memory/facts?role_rank=0&user_id=collab1&thread_id=mine&private=true", fact("friday launch date"));
     expect(wrote.json.scope).toBe("personal");
     expect(await recall(call, "&user_id=collab1&thread_id=mine")).toEqual(["friday launch date"]);
     // Runs address the chat by its session id.
@@ -38,6 +38,15 @@ describe("personal and team bot memory", () => {
     expect(await recall(call, "")).toEqual([]);
     // A thread id the caller does not own cannot be used to read someone else's personal facts.
     expect(await recall(call, "&user_id=owner1&thread_id=mine")).toEqual([]);
+  });
+
+  it("an owner-chat fact without the private mark is bot memory, recallable in a group (D05.M1.2.a)", async () => {
+    const { call } = setup();
+    await call("POST", "/threads", { id: "mine", space_id: "s1", project_id: "p1", created_by: "collab1", thread_tier: "tier_4_scratchpad" });
+    await call("POST", "/threads", { id: "group", space_id: "s1", project_id: "p1", created_by: "owner1", thread_tier: "tier_1_team" });
+    const wrote = await call("POST", "/projects/p1/memory/facts?role_rank=0&user_id=collab1&thread_id=mine", fact("friday launch date"));
+    expect(wrote.json.scope).toBe("team");
+    expect(await recall(call, "&user_id=collab1&thread_id=group")).toEqual(["friday launch date"]);
   });
 
   it("applies an owner's group-chat fact at once and queues a collaborator's for review", async () => {

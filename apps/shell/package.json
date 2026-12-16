@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "test": "vitest run --config vitest.config.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "budgets": "node scripts/check-budgets.mjs"
   },
   "dependencies": {
     "@naelao/agent-sdk": "workspace:*",

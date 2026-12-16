@@ -1,0 +1,193 @@
+import { describe, expect, it } from "vitest";
+import { mintInternalToken } from "@naelao/http";
+import { createFakeD1 } from "../../../../tests/stubs/d1-sqlite.js";
+import { readFileSync } from "node:fs";
+import spacesWorker from "../index.js";
+
+// D09.8.6 / D09.M1.2, M1.6, M7.3: scheduled-job revisions over the Project-scoped schedules API.
+// T0-15 bot-authored or owner loosen -> pending, active unchanged; T0-16 owner approve -> active,
+// idempotent; T0-17 Space admin raising max_run_credits -> 403 owner_confirmation_required;
+// T0-58 member who owns the bot can create; T0-59 job id from another Project/tenant -> 404;
+// T0-6 approve a pending revision whose parent is no longer active -> 409 revision_stale.
+const secret = "scheduled-job-revisions-secret";
+const execCtx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+const migration = readFileSync(new URL("../../../../infra/migrations/0353_scheduled_job_revisions.sql", import.meta.url), "utf8");
+
+// Who may manage project-1 in the Space-side automation check (SpaceDO stub stands in for it).
+const managers = new Set(["bot-owner", "space-admin", "space-owner"]);
+
+function harness() {
+  const db = createFakeD1([
+    `CREATE TABLE spaces (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, status TEXT NOT NULL, name TEXT, spacetype_id TEXT, config_json TEXT, product_id TEXT)`,
+    `CREATE TABLE space_members (id TEXT PRIMARY KEY, space_id TEXT NOT NULL, tenant_id TEXT NOT NULL, end_user_id TEXT NOT NULL, role TEXT NOT NULL, suspended_at TEXT)`,
+    `CREATE TABLE product_end_users (product_space_id TEXT, end_user_id TEXT, erasure_started_at TEXT, deleted_at TEXT)`,
+    `CREATE TABLE scheduled_jobs (id TEXT PRIMARY KEY, space_id TEXT NOT NULL, tenant_id TEXT NOT NULL, project_id TEXT NOT NULL,
+      name TEXT NOT NULL, cron_expression TEXT NOT NULL, script_name TEXT NOT NULL, params TEXT NOT NULL DEFAULT '{}', agent_id TEXT,
+      goal TEXT, quiet_hours_start TEXT, quiet_hours_end TEXT, quiet_hours_timezone TEXT NOT NULL, approved_actions_json TEXT NOT NULL,
+      max_run_credits INTEGER NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+      created_by_user_id TEXT, workflow_template_id TEXT, seed_batch_id TEXT)`,
+  ]);
+  db.db.exec(migration);
+  db.db.exec("INSERT INTO spaces VALUES ('space-1','tenant-1','active','Team','launchpad',NULL,NULL)");
+  db.db.exec("INSERT INTO spaces VALUES ('space-2','tenant-2','active','Other','launchpad',NULL,NULL)");
+  db.db.exec(`INSERT INTO space_members VALUES
+    ('m1','space-1','tenant-1','space-owner','owner',NULL),
+    ('m2','space-1','tenant-1','space-admin','admin',NULL),
+    ('m3','space-1','tenant-1','bot-owner','member',NULL),
+    ('m4','space-1','tenant-1','other-member','member',NULL)`);
+  const doCalls: string[] = [];
+  const env = {
+    PLATFORM_DB: db,
+    PLATFORM_SECRET: secret,
+    SPACE_DO: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => {
+      const url = new URL(request.url);
+      doCalls.push(url.pathname);
+      if (url.pathname.includes("automation-access")) {
+        const user = url.searchParams.get("user_id") ?? "";
+        return managers.has(user) || user === "bot-owner" ? Response.json({ can_manage: true, project_id: "project-1" })
+          : Response.json({ error_code: "project_access_denied", message: "denied" }, { status: 403 });
+      }
+      return Response.json({ accepted: true });
+    } }) },
+  };
+  return { db, doCalls, env };
+}
+
+async function call(env: unknown, method: string, path: string, user: string, body?: unknown, tenant = "tenant-1") {
+  const headers: Record<string, string> = {
+    "content-type": "application/json", "x-naelao-tenant-id": tenant, "x-naelao-role": "product_end_user",
+    "x-naelao-user-id": user, "x-naelao-internal-token": await mintInternalToken(secret, tenant),
+  };
+  return spacesWorker.fetch(new Request(`https://spaces.test${path}`, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+  }), env as never, execCtx);
+}
+
+const base = "/spaces/space-1/projects/project-1/schedules";
+const createBody = {
+  name: "Digest", cron_expression: "0 9 * * *", goal: "Post the daily digest.", approved_actions: ["post.summary"],
+  max_run_credits: 10, enabled: false,
+};
+
+async function createJob(h: ReturnType<typeof harness>, user = "bot-owner") {
+  const response = await call(h.env, "POST", base, user, createBody);
+  expect(response.status).toBe(201);
+  const created = await response.json() as { id: string };
+  return created.id;
+}
+
+function row(h: ReturnType<typeof harness>, jobId: string) {
+  return h.db.db.prepare("SELECT * FROM scheduled_jobs WHERE id = ?").get(jobId) as Record<string, unknown>;
+}
+
+describe("scheduled-job revisions (D09.8.6)", () => {
+  it("T0-58: a member who owns the bot can create a schedule, with one active initial revision", async () => {
+    const h = harness();
+    const id = await createJob(h, "bot-owner");
+    const job = row(h, id);
+    expect(job.owner_user_id).toBe("bot-owner");
+    expect(job.active_revision_id).toEqual(expect.any(String));
+    const revision = h.db.db.prepare("SELECT state, direction, author_kind FROM scheduled_job_revisions WHERE id = ?").get(job.active_revision_id as string) as Record<string, string>;
+    expect(revision).toEqual({ state: "active", direction: "initial", author_kind: "owner" });
+  });
+
+  it("refuses a plain member who does not own or manage the bot", async () => {
+    const h = harness();
+    const response = await call(h.env, "POST", base, "other-member", createBody);
+    expect(response.status).toBe(403);
+  });
+
+  it("T0-15: a bot owner loosening a limit creates a pending revision and leaves the active rules in force", async () => {
+    const h = harness();
+    const id = await createJob(h);
+    const before = row(h, id);
+    const response = await call(h.env, "PATCH", `${base}/${id}`, "bot-owner", { max_run_credits: 40 });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ direction: "loosen", state: "pending_confirmation" });
+    const after = row(h, id);
+    expect(after.active_revision_id).toBe(before.active_revision_id);
+    expect(after.max_run_credits).toBe(10);
+    expect(after.pending_revision_id).toEqual(expect.any(String));
+  });
+
+  it("T0-16: owner approve makes the pending revision active, supersedes the old one, and is idempotent", async () => {
+    const h = harness();
+    const id = await createJob(h);
+    const pending = await (await call(h.env, "PATCH", `${base}/${id}`, "bot-owner", { max_run_credits: 40 })).json() as { revision_id: string };
+    const approve = `${base}/${id}/revisions/${pending.revision_id}/approve`;
+    const first = await call(h.env, "POST", approve, "bot-owner");
+    expect(first.status).toBe(200);
+    const second = await call(h.env, "POST", approve, "bot-owner");
+    expect(second.status).toBe(200);
+    const job = row(h, id);
+    expect(job.active_revision_id).toBe(pending.revision_id);
+    expect(job.pending_revision_id).toBeNull();
+    expect(job.max_run_credits).toBe(40);
+    const states = h.db.db.prepare("SELECT state, decided_by FROM scheduled_job_revisions WHERE job_id = ? ORDER BY revision_no").all(id);
+    expect(states.map((r) => (r as { state: string }).state)).toEqual(["superseded", "active"]);
+    expect((states[1] as { decided_by: string }).decided_by).toBe("bot-owner");
+  });
+
+  it("T0-17: a Space admin raising max_run_credits is refused with owner_confirmation_required", async () => {
+    const h = harness();
+    const id = await createJob(h);
+    const response = await call(h.env, "PATCH", `${base}/${id}`, "space-admin", { max_run_credits: 40 });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error_code: "owner_confirmation_required" });
+    expect(row(h, id).max_run_credits).toBe(10);
+  });
+
+  it("a Space admin may tighten immediately, and the tightening is recorded as the admin's revision", async () => {
+    const h = harness();
+    const id = await createJob(h);
+    const response = await call(h.env, "PATCH", `${base}/${id}`, "space-admin", { max_run_credits: 5 });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ direction: "tighten", state: "active" });
+    expect(row(h, id).max_run_credits).toBe(5);
+    const latest = h.db.db.prepare("SELECT author_kind, author_user_id FROM scheduled_job_revisions WHERE job_id = ? AND state = 'active'").get(id) as Record<string, string>;
+    expect(latest).toEqual({ author_kind: "space_admin", author_user_id: "space-admin" });
+  });
+
+  it("T0-6: approving a pending revision whose parent is no longer active is refused with revision_stale", async () => {
+    const h = harness();
+    const id = await createJob(h);
+    const pending = await (await call(h.env, "PATCH", `${base}/${id}`, "bot-owner", { max_run_credits: 40 })).json() as { revision_id: string };
+    // The owner tightens first; that becomes the active revision and the pending one is now stale.
+    expect((await call(h.env, "PATCH", `${base}/${id}`, "bot-owner", { max_run_credits: 3 })).status).toBe(200);
+    const response = await call(h.env, "POST", `${base}/${id}/revisions/${pending.revision_id}/approve`, "bot-owner");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error_code: "revision_stale" });
+    expect(row(h, id).max_run_credits).toBe(3);
+  });
+
+  it("only the bot owner can approve or reject; a Space admin cannot", async () => {
+    const h = harness();
+    const id = await createJob(h);
+    const pending = await (await call(h.env, "PATCH", `${base}/${id}`, "bot-owner", { max_run_credits: 40 })).json() as { revision_id: string };
+    expect((await call(h.env, "POST", `${base}/${id}/revisions/${pending.revision_id}/approve`, "space-admin")).status).toBe(403);
+    const rejected = await call(h.env, "POST", `${base}/${id}/revisions/${pending.revision_id}/reject`, "bot-owner");
+    expect(rejected.status).toBe(200);
+    expect(row(h, id).pending_revision_id).toBeNull();
+    expect(row(h, id).max_run_credits).toBe(10);
+  });
+
+  it("T0-59: a job id from another Project or another tenant is not found", async () => {
+    const h = harness();
+    const id = await createJob(h);
+    const otherProject = await call(h.env, "PATCH", `/spaces/space-1/projects/project-2/schedules/${id}`, "bot-owner", { max_run_credits: 1 });
+    expect(otherProject.status).toBe(404);
+    const otherTenant = await call(h.env, "PATCH", `${base}/${id}`, "bot-owner", { max_run_credits: 1 }, "tenant-2");
+    expect(otherTenant.status).not.toBe(200);
+    expect(row(h, id).max_run_credits).toBe(10);
+  });
+
+  it("refuses a non-integer or oversized credit ceiling as a bad request", async () => {
+    const h = harness();
+    const id = await createJob(h);
+    for (const max_run_credits of [1e12, -1, 1.5, "10"]) {
+      const response = await call(h.env, "PATCH", `${base}/${id}`, "bot-owner", { max_run_credits });
+      expect(response.status).toBe(400);
+    }
+    expect(row(h, id).max_run_credits).toBe(10);
+  });
+});

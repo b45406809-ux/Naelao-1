@@ -1,3 +1,5 @@
+import { SVG_BOT, randomId, renderEmptyHtml, renderRowHtml, renderTailHtml } from "./widget-core";
+
 // G-W01..W08: <naelao-chat> — zero-dependency embeddable chat web component.
 // Usage: <script src="naelao-chat.js"></script>
 //        <naelao-chat space-id="spc_xxx" api-url="https://api.naelao.com"></naelao-chat>
@@ -82,7 +84,6 @@ const WIDGET_CSS = `
 .branding { flex-shrink:0; text-align:center; font-size:10px; color:#d1d5db; padding:4px 0 6px; }
 `;
 
-const SVG_BOT = `<svg fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10c0 3.866-3.582 7-8 7a8.841 8.841 0 01-4.083-.98L2 17l1.338-3.123C2.493 12.767 2 11.434 2 10c0-3.866 3.582-7 8-7s8 3.134 8 7zM7 9H5v2h2V9zm8 0h-2v2h2V9zM9 9h2v2H9V9z" clip-rule="evenodd"/></svg>`;
 const SVG_SEND = `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>`;
 const SVG_CLOSE = `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>`;
 
@@ -97,6 +98,9 @@ class NaelaoChat extends HTMLElement {
   private errorMsg = "";
   private isOpen = false;
   private streamingText = "";
+  // D22.W9: committed rows already in the log, and the single transient tail row.
+  private committedCount = 0;
+  private tailEl: HTMLElement | null = null;
 
   // DOM refs set during connectedCallback
   private panel!: HTMLElement;
@@ -131,13 +135,11 @@ class NaelaoChat extends HTMLElement {
       const key = "naelao_euid";
       const existing = localStorage.getItem(key);
       if (existing) return existing;
-      const arr = new Uint8Array(12);
-      crypto.getRandomValues(arr);
-      const id = "euid_" + Array.from(arr).map((b) => b.toString(16).padStart(2, "0")).join("");
+      const id = randomId("euid_", globalThis.crypto);
       localStorage.setItem(key, id);
       return id;
     } catch {
-      return "euid_" + Math.random().toString(36).slice(2);
+      return randomId("euid_", undefined);
     }
   }
 
@@ -174,7 +176,7 @@ class NaelaoChat extends HTMLElement {
     <div class="header-title">Chat</div>
     <button class="close-btn" aria-label="Close chat">${SVG_CLOSE}</button>
   </div>
-  <div class="messages"></div>
+  <div class="messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation"></div>
   <div class="input-area">
     <textarea rows="1" placeholder="Type a message…" aria-label="Message"></textarea>
     <button class="send-btn" disabled aria-label="Send">${SVG_SEND}</button>
@@ -184,6 +186,8 @@ class NaelaoChat extends HTMLElement {
 
     this.panel = this.shadow.querySelector(".panel") as HTMLElement;
     this.msgList = this.shadow.querySelector(".messages") as HTMLElement;
+    this.committedCount = 0;
+    this.tailEl = null;
     this.textarea = this.shadow.querySelector("textarea") as HTMLTextAreaElement;
     this.sendBtn = this.shadow.querySelector(".send-btn") as HTMLButtonElement;
 
@@ -220,30 +224,38 @@ class NaelaoChat extends HTMLElement {
   private renderMessages() {
     if (!this.msgList) return;
     if (this.messages.length === 0 && this.runStatus === "idle") {
-      this.msgList.innerHTML = `<div class="empty">Send a message to start the conversation.</div>`;
+      this.msgList.innerHTML = renderEmptyHtml();
+      this.committedCount = 0;
+      this.tailEl = null;
       return;
     }
 
-    let html = "";
-    for (const m of this.messages) {
-      if (m.role === "user") {
-        html += `<div class="msg-user">${escapeHtml(m.content)}</div>`;
-      } else {
-        html += `<div class="msg-bot"><div class="bot-avatar">${SVG_BOT}</div><div class="bot-bubble">${escapeHtml(m.content)}</div></div>`;
-      }
+    // Incremental update: rebuild only after the empty placeholder or a shrink, otherwise append new committed rows
+    // and swap the single tail row.
+    if (this.msgList.querySelector(".empty") || this.committedCount > this.messages.length) {
+      this.msgList.innerHTML = "";
+      this.committedCount = 0;
+      this.tailEl = null;
+    }
+    const fresh = this.messages.slice(this.committedCount);
+    if (fresh.length > 0) {
+      this.tailEl?.remove();
+      this.tailEl = null;
+      this.msgList.insertAdjacentHTML("beforeend", fresh.map(renderRowHtml).join(""));
+      this.committedCount = this.messages.length;
     }
 
-    if (this.runStatus === "streaming" && this.streamingText) {
-      html += `<div class="msg-bot"><div class="bot-avatar">${SVG_BOT}</div><div class="bot-bubble streaming">${escapeHtml(this.streamingText)}</div></div>`;
-    } else if (this.runStatus === "loading") {
-      html += `<div class="msg-bot"><div class="bot-avatar">${SVG_BOT}</div><div class="typing"><div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div></div></div>`;
+    this.tailEl?.remove();
+    this.tailEl = null;
+    const tailHtml = renderTailHtml({ runStatus: this.runStatus, streamingText: this.streamingText, errorMsg: this.errorMsg });
+    if (tailHtml) {
+      const holder = document.createElement("div");
+      holder.className = "tail";
+      holder.setAttribute("aria-live", "off");
+      holder.innerHTML = tailHtml;
+      this.msgList.appendChild(holder);
+      this.tailEl = holder;
     }
-
-    if (this.errorMsg) {
-      html += `<div class="error-msg">${escapeHtml(this.errorMsg)}</div>`;
-    }
-
-    this.msgList.innerHTML = html;
     this.msgList.scrollTop = this.msgList.scrollHeight;
   }
 
@@ -374,10 +386,6 @@ class NaelaoChat extends HTMLElement {
     this.errorMsg = "Agent timed out. Please try again.";
     this.renderMessages();
   }
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 function sleep(ms: number): Promise<void> {

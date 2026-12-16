@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { verifyInternalToken } from "@naelao/http";
-import { recordPlatformKeyUsage } from "./index.js";
+import { reservePlatformKeyUsage } from "./index.js";
 
 describe("platform connector usage receipts", () => {
   it("writes v2 per-invocation, tenant-signed, provider-attributed unpriced events", async () => {
@@ -9,8 +9,8 @@ describe("platform connector usage receipts", () => {
       requests.push(request);
       return Response.json({ recorded: true }, { status: 201 });
     }) } } as never;
-    await recordPlatformKeyUsage(env, "tenant-a", "space-a", "pipedream");
-    await recordPlatformKeyUsage(env, "tenant-a", "space-a", "pipedream");
+    await reservePlatformKeyUsage(env, "tenant-a", "space-a", "pipedream");
+    await reservePlatformKeyUsage(env, "tenant-a", "space-a", "pipedream");
 
     expect(requests).toHaveLength(2);
     const first = await requests[0]!.json() as Record<string, unknown>;

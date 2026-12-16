@@ -65,6 +65,7 @@ import { isSpaceSharedDependencyPinList, isSpaceSharedGadgetMigrationRetentionPl
 import { PRODUCT_USER_CHAT_EXPORT_MAX_BYTES, PRODUCT_USER_CHAT_EXPORT_MAX_MESSAGES,
   PRODUCT_USER_CHAT_EXPORT_MAX_SESSIONS } from "../product-user-data-export.js";
 import { normalizeBotName } from "../bot-name.js";
+import { memoryWriteDecision, recallableVisibilities, type MemoryChatKind, type MemoryViewer, type MemoryVisibility } from "../memory-visibility.js";
 import { isCurrentProjectBoundExtensionUpdate, type ProjectBoundExtensionUpdateClaims } from "../project-extension-update-review.js";
 import { createSubspaceBlackboardMessage, isImmediateActiveSiblingPair, parseSubspaceResourceRef, readStoredSubspaceResourceRef,
   serializeSubspaceResourceRef, visibleSubspaceBlackboardMessages, type SubspaceResourceRef,
@@ -4117,6 +4118,32 @@ const MIGRATIONS: Migration[] = [
         changed_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_project_fact_history_fact ON project_fact_history(project_id, fact_id, changed_at);`,
+  },
+  {
+    // D05.M1.2.d / D05.8.6: fact visibility replaces writer rank for recall. Additive columns plus a
+    // backfill: facts that were personal (owner_user_id set) become owner_only; the rest stay bot memory.
+    // The unique key gains contact_id so two customers can each hold a fact with the same entity/relation.
+    version: 192,
+    description: "project_facts visibility (D05.8.6): visibility, contact_id, source and validity columns",
+    up: `ALTER TABLE project_facts ADD COLUMN visibility TEXT NOT NULL DEFAULT 'bot';
+      ALTER TABLE project_facts ADD COLUMN contact_id TEXT;
+      ALTER TABLE project_facts ADD COLUMN source_message_id TEXT;
+      ALTER TABLE project_facts ADD COLUMN valid_from TEXT;
+      ALTER TABLE project_facts ADD COLUMN valid_to TEXT;
+      ALTER TABLE project_facts ADD COLUMN superseded_by TEXT;
+      UPDATE project_facts SET visibility = 'owner_only' WHERE owner_user_id IS NOT NULL AND visibility = 'bot';
+      DROP INDEX IF EXISTS idx_project_facts_unique;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_project_facts_unique ON project_facts(project_id, entity, relation, COALESCE(owner_user_id, ''), COALESCE(contact_id, ''));
+      CREATE INDEX IF NOT EXISTS idx_project_facts_visibility ON project_facts(project_id, visibility);
+      CREATE INDEX IF NOT EXISTS idx_project_facts_contact ON project_facts(project_id, contact_id);`,
+  },
+  {
+    // P24.02 (Part 24): the registry types each `projects` row. Existing rows are Bots; a shared Project is
+    // created only by the P24.03 route. Any other value is refused by the CHECK, so an unknown type fails closed.
+    version: 193,
+    description: "projects.entity_type (P24.02): bot (default, every existing row) or shared_project",
+    up: `ALTER TABLE projects ADD COLUMN entity_type TEXT NOT NULL DEFAULT 'bot' CHECK (entity_type IN ('bot','shared_project'));
+      CREATE INDEX IF NOT EXISTS idx_projects_entity_type ON projects(space_id, entity_type);`,
   },
 ];
 
@@ -12883,12 +12910,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
    * - learned in a group chat from anyone else → a suggestion an owner/editor approves or rejects.
    * user_id and thread_id come from the agents worker's authenticated run, never from the model.
    */
-  private memoryWriteScope(projectId: string, params: URLSearchParams): { kind: "personal"; userId: string } | { kind: "team" } | { kind: "suggestion"; userId: string; threadId: string | null } {
-    const userId = params.get("user_id") ?? "";
-    const threadId = params.get("thread_id");
-    if (userId && this.isPrivateChatOf(threadId, userId)) return { kind: "personal", userId };
-    if (!userId || this.canManageProjectMemory(projectId, userId)) return { kind: "team" };
-    return { kind: "suggestion", userId, threadId };
+  /** The chat kind (D04.M1.1) of the thread a run or request names, or null when unknown (fail closed). */
+  private chatKindOf(threadId: string | null): MemoryChatKind | null {
+    if (!threadId) return null;
+    const thread = queryOne<{ chat_kind: string | null }>(this.ctx.storage.sql as never,
+      "SELECT chat_kind FROM threads WHERE id = ? OR session_id = ? LIMIT 1", threadId, threadId);
+    return thread?.chat_kind === "owner" || thread?.chat_kind === "group" || thread?.chat_kind === "customer" ? thread.chat_kind : null;
   }
 
   private isPrivateChatOf(threadId: string | null, userId: string): boolean {
@@ -12909,7 +12936,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     return this.isSpaceOwnerOrAdmin(userId, spaceId);
   }
 
-  private upsertProjectFact(projectId: string, fact: { entity: string; relation: string; attribute: string }, requiredRoleRank: number, ownerUserId: string | null): { id: string; created: boolean } {
+  private upsertProjectFact(projectId: string, fact: { entity: string; relation: string; attribute: string }, requiredRoleRank: number, ownerUserId: string | null,
+    visibility: MemoryVisibility = "bot", contactId: string | null = null): { id: string; created: boolean } {
     const now = new Date().toISOString();
     // D05.8.8: entity and relation match after Unicode NFC, trimming and case folding, so
     // "Acme"/" acme " or "uses"/"USES" are one fact, not a duplicate.
@@ -12917,8 +12945,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const relationKey = normalizeFactKeyPart(fact.relation);
     const existing = queryOne<{ id: string; attribute: string }>(
       this.ctx.storage.sql as never,
-      `SELECT id, attribute FROM project_facts WHERE project_id = ? AND LOWER(TRIM(entity)) = ? AND LOWER(TRIM(relation)) = ? AND COALESCE(owner_user_id, '') = ?`,
-      projectId, entityKey, relationKey, ownerUserId ?? "",
+      `SELECT id, attribute FROM project_facts WHERE project_id = ? AND LOWER(TRIM(entity)) = ? AND LOWER(TRIM(relation)) = ?
+         AND COALESCE(owner_user_id, '') = ? AND COALESCE(contact_id, '') = ?`,
+      projectId, entityKey, relationKey, ownerUserId ?? "", contactId ?? "",
     );
     if (existing) {
       // A changed attribute supersedes the previous one; the replaced value stays in history.
@@ -12939,8 +12968,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const id = crypto.randomUUID();
     execute(
       this.ctx.storage.sql as never,
-      "INSERT INTO project_facts (id, project_id, entity, relation, attribute, required_role_rank, owner_user_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      id, projectId, fact.entity, fact.relation, fact.attribute, requiredRoleRank, ownerUserId, now, now,
+      "INSERT INTO project_facts (id, project_id, entity, relation, attribute, required_role_rank, owner_user_id, visibility, contact_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      id, projectId, fact.entity, fact.relation, fact.attribute, requiredRoleRank, ownerUserId, visibility, contactId, now, now,
     );
     return { id, created: true };
   }
@@ -12964,8 +12993,20 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const params = new URL(request.url).searchParams;
     const requiredRoleRank = Math.max(0, Math.min(3, Number.parseInt(params.get("role_rank") ?? "0", 10) || 0));
     const fact = { entity: body.entity, relation: body.relation, attribute: body.attribute };
-    const scope = this.memoryWriteScope(projectId, params);
-    if (scope.kind === "suggestion") {
+    // D05.M1.2.a-c: the chat kind and speaker decide where the fact goes; the visibility is stored with it.
+    const userId = params.get("user_id") ?? "";
+    const threadId = params.get("thread_id");
+    const contactId = params.get("contact_id") || null;
+    const markedPrivate = params.get("private") === "true" || params.get("private") === "1";
+    const decision = memoryWriteDecision({
+      chatKind: this.chatKindOf(threadId),
+      speakerIsBotOwner: Boolean(userId) && this.isPrivateChatOf(threadId, userId),
+      speakerCanManage: !userId || this.canManageProjectMemory(projectId, userId),
+      markedPrivate,
+      contactId,
+      hasSpeaker: Boolean(userId),
+    });
+    if (decision.action === "suggest") {
       const pending = queryOne<{ id: string }>(this.ctx.storage.sql as never,
         "SELECT id FROM project_memory_suggestions WHERE project_id = ? AND status = 'pending' AND entity = ? AND relation = ? AND attribute = ?",
         projectId, fact.entity, fact.relation, fact.attribute);
@@ -12973,11 +13014,18 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const id = crypto.randomUUID();
       execute(this.ctx.storage.sql as never,
         "INSERT INTO project_memory_suggestions (id, project_id, entity, relation, attribute, required_role_rank, proposed_by, thread_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        id, projectId, fact.entity, fact.relation, fact.attribute, requiredRoleRank, scope.userId, scope.threadId, new Date().toISOString());
+        id, projectId, fact.entity, fact.relation, fact.attribute, requiredRoleRank, userId, threadId, new Date().toISOString());
       return Response.json({ id, status: "pending" }, { status: 202 });
     }
-    const written = this.upsertProjectFact(projectId, fact, requiredRoleRank, scope.kind === "personal" ? scope.userId : null);
-    return Response.json({ id: written.id, scope: scope.kind }, { status: written.created ? 201 : 200 });
+    const visibility = decision.visibility;
+    // The author of an owner-chat fact is kept (erasure of a person removes what they taught, D05.8.6), even when
+    // the fact is bot memory: recall reads `visibility`, not this column.
+    const writtenOwner = this.chatKindOf(threadId) === "owner" || visibility === "owner_only" ? userId : null;
+    const writtenContact = visibility.startsWith("contact:") ? visibility.slice("contact:".length) : null;
+    const written = this.upsertProjectFact(projectId, fact, requiredRoleRank, writtenOwner, visibility, writtenContact);
+    // The response keeps the legacy scope names for existing clients: personal, team, or contact.
+    const scope = visibility === "owner_only" ? "personal" : visibility === "bot" ? "team" : "contact";
+    return Response.json({ id: written.id, scope }, { status: written.created ? 201 : 200 });
   }
 
   private listMemorySuggestions(projectId: string, params: URLSearchParams): Response {
@@ -13020,8 +13068,16 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const roleRank = Math.max(0, Math.min(3, Number.parseInt(params.get("role_rank") ?? "0", 10) || 0));
     // Personal facts are recalled only in their owner's own private chat; everywhere else the bot
     // sees team memory alone.
+    // D05.M1.2.d: recall filters by visibility and chat kind. A contact sees only its own contact facts,
+    // the bot owner sees owner-only facts in the owner chat, and everyone sees bot memory.
     const recallUser = params.get("user_id") ?? "";
-    const personalOwner = recallUser && this.isPrivateChatOf(params.get("thread_id"), recallUser) ? recallUser : "";
+    const recallThread = params.get("thread_id");
+    const recallChat = this.chatKindOf(recallThread);
+    const recallContact = params.get("contact_id") || "";
+    const viewer: MemoryViewer = recallChat === "customer" && recallContact ? { kind: "contact", contactId: recallContact }
+      : recallUser && this.isPrivateChatOf(recallThread, recallUser) ? { kind: "owner" } : { kind: "member" };
+    const visibilities = recallableVisibilities(recallChat, viewer);
+    const visibilityList = visibilities.map(() => "?").join(", ");
     const tokens = [...new Set(q
       .toLowerCase()
       .split(/[^a-z0-9]+/)
@@ -13042,8 +13098,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const rows = queryAll<{ id: string; entity: string; relation: string; attribute: string; trust_score: number; required_role_rank: number; updated_at: string }>(
         this.ctx.storage.sql as never,
         `SELECT id, entity, relation, attribute, trust_score, required_role_rank, updated_at FROM project_facts
-         WHERE project_id = ? AND required_role_rank <= ? AND (owner_user_id IS NULL OR owner_user_id = ?) ORDER BY updated_at DESC LIMIT ?`,
-        projectId, roleRank, personalOwner, limit,
+         WHERE project_id = ? AND required_role_rank <= ? AND visibility IN (${visibilityList})
+           AND (visibility <> 'owner_only' OR owner_user_id = ?) ORDER BY updated_at DESC LIMIT ?`,
+        projectId, roleRank, ...visibilities, recallUser, limit,
       );
       return Response.json({ data: rows.map(row => ({ ...row, relevance_score: 1 })) });
     }
@@ -13058,11 +13115,13 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     }>(
       this.ctx.storage.sql as never,
       `SELECT id, entity, relation, attribute, trust_score, required_role_rank, updated_at FROM project_facts
-       WHERE project_id = ? AND required_role_rank <= ? AND (owner_user_id IS NULL OR owner_user_id = ?) AND (${tokenClauses})
+       WHERE project_id = ? AND required_role_rank <= ? AND visibility IN (${visibilityList})
+         AND (visibility <> 'owner_only' OR owner_user_id = ?) AND (${tokenClauses})
        ORDER BY trust_score DESC LIMIT ?`,
       projectId,
       roleRank,
-      personalOwner,
+      ...visibilities,
+      recallUser,
       ...tokenParams,
       Math.min(limit * 4, 50)
     );
@@ -16536,6 +16595,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       created_by: string | null;
       project_id: string | null;
       space_id: string;
+      chat_kind: string | null;
     } & Record<string, unknown>>(
       this.ctx.storage.sql as never,
       "SELECT * FROM threads WHERE id = ?",
@@ -16587,6 +16647,21 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     // Scratchpads remain private even to space managers; they are personal simulation lanes.
     if (row.thread_tier === "tier_4_scratchpad" && row.created_by !== viewerId) {
       return Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
+    }
+    // D04.M1.3 chat-kind visibility: an owner chat is visible only to its creator (the bot owner), not to
+    // project members or admins; a customer chat is visible to the bot owner (the Project's creator) only.
+    // Group chats keep the participant rules below. Delegated inbox agents are not modelled yet (Ruling).
+    if (!isBotGroup && (row.chat_kind === "owner" || row.chat_kind === "customer")) {
+      if (row.chat_kind === "owner" && (!viewerId || row.created_by !== viewerId)) {
+        return Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
+      }
+      if (row.chat_kind === "customer") {
+        const botOwner = row.project_id ? queryOne<{ created_by: string | null }>(this.ctx.storage.sql as never,
+          "SELECT created_by FROM projects WHERE id=? AND space_id=?", row.project_id, row.space_id)?.created_by : null;
+        if (!viewerId || !botOwner || botOwner !== viewerId) {
+          return Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
+        }
+      }
     }
     if (row.project_id && !isBotGroup &&
       !(row.thread_tier === "tier_4_scratchpad" && row.created_by === viewerId)) {

@@ -1,10 +1,10 @@
 // G-I17: MCP Tool Server Registry — registers MCP servers per Space and proxies tool calls
 import { Hono } from "hono";
-import { errorResponse, requestId, requireInternalHmac, mintInternalToken, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError } from "@naelao/http";
+import { errorResponse, requestId, requireInternalHmac, mintInternalToken, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError } from "@naelao/http";
 import { checkSsrf, isSpaceNetworkEgressDenied, scanAndScrubEgress } from "@naelao/security";
 import { missingToolScopes } from "./connector-policy";
 import type { ConnectorScope } from "./connector-policy";
-import { createHostedOAuthLink, executeComposioAction } from "./composio";
+import { composioListTools, composioToolCall, createHostedOAuthLink, executeComposioAction, personalComposioUserId, spaceComposioUserId } from "./composio";
 import { pipedreamConnected, pipedreamListTools, pipedreamToolCall } from "./pipedream";
 import { authorizeUserPortConnectorTool } from "./agentport-connector-gate.js";
 import { revokeUserPortAliasBinding } from "./userport-revocation.js";
@@ -63,14 +63,16 @@ async function addManagedConnectorBoundaryHeaders(
   headers["x-naelao-internal-token"] = await mintInternalToken(env.PLATFORM_SECRET, tenantId);
 }
 
-/** Meter a tool call that resolved to Naelao's platform provider key (never a builder's own BYO
- *  credential — that case is the builder's own provider billing, not ours). Reuses the existing
- *  generic POST /billing/usage sink (same one llm_tokens/infra_credits already use), so this
- *  needs no new billing-worker route. Best-effort: never blocks or fails the tool call itself. */
-export async function recordPlatformKeyUsage(env: Env, tenantId: string, spaceId: string, connectorProvider: string): Promise<void> {
-  if (!env.BILLING_WORKER) return;
+/** D11.M3.3: a call on Naelao's own provider key is reserved synchronously, before the upstream request.
+ *  The usage event goes to the generic POST /billing/usage sink. If the sink is missing, throws or refuses,
+ *  the call is refused with metering_unavailable (fail closed), so no platform-key call goes unmetered. A
+ *  builder's own BYO credential is never metered here. */
+export type PlatformKeyReservation = { ok: true } | { ok: false; status: 503; errorCode: "metering_unavailable" };
+export async function reservePlatformKeyUsage(env: Env, tenantId: string, spaceId: string, connectorProvider: string): Promise<PlatformKeyReservation> {
+  const unavailable: PlatformKeyReservation = { ok: false, status: 503, errorCode: "metering_unavailable" };
+  if (!env.BILLING_WORKER) return unavailable;
   try {
-    await env.BILLING_WORKER.fetch(
+    const response = await env.BILLING_WORKER.fetch(
       new Request("http://billing-worker/billing/usage", {
         method: "POST",
         headers: {
@@ -83,8 +85,10 @@ export async function recordPlatformKeyUsage(env: Env, tenantId: string, spaceId
           idempotency_key: `platform-connector-key:${crypto.randomUUID()}` }),
       })
     );
+    await response.body?.cancel().catch(() => undefined);
+    return response.ok ? { ok: true } : unavailable;
   } catch {
-    // Best-effort — the tool call itself already succeeded/failed independently of billing.
+    return unavailable;
   }
 }
 
@@ -116,7 +120,6 @@ export async function generateCredentialToken(platformSecret: string, tenantId: 
 }
 
 type ConnectorProvider = "direct" | "composio" | "pipedream";
-const MAX_PROVIDER_JSON_BYTES = 4 * 1024 * 1024;
 const MAX_TOOL_CALL_REQUEST_BYTES = 1024 * 1024;
 
 async function revokeUserPortConnectorBindings(env: Env, tenantId: string, spaceId: string, serverId: string) {
@@ -177,78 +180,6 @@ export interface McpServer {
 // Both providers need an API key stored as a space-level credential; the connection_id stored in
 // provider_connection_id scopes the call to the correct end-user OAuth connection on the provider side.
 
-interface ProviderToolCallResult {
-  result?: unknown;
-  error?: string;
-}
-
-// Composio moved its tool-execution/listing API from v2 (`/api/v2/actions/...`) to v3
-// (`/api/v3/tools/...`) — the connect-flow code in connectors/composio.ts was already updated to
-// v3 for the OAuth handshake (see its own header), but these two functions, which is what every
-// ACTUAL agent tool call goes through, were left on the dead v2 shape. Confirmed against
-// Composio's real, live OpenAPI spec (`GET https://backend.composio.dev/api/v3/openapi.json`,
-// fetched directly rather than assumed) — this is not a guess at a plausible shape the way some
-// of this file's other defensive parsing is; the exact field names below are the schema's own.
-const COMPOSIO_API_BASE = "https://backend.composio.dev/api/v3";
-
-async function composioToolCall(
-  connectionId: string,
-  toolName: string,
-  input: Record<string, unknown>,
-  apiKey: string
-): Promise<ProviderToolCallResult> {
-  const resp = await fetch(
-    `${COMPOSIO_API_BASE}/tools/execute/${encodeURIComponent(toolName)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-api-key": apiKey },
-      body: JSON.stringify({ connected_account_id: connectionId, arguments: input }),
-      signal: AbortSignal.timeout(30_000),
-    }
-  );
-  if (!resp.ok) {
-    const text = await readBoundedResponseText(resp, 8 * 1024).catch(() => "");
-    return { error: `Composio returned ${resp.status}: ${text.slice(0, 200)}` };
-  }
-  let data: { data?: unknown; error?: string | null; successful?: boolean };
-  try {
-    data = await readBoundedResponseJson(resp, MAX_PROVIDER_JSON_BYTES);
-  } catch {
-    return { error: "Composio returned an invalid or oversized response" };
-  }
-  if (data.error) return { error: data.error };
-  // The v3 response envelope reports success via a dedicated `successful` boolean rather than
-  // relying solely on `error` being absent — a call whose HTTP status was 200 but whose
-  // `successful` field is `false` is still a failure (e.g. the upstream app itself rejected the
-  // action), and reporting it as a result would hide that from the agent.
-  if (data.successful === false) return { error: "Composio reported the tool call as unsuccessful" };
-  return { result: data.data };
-}
-
-async function composioListTools(
-  connectionId: string,
-  apiKey: string
-): Promise<{ tools: unknown[] }> {
-  // v3 lists tools by TOOLKIT (`?toolkit_slug=`), not by connected account — there is no
-  // "list tools for this connection" filter anymore, confirmed against the real spec. A
-  // connected account always belongs to exactly one toolkit, so resolve that first.
-  const acctResp = await fetch(
-    `${COMPOSIO_API_BASE}/connected_accounts/${encodeURIComponent(connectionId)}`,
-    { headers: { "x-api-key": apiKey }, signal: AbortSignal.timeout(15_000) }
-  );
-  if (!acctResp.ok) return { tools: [] };
-  const acct = await readBoundedResponseJson<{ toolkit?: { slug?: string } }>(acctResp, MAX_PROVIDER_JSON_BYTES);
-  const toolkitSlug = acct.toolkit?.slug;
-  if (!toolkitSlug) return { tools: [] };
-  const resp = await fetch(
-    `${COMPOSIO_API_BASE}/tools?toolkit_slug=${encodeURIComponent(toolkitSlug)}&limit=100`,
-    { headers: { "x-api-key": apiKey }, signal: AbortSignal.timeout(15_000) }
-  );
-  if (!resp.ok) return { tools: [] };
-  const data = await readBoundedResponseJson<{ items?: unknown[] }>(resp, MAX_PROVIDER_JSON_BYTES);
-  return { tools: data.items ?? [] };
-}
-
 function validateEnv(env: Env): void {
   if (!env.PLATFORM_SECRET) throw new Error("Missing required secret: PLATFORM_SECRET");
 }
@@ -284,12 +215,22 @@ app.post("/connectors/composio/connect", async (c) => {
     return c.json({ error_code: "space_not_found", message: "Active space not found for tenant" }, 404);
   }
   if (await isSpaceNetworkEgressDenied(c.env.PLATFORM_DB, spaceId)) return c.json({ error_code: "air_gap_egress_denied", message: "This space does not permit network connectors" }, 403);
-  const parsedBody = await parseBoundedJson<{ auth_config_id?: string; user_id?: string; callback_url?: string }>(c.req.raw, 64 * 1024);
+  const parsedBody = await parseBoundedJson<{ auth_config_id?: string; scope?: string; callback_url?: string }>(c.req.raw, 64 * 1024);
   if (!parsedBody.ok) return c.json({ error_code: parsedBody.errorCode }, parsedBody.status);
   const body = parsedBody.value;
-  if (!body.auth_config_id || !body.user_id || !body.callback_url) return c.json({ error_code: "bad_request", message: "auth_config_id, user_id, and callback_url are required" }, 400);
+  if (!body.auth_config_id || !body.callback_url) return c.json({ error_code: "bad_request", message: "auth_config_id and callback_url are required" }, 400);
+  // D11.M3.1: the connected-account owner is derived here. A client-supplied user_id is ignored, so one member
+  // cannot attach their account to another member's connection.
+  const callerUserId = c.req.header("x-naelao-user-id") ?? "";
+  const scope = body.scope === "business" ? "business" : "personal";
+  let connectedUserId: string;
   try {
-    return c.json(await createHostedOAuthLink(c.env, { authConfigId: body.auth_config_id, userId: body.user_id, callbackUrl: body.callback_url }));
+    connectedUserId = scope === "business" ? spaceComposioUserId(spaceId) : personalComposioUserId(spaceId, callerUserId);
+  } catch {
+    return c.json({ error_code: "bad_request", message: "A personal connection needs the signed-in member" }, 400);
+  }
+  try {
+    return c.json(await createHostedOAuthLink(c.env, { authConfigId: body.auth_config_id, userId: connectedUserId, callbackUrl: body.callback_url }));
   } catch (error) {
     return c.json({ error_code: "composio_error", message: (error as Error).message }, 502);
   }
@@ -311,8 +252,10 @@ app.post("/connectors/composio/execute", async (c) => {
   const dlp = scanAndScrubEgress(body.arguments ?? {});
   if (dlp.findings.length) return c.json({ error_code: "egress_dlp_blocked", message: "Connector payload contains protected data" }, 422);
   try {
+    // D11.M3.3: this route always uses Naelao's platform key, so the usage is reserved before the call.
+    const reservation = await reservePlatformKeyUsage(c.env, tenantId, spaceId, "composio");
+    if (!reservation.ok) return c.json({ error_code: reservation.errorCode, message: "Platform connector usage could not be recorded; the call was not made." }, reservation.status);
     const data = await executeComposioAction(c.env, { connectionId: body.connection_id, action: body.action, ...(body.arguments ? { arguments: body.arguments } : {}) });
-    c.executionCtx.waitUntil(recordPlatformKeyUsage(c.env, tenantId, spaceId, "composio"));
     return c.json({ result: data });
   } catch (error) {
     return c.json({ error_code: "upstream_error", message: (error as Error).message }, 502);
@@ -1018,7 +961,8 @@ app.post("/v1/spaces/:spaceId/mcp-servers/:serverId/tools/call", async (c) => {
       return c.json({ error_code: "bad_request", message: "Provider connection_id missing" }, 400);
     }
     if (keyRes.source === "platform") {
-      c.executionCtx.waitUntil(recordPlatformKeyUsage(c.env, tenantId, spaceId, server.connector_provider ?? "unknown"));
+      const reservation = await reservePlatformKeyUsage(c.env, tenantId, spaceId, server.connector_provider ?? "unknown");
+      if (!reservation.ok) return c.json({ error_code: reservation.errorCode, message: "Platform connector usage could not be recorded; the call was not made." }, reservation.status);
     }
     const providerResult = await composioToolCall(server.provider_connection_id, body.tool_name, body.input, keyRes.apiKey);
     if (providerResult.error) {
@@ -1029,7 +973,8 @@ app.post("/v1/spaces/:spaceId/mcp-servers/:serverId/tools/call", async (c) => {
   if (server.connector_provider === "pipedream") {
     if (!server.provider_connection_id) return c.json({ error_code: "bad_request", message: "Pipedream external user id missing" }, 400);
     try {
-      c.executionCtx.waitUntil(recordPlatformKeyUsage(c.env, tenantId, spaceId, "pipedream"));
+      const reservation = await reservePlatformKeyUsage(c.env, tenantId, spaceId, "pipedream");
+      if (!reservation.ok) return c.json({ error_code: reservation.errorCode, message: "Platform connector usage could not be recorded; the call was not made." }, reservation.status);
       return c.json({ result: await pipedreamToolCall(c.env, server.provider_connection_id, body.tool_name, body.input) });
     } catch (error) {
       const message = (error as Error).message;

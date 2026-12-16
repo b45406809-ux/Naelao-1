@@ -1,27 +1,51 @@
-// D01.M3.1: Content-Security-Policy for shell HTML responses.
+// D01.M3.1 / D22.M6.4 / D22.W11: Content-Security-Policy and security headers for shell HTML responses.
 //
-// Ruling: script-src keeps 'unsafe-inline' because Next 14 App Router hydration scripts are inline and
-// need nonce plumbing that cannot be verified without a browser run on staging. Cost if wrong: a script
-// injection still runs inline code, so the policy limits network exfiltration and framing rather than
-// blocking all XSS. Next step: nonce or hash the Next inline scripts and drop 'unsafe-inline' (T2 check).
-// 'unsafe-eval' is never allowed. Session credentials stay in HttpOnly cookies on the /api/naelao proxy.
-export const SHELL_CONTENT_SECURITY_POLICY = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https:",
-  "font-src 'self' data:",
-  "media-src 'self' blob: https:",
-  "connect-src 'self' https: wss:",
-  "frame-src 'self' blob: data: https:",
-  "worker-src 'self' blob:",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'self'",
-].join("; ");
+// Ruling (2026-12-16, D22.W11): script-src is nonce-based with 'strict-dynamic' and no 'unsafe-inline'. The middleware
+// generates a fresh nonce per request, sends it to Next through the request header CSP (Next 14 applies it to its own
+// inline bootstrap scripts), and returns the same policy on the response. Cost if wrong: hydration scripts without the
+// nonce are blocked and pages stay blank. Verify on staging in a browser (T2) before any production rollout.
+// style-src keeps 'unsafe-inline' because React inline style attributes are used throughout. 'unsafe-eval' is never
+// allowed. Session credentials stay in HttpOnly cookies on the /api/naelao proxy.
 
-export function withShellCsp<T extends { headers: Headers }>(response: T): T {
-  response.headers.set("Content-Security-Policy", SHELL_CONTENT_SECURITY_POLICY);
+export const SHELL_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "X-Content-Type-Options": "nosniff",
+  // Voice calls need the microphone from this origin; everything else is denied.
+  "Permissions-Policy": "camera=(), geolocation=(), payment=(), microphone=(self)",
+};
+
+export function generateCspNonce(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary);
+}
+
+export function shellContentSecurityPolicy(nonce: string): string {
+  if (!/^[A-Za-z0-9+/=]{16,64}$/.test(nonce)) throw new Error("invalid CSP nonce");
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    "media-src 'self' blob: https:",
+    "connect-src 'self' https: wss:",
+    "frame-src 'self' blob: data: https:",
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'self'",
+  ].join("; ");
+}
+
+// Kept for callers that only need the static policy shape (no nonce yet).
+export const SHELL_CONTENT_SECURITY_POLICY = shellContentSecurityPolicy("AAAAAAAAAAAAAAAAAAAAAA==");
+
+export function withShellCsp<T extends { headers: Headers }>(response: T, policy: string = SHELL_CONTENT_SECURITY_POLICY): T {
+  response.headers.set("Content-Security-Policy", policy);
+  for (const [name, value] of Object.entries(SHELL_SECURITY_HEADERS)) response.headers.set(name, value);
   return response;
 }

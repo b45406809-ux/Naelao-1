@@ -28,6 +28,10 @@ import { projectExtensionSetupStatusLabel, type ChannelExtensionInstallation, ty
 import { modelLabel } from "@/components/ModelSelector";
 
 import { CHANNELS, type ChannelId } from "./channels/channel-catalog";
+import { DiscordAttachmentSupport } from "./channels/DiscordAttachmentSupport";
+import { WhatsAppCustomerTest } from "./channels/WhatsAppCustomerTest";
+import { WhatsAppSetupFields } from "./channels/WhatsAppSetupFields";
+import { WhatsAppConnectForm } from "./channels/WhatsAppConnectForm";
 export { CHANNELS };
 
 function ExtensionResourceGrantReview({ spaceId, projectId, instanceId, requirements, session }: {
@@ -423,11 +427,8 @@ function ExtensionConnectionControls({ spaceId, projectId, session, installation
     </>}
     {canManage && connection.provider === "whatsapp" && <>
       {status?.status === "active" ? <button type="button" className="btn-ghost" style={{ marginLeft: 8, fontSize: 11 }} disabled={busy || loading} onClick={() => void disconnect()}>{busy ? "Disconnecting…" : "Disconnect WhatsApp"}</button>
-        : <form onSubmit={event => { event.preventDefault(); void connectWhatsApp(); }} style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 5 }}>
-          <input type="password" autoComplete="new-password" aria-label={`Meta system-user token for ${connection.id}`} placeholder="Meta system-user access token" value={whatsAppToken} onChange={change => setWhatsAppToken(change.target.value)} style={{ minWidth: 220, flex: 1, background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 5, padding: 5 }} />
-          <input inputMode="numeric" autoComplete="off" aria-label={`WhatsApp phone-number ID for ${connection.id}`} placeholder="WhatsApp phone-number ID" value={whatsAppPhoneId} onChange={change => setWhatsAppPhoneId(change.target.value)} style={{ minWidth: 180, background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 5, padding: 5 }} />
-          <button type="submit" className="btn-ghost" disabled={busy || !whatsAppToken.trim() || !/^\d{5,32}$/.test(whatsAppPhoneId.trim())}>{busy ? "Connecting…" : "Connect WhatsApp"}</button>
-        </form>}
+        : <WhatsAppConnectForm connectionId={connection.id} token={whatsAppToken} phoneId={whatsAppPhoneId} busy={busy}
+          onTokenChange={setWhatsAppToken} onPhoneIdChange={setWhatsAppPhoneId} onSubmit={() => void connectWhatsApp()} />}
       {status?.status !== "active" && <div style={{ marginTop: 3, fontSize: 10.5, color: "var(--text3)" }}>Use a Meta system-user token with WhatsApp Business Messaging access. It is verified against Meta and stored in Naelao’s credential vault. The shared Meta app webhook must also be configured by an administrator.</div>}
     </>}
     {canManage && connection.provider === "slack" && status?.status === "active" && <div style={{ marginTop: 6 }}>
@@ -1589,21 +1590,7 @@ export function ChannelConnect({
               extensionInstanceId={boundInstallation?.instance_id ?? null} session={session}
               canManage={canManage} connected={connected} enabled={on}
               routingMode={link?.member_routing_mode ?? "staff_and_customers"} onChanged={onChanged} />}
-            {ch.id === "discord" && (() => {
-              const attachments = mediaCapabilities?.channels.discord?.inbound_attachments;
-              if (!attachments) return <p role="status" style={{ margin: "6px 0 0", fontSize: 11, color: "var(--text3)" }}>
-                {mediaCapabilitiesError ? "Discord attachment support details are unavailable." : "Loading Discord attachment limits…"}
-              </p>;
-              const mib = (bytes: number) => `${bytes / (1024 * 1024)} MiB`;
-              return <p aria-label="Discord attachment support" style={{ margin: "6px 0 0", fontSize: 11, color: "var(--text3)", lineHeight: 1.5 }}>
-                {attachments.supported
-                  ? `Attachments: ephemeral uploads only · Naelao limit ${attachments.max_files} files, ${mib(attachments.max_file_bytes)} each and ${mib(attachments.max_total_bytes)} total · private storage for up to ${attachments.retained_up_to_days} days.`
-                  : "Inbound attachments are not supported."}
-                {!attachments.ordinary_server_attachments_supported && " Ordinary server attachments are unavailable."}
-                {attachments.extension_file_handles && " An installed channel handler can receive exact-message attachment access only after an owner approves its declared text or image mode; image access is limited to one PNG, JPEG or WebP up to 480 KiB."}
-                {` ${attachments.content_type_behavior}`}
-              </p>;
-            })()}
+            {ch.id === "discord" && <DiscordAttachmentSupport attachments={mediaCapabilities?.channels.discord?.inbound_attachments} capabilitiesError={mediaCapabilitiesError} />}
             {connected && canManage && <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 9 }}>
               <label htmlFor={`channel-model-${ch.id}`} style={{ fontSize: 11.5, color: "var(--text3)" }}>Reply model</label>
               <select id={`channel-model-${ch.id}`} aria-label={`${ch.name} reply model`} disabled={busy} value={link?.model_override ?? ""} onChange={(event) => void setChannelModel(ch.id, event.target.value)} style={{ maxWidth: 360, background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 7, padding: "6px 8px", fontSize: 12 }}>
@@ -1638,39 +1625,15 @@ export function ChannelConnect({
 
             {ch.id === "whatsapp" && connected && on && canManage && projectId && boundInstallation?.status === "active"
               && boundInstallation.channels.some(declaration => declaration.provider === "whatsapp") && (
-              <div aria-label="Test WhatsApp customer handler" style={{ marginTop: 10, padding: 9, border: "1px solid var(--border)", borderRadius: 7 }}>
-                <strong style={{ fontSize: 11.5 }}>Test as customer · one synthetic message</strong>
-                <p style={{ margin: "4px 0 7px", color: "var(--text3)", fontSize: 10.5, lineHeight: 1.5 }}>
-                  Runs the active signed WhatsApp handler in an isolated turn. No provider message is sent, Knowledge or model answer is run, attachment is read, or session state saved. Answer requests and session changes are shown as proposals.
-                </p>
-                <label htmlFor="whatsapp-customer-test-message" style={{ display: "block", fontSize: 11, color: "var(--text2)" }}>Synthetic customer message</label>
-                <textarea id="whatsapp-customer-test-message" value={customerTestMessage} maxLength={2_000}
-                  onChange={event => { setCustomerTestMessage(event.target.value); setCustomerTestResult(null); setCustomerTestError(null); }}
-                  placeholder="For example, I need help with my order" disabled={customerTestBusy}
-                  style={{ display: "block", boxSizing: "border-box", width: "100%", minHeight: 64, margin: "4px 0 7px", background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 7, padding: 8, font: "inherit", fontSize: 12 }} />
-                <button type="button" className="btn-ghost" disabled={customerTestBusy || busy || !customerTestMessage.trim()}
-                  onClick={() => void runCustomerExtensionSimulation(boundInstallation.instance_id)}>
-                  {customerTestBusy ? "Running isolated handler…" : "Run customer simulation"}
-                </button>
-                {customerTestError && <p role="alert" style={{ color: "var(--danger, #d33)", fontSize: 11 }}>{customerTestError}</p>}
-                {currentCustomerTestResult && <div role="status" aria-label="WhatsApp customer simulation result" style={{ marginTop: 8, fontSize: 11 }}>
-                  {currentCustomerTestResult.handoff && <div style={{ marginBottom: 8 }}><strong>Would route to staff review</strong><div style={{ color: "var(--text3)" }}>No inbox item or notification was created by this simulation.</div></div>}
-                  {currentCustomerTestResult.reply && <>
-                    <strong>Handler reply · not sent</strong>
-                    <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: "4px 0 8px", padding: 7, background: "var(--surface2)", borderRadius: 6 }}>{currentCustomerTestResult.reply.text}</pre>
-                  </>}
-                  {currentCustomerTestResult.answer_request && <div style={{ marginBottom: 8 }}>
-                    <strong>Generated answer requested · not run</strong>
-                    <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: "4px 0", padding: 7, background: "var(--surface2)", borderRadius: 6 }}>{currentCustomerTestResult.answer_request.question}</pre>
-                    {currentCustomerTestResult.answer_request.attachment_count > 0 && <span>{currentCustomerTestResult.answer_request.attachment_count} attachment(s) were requested but not read.</span>}
-                  </div>}
-                  {!!currentCustomerTestResult.staged_session_updates && <details style={{ marginBottom: 8 }}>
-                    <summary>Session changes · not saved</summary>
-                    <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 180, overflow: "auto" }}>{JSON.stringify(currentCustomerTestResult.staged_session_updates, null, 2)}</pre>
-                  </details>}
-                  <div style={{ color: "var(--text3)" }}>{currentCustomerTestResult.disclosure}</div>
-                </div>}
-              </div>
+              <WhatsAppCustomerTest
+                message={customerTestMessage}
+                onMessageChange={next => { setCustomerTestMessage(next); setCustomerTestResult(null); setCustomerTestError(null); }}
+                testBusy={customerTestBusy}
+                actionBusy={busy}
+                error={customerTestError}
+                result={currentCustomerTestResult}
+                onRun={() => void runCustomerExtensionSimulation(boundInstallation.instance_id)}
+              />
             )}
 
             {showing && canManage && (
@@ -1741,33 +1704,14 @@ export function ChannelConnect({
                         never sees it.
                       </p>
                       {ch.id === "whatsapp" && (
-                        <>
-                          <div style={{ padding: "10px 0", marginBottom: 8, borderTop: "1px solid var(--border)", borderBottom: "1px solid var(--border)" }}>
-                            <strong style={{ fontSize: 12 }}>Optional: send directly through Meta</strong>
-                            <p style={{ fontSize: 11, color: "var(--text3)", margin: "5px 0 8px", lineHeight: 1.5 }}>
-                              The simple paired setup uses Naelao’s configured Twilio sender when available. To send from your own WhatsApp Business number without Twilio, add the Meta phone-number ID and a token with WhatsApp messaging access. Meta may charge message fees; this is an advanced setup.
-                            </p>
-                            <label style={{ fontSize: 11.5, color: "var(--text2)", display: "block", marginBottom: 4 }}>Meta WhatsApp Business phone-number ID</label>
-                            <input className="search-bar" style={{ width: "100%" }} value={whatsappPhoneNumberId} placeholder="Numeric phone-number ID" onChange={(e) => setWhatsappPhoneNumberId(e.target.value)} autoComplete="off" />
-                            <label style={{ fontSize: 11.5, color: "var(--text2)", display: "block", margin: "8px 0 4px" }}>Meta WhatsApp Cloud API access token</label>
-                            <input type="password" className="search-bar" style={{ width: "100%" }} value={whatsappAccessToken} placeholder="System-user or other supported access token" onChange={(e) => setWhatsappAccessToken(e.target.value)} autoComplete="new-password" />
-                          </div>
-                          <label style={{ fontSize: 11.5, color: "var(--text2)", display: "block", marginBottom: 4 }}>
-                            WhatsApp Cloud API Access Token (for voice notes)
-                          </label>
-                          <input
-                            type="password"
-                            className="search-bar"
-                            style={{ width: "100%" }}
-                            value={mediaAccessToken}
-                            placeholder="Optional bearer token from Meta"
-                            onChange={(e) => setMediaAccessToken(e.target.value)}
-                            autoComplete="off"
-                          />
-                          <p style={{ fontSize: 11, color: "var(--text3)", margin: "6px 0 10px", lineHeight: 1.5 }}>
-                            Needed only to download voice-note media. It is stored encrypted and never sent to the agent.
-                          </p>
-                        </>
+                        <WhatsAppSetupFields
+                          phoneNumberId={whatsappPhoneNumberId}
+                          accessToken={whatsappAccessToken}
+                          mediaAccessToken={mediaAccessToken}
+                          onPhoneNumberIdChange={setWhatsappPhoneNumberId}
+                          onAccessTokenChange={setWhatsappAccessToken}
+                          onMediaAccessTokenChange={setMediaAccessToken}
+                        />
                       )}
                       <button
                         type="button"

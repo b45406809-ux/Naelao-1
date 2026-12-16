@@ -13,7 +13,8 @@ const CHAT = readFileSync(join(ROOT, "apps/shell/src/components/Chat.tsx"), "utf
 
 describe("D22.W5 chat live region", () => {
   it("the message list is role=log with streaming live updates turned off", () => {
-    const list = /<div ref=\{liveListRef\}[^>]*>/.exec(CHAT);
+    const LIST = readFileSync(join(ROOT, "apps/shell/src/components/chat/ChatMessageList.tsx"), "utf8");
+    const list = /<div ref=\{ref\}[^>]*>/.exec(LIST);
     expect(list).not.toBeNull();
     expect(list![0]).toMatch(/role="log"/);
     expect(list![0]).toMatch(/aria-live="off"/);
