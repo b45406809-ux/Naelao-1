@@ -109,6 +109,8 @@ export function evaluateCondition(condition: TriggerCondition, ctx: ConditionCon
       if (!other) return { matched: false };
       const now = ctx.now ?? Date.now();
       const idleMs = now - other.updated_at_ms;
+      // Fail closed: a negative or non-finite threshold must never fire a trigger.
+      if (!Number.isFinite(condition.idle_minutes) || condition.idle_minutes < 0) return { matched: false };
       const thresholdMs = condition.idle_minutes * 60_000;
       return idleMs >= thresholdMs ? { matched: true, targetThreadId: other.id } : { matched: false };
     }

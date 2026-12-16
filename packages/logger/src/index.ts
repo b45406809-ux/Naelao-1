@@ -81,6 +81,9 @@ const PII_PATTERN_SOURCES = [
   /\b\d{4}[- ]?\d{4}[- ]?\d{4}[- ]?\d{4}\b/,
   /\b\d{3}-\d{2}-\d{4}\b/,
   /(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\b\d{3}\b)[\s.-]\d{3}[\s.-]\d{4}\b/,
+  // Bearer credentials and JWTs that appear inside free-text messages (header dumps, error text).
+  /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/i,
+  /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b/,
 ] as const;
 
 function scrubString(value: string): string {

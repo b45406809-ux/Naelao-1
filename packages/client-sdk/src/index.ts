@@ -1,10 +1,32 @@
-// TypeScript client SDK — typed methods, JWT refresh, WebSocket events
+// TypeScript client SDK — typed methods, JWT refresh, retries with idempotency keys
+
+const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_MAX_RETRIES = 3;
+const DEFAULT_RETRY_BASE_DELAY_MS = 250;
+const IDEMPOTENT_METHODS = new Set(["GET", "HEAD", "PUT", "DELETE", "OPTIONS"]);
+const RETRYABLE_STATUSES = new Set([429, 502, 503, 504]);
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export interface NaelaoClientConfig {
   baseUrl: string;
   apiKey?: string;
   jwt?: string;
   onTokenExpired?: () => Promise<string>; // refresh callback
+  /** Per-attempt timeout in milliseconds. Default 30 000. */
+  timeoutMs?: number;
+  /** Retries for retryable requests (idempotent methods, or any request with an idempotency key). Default 3. */
+  maxRetries?: number;
+  /** Base delay for exponential backoff with jitter. Default 250 ms. */
+  retryBaseDelayMs?: number;
+}
+
+/** Per-call options. `idempotencyKey` makes a non-idempotent method retryable; the same key is sent on every attempt. */
+export interface RequestOptions {
+  idempotencyKey?: string;
+  signal?: AbortSignal;
 }
 
 export interface ApiResponse<T> {
@@ -14,7 +36,7 @@ export interface ApiResponse<T> {
 
 export interface ApiError {
   data?: never;
-  error: { error_code: string; message: string };
+  error: { error_code: string; message: string; request_id?: string };
   status: number;
 }
 
@@ -130,10 +152,10 @@ export class NaelaoClient {
   // Spaces
   readonly spaces = {
     list: () => this.get<Space[]>("/v1/spaces"),
-    get: (spaceId: string) => this.get<Space>(`/v1/spaces/${spaceId}`),
+    get: (spaceId: string) => this.get<Space>(`/v1/spaces/${encodeURIComponent(spaceId)}`),
     create: (params: { name: string; space_type_id: string; config?: Record<string, unknown> }) =>
       this.post<Space>("/v1/spaces", params),
-    delete: (spaceId: string) => this.delete<{ deleted: boolean }>(`/v1/spaces/${spaceId}`),
+    delete: (spaceId: string) => this.delete<{ deleted: boolean }>(`/v1/spaces/${encodeURIComponent(spaceId)}`),
   };
 
   // Bots and chats are the public names for the existing project/thread resources.
@@ -206,21 +228,19 @@ export class NaelaoClient {
 
   // Sessions
   readonly sessions = {
-    list: (spaceId: string) => this.get<Session[]>(`/v1/spaces/${spaceId}/sessions`),
-    create: (spaceId: string, params?: { end_user_id?: string }) =>
-      this.post<Session>(`/v1/spaces/${spaceId}/sessions`, params ?? {}),
-    end: (spaceId: string, sessionId: string) =>
-      this.post<{ ended: boolean }>(`/v1/spaces/${spaceId}/sessions/${sessionId}/end`, {}),
+    list: (spaceId: string) => this.get<Session[]>(`/v1/spaces/${encodeURIComponent(spaceId)}/sessions`),
+    create: (spaceId: string, params?: { end_user_id?: string }, options?: RequestOptions) =>
+      this.post<Session>(`/v1/spaces/${encodeURIComponent(spaceId)}/sessions`, params ?? {}, options),
   };
 
   // Messages
   readonly messages = {
     list: (spaceId: string, sessionId: string) =>
-      this.get<Message[]>(`/v1/spaces/${spaceId}/sessions/${sessionId}/messages`),
-    send: (spaceId: string, sessionId: string, content: string) =>
-      this.post<Message>(`/v1/spaces/${spaceId}/sessions/${sessionId}/messages`, { content }),
+      this.get<Message[]>(`/v1/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/messages`),
+    send: (spaceId: string, sessionId: string, content: string, options?: RequestOptions) =>
+      this.post<Message>(`/v1/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/messages`, { content }, options),
     stream: (spaceId: string, sessionId: string, runId: string): EventSource => {
-      const url = `${this.config.baseUrl}/v1/spaces/${spaceId}/sessions/${sessionId}/agent/runs/${runId}/stream`;
+      const url = `${this.config.baseUrl}/v1/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/agent/runs/${encodeURIComponent(runId)}/stream`;
       if (typeof EventSource === "undefined") throw new Error("EventSource not available");
       return new EventSource(url);
     },
@@ -228,10 +248,10 @@ export class NaelaoClient {
 
   // API Keys
   readonly apiKeys = {
-    list: () => this.get<{ id: string; name: string; scopes: string[]; created_at: string }[]>("/v1/api-keys"),
+    list: () => this.get<{ id: string; name: string; scopes: string[]; created_at: string }[]>("/v1/builder/api-keys"),
     create: (params: { name: string; scopes?: string[]; expires_in_days?: number }) =>
-      this.post<{ id: string; key: string; name: string }>("/v1/api-keys", params),
-    revoke: (keyId: string) => this.delete<{ revoked: boolean }>(`/v1/api-keys/${keyId}`),
+      this.post<{ id: string; key: string; name: string }>("/v1/builder/api-keys", params),
+    revoke: (keyId: string) => this.delete<{ revoked: boolean }>(`/v1/builder/api-keys/${encodeURIComponent(keyId)}`),
   };
 
   // Platform plan classes (usage billing). Readable with a dashboard session or a builder API key; editing is the operator's dashboard.
@@ -247,48 +267,104 @@ export class NaelaoClient {
 
   // ── HTTP helpers ─────────────────────────────────────────────────────────
 
-  private async get<T>(path: string): Promise<ApiResult<T>> {
-    return this.request<T>("GET", path);
+  private async get<T>(path: string, options?: RequestOptions): Promise<ApiResult<T>> {
+    return this.request<T>("GET", path, undefined, options);
   }
 
-  private async post<T>(path: string, body: unknown): Promise<ApiResult<T>> {
-    return this.request<T>("POST", path, body);
+  private async post<T>(path: string, body: unknown, options?: RequestOptions): Promise<ApiResult<T>> {
+    return this.request<T>("POST", path, body, options);
   }
 
-  private async patch<T>(path: string, body: unknown): Promise<ApiResult<T>> {
-    return this.request<T>("PATCH", path, body);
+  private async patch<T>(path: string, body: unknown, options?: RequestOptions): Promise<ApiResult<T>> {
+    return this.request<T>("PATCH", path, body, options);
   }
 
-  private async delete<T>(path: string): Promise<ApiResult<T>> {
-    return this.request<T>("DELETE", path);
+  private async delete<T>(path: string, options?: RequestOptions): Promise<ApiResult<T>> {
+    return this.request<T>("DELETE", path, undefined, options);
   }
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<ApiResult<T>> {
+  private async request<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<ApiResult<T>> {
+    const retryable = IDEMPOTENT_METHODS.has(method) || options?.idempotencyKey !== undefined;
+    const maxRetries = retryable ? Math.max(0, this.config.maxRetries ?? DEFAULT_MAX_RETRIES) : 0;
+    let refreshed = false;
+
+    for (let attempt = 0; ; attempt++) {
+      const outcome = await this.attempt(method, path, body, options);
+
+      if (outcome.kind === "response") {
+        const { resp } = outcome;
+        if (resp.status === 401 && this.config.onTokenExpired && this.jwt && !refreshed) {
+          refreshed = true;
+          this.jwt = await this.config.onTokenExpired();
+          continue;
+        }
+        if (retryable && attempt < maxRetries && RETRYABLE_STATUSES.has(resp.status)) {
+          await sleep(this.retryDelay(attempt, resp.headers.get("Retry-After")));
+          continue;
+        }
+        return this.parseResponse<T>(resp);
+      }
+
+      if (retryable && attempt < maxRetries && outcome.retryable) {
+        await sleep(this.retryDelay(attempt, null));
+        continue;
+      }
+      return { status: outcome.status, error: { error_code: outcome.error_code, message: outcome.message } };
+    }
+  }
+
+  /** One HTTP attempt with its own timeout. Network and timeout failures are returned, not thrown. */
+  private async attempt(
+    method: string,
+    path: string,
+    body: unknown,
+    options?: RequestOptions,
+  ): Promise<
+    | { kind: "response"; resp: Response }
+    | { kind: "failure"; status: number; error_code: string; message: string; retryable: boolean }
+  > {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (this.jwt) {
       headers["Authorization"] = `Bearer ${this.jwt}`;
     } else if (this.config.apiKey) {
       headers["Authorization"] = `Bearer ${this.config.apiKey}`;
     }
+    if (options?.idempotencyKey !== undefined) headers["Idempotency-Key"] = options.idempotencyKey;
 
-    const makeInit = (hdrs: Record<string, string>): RequestInit => {
-      const init: RequestInit = { method, headers: hdrs };
-      if (body !== undefined) init.body = JSON.stringify(body);
-      return init;
-    };
+    const init: RequestInit = { method, headers };
+    if (body !== undefined) init.body = JSON.stringify(body);
 
-    const resp = await fetch(`${this.config.baseUrl}${path}`, makeInit(headers));
+    const controller = new AbortController();
+    const timeoutMs = this.config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+    const callerSignal = options?.signal;
+    const onCallerAbort = () => controller.abort();
+    if (callerSignal?.aborted) controller.abort();
+    callerSignal?.addEventListener("abort", onCallerAbort);
+    init.signal = controller.signal;
 
-    // Handle 401 with JWT refresh
-    if (resp.status === 401 && this.config.onTokenExpired && this.jwt) {
-      const newToken = await this.config.onTokenExpired();
-      this.jwt = newToken;
-      headers["Authorization"] = `Bearer ${newToken}`;
-      const retryResp = await fetch(`${this.config.baseUrl}${path}`, makeInit(headers));
-      return this.parseResponse<T>(retryResp);
+    try {
+      const resp = await fetch(`${this.config.baseUrl}${path}`, init);
+      return { kind: "response", resp };
+    } catch {
+      if (timedOut) return { kind: "failure", status: 408, error_code: "request_timeout", message: "Request timed out", retryable: true };
+      if (callerSignal?.aborted) return { kind: "failure", status: 499, error_code: "request_aborted", message: "Request aborted", retryable: false };
+      return { kind: "failure", status: 0, error_code: "network_error", message: "Network request failed", retryable: true };
+    } finally {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", onCallerAbort);
     }
+  }
 
-    return this.parseResponse<T>(resp);
+  /** Retry-After (seconds, capped at 60) wins; otherwise exponential backoff with full jitter. */
+  private retryDelay(attempt: number, retryAfter: string | null): number {
+    if (retryAfter !== null) {
+      const seconds = Number(retryAfter);
+      if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds, 60) * 1000;
+    }
+    const base = this.config.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS;
+    return Math.floor(base * 2 ** attempt * (0.5 + Math.random() * 0.5));
   }
 
   private withQuery(path: string, query?: Record<string, string | number | boolean>): string {
@@ -300,17 +376,19 @@ export class NaelaoClient {
   }
 
   private async parseResponse<T>(resp: Response): Promise<ApiResult<T>> {
-    const json = await resp.json().catch(() => ({}));
+    const json = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
     if (!resp.ok) {
+      const requestId = resp.headers.get("x-request-id") ?? (typeof json["request_id"] === "string" ? json["request_id"] : undefined);
       return {
         error: {
-          error_code: (json as Record<string, string>)["error_code"] ?? "unknown",
-          message: (json as Record<string, string>)["message"] ?? `HTTP ${resp.status}`,
+          error_code: typeof json["error_code"] === "string" ? json["error_code"] : "unknown",
+          message: typeof json["message"] === "string" ? json["message"] : `HTTP ${resp.status}`,
+          ...(requestId ? { request_id: requestId } : {}),
         },
         status: resp.status,
       };
     }
-    const data = ((json as Record<string, unknown>)["data"] ?? json) as T;
+    const data = (json["data"] ?? json) as T;
     return { data };
   }
 

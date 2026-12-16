@@ -106,15 +106,10 @@ export class SpaceSDK {
     return result.data;
   }
 
-  async endSession(sessionId: string): Promise<void> {
-    await this.client.sessions.end(this.spaceId, sessionId);
-  }
-
   // Convenience: one-shot question → answer
   async ask(question: string, endUserId?: string): Promise<string> {
     const session = await this.createSession(endUserId);
     const message = await this.sendMessage(session.id, question);
-    await this.endSession(session.id);
     return message.content;
   }
 }

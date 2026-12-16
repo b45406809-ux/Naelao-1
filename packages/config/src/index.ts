@@ -60,8 +60,10 @@ async function hashTenantRollout(tenantId: string, flagName: string): Promise<nu
 }
 
 // Typed env config with defaults
+export const ENVIRONMENTS = ["development", "staging", "production", "test"] as const;
+
 export interface EnvConfig {
-  environment: "development" | "staging" | "production";
+  environment: (typeof ENVIRONMENTS)[number];
   logLevel: "debug" | "info" | "warn" | "error";
   maxRequestBodyBytes: number;
   sessionTtlSeconds: number;
@@ -69,7 +71,10 @@ export interface EnvConfig {
 }
 
 export function getEnvConfig(env: Record<string, string | undefined>): EnvConfig {
-  const environment = (env["ENVIRONMENT"] ?? "development") as EnvConfig["environment"];
+  const raw = env["ENVIRONMENT"] ?? "development";
+  // Fail closed: an unknown name must not silently get development (debug) logging in a real environment.
+  if (!(ENVIRONMENTS as readonly string[]).includes(raw)) throw new Error("unknown_environment");
+  const environment = raw as EnvConfig["environment"];
   return {
     environment,
     logLevel: environment === "production" ? "warn" : "debug",
