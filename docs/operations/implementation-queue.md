@@ -1,3 +1,12 @@
+### 2026-12-16 — W2 — D02.W1, D02.W2 closed (verified); D02.W4 closed (local)
+Spec: D02.W1 (line 1078 area, D02.8 list line 1075); D02.W2 (line 1078); D02.W4 (line 1080); D02.M2.9 test clause (lines 1010–1012); row 17 (line 650): "sub-space manager may assign `owner`" is the defect.
+- D02.W1 member role/suspend/DELETE: `workers/spaces/src/member-role-change.test.ts` (with member-leave) 2 files pass. Label: local. CLOSED(v).
+- D02.W2 leave with owned-bot blocking: `workers/spaces/src/member-leave.test.ts` passes. Label: local. CLOSED(v).
+- D02.W4 owner assignment: the sub-space member POST (`workers/spaces/src/index.ts` `POST /spaces/:spaceId/sub-spaces/:subId/members`) allowed `role: "owner"` for any sub-space manager. Fix: `canAssignSubspaceMemberRole` (new `src/subspace-member-role.ts`) requires the caller's root role `owner`, read from `authorizeDepartmentMember(...spaceId...)`. Verified that `SpaceDO.authorizeHierarchy` returns the caller's direct `space_members.role` (`workers/spaces/src/do/SpaceDO.ts` ~line 18200–18240). Tests: `src/subspace-member-role.test.ts` 3/3 (unit, local). tsc exit 0.
+  Not yet: a route-level test of the POST (A-D02-M2.9-1 full route check) — the unit rule and the call site are verified; a route test is open.
+Ruling: the owner-assignment rule is the spec's D02.W4 text ("owner only by root owner") — cost if wrong: a root-level admin who should assign owner cannot; they must be the root owner.
+Next action: D02.W3 (members page actions, T2 4 viewports) or D02.W9 catalog rows; then D01.W1.
+
 ### 2026-12-16 — W2 LEAF LIST (goal Step 0; finish line for this goal)
 Spec: §12.1 wave table (line 6689) puts W2 = D14 + D01 + D02 + D15 ("zero-leak guarantee before collaboration grows"). Ordered work lists: D01.8 (line 909), D02.8 (line 1074), D14.8 (line 5688), D15.8 (line 5908). Leaves below are those ordered items. Status is from the component records and must be verified before closing.
 Status key: CLOSED(v) = closed, verified by tests this goal; READY = not built; PARTIAL = some code exists; DEPENDS = named dependency.

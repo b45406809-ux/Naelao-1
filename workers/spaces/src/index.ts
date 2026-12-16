@@ -44,6 +44,7 @@ import { dispatchPendingProductAuthEmails } from "./product-auth-email-outbox.js
 import { dispatchPendingSpaceMemberInvitationEmails, dispatchSpaceMemberInvitationEmail, encryptSpaceMemberInvitationEmailPayload } from "./space-member-invitation-email-outbox.js";
 import type { ProvisionMessage } from "./create-space.js";
 import { requireSpaceMembership, resolveEndUserSpaceRole } from "./space-auth.js";
+import { canAssignSubspaceMemberRole } from "./subspace-member-role.js";
 import { ALLOWED_MODELS, isAllowedModel, evaluatePlanModelAccess, isValidEffortLevel, priceExtensionResourceUnits, isKnownSttModel, isSttModelAllowedForPlan, MEDIA_MODEL_FIELDS, isValidMediaModel } from "@naelao/billing-core";
 import { registerProjectMcpRoutes } from "./routes/mcp.js";
 import { copyGroupWorkspaceFile, listGroupWorkspacePublishCandidates, validGroupPublishPath } from "./group-workspace-publish.js";
@@ -9022,6 +9023,9 @@ app.post("/spaces/:spaceId/sub-spaces/:subId/members", async (c) => {
   if (!(await authorizeDepartmentMember(stub, userId, subId, "manage")).permitted) return c.json({ error_code: "forbidden" }, 403);
   const body = await c.req.json<{ user_id?: string; role?: string }>().catch(() => ({} as { user_id?: string; role?: string }));
   if (!body.user_id || !["owner", "admin", "editor", "member", "viewer"].includes(body.role ?? "")) return c.json({ error_code: "bad_request", message: "user_id and a valid member role are required" }, 400);
+  // D02.W4: `owner` on a sub-space is assignable only by the root Space owner.
+  const rootCaller = await authorizeDepartmentMember(stub, userId, spaceId, "manage");
+  if (!canAssignSubspaceMemberRole(body.role ?? "", rootCaller.role)) return c.json({ error_code: "forbidden", message: "Only the root Space owner can assign owner" }, 403);
   const response = await forwardToSpaceDO(stub, "/members", "POST", JSON.stringify({ ...body, space_id: subId }));
   return new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json" } });
 });
