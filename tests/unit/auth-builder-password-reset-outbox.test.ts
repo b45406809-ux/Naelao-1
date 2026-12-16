@@ -57,6 +57,65 @@ describe("builder password reset outbox", () => {
     expect(row).toEqual({ status: "accepted", attempt_count: 4, encrypted_payload: "", provider_receipt_id: "receipt-test" });
   });
 
+  it("reclaims a sending row only after its lease expires, so a live lease never double-sends (D01.W4)", async () => {
+    const { sqlite, db } = makeDb();
+    const input = {
+      tenantId: "tenant-test", userId: "user-test", email: "owner@example.invalid",
+      tokenId: "token-lease", tokenHash: "synthetic-token-hash", token: "synthetic-reset-token",
+      expiresAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+    };
+    sqlite.prepare("INSERT INTO builder_password_reset_tokens (id,user_id,token_hash,expires_at) VALUES (?,?,?,?)")
+      .run(input.tokenId, input.userId, input.tokenHash, input.expiresAt);
+    const notifications = vi.fn(async () => Response.json({ delivered: true, outcome: "provider_accepted", provider_receipt_id: "receipt-lease" }));
+    const env = { PLATFORM_SECRET: "synthetic-platform-secret", NOTIFICATIONS_WORKER: { fetch: notifications } as never, BUILDER_DASHBOARD_URL: "https://dashboard.example.invalid" };
+    const operationId = await enqueueBuilderPasswordResetEmail(db as never, env, input);
+
+    // A live lease held by another worker: no second send.
+    sqlite.prepare("UPDATE builder_password_reset_email_outbox SET status='sending', lease_token='other-worker', lease_until=datetime('now','+5 minutes') WHERE operation_id=?").run(operationId);
+    expect(await dispatchBuilderPasswordResetEmail(db as never, env, operationId)).toBe(false);
+    expect(notifications).not.toHaveBeenCalled();
+
+    // The lease has expired (worker died mid-send): the row is reclaimed and sent once.
+    sqlite.prepare("UPDATE builder_password_reset_email_outbox SET lease_until=datetime('now','-1 second') WHERE operation_id=?").run(operationId);
+    expect(await dispatchBuilderPasswordResetEmail(db as never, env, operationId)).toBe(true);
+    expect(notifications).toHaveBeenCalledTimes(1);
+    const row = sqlite.prepare("SELECT status, attempt_count FROM builder_password_reset_email_outbox WHERE operation_id=?").get(operationId) as { status: string; attempt_count: number };
+    expect(row).toEqual({ status: "accepted", attempt_count: 1 });
+  });
+
+  it("ends a transport failure on the last attempt as ambiguous, reuses one notification id, and never sends again (D01.W4)", async () => {
+    const { sqlite, db } = makeDb();
+    const input = {
+      tenantId: "tenant-test", userId: "user-test", email: "owner@example.invalid",
+      tokenId: "token-ambiguous", tokenHash: "synthetic-token-hash", token: "synthetic-reset-token",
+      expiresAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+    };
+    sqlite.prepare("INSERT INTO builder_password_reset_tokens (id,user_id,token_hash,expires_at) VALUES (?,?,?,?)")
+      .run(input.tokenId, input.userId, input.tokenHash, input.expiresAt);
+    // The request may have reached Notifications before the connection failed.
+    const notifications = vi.fn(async () => { throw new Error("connection reset"); });
+    const env = { PLATFORM_SECRET: "synthetic-platform-secret", NOTIFICATIONS_WORKER: { fetch: notifications } as never, BUILDER_DASHBOARD_URL: "https://dashboard.example.invalid" };
+    const operationId = await enqueueBuilderPasswordResetEmail(db as never, env, input);
+    // MAX_ATTEMPTS (12) attempts; only the last one becomes terminal.
+    for (let attempt = 1; attempt <= 12; attempt++) {
+      if (attempt > 1) sqlite.prepare("UPDATE builder_password_reset_email_outbox SET next_attempt_at=datetime('now','-1 second') WHERE operation_id=?").run(operationId);
+      expect(await dispatchBuilderPasswordResetEmail(db as never, env, operationId)).toBe(false);
+    }
+    const row = sqlite.prepare("SELECT status, attempt_count, last_error_code FROM builder_password_reset_email_outbox WHERE operation_id=?")
+      .get(operationId) as { status: string; attempt_count: number; last_error_code: string };
+    expect(row.status).toBe("ambiguous");
+    expect(row.attempt_count).toBe(12);
+    expect(row.last_error_code).toBe("notification_transport_ambiguous");
+    const ids = notifications.mock.calls.map((call) => (call[0] as Request).clone()).map(async (req) => (await req.json() as { notification_id: string }).notification_id);
+    const sentIds = await Promise.all(ids);
+    expect(new Set(sentIds).size).toBe(1);
+
+    // Terminal: a later dispatch must not send again.
+    sqlite.prepare("UPDATE builder_password_reset_email_outbox SET next_attempt_at=datetime('now','-1 second') WHERE operation_id=?").run(operationId);
+    expect(await dispatchBuilderPasswordResetEmail(db as never, env, operationId)).toBe(false);
+    expect(notifications).toHaveBeenCalledTimes(12);
+  });
+
   it("keeps the reset-request response identical for existing and unknown addresses", async () => {
     const { sqlite, db } = makeDb();
     sqlite.prepare("INSERT INTO users (id,org_id,email,status) VALUES (?,?,?,'active')").run("user-test", "tenant-test", "owner@example.invalid");
