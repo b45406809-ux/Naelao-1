@@ -120,6 +120,10 @@ import { highlightMentions, splitMentionText, type MentionTarget } from "./live/
 import { LiveComposerSlot } from "./live/chat/LiveComposerSlot";
 import { LiveCanvasModelSelector } from "./live/LiveCanvasModelSelector";
 import { LiveProjectAvatar } from "./live/LivePage";
+import { LiveHeaderModelPicker } from "./chat/LiveHeaderModelPicker";
+import { PersistedActivitySequence } from "./chat/PersistedActivitySequence";
+import { authorLabel, consultThreadSummary, messagePreview, providerForModel } from "./chat/chat-message-helpers";
+import { isWorkspaceTab, renderUserMessage, workspaceTabIcon, type WorkspaceTab } from "./chat/chat-workspace-tabs";
 
 const POLL_INTERVAL_MS = 1500;
 // A STALL deadline, not a total cap. It used to be a flat 60s ceiling on the whole run, which
@@ -133,56 +137,6 @@ const POLL_INTERVAL_MS = 1500;
 const STALL_TIMEOUT_MS = 120_000;
 
 /** Existing header control for non-canvas conversation routes only. */
-function LiveHeaderModelPicker({
-  model, effort, catalog, onModelChange, onEffortChange,
-}: {
-  model: string;
-  effort: EffortLevel;
-  catalog: ModelCatalogResponse | null;
-  onModelChange: (model: string) => void;
-  onEffortChange: (effort: EffortLevel) => void;
-}) {
-  const [open, setOpen] = React.useState(false);
-  const rootRef = React.useRef<HTMLDivElement>(null);
-  const isMobile = useIsMobile();
-  React.useEffect(() => {
-    if (!open) return;
-    const insideCatalogDialog = (target: EventTarget | null) =>
-      target instanceof Element && target.closest("[data-model-catalog-dialog]") !== null;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!insideCatalogDialog(event.target) && !rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || insideCatalogDialog(event.target)) return;
-      setOpen(false);
-      rootRef.current?.querySelector("button")?.focus();
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open]);
-  const effortOptions = effortOptionsForModel(model);
-  return (
-    <div ref={rootRef} style={{ position: "relative", display: "inline-flex" }}>
-      <button type="button" className="lpc-iconbtn" aria-label="Choose model and effort" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        {modelLabel(model)} <span aria-hidden="true">· {effortOptions.find((option) => option.level === effort)?.label ?? effort}⌄</span>
-      </button>
-      {open && <div role="dialog" aria-label="Choose model and effort" style={{ position: isMobile ? "fixed" : "absolute", zIndex: 50, top: isMobile ? 56 : "calc(100% + 6px)", left: isMobile ? 12 : "auto", right: isMobile ? 12 : 0, width: isMobile ? "auto" : "min(360px, calc(100vw - 24px))", maxHeight: "min(70vh, 520px)", overflowY: "auto", padding: 12, border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface)", boxShadow: "var(--shadow-md)" }}>
-        <strong style={{ display: "block", marginBottom: 6, fontSize: 13 }}>Choose a model</strong>
-        {catalog ? <PlanModelList catalog={catalog} selectedModel={model} onSelect={(nextModel) => { onModelChange(nextModel); setOpen(false); }} /> : (
-          <div>{ALLOWED_MODELS.map((candidate) => <button key={candidate} type="button" onClick={() => { onModelChange(candidate); setOpen(false); }} style={{ display: "block", width: "100%", padding: "7px 8px", textAlign: "left", color: "var(--text)", background: candidate === model ? "var(--accent-dim)" : "transparent", border: 0, cursor: "pointer" }}>{modelLabel(candidate)}{candidate === model ? " ✓" : ""}</button>)}</div>
-        )}
-        <div style={{ borderTop: "1px solid var(--border)", marginTop: 8, paddingTop: 8 }}>
-          <strong style={{ display: "block", marginBottom: 6, fontSize: 12 }}>Effort</strong>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>{effortOptions.map((option) => <button key={option.level} type="button" aria-pressed={option.level === effort} onClick={() => onEffortChange(option.level)} style={{ border: `1px solid ${option.level === effort ? "var(--accent)" : "var(--border)"}`, borderRadius: 999, padding: "4px 8px", color: option.level === effort ? "var(--accent)" : "var(--text2)", background: option.level === effort ? "var(--accent-dim)" : "transparent", cursor: "pointer", fontSize: 12 }}>{option.label}</button>)}</div>
-        </div>
-      </div>}
-    </div>
-  );
-}
 // A run the server still reports as running is alive even when its visible steps do not change:
 // a delegated worker can work for minutes inside one Delegate step. Keep watching it in the
 // foreground up to this ceiling instead of declaring a stall after two quiet minutes.
@@ -192,142 +146,8 @@ const RUNNING_WATCH_CAP_MS = 30 * 60_000;
 // a bare red banner. See UpgradeDialog's own doc for what each code offers.
 const BILLING_ERROR_CODES = new Set(["insufficient_credits", "subscription_inactive", "quota_exceeded", "infra_quota_exceeded"]);
 
-type WorkspaceTab = "stats" | "assistant" | "threads" | "messages" | "model" | "connectors" | "members" | SidePanelTab | `canvas:${string}`;
 
-function renderUserMessage(text: string, mentionTargets: MentionTarget[]) {
-  if (mentionTargets.length === 0) return text;
-  return splitMentionText(text, mentionTargets).map((segment, index) => segment.target
-    ? <span key={index} className="lpc-mention-text" style={{ "--mention-color": segment.target.color.hex, "--mention-rgb": segment.target.color.rgb } as React.CSSProperties}>{segment.text}</span>
-    : segment.text);
-}
 
-function workspaceTabIcon(tab: WorkspaceTab): string {
-  if (tab.startsWith("canvas:")) return "◫";
-  switch (tab) {
-    case "stats": return "∿";
-    case "assistant": return "✦";
-    case "threads": return "#";
-    case "messages": return "≡";
-    case "model": return "◈";
-    case "connectors": return "⌁";
-    case "members": return "♙";
-    case "config": return "⚙";
-    case "memory": return "◉";
-    case "crons": return "◷";
-    case "channels": return "⌁";
-    case "heartbeats": return "♥";
-    case "sub-agents": return "↗";
-    case "files": return "□";
-    case "artifacts": return "▧";
-    case "skills": return "✣";
-    case "notifications": return "♢";
-    case "local-machine": return "▦";
-  }
-  return "•";
-}
-
-const BUILTIN_WORKSPACE_TABS = new Set<string>([
-  "stats", "assistant", "threads", "messages", "model", "connectors", "members",
-  "config", "memory", "crons", "channels", "heartbeats", "sub-agents", "files",
-  "artifacts", "skills", "notifications", "local-machine",
-]);
-
-function isWorkspaceTab(value: unknown): value is WorkspaceTab {
-  return typeof value === "string" && (BUILTIN_WORKSPACE_TABS.has(value) || value.startsWith("canvas:"));
-}
-
-function providerForModel(model: string): string {
-  const prefix = model.split("/")[0] ?? "other";
-  return prefix.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-/** A display name for whoever produced a message, or null when it needs no label.
- *
- *  Deliberately silent for the Space Assistant and for the person typing: labelling every bubble
- *  in an ordinary two-party chat is clutter. The case this exists for is a thread where a named
- *  project agent has also spoken — there, "who said this" is real information. */
-function authorLabel(m: Message, names?: Record<string, string>): string | null {
-  if (m.agent_id && m.role === "assistant") {
-    return names?.[m.agent_id] ?? names?.[m.agent_id.replace(/^[^:]*:/, "")] ?? m.agent_id.replace(/^[^:]*:/, "").replace(/^launchpad-/, "").replace(/-v\d+$/, "").replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-  }
-  if (m.author_type !== "agent" || !m.author_id) return null;
-  return m.author_id
-    .replace(/^launchpad-/, "")
-    .replace(/-v\d+$/, "")
-    .replace(/[-_]/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function messagePreview(message: Message): string {
-  const text = message.content.replace(/\s+/g, " ").trim();
-  return text.length > 86 ? `${text.slice(0, 83)}…` : text || "Empty message";
-}
-
-/** item 79: a message's own metadata carries just enough to render the SAME expandable card
- *  SubthreadPanel already knows how to render — building a minimal ThreadSummary-shaped object
- *  from it rather than a second component, so expand/fetch-messages logic exists in one place. */
-function consultThreadSummary(spaceId: string, c: ConsultedThread): ThreadSummary {
-  return {
-    id: c.thread_id,
-    space_id: spaceId,
-    project_id: null,
-    title: c.title,
-    status: "active",
-    thread_kind: "sub_agent",
-    parent_thread_id: null,
-    session_id: c.session_id ?? null,
-    created_at: "",
-    updated_at: "",
-  };
-}
-
-/** Reload-safe counterpart to <ActivitySequence>: a message's client-only `activity` is gone the
- *  moment the page reloads, but the run's own id (metadata.run_id) and its persisted trace
- *  (run_traces, §A1 HX1) both survive. Auto-loads on mount and renders in the SAME expanded shape
- *  the sequence had while streaming (narration lines visible, per-tool-call segments collapsed
- *  exactly like the live view) — previously this sat behind a "Show activity" button, so a reload
- *  visibly regressed a message from "the full sequence, right there" to "click to maybe see it
- *  again," which is backwards: nothing about a run is more hideable after the fact than while it
- *  was happening. The cost is real (a long conversation fires one trace request per past
- *  assistant message on mount) and accepted deliberately, not overlooked. */
-function PersistedActivitySequence({
-  spaceId, sessionId, runId, session,
-}: { spaceId: string; sessionId: string; runId: string; session: SessionCredentials }) {
-  const [steps, setSteps] = React.useState<LiveRunStep[] | null>(null);
-  const [tried, setTried] = React.useState(false);
-
-  React.useEffect(() => {
-    let cancelled = false;
-    setSteps(null);
-    setTried(false);
-    (async () => {
-      try {
-        const s = await getAgentRunTrace(spaceId, sessionId, runId, session);
-        if (!cancelled) setSteps(s);
-      } catch {
-        if (!cancelled) setSteps([]); // a failed fetch degrades to "nothing to show", not a stuck spinner
-      } finally {
-        if (!cancelled) setTried(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // spaceId/sessionId/runId are the whole identity of what to fetch — session is read once per
-    // mount, not tracked as a reactive dependency.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spaceId, sessionId, runId]);
-
-  // A persisted/reloaded run never animates — it already happened, this is just re-fetching the
-  // record of it.
-  if (steps) return <ActivitySequence steps={steps} animate={false} />;
-  if (tried) return null; // fetched and genuinely empty — same "renders nothing" rule ActivitySequence itself follows
-  return (
-    <div style={{ fontSize: 12, color: "var(--text3)", padding: "2px 0", margin: "4px 0" }}>
-      Loading activity…
-    </div>
-  );
-}
 
 export function Chat({
   spaceId,
