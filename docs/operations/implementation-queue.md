@@ -1,3 +1,11 @@
+### 2026-12-16 — W1/W2 D03.W2 — owner authority guard verified and closed
+Spec: §10 D03.W2 (spec line 1221–1222, acceptance A-D03-M1.3-1; the PATCH default-admin problem described at spec line 1104).
+Finding: the guard already exists on the default branch (`workers/spaces/src/index.ts` PATCH project route → `decideBotUpdate` in `bot-owner-authority.ts`). The spec's "PATCH default admin" text is stale for this route: PATCH is `member`, and the decision narrows it.
+Passed: `bot-owner-authority.test.ts` and `bot-owner-authority-route.test.ts`, 14/14. Label: local, model-free. No source change.
+Ruling: D03.W2 closed on local evidence; the oversight field set (`BOT_OVERSIGHT_FIELDS`) is the owner-chosen set in code — cost if wrong: an admin could edit a field the spec would reserve for the owner.
+Remains for D03: W3 (retire project_members writes), W4 (transfer), W5 (pause banners), W6, W7, W8; staging-live migration evidence.
+Next action: D03.W3 — read spec §10 D03.W3 (spec line 1224) and its callers before any change.
+
 ### 2026-12-16 — W1/W2 D03.W1 — creation-path owner test (goal pass)
 Spec: D03.W1 "every bot has one owner" and "member-created bot writes owner_user_id = created_by" (spec §10 D03.W1; record `docs/quality/components/D03/W1-owner-user-id.md`).
 Substep: added `workers/spaces/src/do/owner-user-id-creation.test.ts`. The creation code in `SpaceDO.ts` (INSERT into projects, ~line 10738) already writes `owner_user_id = created_by`; the test now proves it.

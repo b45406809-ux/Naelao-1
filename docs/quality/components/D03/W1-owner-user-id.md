@@ -30,7 +30,8 @@ status: local
 
 - Local: migration test 1/1 (each backfill source, plus the system bot staying NULL); 80 project/bot Spaces suites, 494/494. Spaces typecheck 0 errors.
 - Local (added 2026-12-16): `workers/spaces/src/do/owner-user-id-creation.test.ts` 2/2 — a member-created bot stores its creator as `owner_user_id`; a system-created project keeps NULL.
-- Not yet: an owner-only route guard (D03.W2); staging-live migration evidence.
+- D03.W2 owner guard (local, verified 2026-12-16): `index.ts` PATCH route calls `decideBotUpdate` (`bot-owner-authority.ts`) — owner: all fields; owner/admin: oversight fields only; others 403 `bot_owner_required`. `bot-owner-authority.test.ts` + `bot-owner-authority-route.test.ts` 14/14.
+- Not yet: staging-live migration evidence.
 
 ## Closure
 
