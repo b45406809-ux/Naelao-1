@@ -7,6 +7,7 @@ import { DocumentRedlineCanvas } from "./viewports/DocumentRedlineCanvas";
 import { SpreadsheetFormulaGrid } from "./viewports/SpreadsheetFormulaGrid";
 import { MicroAppCanvas } from "./viewports/MicroAppCanvas";
 import { ExtensionSettingsForm } from "./ExtensionSettingsForm";
+import { WorkspaceTimeline } from "./WorkspaceTimeline";
 import { ContainerTerminalCanvas } from "./viewports/ContainerTerminalCanvas";
 import { VirtualDesktopGuiCanvas } from "./viewports/VirtualDesktopGuiCanvas";
 
@@ -184,7 +185,7 @@ export function CanvasContainer({ project, spaceId, creds, maximized = false, on
   return <section className={`canvas-container${maximized ? " maximized" : ""}`} aria-label="Canvas container" data-testid="canvas-container">
     <header className="canvas-header"><nav aria-label="Canvas sections">{(["canvases", "files", "details"] as HeaderTab[]).map(id => <button key={id} type="button" aria-selected={tab === id} className={tab === id ? "active" : ""} onClick={() => setTab(id)}>{id === "canvases" ? "📄 Canvases" : id === "files" ? "📁 Files" : "ℹ️ Details"}</button>)}</nav><button type="button" className="canvas-maximize" onClick={onMaximize} aria-label={maximized ? "Restore canvas" : "Maximize canvas"}>{maximized ? "⤡ Restore" : "⤢ Maximize"}</button></header>
     {tab === "canvases" && <><nav className="canvas-switcher" aria-label="Available canvas views">{views.map(item => <button key={item.id} type="button" className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}>{item.label}</button>)}</nav>{canvas}</>}
-    {tab === "files" && <div className="canvas-panel"><h3>Workspace files</h3>{files.map(file => <button key={file.path} type="button" className={selected?.path === file.path ? "active" : ""} onClick={() => { onSelect(file.path); setTab("canvases"); }}>{file.path}<small>{Math.ceil(file.size / 1024)} KB</small></button>)}</div>}
+    {tab === "files" && <div className="canvas-panel"><h3>Workspace files</h3>{files.map(file => <button key={file.path} type="button" className={selected?.path === file.path ? "active" : ""} onClick={() => { onSelect(file.path); setTab("canvases"); }}>{file.path}<small>{Math.ceil(file.size / 1024)} KB</small></button>)}{selected && <WorkspaceTimeline spaceId={spaceId} projectId={project.id} path={selected.path} session={creds} />}</div>}
     {tab === "details" && <div className="canvas-details"><span className="canvas-eyebrow">Active project</span><h3>{project.name}</h3><p>{project.description || "No project description."}</p><dl><dt>Project kind</dt><dd>{project.kind ?? "DualPane"}</dd><dt>Live sync</dt><dd>{connected ? "Connected" : "Polling fallback"}</dd><dt>File</dt><dd>{selected?.path ?? "None selected"}</dd></dl></div>}
   </section>;
 }

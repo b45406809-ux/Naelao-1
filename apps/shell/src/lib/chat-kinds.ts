@@ -10,8 +10,14 @@ export const CHAT_KINDS: ReadonlyArray<{ id: ChatKind; label: string; descriptio
   { id: "customer", label: "Customer chats", description: "Private conversations with outside customers", tiers: ["tier_3_consult"] },
 ];
 
-export function chatKind(thread: { thread_tier?: ThreadSummary["thread_tier"] | undefined; system_internal?: number | boolean }): ChatKind | null {
+/** The stored `chat_kind` (D04.M1.1) wins when the server sends one; the legacy tier maps only when it is absent. */
+export function chatKind(thread: {
+  chat_kind?: ChatKind | null | undefined;
+  thread_tier?: ThreadSummary["thread_tier"] | undefined;
+  system_internal?: number | boolean;
+}): ChatKind | null {
   if (thread.system_internal === true || thread.system_internal === 1) return null;
+  if (thread.chat_kind === "owner" || thread.chat_kind === "group" || thread.chat_kind === "customer") return thread.chat_kind;
   switch (thread.thread_tier) {
     case "tier_4_scratchpad": return "owner";
     case "tier_3_consult": return "customer";

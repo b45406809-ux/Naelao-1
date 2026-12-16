@@ -10,6 +10,7 @@ import { GroupMembersCard } from "./live/GroupMembersCard";
 import { GroupTaskBoard } from "./GroupTaskBoard";
 import { AssistantSidePanelBody, type SidePanelTab } from "./AssistantSidePanels";
 import { CanvasContainer, type CanvasView } from "./CanvasContainer";
+import { pauseNotice } from "@/lib/pause-notice";
 import { LiveBriefCard } from "./live/LiveBriefCard";
 import { GroupCreatedDialog, GroupInviteDialog } from "./live/GroupInviteDialog";
 import { useActiveSpace } from "@/lib/active-space-context";
@@ -68,6 +69,8 @@ export function ProjectCanvas({ project, threads, thread, spaceId, slug, session
   const isGroup = (thread.bot_group_members?.some((member) => member.status === "accepted") ?? false) || Boolean(groupProjectIds);
   const hostBotId = group?.rootProjectId ?? thread.group_host_bot_id ?? thread.project_id ?? project.id;
   const viewerBotId = project.id;
+  // D03.M2.3: the banner explains why replies wait; the chat kind picks the wording.
+  const pauseText = pauseNotice({ paused: Boolean(project.bot_paused), kind: chatKind(thread), botName: project.name });
 
   const chat = (
     <Chat
@@ -127,6 +130,7 @@ export function ProjectCanvas({ project, threads, thread, spaceId, slug, session
     const viewerOwnsHost = (thread.viewer_group_bot_ids ?? [viewerBotId]).includes(hostBotId);
     const groupTitle = thread.title ?? "Group chat";
     return <div className="project-workspace project-workspace-flat" data-testid="project-workspace">
+      {pauseText ? <p role="status" className="lp-bs-paused">{pauseText}</p> : null}
       <ChatCanvas
         kind="group"
         ownerId={thread.id}
@@ -161,6 +165,7 @@ export function ProjectCanvas({ project, threads, thread, spaceId, slug, session
   // other bot shows its newest file as the Brief.
   const hasAppCanvas = Boolean(project.channel_config?.app_id) || project.viewport_config?.component === "CanvasMount";
   return <div className="project-workspace project-workspace-flat" data-testid="project-workspace">
+    {pauseText ? <p role="status" className="lp-bs-paused">{pauseText}</p> : null}
     <ChatCanvas
       kind="bot"
       ownerId={project.id}

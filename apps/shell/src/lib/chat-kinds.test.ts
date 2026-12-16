@@ -19,6 +19,21 @@ describe("chat kinds", () => {
   });
 });
 
+describe("stored chat_kind", () => {
+  it("reads the stored chat_kind before the legacy tier", () => {
+    expect(chatKind({ chat_kind: "customer", thread_tier: "tier_1_team" })).toBe("customer");
+    expect(chatKind({ chat_kind: "owner", thread_tier: "tier_2_task" })).toBe("owner");
+    expect(chatKind({ chat_kind: "group", thread_tier: "tier_3_consult" })).toBe("group");
+  });
+  it("falls back to the tier when no chat_kind is stored", () => {
+    expect(chatKind({ thread_tier: "tier_3_consult" })).toBe("customer");
+    expect(chatKind({ chat_kind: null, thread_tier: "tier_4_scratchpad" })).toBe("owner");
+  });
+  it("keeps system threads out of every chat kind even when chat_kind is stored", () => {
+    expect(chatKind({ chat_kind: "owner", thread_tier: "tier_4_scratchpad", system_internal: true })).toBeNull();
+  });
+});
+
 describe("group chat mentions", () => {
   const names = mentionNamesFor({ name: "Launch" }, "Ada");
   const mine = { role: "user", author_type: "user", author_id: "u1" };
