@@ -1,3 +1,17 @@
+### 2026-12-16 — W1 D08b / eval / journeys — goal checkpoint (W1–W9)
+Spec: §9.1 item 2 (GLM evals within ledger ceiling); §14.3 reserve-then-settle (8796); §22.4 OpenRouter sole provider (9991); D08b.M1.a T1 (3385).
+Evidence labels stated per result:
+- Tavily replay fixtures: staging (run 49705462909); replay test local.
+- GLM tool-use eval: CI-dispatched live run 49707005980, reservation `glm-bench-2026-12-16` settled at 0.00025046 USD (measured `usage.cost`, 1352 tokens, 6 cases). Result: usable 2/6 **self-graded** (the same model judges each answer; the dataset criteria are prose, and the cases offer no tools). The test requires 6/6, so it stays red. Not weakened.
+- Browser journey suite (J1–J3 plan, model-free): CI run 49705794318, all four projects success. Label: CI, not staging.
+Blocked (resume conditions):
+- Benchmark assertions (8): (a) the eval needs a deterministic checker per dataset case, and tool-enabled cases need a tool-capable runner, not a self-judge. Resume: add per-case deterministic criteria to `tests/eval-datasets/tool-use-policy.jsonl` and tool-calling in the runner. (b) `neuronsPerRun` is a Cloudflare neuron unit, not USD, so the measured USD cost cannot fill it. Resume: a Cloudflare neuron measurement, or a ruling that the field is USD.
+- Cloudflare web-search replay (D08b M1.a T1): needs a staging Worker route that records binding responses. Resume: implement that route under §9.1 item 2 (not started).
+- Staging journeys per wave: the J1–J3 suite ran in CI, not on staging. Staging synthetic-account journeys are not yet wired. Resume: wire a staging journey workflow using synthetic example.com accounts.
+- W2/W3/W4–W9 leaves: component records for D14, D15, D04 are being created from the spec (docs-only); implementation not started. Resume: those records closing, then leaf-by-leaf work.
+Rulings: the $0.05 GLM reservation was made under §9.1 item 2 (the plan's "owner approval needed" note is superseded). The judge is the same model, so the usable count is labelled self-graded.
+Next action: build the deterministic tool-use checker and the Cloudflare recording route.
+
 ### 2026-12-16 — W1 D08b.M1.a T1 replay (Tavily) and W1–W3 leaf map (goal: finish W1, W2, W3)
 Spec: §9.1 (autonomy, lines in Part 9); D08b.M1.a T1 "replay recorded responses" (line 3385); §14.3 reserve-then-settle (8796–8803); §22.4 OpenRouter-only, $2 shared ceiling (9991).
 Commits: workflow `record-web-search-fixtures.yml` plus `scripts/qa/record-tavily-search-fixtures.mjs` (manual dispatch, reads `TAVILY_API_KEY` from a repository secret, key never written); run `49705462909` succeeded; fixtures `tests/fixtures/web-search/tavily/*.json` (3 real responses, HTTP 200, 3 results each, staging evidence).
