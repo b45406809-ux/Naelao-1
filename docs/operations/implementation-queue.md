@@ -1,3 +1,13 @@
+### 2026-12-16 — W2 — D01.W1 builder neutral signup: verified locally; product path and notice mail Blocked
+Spec: D01.M1.1 (line 766–778: identical response for existing vs new email; tests 1–5); D01.8 item 1 (line 911); D01.W1 accept A-D01-M1.1-1.
+Verified this pass (local, model-free): `workers/auth/src/register-privacy.test.ts` 1/1 file; `tests/unit/auth-worker.test.ts` 1/1 file (run with `tests/vitest.config.ts`). Covers identical 202 for new vs existing, concurrent duplicates → one account, AgentPort failure → neutral and no account, bidi stripping in org_name.
+Status: builder path CLOSED(v) for the neutral-response contract. Not closed for the rest of D01.M1.1.
+Blocked (two items, each with a resume condition):
+- Existing-address "sign in" notice mail (D01.M2.1 text, spec line ~800s): sending it is an outward message to a real person, gated by §9.1. Resume: the owner authorises the notice mail, or a synthetic example.invalid recipient proves the outbox path. The code path may be built behind a flag before then.
+- Product end-user signup contract (`workers/spaces/src/product-end-user-routes.ts`): the spec does not define the response/session rule for the existing-address case. This is a Part 1.2 product decision. Resume: the owner states the product contract.
+Not done, ready: AgentPort compensation for an orphaned principal (no supported scoped delete exists in AgentPort; resume when AgentPort exposes one) is listed as an external dependency, so it stays open with that resume condition.
+Next action: D01.W2 (login without active subscription, A-D01-M1.2-1).
+
 ### 2026-12-16 — W2 — D02.W1, D02.W2 closed (verified); D02.W4 closed (local)
 Spec: D02.W1 (line 1078 area, D02.8 list line 1075); D02.W2 (line 1078); D02.W4 (line 1080); D02.M2.9 test clause (lines 1010–1012); row 17 (line 650): "sub-space manager may assign `owner`" is the defect.
 - D02.W1 member role/suspend/DELETE: `workers/spaces/src/member-role-change.test.ts` (with member-leave) 2 files pass. Label: local. CLOSED(v).
