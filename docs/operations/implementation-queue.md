@@ -1,3 +1,22 @@
+### 2026-12-16 — W2 — pass checkpoint (Haiku run, resumed from 25daca71e)
+Progress: 13/25 advanced in this goal (D02.W9, D02.W4, D02.W7, D14-01, D14-02, D15-08, plus D02.W1/W2, D01.W1–W5 from before).
+CLOSED this pass (local evidence, with spec lines):
+- D14-02 router strips every `x-naelao-*` header (`workers/router` suite 283/283; line 5692).
+- D14-01 ws-gateway requires a signed ticket and `workers_dev = false` (6/6 ticket tests; line 5690). Minter open: D14-01b.
+- D15-08 explicit `history_truncated` on history and changes responses (coordinator 92/92; lines 5776–5777, 5916).
+- D02.W7 one Space role rank in `packages/types` (2/2 + 35/35 + 4/4; line 1086).
+- D02.W9 ten misfiled catalog rows re-homed (spec Appendix A; line 1087).
+- Inventory regenerated after line moves (`f1998ae15`): CI showed a new quality-inventory failure on `f13e03f7a`.
+PARTIAL, not closed:
+- D14-09 approval authority (lines 5504–5516; route at `workers/agents/src/index.ts` ~5721–5790). The list already filters ordinary members to their bot owner (lines ~5765–5786). Still to verify: the approve route's bot-owner rule (T0-1/2/3) and the `sessionId` equality check. This is a security change; needs its own pass with the tests.
+- D15-01 checkpoint cleanup (line 5914–5915 area). Needs an early-return inventory in `WorkspaceCoordinatorDO.ts` and T0-1..3 tests.
+- D14-01b ticket minter (router issues tickets for authenticated Space/user).
+OPEN, ready (not started): D14-03 guardedFetch; D14-04; D14-05; D14-06; D14-07; D14-08; D14-10..17; D15-02..07, D15-09..12; D01.W6–W10; D02.W3, W5, W6, W8.
+BLOCKED: D14-18 (owner action: scoped Cloudflare token); D01.W1 notice mail and product signup contract (Part 1.2); D01.W5 WhatsApp T2 (external sender); D01.W3 staging T2 (run under §9.1).
+CI: runs for 94967eb34, 8b0c46c11, a9f43ba8c, d7be0ffb0 were in progress at this checkpoint. Confirm no new failures beyond the two benchmark assertions before the next leaf; the inventory failure is fixed in `f1998ae15`.
+Rulings this pass: the ws-gateway ticket is the only upgrade credential (cost: browsers cannot connect until the minter lands; they could not before either); the explicit `history_truncated` flag is the D15-08 contract (the 410 `error_code` form is not produced by the coordinator).
+Next action: D14-09 approval authority (partial; needs its own pass), then D14-01b minter, then D14-03 guardedFetch.
+
 ### 2026-12-16 — W2 — D02.W7 role vocabulary in packages/types: CLOSED(v) local
 Spec: D02.8 item 7 (line 1086): "Unify role vocabulary in packages/types (SpaceRole, BotRole) and import in roles.ts. Accept: tsc across shell + spaces; hand-mirrored rank removed."
 Before: the rank `{viewer:0, member:1, admin:2, owner:3}` was written twice: `apps/shell/src/lib/roles.ts` and `workers/spaces/src/space-auth.ts`, with comments asking humans to keep them in step.
