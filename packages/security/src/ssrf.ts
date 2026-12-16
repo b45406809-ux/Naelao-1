@@ -86,9 +86,12 @@ export function isPrivateNetworkAddress(hostname: string): boolean {
     host === "localhost" ||
     host.endsWith(".localhost") ||
     host.endsWith(".local") ||
-    host.endsWith(".internal")
+    host.endsWith(".internal") ||
+    host.endsWith(".localdomain") ||
+    host.endsWith(".home.arpa")
   )
     return true;
+  if (!host) return true;
   const ip = ipv4Value(host);
   if (ip !== null) {
     const inCidr = (base: number, bits: number) =>
@@ -112,7 +115,13 @@ export function isPrivateNetworkAddress(hostname: string): boolean {
     );
   }
 
-  if (!host.includes(":")) return false;
+  if (!host.includes(":")) {
+    const labels = host.split(".");
+    // A single-label name resolves inside a private network; a numeric last label is not a public name.
+    if (labels.length === 1) return true;
+    if (/^\d+$/.test(labels[labels.length - 1]!)) return true;
+    return false;
+  }
   const words = ipv6Words(host);
   // A colon-containing invalid address must not reach DNS/fetch as if it were a hostname.
   if (!words) return true;

@@ -116,7 +116,7 @@ export function buildMime(m: MimeInput): string {
 
 /** Real `EmailMessage` inside Workers; a structurally identical object elsewhere (tests). A failure here is before invocation. */
 async function makeEmailMessage(from: string, to: string, raw: string): Promise<unknown> {
-  if (globalThis.navigator?.userAgent === "Cloudflare-Workers") {
+  if ((globalThis as { navigator?: { userAgent?: string } }).navigator?.userAgent === "Cloudflare-Workers") {
     const spec = "cloudflare:email";
     const mod = await import(/* @vite-ignore */ spec) as { EmailMessage: new (f: string, t: string, r: string) => unknown };
     return new mod.EmailMessage(from, to, raw);

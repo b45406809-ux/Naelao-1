@@ -1150,6 +1150,9 @@ importers:
       '@naelao/http':
         specifier: workspace:*
         version: link:../../packages/http
+      '@naelao/security':
+        specifier: workspace:*
+        version: link:../../packages/security
       hono:
         specifier: ^4.6.0
         version: 4.12.27
