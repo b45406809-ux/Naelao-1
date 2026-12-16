@@ -1,3 +1,13 @@
+### 2026-12-16 — W1/W2 D03.W3 — project_members write retirement (partial, not closed)
+Spec: §10 D03.W3 (spec line 1224: retire `project_members` writes and `visibility`; POST/DELETE `/projects/:pid/members` return 410; GET returns owner only; shell stops calling them).
+Verified (local, model-free, `tests/vitest.config.ts`): `tests/unit/project-assistant-mode.test.ts` and `tests/unit/project-collaboration-t1-t3.test.ts` pass 2/2 files; `workers/spaces/src/do/group-threads.test.ts` passes. HTTP and DO member writes return 410 `project_membership_retired`; GET lists only the owner; shell calls no project-member route (its only `/members` call is for groups, `apps/shell/src/lib/api.ts:2184`).
+Still open, so D03.W3 is NOT closed:
+- Owner row still written at project creation (`workers/spaces/src/do/SpaceDO.ts:10819`) and in bot transfer (`SpaceDO.ts:11457`, `:11858`, `:11860`).
+- Reads still come from `project_members` (the W1 ruling said reads stay there until W3). Switching owner reads to `projects.owner_user_id` is the next substep, then removing the writes.
+- `visibility` column retirement not started (spec says keep read-only one release).
+Ruling: keep the owner-row writes until owner reads move to `projects.owner_user_id`; removing them first would break authority checks — cost if wrong: none, the writes are idempotent.
+Next action: find the owner-read call sites (`grep -n "project_members" workers/spaces/src/do/SpaceDO.ts`) and move them to `projects.owner_user_id` behind the existing tests.
+
 ### 2026-12-16 — W1/W2 D03.W2 — owner authority guard verified and closed
 Spec: §10 D03.W2 (spec line 1221–1222, acceptance A-D03-M1.3-1; the PATCH default-admin problem described at spec line 1104).
 Finding: the guard already exists on the default branch (`workers/spaces/src/index.ts` PATCH project route → `decideBotUpdate` in `bot-owner-authority.ts`). The spec's "PATCH default admin" text is stale for this route: PATCH is `member`, and the decision narrows it.
