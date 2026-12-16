@@ -1,3 +1,18 @@
+### 2026-12-16 — W1 — closure pass (owner goal: finish W1; owner delegated all rulings)
+Evidence: local/model-free. Spec references: §12.1 (wave closes when each leaf is closed or `Blocked:` with a resume condition), D10.M1.1 (line 3929), D06.M6 / worker DO eviction (line 2137).
+Commits: `4108d497c` D10 new usage rows write `charge_micros` (`project-llm-usage.ts`, pinned tests updated to the new contract, none deleted); `f361c0b2c` planner answer publishes once per run (`planner_answer_publications` durable table in `NaelaoAgentDO.ts`, checked before the Spaces call); `1c4d59e0d` UTC year-end and leap-day window test.
+Passed: full `workers/agents` vitest 442/442 test files, including `planner-approval-wake.test.ts`, which was red before `f361c0b2c`. `git diff --check` clean.
+Closed PRs #112–#116 (all work is on the default branch).
+Rulings: (1) planner duplicate publication: per-run durable marker in the DO, zero duplicate calls — spec zero-duplicate side effects (lines 2137, 6692). (2) cost_credits: new rows write `charge_micros`; history stays readable — spec D10.M1.1. (3) D10 billing timezone: UTC only; a Space billing-timezone setting is out of W1 — spec default UTC (R-D10-4). (4) D06 untrusted-context test already passes at `59fd8bb8`; closed.
+Blocked (resume conditions):
+- D08b M1-a T1 recorded-response replay — needs real recorded Cloudflare and Tavily search responses from an approved capture into `tests/fixtures/`; synthetic recordings would be fabricated evidence.
+- D10 per-member 5-hour and weekly windows (T0-28 partial) — needs a schema decision that the spec does not settle; daily per-member cap is covered.
+- D10 `cost_credits` writers at `NaelaoAgentDO.ts:12632` and the `projectLlmUsageEvent` costCredits path — remove after the priced non-safe-integer row contract is settled; reads stay.
+- Benchmark assertions in `tests/unit/packages/model-benchmarks-and-effort.test.ts` (8 failures) — need admitted GLM benchmark evidence (`eval` 6/6 and `neuronsPerRun`); must not be weakened.
+- Live staging browser, container, Agent37/Modal, and usage-page journeys — need authorized staging deploys, provider accounts and NQA02 spend budget; no live call made.
+Stale spec lines 2394, 2439, 2761 still describe the fixed 6k margin; the code already implements max(6k, 1.2 × largest call).
+Next action: when staging evidence or recorded fixtures are supplied, reopen the matching `Blocked:` line above.
+
 ### 2026-12-16 — W1 — goal pass: parallel spec-grounded leaf check (owner goal "finish W1")
 Base: `4bec990e5`. Evidence: local/model-free.
 Passed: D10 `credit-window-admission.test.ts` 5/5 with a new UTC year-end and leap-day window test (spec D10.M4.1, T0-25 UTC default; Ruling R-D10-4). No source change.
