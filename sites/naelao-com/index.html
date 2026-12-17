@@ -3,189 +3,515 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>naelao — Not a software factory. A company factory.</title>
-<meta name="description" content="naelao is the platform for building and operating AI-native companies. Pick a company blueprint, an AI crew does the work, and you approve what matters. Coming soon.">
+<title>naelao — Run an agency with an AI crew. You approve what matters.</title>
+<meta name="description" content="naelao is the platform for building and operating AI-native companies. Install an agency template, get a crew of AI teammates, and approve what matters. Try the showroom, then join the first 100 Founding Members for $15.">
 <link rel="canonical" href="https://naelao.com/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/space-grotesk-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/space-grotesk-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="naelao">
-<meta property="og:title" content="naelao — Not a software factory. A company factory.">
-<meta property="og:description" content="The platform for building and operating AI-native companies. Coming soon.">
+<meta property="og:title" content="naelao — Run an agency with an AI crew">
+<meta property="og:description" content="Install an agency template, get an AI crew, approve what matters. Explore the showroom and join the first 100 Founding Members.">
 <meta property="og:url" content="https://naelao.com/">
 <meta property="og:image" content="https://naelao.com/og-image.svg">
 <meta name="twitter:card" content="summary">
 <style>
   @font-face { font-family: "Space Grotesk"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/space-grotesk-latin-500-normal.woff2") format("woff2"); }
   @font-face { font-family: "Space Grotesk"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/space-grotesk-latin-700-normal.woff2") format("woff2"); }
-  :root { color-scheme: light; --ink: #17181C; --muted: #5E626A; --body: #4E525B; --bar: #F5F5F2; --line: #EFEFEB;
-    --blue: #2147C9; --green: #1F6B3A; --purple: #6B3FC4; --orange: #C2551A; }
+  :root { color-scheme: light; --ink: #17181C; --muted: #5E626A; --body: #474B53; --bg: #FAFAF7; --card: #FFFFFF; --line: #E9E9E4; --soft: #F3F3EF;
+    --accent: #C2551A; --accent-ink: #A8470F; --blue: #2147C9; --green: #1F6B3A; --purple: #6B3FC4; --teal: #0E7C86; --gold: #8A6D1F; --red: #B3261E; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: #FFFFFF; color: var(--ink);
-    font: 14px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  a { color: var(--blue); } a:hover { color: #16328F; }
-  a:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; border-radius: 6px; }
-  .wrap { max-width: 1360px; margin: 0 auto; padding: 26px 40px 56px; display: flex; flex-direction: column; gap: 28px; }
-  .display { font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif; }
-  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; }
-  .brand { display: flex; align-items: baseline; gap: 12px; }
-  .brand b { font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif; font-weight: 700; font-size: 19px; }
-  .brand span, .muted { color: var(--muted); }
-  header nav a { font-weight: 600; text-decoration: none; margin-left: 18px; }
-  .label { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 0; }
-  .hero { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 56px 0 24px; text-align: center; }
-  h1 { margin: 0; font-size: clamp(34px, 5vw, 60px); line-height: 1.05; font-weight: 500; max-width: 900px; }
-  h1 span { display: block; }
-  .lead { margin: 0; font-size: 17px; line-height: 1.55; color: var(--body); max-width: 680px; }
-  .ask { width: 100%; max-width: 680px; margin-top: 10px; display: flex; align-items: center; gap: 8px; background: var(--bar);
-    border-radius: 999px; padding: 7px 7px 7px 22px; text-decoration: none; color: var(--muted); font-size: 15px; text-align: left; }
-  .ask:focus-within { box-shadow: 0 0 0 3px var(--blue); }
-  .ask input[type="email"] { flex: 1; min-width: 0; min-height: 44px; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: 15px; }
-  .ask input::placeholder { color: var(--muted); opacity: 1; }
-  .ask button { width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; background: var(--ink); color: #FFFFFF; font: inherit; font-size: 16px; cursor: pointer;
-    display: flex; align-items: center; justify-content: center; }
-  .ask button:hover { background: #000000; }
-  .ask button:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  :focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; border-radius: 8px; }
+  .display { font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.01em; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 0 32px; }
+  .label { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-ink); }
   .sr, .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
-  .note { margin: 0; font-size: 13px; color: var(--muted); }
-  .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
-  .area { border-radius: 28px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
-  .area-head { display: flex; align-items: center; gap: 10px; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; }
-  .who { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-  .av { width: 22px; height: 22px; border-radius: 50%; color: #FFFFFF; font-size: 10px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
-  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .card { background: #FFFFFF; border-radius: 18px; padding: 12px; min-height: 86px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
-  .k { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; }
-  .card b { display: block; font-size: 13px; }
-  .card small { font-size: 11px; color: var(--muted); }
-  .b { background: rgba(33,71,201,0.07); } .b .dot, .b .av { background: var(--blue); } .b .k { color: var(--blue); }
-  .g { background: rgba(31,107,58,0.07); } .g .dot, .g .av { background: var(--green); } .g .k { color: var(--green); }
-  .p { background: rgba(107,63,196,0.07); } .p .dot, .p .av { background: var(--purple); } .p .k { color: var(--purple); }
-  .o { background: rgba(194,85,26,0.07); } .o .dot, .o .av { background: var(--orange); } .o .k { color: var(--orange); }
-  section { display: flex; flex-direction: column; gap: 12px; padding-top: 24px; }
-  h2 { margin: 0; font-size: clamp(24px, 3vw, 34px); line-height: 1.1; font-weight: 500; }
-  .thesis { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
-  .tcard { border-radius: 28px; border: 1.5px solid; padding: 18px; display: flex; flex-direction: column; gap: 8px; }
-  .tcard.b { border-color: rgba(33,71,201,0.26); } .tcard.g { border-color: rgba(31,107,58,0.26); } .tcard.p { border-color: rgba(107,63,196,0.26); }
-  .tcard h3 { margin: 0; font-size: 20px; font-weight: 500; line-height: 1.2; }
-  .tcard p { margin: 0; font-size: 15px; line-height: 1.55; color: var(--body); }
-  .flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
-  .step { border-radius: 24px; background: var(--bar); padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+
+  /* buttons */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 22px; border-radius: 999px; font-weight: 600; font-size: 15px; text-decoration: none; white-space: nowrap; border: 0; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: #FFFFFF; box-shadow: 0 6px 20px rgba(194,85,26,0.28); }
+  .btn-primary:hover { background: #A8470F; }
+  .btn-dark { background: var(--ink); color: #FFFFFF; } .btn-dark:hover { background: #000000; }
+  .btn-light { background: #FFFFFF; color: var(--ink); box-shadow: inset 0 0 0 1.5px #DADAD4; } .btn-light:hover { background: var(--soft); }
+  .btn small { font-weight: 500; opacity: 0.85; }
+
+  /* header */
+  .top { position: sticky; top: 0; z-index: 20; background: rgba(250,250,247,0.88); backdrop-filter: saturate(1.4) blur(12px); -webkit-backdrop-filter: saturate(1.4) blur(12px); border-bottom: 1px solid rgba(0,0,0,0.05); }
+  .top .wrap { display: flex; align-items: center; gap: 20px; min-height: 68px; }
+  .brand { font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif; font-weight: 700; font-size: 21px; text-decoration: none; }
+  .top nav { display: flex; gap: 22px; margin-left: 12px; }
+  .top nav a { text-decoration: none; color: var(--body); font-weight: 500; font-size: 14px; }
+  .top nav a:hover { color: var(--ink); }
+  .top .btn { margin-left: auto; min-height: 42px; padding: 0 18px; font-size: 14px; }
+  .seats { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; background: rgba(255,255,255,0.22); border-radius: 999px; padding: 2px 8px; }
+
+  /* founding ribbon */
+  .ribbon { background: var(--ink); color: #FFFFFF; font-size: 14px; }
+  .ribbon .wrap { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; flex-wrap: wrap; text-align: center; }
+  .ribbon b { color: #F3B48C; }
+  .ribbon a { color: #FFFFFF; font-weight: 600; text-underline-offset: 3px; }
+
+  /* hero */
+  .hero { padding: 72px 0 28px; text-align: center; }
+  .hero h1 { margin: 14px auto 0; font-size: clamp(38px, 6.2vw, 76px); line-height: 1.02; font-weight: 700; max-width: 1000px; }
+  .hero h1 em { font-style: normal; color: var(--accent); }
+  .hero .lead { margin: 22px auto 0; font-size: clamp(16px, 1.6vw, 19px); line-height: 1.55; color: var(--body); max-width: 700px; }
+  .ctas { margin-top: 30px; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .ctas .btn { min-height: 56px; padding: 0 28px; font-size: 16px; }
+  .fine { margin: 14px 0 0; font-size: 13px; color: var(--muted); }
+  .proof { margin-top: 34px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 14px; border-radius: 999px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(20,20,30,0.06); font-size: 13px; color: var(--body); }
+  .chip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+  /* showroom */
+  .showroom { padding: 40px 0 80px; }
+  .show-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 18px; }
+  .show-head h2 { margin: 6px 0 0; font-size: clamp(28px, 3.6vw, 44px); line-height: 1.05; font-weight: 700; }
+  .show-head p { margin: 8px 0 0; color: var(--body); max-width: 560px; }
+  .ctl { position: absolute; opacity: 0; pointer-events: none; }
+  .tpls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+  .tpl { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 22px; background: #FFFFFF; cursor: pointer; box-shadow: inset 0 0 0 2px transparent, 0 1px 2px rgba(20,20,30,0.06); transition: box-shadow .15s; }
+  .tpl:hover { box-shadow: inset 0 0 0 2px #DADAD4, 0 1px 2px rgba(20,20,30,0.06); }
+  .tpl .ico { width: 46px; height: 46px; flex: none; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #FFFFFF; font-family: "Space Grotesk", sans-serif; font-weight: 700; font-size: 18px; }
+  .tpl b { display: block; font-size: 16px; } .tpl span span { display: block; font-size: 13px; color: var(--muted); }
+  .tpl .tag { margin-left: auto; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: var(--muted); background: var(--soft); padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+  #tpl-g:checked ~ .tpls label[for="tpl-g"], #tpl-c:checked ~ .tpls label[for="tpl-c"] { box-shadow: inset 0 0 0 2px var(--ink), 0 8px 24px rgba(20,20,30,0.08); }
+  #tpl-g:focus-visible ~ .tpls label[for="tpl-g"], #tpl-c:focus-visible ~ .tpls label[for="tpl-c"] { outline: 3px solid var(--blue); outline-offset: 3px; }
+
+  .app { border-radius: 28px; background: #EDEDE8; padding: 12px; box-shadow: 0 30px 80px rgba(20,20,30,0.14); }
+  .app-bar { display: flex; align-items: center; gap: 8px; padding: 4px 8px 12px; }
+  .app-bar i { width: 11px; height: 11px; border-radius: 50%; background: #D3D3CC; display: inline-block; }
+  .app-bar .url { margin-left: 12px; flex: 1; max-width: 420px; height: 28px; border-radius: 8px; background: #F7F7F3; font-size: 12px; color: var(--muted); display: flex; align-items: center; padding: 0 12px; }
+  .app-bar .sim { margin-left: auto; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; color: var(--accent-ink); background: rgba(194,85,26,0.10); padding: 4px 10px; border-radius: 999px; }
+  .app-body { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 12px; min-height: 600px; }
+  .side { background: #FFFFFF; border-radius: 20px; padding: 14px 12px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+  .side .logo { font-family: "Space Grotesk", sans-serif; font-weight: 700; font-size: 17px; padding: 2px 8px 10px; }
+  .side .new { min-height: 38px; border-radius: 999px; background: var(--ink); color: #FFFFFF; font-weight: 600; display: flex; align-items: center; justify-content: center; margin-bottom: 8px; }
+  .navi { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border-radius: 12px; cursor: pointer; color: var(--ink); font-weight: 500; }
+  .navi:hover { background: var(--soft); }
+  .navi .n { margin-left: auto; min-width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: #FFFFFF; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0 6px; }
+  .navi.off { cursor: default; color: var(--muted); } .navi.off:hover { background: transparent; }
+  .side .sub { margin: 12px 10px 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: var(--muted); }
+  .crewrow { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 10px; font-size: 12px; }
+  .crewrow small { display: block; color: var(--muted); font-size: 11px; }
+  #s-dash:checked ~ .app .navi[for="s-dash"], #s-crew:checked ~ .app .navi[for="s-crew"], #s-proj:checked ~ .app .navi[for="s-proj"], #s-appr:checked ~ .app .navi[for="s-appr"] { background: #EFEFEA; font-weight: 700; }
+  #s-dash:focus-visible ~ .app .navi[for="s-dash"], #s-crew:focus-visible ~ .app .navi[for="s-crew"], #s-proj:focus-visible ~ .app .navi[for="s-proj"], #s-appr:focus-visible ~ .app .navi[for="s-appr"] { outline: 3px solid var(--blue); outline-offset: 1px; }
+
+  .av { width: 26px; height: 26px; flex: none; border-radius: 50%; color: #FFFFFF; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+  .av.lg { width: 40px; height: 40px; font-size: 15px; }
+  .hu { border-radius: 8px; background: var(--ink); }
+  .c-b { background: var(--blue); } .c-g { background: var(--green); } .c-o { background: var(--accent); } .c-p { background: var(--purple); } .c-t { background: var(--teal); } .c-y { background: var(--gold); }
+
+  /* panels: only the one matching template + screen shows */
+  .panel { display: none; min-width: 0; }
+  #tpl-g:checked ~ #s-dash:checked ~ .app .g.dash, #tpl-g:checked ~ #s-crew:checked ~ .app .g.crew, #tpl-g:checked ~ #s-proj:checked ~ .app .g.proj, #tpl-g:checked ~ #s-appr:checked ~ .app .g.appr,
+  #tpl-c:checked ~ #s-dash:checked ~ .app .c.dash, #tpl-c:checked ~ #s-crew:checked ~ .app .c.crew, #tpl-c:checked ~ #s-proj:checked ~ .app .c.proj, #tpl-c:checked ~ #s-appr:checked ~ .app .c.appr { display: flex; flex-direction: column; gap: 12px; }
+  .side .g, .side .c { display: none; }
+  #tpl-g:checked ~ .app .side .g, #tpl-c:checked ~ .app .side .c { display: block; }
+
+  .ph { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 4px 4px 2px; }
+  .ph h3 { margin: 0; font-size: 22px; font-weight: 700; }
+  .ph span { color: var(--muted); font-size: 13px; }
+  .ph .right { margin-left: auto; display: flex; gap: 6px; }
+  .pill { display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #FFFFFF; color: var(--ink); white-space: nowrap; }
+  .ok { background: rgba(31,107,58,0.10); color: var(--green); } .warn { background: rgba(194,85,26,0.10); color: var(--accent-ink); } .bad { background: rgba(179,38,30,0.09); color: var(--red); }
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile { background: #FFFFFF; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .tile .th { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
+  .tile .src { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--muted); background: var(--soft); border-radius: 999px; padding: 2px 8px; }
+  .big { font-family: "Space Grotesk", sans-serif; font-weight: 700; font-size: 32px; line-height: 1; }
+  .mut { color: var(--muted); font-size: 12px; }
+  .bars { display: flex; align-items: flex-end; gap: 5px; height: 84px; }
+  .bars span { flex: 1; border-radius: 5px 5px 2px 2px; background: rgba(33,71,201,0.22); }
+  .bars span:last-child { background: var(--accent); }
+  .meter { height: 8px; border-radius: 8px; background: #ECECE7; overflow: hidden; } .meter b { display: block; height: 100%; border-radius: 8px; }
+  .row { display: flex; align-items: center; gap: 10px; min-height: 38px; border-top: 1px solid var(--line); font-size: 13px; }
+  .row:first-of-type { border-top: 0; }
+  .row .r { margin-left: auto; font-weight: 600; white-space: nowrap; }
+  .fun { display: grid; grid-template-columns: 96px 1fr 54px; align-items: center; gap: 10px; font-size: 12px; min-height: 26px; }
+  .fun .meter { height: 12px; } .fun b:last-child { text-align: right; }
+  .stats { display: flex; gap: 8px; } .stats div { flex: 1; padding: 10px; border-radius: 14px; background: var(--soft); } .stats b { display: block; font-family: "Space Grotesk", sans-serif; font-size: 20px; }
+
+  .bot { background: #FFFFFF; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+  .bot .who { display: flex; align-items: center; gap: 10px; } .bot .who b { display: block; font-size: 15px; } .bot .who span { font-size: 12px; color: var(--muted); }
+  .bot p { margin: 0; font-size: 13px; color: var(--body); line-height: 1.45; }
+  .bot .ask { font-size: 12px; color: var(--accent-ink); } .bot .ask strong { font-weight: 700; }
+
+  .chat { background: #FFFFFF; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .msg { display: flex; gap: 10px; font-size: 13px; line-height: 1.5; }
+  .msg .t { color: var(--muted); font-size: 11px; margin-left: 6px; font-weight: 500; }
+  .msg .bub { margin-top: 4px; padding: 9px 12px; border-radius: 4px 14px 14px 14px; background: var(--soft); }
+  .msg .mention { font-weight: 700; color: var(--accent-ink); }
+  .compose { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 6px 0 16px; border-radius: 999px; background: var(--soft); color: var(--muted); font-size: 13px; }
+  .compose i { margin-left: auto; width: 32px; height: 32px; border-radius: 50%; background: var(--ink); display: inline-block; }
+  .clip { display: flex; gap: 12px; padding: 12px; border-radius: 16px; background: #FFFFFF; }
+  .thumb { width: 54px; height: 86px; flex: none; border-radius: 10px; background: linear-gradient(160deg, #4A2E1E, #121316); color: #FFFFFF; font-size: 11px; font-weight: 700; display: flex; align-items: flex-end; padding: 6px; }
+  .clip .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+  .clip .meta .top2 { display: flex; align-items: center; gap: 8px; } .clip .meta .top2 .pill { margin-left: auto; }
+  .clip .why { color: var(--muted); }
+
+  .apr { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 18px; background: #FFFFFF; }
+  .apr .what { flex: 1; min-width: 0; } .apr .what b { display: block; font-size: 14px; } .apr .what span { display: block; font-size: 12px; color: var(--body); } .apr .what small { display: block; font-size: 12px; color: var(--muted); }
+  .tog { position: absolute; opacity: 0; }
+  .togl { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; min-width: 116px; padding: 0 16px; border-radius: 999px; background: var(--ink); color: #FFFFFF; font-weight: 600; font-size: 13px; cursor: pointer; }
+  .togl .y { display: none; }
+  .tog:checked + .togl { background: rgba(31,107,58,0.12); color: var(--green); } .tog:checked + .togl .n2 { display: none; } .tog:checked + .togl .y { display: inline; }
+  .tog:focus-visible + .togl { outline: 3px solid var(--blue); outline-offset: 2px; }
+  .simnote { margin: 12px 4px 0; font-size: 12px; color: var(--muted); text-align: center; }
+
+  /* who */
+  section.block, #how { padding: 84px 0 0; }
+  .sec-head { max-width: 760px; } .sec-head h2 { margin: 8px 0 0; font-size: clamp(28px, 3.6vw, 44px); line-height: 1.06; font-weight: 700; } .sec-head p { margin: 12px 0 0; color: var(--body); font-size: 17px; }
+  .cards3 { margin-top: 28px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .fcard { background: #FFFFFF; border-radius: 24px; padding: 22px; display: flex; flex-direction: column; gap: 10px; }
+  .fcard h3 { margin: 0; font-size: 20px; font-weight: 700; } .fcard p { margin: 0; color: var(--body); font-size: 14px; }
+  .fcard ul { margin: 4px 0 0; padding-left: 18px; color: var(--body); font-size: 14px; } .fcard li { margin: 3px 0; }
+  .swap { margin-top: 28px; background: #FFFFFF; border-radius: 24px; padding: 8px 22px; }
+  .swap .sw { display: grid; grid-template-columns: 1.1fr 1.4fr 24px 1.4fr; gap: 14px; align-items: center; min-height: 54px; border-top: 1px solid var(--line); font-size: 14px; }
+  .swap .sw:first-child { border-top: 0; } .swap .sw span:nth-child(2) { color: var(--muted); } .swap .sw .arr { color: var(--accent); font-weight: 700; }
+
+  /* how (kept: capability-mapped steps) */
+  .flow { margin-top: 28px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  .step { border-radius: 22px; background: #FFFFFF; padding: 18px; display: flex; flex-direction: column; gap: 6px; }
+  .step .num { font-family: "Space Grotesk", sans-serif; font-weight: 700; font-size: 26px; color: var(--accent); }
   .step b { font-size: 16px; } .step span { font-size: 14px; color: var(--body); line-height: 1.45; }
-  .step .soon { align-self: flex-start; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; color: var(--muted); background: #FFFFFF; border-radius: 999px; padding: 3px 8px; }
-  .first { border-radius: 28px; background: var(--ink); color: #FFFFFF; padding: 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; }
-  .first p { margin: 0; color: #C9CBD2; max-width: 680px; font-size: 15px; line-height: 1.55; }
-  .first .k { color: #A9BCF5; }
-  .first strong { display: block; font-size: 26px; font-weight: 500; margin: 4px 0 6px; }
-  .pill { display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; border-radius: 999px; background: #FFFFFF; color: var(--ink); font-weight: 600; text-decoration: none; }
-  .pill:hover { color: var(--ink); background: #EDEDEA; }
-  .pill:focus-visible { outline-color: #FFFFFF; }
-  footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding-top: 24px; font-size: 13px; color: var(--muted); }
+  .step .soon { align-self: flex-start; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; color: var(--muted); background: var(--soft); border-radius: 999px; padding: 3px 8px; }
+  .control { margin-top: 16px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .control div { border-radius: 22px; padding: 18px; background: rgba(33,71,201,0.06); } .control b { display: block; font-size: 16px; margin-bottom: 4px; } .control span { font-size: 14px; color: var(--body); }
+
+  /* founding */
+  .founding { margin-top: 96px; border-radius: 36px; background: radial-gradient(120% 140% at 85% 0%, #3A2A20 0%, #17181C 55%); color: #FFFFFF; padding: 56px; display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 40px; align-items: center; }
+  .founding h2 { margin: 10px 0 0; font-size: clamp(32px, 4.4vw, 56px); line-height: 1.02; font-weight: 700; }
+  .founding .label { color: #F3B48C; }
+  .founding p { color: #C9CBD2; font-size: 16px; margin: 16px 0 0; }
+  .founding ul { margin: 20px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+  .founding li { display: flex; gap: 10px; color: #E6E7EA; font-size: 15px; } .founding li::before { content: ""; width: 18px; height: 18px; flex: none; margin-top: 2px; border-radius: 50%; background: rgba(243,180,140,0.18) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9.5l2.6 2.5L13 6.5' fill='none' stroke='%23F3B48C' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 18px no-repeat; }
+  .price { background: #FFFFFF; color: var(--ink); border-radius: 28px; padding: 28px; display: flex; flex-direction: column; gap: 14px; }
+  .price .amt { display: flex; align-items: baseline; gap: 10px; } .price .amt b { font-family: "Space Grotesk", sans-serif; font-size: 64px; line-height: 1; } .price .amt span { color: var(--muted); }
+  .price .btn { min-height: 58px; font-size: 17px; }
+  .price .cap { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--body); }
+  .price small { font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+  /* faq + waitlist */
+  .faq { margin-top: 28px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  details { background: #FFFFFF; border-radius: 20px; padding: 0 20px; }
+  summary { cursor: pointer; list-style: none; min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; font-size: 15px; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; font-size: 22px; color: var(--muted); font-weight: 400; } details[open] summary::after { content: "–"; }
+  details p { margin: 0 0 18px; color: var(--body); font-size: 14px; }
+  .wait { margin-top: 64px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+  .wait h3 { margin: 0; font-size: 22px; font-weight: 700; } .wait p { margin: 0; color: var(--muted); font-size: 14px; max-width: 560px; }
+  .ask { width: 100%; max-width: 560px; display: flex; align-items: center; gap: 8px; background: #FFFFFF; border-radius: 999px; padding: 6px 6px 6px 20px; box-shadow: inset 0 0 0 1.5px #DADAD4; }
+  .ask:focus-within { box-shadow: inset 0 0 0 2px var(--blue); }
+  .ask input[type="email"] { flex: 1; min-width: 0; min-height: 44px; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; }
+  .ask input::placeholder { color: var(--muted); opacity: 1; }
+  .ask button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--ink); color: #FFFFFF; font: inherit; font-weight: 600; cursor: pointer; }
+  footer { margin-top: 80px; border-top: 1px solid var(--line); }
+  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding-top: 24px; padding-bottom: 40px; font-size: 13px; color: var(--muted); }
   footer a { color: var(--muted); }
-  @media (max-width: 640px) {
-    .wrap { padding: 18px 20px 40px; gap: 22px; }
-    header nav a:first-child { display: none; }
-    .hero { padding: 28px 0 8px; }
-    .ask { padding-left: 18px; }
+
+  @media (max-width: 1060px) {
+    .app-body { grid-template-columns: minmax(0, 1fr); }
+    .side { flex-direction: row; flex-wrap: wrap; gap: 6px; padding: 10px; }
+    .side .logo, .side .new, .side .sub, .side .crewrow, .side .g, .side .c, .navi.off { display: none !important; }
+    .navi { background: var(--soft); }
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .founding { grid-template-columns: minmax(0, 1fr); padding: 36px; }
+  }
+  @media (max-width: 720px) {
+    .wrap { padding: 0 18px; }
+    .top nav { display: none; }
+    .top .btn small { display: none; }
+    .hero { padding-top: 44px; }
+    .tpls, .grid, .grid.two, .cards3, .control, .faq { grid-template-columns: minmax(0, 1fr); }
+    .tpl .tag { display: none; }
+    .app { padding: 8px; border-radius: 22px; } .app-bar .url { display: none; }
+    .flow { grid-template-columns: minmax(0, 1fr); }
+    .swap .sw { grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 10px 0; } .swap .sw .arr { display: none; }
+    .apr { flex-wrap: wrap; }
+    .founding { padding: 26px; border-radius: 26px; }
+    .price .amt b { font-size: 52px; }
   }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <div class="brand"><b>naelao</b><span>Coming soon</span></div>
-    <nav><a href="#thesis">The thesis</a><a href="#how">How it works</a><a href="/founding">Founding Members</a></nav>
-  </header>
 
-  <main>
-    <div class="hero">
-      <p class="label">The AI-native company factory</p>
-      <h1 class="display"><span>Not a software factory.</span> <span>A company factory.</span></h1>
-      <p class="lead">naelao is the platform for building and operating AI-native companies. Describe the company you want to run. An AI crew sets it up and does the work. You approve what matters.</p>
-      <form class="ask" id="join" action="/api/waitlist" method="post">
-        <label class="sr" for="email">Your email for early access</label>
-        <input id="email" name="email" type="email" required maxlength="254" autocomplete="email" placeholder="Your email, to start the first company with us">
-        <div class="hp" aria-hidden="true"><label>Company <input name="company" type="text" tabindex="-1" autocomplete="off"></label></div>
-        <button type="submit" aria-label="Join the waitlist">↑</button>
-      </form>
-      <p class="note">We use your email only to tell you when naelao opens. The first blueprint opens to a small group first. Questions or removal: <!--email_off--><a href="mailto:owner@naelao.com?subject=naelao%20waitlist">owner@naelao.com</a><!--/email_off-->.</p>
+<div class="ribbon"><div class="wrap"><span><b>Founding Members:</b> the first 100 people in pay $15 once and help shape naelao.</span><a href="/founding">See the offer →</a></div></div>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/">naelao</a>
+    <nav aria-label="Main"><a href="#showroom">Showroom</a><a href="#who">Who it's for</a><a href="#how">How it works</a><a href="#founding">Founding Members</a></nav>
+    <a class="btn btn-primary" href="/founding">Become a Founding Member <small>· $15</small></a>
+  </div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <p class="label">The AI-native company factory</p>
+    <h1 class="display">Run an agency with an <em>AI crew</em>. You approve what matters.</h1>
+    <p class="lead">Pick an agency template. naelao gives you a crew of AI teammates who find clients, make the content, check the work and handle payouts. Nothing goes out, and no money moves, without your OK.</p>
+    <div class="ctas">
+      <a class="btn btn-primary" href="/founding">Become a Founding Member · $15</a>
+      <a class="btn btn-light" href="#showroom">Explore the showroom</a>
     </div>
+    <p class="fine">One-time payment · first 100 members only · naelao is under development.</p>
+    <div class="proof" aria-label="What the templates include">
+      <span class="chip"><i style="background: var(--blue)"></i>Six AI teammates per template</span>
+      <span class="chip"><i style="background: var(--green)"></i>Every payment through your own Whop or Stripe</span>
+      <span class="chip"><i style="background: var(--accent)"></i>Budgets and approvals before anything goes out</span>
+    </div>
+  </div>
 
-    <section aria-labelledby="preview-label">
-      <p class="label" id="preview-label">A company, as naelao builds it · preview</p>
-      <div class="grid4">
-        <div class="area b">
-          <div class="area-head"><span class="dot"></span><strong>Sales</strong><span class="who"><span class="av" aria-hidden="true">M</span>Mara</span></div>
-          <div class="cards">
-            <div class="card"><span class="k">CRM</span><span><b>Leads</b><small>Found &amp; sorted</small></span></div>
-            <div class="card"><span class="k">DOC</span><span><b>Proposal</b><small>Drafted</small></span></div>
-            <div class="card"><span class="k">MAIL</span><span><b>Follow-ups</b><small>Scheduled</small></span></div>
-            <div class="card"><span class="k">SHEET</span><span><b>Pricing</b><small>From blueprint</small></span></div>
-          </div>
+  <section class="showroom" id="showroom" aria-labelledby="show-title">
+    <div class="wrap">
+      <div class="show-head">
+        <div>
+          <p class="label">Showroom · simulated</p>
+          <h2 class="display" id="show-title">Click around two agencies run on naelao.</h2>
+          <p>Choose a template, then use the sidebar. These are example businesses with sample numbers, so you can see how it will work before you join.</p>
         </div>
-        <div class="area g">
-          <div class="area-head"><span class="dot"></span><strong>Delivery</strong><span class="who"><span class="av" aria-hidden="true">R</span>Rio</span></div>
-          <div class="cards">
-            <div class="card"><span class="k">BRIEF</span><span><b>Client brief</b><small>In</small></span></div>
-            <div class="card"><span class="k">DOC</span><span><b>Draft</b><small>Reviewed</small></span></div>
-            <div class="card"><span class="k">CHECK</span><span><b>Approval</b><small>Waits for you</small></span></div>
-            <div class="card"><span class="k">SEND</span><span><b>Delivery</b><small>After approval</small></span></div>
+      </div>
+
+      <input class="ctl" type="radio" name="tpl" id="tpl-g" checked>
+      <input class="ctl" type="radio" name="tpl" id="tpl-c">
+      <input class="ctl" type="radio" name="scr" id="s-dash" checked>
+      <input class="ctl" type="radio" name="scr" id="s-crew">
+      <input class="ctl" type="radio" name="scr" id="s-proj">
+      <input class="ctl" type="radio" name="scr" id="s-appr">
+
+      <div class="tpls" role="group" aria-label="Choose a template">
+        <label class="tpl" for="tpl-g"><span class="ico" style="background: var(--blue)">G</span><span><b>Growth Studio</b><span>Marketing and content agency</span></span><span class="tag">TEMPLATE 1</span></label>
+        <label class="tpl" for="tpl-c"><span class="ico" style="background: var(--accent)">C</span><span><b>Clip and UGC Studio</b><span>Clipping campaigns and UGC videos</span></span><span class="tag">TEMPLATE 2</span></label>
+      </div>
+
+      <div class="app">
+        <div class="app-bar" aria-hidden="true"><i></i><i></i><i></i><span class="url">app.naelao.com</span><span class="sim">SIMULATED</span></div>
+        <div class="app-body">
+          <div class="side">
+            <span class="logo">naelao</span>
+            <span class="new">+ New Session</span>
+            <label class="navi" for="s-dash">Dashboard</label>
+            <label class="navi" for="s-crew">Bots</label>
+            <label class="navi" for="s-proj">Projects</label>
+            <label class="navi" for="s-appr">Approvals <span class="n">3</span></label>
+            <span class="navi off">Sessions</span>
+            <span class="navi off">Discover</span>
+            <span class="sub">CREW</span>
+            <div class="g">
+              <div class="crewrow"><span class="av c-b">N</span><span>Nova<small>Growth Lead</small></span></div>
+              <div class="crewrow"><span class="av c-g">R</span><span>Rex<small>Sales Agent</small></span></div>
+              <div class="crewrow"><span class="av c-o">K</span><span>Kiki<small>Content Producer</small></span></div>
+              <div class="crewrow"><span class="av c-p">A</span><span>Ari<small>Account Manager</small></span></div>
+              <div class="crewrow"><span class="av c-t">Q</span><span>Quinn<small>Quality Lead</small></span></div>
+              <div class="crewrow"><span class="av c-y">F</span><span>Fin<small>Finance Assistant</small></span></div>
+            </div>
+            <div class="c">
+              <div class="crewrow"><span class="av c-b">S</span><span>Scout<small>Campaign Lead</small></span></div>
+              <div class="crewrow"><span class="av c-o">C</span><span>Cutter<small>Clip Editor</small></span></div>
+              <div class="crewrow"><span class="av c-p">N</span><span>Nia<small>Creator Manager</small></span></div>
+              <div class="crewrow"><span class="av c-t">V</span><span>Vera<small>Quality and Views</small></span></div>
+              <div class="crewrow"><span class="av c-g">A</span><span>Ada<small>Ads Buyer</small></span></div>
+              <div class="crewrow"><span class="av c-y">M</span><span>Milo<small>Payouts</small></span></div>
+            </div>
           </div>
-        </div>
-        <div class="area p">
-          <div class="area-head"><span class="dot"></span><strong>Website</strong><span class="who"><span class="av" aria-hidden="true">D</span>Dex</span></div>
-          <div class="cards">
-            <div class="card"><span class="k">PREVIEW</span><span><b>Site</b><small>Built</small></span></div>
-            <div class="card"><span class="k">FORM</span><span><b>Booking</b><small>Tested</small></span></div>
-            <div class="card"><span class="k">SEO</span><span><b>Search</b><small>Set up</small></span></div>
-            <div class="card"><span class="k">CHART</span><span><b>Visits</b><small>Tracked</small></span></div>
+
+          <!-- ============ GROWTH STUDIO ============ -->
+          <div class="panel g dash">
+            <div class="ph"><h3 class="display">Dashboard</h3><span>Northstar Studio · example agency</span><span class="right"><span class="pill">This month</span></span></div>
+            <div class="grid">
+              <div class="tile"><div class="th">Revenue<span class="src">Whop + Stripe</span></div><div><span class="big">$18,420</span> <span class="pill ok">+31%</span></div><div class="bars" aria-hidden="true"><span style="height: 30%"></span><span style="height: 36%"></span><span style="height: 32%"></span><span style="height: 44%"></span><span style="height: 40%"></span><span style="height: 52%"></span><span style="height: 49%"></span><span style="height: 60%"></span><span style="height: 57%"></span><span style="height: 70%"></span><span style="height: 76%"></span><span style="height: 96%"></span></div><span class="mut">3 retainers · 41 one-off sales</span></div>
+              <div class="tile"><div class="th">Funnel<span class="src">Funnel microapp</span></div>
+                <div class="fun"><span>Clip views</span><span class="meter"><b style="width: 100%; background: var(--blue)"></b></span><b>48.0k</b></div>
+                <div class="fun"><span>Quiz starts</span><span class="meter"><b style="width: 34%; background: var(--blue)"></b></span><b>3,100</b></div>
+                <div class="fun"><span>Emails</span><span class="meter"><b style="width: 22%; background: var(--blue)"></b></span><b>1,240</b></div>
+                <div class="fun"><span>Calls booked</span><span class="meter"><b style="width: 8%; background: var(--blue)"></b></span><b>96</b></div>
+                <div class="fun"><span>Clients</span><span class="meter"><b style="width: 3%; background: var(--accent)"></b></span><b>11</b></div>
+              </div>
+              <div class="tile"><div class="th">Content pipeline<span class="src">Kiki + Quinn</span></div><div class="stats"><div><b>48</b><span class="mut">ideas</span></div><div><b>30</b><span class="mut">drafted</span></div><div><b>22</b><span class="mut">posted</span></div></div><div class="row"><span class="av c-o">K</span>6 Bloom clips ready for your OK<span class="r pill warn">Needs you</span></div></div>
+              <div class="tile"><div class="th">Clients</div><div class="row">Bloom Skincare<span class="r mut">186 orders</span></div><div class="row">Kora Fitness<span class="r mut">views down 12%</span></div><div class="row">Lumen Coffee<span class="r mut">proposal out</span></div></div>
+              <div class="tile"><div class="th">Crew right now</div><div class="row"><span class="av c-b">N</span>Nova · scoring 40 prospects</div><div class="row"><span class="av c-g">R</span>Rex · 3 replies waiting</div><div class="row"><span class="av c-p">A</span>Ari · writing Bloom report</div></div>
+              <div class="tile"><div class="th">Next move<span class="src">Nova</span></div><p style="margin: 0; font-size: 14px">Raise Bloom's retainer to $2,800. Their orders from your clips are up 42% in 60 days.</p><span class="mut">Nova drafts it. You send it.</span></div>
+            </div>
           </div>
-        </div>
-        <div class="area o">
-          <div class="area-head"><span class="dot"></span><strong>Billing</strong><span class="who"><span class="av" aria-hidden="true">I</span>Iva</span></div>
-          <div class="cards">
-            <div class="card"><span class="k">INVOICE</span><span><b>Invoices</b><small>On delivery</small></span></div>
-            <div class="card"><span class="k">BUDGET</span><span><b>AI spend</b><small>Capped</small></span></div>
-            <div class="card"><span class="k">LEDGER</span><span><b>Record</b><small>Every step</small></span></div>
-            <div class="card"><span class="k">REPORT</span><span><b>Weekly</b><small>For you</small></span></div>
+
+          <div class="panel g crew">
+            <div class="ph"><h3 class="display">Bots</h3><span>Six teammates, each with its own limits</span></div>
+            <div class="grid">
+              <div class="bot"><div class="who"><span class="av lg c-b">N</span><span><b>Nova</b><span>Growth Lead</span></span></div><p>Finds brands that fit your niche and plans the next move from your numbers.</p><span class="ask"><strong>Asks you</strong> · before any ad spend</span></div>
+              <div class="bot"><div class="who"><span class="av lg c-g">R</span><span><b>Rex</b><span>Sales Agent</span></span></div><p>Writes outreach, answers replies and books calls.</p><span class="ask"><strong>Asks you</strong> · before sending a proposal</span></div>
+              <div class="bot"><div class="who"><span class="av lg c-o">K</span><span><b>Kiki</b><span>Content Producer</span></span></div><p>Turns one long video into 30 clips, captions and posts.</p><span class="ask"><strong>Asks you</strong> · before anything is posted</span></div>
+              <div class="bot"><div class="who"><span class="av lg c-p">A</span><span><b>Ari</b><span>Account Manager</span></span></div><p>Onboards clients and sends the Monday report.</p><span class="ask"><strong>Asks you</strong> · before promising a date</span></div>
+              <div class="bot"><div class="who"><span class="av lg c-t">Q</span><span><b>Quinn</b><span>Quality Lead</span></span></div><p>Checks every draft against brand rules and claims.</p><span class="ask"><strong>Asks you</strong> · when a rule is unclear</span></div>
+              <div class="bot"><div class="who"><span class="av lg c-y">F</span><span><b>Fin</b><span>Finance Assistant</span></span></div><p>Invoices clients and prepares payouts through Whop and Stripe.</p><span class="ask"><strong>Asks you</strong> · before every payout run</span></div>
+            </div>
+          </div>
+
+          <div class="panel g proj">
+            <div class="ph"><h3 class="display">Bloom launch</h3><span>Project · 2 people · 4 bots · day 12 of 30</span><span class="right"><span class="pill" style="background: var(--ink); color: #FFFFFF">Chat</span><span class="pill">Tasks</span><span class="pill">Workflows</span><span class="pill">Portal</span></span></div>
+            <div class="chat">
+              <div class="msg"><span class="av c-o">K</span><div><b>Kiki</b><span class="t">bot · 08:41</span><div class="bub">6 Bloom clips are ready. Quinn passed 5 and fixed 1 caption.</div></div></div>
+              <div class="msg"><span class="av c-t">Q</span><div><b>Quinn</b><span class="t">bot · 08:42</span><div class="bub">I removed "clinically proven" from clip 5. Bloom's brand guide doesn't allow it.</div></div></div>
+              <div class="msg"><span class="av hu">T</span><div><b>Tari</b><span class="t">owner · 08:50</span><div class="bub"><span class="mention">@Kiki</span> approve all but clip 4, it feels slow.</div></div></div>
+              <div class="msg"><span class="av c-p">A</span><div><b>Ari</b><span class="t">bot · 08:52</span><div class="bub">Done. I'll add today's views to Bloom's Monday report.</div></div></div>
+              <div class="compose">Message the project · @mention a bot<i aria-hidden="true"></i></div>
+            </div>
+          </div>
+
+          <div class="panel g appr">
+            <div class="ph"><h3 class="display">Approvals</h3><span>Money, posting and sending decisions</span></div>
+            <div class="apr"><span class="av lg c-g">R</span><span class="what"><b>Send proposal to Lumen Coffee</b><span>$2,400 a month retainer · 12 videos</span><small>Rex drafted it from their last 5 calls</small></span><input class="tog" type="checkbox" id="ga1"><label class="togl" for="ga1"><span class="n2">Approve</span><span class="y">Approved ✓</span></label></div>
+            <div class="apr"><span class="av lg c-o">K</span><span class="what"><b>Post 6 Bloom clips this week</b><span>Quinn checked all 6 against brand rules</span><small>Scheduled Mon to Sat, best times per account</small></span><input class="tog" type="checkbox" id="ga2"><label class="togl" for="ga2"><span class="n2">Approve</span><span class="y">Approved ✓</span></label></div>
+            <div class="apr"><span class="av lg c-y">F</span><span class="what"><b>Pay 4 clippers $1,322</b><span>Kora campaign · verified views only</span><small>Paid through Whop, not held by naelao</small></span><input class="tog" type="checkbox" id="ga3"><label class="togl" for="ga3"><span class="n2">Approve</span><span class="y">Approved ✓</span></label></div>
+          </div>
+
+          <!-- ============ CLIP AND UGC STUDIO ============ -->
+          <div class="panel c dash">
+            <div class="ph"><h3 class="display">Dashboard</h3><span>Reelhouse · example clipping and UGC agency</span><span class="right"><span class="pill">This month</span></span></div>
+            <div class="grid">
+              <div class="tile"><div class="th">Campaigns<span class="src">Budget microapp</span></div>
+                <div><div class="row" style="border: 0">Kora Fitness<span class="r">$2,214 of $3,000</span></div><div class="meter"><b style="width: 74%; background: var(--accent)"></b></div></div>
+                <div><div class="row" style="border: 0">Long Run Podcast<span class="r">22 of 30 clips</span></div><div class="meter"><b style="width: 73%; background: var(--blue)"></b></div></div>
+                <div><div class="row" style="border: 0">Bloom UGC batch<span class="r">7 of 12 videos</span></div><div class="meter"><b style="width: 58%; background: var(--purple)"></b></div></div>
+              </div>
+              <div class="tile"><div class="th">Views, verified<span class="src">View tracker</span></div><div class="stats"><div><b>1.86M</b><span class="mut">raw</span></div><div><b>1.70M</b><span class="mut">verified</span></div><div><b>412k</b><span class="mut">last 24 h</span></div></div><span class="mut">Vera filtered 160k views from bots, duplicates and deleted posts. Clippers are paid on verified views only.</span></div>
+              <div class="tile"><div class="th">Money this month<span class="src">Whop + Stripe</span></div><div><span class="big">$21,600</span> <span class="pill ok">+24%</span></div><div class="row">Paid to clippers<span class="r">$6,940</span></div><div class="row">Paid to UGC creators<span class="r">$3,150</span></div><div class="row">Margin<span class="r" style="color: var(--green)">$11,112</span></div></div>
+              <div class="tile"><div class="th">Clip leaderboard · Kora</div><div class="row">1 · @tomi.cuts<span class="r">412k</span></div><div class="row">2 · @leahedits<span class="r">288k</span></div><div class="row">3 · @jun.clips<span class="r">196k</span></div></div>
+              <div class="tile"><div class="th">UGC pipeline · Bloom</div><div class="stats"><div><b>9</b><span class="mut">filming</span></div><div><b>5</b><span class="mut">in review</span></div><div><b>3</b><span class="mut">live as ads</span></div></div><div class="row">Maya's usage rights<span class="r pill warn">End in 6 days</span></div></div>
+              <div class="tile"><div class="th">Next move<span class="src">Scout</span></div><p style="margin: 0; font-size: 14px">Kora hits 90% of budget on Thursday. A $5,000 top-up proposal is drafted with last month's results.</p><span class="mut">Scout drafts it. You send it.</span></div>
+            </div>
+          </div>
+
+          <div class="panel c crew">
+            <div class="ph"><h3 class="display">Bots</h3><span>Six teammates, each with its own limits</span></div>
+            <div class="grid">
+              <div class="bot"><div class="who"><span class="av lg c-b">S</span><span><b>Scout</b><span>Campaign Lead</span></span></div><p>Finds brands, writes proposals, sends the monthly report.</p><span class="ask"><strong>Asks you</strong> · before sending to a client</span></div>
+              <div class="bot"><div class="who"><span class="av lg c-o">C</span><span><b>Cutter</b><span>Clip Editor</span></span></div><p>Cuts long videos into clips, scores them and adds captions.</p><span class="ask"><strong>Asks you</strong> · nothing public: drafts only</span></div>
+              <div class="bot"><div class="who"><span class="av lg c-p">N</span><span><b>Nia</b><span>Creator Manager</span></span></div><p>Recruits clippers and creators, sends briefs, tracks usage rights.</p><span class="ask"><strong>Asks you</strong> · before signing over $300</span></div>
+              <div class="bot"><div class="who"><span class="av lg c-t">V</span><span><b>Vera</b><span>Quality and Views</span></span></div><p>Checks every clip against the brief and filters botted views.</p><span class="ask"><strong>Asks you</strong> · before rejecting a top clipper</span></div>
+              <div class="bot"><div class="who"><span class="av lg c-g">A</span><span><b>Ada</b><span>Ads Buyer</span></span></div><p>Runs Spark and whitelisted ads from approved videos.</p><span class="ask"><strong>Asks you</strong> · any spend, always under a cap</span></div>
+              <div class="bot"><div class="who"><span class="av lg c-y">M</span><span><b>Milo</b><span>Payouts</span></span></div><p>Pays clippers on verified views and invoices clients.</p><span class="ask"><strong>Asks you</strong> · before every payout run</span></div>
+            </div>
+          </div>
+
+          <div class="panel c proj">
+            <div class="ph"><h3 class="display">Kora Fitness clipping</h3><span>Project · $1.30 per 1,000 verified views</span><span class="right"><span class="pill">Brief</span><span class="pill" style="background: var(--ink); color: #FFFFFF">Submissions</span><span class="pill">Budget</span></span></div>
+            <div class="clip"><span class="thumb">92</span><div class="meta"><div class="top2"><b>@tomi.cuts</b><span class="mut">TikTok</span><span class="pill ok">Vera: fine</span></div><span>Raw <b>412k</b> · Verified <b>412k</b> · 24 h <b>+38k</b></span><span class="why">Matches brief · hook in 2 seconds · partner tag present</span></div></div>
+            <div class="clip"><span class="thumb" style="background: linear-gradient(160deg, #3A1E1E, #121316)">41</span><div class="meta"><div class="top2"><b>@quickclipz</b><span class="mut">TikTok</span><span class="pill bad">Botted views</span></div><span>Raw <b>240k</b> · Verified <b>31k</b> · 24 h <b>+2k</b></span><span class="why">209k views arrived in 40 minutes from countries this account never reaches</span></div></div>
+            <div class="clip"><span class="thumb" style="background: linear-gradient(160deg, #2E2E1E, #121316)">63</span><div class="meta"><div class="top2"><b>@mila.mov</b><span class="mut">Shorts</span><span class="pill warn">Duplicate</span></div><span>Raw <b>58k</b> · Verified <b>58k</b> · 24 h <b>+9k</b></span><span class="why">Same video as a clip approved Monday, posted under a different link</span></div></div>
+            <div class="clip"><span class="thumb" style="background: linear-gradient(160deg, #1E2E4A, #121316)">77</span><div class="meta"><div class="top2"><b>@bea.reels</b><span class="mut">Reels</span><span class="pill warn">No disclosure</span></div><span>Raw <b>121k</b> · Verified <b>121k</b> · 24 h <b>+12k</b></span><span class="why">Missing the #KoraPartner tag the brief requires</span></div></div>
+          </div>
+
+          <div class="panel c appr">
+            <div class="ph"><h3 class="display">Approvals</h3><span>Money, posting and signing decisions</span></div>
+            <div class="apr"><span class="av lg c-y">M</span><span class="what"><b>Friday payout run · Kora</b><span>31 clippers · $1,412 · verified views only</span><small>Paid through Whop. 3 clippers held for flagged clips.</small></span><input class="tog" type="checkbox" id="ca1"><label class="togl" for="ca1"><span class="n2">Approve</span><span class="y">Approved ✓</span></label></div>
+            <div class="apr"><span class="av lg c-t">V</span><span class="what"><b>Reject 6 Kora clips</b><span>4 duplicates, 2 missing the partner tag</span><small>Reasons drafted from the brief. Clippers can fix and resubmit.</small></span><input class="tog" type="checkbox" id="ca2"><label class="togl" for="ca2"><span class="n2">Approve</span><span class="y">Approved ✓</span></label></div>
+            <div class="apr"><span class="av lg c-g">A</span><span class="what"><b>Raise Lumen ad cap to $60 a day</b><span>Ad 2 costs $2.10 a sale, half the target</span><small>Stops by itself if cost per sale passes $4.</small></span><input class="tog" type="checkbox" id="ca3"><label class="togl" for="ca3"><span class="n2">Approve</span><span class="y">Approved ✓</span></label></div>
           </div>
         </div>
       </div>
-      <p class="note">An example company. Crew names and cards show the idea, not a live account.</p>
-    </section>
+      <p class="simnote">Simulated. Northstar Studio, Reelhouse, their clients, conversations and every number are examples, not real customers or results. Connections to outside services are planned.</p>
+    </div>
+  </section>
 
-    <section id="thesis" aria-labelledby="thesis-title">
-      <p class="label">The thesis</p>
-      <h2 class="display" id="thesis-title">Software was never the whole company.</h2>
-      <div class="thesis">
-        <div class="tcard b"><span class="k">CODE</span><h3 class="display">Build the company, not just the app.</h3><p>Software factories ship code and stop. A company still has to sell, deliver and get paid.</p></div>
-        <div class="tcard g"><span class="k">CREW</span><h3 class="display">AI-native from the first day.</h3><p>Every role starts as an AI teammate with its own tools. People join where judgment matters.</p></div>
-        <div class="tcard p"><span class="k">YOU</span><h3 class="display">You stay in charge.</h3><p>Budgets are set before work starts. Key steps wait for your approval. Every action is on the record. These companies don't run themselves.</p></div>
+  <div class="wrap">
+    <section class="block" id="who" aria-labelledby="who-title">
+      <div class="sec-head">
+        <p class="label">Who it's for</p>
+        <h2 class="display" id="who-title">Built first for small agencies, and people starting one.</h2>
+        <p>If you sell content, clips or marketing to clients, most of your week is repetitive work between tools. naelao puts that work in one place, with a crew that does it.</p>
+      </div>
+      <div class="cards3">
+        <div class="fcard"><h3 class="display">Marketing and content agencies</h3><p>Growth Studio finds clients, makes content, reports results and invoices.</p><ul><li>Lead lists and outreach</li><li>Clips, captions and posting</li><li>Client reports every Monday</li></ul></div>
+        <div class="fcard"><h3 class="display">Clipping agencies</h3><p>Clip and UGC Studio runs campaigns on a budget and pays clippers on real views.</p><ul><li>Approve, reject or flag clips</li><li>Botted views filtered out</li><li>Weekly payouts in one approval</li></ul></div>
+        <div class="fcard"><h3 class="display">UGC studios</h3><p>Brief creators, review drafts, keep usage rights on time and turn winners into ads.</p><ul><li>Three hooks per video</li><li>Comments pinned to the second</li><li>Rights with end dates</li></ul></div>
+      </div>
+      <div class="swap" aria-label="Tools today and in naelao">
+        <div class="sw"><b>Discord and a spreadsheet</b><span>Briefs in a channel, views typed by hand</span><span class="arr" aria-hidden="true">→</span><span>A project with chat and a Submissions tab</span></div>
+        <div class="sw"><b>Clipping and caption tools</b><span>Long video to clips, one by one</span><span class="arr" aria-hidden="true">→</span><span>Cutter, your clip editor</span></div>
+        <div class="sw"><b>Review and approval tools</b><span>Drafts, comments, client sign-off</span><span class="arr" aria-hidden="true">→</span><span>Draft review and a no-login client portal</span></div>
+        <div class="sw"><b>Payment apps</b><span>Paying clippers and creators, invoicing clients</span><span class="arr" aria-hidden="true">→</span><span>Milo or Fin, through your own Whop or Stripe</span></div>
       </div>
     </section>
 
     <section id="how">
-      <p class="label">How it will work</p>
-      <h2 class="display" id="how-title">From blueprint to first paying customer.</h2>
-      <div class="flow">
-        <div class="step" data-capability="C-54"><span class="soon">COMING</span><b>Pick a blueprint</b><span>A company type with its roles, workflows and prices.</span></div>
-        <div class="step" data-capability="C-16"><span class="soon">COMING</span><b>Install it</b><span>One step sets up the project, tools and budget.</span></div>
-        <div class="step" data-capability="C-03"><span class="soon">COMING</span><b>Meet the AI crew</b><span>An AI teammate for each role, each with its own tools.</span></div>
-        <div class="step" data-capability="C-47"><span class="soon">COMING</span><b>Serve customers</b><span>The crew drafts the work. You approve what goes out.</span></div>
-        <div class="step" data-capability="C-21"><span class="soon">COMING</span><b>Keep operating</b><span>Invoices, follow-ups and repeat work, inside your budget.</span></div>
+      <div class="sec-head">
+        <p class="label">How it will work</p>
+        <h2 class="display" id="how-title">From template to first paying client.</h2>
       </div>
-      <div class="first">
-        <div><span class="k">FIRST BLUEPRINT</span><strong class="display">Marketing &amp; content studio</strong><p>A complete agency: client briefs in, drafts reviewed, approved content delivered and invoiced.</p></div>
-        <a class="pill" href="#join">Get early access</a>
+      <div class="flow">
+        <div class="step" data-capability="C-54"><span class="num">1</span><span class="soon">COMING</span><b>Pick a template</b><span>An agency type with its roles, workflows and prices.</span></div>
+        <div class="step" data-capability="C-16"><span class="num">2</span><span class="soon">COMING</span><b>Install it</b><span>One step sets up projects, tools and budgets.</span></div>
+        <div class="step" data-capability="C-03"><span class="num">3</span><span class="soon">COMING</span><b>Meet the AI crew</b><span>An AI teammate for each role, each with its own tools.</span></div>
+        <div class="step" data-capability="C-47"><span class="num">4</span><span class="soon">COMING</span><b>Serve clients</b><span>The crew drafts the work. You approve what goes out.</span></div>
+        <div class="step" data-capability="C-21"><span class="num">5</span><span class="soon">COMING</span><b>Keep operating</b><span>Invoices, payouts and repeat work, inside your budget.</span></div>
+      </div>
+      <div class="control">
+        <div><b>Budgets first</b><span>Every bot has a spending limit you set before it starts.</span></div>
+        <div><b>Approvals for what matters</b><span>Posts, proposals, payouts and ad spend wait for your OK.</span></div>
+        <div><b>Your money stays yours</b><span>Payments run through your own Whop or Stripe account. naelao never holds your funds.</span></div>
       </div>
     </section>
-  </main>
 
-  <footer>
+    <section class="founding" id="founding" aria-labelledby="founding-title">
+      <div>
+        <p class="label">Founding Members · first 100 only</p>
+        <h2 class="display" id="founding-title">Get in first. Help shape what we build.</h2>
+        <p>naelao is under development. Founding Members pay once, get early access as it opens and talk directly with the team building it.</p>
+        <ul>
+          <li>Early access to naelao as it opens</li>
+          <li>The first Marketing and Content Studio experience</li>
+          <li>Test the AI crew and workflows as they arrive</li>
+          <li>A direct line to the founding team</li>
+          <li>Founding Member recognition</li>
+        </ul>
+      </div>
+      <div class="price">
+        <span class="label" style="color: var(--accent-ink)">Founding Member</span>
+        <div class="amt"><b>$15</b><span>one-time</span></div>
+        <div class="cap"><span>Capped at 100 members. When 100 have paid, this offer closes.</span></div>
+        <a class="btn btn-primary" href="/founding">Become a Founding Member</a>
+        <small>Read the full offer and what it does not include before you pay. Checkout is handled by Whop; naelao never sees your card.</small>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="faq-title">
+      <div class="sec-head"><p class="label">Questions</p><h2 class="display" id="faq-title">Before you join.</h2></div>
+      <div class="faq">
+        <details><summary>Is naelao live today?</summary><p>Not yet. It is under development. The showroom above is a simulation of how it will work. Founding Members get access as each part opens.</p></details>
+        <details><summary>What does the $15 get me?</summary><p>Early access, the first Marketing and Content Studio experience, a direct line to the team and Founding Member recognition. The full list and exclusions are on the <a href="/founding">Founding Member page</a>.</p></details>
+        <details><summary>Will the AI act without asking me?</summary><p>Only inside the limits you set. Posting, proposals, payouts and ad spend wait for your approval, and every action is recorded.</p></details>
+        <details><summary>Does naelao hold my money?</summary><p>No. Client payments and payouts run through your own Whop or Stripe account.</p></details>
+        <details><summary>Do the showroom numbers come from real agencies?</summary><p>No. Northstar Studio and Reelhouse are example businesses. Their clients, conversations and numbers are made up to show how the product works.</p></details>
+        <details><summary>Can I just get updates instead?</summary><p>Yes. Leave your email below and we'll write when naelao opens.</p></details>
+      </div>
+    </section>
+
+    <div class="wait" id="join">
+      <h3 class="display">Not ready to join? Get updates.</h3>
+      <form class="ask" action="/api/waitlist" method="post">
+        <label class="sr" for="email">Your email</label>
+        <input id="email" name="email" type="email" required maxlength="254" autocomplete="email" placeholder="Your email">
+        <div class="hp" aria-hidden="true"><label>Company <input name="company" type="text" tabindex="-1" autocomplete="off"></label></div>
+        <button type="submit">Notify me</button>
+      </form>
+      <p>We use your email only to tell you when naelao opens. Questions or removal: <!--email_off--><a href="mailto:owner@naelao.com?subject=naelao%20waitlist">owner@naelao.com</a><!--/email_off-->.</p>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
     <span>© 2026 naelao · The platform for building and operating AI-native companies</span>
-    <span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <!--email_off--><a href="mailto:owner@naelao.com">owner@naelao.com</a><!--/email_off--> · Also from naelao: <a href="https://intel.naelao.com">market intelligence for founders</a></span>
-  </footer>
-</div>
+    <span><a href="/founding">Founding Members</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <!--email_off--><a href="mailto:owner@naelao.com">owner@naelao.com</a><!--/email_off--> · <a href="https://intel.naelao.com">Market intelligence for founders</a></span>
+  </div>
+</footer>
 </body>
 </html>
