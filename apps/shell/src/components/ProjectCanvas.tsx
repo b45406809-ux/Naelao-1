@@ -129,7 +129,7 @@ export function ProjectCanvas({ project, threads, thread, spaceId, slug, session
     const memberNames = Object.fromEntries((thread.bot_group_members ?? []).map((member) => [member.bot_id, member.bot_name ?? "Bot"]));
     const viewerOwnsHost = (thread.viewer_group_bot_ids ?? [viewerBotId]).includes(hostBotId);
     const groupTitle = thread.title ?? "Group chat";
-    return <div className="project-workspace project-workspace-flat" data-testid="project-workspace">
+    return <div className="bot-workspace bot-workspace-flat" data-testid="project-workspace">
       {pauseText ? <p role="status" className="lp-bs-paused">{pauseText}</p> : null}
       <ChatCanvas
         kind="group"
@@ -164,7 +164,7 @@ export function ProjectCanvas({ project, threads, thread, spaceId, slug, session
   // A bot with its own app canvas (extension mount or app id) keeps it as the main card; every
   // other bot shows its newest file as the Brief.
   const hasAppCanvas = Boolean(project.channel_config?.app_id) || project.viewport_config?.component === "CanvasMount";
-  return <div className="project-workspace project-workspace-flat" data-testid="project-workspace">
+  return <div className="bot-workspace bot-workspace-flat" data-testid="project-workspace">
     {pauseText ? <p role="status" className="lp-bs-paused">{pauseText}</p> : null}
     <ChatCanvas
       kind="bot"

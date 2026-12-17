@@ -32,7 +32,7 @@ export function ProjectCoordinationProposalPanel({ spaceId, projectId, session }
       setError(null);
     } catch {
       setAvailable(false);
-      setError("Publication proposals are available only to Space owners or project owners and editors.");
+      setError("Publication proposals are available only to Space owners or bot owners and editors.");
     }
   }, [spaceId, projectId, session]);
 
@@ -67,7 +67,7 @@ export function ProjectCoordinationProposalPanel({ spaceId, projectId, session }
       setError(code.includes("coordination_proposal_limit_reached")
         ? "This Space has reached its pending proposal limit. Ask an administrator to review existing proposals."
         : code.includes("project_manager_required") || code.includes("not_found")
-          ? "Only the bot's owner or a manager can submit a proposal for an active project."
+          ? "Only the bot's owner or a manager can submit a proposal for an active bot."
           : "The proposal could not be saved. Review your role and the bounded fact fields, then try again.");
     } finally { setBusy(false); }
   }
@@ -132,6 +132,6 @@ export function ProjectCoordinationProposalPanel({ spaceId, projectId, session }
         {proposal.status === "approved" && <div className="settings-row-sub" style={{ marginTop: 4 }}>Published fact ID: {proposal.entry_id ?? proposal.proposal_id}. Publication did not grant access.</div>}
       </div>
       {proposal.status === "pending" && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void withdraw(proposal)}>Withdraw</button>}
-    </article>) : <p className="settings-row-sub" style={{ padding: "0 16px 14px", margin: 0 }}>No proposals have been submitted from this project.</p>}
+    </article>) : <p className="settings-row-sub" style={{ padding: "0 16px 14px", margin: 0 }}>No proposals have been submitted from this bot.</p>}
   </section>;
 }

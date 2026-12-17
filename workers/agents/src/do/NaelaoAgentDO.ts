@@ -114,6 +114,7 @@ import { createNamedTunnelGateway } from "../tunnels/host.js";
 import { reserveWorkflowBudget, finalizeWorkflowBudget } from "../workflows/report-infra-usage.js";
 import { validPhoneExtensionEvent } from "../communications/phone-extension-event.js";
 import { verifyHeartbeatSession } from "../communications/heartbeat-scope.js";
+import { scheduledJobActionDecision } from "../scheduled-job-consumer.js";
 import { connectorPollIsCurrent, reconcileScheduledServiceResumeContext, scheduledDirectScriptGrantConfig, scheduledGoalIsCurrent,
   scheduledGoalGrantConfig } from "../scheduled-direct-authorization.js";
 import { parseSessionSpendStatus } from "../session-spend-status.js";
@@ -9231,6 +9232,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         }),
         runId,
         sessionId,
+        // D09.8.10: every tool action of a scheduled run is checked against the exact approved grants of
+        // the job revision loaded for this run; a denied action is refused before its tool runs.
+        ...(scheduledJobGrants ? { authorizeAction: (name: string) => scheduledJobActionDecision(scheduledJobGrants!, name) } : {}),
         ...(config.pipelines ? { pipeline: config.pipelines } : {}),
         // Check stop state per step for interactive runs, and revalidate the scheduled job or
         // connector revision before every autonomous service step. This blocks later actions

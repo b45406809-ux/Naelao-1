@@ -11,7 +11,7 @@ describe("SpaceMemberOnboardingPanel", () => {
       canManage canInviteAdmin members={[{ end_user_id: "owner-a", role: "owner", status: "active", joined_at: "2026-11-17" }]} />);
     expect(ownerMarkup).toContain("Send invitation email");
     expect(ownerMarkup).toContain("Optional builder-defined role proposal");
-    expect(ownerMarkup).toContain("does not grant Project, app, Knowledge, channel, or spending access");
+    expect(ownerMarkup).toContain("does not grant Bot, app, Knowledge, channel, or spending access");
     expect(ownerMarkup).toContain("The recipient must sign in with this verified email.");
     expect(ownerMarkup).toContain("Administrator");
 
@@ -25,8 +25,8 @@ describe("SpaceMemberOnboardingPanel", () => {
       canManage={false} canInviteAdmin={false} members={[]} />);
     expect(markup).toContain("Your template roles");
     expect(markup).toContain("Your current Space role:");
-    expect(markup).toContain("Project and resource access, plus assistant limits, are checked by their own current policies.");
-    expect(markup).toContain("do not grant Project, app, Knowledge, channel, or spending access");
+    expect(markup).toContain("Bot and resource access, plus assistant limits, are checked by their own current policies.");
+    expect(markup).toContain("do not grant Bot, app, Knowledge, channel, or spending access");
     expect(markup).not.toContain("member-invite-email");
     expect(markup).not.toContain("Invitation status");
   });
@@ -38,6 +38,6 @@ describe("SpaceMemberOnboardingPanel", () => {
       ]} />);
     expect(markup).toContain("Assign onboarding guidance to an existing member");
     expect(markup).toContain("Record role proposal");
-    expect(markup).toContain("does not apply Project, app, Knowledge, channel, assistant, or spending permissions");
+    expect(markup).toContain("does not apply Bot, app, Knowledge, channel, assistant, or spending permissions");
   });
 });

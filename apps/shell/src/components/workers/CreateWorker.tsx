@@ -251,9 +251,9 @@ export function CreateWorker() {
 
             {step === "role" && (
               <label className="lp-wkc-field lp-wkc-block">
-                <span className="lp-wkc-label">Project</span>
+                <span className="lp-wkc-label">Bot</span>
                 <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-                  <option value="">No project (space-wide)</option>
+                  <option value="">No bot (space-wide)</option>
                   {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
               </label>

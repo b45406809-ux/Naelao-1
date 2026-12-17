@@ -300,7 +300,7 @@ export function WhatsAppMemberAccessPanel({
         {challengeError && <p role="alert" style={{ color: "var(--danger, #d33)", fontSize: 10.5 }}>{challengeError}</p>}
         {revokeNotice && <p role="status" style={{ fontSize: 10.5, color: "var(--text2)" }}>{revokeNotice}</p>}
         {mode === "staff_and_customers" && enabled && ownContactVerified && <p style={{ margin: "5px 0 0", fontSize: 10.5, color: "var(--text3)", lineHeight: 1.45 }}>
-          Message the connected WhatsApp number. If you have multiple routes, send <code>USE &lt;space-id&gt; [project-id]</code>; the selection lasts 30 minutes. Send <code>USE RESET</code> to clear it.
+          Message the connected WhatsApp number. If you have multiple routes, send <code>USE &lt;space-id&gt; [bot-id]</code>; the selection lasts 30 minutes. Send <code>USE RESET</code> to clear it.
         </p>}
         {projectId && extensionInstanceId && mode === "staff_and_customers" && enabled && <section style={{ marginTop: 10, paddingTop: 9, borderTop: "1px solid var(--border)" }} aria-label="WhatsApp customer phone test">
           <strong style={{ fontSize: 11 }}>Customer phone test</strong>
@@ -314,7 +314,7 @@ export function WhatsAppMemberAccessPanel({
           </button> : <button type="button" className="btn-ghost" disabled={customerTestBusy || !hasCurrentProjectGrant || !ownContactVerified} onClick={() => void startCustomerTest()}>
             {customerTestBusy ? "Preparing code…" : "Start phone test"}
           </button>}
-          {!hasCurrentProjectGrant && <p style={{ margin: "4px 0", fontSize: 10, color: "var(--text3)" }}>An enabled WhatsApp grant for this Project is required.</p>}
+          {!hasCurrentProjectGrant && <p style={{ margin: "4px 0", fontSize: 10, color: "var(--text3)" }}>An enabled WhatsApp grant for this Bot is required.</p>}
           {!ownContactVerified && <p style={{ margin: "4px 0", fontSize: 10, color: "var(--text3)" }}>Verify your own WhatsApp contact first.</p>}
           {customerTestChallenge && <div role="status" style={{ marginTop: 6, padding: 7, background: "var(--surface2)", borderRadius: 6, fontSize: 10 }}>
             <div>{customerTestChallenge.instructions}</div>

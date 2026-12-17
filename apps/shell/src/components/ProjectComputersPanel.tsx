@@ -163,7 +163,7 @@ export function ProjectComputersPanel({
     const spend = capabilities.includes("agent37.computer.start")
       ? " Starting may spend funds from your connected Agent37 account."
       : "";
-    if (!window.confirm(`Share these Agent37 actions with this project's Naelao AgentPort assistant: ${capabilities.join(", ")}?${spend} Provider keys stay in Sandboxes. Runtime rollout remains disabled until live verification.`)) return;
+    if (!window.confirm(`Share these Agent37 actions with this bot's Naelao AgentPort assistant: ${capabilities.join(", ")}?${spend} Provider keys stay in Sandboxes. Runtime rollout remains disabled until live verification.`)) return;
     setBusy(true);
     setMessage("");
     try {
@@ -173,7 +173,7 @@ export function ProjectComputersPanel({
         headers: { "idempotency-key": `agent37-share-${crypto.randomUUID()}` },
         body: JSON.stringify({ capabilities }),
       });
-      setMessage("Selected Agent37 actions are linked to the project assistant.");
+      setMessage("Selected Agent37 actions are linked to the bot assistant.");
       await refresh();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not share Agent37 actions");
@@ -332,7 +332,7 @@ export function ProjectComputersPanel({
   if (authUnavailable) {
     return (
       <section className="settings-block" style={panelStyle}>
-        <div className="section-label" style={{ marginTop: 0 }}>Project computers</div>
+        <div className="section-label" style={{ marginTop: 0 }}>Bot computers</div>
         <p role="status" style={{ color: "var(--text3)", fontSize: 13, marginBottom: 0 }}>
           {PRODUCT_PANEL_UNAVAILABLE_MESSAGE}
         </p>
@@ -468,7 +468,7 @@ export function ProjectComputersPanel({
                         ["agent37.computer.sleep", "Sleep"],
                         ["agent37.exec", "Run commands"],
                         ["agent37.artifacts.read", "Read selected provider files"],
-                        ["agent37.artifacts.write", "Import selected project files"],
+                        ["agent37.artifacts.write", "Import selected bot files"],
                       ] as const).map(([capability, label]) => {
                         const selected = agent37Capabilities[computer.id] ?? computer.agentportCapabilities ?? [];
                         return <label key={capability} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11 }}>

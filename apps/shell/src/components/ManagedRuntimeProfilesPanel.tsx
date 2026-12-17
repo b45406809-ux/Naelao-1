@@ -120,7 +120,7 @@ export function ManagedRuntimeProfilesPanel({ spaceId, projectId, session }: { s
         }),
         getModalSandboxOperationStatus(spaceId, projectId, stableSession).catch((failure) => {
           setModalOperationsError(failure instanceof ApiError && failure.status === 403
-            ? "Operation history is available to Project or Space owners and administrators."
+            ? "Operation history is available to Bot or Space owners and administrators."
             : "Saved Modal operation history is unavailable.");
           return null;
         }),
@@ -300,7 +300,7 @@ export function ManagedRuntimeProfilesPanel({ spaceId, projectId, session }: { s
   }
 
   async function restorePrivateState(backupId: string) {
-    if (busy || !window.confirm("Restore only selected files that are missing from .naelao/private/. Existing files will be preserved. Restore requires the same image and toolchain fingerprints and is blocked after project erasure.")) return;
+    if (busy || !window.confirm("Restore only selected files that are missing from .naelao/private/. Existing files will be preserved. Restore requires the same image and toolchain fingerprints and is blocked after bot erasure.")) return;
     setBusy(`private-state-restore:${backupId}`); setNotice(""); setPrivateStateError("");
     try {
       const result = await restoreProjectMainPrivateState(spaceId, projectId, backupId, stableSession);
@@ -322,7 +322,7 @@ export function ManagedRuntimeProfilesPanel({ spaceId, projectId, session }: { s
     }
     if (retentionPolicy?.legalHold && !legalHoldDraft
       && (!retentionPolicy.legalHold.expiresAt || Date.parse(retentionPolicy.legalHold.expiresAt) > Date.now())
-      && !window.confirm("Release the active legal hold? This resumes eligible workspace cleanup and permits project erasure admission.")) return;
+      && !window.confirm("Release the active legal hold? This resumes eligible workspace cleanup and permits bot erasure admission.")) return;
     const expiry = legalHoldExpiryDraft ? new Date(legalHoldExpiryDraft) : null;
     if (expiry && !Number.isFinite(expiry.getTime())) {
       setRetentionError("Choose a valid hold expiry date and time.");
@@ -370,7 +370,7 @@ export function ManagedRuntimeProfilesPanel({ spaceId, projectId, session }: { s
   }
 
   return <section className="settings-block" style={{ marginTop: 24, padding: 16 }}>
-    <div className="section-label" style={{ marginTop: 0 }}>Project main computer</div>
+    <div className="section-label" style={{ marginTop: 0 }}>Bot main computer</div>
     <p style={{ color: "var(--text3)", fontSize: 13, margin: "0 0 12px" }}>
       Choose an approved Cloudflare size for future main-computer allocations. Provider and image remain deployment controlled; the plan sets the maximum size.
     </p>
@@ -387,7 +387,7 @@ export function ManagedRuntimeProfilesPanel({ spaceId, projectId, session }: { s
       </button>
       <span style={{ color: "var(--text3)", fontSize: 12 }}>{mainProfile.runtimeEnabled ? "Applies to new allocations." : "Saved preference; runtime allocation is disabled here."}</span>
     </div> : mainProfileError ? <p role="status" style={{ color: "var(--text3)", fontSize: 13 }}>{mainProfileError}</p>
-      : <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading project profile…</p>}
+      : <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading bot profile…</p>}
     {mainProfile && <div role="status" aria-live="polite" style={{ color: "var(--text3)", fontSize: 12, margin: "0 0 12px" }}>
       <strong>Last recorded main-runtime state: </strong>
       {mainProfile.runtimeStatus === undefined ? "unavailable from this server."
@@ -402,7 +402,7 @@ export function ManagedRuntimeProfilesPanel({ spaceId, projectId, session }: { s
       {!mainProfile.snapshotRetention ? "No provider snapshot receipt is recorded. This does not establish whether older provider snapshots exist."
         : mainProfile.snapshotRetention.state === "ttl_elapsed_unverified"
           ? <>The last recorded provider snapshot passed its retention window on {new Date(mainProfile.snapshotRetention.expiresAt).toLocaleString()}; provider-side deletion is unverified.</>
-          : <>{mainProfile.snapshotRetention.state === "erasure_notified" ? "Project erasure was sent to the runtime. "
+          : <>{mainProfile.snapshotRetention.state === "erasure_notified" ? "Bot erasure was sent to the runtime. "
             : mainProfile.snapshotRetention.state === "reference_dropped" ? "The local restore reference was removed. " : "A provider snapshot is recorded. "}
             Its recorded retention window ends {new Date(mainProfile.snapshotRetention.expiresAt).toLocaleString()}; provider-side deletion is not supported or verified.</>}
     </p>}
@@ -422,7 +422,7 @@ export function ManagedRuntimeProfilesPanel({ spaceId, projectId, session }: { s
       </div>
       <p role="status" style={{ color: "var(--text3)", fontSize: 12, margin: "8px 0" }}>
         {privateState.backupAvailability.enabled
-          ? `Encrypted backup is configured for ${privateState.backupAvailability.retentionDays} days with a ${Math.round(privateState.backupAvailability.quotaBytes / (1024 * 1024))} MiB per-Project quota.`
+          ? `Encrypted backup is configured for ${privateState.backupAvailability.retentionDays} days with a ${Math.round(privateState.backupAvailability.quotaBytes / (1024 * 1024))} MiB per-Bot quota.`
           : `Encrypted backup is unavailable: ${privateState.backupAvailability.reason}. Runtime rollout remains ${privateState.runtimeEnabled ? "deployment controlled" : "disabled"}.`}
       </p>
       {privateStateCaptureRequestId && <p role="status" style={{ color: "var(--text3)", fontSize: 11, margin: "0 0 8px" }}>
@@ -503,7 +503,7 @@ export function ManagedRuntimeProfilesPanel({ spaceId, projectId, session }: { s
     <button type="button" className="btn btn-ghost btn-sm" style={{ margin: "0 0 10px 8px" }} disabled={busy !== null || loading}
       onClick={() => setBranchScope(branchDraft.trim())}>Load branch status</button>
     <div style={{ margin: "8px 0 18px" }}>
-      <div className="section-label">Project compute admissions</div>
+      <div className="section-label">Bot compute admissions</div>
       <button type="button" className="btn btn-ghost btn-sm" style={{ marginBottom: 8 }} disabled={busy !== null || loading}
         onClick={() => void reloadComputeAdmissions()}>
         {busy === "compute-admissions-refresh" ? "Refreshing…" : "Refresh queue"}
@@ -512,15 +512,15 @@ export function ManagedRuntimeProfilesPanel({ spaceId, projectId, session }: { s
         Waiting entries contain no command text. A capacity reservation means a slot was assigned; it does not verify provider health or execution completion.
       </p>
       {computeAdmissionsError ? <p role="status" style={{ color: "var(--text3)", fontSize: 13 }}>{computeAdmissionsError}</p>
-        : computeAdmissions.length === 0 ? <p style={{ color: "var(--text3)", fontSize: 13 }}>No current Project compute admissions.</p>
-          : <div className="settings-block" aria-label="Project compute admissions">
+        : computeAdmissions.length === 0 ? <p style={{ color: "var(--text3)", fontSize: 13 }}>No current Bot compute admissions.</p>
+          : <div className="settings-block" aria-label="Bot compute admissions">
             {computeAdmissions.map(admission => (
               <div className="settings-row" key={admission.execution_id}>
                 <div>
                   <div className="settings-row-label">{admission.status === "waiting_for_capacity" ? "Waiting for capacity" : "Capacity reserved"}</div>
                   <div className="settings-row-sub">
                     Execution {admission.execution_id} · actor {admission.actor_id}
-                    {admission.queue_position !== undefined ? ` · Project queue position ${admission.queue_position}` : ""}
+                    {admission.queue_position !== undefined ? ` · Bot queue position ${admission.queue_position}` : ""}
                     · requested {new Date(admission.requested_at).toLocaleString()}
                   </div>
                 </div>
@@ -531,7 +531,7 @@ export function ManagedRuntimeProfilesPanel({ spaceId, projectId, session }: { s
               </div>
             ))}
           </div>}
-      {!computeAdmissionsError && expiredComputeAdmissions.length > 0 && <div className="settings-block" aria-label="Expired Project compute admissions">
+      {!computeAdmissionsError && expiredComputeAdmissions.length > 0 && <div className="settings-block" aria-label="Expired Bot compute admissions">
         {expiredComputeAdmissions.map(admission => <div className="settings-row" key={`expired:${admission.execution_id}`}>
           <div>
             <div className="settings-row-label">Admission expired</div>
@@ -539,7 +539,7 @@ export function ManagedRuntimeProfilesPanel({ spaceId, projectId, session }: { s
           </div>
         </div>)}
       </div>}
-      {!computeAdmissionsError && rejectedComputeAdmissions.length > 0 && <div className="settings-block" aria-label="Rejected Project compute admissions">
+      {!computeAdmissionsError && rejectedComputeAdmissions.length > 0 && <div className="settings-block" aria-label="Rejected Bot compute admissions">
         {rejectedComputeAdmissions.map(admission => <div className="settings-row" key={`rejected:${admission.execution_id}`}>
           <div>
             <div className="settings-row-label">Queue full · retry from the original caller</div>
@@ -549,7 +549,7 @@ export function ManagedRuntimeProfilesPanel({ spaceId, projectId, session }: { s
       </div>}
     </div>
     <div style={{ margin: "8px 0 18px" }}>
-      <div className="section-label">Project runtime budget reservations</div>
+      <div className="section-label">Bot runtime budget reservations</div>
       <p style={{ color: "var(--text3)", fontSize: 13, margin: "0 0 8px" }}>
         Amounts cover this Project's main runtime and active Project-bound sidecars. Personal member installations are omitted. These are internal plan credits, not provider invoices or USD estimates.
       </p>
@@ -558,8 +558,8 @@ export function ManagedRuntimeProfilesPanel({ spaceId, projectId, session }: { s
         {busy === "runtime-budget-refresh" ? "Refreshing…" : "Refresh reservations"}
       </button>
       {runtimeBudgetError ? <p role="status" style={{ color: "var(--text3)", fontSize: 13 }}>{runtimeBudgetError}</p>
-        : runtimeBudgetReservations.length === 0 ? <p style={{ color: "var(--text3)", fontSize: 13 }}>No Project runtime budget reservations are recorded.</p>
-          : <div className="settings-block" aria-label="Project runtime budget reservations">
+        : runtimeBudgetReservations.length === 0 ? <p style={{ color: "var(--text3)", fontSize: 13 }}>No Bot runtime budget reservations are recorded.</p>
+          : <div className="settings-block" aria-label="Bot runtime budget reservations">
             {runtimeBudgetReservations.map(reservation => (
               <div className="settings-row" key={reservation.reservationId}>
                 <div>
@@ -577,7 +577,7 @@ export function ManagedRuntimeProfilesPanel({ spaceId, projectId, session }: { s
     </div>
     {loading ? <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading runtime state…</p>
       : loadError ? <p style={{ color: "var(--text3)", fontSize: 13 }}>Runtime inventory is unavailable. Check the deployed container configuration.</p>
-      : rows.length === 0 ? <p style={{ color: "var(--text3)", fontSize: 13 }}>No active project containers are installed.</p>
+      : rows.length === 0 ? <p style={{ color: "var(--text3)", fontSize: 13 }}>No active bot containers are installed.</p>
       : <div style={{ display: "grid", gap: 10 }}>{rows.map(row => {
         const key = `${row.installationId}:${row.containerId}`;
         return <div key={key} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, padding: 12, border: "1px solid var(--border)", borderRadius: 10 }}>

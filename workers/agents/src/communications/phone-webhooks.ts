@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { twilioInboundIdempotencyKey, withTwilioInboundIdempotency } from "./twilio-inbound-idempotency.js";
 import { TwilioAdapter } from "@cloudflare/voice-twilio";
 import { validateTwilioFormWebhook, validateTwilioMediaStream } from "../voice/twilio-telephony.js";
 import { verifyOwnerVoiceTicket } from "../voice/voice-ticket.js";
@@ -182,444 +183,455 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
       return reject();
     const form = new URLSearchParams(raw);
     if (form.get("AccountSid") !== credentials.accountSid) return reject();
-    // Final statuses may arrive after disable. They may only update known scoped records.
-    if (event === "status") {
-      const sid = form.get("MessageSid") ?? form.get("CallSid") ?? "";
-      if (!callId.test(sid) && !messageId.test(sid)) return reject();
-      const status = form.get("MessageStatus") ?? form.get("CallStatus") ?? "";
-      if (
-        ![
-          "delivered",
-          "undelivered",
-          "failed",
-          "completed",
-          "busy",
-          "no-answer",
-          "canceled",
-          "read",
-        ].includes(status)
-      )
-        return response("");
-      if (callId.test(sid))
-        await c.env.PLATFORM_DB.prepare(
-          "UPDATE assistant_live_calls SET status='ended' WHERE binding_id=? AND call_sid=? AND status='connected'"
+    // D20.8.4: the callback is authenticated and its tenant is known; only now may its provider
+    // idempotency key take a lock. A replayed callback returns the cached TwiML without side effects.
+    const idempotencyKey = await twilioInboundIdempotencyKey(
+      binding.id,
+      event,
+      c.req.header("i-twilio-idempotency-token") ?? null,
+      raw,
+    );
+    return withTwilioInboundIdempotency(c.env.PLATFORM_DB, identity.tenant_id, idempotencyKey, async () => {
+      // Final statuses may arrive after disable. They may only update known scoped records.
+      if (event === "status") {
+        const sid = form.get("MessageSid") ?? form.get("CallSid") ?? "";
+        if (!callId.test(sid) && !messageId.test(sid)) return reject();
+        const status = form.get("MessageStatus") ?? form.get("CallStatus") ?? "";
+        if (
+          ![
+            "delivered",
+            "undelivered",
+            "failed",
+            "completed",
+            "busy",
+            "no-answer",
+            "canceled",
+            "read",
+          ].includes(status)
+        )
+          return response("");
+        if (callId.test(sid))
+          await c.env.PLATFORM_DB.prepare(
+            "UPDATE assistant_live_calls SET status='ended' WHERE binding_id=? AND call_sid=? AND status='connected'"
+          )
+            .bind(binding.id, sid)
+            .run();
+        if (callId.test(sid) && binding.purpose === "extension") {
+          const durationRaw = form.get("CallDuration") ?? "";
+          const duration = /^\d{1,5}$/.test(durationRaw) && Number(durationRaw) <= 86_400
+            ? Number(durationRaw)
+            : null;
+          // Twilio's signed terminal callback may update only a call already admitted on this exact
+          // line. Final states are monotonic; a duplicate is harmless and a conflicting late state
+          // cannot rewrite the owner history.
+          await c.env.PLATFORM_DB.prepare(`UPDATE assistant_phone_events
+            SET status=?,duration_seconds=COALESCE(?,duration_seconds),updated_at=datetime('now')
+            WHERE id=? AND binding_id=? AND kind='call'
+              AND (status IN ('received','in-progress','answered') OR status=?)`)
+            .bind(status, duration, sid, binding.id, status)
+            .run();
+        }
+        const row = await c.env.PLATFORM_DB.prepare(
+          "SELECT id FROM assistant_phone_actions WHERE binding_id=? AND provider_sid=?"
         )
           .bind(binding.id, sid)
-          .run();
-      if (callId.test(sid) && binding.purpose === "extension") {
-        const durationRaw = form.get("CallDuration") ?? "";
-        const duration = /^\d{1,5}$/.test(durationRaw) && Number(durationRaw) <= 86_400
-          ? Number(durationRaw)
-          : null;
-        // Twilio's signed terminal callback may update only a call already admitted on this exact
-        // line. Final states are monotonic; a duplicate is harmless and a conflicting late state
-        // cannot rewrite the owner history.
-        await c.env.PLATFORM_DB.prepare(`UPDATE assistant_phone_events
-          SET status=?,duration_seconds=COALESCE(?,duration_seconds),updated_at=datetime('now')
-          WHERE id=? AND binding_id=? AND kind='call'
-            AND (status IN ('received','in-progress','answered') OR status=?)`)
-          .bind(status, duration, sid, binding.id, status)
-          .run();
-      }
-      const row = await c.env.PLATFORM_DB.prepare(
-        "SELECT id FROM assistant_phone_actions WHERE binding_id=? AND provider_sid=?"
-      )
-        .bind(binding.id, sid)
-        .first<{ id: string }>();
-      if (!row) return response("");
-      // Receipts are separate from approval/send state. A late status cannot reopen a sent action.
-      await c.env.PLATFORM_DB.prepare(
-        "INSERT INTO assistant_phone_events(id,binding_id,kind,sender,status,action_id,duration_seconds) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING"
-      )
-        .bind(
-          `${sid}:${status}`,
-          binding.id,
-          "delivery",
-          binding.phone_number ?? "",
-          status,
-          row.id,
-          /^\d{1,6}$/.test(form.get("CallDuration") ?? "")
-            ? Number(form.get("CallDuration"))
-            : null
-        )
-        .run();
-      return response("");
-    }
-    const scope: CommunicationScope = {
-      tenantId: identity.tenant_id,
-      spaceId: identity.space_id,
-      userId: identity.owner_user_id,
-      role: "product_end_user",
-      ...(identity.project_id ? { projectId: identity.project_id } : {}),
-    };
-    // Internal voice admission authenticates the actual member using an app-issued code.
-    // A Project identity's original creator is not the principal of later members' calls.
-    const privateVoice =
-      binding.purpose !== "extension" &&
-      ["answer", "live-code"].includes(event);
-    if (
-      binding.status !== "active" ||
-      (!privateVoice && !(await scopeAccess(c.env, scope, true))) ||
-      (!privateVoice &&
-        !(await channelPreferences(c.env, scope)).enabled.phone) ||
-      (await isSpaceNetworkEgressDenied(c.env.PLATFORM_DB, identity.space_id))
-    )
-      return reject();
-    const policy = validatePhonePolicy(JSON.parse(binding.policy_json));
-    const from = form.get("From") ?? "",
-      to = form.get("To") ?? "",
-      sid = form.get(event === "sms" ? "MessageSid" : "CallSid") ?? "";
-    // Recording/transcription callbacks have fewer fields. Their CallSid must match admitted ingress.
-    if (event === "voicemail" || event === "transcript") {
-      if (!callId.test(sid) || !policy.voicemail) return reject();
-      const admitted = await c.env.PLATFORM_DB.prepare(
-        "SELECT id FROM assistant_phone_events WHERE id=? AND binding_id=? AND kind='call'"
-      )
-        .bind(sid, binding.id)
-        .first();
-      if (!admitted) return reject();
-      const recording = form.get("RecordingSid") ?? "";
-      if (!/^RE[a-fA-F0-9]{32}$/.test(recording)) return reject();
-      const id = `${sid}:${event}`,
-        existing = await c.env.PLATFORM_DB.prepare(
-          "SELECT id FROM assistant_phone_events WHERE id=?"
-        )
-          .bind(id)
-          .first();
-      if (existing) return response("");
-      const text =
-        event === "transcript"
-          ? (form.get("TranscriptionText") ?? "").slice(0, 16000)
-          : "";
-      const key = await storeBody(c.env, identity, id, {
-        text,
-        recording_sid: recording,
-        untrusted: true,
-      });
-      await c.env.PLATFORM_DB.prepare(
-        "INSERT OR IGNORE INTO assistant_phone_events(id,binding_id,kind,sender,status,body_key) VALUES(?,?,?,?,?,?)"
-      )
-        .bind(id, binding.id, event, "", "received", key)
-        .run();
-      return response(
-        "<Say>Thank you. Your message has been saved.</Say><Hangup/>"
-      );
-    }
-    if (
-      to !== binding.phone_number ||
-      !caller(from) ||
-      !(event === "sms" ? messageId : callId).test(sid)
-    )
-      return reject();
-    const root = `${phonePublicOrigin(c.env)}/assistant-phone/twilio/${binding.id}`;
-    if (event === "answer") {
-      const resumed = await c.env.PLATFORM_DB.prepare(
-        "SELECT l.* FROM assistant_live_calls l JOIN assistant_phone_events e ON e.id=l.call_sid AND e.binding_id=l.binding_id WHERE l.binding_id=? AND l.call_sid=? AND e.sender=? AND l.status='connected' AND l.deadline>?"
-      )
-        .bind(binding.id, sid, from, Math.floor(Date.now() / 1000))
-        .first<LiveCall>();
-      if (resumed)
-        return (await liveCallAllowed(c.env, resumed))
-          ? liveStreamResponse(c.env, resumed)
-          : reject();
-    }
-    // A short-lived, app-authorized live session takes precedence only while armed.
-    // Public caller IDs never become an owner credential.
-    const armed =
-      event === "answer"
-        ? await c.env.PLATFORM_DB.prepare(
-            "SELECT id FROM assistant_live_calls WHERE binding_id=? AND status='armed' AND expires_at>?"
-          )
-            .bind(binding.id, Math.floor(Date.now() / 1000))
-            .first()
-        : null;
-    if (armed || event === "live-code") {
-      const admitted = await c.env.PLATFORM_DB.prepare(
-        "SELECT id FROM assistant_phone_events WHERE id=? AND binding_id=? AND sender=? AND kind='call'"
-      )
-        .bind(sid, binding.id, from)
-        .first();
-      if (!admitted && event === "live-code") return reject();
-      if (!admitted) {
-        const quota = await c.env.PLATFORM_DB.prepare(
-          "INSERT INTO assistant_phone_ingress_usage(binding_id,day,calls) VALUES(?,date('now'),1) ON CONFLICT(binding_id,day) DO UPDATE SET calls=calls+1 WHERE calls<?"
-        )
-          .bind(binding.id, policy.maxDailyInboundCalls)
-          .run();
-        if (!quota.meta.changes) return reject();
+          .first<{ id: string }>();
+        if (!row) return response("");
+        // Receipts are separate from approval/send state. A late status cannot reopen a sent action.
         await c.env.PLATFORM_DB.prepare(
-          "INSERT OR IGNORE INTO assistant_phone_events(id,binding_id,kind,sender,status) VALUES(?,?,'call',?,'received')"
+          "INSERT INTO assistant_phone_events(id,binding_id,kind,sender,status,action_id,duration_seconds) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING"
+        )
+          .bind(
+            `${sid}:${status}`,
+            binding.id,
+            "delivery",
+            binding.phone_number ?? "",
+            status,
+            row.id,
+            /^\d{1,6}$/.test(form.get("CallDuration") ?? "")
+              ? Number(form.get("CallDuration"))
+              : null
+          )
+          .run();
+        return response("");
+      }
+      const scope: CommunicationScope = {
+        tenantId: identity.tenant_id,
+        spaceId: identity.space_id,
+        userId: identity.owner_user_id,
+        role: "product_end_user",
+        ...(identity.project_id ? { projectId: identity.project_id } : {}),
+      };
+      // Internal voice admission authenticates the actual member using an app-issued code.
+      // A Project identity's original creator is not the principal of later members' calls.
+      const privateVoice =
+        binding.purpose !== "extension" &&
+        ["answer", "live-code"].includes(event);
+      if (
+        binding.status !== "active" ||
+        (!privateVoice && !(await scopeAccess(c.env, scope, true))) ||
+        (!privateVoice &&
+          !(await channelPreferences(c.env, scope)).enabled.phone) ||
+        (await isSpaceNetworkEgressDenied(c.env.PLATFORM_DB, identity.space_id))
+      )
+        return reject();
+      const policy = validatePhonePolicy(JSON.parse(binding.policy_json));
+      const from = form.get("From") ?? "",
+        to = form.get("To") ?? "",
+        sid = form.get(event === "sms" ? "MessageSid" : "CallSid") ?? "";
+      // Recording/transcription callbacks have fewer fields. Their CallSid must match admitted ingress.
+      if (event === "voicemail" || event === "transcript") {
+        if (!callId.test(sid) || !policy.voicemail) return reject();
+        const admitted = await c.env.PLATFORM_DB.prepare(
+          "SELECT id FROM assistant_phone_events WHERE id=? AND binding_id=? AND kind='call'"
+        )
+          .bind(sid, binding.id)
+          .first();
+        if (!admitted) return reject();
+        const recording = form.get("RecordingSid") ?? "";
+        if (!/^RE[a-fA-F0-9]{32}$/.test(recording)) return reject();
+        const id = `${sid}:${event}`,
+          existing = await c.env.PLATFORM_DB.prepare(
+            "SELECT id FROM assistant_phone_events WHERE id=?"
+          )
+            .bind(id)
+            .first();
+        if (existing) return response("");
+        const text =
+          event === "transcript"
+            ? (form.get("TranscriptionText") ?? "").slice(0, 16000)
+            : "";
+        const key = await storeBody(c.env, identity, id, {
+          text,
+          recording_sid: recording,
+          untrusted: true,
+        });
+        await c.env.PLATFORM_DB.prepare(
+          "INSERT OR IGNORE INTO assistant_phone_events(id,binding_id,kind,sender,status,body_key) VALUES(?,?,?,?,?,?)"
+        )
+          .bind(id, binding.id, event, "", "received", key)
+          .run();
+        return response(
+          "<Say>Thank you. Your message has been saved.</Say><Hangup/>"
+        );
+      }
+      if (
+        to !== binding.phone_number ||
+        !caller(from) ||
+        !(event === "sms" ? messageId : callId).test(sid)
+      )
+        return reject();
+      const root = `${phonePublicOrigin(c.env)}/assistant-phone/twilio/${binding.id}`;
+      if (event === "answer") {
+        const resumed = await c.env.PLATFORM_DB.prepare(
+          "SELECT l.* FROM assistant_live_calls l JOIN assistant_phone_events e ON e.id=l.call_sid AND e.binding_id=l.binding_id WHERE l.binding_id=? AND l.call_sid=? AND e.sender=? AND l.status='connected' AND l.deadline>?"
+        )
+          .bind(binding.id, sid, from, Math.floor(Date.now() / 1000))
+          .first<LiveCall>();
+        if (resumed)
+          return (await liveCallAllowed(c.env, resumed))
+            ? liveStreamResponse(c.env, resumed)
+            : reject();
+      }
+      // A short-lived, app-authorized live session takes precedence only while armed.
+      // Public caller IDs never become an owner credential.
+      const armed =
+        event === "answer"
+          ? await c.env.PLATFORM_DB.prepare(
+              "SELECT id FROM assistant_live_calls WHERE binding_id=? AND status='armed' AND expires_at>?"
+            )
+              .bind(binding.id, Math.floor(Date.now() / 1000))
+              .first()
+          : null;
+      if (armed || event === "live-code") {
+        const admitted = await c.env.PLATFORM_DB.prepare(
+          "SELECT id FROM assistant_phone_events WHERE id=? AND binding_id=? AND sender=? AND kind='call'"
         )
           .bind(sid, binding.id, from)
-          .run();
-      }
-      if (event === "answer")
-        return response(
-          `<Gather input="dtmf" numDigits="8" timeout="15" action="${xml(root + "/live-code")}" method="POST"><Say>Enter the one-time call code shown in Naelao.</Say></Gather><Hangup/>`
+          .first();
+        if (!admitted && event === "live-code") return reject();
+        if (!admitted) {
+          const quota = await c.env.PLATFORM_DB.prepare(
+            "INSERT INTO assistant_phone_ingress_usage(binding_id,day,calls) VALUES(?,date('now'),1) ON CONFLICT(binding_id,day) DO UPDATE SET calls=calls+1 WHERE calls<?"
+          )
+            .bind(binding.id, policy.maxDailyInboundCalls)
+            .run();
+          if (!quota.meta.changes) return reject();
+          await c.env.PLATFORM_DB.prepare(
+            "INSERT OR IGNORE INTO assistant_phone_events(id,binding_id,kind,sender,status) VALUES(?,?,'call',?,'received')"
+          )
+            .bind(sid, binding.id, from)
+            .run();
+        }
+        if (event === "answer")
+          return response(
+            `<Gather input="dtmf" numDigits="8" timeout="15" action="${xml(root + "/live-code")}" method="POST"><Say>Enter the one-time call code shown in Naelao.</Say></Gather><Hangup/>`
+          );
+        const live = await claimLiveCall(
+          c.env,
+          binding,
+          sid,
+          form.get("Digits") ?? "",
+          policy.maxCallSeconds
         );
-      const live = await claimLiveCall(
-        c.env,
-        binding,
-        sid,
-        form.get("Digits") ?? "",
-        policy.maxCallSeconds
-      );
-      if (!live || !(await liveCallAllowed(c.env, live))) return reject();
-      return liveStreamResponse(c.env, live);
-    }
-    // Internal lines never become public customer entry points, even when no code is armed.
-    if (
-      (event === "answer" || event === "menu") &&
-      binding.purpose !== "extension"
-    )
-      return reject();
-    const configuredHandler = await c.env.PLATFORM_DB.prepare(
-      "SELECT binding_id,installation_id,handler_sha256,status FROM assistant_phone_extension_handlers WHERE binding_id=?"
-    )
-      .bind(binding.id)
-      .first<{ binding_id: string; installation_id: string; handler_sha256: string; status: string }>();
-    if ((event === "answer" || event === "menu") && (!configuredHandler
-      || configuredHandler.status !== "active"
-      || !/^[a-f0-9]{64}$/.test(configuredHandler.handler_sha256)))
-      return reject();
-    if (event === "answer" || event === "menu") {
-      let admitted = await c.env.PLATFORM_DB.prepare(
-        "SELECT id,sender,extension_installation_id,handler_sha256,settings_revision,settings_pinned FROM assistant_phone_events WHERE id=? AND binding_id=? AND sender=? AND kind='call'"
+        if (!live || !(await liveCallAllowed(c.env, live))) return reject();
+        return liveStreamResponse(c.env, live);
+      }
+      // Internal lines never become public customer entry points, even when no code is armed.
+      if (
+        (event === "answer" || event === "menu") &&
+        binding.purpose !== "extension"
       )
-        .bind(sid, binding.id, from)
-        .first<{ id: string; sender: string; extension_installation_id: string | null; handler_sha256: string | null; settings_revision: number | null; settings_pinned: number }>();
-      if (event === "menu" && !admitted) return reject();
-      if (admitted && (admitted.extension_installation_id !== configuredHandler!.installation_id
-        || admitted.handler_sha256 !== configuredHandler!.handler_sha256)) return reject();
-      if (admitted && admitted.settings_pinned !== 1) return reject();
-      if (event === "answer" && !admitted) {
-        const quota = await c.env.PLATFORM_DB.prepare(
-          "INSERT INTO assistant_phone_ingress_usage(binding_id,day,calls) VALUES(?,date('now'),1) ON CONFLICT(binding_id,day) DO UPDATE SET calls=calls+1 WHERE calls<?"
+        return reject();
+      const configuredHandler = await c.env.PLATFORM_DB.prepare(
+        "SELECT binding_id,installation_id,handler_sha256,status FROM assistant_phone_extension_handlers WHERE binding_id=?"
+      )
+        .bind(binding.id)
+        .first<{ binding_id: string; installation_id: string; handler_sha256: string; status: string }>();
+      if ((event === "answer" || event === "menu") && (!configuredHandler
+        || configuredHandler.status !== "active"
+        || !/^[a-f0-9]{64}$/.test(configuredHandler.handler_sha256)))
+        return reject();
+      if (event === "answer" || event === "menu") {
+        let admitted = await c.env.PLATFORM_DB.prepare(
+          "SELECT id,sender,extension_installation_id,handler_sha256,settings_revision,settings_pinned FROM assistant_phone_events WHERE id=? AND binding_id=? AND sender=? AND kind='call'"
         )
-          .bind(binding.id, policy.maxDailyInboundCalls)
-          .run();
-        if (!quota.meta.changes) return reject();
-        let settingsRevision: number | null;
-        try {
-          const pinned = await c.env.AGENTS_WORKER.fetch(new Request("http://agents/internal/phone-extension-dispatch", {
+          .bind(sid, binding.id, from)
+          .first<{ id: string; sender: string; extension_installation_id: string | null; handler_sha256: string | null; settings_revision: number | null; settings_pinned: number }>();
+        if (event === "menu" && !admitted) return reject();
+        if (admitted && (admitted.extension_installation_id !== configuredHandler!.installation_id
+          || admitted.handler_sha256 !== configuredHandler!.handler_sha256)) return reject();
+        if (admitted && admitted.settings_pinned !== 1) return reject();
+        if (event === "answer" && !admitted) {
+          const quota = await c.env.PLATFORM_DB.prepare(
+            "INSERT INTO assistant_phone_ingress_usage(binding_id,day,calls) VALUES(?,date('now'),1) ON CONFLICT(binding_id,day) DO UPDATE SET calls=calls+1 WHERE calls<?"
+          )
+            .bind(binding.id, policy.maxDailyInboundCalls)
+            .run();
+          if (!quota.meta.changes) return reject();
+          let settingsRevision: number | null;
+          try {
+            const pinned = await c.env.AGENTS_WORKER.fetch(new Request("http://agents/internal/phone-extension-dispatch", {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                "x-naelao-tenant-id": identity.tenant_id,
+                "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenant_id),
+              },
+              body: JSON.stringify({ spaceId: identity.space_id, bindingId: binding.id, pinCall: true,
+                expectedInstallationId: configuredHandler!.installation_id, expectedHandlerSha256: configuredHandler!.handler_sha256 }),
+            }));
+            const result = await readBoundedResponseJson<{ settings_revision?: unknown }>(pinned, 8_192);
+            if (!pinned.ok || !(result.settings_revision === null
+              || Number.isSafeInteger(result.settings_revision) && Number(result.settings_revision) >= 0)) return reject();
+            settingsRevision = result.settings_revision as number | null;
+          } catch { return reject(); }
+          const inserted = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO assistant_phone_events(
+            id,binding_id,kind,sender,status,extension_installation_id,handler_sha256,settings_revision,settings_pinned)
+            SELECT ?,?,'call',?,'received',h.installation_id,h.handler_sha256,?,1
+            FROM assistant_phone_extension_handlers h
+            WHERE h.binding_id=? AND h.status='active' AND h.installation_id=? AND h.handler_sha256=?`)
+            .bind(sid, binding.id, from, settingsRevision, binding.id, configuredHandler!.installation_id, configuredHandler!.handler_sha256)
+            .run();
+          const admittedCall = inserted.meta.changes ? null : await c.env.PLATFORM_DB.prepare(
+            "SELECT id,sender,extension_installation_id,handler_sha256,settings_revision,settings_pinned FROM assistant_phone_events WHERE id=? AND binding_id=? AND kind='call'"
+          ).bind(sid, binding.id).first<{ id: string; sender: string; extension_installation_id: string | null; handler_sha256: string | null; settings_revision: number | null; settings_pinned: number }>();
+          admitted = inserted.meta.changes ? { id: sid, sender: from, extension_installation_id: configuredHandler!.installation_id,
+            handler_sha256: configuredHandler!.handler_sha256, settings_revision: settingsRevision, settings_pinned: 1 } : admittedCall;
+          if (!admitted || admitted.sender !== from || admitted.extension_installation_id !== configuredHandler!.installation_id
+            || admitted.handler_sha256 !== configuredHandler!.handler_sha256 || admitted.settings_pinned !== 1) return reject();
+        }
+        const digits = form.get("Digits") ?? "";
+        const speech = form.get("SpeechResult") ?? "";
+        const confidenceRaw = form.get("Confidence");
+        const confidence = confidenceRaw !== null && Number.isFinite(Number(confidenceRaw))
+          ? Math.max(0, Math.min(1, Number(confidenceRaw))) : undefined;
+        if (event === "menu" && !( /^[0-9]{1,8}$/.test(digits) || speech.length > 0)) return reject();
+        if (new TextEncoder().encode(speech).byteLength > 2_000) return reject();
+        const voiceEvent = event === "answer" ? "call.received" : speech ? "call.speech" : "call.digits";
+        const callbackToken = c.req.header("i-twilio-idempotency-token") ?? form.get("SequenceNumber") ?? `${digits}:${speech}`;
+        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(callbackToken));
+        const eventHash = Array.from(new Uint8Array(digest).slice(0, 12), byte => byte.toString(16).padStart(2, "0")).join("");
+        const dispatched = await c.env.AGENTS_WORKER.fetch(
+          new Request("http://agents/internal/phone-extension-dispatch", {
             method: "POST",
             headers: {
               "content-type": "application/json",
               "x-naelao-tenant-id": identity.tenant_id,
-              "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenant_id),
+              "x-naelao-internal-token": await mintInternalToken(
+                c.env.PLATFORM_SECRET,
+                identity.tenant_id
+              ),
             },
-            body: JSON.stringify({ spaceId: identity.space_id, bindingId: binding.id, pinCall: true,
-              expectedInstallationId: configuredHandler!.installation_id, expectedHandlerSha256: configuredHandler!.handler_sha256 }),
-          }));
-          const result = await readBoundedResponseJson<{ settings_revision?: unknown }>(pinned, 8_192);
-          if (!pinned.ok || !(result.settings_revision === null
-            || Number.isSafeInteger(result.settings_revision) && Number(result.settings_revision) >= 0)) return reject();
-          settingsRevision = result.settings_revision as number | null;
-        } catch { return reject(); }
-        const inserted = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO assistant_phone_events(
-          id,binding_id,kind,sender,status,extension_installation_id,handler_sha256,settings_revision,settings_pinned)
-          SELECT ?,?,'call',?,'received',h.installation_id,h.handler_sha256,?,1
-          FROM assistant_phone_extension_handlers h
-          WHERE h.binding_id=? AND h.status='active' AND h.installation_id=? AND h.handler_sha256=?`)
-          .bind(sid, binding.id, from, settingsRevision, binding.id, configuredHandler!.installation_id, configuredHandler!.handler_sha256)
-          .run();
-        const admittedCall = inserted.meta.changes ? null : await c.env.PLATFORM_DB.prepare(
-          "SELECT id,sender,extension_installation_id,handler_sha256,settings_revision,settings_pinned FROM assistant_phone_events WHERE id=? AND binding_id=? AND kind='call'"
-        ).bind(sid, binding.id).first<{ id: string; sender: string; extension_installation_id: string | null; handler_sha256: string | null; settings_revision: number | null; settings_pinned: number }>();
-        admitted = inserted.meta.changes ? { id: sid, sender: from, extension_installation_id: configuredHandler!.installation_id,
-          handler_sha256: configuredHandler!.handler_sha256, settings_revision: settingsRevision, settings_pinned: 1 } : admittedCall;
-        if (!admitted || admitted.sender !== from || admitted.extension_installation_id !== configuredHandler!.installation_id
-          || admitted.handler_sha256 !== configuredHandler!.handler_sha256 || admitted.settings_pinned !== 1) return reject();
-      }
-      const digits = form.get("Digits") ?? "";
-      const speech = form.get("SpeechResult") ?? "";
-      const confidenceRaw = form.get("Confidence");
-      const confidence = confidenceRaw !== null && Number.isFinite(Number(confidenceRaw))
-        ? Math.max(0, Math.min(1, Number(confidenceRaw))) : undefined;
-      if (event === "menu" && !( /^[0-9]{1,8}$/.test(digits) || speech.length > 0)) return reject();
-      if (new TextEncoder().encode(speech).byteLength > 2_000) return reject();
-      const voiceEvent = event === "answer" ? "call.received" : speech ? "call.speech" : "call.digits";
-      const callbackToken = c.req.header("i-twilio-idempotency-token") ?? form.get("SequenceNumber") ?? `${digits}:${speech}`;
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(callbackToken));
-      const eventHash = Array.from(new Uint8Array(digest).slice(0, 12), byte => byte.toString(16).padStart(2, "0")).join("");
-      const dispatched = await c.env.AGENTS_WORKER.fetch(
-        new Request("http://agents/internal/phone-extension-dispatch", {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-naelao-tenant-id": identity.tenant_id,
-            "x-naelao-internal-token": await mintInternalToken(
-              c.env.PLATFORM_SECRET,
-              identity.tenant_id
-            ),
-          },
-          body: JSON.stringify({
-            spaceId: identity.space_id,
-            bindingId: binding.id,
-            expectedInstallationId: admitted?.extension_installation_id ?? configuredHandler!.installation_id,
-            expectedHandlerSha256: admitted?.handler_sha256 ?? configuredHandler!.handler_sha256,
-            ...(admitted ? { settingsRevision: admitted.settings_revision } : {}),
-            event: {
-              id: event === "answer" ? sid : `${sid}:${speech ? "speech" : "digits"}:${eventHash}`,
-              type: voiceEvent,
-              payload: { voice_event: voiceEvent, provider: "twilio", caller: from, ...(digits ? { digits } : {}), ...(speech ? { speech } : {}), ...(confidence !== undefined ? { confidence } : {}) },
-            },
-          }),
-        })
-      );
-      if (!dispatched.ok) return reject();
-      try {
-        const result = await readBoundedResponseJson<{ response: unknown }>(
-          dispatched,
-          8192
+            body: JSON.stringify({
+              spaceId: identity.space_id,
+              bindingId: binding.id,
+              expectedInstallationId: admitted?.extension_installation_id ?? configuredHandler!.installation_id,
+              expectedHandlerSha256: admitted?.handler_sha256 ?? configuredHandler!.handler_sha256,
+              ...(admitted ? { settingsRevision: admitted.settings_revision } : {}),
+              event: {
+                id: event === "answer" ? sid : `${sid}:${speech ? "speech" : "digits"}:${eventHash}`,
+                type: voiceEvent,
+                payload: { voice_event: voiceEvent, provider: "twilio", caller: from, ...(digits ? { digits } : {}), ...(speech ? { speech } : {}), ...(confidence !== undefined ? { confidence } : {}) },
+              },
+            }),
+          })
         );
-        // D13.8.8: disclosure on answer; consent policy decides whether speech input is rendered.
-        return response(
-          (await import("./voice-response.js")).renderCustomerVoiceResponse(
-            result.response,
-            root + "/menu",
-            { event: event === "answer" ? "answer" : "menu", policy: { aiDisclosure: policy.aiDisclosure !== false, allowSpeechInput: policy.allowSpeechInput === true } },
+        if (!dispatched.ok) return reject();
+        try {
+          const result = await readBoundedResponseJson<{ response: unknown }>(
+            dispatched,
+            8192
+          );
+          // D13.8.8: disclosure on answer; consent policy decides whether speech input is rendered.
+          return response(
+            (await import("./voice-response.js")).renderCustomerVoiceResponse(
+              result.response,
+              root + "/menu",
+              { event: event === "answer" ? "answer" : "menu", policy: { aiDisclosure: policy.aiDisclosure !== false, allowSpeechInput: policy.allowSpeechInput === true } },
+            )
+          );
+        } catch {
+          return reject();
+        }
+      }
+      const existing = await c.env.PLATFORM_DB.prepare(
+        "SELECT id,status FROM assistant_phone_events WHERE id=? AND binding_id=?"
+      )
+        .bind(sid, binding.id)
+        .first<{ id: string; status: string }>();
+      const retryingExtensionDispatch = binding.purpose === "extension" && existing?.status === "received";
+      if (existing && !retryingExtensionDispatch) return response("");
+      const daily = event === "sms" ? "messages" : "calls",
+        limit =
+          event === "sms"
+            ? policy.maxDailyInboundMessages
+            : policy.maxDailyInboundCalls;
+      if (!retryingExtensionDispatch) {
+        const admitted = await c.env.PLATFORM_DB.prepare(
+          `INSERT INTO assistant_phone_ingress_usage(binding_id,day,${daily}) VALUES(?,date('now'),1) ON CONFLICT(binding_id,day) DO UPDATE SET ${daily}=${daily}+1 WHERE ${daily}<?`
+        )
+          .bind(binding.id, limit)
+          .run();
+        if (!admitted.meta.changes) return response('<Reject reason="busy"/>', 429);
+      }
+      const count = Number(form.get("NumMedia") ?? "0");
+      if (!Number.isSafeInteger(count) || count < 0 || count > 10)
+        return response("", 400);
+      // URLs stay server side. Retrieval is restricted to this account + message + media resource.
+      const media: Array<{ sid: string; content_type: string }> = [];
+      for (let i = 0; i < count; i++) {
+        const url = new URL(form.get(`MediaUrl${i}`) ?? "https://invalid");
+        const match = url.pathname.match(
+          new RegExp(
+            `^/2010-04-01/Accounts/${credentials.accountSid}/Messages/${sid}/Media/(ME[a-fA-F0-9]{32})$`
           )
         );
-      } catch {
-        return reject();
+        if (
+          url.origin !== "https://api.twilio.com" ||
+          url.search ||
+          url.hash ||
+          url.username ||
+          url.password ||
+          !match
+        )
+          return response("", 400);
+        media.push({
+          sid: match[1]!,
+          content_type: (
+            form.get(`MediaContentType${i}`) ?? "application/octet-stream"
+          ).slice(0, 120),
+        });
       }
-    }
-    const existing = await c.env.PLATFORM_DB.prepare(
-      "SELECT id,status FROM assistant_phone_events WHERE id=? AND binding_id=?"
-    )
-      .bind(sid, binding.id)
-      .first<{ id: string; status: string }>();
-    const retryingExtensionDispatch = binding.purpose === "extension" && existing?.status === "received";
-    if (existing && !retryingExtensionDispatch) return response("");
-    const daily = event === "sms" ? "messages" : "calls",
-      limit =
-        event === "sms"
-          ? policy.maxDailyInboundMessages
-          : policy.maxDailyInboundCalls;
-    if (!retryingExtensionDispatch) {
-      const admitted = await c.env.PLATFORM_DB.prepare(
-        `INSERT INTO assistant_phone_ingress_usage(binding_id,day,${daily}) VALUES(?,date('now'),1) ON CONFLICT(binding_id,day) DO UPDATE SET ${daily}=${daily}+1 WHERE ${daily}<?`
-      )
-        .bind(binding.id, limit)
-        .run();
-      if (!admitted.meta.changes) return response('<Reject reason="busy"/>', 429);
-    }
-    const count = Number(form.get("NumMedia") ?? "0");
-    if (!Number.isSafeInteger(count) || count < 0 || count > 10)
-      return response("", 400);
-    // URLs stay server side. Retrieval is restricted to this account + message + media resource.
-    const media: Array<{ sid: string; content_type: string }> = [];
-    for (let i = 0; i < count; i++) {
-      const url = new URL(form.get(`MediaUrl${i}`) ?? "https://invalid");
-      const match = url.pathname.match(
-        new RegExp(
-          `^/2010-04-01/Accounts/${credentials.accountSid}/Messages/${sid}/Media/(ME[a-fA-F0-9]{32})$`
+      const incomingText = (form.get("Body") ?? "").slice(0, 16000);
+      const verification = policy.allowWebsiteVerification
+        ? await (await import("./verification.js")).receiveSmsVerification(
+            c.env,
+            identity,
+            binding.id,
+            from,
+            incomingText,
+            sid
+          )
+        : null;
+      const privateCode =
+        verification !== null ||
+        (/\b(?:code|pin|passcode|otp|verification)\b/i.test(incomingText) &&
+          /(?<!\d)\d{4,8}(?!\d)/.test(incomingText));
+      let bodyKey: string | undefined;
+      if (!retryingExtensionDispatch) {
+        bodyKey = await storeBody(c.env, identity, sid, {
+          text: privateCode
+            ? "[private account verification message]"
+            : incomingText,
+          ...(privateCode
+            ? {
+                private_text: incomingText,
+                private_actor_id: verification?.actorId ?? identity.owner_user_id,
+              }
+            : {}),
+          media,
+          untrusted: true,
+        });
+        await c.env.PLATFORM_DB.prepare(
+          "INSERT OR IGNORE INTO assistant_phone_events(id,binding_id,kind,sender,status,body_key) VALUES(?,?,'sms',?,'received',?)"
         )
-      );
-      if (
-        url.origin !== "https://api.twilio.com" ||
-        url.search ||
-        url.hash ||
-        url.username ||
-        url.password ||
-        !match
-      )
-        return response("", 400);
-      media.push({
-        sid: match[1]!,
-        content_type: (
-          form.get(`MediaContentType${i}`) ?? "application/octet-stream"
-        ).slice(0, 120),
-      });
-    }
-    const incomingText = (form.get("Body") ?? "").slice(0, 16000);
-    const verification = policy.allowWebsiteVerification
-      ? await (await import("./verification.js")).receiveSmsVerification(
-          c.env,
-          identity,
-          binding.id,
-          from,
-          incomingText,
-          sid
-        )
-      : null;
-    const privateCode =
-      verification !== null ||
-      (/\b(?:code|pin|passcode|otp|verification)\b/i.test(incomingText) &&
-        /(?<!\d)\d{4,8}(?!\d)/.test(incomingText));
-    let bodyKey: string | undefined;
-    if (!retryingExtensionDispatch) {
-      bodyKey = await storeBody(c.env, identity, sid, {
-        text: privateCode
-          ? "[private account verification message]"
-          : incomingText,
-        ...(privateCode
-          ? {
-              private_text: incomingText,
-              private_actor_id: verification?.actorId ?? identity.owner_user_id,
-            }
-          : {}),
-        media,
-        untrusted: true,
-      });
-      await c.env.PLATFORM_DB.prepare(
-        "INSERT OR IGNORE INTO assistant_phone_events(id,binding_id,kind,sender,status,body_key) VALUES(?,?,'sms',?,'received',?)"
-      )
-        .bind(sid, binding.id, from, bodyKey)
-        .run();
-    }
-    if (binding.purpose === "extension") {
-      const dispatched = await c.env.AGENTS_WORKER.fetch(new Request("http://agents/internal/phone-extension-dispatch", {
-        method: "POST", headers: {
-          "content-type": "application/json", "x-naelao-tenant-id": identity.tenant_id,
-          "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenant_id),
-        },
-        body: JSON.stringify({ spaceId: identity.space_id, bindingId: binding.id,
-          event: { id: sid, type: "message.received", payload: { caller: from, text: incomingText, media } } }),
-      }));
-      if (!dispatched.ok) {
-        await c.env.PLATFORM_DB.prepare("UPDATE assistant_phone_events SET status='extension_failed' WHERE id=? AND binding_id=?").bind(sid, binding.id).run();
+          .bind(sid, binding.id, from, bodyKey)
+          .run();
+      }
+      if (binding.purpose === "extension") {
+        const dispatched = await c.env.AGENTS_WORKER.fetch(new Request("http://agents/internal/phone-extension-dispatch", {
+          method: "POST", headers: {
+            "content-type": "application/json", "x-naelao-tenant-id": identity.tenant_id,
+            "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenant_id),
+          },
+          body: JSON.stringify({ spaceId: identity.space_id, bindingId: binding.id,
+            event: { id: sid, type: "message.received", payload: { caller: from, text: incomingText, media } } }),
+        }));
+        if (!dispatched.ok) {
+          await c.env.PLATFORM_DB.prepare("UPDATE assistant_phone_events SET status='extension_failed' WHERE id=? AND binding_id=?").bind(sid, binding.id).run();
+          return response("");
+        }
+        const result = await readBoundedResponseJson<{ message?: unknown }>(dispatched, 8_192).catch((): { message?: unknown } => ({}));
+        const reply = typeof result.message === "string" ? result.message.trim().slice(0, 1_600) : "";
+        if (!reply) {
+          await c.env.PLATFORM_DB.prepare("UPDATE assistant_phone_events SET status='extension_no_reply' WHERE id=? AND binding_id=?").bind(sid, binding.id).run();
+          return response("");
+        }
+        // Claim before calling Twilio. If the provider response is lost, the event remains
+        // indeterminate and is never automatically sent twice.
+        const claimed = await c.env.PLATFORM_DB.prepare("UPDATE assistant_phone_events SET status='reply_sending' WHERE id=? AND binding_id=? AND status='received'").bind(sid, binding.id).run();
+        if (!claimed.meta.changes) return response("");
+        try {
+          const sent = await phoneProvider(credentials, "Messages.json", "POST", new URLSearchParams({ From: binding.phone_number!, To: from, Body: reply }));
+          const providerSid = String(sent.sid ?? "");
+          if (!/^SM[a-fA-F0-9]{32}$/.test(providerSid)) throw new Error("extension_sms_receipt_unknown");
+          await c.env.PLATFORM_DB.prepare("UPDATE assistant_phone_events SET status='reply_sent',action_id=? WHERE id=? AND binding_id=? AND status='reply_sending'").bind(providerSid, sid, binding.id).run();
+        } catch {
+          await c.env.PLATFORM_DB.prepare("UPDATE assistant_phone_events SET status='reply_indeterminate' WHERE id=? AND binding_id=? AND status='reply_sending'").bind(sid, binding.id).run();
+        }
         return response("");
       }
-      const result = await readBoundedResponseJson<{ message?: unknown }>(dispatched, 8_192).catch((): { message?: unknown } => ({}));
-      const reply = typeof result.message === "string" ? result.message.trim().slice(0, 1_600) : "";
-      if (!reply) {
-        await c.env.PLATFORM_DB.prepare("UPDATE assistant_phone_events SET status='extension_no_reply' WHERE id=? AND binding_id=?").bind(sid, binding.id).run();
-        return response("");
-      }
-      // Claim before calling Twilio. If the provider response is lost, the event remains
-      // indeterminate and is never automatically sent twice.
-      const claimed = await c.env.PLATFORM_DB.prepare("UPDATE assistant_phone_events SET status='reply_sending' WHERE id=? AND binding_id=? AND status='received'").bind(sid, binding.id).run();
-      if (!claimed.meta.changes) return response("");
-      try {
-        const sent = await phoneProvider(credentials, "Messages.json", "POST", new URLSearchParams({ From: binding.phone_number!, To: from, Body: reply }));
-        const providerSid = String(sent.sid ?? "");
-        if (!/^SM[a-fA-F0-9]{32}$/.test(providerSid)) throw new Error("extension_sms_receipt_unknown");
-        await c.env.PLATFORM_DB.prepare("UPDATE assistant_phone_events SET status='reply_sent',action_id=? WHERE id=? AND binding_id=? AND status='reply_sending'").bind(providerSid, sid, binding.id).run();
-      } catch {
-        await c.env.PLATFORM_DB.prepare("UPDATE assistant_phone_events SET status='reply_indeterminate' WHERE id=? AND binding_id=? AND status='reply_sending'").bind(sid, binding.id).run();
+      // Caller ID is not authentication. Even a paired number only creates a pending task.
+      const controller = await c.env.PLATFORM_DB.prepare(
+        "SELECT user_id FROM assistant_communication_controllers WHERE identity_id=? AND channel='phone' AND address=? AND status='active'"
+      )
+        .bind(identity.id, from)
+        .first<{ user_id: string }>();
+      if (controller && !privateCode) {
+        await c.env.PLATFORM_DB.prepare(
+          "INSERT OR IGNORE INTO assistant_communication_messages(id,identity_id,provider_message_id,direction,channel,sender,recipient,status,body_key) VALUES(?,?,?,'inbound','sms',?,?,'received',?)"
+        )
+          .bind(sid, identity.id, sid, from, to, bodyKey)
+          .run();
+        await c.env.PLATFORM_DB.prepare(
+          "INSERT OR IGNORE INTO assistant_communication_commands(id,identity_id,message_id,controller_user_id) VALUES(?,?,?,?)"
+        )
+          .bind("cmd_" + sid, identity.id, sid, controller.user_id)
+          .run();
       }
       return response("");
-    }
-    // Caller ID is not authentication. Even a paired number only creates a pending task.
-    const controller = await c.env.PLATFORM_DB.prepare(
-      "SELECT user_id FROM assistant_communication_controllers WHERE identity_id=? AND channel='phone' AND address=? AND status='active'"
-    )
-      .bind(identity.id, from)
-      .first<{ user_id: string }>();
-    if (controller && !privateCode) {
-      await c.env.PLATFORM_DB.prepare(
-        "INSERT OR IGNORE INTO assistant_communication_messages(id,identity_id,provider_message_id,direction,channel,sender,recipient,status,body_key) VALUES(?,?,?,'inbound','sms',?,?,'received',?)"
-      )
-        .bind(sid, identity.id, sid, from, to, bodyKey)
-        .run();
-      await c.env.PLATFORM_DB.prepare(
-        "INSERT OR IGNORE INTO assistant_communication_commands(id,identity_id,message_id,controller_user_id) VALUES(?,?,?,?)"
-      )
-        .bind("cmd_" + sid, identity.id, sid, controller.user_id)
-        .run();
-    }
-    return response("");
+
+    });
   });
 }

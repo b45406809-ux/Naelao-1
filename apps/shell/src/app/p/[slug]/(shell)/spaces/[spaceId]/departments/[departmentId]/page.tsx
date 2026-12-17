@@ -250,11 +250,11 @@ export default function DepartmentProjectsPage() {
       <header className="lpa-head">
         <div>
           <h1>{department.name}</h1>
-          <p className="lpa-head-sub">Projects associated with this subspace</p>
+          <p className="lpa-head-sub">Bots associated with this subspace</p>
         </div>
       </header>
       {projects.length === 0 ? (
-        <p className="lpa-card lpa-empty">No projects are linked to this subspace yet.</p>
+        <p className="lpa-card lpa-empty">No bots are linked to this subspace yet.</p>
       ) : (
         <div className="lpa-mini-cards">
           {projects.map((project) => (

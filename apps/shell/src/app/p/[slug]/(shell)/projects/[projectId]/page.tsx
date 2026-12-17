@@ -529,7 +529,7 @@ export default function ProjectDetailPage() {
       setDraftName(p.name ?? "");
       setDraftDescription(p.description ?? "");
     } catch {
-      show("Couldn't load project");
+      show("Couldn't load bot");
       setDepartmentLoadError(true);
     } finally {
       setLoading(false);
@@ -830,7 +830,7 @@ export default function ProjectDetailPage() {
       return;
     }
     if (file.size > PROJECT_KNOWLEDGE_MAX_CONTENT_BYTES) {
-      show("Project Knowledge text files are limited to 5 MiB.");
+      show("Bot Knowledge text files are limited to 5 MiB.");
       return;
     }
     try {
@@ -993,7 +993,7 @@ export default function ProjectDetailPage() {
     if (!creds || !newDocTitle.trim() || !newDocContent.trim()) return;
     const submittedContent = newDocContent.trim();
     if (knowledgeContentByteLength(submittedContent) > PROJECT_KNOWLEDGE_MAX_CONTENT_BYTES) {
-      show("Project Knowledge content is limited to 5 MiB.");
+      show("Bot Knowledge content is limited to 5 MiB.");
       return;
     }
     setAddingDoc(true);
@@ -1122,11 +1122,11 @@ export default function ProjectDetailPage() {
     try {
       await setSpaceSharedChannelKnowledge(activeSpaceId, params.projectId, installation.instance_id, creds,
         installation.revision, sharedChannelKnowledgeDrafts[installation.instance_id] ?? []);
-      show("Project Knowledge access updated");
+      show("Bot Knowledge access updated");
       await refreshExternalKnowledge();
     } catch (error) {
       await refreshExternalKnowledge();
-      show(error instanceof Error ? error.message : "Couldn't update Project Knowledge access");
+      show(error instanceof Error ? error.message : "Couldn't update Bot Knowledge access");
     } finally {
       setSavingSharedKnowledge(null);
     }
@@ -1192,7 +1192,7 @@ export default function ProjectDetailPage() {
   }
 
   if (loading) return <div className="page-view lp-page lp-bs lp-bs-loading" role="status">Loading…</div>;
-  if (!project) return <div className="page-view lp-page lp-bs lp-bs-loading">Project not found.</div>;
+  if (!project) return <div className="page-view lp-page lp-bs lp-bs-loading">Bot not found.</div>;
 
   const lastActivityAt = threads.length > 0
     ? threads.reduce((latest, t) => (t.updated_at > latest ? t.updated_at : latest), threads[0]!.updated_at)
@@ -1207,7 +1207,7 @@ export default function ProjectDetailPage() {
   const isOwner = !!session && project.created_by === session.end_user_id;
   const canSetMention = !!creds && isOwner && project.role !== "space";
   const ownerText = project.role === "space" ? "Space bot" : isOwner ? "owned by you" : "shared with you";
-  const plannerName = agents.find((a) => a.id === project.default_agent_id)?.name ?? "Project Bot default";
+  const plannerName = agents.find((a) => a.id === project.default_agent_id)?.name ?? "Bot default";
   const spendCap = project.daily_spend_cap_credits ?? 0;
   const messageCap = project.external_daily_message_cap ?? 0;
   const ceiling = project.execution_ceiling ?? 5;
@@ -1475,8 +1475,8 @@ export default function ProjectDetailPage() {
                   </label>
                   <label className="lp-bx-field">
                     Planner
-                    <select aria-label="Project Bot planner" value={draftDefaultAgentId} onChange={(e) => setDraftDefaultAgentId(e.target.value)}>
-                      <option value="">Project Bot default</option>
+                    <select aria-label="Bot planner" value={draftDefaultAgentId} onChange={(e) => setDraftDefaultAgentId(e.target.value)}>
+                      <option value="">Bot default</option>
                       {agents.map((a) => <option key={a.id} value={a.id}>{a.name ?? a.id}</option>)}
                     </select>
                   </label>
@@ -1533,7 +1533,7 @@ export default function ProjectDetailPage() {
               </section>
               <section className="lp-bx-sub lp-bs-legacy" aria-label="Workers">
 
-      <div className="section-label">Workers in this project</div>
+      <div className="section-label">Workers in this bot</div>
       {agents.length === 0 ? (
         <p style={{ color: "var(--text3)", fontSize: 13, marginBottom: 24 }}>
           No workers installed in this space yet — your assistant can set one up when you ask.
@@ -1549,7 +1549,7 @@ export default function ProjectDetailPage() {
               {a.description && <div className="card-desc">{a.description}</div>}
               {a.id === project.default_agent_id && (
                 <div style={{ marginTop: 8 }}>
-                  <span className="badge badge-green"><span className="badge-dot" />Project Bot planner</span>
+                  <span className="badge badge-green"><span className="badge-dot" />Bot planner</span>
                 </div>
               )}
               {creds && (
@@ -1578,7 +1578,7 @@ export default function ProjectDetailPage() {
             {section === "channels" && <div className="lsb-stack">
               <section className="lp-bx-sub lp-bs-legacy" aria-label="Extensions, runtimes and channels">
       {session && <section className="settings-block" style={{ marginTop: 24, padding: 16 }}>
-        <div className="section-label" style={{ marginTop: 0 }}>Project extensions and channels</div>
+        <div className="section-label" style={{ marginTop: 0 }}>Bot extensions and channels</div>
         <p style={{ color: "var(--text3)", fontSize: 13, margin: "0 0 12px" }}>
           External conversations run through installed, project-scoped extensions. They do not open or act as internal Project Bot threads.
         </p>
@@ -1729,7 +1729,7 @@ export default function ProjectDetailPage() {
           )}
         </div>
         <FormTextarea
-          placeholder={websitePreview ? "Review and edit the approved website text…" : "Paste content to ingest into this project's KB…"}
+          placeholder={websitePreview ? "Review and edit the approved website text…" : "Paste content to ingest into this bot's KB…"}
           value={newDocContent}
           onChange={(e) => { createIdempotencyKeyRef.current = null; setNewDocContent(e.target.value); }}
           rows={4}
@@ -1744,7 +1744,7 @@ export default function ProjectDetailPage() {
           <strong>{/\.docx$/i.test(pdfPreview.receipt.source_file_name) ? "DOCX" : /\.xlsx$/i.test(pdfPreview.receipt.source_file_name) ? "XLSX" : /\.pptx$/i.test(pdfPreview.receipt.source_file_name) ? "PPTX" : /\.(?:png|jpe?g)$/i.test(pdfPreview.receipt.source_file_name) ? "IMAGE OCR" : "PDF"} extraction preview · {pdfPreview.receipt.parser_version}</strong>
           <div>Source SHA-256: <code>{pdfPreview.receipt.source_sha256}</code></div>
           <div>{pdfPreview.receipt.source_bytes.toLocaleString()} source bytes · {pdfPreview.receipt.extracted_bytes.toLocaleString()} extracted bytes (5 MiB project limit)</div>
-          <p>Review and edit the extracted text before adding it to this project. This file preview expires after 15 minutes.</p>
+          <p>Review and edit the extracted text before adding it to this bot. This file preview expires after 15 minutes.</p>
           <ul>{pdfPreview.receipt.extraction_warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
         </div>}
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -1766,7 +1766,7 @@ export default function ProjectDetailPage() {
       {docsLoading ? (
         <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading knowledge base…</p>
       ) : docs.length === 0 ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>No documents in this project's knowledge base yet.</p>
+        <p style={{ color: "var(--text3)", fontSize: 13 }}>No documents in this bot's knowledge base yet.</p>
       ) : (
         <div className="settings-block">
           {docs.map((d) => (
@@ -1957,7 +1957,7 @@ export default function ProjectDetailPage() {
         </div>
       )}
       <div className="page-header" style={{ marginTop: 24 }}>
-        <div className="section-label" style={{ marginBottom: 0 }}>Space-shared channel access for this project</div>
+        <div className="section-label" style={{ marginBottom: 0 }}>Space-shared channel access for this bot</div>
         <div className="page-subtitle">
           Space-shared channel extensions receive no Project Knowledge by default. Owners and admins can grant only collections declared by the signed package and currently published in this Project. Saving an empty selection revokes access.
         </div>
@@ -1967,9 +1967,9 @@ export default function ProjectDetailPage() {
           Couldn't load Space-shared channel access. Only Space owners and admins can view or change these selections.
         </div>
       ) : sharedChannelKnowledge.length === 0 ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>No active Space-shared channel extensions declare Project Knowledge collections.</p>
+        <p style={{ color: "var(--text3)", fontSize: 13 }}>No active Space-shared channel extensions declare Bot Knowledge collections.</p>
       ) : (
-        <div className="settings-block" aria-label="Space-shared channel Project Knowledge access">
+        <div className="settings-block" aria-label="Space-shared channel Bot Knowledge access">
           {sharedChannelKnowledge.map(installation => {
             const draft = sharedChannelKnowledgeDrafts[installation.instance_id] ?? [];
             const available = externalPublications.filter(publication => !publication.archived && installation.declared_publication_ids.includes(publication.id));
@@ -1987,7 +1987,7 @@ export default function ProjectDetailPage() {
                   <div className="settings-row-sub">
                     {installation.configured
                       ? `Owner selection active · revision ${installation.revision}`
-                      : "No owner selection saved · this extension has no Project Knowledge access"}
+                      : "No owner selection saved · this extension has no Bot Knowledge access"}
                   </div>
                   <div className="settings-row-sub" style={{ marginTop: 6 }}>
                     Signed package collection IDs: {installation.declared_publication_ids.join(", ")}
@@ -2009,7 +2009,7 @@ export default function ProjectDetailPage() {
                     Space Template review selected {activationSelectionsPending.join(", ")} for this Project. This is a pending setup choice, not access: publish each exact collection above, then explicitly save Project access to commit it. Current publication and signed package declaration are checked again when you save.
                   </div>}
                   {publicationLoadError ? (
-                    <div role="status" className="settings-row-sub" style={{ marginTop: 8 }}>Current Project publications are unavailable; retry before changing access.</div>
+                    <div role="status" className="settings-row-sub" style={{ marginTop: 8 }}>Current Bot publications are unavailable; retry before changing access.</div>
                   ) : available.length > 0 ? (
                     <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
                       {available.map(publication => (
@@ -2046,7 +2046,7 @@ export default function ProjectDetailPage() {
                   <div style={{ marginTop: 10 }}>
                     <Button size="sm" variant="ghost" disabled={savingSharedKnowledge !== null || publicationLoadError}
                       onClick={() => void handleSaveSharedChannelKnowledge(installation)}>
-                      {savingSharedKnowledge === installation.instance_id ? "Saving…" : "Save Project access"}
+                      {savingSharedKnowledge === installation.instance_id ? "Saving…" : "Save Bot access"}
                     </Button>
                   </div>
                 </div>
@@ -2116,7 +2116,7 @@ export default function ProjectDetailPage() {
                     );
                   })}
               <Link
-                className="lp-bs-chat project-files-row"
+                className="lp-bs-chat bot-files-row"
                 href={latestThread ? botChatHref(product.slug, project.id, latestThread.id, { panel: "canvas:deliverable" }) : botHref(product.slug, project.id)}
                 aria-disabled={!latestThread}
                 onClick={(event) => { if (!latestThread) event.preventDefault(); }}
@@ -2222,16 +2222,16 @@ export default function ProjectDetailPage() {
                 </label>
               </div>
               <div className="lp-bs-save">
-                <span className="lp-bx-muted">Projects are generic workspaces. Templates and extensions configure their capabilities.</span>
+                <span className="lp-bx-muted">Bots are generic workspaces. Templates and extensions configure their capabilities.</span>
                 <button type="button" className="lp-bx-btn lp-bx-btn-sm" onClick={() => void handleSaveSettings()} disabled={savingSettings}>{savingSettings ? "Saving…" : "Save settings"}</button>
               </div>
               </section>
               <section className="lp-bx-sub lp-bs-legacy" aria-label="Usage detail">
       <div className="page-header" style={{ marginTop: 24 }}>
-        <div className="section-label" style={{ marginBottom: 0 }}>Project usage</div>
+        <div className="section-label" style={{ marginBottom: 0 }}>Bot usage</div>
         <label style={{ fontSize: 12, color: "var(--text2)" }}>
           Period{" "}
-          <select aria-label="Project usage period" value={usageDays} onChange={(event) => setUsageDays(Number(event.target.value))}>
+          <select aria-label="Bot usage period" value={usageDays} onChange={(event) => setUsageDays(Number(event.target.value))}>
             <option value={1}>Last 24 hours</option>
             <option value={7}>Last 7 days</option>
             <option value={30}>Last 30 days</option>
@@ -2239,11 +2239,11 @@ export default function ProjectDetailPage() {
           </select>
         </label>
       </div>
-      <section aria-label="Project usage summary" className="settings-block" style={{ padding: 16 }}>
-        {usageLoading ? <p role="status" style={{ color: "var(--text3)", margin: 0 }}>Loading project usage…</p> : usageError ? (
-          <p role="status" style={{ color: "var(--text3)", margin: 0 }}>Usage details are available to project admins. If you are an admin, refresh to try again.</p>
+      <section aria-label="Bot usage summary" className="settings-block" style={{ padding: 16 }}>
+        {usageLoading ? <p role="status" style={{ color: "var(--text3)", margin: 0 }}>Loading bot usage…</p> : usageError ? (
+          <p role="status" style={{ color: "var(--text3)", margin: 0 }}>Usage details are available to bot admins. If you are an admin, refresh to try again.</p>
         ) : !usageSummary || usageSummary.event_count === 0 ? (
-          <p style={{ color: "var(--text3)", margin: 0 }}>No measured project usage in this period.</p>
+          <p style={{ color: "var(--text3)", margin: 0 }}>No measured bot usage in this period.</p>
         ) : (
           <>
             <div style={{ display: "flex", gap: 20, flexWrap: "wrap", marginBottom: 14 }}>
@@ -2282,7 +2282,7 @@ export default function ProjectDetailPage() {
               <section className="lp-bx-sub lp-bs-legacy" aria-label="Subspaces">
       <details className="project-advanced" open={Boolean(selectedDepartmentId)}>
         <summary>Advanced: subspaces</summary>
-      <section aria-label="Project subspaces" style={{ margin: "0 0 20px", padding: 14, border: "1px solid var(--border)", borderRadius: 10 }}>
+      <section aria-label="Bot subspaces" style={{ margin: "0 0 20px", padding: 14, border: "1px solid var(--border)", borderRadius: 10 }}>
         <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Subspaces</div>
         {departmentLoadError ? <output style={{ color: "var(--text3)", fontSize: 12 }}>Subspace links are unavailable. Refresh to try again.</output> : (
           <>
@@ -2290,18 +2290,18 @@ export default function ProjectDetailPage() {
               <button type="button" className={`btn btn-sm ${selectedDepartmentId ? "btn-ghost" : "btn-secondary"}`} onClick={() => {
                 const next = new URLSearchParams(searchParams.toString()); next.delete("departmentId");
                 router.push(`?${next.toString()}`);
-              }}>All project context</button>
+              }}>All bot context</button>
               {departments.map((department) => {
                 const next = new URLSearchParams(searchParams.toString()); next.set("departmentId", department.id);
                 return <button key={department.id} type="button" className={`btn btn-sm ${selectedDepartmentId === department.id ? "btn-secondary" : "btn-ghost"}`} aria-pressed={selectedDepartmentId === department.id} onClick={() => router.push(`?${next.toString()}`)}>
                   {department.name}{department.is_primary ? " · Primary" : ""}
                 </button>;
               })}
-              {departments.length === 0 && <span style={{ fontSize: 12, color: "var(--text3)" }}>No subspace is linked to this project.</span>}
+              {departments.length === 0 && <span style={{ fontSize: 12, color: "var(--text3)" }}>No subspace is linked to this bot.</span>}
             </div>
             {selectedDepartmentId && <div style={{ marginTop: 8, fontSize: 12, color: "var(--text3)" }}>
               Subspace selected: {departments.find((department) => department.id === selectedDepartmentId)?.name}. Project identity and its data remain shared across its linked subspaces.
-              {departments.some((department) => department.id === selectedDepartmentId) && <Link href={`/p/${product.slug}/spaces/${activeSpaceId}/departments/${encodeURIComponent(selectedDepartmentId)}`} style={{ marginLeft: 8, color: "var(--accent)" }}>Open subspace projects →</Link>}
+              {departments.some((department) => department.id === selectedDepartmentId) && <Link href={`/p/${product.slug}/spaces/${activeSpaceId}/departments/${encodeURIComponent(selectedDepartmentId)}`} style={{ marginLeft: 8, color: "var(--accent)" }}>Open subspace bots →</Link>}
             </div>}
             {departmentOptions.some((option) => !departments.some((department) => department.id === option.id)) && (
               <form style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, flexWrap: "wrap" }} onSubmit={(event) => { event.preventDefault(); void attachDepartment(departmentToAdd); }}>

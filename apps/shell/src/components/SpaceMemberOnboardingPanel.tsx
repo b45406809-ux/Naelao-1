@@ -179,8 +179,8 @@ export function SpaceMemberOnboardingPanel({ spaceId, session, canManage, canInv
   if (!canManage) return (
     <section aria-labelledby="my-business-roles-heading">
       <div className="settings-section-title" id="my-business-roles-heading">Your template roles</div>
-      <p className="settings-section-sub">Your current Space role: <strong>{mySpaceRole ?? (myRolesLoading ? "loading" : "unavailable")}</strong>. Project and resource access, plus assistant limits, are checked by their own current policies.</p>
-      <p className="settings-section-sub">Template role instructions help with onboarding. They do not grant Project, app, Knowledge, channel, or spending access.</p>
+      <p className="settings-section-sub">Your current Space role: <strong>{mySpaceRole ?? (myRolesLoading ? "loading" : "unavailable")}</strong>. Bot and resource access, plus assistant limits, are checked by their own current policies.</p>
+      <p className="settings-section-sub">Template role instructions help with onboarding. They do not grant Bot, app, Knowledge, channel, or spending access.</p>
       {myRolesLoading ? <p className="settings-row-sub" role="status">Loading your current role details…</p>
         : myRolesError ? <p className="settings-row-sub" role="alert">Your current role details could not be loaded. Refresh to check again.</p>
           : myRoles.length === 0 ? <p className="settings-row-sub">No active template role proposals are recorded for your current Space membership.</p>
@@ -210,7 +210,7 @@ export function SpaceMemberOnboardingPanel({ spaceId, session, canManage, canInv
   return (
     <section aria-labelledby="member-onboarding-heading">
       <div className="settings-section-title" id="member-onboarding-heading">Invitations and template roles</div>
-      <p className="settings-section-sub">Invitations are sent by email. A template role is a reviewed proposal and does not grant Project, app, Knowledge, channel, or spending access.</p>
+      <p className="settings-section-sub">Invitations are sent by email. A template role is a reviewed proposal and does not grant Bot, app, Knowledge, channel, or spending access.</p>
       <p className="settings-row-sub">The recipient must sign in with this verified email. The one-time link expires after seven days.</p>
 
       <form className="settings-block" onSubmit={createInvitation} aria-label="Invite a Space member"
@@ -253,7 +253,7 @@ export function SpaceMemberOnboardingPanel({ spaceId, session, canManage, canInv
       <form className="settings-block" onSubmit={proposeRoleForMember} aria-label="Propose a template role for an existing member"
         aria-busy={busyAction?.kind === "propose-role"} style={{ padding: 16, marginTop: 12 }}>
         <div className="settings-row-label">Assign onboarding guidance to an existing member</div>
-        <p className="settings-row-sub">This records a reviewed role proposal against the member’s current membership epoch. It does not apply Project, app, Knowledge, channel, assistant, or spending permissions.</p>
+        <p className="settings-row-sub">This records a reviewed role proposal against the member’s current membership epoch. It does not apply Bot, app, Knowledge, channel, assistant, or spending permissions.</p>
         <label className="settings-row-label" htmlFor="role-review-member">Member</label>
         <select id="role-review-member" className="form-input" required value={reviewMemberId} onChange={event => setReviewMemberId(event.target.value)}>
           <option value="">Choose a current member</option>

@@ -100,3 +100,41 @@ describe("project memory Jev/Laya relevance gate", () => {
     expect(result.map((candidate) => candidate.id)).toEqual(["related"]);
   });
 });
+
+describe("D05.8.6 customer chat contact on project facts", () => {
+  it("sends the customer contact id on both the facts GET and POST so the Space scopes the fact to that customer", async () => {
+    const seen: URL[] = [];
+    const fetch = vi.fn(async (request: Request) => {
+      seen.push(new URL(request.url));
+      if (request.method === "GET") return Response.json({ data: [] });
+      return Response.json({ id: "f2" }, { status: 201 });
+    });
+    const store = buildProjectMemoryStore({
+      spacesWorker: { fetch } as unknown as Fetcher,
+      platformSecret: "secret",
+      spaceId: "space",
+      tenantId: "tenant",
+      projectId: "project",
+      mintInternalToken: async () => "signed",
+      threadId: "thread-1",
+      contactId: "contact-7",
+    });
+    await store.recall({ text: "order status", limit: 3 });
+    await store.remember({ entity: "order", relation: "status", attribute: "shipped", text: "" });
+    expect(seen.map(url => url.searchParams.get("contact_id"))).toEqual(["contact-7", "contact-7"]);
+  });
+
+  it("omits contact_id outside a customer chat", async () => {
+    const fetch = vi.fn(async () => Response.json({ data: [] }));
+    const store = buildProjectMemoryStore({
+      spacesWorker: { fetch } as unknown as Fetcher,
+      platformSecret: "secret",
+      spaceId: "space",
+      tenantId: "tenant",
+      projectId: "project",
+      mintInternalToken: async () => "signed",
+    });
+    await store.recall({ text: "anything", limit: 1 });
+    expect(new URL((fetch.mock.calls[0]![0] as Request).url).searchParams.has("contact_id")).toBe(false);
+  });
+});

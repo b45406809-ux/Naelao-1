@@ -98,9 +98,9 @@ export function SpaceComputerPanel({ spaceId, session, canManage }: { spaceId: s
     </label>
     <p style={{ fontSize: 13, opacity: 0.8 }}>When this many bots are busy, another bot waits until one finishes.</p>
 
-    <h4 style={{ marginTop: 16 }}>Projects with their own computer</h4>
+    <h4 style={{ marginTop: 16 }}>Bots with their own computer</h4>
     {limits.dedicated === 0
-      ? <p style={{ fontSize: 13 }}>Your plan keeps every project on the shared computer. A higher plan lets a project have its own.</p>
+      ? <p style={{ fontSize: 13 }}>Your plan keeps every bot on the shared computer. A higher plan lets a bot have its own.</p>
       : <p style={{ fontSize: 13 }}>{ownCount} of {limits.dedicated} used. A project with its own computer does not use the shared one.</p>}
     {projects.length > 0 && <ul style={{ listStyle: "none", padding: 0 }}>
       {projects.map((project) => {

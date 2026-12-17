@@ -10,6 +10,7 @@ import {
   MAX_SCHEDULED_JOB_RUN_CREDITS,
   parseScheduledJobRulesV1,
   type ScheduledJobGateDecision,
+  type ScheduledJobGrantConfig,
   type ScheduledJobRulesV1,
 } from "@naelao/security";
 import { isWithinScheduledQuietHours } from "@naelao/types";
@@ -67,6 +68,28 @@ export async function scheduledJobRunStartDecision(
     scheduledJobRunStartRules(row),
     { runCreditsUsed: 0, runsToday: Number(counted?.n ?? 0), outboundThisRun: 0, outboundToday: 0 },
     { kind: "run_start" },
+  );
+}
+
+/** D09.8.10 action gate for one tool action of a scheduled run. The allowed list is the exact
+ * approved-action grant of the job revision that is being run (default deny when it is empty). Ruling:
+ * the run-credit counter is 0 here because the per-run credit ceiling is enforced by the session's
+ * credit ceiling; no outbound descriptor is passed, so outbound caps are not counted by this gate.
+ * Cost if wrong: an outbound-sending action must add its own outbound descriptor at the call site. */
+export function scheduledJobActionDecision(
+  grants: Pick<ScheduledJobGrantConfig, "approvedActions" | "maxRunCredits">,
+  action: string,
+): ScheduledJobGateDecision {
+  const parsed = parseScheduledJobRulesV1({
+    max_run_credits: grants.maxRunCredits > 0 ? Math.min(grants.maxRunCredits, MAX_SCHEDULED_JOB_RUN_CREDITS) : MAX_SCHEDULED_JOB_RUN_CREDITS,
+    max_runs_per_day: SCHEDULED_JOB_DAILY_RUN_CAP,
+    allowed_actions: [...grants.approvedActions],
+  });
+  if (!parsed.ok) throw new Error(`scheduled_job_action_rules_invalid:${parsed.reason}`);
+  return evaluateScheduledJobGate(
+    parsed.rules,
+    { runCreditsUsed: 0, runsToday: 0, outboundThisRun: 0, outboundToday: 0 },
+    { kind: "action", action },
   );
 }
 

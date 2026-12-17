@@ -193,7 +193,7 @@ export function MicroAppCanvas({ spaceId, appId, projectId = appId, projectScope
         if (operation.capability === "blackboard.policy") {
           const input = operation.input as { projectId?: unknown; wakeEnabled?: unknown } | null;
           if (!input || typeof input.projectId !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(input.projectId) || typeof input.wakeEnabled !== "boolean") return;
-          if (!window.confirm(`${input.wakeEnabled ? "Enable" : "Disable"} automatic blackboard wake-ups for project ${input.projectId}?`)) {
+          if (!window.confirm(`${input.wakeEnabled ? "Enable" : "Disable"} automatic blackboard wake-ups for bot ${input.projectId}?`)) {
             frame.current?.contentWindow?.postMessage({ type: "naelao.extension.rpc.result", id: operation.id, ok: false, error: "Cancelled" }, "*");
             return;
           }
@@ -201,7 +201,7 @@ export function MicroAppCanvas({ spaceId, appId, projectId = appId, projectScope
         if (operation.capability === "blackboard.sharing") {
           const input = operation.input as { projectId?: unknown; peers?: unknown; dailyLimit?: unknown } | null;
           if (!input || typeof input.projectId !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(input.projectId) || !Array.isArray(input.peers) || input.peers.length > 30 || input.peers.some(p => typeof p !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(p)) || !Number.isSafeInteger(input.dailyLimit) || Number(input.dailyLimit)<0 || Number(input.dailyLimit)>50) return;
-          if (!window.confirm(`Allow project ${input.projectId} to coordinate automatically with ${input.peers.join(", ") || "no projects"}, up to ${input.dailyLimit} actions per day? Automatic sharing is limited to its published summary.`)) {
+          if (!window.confirm(`Allow bot ${input.projectId} to coordinate automatically with ${input.peers.join(", ") || "no projects"}, up to ${input.dailyLimit} actions per day? Automatic sharing is limited to its published summary.`)) {
             frame.current?.contentWindow?.postMessage({ type:"naelao.extension.rpc.result",id:operation.id,ok:false,error:"Cancelled" },"*"); return;
           }
         }

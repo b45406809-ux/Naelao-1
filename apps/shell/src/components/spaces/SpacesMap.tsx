@@ -231,7 +231,7 @@ export function SpacesMap() {
                     <span>
                       Space
                       {memberCount != null ? ` · ${memberCount} member${memberCount === 1 ? "" : "s"}` : ""}
-                      {projectCount != null ? ` · ${projectCount} project${projectCount === 1 ? "" : "s"}` : ""}
+                      {projectCount != null ? ` · ${projectCount} bot${projectCount === 1 ? "" : "s"}` : ""}
                     </span>
                   </span>
                 </div>
@@ -266,7 +266,7 @@ export function SpacesMap() {
                               </span>
                             )}
                             <span className="lsp-node-foot">
-                              {projects === null ? "Projects unavailable" : `${bots.length} project${bots.length === 1 ? "" : "s"}`}
+                              {projects === null ? "Bots unavailable" : `${bots.length} project${bots.length === 1 ? "" : "s"}`}
                             </span>
                           </Link>
                           {leadName && <span className="lsp-node-lead">{leadName} leads</span>}
@@ -326,7 +326,7 @@ export function SpacesMap() {
 
             <section className="lsp-card" aria-labelledby="lsp-new">
               <h2 id="lsp-new">Start a new Space</h2>
-              <p className="lsp-sub">Pick a starting point. A template sets up its bots, projects and areas; you review it before it is applied.</p>
+              <p className="lsp-sub">Pick a starting point. A template sets up its bots, bots and areas; you review it before it is applied.</p>
               <div className="lsp-options" role="radiogroup" aria-label="Starting point">
                 {shownTemplates.map((template) => (
                   <button key={template.id} type="button" role="radio" aria-checked={choice === template.id} className="lsp-option" onClick={() => setChoice(template.id)}>

@@ -707,6 +707,8 @@ export interface RunLoopOptions {
   /** Re-read the host's authoritative approval policy immediately before each action gate. */
   alwaysGatedActions?: string[];
   refreshApprovalPolicy?: () => Promise<{ requiresApprovalFor: string[]; approvalMode: ApprovalMode; alwaysGatedActions?: string[]; policyVersion?: string }>;
+  /** D09.8.10: a host action gate checked before every tool action; a denial is a refusal, never a run. */
+  authorizeAction?: (name: string) => { allow: boolean; reason?: string } | Promise<{ allow: boolean; reason?: string }>;
   /**
    * Resuming a run that suspended waiting on a human: the actions a human has since approved.
    * The gate lets these through once without re-asking — otherwise every resume would open a
@@ -981,6 +983,13 @@ export async function runScriptLoop(
         notes.push("HITL: current approval policy could not be refreshed; requiring approval");
       }
     }
+    if (opts.authorizeAction) {
+      const decision = await opts.authorizeAction(name);
+      if (!decision.allow) {
+        notes.push(`Action ${name} was refused by the scheduled job gate (${decision.reason ?? "denied"})`);
+        return { verdict: "denied", reason: decision.reason ?? "action_denied" };
+      }
+    }
     if (rehearsal) {
       // Same decision the real gate would make, without asking anyone or reading standing grants
       // (blackboard sharing is reported as asking, the conservative answer).
@@ -1123,6 +1132,8 @@ export async function runScriptLoop(
    *  the same payload the suspend path already hands back as `pending_approval.steps_completed`;
    *  a run that fails deserves it just as much as a run that stops for a human. */
   let stepsOut: NonNullable<LoopResult["steps_completed"]> = [];
+  /** D19.8.3: the failure kind of a budget stop, set where the budget verdict is made. */
+  let exhaustionCode: "step_exhaustion" | "budget_ceiling" | undefined;
   const finish = (r: LoopResultCore): LoopResult => ({
     ...r,
     deliberation_round: deliberation.round,
@@ -1462,6 +1473,7 @@ export async function runScriptLoop(
                 ? `Stopped. I had already finished: ${done.join(", ")}.`
                 : "Stopped before anything ran.",
               error: "Stopped by you before finishing.",
+              error_code: "user_cancelled",
               tier: 1,
               duration_ms: 0,
               tokens_used: 0,
@@ -1479,6 +1491,7 @@ export async function runScriptLoop(
         });
         if (assessment.verdict === "exhausted") {
           exhaustionReason = assessment.reason;
+          exhaustionCode = /ran out of time|token budget/.test(assessment.reason) ? "budget_ceiling" : "step_exhaustion";
           notes.push(`${level} stopped taking steps: ${assessment.reason}`);
           break;
         }
@@ -1496,6 +1509,8 @@ export async function runScriptLoop(
           : systemOneFinalStep
             ? "System One recommended finalizing after the latest tool result"
             : "delegated worker completed";
+        // D19.8.3: a final step forced by a budget verdict is a budget stop; the other final-step causes are not failures.
+        if (isFinalStep && assessment.verdict === "final") exhaustionCode = /token budget|out of time/.test(assessment.reason) ? "budget_ceiling" : "step_exhaustion";
         await reportProgress(opts, {
           phase: "reason",
           detail: isFinalStep ? "Wrapping up…" : `Thinking (step ${step + 1})…`,
@@ -2077,6 +2092,7 @@ export async function runScriptLoop(
               `Ran ${priorSteps.length} step(s) without reaching an answer` +
               (exhaustionReason ? ` — ${exhaustionReason}` : "") +
               ` (completed: ${ran || "none"})`,
+            error_code: exhaustionCode ?? "step_exhaustion",
             tier: 1 as const,
             duration_ms: 0,
             tokens_used: 0,
@@ -2084,10 +2100,12 @@ export async function runScriptLoop(
           notes,
         }, usageAcc));
       }
-      return finish(withTokenUsage(
-        await applyTerminalDecision(level, lastDecision ?? { action: "give_up", reason: "no decision" }, tools, opts.goal, notes, pushTrace, runOnce),
-        usageAcc
-      ));
+      const exhaustedTerminal = await applyTerminalDecision(level, lastDecision ?? { action: "give_up", reason: "no decision" }, tools, opts.goal, notes, pushTrace, runOnce);
+      // D19.8.3: a stop that ran out of budget keeps its failure kind even when the last decision was not terminal.
+      const coded = exhaustionCode && exhaustedTerminal.result && !exhaustedTerminal.result.ok && !exhaustedTerminal.result.error_code
+        ? { ...exhaustedTerminal, result: { ...exhaustedTerminal.result, error_code: exhaustionCode } }
+        : exhaustedTerminal;
+      return finish(withTokenUsage(coded, usageAcc));
     }
   }
 }

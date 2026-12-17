@@ -59,7 +59,7 @@ export function ProjectMainRestartRecipesEditor({ spaceId, projectId, session }:
   }
 
   return <div style={{ display: "grid", gap: 10, margin: "12px 0 20px" }}>
-    <div className="section-label">Project service restart notes</div>
+    <div className="section-label">Bot service restart notes</div>
     <p style={{ color: "var(--text3)", fontSize: 12, margin: 0 }}>
       Owner-reviewed metadata only. Recipes are inert: this deployment cannot execute them or verify service health. Use project-relative working directories and one argument per line; do not enter secrets, environment values, or credentials.
     </p>
@@ -72,7 +72,7 @@ export function ProjectMainRestartRecipesEditor({ spaceId, projectId, session }:
           onChange={event => update(index, { id: event.target.value })} maxLength={64} /></label>
         <label>Service label<input aria-label={`Recipe ${index + 1} label`} value={recipe.label}
           onChange={event => update(index, { label: event.target.value })} maxLength={80} /></label>
-        <label>Working directory, relative to project root<input aria-label={`Recipe ${index + 1} working directory`}
+        <label>Working directory, relative to bot root<input aria-label={`Recipe ${index + 1} working directory`}
           value={recipe.workingDirectory} onChange={event => update(index, { workingDirectory: event.target.value })} maxLength={160} /></label>
         <label>Command arguments, one token per line<textarea aria-label={`Recipe ${index + 1} arguments`}
           value={recipe.argv.join("\n")} onChange={event => update(index, { argv: event.target.value.split("\n") })}

@@ -17,8 +17,8 @@ export function ProjectPullRequestPanel({ spaceId, projectId, session }: { space
     return () => window.clearInterval(timer);
   }, [refresh]);
   if (cards.length === 0 && !error) return null;
-  return <aside aria-label="Project pull request reviews" style={{ margin: "8px 0 16px", padding: "0 8px" }}>
-    <div style={{ fontSize: 12, fontWeight: 600, opacity: 0.8 }}>Project reviews</div>
+  return <aside aria-label="Bot pull request reviews" style={{ margin: "8px 0 16px", padding: "0 8px" }}>
+    <div style={{ fontSize: 12, fontWeight: 600, opacity: 0.8 }}>Bot reviews</div>
     {error && <div role="alert" style={{ color: "#c33", fontSize: 12 }}>{error}</div>}
     {cards.map(card => <InlinePullRequestCard key={card.id} spaceId={spaceId} projectId={projectId}
       review={{ id: card.id, status: card.status, card: card as unknown as Record<string, unknown> }} {...(session ? { session } : {})} />)}

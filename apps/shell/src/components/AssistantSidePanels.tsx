@@ -460,7 +460,7 @@ function WorkerConflictResolutionEditor({ spaceId, session, sessionId, agentId, 
     } finally { setBusy(false); }
   }
   return <div style={{ marginTop: 8, borderTop: "1px solid var(--border, #64748b44)", paddingTop: 7 }}>
-    {!projectId ? <p style={{ margin: 0, fontSize: 11, color: "var(--text3)" }}>Open this worker in its project thread with project write access to resolve a file.</p> : <>
+    {!projectId ? <p style={{ margin: 0, fontSize: 11, color: "var(--text3)" }}>Open this worker in its bot thread with bot write access to resolve a file.</p> : <>
       <details style={{ marginBottom: 7 }}>
         <summary style={{ cursor: "pointer", fontSize: 11 }}>Compare current target and worker versions{conflict.otherPath ? " for both paths" : ""}</summary>
         {previewError && <p role="status" style={{ fontSize: 11, color: "var(--text3)" }}>{previewError}</p>}
@@ -512,7 +512,7 @@ function WorkerConflictResolutionEditor({ spaceId, session, sessionId, agentId, 
       <input id={`worker-validation-${workerId}-${encodeURIComponent(conflict.path)}`} value={locked ? submitted.validationCommand : validationCommand}
         onChange={event => setValidationCommand(event.target.value)} disabled={busy || locked || done} maxLength={256} placeholder="pnpm test"
         aria-label={`Package test command for ${conflict.path}`} style={{ width: "100%", marginTop: 4 }} />
-      <p style={{ margin: "3px 0", fontSize: 10, color: "var(--text3)" }}>The supported package test command runs against an isolated copy of this reviewed revision before publication. Current execution authorization and configured project and tenant quota gates apply; this receipt does not show per-run infrastructure cost.</p>
+      <p style={{ margin: "3px 0", fontSize: 10, color: "var(--text3)" }}>The supported package test command runs against an isolated copy of this reviewed revision before publication. Current execution authorization and configured bot and tenant quota gates apply; this receipt does not show per-run infrastructure cost.</p>
       {!conflict.otherPath && conflict.reason === "delete_edit_or_path_collision" && <div style={{ margin: "6px 0", fontSize: 11 }}>
         <label htmlFor={`worker-related-path-${workerId}-${encodeURIComponent(conflict.path)}`}>Possible related path (optional, for a rename/edit review)</label>
         <div style={{ display: "flex", gap: 6, marginTop: 3 }}>
@@ -548,7 +548,7 @@ function WorkerConflictResolutionEditor({ spaceId, session, sessionId, agentId, 
         {locked && !busy && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setRequestKey(null); setSubmitted(null); setMessage(""); }}>Edit resolution</button>}
       </div>}
       {message && <p role={done ? "status" : "alert"} style={{ margin: "5px 0 0", fontSize: 11, color: done ? "var(--accent)" : "var(--danger, #dc2626)" }}>{message}</p>}
-      <p style={{ margin: "5px 0 0", fontSize: 10, color: "var(--text3)" }}>Publishing updates the project workspace after a current-head and expected-hash check. This action is unavailable while workspace rollout is disabled.</p>
+      <p style={{ margin: "5px 0 0", fontSize: 10, color: "var(--text3)" }}>Publishing updates the bot workspace after a current-head and expected-hash check. This action is unavailable while workspace rollout is disabled.</p>
     </>}
   </div>;
 }
@@ -567,7 +567,7 @@ function WorkerResultView({ result, maxOutput = 8_000, resolution }: { result: s
     mergeResult.workspaceMerge.validationReceipts.filter(item => item.publicationStatus !== undefined && item.status === "passed").length;
   return <section aria-label="Worker workspace merge review" style={{ marginTop: 8, padding: 9, border: "1px solid var(--border, #64748b44)", borderRadius: 7 }}>
     <p role="status" style={{ margin: 0, fontWeight: 600 }}>{mergeResult.workspaceMerge.status === "integrated"
-      ? "Worker changes passed the project-owned check on the pinned integration candidate and were published. The original worker branch is retained."
+      ? "Worker changes passed the bot-owned check on the pinned integration candidate and were published. The original worker branch is retained."
       : mergeResult.workspaceMerge.status === "manually_resolved"
       ? "All reported file conflicts have a checked manual resolution. The original worker branch is retained."
       : mergeResult.workspaceMerge.status === "partially_resolved"
@@ -632,14 +632,14 @@ function GoalWorkspaceLineageView({ lineage }: { lineage: GoalWorkspaceLineage }
 function goalDecisionHoldMessage(reason: string): string {
   switch (reason.split(":", 1)[0]) {
     case "decision_revision_changed": return "The referenced decision changed after this task was planned.";
-    case "decision_not_active": return "The referenced Project decision is no longer active.";
-    case "decision_unavailable": return "A referenced Project decision is missing from the current register.";
-    case "workspace_revision_stale": return "The Project workspace has moved past this decision’s pinned revision.";
-    case "workspace_revision_unavailable": return "The current Project workspace revision could not be verified.";
-    case "decision_project_scope_unavailable": return "The task’s Project scope could not be verified.";
+    case "decision_not_active": return "The referenced Bot decision is no longer active.";
+    case "decision_unavailable": return "A referenced Bot decision is missing from the current register.";
+    case "workspace_revision_stale": return "The Bot workspace has moved past this decision’s pinned revision.";
+    case "workspace_revision_unavailable": return "The current Bot workspace revision could not be verified.";
+    case "decision_project_scope_unavailable": return "The task’s Bot scope could not be verified.";
     case "decision_journal_unavailable":
-    case "decision_validation_unavailable": return "The current Project decision register could not be verified.";
-    default: return "A Project decision reference could not be verified.";
+    case "decision_validation_unavailable": return "The current Bot decision register could not be verified.";
+    default: return "A Bot decision reference could not be verified.";
   }
 }
 
@@ -650,11 +650,11 @@ function GoalDecisionHoldNotice({ reason, decisionRefs, projectId, productSlug }
   productSlug: string;
 }) {
   return <div role="status" style={{ color: "var(--danger, #dc2626)", fontSize: 11, marginTop: 3 }}>
-    <div><strong>Task held for Project decision review.</strong> {goalDecisionHoldMessage(reason)}</div>
+    <div><strong>Task held for Bot decision review.</strong> {goalDecisionHoldMessage(reason)}</div>
     {decisionRefs?.length ? <div>Referenced decisions: {decisionRefs.map(ref => `${ref.id.slice(0, 48)} · revision ${ref.revision}`).join("; ")}</div> : null}
     {projectId
       ? <div><Link href={`${botHref(productSlug, projectId)}#project-decision-review-heading`} style={{ color: "var(--accent)" }}>Open the bot decision register</Link>. Review does not change or resume this task.</div>
-      : <div>Open this task from its authorized Project conversation to inspect the current decision.</div>}
+      : <div>Open this task from its authorized Bot conversation to inspect the current decision.</div>}
   </div>;
 }
 
@@ -679,7 +679,7 @@ function TasksPanel({ spaceId, session, sessionId, agentId, lastRunId, projectId
     setLoadedOlder(false);
   }, [scopeKey]);
   const refresh = React.useCallback(async () => {
-    if (!sessionId && !projectId) { setTasks([]); setWorkers([]); setGoals([]); setLoading(false); setError("Open a conversation or project to see its durable tasks."); setWorkerError(false); setGoalError(false); return; }
+    if (!sessionId && !projectId) { setTasks([]); setWorkers([]); setGoals([]); setLoading(false); setError("Open a conversation or bot to see its durable tasks."); setWorkerError(false); setGoalError(false); return; }
     const scoped = { sessionId, ...(agentId ? { agentId } : {}) };
     const [taskResult, workerResult, historyGoalResult, latestGoalResult] = await Promise.allSettled([
       listDurableTasks(spaceId, session, { ...(sessionId ? { sessionId } : {}), ...(projectId ? { projectId } : {}) }),
@@ -738,8 +738,8 @@ function TasksPanel({ spaceId, session, sessionId, agentId, lastRunId, projectId
     return () => { active = false; if (timer) clearTimeout(timer); };
   }, [refresh]);
   return <section aria-label="Durable tasks">
-    <div className="tp-section">{projectId && !sessionId ? "Project activity" : "Conversation tasks"}</div>
-    <p className="workspace-tab-empty">{projectId && !sessionId ? "Most recent background tasks in this project. Project owners and Space admins can stop a running task here; open a task’s conversation to review it or answer approvals if you have access there." : "Background work remains available after leaving this page. Status refreshes every five seconds."}</p>
+    <div className="tp-section">{projectId && !sessionId ? "Bot activity" : "Conversation tasks"}</div>
+    <p className="workspace-tab-empty">{projectId && !sessionId ? "Most recent background tasks in this bot. Bot owners and Space admins can stop a running task here; open a task’s conversation to review it or answer approvals if you have access there." : "Background work remains available after leaving this page. Status refreshes every five seconds."}</p>
     {loading && <p className="workspace-tab-empty">Loading task history…</p>}
     {error && <p role="status" className="workspace-tab-empty">{error}</p>}
     {!loading && !error && tasks.length === 0 && <p className="workspace-tab-empty">No durable tasks for this {projectId && !sessionId ? "project" : "conversation"} yet.</p>}
@@ -1331,7 +1331,7 @@ function CronsPanel({
   return (
     <>
       <div className="tp-section" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span>Project Bot routines</span>
+        <span>Bot routines</span>
         {canEdit && !creating && (
           <button
             type="button"
@@ -1542,7 +1542,7 @@ function ChannelsPanel({
   return (
     <>
       <div className="tp-section" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span>{projectId ? "This Project's Channels" : "Assistant's Channels"}</span>
+        <span>{projectId ? "This Bot's Channels" : "Assistant's Channels"}</span>
         {canManage && !showConnect && (
           <button type="button" className="btn btn-ghost btn-sm" style={{ fontSize: 10.5, padding: "2px 7px" }} onClick={() => setShowConnect(true)}>
             + Connect
@@ -1712,7 +1712,7 @@ function LocalMachinePanel({
   return (
     <>
       <div className="tp-section" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span>{projectId ? "Local Access — This Project" : "Local Access — This Space"}</span>
+        <span>{projectId ? "Local Access — This Bot" : "Local Access — This Space"}</span>
         {canEdit && !creating && (
           <button type="button" className="btn btn-ghost btn-sm" style={{ fontSize: 10.5, padding: "2px 7px" }} onClick={() => setCreating(true)}>
             + New
@@ -1722,7 +1722,7 @@ function LocalMachinePanel({
       <div style={{ padding: "0 10px 8px" }}>
         <div style={{ fontSize: 11, color: "var(--text3)", padding: "2px 4px 8px", lineHeight: 1.5 }}>
           What workers may read, write, or run on your connected local machine.
-          {projectId ? " This project also inherits space-wide grants." : " These grants apply across the space."} Nothing is granted until you add it.
+          {projectId ? " This bot also inherits space-wide grants." : " These grants apply across the space."} Nothing is granted until you add it.
         </div>
         {creating && (
           <div style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 8, marginBottom: 8 }}>
@@ -1773,7 +1773,7 @@ function LocalMachinePanel({
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 2 }}>
                 <div style={{ fontSize: 12, fontWeight: 500, color: "var(--text)", textTransform: "capitalize" }}>{g.grant_type}</div>
                 <span className="badge badge-blue" style={{ fontSize: 9 }}>
-                  {g.project_id ? "This project" : "Space-wide"}
+                  {g.project_id ? "This bot" : "Space-wide"}
                 </span>
               </div>
               <div style={{ fontSize: 11.5, color: "var(--text3)", fontFamily: "monospace", wordBreak: "break-all" }}>
@@ -1872,7 +1872,7 @@ function WorkersPanel({
     // AgentDefinition, so it never appears in listAgentDefinitions. It is still installed on the
     // Space Assistant and must be visible alongside directory-installed specialists.
     if (!projectId && !rows.some((worker) => worker.id === "project_manager_worker")) {
-      rows.unshift({ id: "project_manager_worker", name: "Projects worker" });
+      rows.unshift({ id: "project_manager_worker", name: "Bots worker" });
     }
     return rows;
   }, [configuredWorkers, projectId]);
@@ -1974,7 +1974,7 @@ function WorkersPanel({
         </details>
       ))}
       <div className="tp-section" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 4 }}>
-        <span>{projectId ? "Project workers" : "Installed workers"}</span>
+        <span>{projectId ? "Bot workers" : "Installed workers"}</span>
         <span style={{ fontSize: 10, color: "var(--text3)" }}>{installed.length}</span>
       </div>
       <div style={{ padding: "0 14px 10px", display: "grid", gap: 6 }}>
@@ -2091,7 +2091,7 @@ function FilesPanel({ spaceId, projectId, session }: { spaceId: string; projectI
   return (
     <>
       <div className="tp-section" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span>{projectId ? "Project Workspace" : "Workspace"}</span>
+        <span>{projectId ? "Bot Workspace" : "Workspace"}</span>
         {/* Step 6: switch between list, grid, and collapsible tree views. */}
         <span style={{ display: "flex", gap: 2 }}>
           {(["list", "grid", "tree"] as const).map((v) => (
@@ -2425,7 +2425,7 @@ function NotificationsPanel({ spaceId, session, projectId }: { spaceId: string; 
 
   return (
     <>
-      <div className="tp-section">{projectId ? "This Project's Notifications" : "All Notifications"}</div>
+      <div className="tp-section">{projectId ? "This Bot's Notifications" : "All Notifications"}</div>
       {loadError ? (
         <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>Couldn't load notifications.</div>
       ) : items === null ? (

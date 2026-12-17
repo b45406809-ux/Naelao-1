@@ -24,7 +24,7 @@ export function ProjectDecisionReviewPanel({ spaceId, projectId, session }: {
       setRegister(current);
       setError("");
     } catch {
-      setError("Project decisions could not be loaded. Check your Project access and reload.");
+      setError("Bot decisions could not be loaded. Check your Bot access and reload.");
     } finally { setLoading(false); }
   }, [spaceId, projectId, session]);
 
@@ -53,9 +53,9 @@ export function ProjectDecisionReviewPanel({ spaceId, projectId, session }: {
     } catch (reviewError) {
       const code = reviewError instanceof ApiError ? reviewError.errorCode ?? "" : "";
       setError(code.includes("decision_workspace_revision_stale")
-        ? "The Project workspace changed after this proposal was created. Approval is blocked; reload the register before reviewing again."
+        ? "The Bot workspace changed after this proposal was created. Approval is blocked; reload the register before reviewing again."
         : code.includes("decision_workspace_revision_unavailable")
-          ? "The current Project workspace revision could not be verified, so approval was blocked."
+          ? "The current Bot workspace revision could not be verified, so approval was blocked."
           : code.includes("active_decision_requires_explicit_supersession")
             ? "An active decision already covers this topic. Select that exact decision before approving."
             : code.includes("decision_revision_conflict") || code.includes("project_decision_write_conflict")
@@ -69,14 +69,14 @@ export function ProjectDecisionReviewPanel({ spaceId, projectId, session }: {
   const proposals = decisions.filter(item => item.status === "proposed");
   return <section className="settings-block" aria-labelledby="project-decision-review-heading" style={{ marginTop: 18 }}>
     <div style={{ padding: 16 }}>
-      <div id="project-decision-review-heading" className="settings-row-label">Project decision review</div>
+      <div id="project-decision-review-heading" className="settings-row-label">Bot decision review</div>
       <p className="settings-row-sub" style={{ margin: "6px 0 12px" }}>
         Proposals become active only after an authorized owner review at the exact current revision. Approval checks its pinned workspace revision again on the server. A stale proposal can be rejected, but never approved from an old pin.
       </p>
       {loading ? <p className="settings-row-sub">Loading decision register…</p>
         : error && !register ? <p className="settings-row-sub" role="alert" style={{ color: "var(--danger, #b42318)" }}>{error}</p>
           : <>
-            {register?.can_review !== true && <p className="settings-row-sub" role="status">Review actions are available to the current Project owner or a Space administrator.</p>}
+            {register?.can_review !== true && <p className="settings-row-sub" role="status">Review actions are available to the current Bot owner or a Space administrator.</p>}
             {error && <p className="settings-row-sub" role="alert" style={{ color: "var(--danger, #b42318)" }}>{error}</p>}
             {notice && <p className="settings-row-sub" role="status">{notice}</p>}
             {proposals.length === 0 ? <p className="settings-row-sub" style={{ marginBottom: 4 }}>No pending decision proposals.</p> : proposals.map(decision => {

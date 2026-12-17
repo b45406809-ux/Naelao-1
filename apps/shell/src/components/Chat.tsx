@@ -106,6 +106,9 @@ import { isTrustedDomInspectionMessage } from "@/lib/dom-inspector-message";
 import { OwnerVoiceCall } from "./OwnerVoiceCall";
 import { applyAnswerDelta, resolveFinalAnswer, THINKING_LABEL } from "./stream-render";
 import { canShowGroupFilePublisher } from "@/lib/group-publish-access";
+import { buildRunGoal, buildRunOptions, groupMentionOutcome, groupOnlyNotice, isSendBlocked, shouldPostToGroupOnly } from "@/lib/chat-send-plan";
+import { RESUME_WINDOW_MS, nextResumeStep, parseRunStreamFrame, planDoneFrame, planMountedRun, shouldOpenRunStream } from "@/lib/chat-run-stream";
+import { canOpenPublishDialog, pickPublishSelection, publishFailureMessage, publishListFailureMessage, publishSuccessNotice } from "@/lib/group-publish-flow";
 import { GroupExtensions } from "./GroupExtensions";
 import { useIsMobile } from "./live/MobileChrome";
 import { CANVAS_MENU_EVENT } from "./live/ChatCanvas";
@@ -296,7 +299,7 @@ export function Chat({
   const [publishSuccess, setPublishSuccess] = React.useState<string | null>(null);
   const canPublishGroupFile = canShowGroupFilePublisher({ group: Boolean(group), threadId, groupHostBotId: group?.rootProjectId, projectId: project?.id, projectOwnerId: project?.created_by, viewerId: session.endUserId });
   const openGroupPublishDialog = React.useCallback(async () => {
-    if (!threadId || !canPublishGroupFile) return;
+    if (!threadId || !canOpenPublishDialog({ threadId, canPublish: canPublishGroupFile })) return;
     setPublishDialogOpen(true);
     setPublishLoading(true);
     setPublishError(null);
@@ -305,9 +308,9 @@ export function Chat({
       const preview = await listGroupPublishCandidates(spaceId, threadId, session);
       setPublishCandidates(preview.data);
       setPublishCandidatesTruncated(preview.truncated);
-      setSelectedPublishPath((current) => preview.data.some((item) => item.path === current) ? current : preview.data[0]?.path ?? "");
+      setSelectedPublishPath((current) => pickPublishSelection(current, preview.data));
     } catch (error) {
-      setPublishError(error instanceof Error ? error.message : "Could not load files for this group.");
+      setPublishError(publishListFailureMessage(error));
     } finally {
       setPublishLoading(false);
     }
@@ -321,9 +324,9 @@ export function Chat({
     setPublishSuccess(null);
     try {
       const result = await publishGroupFile(spaceId, threadId, session, candidate);
-      setPublishSuccess(`Published ${result.path} to this group.`);
+      setPublishSuccess(publishSuccessNotice(result.path));
     } catch (error) {
-      setPublishError(error instanceof Error ? error.message : "Could not publish this file. Refresh the preview and try again.");
+      setPublishError(publishFailureMessage(error));
       setPublishLoading(false);
       return;
     }
@@ -1175,13 +1178,8 @@ export function Chat({
 
       es.onmessage = (evt) => {
         try {
-          const data = JSON.parse(evt.data) as {
-            type: string; content?: string; offset?: number; run_id?: string; message?: string; steps?: LiveRunStep[];
-            status?: AgentRun["status"]; final_answer?: string; error?: string; error_code?: string;
-            pending_approval?: AgentRun["pending_approval"];
-            pending_question?: AgentRun["pending_question"];
-            deferred_approvals?: AgentRun["deferred_approvals"];
-          };
+          const data = parseRunStreamFrame(evt.data);
+          if (!data) return; // malformed SSE chunk — ignore
           if (data.type === "activity" && data.steps?.length) {
             // Merge, never append: the stream re-sends a step whenever its text has grown (that's
             // what makes a sentence appear as it's written), so appending would print each
@@ -1208,34 +1206,28 @@ export function Chat({
             // (a run waiting on a person is not "still working" — see the server-side comment);
             // read the real status rather than assuming success, or a failed/declined run would
             // render as though it had answered normally.
-            const status = data.status ?? "completed";
-            setLastRun({ id: data.run_id ?? runId, status, final_answer: data.final_answer ?? accumulated });
-            const answerText = resolveFinalAnswer(data.final_answer, accumulated);
-            if ((status === "completed" || status === "awaiting_approval") && answerText) {
-              finalizeAnswer(data.run_id ?? runId, answerText, activitySteps, data.pending_approval, data.pending_question, data.deferred_approvals, accumulated);
-            } else if (status === "failed" || status === "cancelled") {
-              if (!isUserStoppedError(data.error)) {
-                if (data.error_code && BILLING_ERROR_CODES.has(data.error_code)) {
-                  setBillingWall({ code: data.error_code, message: data.error ?? "Your usage limit has been reached. Check your Space plan or wait for the quota reset." });
-                } else {
-                  setError(userFacingErrorMessage(data.error, data.error_code, "The agent run failed"));
-                }
-              }
-              void handleLiveFailure(sid);
-              // Same "a real, still-open approval must not vanish along with an unrelated
-              // failure" rule as the plain-polling fallback below.
-              if (data.deferred_approvals?.length) {
-                const deferred = data.deferred_approvals;
-                setMessages((prev) => [
-                  ...prev,
-                  {
-                    id: `msg_${Date.now()}`, role: "assistant",
-                    content: "Something else went wrong finishing this — but it also asked to run something that needs your approval first:",
-                    created_at: new Date().toISOString(),
-                    deferredApprovals: deferred,
-                  },
-                ]);
-              }
+            const plan = planDoneFrame({ data, runId, accumulated, isUserStopped: isUserStoppedError });
+            setLastRun(plan.lastRun);
+            if (plan.finalize && plan.answerText) {
+              finalizeAnswer(plan.lastRun.id, plan.answerText, activitySteps, data.pending_approval, data.pending_question, data.deferred_approvals, accumulated);
+            } else if (plan.failure) {
+              if (plan.failure.kind === "billing") setBillingWall({ code: plan.failure.code, message: plan.failure.message });
+              else setError(plan.failure.message);
+            }
+            if (plan.handleLiveFailure) void handleLiveFailure(sid);
+            // Same "a real, still-open approval must not vanish along with an unrelated
+            // failure" rule as the plain-polling fallback below.
+            if (plan.deferredApprovals) {
+              const deferred = plan.deferredApprovals;
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: `msg_${Date.now()}`, role: "assistant",
+                  content: "Something else went wrong finishing this — but it also asked to run something that needs your approval first:",
+                  created_at: new Date().toISOString(),
+                  deferredApprovals: deferred,
+                },
+              ]);
             }
           } else if (data.type === "error") {
             if (doneHandled) return;
@@ -1270,7 +1262,7 @@ export function Chat({
   // path gets there first or how many times either path fires.
   const attachToRun = React.useCallback(
     (sid: string, runId: string) => {
-      if (attachedRunIdRef.current === runId) return;
+      if (!shouldOpenRunStream(attachedRunIdRef.current, runId)) return;
       attachedRunIdRef.current = runId;
       void streamRun(sid, runId);
     },
@@ -1292,22 +1284,24 @@ export function Chat({
     // appends as a new message once ready, via finalizeAnswer's own default branch.
     (approvalId: string, messageId?: string) => {
       if (!chatSessionId) return;
-      const deadline = Date.now() + 20_000;
+      const deadline = Date.now() + RESUME_WINDOW_MS;
       const tick = async () => {
+        let resumedRunId: string | null = null;
         try {
-          const { resumed_run_id } = await getApprovalResumeStatus(spaceId, approvalId, session);
-          if (resumed_run_id) {
-            if (messageId) resumeOriginRef.current.set(resumed_run_id, messageId);
-            setIsLoading(true);
-            storeActiveRunId(spaceId, resumed_run_id, sessionKey);
-            attachToRun(chatSessionId, resumed_run_id);
-            return;
-          }
+          resumedRunId = (await getApprovalResumeStatus(spaceId, approvalId, session)).resumed_run_id ?? null;
         } catch {
           /* keep trying until the deadline — a transient lookup failure here just means one more
              wait; the approval itself already succeeded regardless. */
         }
-        if (Date.now() < deadline) window.setTimeout(() => void tick(), 1500);
+        const step = nextResumeStep({ resumedRunId, now: Date.now(), deadline });
+        if (step.action === "attach") {
+          if (messageId) resumeOriginRef.current.set(step.runId, messageId);
+          setIsLoading(true);
+          storeActiveRunId(spaceId, step.runId, sessionKey);
+          attachToRun(chatSessionId, step.runId);
+        } else if (step.action === "retry") {
+          window.setTimeout(() => void tick(), step.delayMs);
+        }
       };
       void tick();
     },
@@ -1383,7 +1377,7 @@ export function Chat({
       try {
         const run = await pollRun(spaceId, chatSessionId, activeRunId, session);
         if (cancelled) return;
-        if (run.status === "running") {
+        if (planMountedRun(run).action === "attach") {
           setIsLoading(true);
           storeActiveRunId(spaceId, activeRunId, sessionKey);
           attachToRun(chatSessionId, activeRunId);
@@ -1486,7 +1480,7 @@ export function Chat({
 
   const send = React.useCallback(async (text: string) => {
     const trimmed = text.trim();
-    if ((!trimmed && pendingUploads.length === 0 && !inspectedElement) || isLoading) return;
+    if (isSendBlocked({ trimmed, uploadCount: pendingUploads.length, hasInspectedElement: Boolean(inspectedElement), isLoading })) return;
     setError(null);
     setBillingWall(null);
     setBackgroundNotice(null);
@@ -1504,13 +1498,9 @@ export function Chat({
         await postUserMessage(spaceId, sid, trimmed, session);
         posted = true;
         const result = await mentionRun(spaceId, sid, { text: trimmed, project_id: group.rootProjectId ?? projectId, thread_id: threadId }, session);
-        if (result.dispatched.length === 0) {
-          setBackgroundNotice("Message posted. No bot was available to answer it.");
-        } else if (result.dispatched.every((run) => !run.final_answer)) {
-          setError("Message posted, but no bot returned a reply. Check approvals or try again.");
-        } else if (result.dispatched.some((run) => !run.final_answer)) {
-          setBackgroundNotice("Some bots could not reply to this message.");
-        }
+        const outcome = groupMentionOutcome(result.dispatched);
+        if (outcome.notice) setBackgroundNotice(outcome.notice);
+        if (outcome.error) setError(outcome.error);
       } catch (err) {
         const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? "Failed to get a bot reply" : "Failed to send message");
         setError(posted ? `Message posted. ${detail}` : detail);
@@ -1524,14 +1514,13 @@ export function Chat({
       setIsLoading(false);
       return;
     }
-    if (threadChatKind === "group" && trimmed && pendingUploads.length === 0 && !inspectedElement &&
-      !botShouldAnswer({ kind: "group", text: trimmed, mentionNames: mentionNames ?? [], senderId: session.endUserId, history: messages })) {
+    if (shouldPostToGroupOnly({ threadChatKind, trimmed, uploadCount: pendingUploads.length, hasInspectedElement: Boolean(inspectedElement), senderId: session.endUserId, mentionNames: mentionNames ?? [], history: messages })) {
       // Group chat with other people in it and no @mention: post to the people, do not run the bot.
       try {
         const sid = await ensureSessionId();
         await postUserMessage(spaceId, sid, trimmed, session);
         setMessages(await getMessages(spaceId, sid, session));
-        setBackgroundNotice(`Sent to the group. Mention @${mentionNames?.[mentionNames.length - 1] ?? "bot"} to get a reply from the bot.`);
+        setBackgroundNotice(groupOnlyNotice(mentionNames ?? []));
       } catch (err) {
         setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
       }
@@ -1547,16 +1536,7 @@ export function Chat({
       // A path relative to the agent's OWN r2-workspace root (see workspacePrefix() /
       // uploadsPrefix() on the agents worker) — the model can read it directly with
       // r2-workspace.read_file without needing to discover its own session id first.
-      let goal = pendingUploads.length > 0
-        ? `Attached files (in the workspace, read with r2-workspace.read_file): ${pendingUploads.map((u) => `uploads/${sid}/${u.name}`).join(", ")}\n\n${trimmed}`
-        : trimmed;
-      // AVOS plan step 6 — a pinned inspector selection describes the SAME thing a person clicking
-      // that element could describe in words (tag/selector/text, never a fabricated source-file:
-      // line — see HtmlPreviewFrame's own header for why), folded in as plain context exactly like
-      // an attached file above.
-      if (inspectedElement) {
-        goal = `Referring to this element in the preview: <${inspectedElement.tag}> matching "${inspectedElement.selector}"${inspectedElement.text ? ` with text "${inspectedElement.text}"` : ""}.\n\n${goal}`;
-      }
+      const goal = buildRunGoal({ trimmed, sid, uploadNames: pendingUploads.map((u) => u.name), inspectedElement });
       setPendingUploads([]);
       setInspectedElement(null);
       const { agentRunId } = await sendMessage(
@@ -1564,22 +1544,16 @@ export function Chat({
         sid,
         goal,
         session,
-        {
-          // Only an explicit choice — see modelIsExplicit's own comment. Omitting the field is
-          // what lets the server use the business's configured model.
-          ...(modelIsExplicit ? { model: selectedModel } : {}),
-          effort: selectedEffort,
-          speed: selectedSpeed,
-          ...(selectedReasoningLevel ? { reasoningEffort: selectedReasoningLevel } : {}),
-          ...(selectedAgentId ? { agentDefinitionId: selectedAgentId } : {}),
-          // Root cause of "files land in the assistant workspace instead of the project
-          // workspace": every run dispatched from here used to omit project_id entirely, even
-          // though this component already knows it (the `projectId` prop, set for every project
-          // thread). Without it the backend can't scope R2/KB/Memory-OS/journal to this thread's
-          // project, so every one of them silently fell back to space-wide.
-          ...(projectId ? { projectId } : {}),
-          ...(pendingUploads.length ? { uploadNames: pendingUploads.map((upload) => upload.name) } : {}),
-        },
+        buildRunOptions({
+          modelIsExplicit,
+          selectedModel,
+          selectedEffort,
+          selectedSpeed,
+          selectedReasoningLevel,
+          selectedAgentId,
+          projectId,
+          uploadNames: pendingUploads.map((upload) => upload.name),
+        }),
         (attempt, max) => setRetryStatus({ attempt, max })
       );
       setRetryStatus(null);

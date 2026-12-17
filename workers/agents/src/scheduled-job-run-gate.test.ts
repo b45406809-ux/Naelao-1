@@ -57,3 +57,45 @@ describe("D09.8.10 scheduled job run-start gate", () => {
     expect(await scheduledJobRunStartDecision(db, row, NOW)).toEqual({ allow: true });
   });
 });
+
+// D09.8.10 action gate wiring: every tool action of a scheduled run is checked against the exact
+// approved grants of its job revision before it runs, and a denial never reaches the tool.
+import { runScriptLoop } from "./script-engine/loop.js";
+import { vi } from "vitest";
+import { scheduledJobActionDecision } from "./scheduled-job-consumer.js";
+
+describe("D09.8.10 scheduled job action gate (tool dispatch)", () => {
+  const grants = { approvedActions: ["web.search"], maxRunCredits: 20 };
+
+  it("allows only the approved actions of the revision and default-denies everything else", () => {
+    expect(scheduledJobActionDecision(grants, "web.search")).toEqual({ allow: true });
+    expect(scheduledJobActionDecision(grants, "stripe.charge")).toEqual({ allow: false, reason: "action_not_allowed" });
+    expect(scheduledJobActionDecision({ approvedActions: [], maxRunCredits: 20 }, "web.search"))
+      .toEqual({ allow: false, reason: "action_not_allowed" });
+  });
+
+  it("refuses a denied tool action inside the real tool loop, before the tool runs", async () => {
+    const tools = {
+      find: vi.fn(async () => []),
+      availableOperations: () => ["web.search", "stripe.charge"],
+      disclosureGroups: () => [],
+      activeCatalog: async () => "",
+      resolveOperationAlias: (name: string, params: Record<string, unknown>) => ({ name, params }),
+      isPlannerReadOnlyOperation: () => false,
+      run: vi.fn(async () => ({ ok: true, output: "done", tier: 1, duration_ms: 1, tokens_used: 0 })),
+      create: vi.fn(), update: vi.fn(),
+      skillLibrary: { rollback: vi.fn(), create: vi.fn(), update: vi.fn(), readMetadata: vi.fn(async () => ({ version: 1 })), exists: vi.fn(async () => false) },
+    };
+    const decisions = [
+      { action: "run", name: "web.search", params: { query: "x" } },
+      { action: "run", name: "stripe.charge", params: { amount: 1 } },
+      { action: "answer", text: "ok" },
+    ];
+    const reasoner = { decide: vi.fn(async () => decisions.shift() ?? { action: "answer", text: "ok" }) };
+    await runScriptLoop({ hitlGateway: { requestApproval: vi.fn() } } as never, tools as never, reasoner as never, [], {
+      goal: "x", maxSteps: 5,
+      authorizeAction: async (name: string) => scheduledJobActionDecision(grants, name),
+    });
+    expect(tools.run.mock.calls.map(call => call[0])).toEqual(["web.search"]);
+  });
+});

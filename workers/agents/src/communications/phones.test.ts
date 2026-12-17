@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { Hono } from "hono";
 import { mintInternalToken } from "@naelao/http";
 import { getExpectedTwilioSignature } from "twilio/lib/webhooks/webhooks.js";
@@ -28,6 +29,7 @@ const account = "AC" + "a".repeat(32),
 const creds = { accountSid: account, authToken: token };
 async function phoneFixture() {
   const f = fixture();
+  f.db.db.exec(readFileSync(new URL("../../../../infra/migrations/0017_idempotency_keys.sql", import.meta.url), "utf8"));
   f.env.PUBLIC_AGENTS_URL = "https://phone.example.com";
   f.fetch.mockImplementation(async (r: Request) =>
     r.url.includes("assistant-access")
@@ -682,6 +684,41 @@ describe("assistant telephone safety and lifecycle", () => {
     expect(
       await readBody(f.env, f.identity, sid, event!.body_key)
     ).toMatchObject({ text: "owner task", untrusted: true });
+  });
+  it("deduplicates a signed Twilio inbound callback by its provider idempotency token before any side effect", async () => {
+    const f = await phoneFixture(),
+      app = new Hono<{ Bindings: AgentsEnv }>();
+    registerPhoneWebhooks(app);
+    const path = `/assistant-phone/twilio/${f.binding.id}/sms`;
+    const post = (sid: string, providerToken: string | null, signingKey: string = token) => {
+      const params = { AccountSid: account, MessageSid: sid, From: other, To: number, Body: "owner task", NumMedia: "0" };
+      const body = new URLSearchParams(params).toString();
+      const signature = getExpectedTwilioSignature(signingKey, "https://phone.example.com" + path, params);
+      return app.request(
+        path,
+        {
+          method: "POST",
+          headers: {
+            "x-twilio-signature": signature,
+            "content-type": "application/x-www-form-urlencoded",
+            ...(providerToken ? { "i-twilio-idempotency-token": providerToken } : {}),
+          },
+          body,
+        },
+        f.env
+      );
+    };
+    const count = async (sql: string) =>
+      (await f.db.prepare(sql).first<{ n: number }>())!.n;
+    const bad = await post("SM" + "1".repeat(32), "tok-1", "wrong-token");
+    expect(bad.status).toBe(403);
+    expect(await count("SELECT COUNT(*) n FROM idempotency_keys")).toBe(0);
+    expect((await post("SM" + "2".repeat(32), "tok-1")).status).toBe(200);
+    expect(await count("SELECT COUNT(*) n FROM idempotency_keys WHERE status='completed'")).toBe(1);
+    // Same provider token with a different message id is a replay of the same callback.
+    expect((await post("SM" + "3".repeat(32), "tok-1")).status).toBe(200);
+    expect(await count("SELECT COUNT(*) n FROM assistant_phone_events")).toBe(1);
+    expect(await count("SELECT COUNT(*) n FROM idempotency_keys")).toBe(1);
   });
   it("only buys a number after an exact current quote is confirmed, under racing requests", async () => {
     const f = await phoneFixture();

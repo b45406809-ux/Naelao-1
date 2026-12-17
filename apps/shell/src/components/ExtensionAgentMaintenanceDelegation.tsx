@@ -58,9 +58,9 @@ export function ExtensionAgentMaintenanceDelegation({ spaceId, projectId, instal
     {error && <p role="alert" style={{ color: "var(--danger, #b42318)", fontSize: 11.5 }}>{error}</p>}
     {notice && <p role="status" style={{ color: "var(--text2)", fontSize: 11.5 }}>{notice}</p>}
     {!data ? <p role="status" style={{ fontSize: 11.5 }}>Loading eligible agents…</p> : <>
-      {data.eligible_agents.length === 0 ? <p role="status" style={{ fontSize: 11.5 }}>This project has no eligible active agents.</p> : <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+      {data.eligible_agents.length === 0 ? <p role="status" style={{ fontSize: 11.5 }}>This bot has no eligible active agents.</p> : <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
         <label style={{ fontSize: 11.5 }}>Project agent
-          <select aria-label="Project agent for settings proposals" value={selectedAgent} onChange={event => setSelectedAgent(event.target.value)} style={{ display: "block", marginTop: 4, background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 6, padding: "5px 7px" }}>
+          <select aria-label="Bot agent for settings proposals" value={selectedAgent} onChange={event => setSelectedAgent(event.target.value)} style={{ display: "block", marginTop: 4, background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 6, padding: "5px 7px" }}>
             {data.eligible_agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name} · {agent.id}</option>)}
           </select>
         </label>

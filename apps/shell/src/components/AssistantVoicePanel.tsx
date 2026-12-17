@@ -67,7 +67,7 @@ export function AssistantVoicePanel({ spaceId, session, canManage = false, onboa
       </div>
       <label style={{ display: "block", marginTop: 14 }}>Speaking style<textarea className="input" value={draft.deliveryInstructions} maxLength={1000} rows={3} onChange={e => update("deliveryInstructions", e.target.value)} placeholder="Optional guidance for concise spoken replies" /></label>
       {!projectId && <>
-        <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12 }}><input type="checkbox" checked={draft.allowProjectOverrides} onChange={e => update("allowProjectOverrides", e.target.checked)} /> Allow Project assistants to use tighter voice settings</label>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12 }}><input type="checkbox" checked={draft.allowProjectOverrides} onChange={e => update("allowProjectOverrides", e.target.checked)} /> Allow Bot assistants to use tighter voice settings</label>
       </>}
       <p>Voice cloning and provider failover are unavailable until the host has consent, lifecycle and fallback controls. Calls fail closed if their selected model is unavailable.</p>
       {selectedVoice && <aside style={{ marginTop: 14, padding: 12, border: "1px solid var(--border, #ddd)", borderRadius: 8 }}>
@@ -77,7 +77,7 @@ export function AssistantVoicePanel({ spaceId, session, canManage = false, onboa
         <p>Excluded: telephony and number rental, planner/LLM and tools, retrieval, runtime/compute/networking, retries, taxes and provider-specific routing or fallback charges. Provider availability, actual billed rates and regional eligibility have not been verified.</p>
         {settings.voiceCatalogResearch?.sources?.length ? <p>Rate references: {settings.voiceCatalogResearch.sources.map((source, index) => <React.Fragment key={source.url}>{index > 0 ? "; " : ""}<a href={source.url} target="_blank" rel="noreferrer">{source.label}</a></React.Fragment>)}</p> : null}
       </aside>}
-      {settings.inherited && <p>These settings inherit from the Space. Saving creates Project overrides; Space limits still apply.</p>}
+      {settings.inherited && <p>These settings inherit from the Space. Saving creates Bot overrides; Space limits still apply.</p>}
       <button type="button" className="btn btn-primary" disabled={busy || !canManage && !projectId} onClick={() => void save()} style={{ marginTop: 14 }}>{busy ? "Saving…" : "Save voice settings"}</button>
     </>}
     {error && <p role="alert" style={{ color: "var(--danger, #c33)" }}>{error}</p>}

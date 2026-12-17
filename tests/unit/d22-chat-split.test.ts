@@ -28,6 +28,15 @@ describe("D22.W8 Chat.tsx split", () => {
     expect(CHAT).not.toMatch(/^function (LiveHeaderModelPicker|PersistedActivitySequence|authorLabel|messagePreview|providerForModel|consultThreadSummary|renderUserMessage|workspaceTabIcon|isWorkspaceTab)\(/m);
   });
 
+  it("Chat.tsx calls the pure send, run-stream and group-publish seams instead of inlining their decisions", () => {
+    for (const seam of ["@/lib/chat-send-plan", "@/lib/chat-run-stream", "@/lib/group-publish-flow"]) expect(CHAT, seam).toContain(`from "${seam}"`);
+    expect(CHAT).toContain("planDoneFrame(");
+    expect(CHAT).toContain("nextResumeStep(");
+    expect(CHAT).toContain("buildRunOptions(");
+    expect(CHAT).toContain("groupMentionOutcome(");
+    expect(CHAT).not.toContain("Message posted. No bot was available to answer it.");
+  });
+
   it("keeps Chat.tsx well below its pre-split 3,288 lines", () => {
     expect(CHAT.split("\n").length).toBeLessThan(3150);
   });

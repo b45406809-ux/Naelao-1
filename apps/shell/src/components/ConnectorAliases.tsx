@@ -185,12 +185,12 @@ export function ConnectorAliases({
             ))}
           </select>
           <select aria-label="Connector availability scope" value={scope} onChange={(event) => setScope(event.target.value as "space" | "project" | "user")}>
-            <option value="space">Space assistant and permitted projects</option>
-            <option value="project">One project</option>
+            <option value="space">Space assistant and permitted bots</option>
+            <option value="project">One bot</option>
             <option value="user">My account only</option>
           </select>
-          {scope === "project" && <select aria-label="Connector project" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
-            <option value="">Choose project</option>
+          {scope === "project" && <select aria-label="Connector bot" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+            <option value="">Choose bot</option>
             {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>}
           <Button
@@ -213,7 +213,7 @@ export function ConnectorAliases({
                 <code>{alias.alias}</code>
               </div>
               <div className="settings-row-sub">
-                {alias.scope === "space" ? "Space assistant and permitted projects" : alias.scope === "project" ? `Project · ${projects.find((project) => project.id === alias.project_id)?.name ?? "selected project"}` : "Only your account"}
+                {alias.scope === "space" ? "Space assistant and permitted bots" : alias.scope === "project" ? `Bot · ${projects.find((project) => project.id === alias.project_id)?.name ?? "selected project"}` : "Only your account"}
                 <span data-technical-detail="identifiers"> · {alias.server_id}</span>
                 {alias.agentport_status ? <span> · AgentPort {alias.agentport_owner_link_status === "revoked" && alias.agentport_status === "active"
                   ? "revocation pending" : alias.agentport_status}</span> : null}

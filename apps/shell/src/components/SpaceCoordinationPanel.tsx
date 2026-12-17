@@ -86,7 +86,7 @@ export function SpaceCoordinationPanel({ spaceId, session, canManage }: {
       setProposalsNextAfter(page.next_after);
       setProposalError(null);
     } catch {
-      setProposalError("Private project publication proposals could not be loaded. Try again.");
+      setProposalError("Private bot publication proposals could not be loaded. Try again.");
     }
   }, [canManage, spaceId, session]);
   React.useEffect(() => { void refreshProposalQueue(); }, [refreshProposalQueue]);
@@ -220,7 +220,7 @@ export function SpaceCoordinationPanel({ spaceId, session, canManage }: {
   }
 
   async function requestCollaboration(entry: SpaceCoordinationEntryV2) {
-    if (!window.confirm(`Send a collaboration request for “${entry.label}”? Space owners and administrators will see your account identifier. This request does not grant access to any project or service.`)) return;
+    if (!window.confirm(`Send a collaboration request for “${entry.label}”? Space owners and administrators will see your account identifier. This request does not grant access to any bot or service.`)) return;
     setBusy(true); setRequestError(null);
     try {
       await requestSpaceCoordinationCollaboration(spaceId, session, entry.entry_id, true);
@@ -245,13 +245,13 @@ export function SpaceCoordinationPanel({ spaceId, session, canManage }: {
   async function reviewProposal(proposal: SpaceCoordinationPublicationProposal, action: "approve" | "reject") {
     const audienceName = proposal.draft.audience === "space_members" ? "all active Space members" : "Space owners and administrators";
     const disclosure = action === "approve"
-      ? `Publish this exact advisory fact to ${audienceName}?\n\n${proposal.draft.capability_key}\n${proposal.draft.label}${proposal.draft.description ? `\n${proposal.draft.description}` : ""}\n\nThis grants no project or service access.`
+      ? `Publish this exact advisory fact to ${audienceName}?\n\n${proposal.draft.capability_key}\n${proposal.draft.label}${proposal.draft.description ? `\n${proposal.draft.description}` : ""}\n\nThis grants no bot or service access.`
       : `Reject the private proposal “${proposal.draft.label}”?`;
     if (!window.confirm(disclosure)) return;
     setBusy(true); setProposalError(null); setNotice(null);
     try {
       await reviewSpaceCoordinationProposal(spaceId, session, proposal.proposal_id, proposal.revision, action, action === "approve" ? proposal.draft : undefined);
-      setNotice(action === "approve" ? `The fact was published to ${audienceName}. No project or service access was granted.` : "The proposal was rejected and remains private to its requester and reviewers.");
+      setNotice(action === "approve" ? `The fact was published to ${audienceName}. No bot or service access was granted.` : "The proposal was rejected and remains private to its requester and reviewers.");
       await Promise.all([refreshProposalQueue(), refresh(), refreshPolicy()]);
     } catch (error) {
       const code = error instanceof ApiError ? error.errorCode ?? "" : "";
@@ -388,7 +388,7 @@ export function SpaceCoordinationPanel({ spaceId, session, canManage }: {
       </p>
     </div>
     {canManage && <div style={{ borderTop: "1px solid var(--border)", padding: "14px 16px" }}>
-      <div className="settings-row-label">Private project proposals for review</div>
+      <div className="settings-row-label">Private bot proposals for review</div>
       <p className="settings-row-sub" style={{ margin: "4px 0 10px" }}>Only Space owners and administrators and each proposal's requester can see pending text. Review the exact fact and audience before approval.</p>
       {proposalError && <div className="settings-row-sub" role="alert" style={{ marginBottom: 8, color: "var(--danger, #b42318)" }}>{proposalError}</div>}
       {proposals.length ? <div style={{ display: "grid", gap: 8 }}>
@@ -404,7 +404,7 @@ export function SpaceCoordinationPanel({ spaceId, session, canManage }: {
           </div>
         </article>)}
         {proposalsNextAfter && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void loadMoreProposals()}>Load more proposals</button>}
-      </div> : !proposalError ? <div className="settings-row-sub">No pending project proposals.</div> : null}
+      </div> : !proposalError ? <div className="settings-row-sub">No pending bot proposals.</div> : null}
     </div>}
     {visibleEntries.length ? <div style={{ display: "grid", gap: 0 }}>
       {visibleEntries.map(entry => <article key={entry.entry_id} style={{ borderTop: "1px solid var(--border)", padding: "12px 16px", display: "flex", gap: 12, alignItems: "flex-start", justifyContent: "space-between" }}>
@@ -460,7 +460,7 @@ export function SpaceCoordinationPanel({ spaceId, session, canManage }: {
     {requestError && <p role="alert" style={{ padding: "0 16px" }}>{requestError}</p>}
     {canManage && <section style={{ borderTop: "1px solid var(--border)", padding: 16 }} aria-label="Collaboration requests">
       <div className="settings-row-label">Requests to collaborate</div>
-      <p className="settings-row-sub" style={{ margin: "6px 0 10px" }}>Reviewing a request only records that it was reviewed or that you contacted the requester. It does not grant access to a project or service.</p>
+      <p className="settings-row-sub" style={{ margin: "6px 0 10px" }}>Reviewing a request only records that it was reviewed or that you contacted the requester. It does not grant access to a bot or service.</p>
       {useRequests.length ? <div style={{ display: "grid", gap: 8 }}>
         {useRequests.map(request => <article key={request.request_id} style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10 }}>
           <div className="settings-row-label">{request.entry_label ?? request.entry_id}</div>
@@ -576,7 +576,7 @@ export function SpaceCoordinationPanel({ spaceId, session, canManage }: {
         <input className="form-input" type="date" min={new Date().toISOString().slice(0, 10)} value={expiresOn} disabled={busy}
           onChange={event => { setExpiresOn(event.target.value); changed(); }} />
       </label>
-      <div className="settings-row-sub">Without an expiry, the fact stays available to its selected audience until an owner or administrator unpublishes it. Expiry hides it from that audience; it does not grant or remove access to the underlying project or service.</div>
+      <div className="settings-row-sub">Without an expiry, the fact stays available to its selected audience until an owner or administrator unpublishes it. Expiry hides it from that audience; it does not grant or remove access to the underlying bot or service.</div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !capabilityKey.trim() || !label.trim()} onClick={() => void makePreview()}>Preview disclosure</button>
         {editingEntry && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={cancelEdit}>Cancel edit</button>}

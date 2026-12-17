@@ -4,10 +4,7 @@ import { fileURLToPath } from "node:url";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 
 // D03.W7 / D03.M4.1 copy lint: no user-visible "project" copy in the shell. The bot page must say "bot" with no
-// exceptions. Elsewhere the lint is a ratchet: the per-file counts below are the debt that exists today, and a
-// file may not gain new user-visible "project" copy. Delete an entry when its file is cleaned up; the test then
-// fails if the file regresses. Developer-mode copy (display-mode.ts developerOnly) is not yet excluded, so the
-// baseline covers it too.
+// exceptions. The baseline is zero: no shell file may carry user-visible "project" copy, developer-mode copy included.
 //
 // Scan rules: JSX text nodes, and quoted or template string literals that contain a space and the word
 // "project" (after removing ${...} interpolations, so identifiers like project.name do not count). Import and
@@ -16,32 +13,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 const SHELL_SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "apps/shell/src");
 const BOT_PAGE = "app/p/[slug]/(shell)/bots/page.tsx";
 
-const BASELINE: Record<string, number> = {
-  "components/discover/SpacesDiscover.tsx": 37,
-  "app/p/[slug]/(shell)/projects/[projectId]/page.tsx": 33,
-  "components/AssistantSidePanels.tsx": 25,
-  "components/ManagedRuntimeProfilesPanel.tsx": 17,
-  "components/SpaceCoordinationPanel.tsx": 8,
-  "components/ConnectorAliases.tsx": 6,
-  "components/WorkflowPlanComposer.tsx": 5,
-  "components/ProjectDecisionReviewPanel.tsx": 5,
-  "components/SpaceMemberOnboardingPanel.tsx": 4,
-  "components/ProjectComputersPanel.tsx": 4,
-  "components/ArchiveKeyRotationPanel.tsx": 3,
-  "components/CanvasContainer.tsx": 3,
-  "components/ProjectCoordinationProposalPanel.tsx": 3,
-  "components/spaces/SpacesMap.tsx": 3,
-  "components/ProjectCanvas.tsx": 2,
-  "components/AssistantVoicePanel.tsx": 2,
-  "components/ProjectMainRestartRecipesEditor.tsx": 2,
-  "components/WhatsAppMemberAccessPanel.tsx": 2,
-  "components/ExtensionAgentMaintenanceDelegation.tsx": 2,
-  "components/ProjectPullRequestPanel.tsx": 2,
-  "components/SpaceComputerPanel.tsx": 2,
-  "components/viewports/MicroAppCanvas.tsx": 2,
-  "components/workers/CreateWorker.tsx": 2,
-  "app/p/[slug]/(shell)/spaces/[spaceId]/departments/[departmentId]/page.tsx": 2,
-};
+// Empty: D03.W7 removed the recorded debt. Any user-visible "project" copy now fails the regression test.
+const BASELINE: Record<string, number> = {};
 
 const WORD = /\bprojects?\b/i;
 const JSX_TEXT = />([^<>{}]*)</g;

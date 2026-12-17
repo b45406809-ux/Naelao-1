@@ -43,10 +43,13 @@ export interface ProjectMemoryClientOptions {
    *  the authenticated run, never from model arguments. */
   userId?: string;
   threadId?: string;
+  /** D05.8.6: the customer this run answers in a customer chat. SpaceDO uses it to read and write
+   *  only that customer's facts (and never another customer's). Omit outside customer chats. */
+  contactId?: string;
 }
 
 function actorQuery(opts: ProjectMemoryClientOptions): string {
-  return `${opts.userId ? `&user_id=${encodeURIComponent(opts.userId)}` : ""}${opts.threadId ? `&thread_id=${encodeURIComponent(opts.threadId)}` : ""}`;
+  return `${opts.userId ? `&user_id=${encodeURIComponent(opts.userId)}` : ""}${opts.threadId ? `&thread_id=${encodeURIComponent(opts.threadId)}` : ""}${opts.contactId ? `&contact_id=${encodeURIComponent(opts.contactId)}` : ""}`;
 }
 
 export function roleRankFor(role?: string | number): number {

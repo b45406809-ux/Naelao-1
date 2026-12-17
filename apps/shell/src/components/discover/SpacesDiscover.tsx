@@ -312,7 +312,7 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
       setTemplateSetupUpdateValues(current => { const next = { ...current }; delete next[key]; return next; });
       setTemplateSetupUpdateClearedFields(current => { const next = { ...current }; delete next[key]; return next; });
       setTemplateSetupUpdateDataLossConfirmed(current => { const next = { ...current }; delete next[key]; return next; });
-      show("Template setup settings were updated. No project or provider resources were changed.");
+      show("Template setup settings were updated. No bot or provider resources were changed.");
     } catch (error) { show(`Setup update was not applied: ${error instanceof Error ? error.message : "request failed"}`); }
     finally { setTemplateSetupUpdateBusy(null); }
   }
@@ -341,8 +341,8 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
       setTemplateLifecyclePreviews(current => { const next = { ...current }; delete next[key]; return next; });
       setTemplateLifecycleConfirmed(current => { const next = { ...current }; delete next[key]; return next; });
       show(preview.operation === "detach"
-        ? "Template setup was detached. Generated Projects and extensions remain unchanged; check external provider billing separately."
-        : "Template setup was reattached. Existing Projects and extensions were not reinstalled.");
+        ? "Template setup was detached. Generated Bots and extensions remain unchanged; check external provider billing separately."
+        : "Template setup was reattached. Existing Bots and extensions were not reinstalled.");
     } catch (error) { show(`Template setup lifecycle update failed: ${error instanceof Error ? error.message : "request failed"}`); }
     finally { setTemplateLifecycleBusy(null); }
   }
@@ -368,14 +368,14 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
       setTemplateProjectCleanup(current => ({ ...current, [key]: { ...progress, phase: result.hasMore ? "partial" : "complete",
         cursor: result.nextCursor, result, error: undefined } }));
       show(result.hasMore
-        ? "Project archived. Workspace cleanup has more bounded pages; continue to finish it."
+        ? "Bot archived. Workspace cleanup has more bounded pages; continue to finish it."
         : result.providerDeletion && (result.providerDeletion.pending > 0 || result.providerDeletion.unresolved > 0)
-          ? `Project archived and workspace cleanup completed. ${result.providerDeletion.pending} provider cleanup item(s) remain pending; ${result.providerDeletion.unresolved} are retained or need review.`
-          : "Project archived and supported workspace cleanup completed. Provider connections, shared extensions, licenses, and external charges were not cancelled.");
+          ? `Bot archived and workspace cleanup completed. ${result.providerDeletion.pending} provider cleanup item(s) remain pending; ${result.providerDeletion.unresolved} are retained or need review.`
+          : "Bot archived and supported workspace cleanup completed. Provider connections, shared extensions, licenses, and external charges were not cancelled.");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "project cleanup request failed";
+      const message = error instanceof Error ? error.message : "bot cleanup request failed";
       setTemplateProjectCleanup(current => ({ ...current, [key]: { ...progress, phase: "retry", error: message } }));
-      show(`Project cleanup needs a retry: ${message}`);
+      show(`Bot cleanup needs a retry: ${message}`);
     }
   }
 
@@ -620,7 +620,7 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
           ? "The template is installed, but its singleton suggestion was not applied because duplicate active facts use those keys. Resolve the duplicates in Space Settings; existing owner policy was left unchanged."
           : result.coordinationSingletonPolicyApplication?.status === "retry_in_settings"
             ? "The template is installed, but its singleton suggestion could not be saved. Review it in Space Settings; existing owner rules remain unchanged."
-            : "Template installed. Review each Project runtime result below; recovery will not repeat template activation.");
+            : "Template installed. Review each Bot runtime result below; recovery will not repeat template activation.");
         return;
       }
       if (result.coordinationSingletonPolicyApplication?.status === "active_duplicates") {
@@ -1205,8 +1205,8 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
               })()}
               {item.status === "version_mismatch" && <p role="alert" style={{ marginLeft: 12 }}>A different version is already installed. This import flow will not replace an installed version; review the supported update path first.</p>}
             </li>)}</ul> : <p>None required</p>}
-            <strong>Project runtimes</strong>
-            {activationReview.preview.runtime_requirements.length ? <ul>{activationReview.preview.runtime_requirements.map(item => <li key={`${item.project_id}:${item.runtime_id}`}>{item.project_id} · {item.runtime_id}: {item.status === "installable" ? "will install after approval" : item.status} ({item.reason}){item.required ? item.status === "installable" ? " · required" : " · required; install is blocked" : " · optional; omitted from this install"}{item.project_slots_required !== undefined && item.project_slots_limit !== undefined ? ` · ${item.project_slots_required} of ${item.project_slots_limit} project container slots planned` : ""}{item.resources ? ` · ${item.resources.cpu_cores} CPU cores / ${item.resources.memory_mb} MiB combined declared resources` : ""}</li>)}</ul> : <p>None declared</p>}
+            <strong>Bot runtimes</strong>
+            {activationReview.preview.runtime_requirements.length ? <ul>{activationReview.preview.runtime_requirements.map(item => <li key={`${item.project_id}:${item.runtime_id}`}>{item.project_id} · {item.runtime_id}: {item.status === "installable" ? "will install after approval" : item.status} ({item.reason}){item.required ? item.status === "installable" ? " · required" : " · required; install is blocked" : " · optional; omitted from this install"}{item.project_slots_required !== undefined && item.project_slots_limit !== undefined ? ` · ${item.project_slots_required} of ${item.project_slots_limit} bot container slots planned` : ""}{item.resources ? ` · ${item.resources.cpu_cores} CPU cores / ${item.resources.memory_mb} MiB combined declared resources` : ""}</li>)}</ul> : <p>None declared</p>}
             <strong>Connections to set up</strong>
             {activationReview.preview.setup_credentials.length ? <ul>{activationReview.preview.setup_credentials.map(item => <li key={item.name}>{item.name}{item.required ? " (required)" : " (optional)"}: {item.description}</li>)}</ul> : <p>None required</p>}
             {activationReview.preview.setup_fields.length > 0 && <section style={{ borderTop: "1px solid var(--border)", marginTop: 10, paddingTop: 10 }}>
@@ -1276,7 +1276,7 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
                   ...Object.entries(defaults.enabled ?? {}).map(([channel, available]) => `${channel}: ${available ? "available by default" : "unavailable by default"}`),
                   ...(defaults.phonePrompt ? [`phone setup prompt: ${defaults.phonePrompt}`] : []),
                 ];
-                return settings.length ? <li key={scope}>{scope === "spaceAssistant" ? "Space Assistant" : "Project Assistants"}: {settings.join("; ")}</li> : null;
+                return settings.length ? <li key={scope}>{scope === "spaceAssistant" ? "Space Assistant" : "Bot Assistants"}: {settings.join("; ")}</li> : null;
               })}</ul>
               : <p>No template channel defaults; platform defaults apply.</p>}
             <p>These preferences do not connect provider accounts, provision phone numbers or email addresses, or authorize spending. You can review connections and change channel preferences after installation.</p>
@@ -1286,9 +1286,9 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
             </li>)}</ul> : <p>None declared</p>}
             {(activationReview.preview.extension_requirements.knowledge.length > 0 || activationReview.preview.extension_requirements.actions.length > 0) && <section style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, margin: "8px 0" }}>
               <strong>Signed package knowledge and action requirements</strong>
-              <p style={{ margin: "4px 0", color: "var(--text3)" }}>These references are checked against the exact trusted package declarations. You can record which declared collection you intend to grant in each new Project. This is only a setup choice: activation creates no Knowledge grant. After activation, publish that exact collection in each Project and explicitly save Project access; the server rechecks the active signed declaration and current publication then. Unselected IDs remain empty. Provider connections and other permissions remain separate approvals.</p>
+              <p style={{ margin: "4px 0", color: "var(--text3)" }}>These references are checked against the exact trusted package declarations. You can record which declared collection you intend to grant in each new Bot. This is only a setup choice: activation creates no Knowledge grant. After activation, publish that exact collection in each Bot and explicitly save Bot access; the server rechecks the active signed declaration and current publication then. Unselected IDs remain empty. Provider connections and other permissions remain separate approvals.</p>
               {activationReview.preview.extension_requirements.knowledge.some(item => item.access === "owner_published_external") && <div style={{ display: "grid", gap: 10, margin: "10px 0" }}>
-                <strong>Project Knowledge choices</strong>
+                <strong>Bot Knowledge choices</strong>
                 {activationReview.preview.projects.map(project => <fieldset key={project.project_id} style={{ border: "1px solid var(--border)", borderRadius: 6, padding: 8 }}>
                   <legend>{project.project_name}</legend>
                   {activationReview.preview.extension_requirements.knowledge.filter(item => item.access === "owner_published_external").map(item => {
@@ -1341,8 +1341,8 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
                 </select>
               </label>)}
             </section>}
-            {activationReview.preview.runtime_profiles?.length ? <section aria-label="Project runtime profile preview" style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, margin: "8px 0" }}>
-              <strong>Project runtime profiles</strong>
+            {activationReview.preview.runtime_profiles?.length ? <section aria-label="Bot runtime profile preview" style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, margin: "8px 0" }}>
+              <strong>Bot runtime profiles</strong>
               <p style={{ margin: "4px 0", color: "var(--text3)" }}>The approved image and size are applied only after you approve installation. Runtime allocation and usage are subject to the Space plan and current runtime controls.</p>
               <ul>{activationReview.preview.runtime_profiles.map(item => <li key={`${item.project_index}:${item.project_id}`}>
                 <strong>{item.project_id}</strong> · {item.status === "selected" ? "selected" : item.status === "downgraded" ? "default runtime will be kept" : "blocked"}
@@ -1352,7 +1352,7 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
                 {item.reason && item.status === "downgraded" ? ` · ${item.reason}` : ""}
               </li>)}</ul>
             </section> : null}
-            {activationReview.runtimeProfileOutcome && <section aria-label="Project runtime profile results" style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, margin: "8px 0" }}>
+            {activationReview.runtimeProfileOutcome && <section aria-label="Bot runtime profile results" style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, margin: "8px 0" }}>
               <strong>Runtime profile results</strong>
               <ul>{activationReview.runtimeProfileOutcome.applied.map(item => <li key={item.project_id}>
                 <strong>{item.project_label}</strong> · {item.image_profile} / {item.size_profile} · {item.status === "applied" ? "applied" : "needs retry"}
@@ -1426,7 +1426,7 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
         </form>
       </Modal>
 
-      <Modal open={knowledgeSetupProjects !== null} onClose={() => setKnowledgeSetupProjects(null)} title="Finish Project Knowledge setup"
+      <Modal open={knowledgeSetupProjects !== null} onClose={() => setKnowledgeSetupProjects(null)} title="Finish Bot Knowledge setup"
         footer={<Button variant="secondary" onClick={() => {
           const spaceId = knowledgeSetupProjects?.spaceId;
           setKnowledgeSetupProjects(null);
@@ -1435,9 +1435,9 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
             window.location.assign(`/p/${product.slug}/spaces/${encodeURIComponent(spaceId)}?next=settings`);
           }
         }}>Continue to Space</Button>}>
-        <p>The template is installed. Space-shared channel extensions receive no Project Knowledge by default.</p>
+        <p>The template is installed. Space-shared channel extensions receive no Bot Knowledge by default.</p>
         {knowledgeSetupProjects?.projectIds.length ? <>
-          <p>For each Project, add and index documents, publish a collection with an ID declared by the signed package, then explicitly grant that collection in the Project&apos;s Space-shared channel access controls. Only current published collections can be granted.</p>
+          <p>For each Bot, add and index documents, publish a collection with an ID declared by the signed package, then explicitly grant that collection in the Bot&apos;s Space-shared channel access controls. Only current published collections can be granted.</p>
           <ul>
           {knowledgeSetupProjects.projectIds.map((projectId, index) => (
             <li key={projectId}>
@@ -1450,7 +1450,7 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
             </li>
           ))}
           </ul>
-        </> : <p role="status">Activation did not return a valid Project ID, so there is no safe Project link to open and no Knowledge grant was created. Continue to Space settings to review the installed template and open its Projects.</p>}
+        </> : <p role="status">Activation did not return a valid Bot ID, so there is no safe Bot link to open and no Knowledge grant was created. Continue to Space settings to review the installed template and open its Bots.</p>}
       </Modal>
       <Modal open={templateStatusSpace !== null} onClose={() => setTemplateStatusSpace(null)} title={`Template status · ${templateStatusSpace?.name ?? "Space"}`} width={760}
         footer={<Button variant="secondary" onClick={() => setTemplateStatusSpace(null)}>Close</Button>}>
@@ -1481,7 +1481,7 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
                   {record.source_update.added_required_extensions.length > 0 && <><dt>New dependencies</dt><dd style={{ margin: 0 }}>{record.source_update.added_required_extensions.join(", ")}</dd></>}
                   {record.source_update.removed_required_extensions.length > 0 && <><dt>Removed dependencies</dt><dd style={{ margin: 0 }}>{record.source_update.removed_required_extensions.join(", ")}</dd></>}
                   {record.source_update.changed_required_extension_versions.length > 0 && <><dt>Dependency versions</dt><dd style={{ margin: 0 }}>{record.source_update.changed_required_extension_versions.map(change => `${change.extension_id}: ${change.installed_version ?? "unpinned"} → ${change.source_version ?? "unpinned"}`).join("; ")}</dd></>}
-                  {record.source_update.setup_migration_available && <><dt>Setup migration</dt><dd style={{ margin: 0 }}>A signed migration matches this exact installed artifact and setup schema. It changes setup values only; price, permissions, dependencies, project code and provider resources are unchanged.</dd></>}
+                  {record.source_update.setup_migration_available && <><dt>Setup migration</dt><dd style={{ margin: 0 }}>A signed migration matches this exact installed artifact and setup schema. It changes setup values only; price, permissions, dependencies, bot code and provider resources are unchanged.</dd></>}
                 </>}
                 {record.source_update?.setup_migration_available && templateStatusSpace && (() => {
                   const key = templateUpdateKey(templateStatusSpace.id, record.blueprint_id);
@@ -1495,12 +1495,12 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
                       {templateSetupUpdateBusy === key ? "Checking migration…" : "Review setup migration"}
                     </Button> : <>
                       <strong>Review setup fields · {preview.installed_listing_id} → {preview.source_listing_id}</strong>
-                      <p style={{ margin: "4px 0 8px", color: "var(--text3)" }}>The preview is read-only. Existing values are retained or moved by the signed migration. Fill any new required fields, then choose Apply to update this installation's setup schema and provenance. No project code or provider resources change, and automatic rollback is not available.</p>
+                      <p style={{ margin: "4px 0 8px", color: "var(--text3)" }}>The preview is read-only. Existing values are retained or moved by the signed migration. Fill any new required fields, then choose Apply to update this installation's setup schema and provenance. No bot code or provider resources change, and automatic rollback is not available.</p>
                       <strong>Signed migration actions</strong>
                       {preview.setup_migration_operations.length ? <ul>{preview.setup_migration_operations.map((operation, index) => <li key={`${operation.kind}:${index}`}>
                         {operation.kind === "rename" ? `Move ${operation.fromProjectId}.${operation.fromFieldId} to ${operation.toProjectId}.${operation.toFieldId}` :
                           operation.kind === "drop" ? `Discard saved value ${operation.projectId}.${operation.fieldId}` : `Set a default for ${operation.projectId}.${operation.fieldId}`}
-                      </li>)}</ul> : <p>Fields with matching project and field IDs retain their saved values. No explicit field migration actions.</p>}
+                      </li>)}</ul> : <p>Fields with matching bot and field IDs retain their saved values. No explicit field migration actions.</p>}
                       {preview.setup_schema_groups.map(group => <fieldset key={group.project_id} style={{ border: 0, padding: 0, margin: "10px 0" }}>
                         <legend style={{ fontWeight: 600 }}>{group.project_name}</legend>
                         {group.fields.filter(field => isBlueprintSetupFieldVisible(group.fields, field, values[group.project_id] ?? {})).map(field => <TemplateSetupInput
@@ -1542,7 +1542,7 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
                   </div>;
                 })()}
                 <dt>Required extensions</dt><dd style={{ margin: 0 }}>{record.required_extension_ids.length ? record.required_extension_ids.join(", ") : "None recorded"}</dd>
-                <dt>Generated projects</dt><dd style={{ margin: 0 }}>
+                <dt>Generated bots</dt><dd style={{ margin: 0 }}>
                   {safeTemplateProjectIds(record.project_ids).length ? <ul style={{ margin: 0, paddingLeft: 18 }}>
                     {safeTemplateProjectIds(record.project_ids).map((projectId, index) => (
                       <li key={projectId}>
@@ -1559,8 +1559,8 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
                               Review archive and workspace cleanup
                             </Button>
                           </div>;
-                          if (cleanup.phase === "review") return <aside style={{ marginTop: 8, padding: 10, border: "1px solid var(--border)", borderRadius: 8 }} aria-label={`Review cleanup for generated Project ${projectId}`}>
-                            <strong>Archive this generated Project and clean its workspace?</strong>
+                          if (cleanup.phase === "review") return <aside style={{ marginTop: 8, padding: 10, border: "1px solid var(--border)", borderRadius: 8 }} aria-label={`Review cleanup for generated Bot ${projectId}`}>
+                            <strong>Archive this generated Bot and clean its workspace?</strong>
                             <p style={{ margin: "6px 0", color: "var(--text3)" }}>
                               This archives Project <code>{projectId}</code> and starts bounded, retryable cleanup of supported project workspace data, runtime state, private-state backups, and project-scoped provider artifacts. Unsupported opaque provider snapshots may be retained for review.
                             </p>
@@ -1572,7 +1572,7 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
                                 ...current,
                                 [cleanupKey]: { ...cleanup, confirmed: event.target.checked },
                               }))} />
-                              <span>I understand that this will archive this Project and begin destructive workspace cleanup.</span>
+                              <span>I understand that this will archive this Bot and begin destructive workspace cleanup.</span>
                             </label>
                             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                               <Button disabled={!cleanup.confirmed || !creds} onClick={() => void runTemplateGeneratedProjectCleanup(record, projectId)}>Archive and clean workspace</Button>
@@ -1581,7 +1581,7 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
                               })}>Cancel</Button>
                             </div>
                           </aside>;
-                          if (cleanup.phase === "running") return <p role="status" style={{ margin: "6px 0", color: "var(--text3)" }}>Project archived; processing a bounded workspace cleanup page…</p>;
+                          if (cleanup.phase === "running") return <p role="status" style={{ margin: "6px 0", color: "var(--text3)" }}>Bot archived; processing a bounded workspace cleanup page…</p>;
                           if (cleanup.phase === "partial") return <div role="status" style={{ marginTop: 8 }}>
                             <p style={{ margin: "4px 0", color: "var(--text3)" }}>Project is archived. {cleanup.serverStatus
                               ? `${cleanup.serverStatus.cleanupPage} cleanup page(s) are recorded; more remain in the durable server cursor.`
@@ -1590,7 +1590,7 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
                           </div>;
                           if (cleanup.phase === "retry") return <div role="alert" style={{ marginTop: 8 }}>
                             <p style={{ margin: "4px 0", color: "var(--text3)" }}>{cleanup.serverStatus
-                              ? `Project is archived; server cleanup is ${cleanup.serverStatus.status} at ${cleanup.serverStatus.phase} after ${cleanup.serverStatus.cleanupPage} page(s). Retry resumes from its durable cursor.`
+                              ? `Bot is archived; server cleanup is ${cleanup.serverStatus.status} at ${cleanup.serverStatus.phase} after ${cleanup.serverStatus.cleanupPage} page(s). Retry resumes from its durable cursor.`
                               : `Cleanup did not return a final result: ${cleanup.error ?? "retry required"}. The server keeps a durable cursor; retry is safe.`}</p>
                             <Button disabled={!creds} onClick={() => void runTemplateGeneratedProjectCleanup(record, projectId)}>Retry cleanup</Button>
                           </div>;
@@ -1615,8 +1615,8 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
                 <strong>Template setup lifecycle</strong>
                 <p style={{ margin: "4px 0 8px", color: "var(--text3)" }}>
                   {record.lifecycle_state === "detached"
-                    ? `The setup link was detached${record.detached_by ? ` by ${record.detached_by}` : ""}${record.detached_at ? ` on ${new Date(record.detached_at).toLocaleString()}` : ""}. Saved setup values, Projects, extensions, Knowledge grants, provider resources, licenses, and charges were left as they were.`
-                    : "Detaching removes this Space Template setup link and its pending setup draft. Saved setup values, generated Projects, extensions, Project Knowledge grants, provider resources, licenses, and charges are preserved and are not changed here."}
+                    ? `The setup link was detached${record.detached_by ? ` by ${record.detached_by}` : ""}${record.detached_at ? ` on ${new Date(record.detached_at).toLocaleString()}` : ""}. Saved setup values, Bots, extensions, Knowledge grants, provider resources, licenses, and charges were left as they were.`
+                    : "Detaching removes this Space Template setup link and its pending setup draft. Saved setup values, generated Bots, extensions, Bot Knowledge grants, provider resources, licenses, and charges are preserved and are not changed here."}
                 </p>
                 <Link href={`/p/${encodeURIComponent(product.slug)}/discover`} onClick={() => setActiveSpace(templateStatusSpace.id, templateStatusSpace.name)}>
                   Review extensions in this Space
@@ -1632,11 +1632,11 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
                       <strong>{preview.operation === "detach" ? "Detachment preview" : "Reattachment preview"}</strong>
                       <p style={{ margin: "4px 0 8px", color: "var(--text3)" }}>
                         {preview.operation === "detach"
-                          ? "This only detaches setup management and deletes a pending setup draft. Saved setup values remain. It does not delete Projects or uninstall extensions, revoke their grants, cancel provider resources, or stop external recurring charges."
-                          : "This reconnects setup management for this recorded installation. It does not recreate Projects, reinstall extensions, restore deleted drafts, or change provider or billing state."}
+                          ? "This only detaches setup management and deletes a pending setup draft. Saved setup values remain. It does not delete Bots or uninstall extensions, revoke their grants, cancel provider resources, or stop external recurring charges."
+                          : "This reconnects setup management for this recorded installation. It does not recreate Bots, reinstall extensions, restore deleted drafts, or change provider or billing state."}
                       </p>
                       <dl style={{ display: "grid", gridTemplateColumns: "minmax(130px,auto) minmax(0,1fr)", gap: "4px 12px", fontSize: 12 }}>
-                        <dt>Generated Projects</dt><dd style={{ margin: 0 }}>{preview.generated_project_ids.length ? preview.generated_project_ids.join(", ") : "None recorded"}</dd>
+                        <dt>Generated Bots</dt><dd style={{ margin: 0 }}>{preview.generated_project_ids.length ? preview.generated_project_ids.join(", ") : "None recorded"}</dd>
                         <dt>Required extensions</dt><dd style={{ margin: 0 }}>{preview.required_extension_ids.length ? preview.required_extension_ids.join(", ") : "None recorded"}</dd>
                         <dt>Separate provider billing</dt><dd style={{ margin: 0 }}>Not queried or changed; check each provider connection and license.</dd>
                       </dl>
@@ -1644,8 +1644,8 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
                         <input type="checkbox" checked={templateLifecycleConfirmed[key] === true}
                           onChange={event => setTemplateLifecycleConfirmed(current => ({ ...current, [key]: event.target.checked }))} />
                         <span>{preview.operation === "detach"
-                          ? "I approve detaching this template setup link, deleting any pending setup draft, and preserving saved setup values, Projects, extensions, grants, and external provider or billing state."
-                          : "I approve reattaching setup management only; no Projects, extensions, or provider resources will be created."}</span>
+                          ? "I approve detaching this template setup link, deleting any pending setup draft, and preserving saved setup values, Bots, extensions, grants, and external provider or billing state."
+                          : "I approve reattaching setup management only; no Bots, extensions, or provider resources will be created."}</span>
                       </label>
                       <Button onClick={() => void confirmTemplateInstallationLifecycle(record)} disabled={templateLifecycleBusy === key || templateLifecycleConfirmed[key] !== true}>
                         {templateLifecycleBusy === key ? "Saving…" : preview.operation === "detach" ? "Detach template setup" : "Reattach template setup"}
