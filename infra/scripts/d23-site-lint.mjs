@@ -40,6 +40,7 @@ export function checkLinks(html, siteFiles) {
     const path = href.split(/[?#]/)[0].replace(/^\//, "");
     const candidates = [path, `${path}index.html`, `${path}/index.html`, `${path}.html`];
     if (path === "" ) continue;
+    if (path.startsWith("api/")) continue; // Pages Functions live in sites/functions, outside the static site
     if (!candidates.some((c) => siteFiles.has(c))) findings.push({ kind: "link", href, reason: "target not in site" });
   }
   return findings;
