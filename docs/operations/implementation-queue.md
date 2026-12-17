@@ -15,6 +15,13 @@
 
 Reading the table: `closed` means T0 tests seen failing, code wired into its real caller, suites green, pushed. `verify` marks W1 leaves recorded closed in earlier passes that are still being re-run against their tests; D08 and D08b were re-verified on 2026-12-16 (D08b.8.4, the fixture site, is built and passing, so the CLAUDE.md resume pointer is stale). Most staging-evidence items earlier recorded as Blocked are workable: spec §9.1 (owner, 2026-12-16) authorizes staging deploys, staging flags, synthetic example.com accounts and live staging tests.
 
+### 2026-12-17 — D23 — Founding Member checkout (owner request, strategy doc `docs/strategy/naelao-master-business-strategy.md` §2, §15)
+Evidence: local only (30/30 d23 tests incl. new `d23-founding-checkout.test.ts`; site lint 0 findings). Not deployed, no D1 write, no Whop account touched.
+Change: `/founding` offer page (no script, honest "under development" copy, $15 one-time, cap 100); `/api/founding-checkout` (cap-aware, records start, 303 to `WHOP_FOUNDING_CHECKOUT_URL`, otherwise `/founding-soon`); `/api/whop-webhook` (Whop signature scheme from docs.whop.com, 5-minute replay window, idempotent on `pay_` id, refund marks `refunded`); `sites/schema/founding.sql`; `/founding-soon`, `/founding-full`; nav link and sitemap entry.
+Ruling: Terms (access period, included usage, refunds) are shown as "to be confirmed before checkout opens" — they are the owner's facts and §2 says to publish them before taking payment — cost if wrong: edit `founding.html`.
+Ruling: Checkout fails closed to `/founding-soon` until the URL secret is set, so a deploy cannot take money by accident — cost if wrong: none.
+Blocked: owner supplies (1) Whop product/plan and checkout URL, (2) webhook secret `ws_...`, (3) access period, usage and refund terms. Then: apply `sites/schema/founding.sql` remotely, set `WHOP_FOUNDING_CHECKOUT_URL`, `WHOP_WEBHOOK_SECRET` on Pages `naelao-site`, deploy from `sites/`, run one Whop sandbox payment. UNVERIFIED until then: refund payload field names and the buyer-email field in the payment object.
+
 ### 2026-12-16 — D23 — contact address is owner@naelao.com, not hello@ (owner instruction)
 Evidence: live production (every naelao.com page serves owner@naelao.com and none serves hello@); site lint 0 findings on both sites; 18/18 d23 tests.
 Change: only owner@naelao.com is registered as a mailbox, so every `mailto:` and visible address on sites/naelao-com and sites/intel now uses it. naelao.com was redeployed (deployment da20a8b2).
