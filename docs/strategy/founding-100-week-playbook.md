@@ -205,6 +205,17 @@ Always say you're the founder when you mention naelao. Never pretend to be a hap
 
 **Daily post:** scoreboard + one real thing (screenshot or 20 s screen recording). Quote-post each new founder (with their OK).
 
+#### 7 daily X posts
+Put `naelao.com/founding` in the **first reply**, not in the post. Replace each N with the real number that day.
+
+- **Day 1:** I'm building naelao alone: an AI crew that runs a small agency while you approve what matters. If 100 people pay $15 once, I can finish it in weeks, not months. The $15 comes back as AI credit. Founders: 0/100. Link below 👇
+- **Day 2:** Day 2: N/100 founders. Thank you to every one of you. Today I'm messaging 150 clipping and UGC agencies. If you run one, what's the most annoying part of paying clippers?
+- **Day 3:** Day 3: N/100. Here's the crew catching 209k botted views before a clipper gets paid. Simulated for now, building it for real. [20-second screen recording]
+- **Day 4:** Day 4: N/100. Someone asked if this is a scam. Fair question. You pay $15, it comes back as $15 of credit, and you get a full refund until 14 days after your invite. I'm one person building in public.
+- **Day 5:** Day 5: N/100. Founder #N said: "[their quote]". If you backed naelao, one share today would mean a lot.
+- **Day 6:** Day 6: N/100. Honest numbers: N checkout clicks, N paid. What I changed today: [one real change]. Building in public means showing the slow days too.
+- **Day 7:** Last call. N/100 founders in one week. Thank you, all of you. The next spots go to whoever wants to help shape it first. Link below 👇
+
 ### Reddit (target: 10–15 comments a day, 1 post every 2–3 days)
 Reddit hates ads and loves help. Accounts with no history that post links get removed, so **comment for 1–2 days before you post**.
 - **Subreddits:** r/UGCcreators, r/socialmediamarketing, r/agency, r/SMMA (check it's active), r/Entrepreneur, r/EntrepreneurRideAlong, r/SideProject, r/microsaas, r/smallbusiness, r/content_marketing. Read each sidebar; some allow self-promotion only in weekly threads — use those.
