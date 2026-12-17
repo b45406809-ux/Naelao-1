@@ -173,6 +173,63 @@ Hormozi: urgency must be real. Use a real reason.
 
 ---
 
+## Comment marketing: X, Reddit, Facebook (every day, 1–2 hours)
+
+Comments are free reach. The rule on all three: **be the most useful reply in the thread, and let your profile do the selling.**
+Always say you're the founder when you mention naelao. Never pretend to be a happy customer.
+
+### The 3 comment types (rotate them)
+1. **Value comment (80%)**: answer the question better than anyone else. No link.
+2. **Story comment (15%)**: "I ran into this too — I'm building a tool for it, here's what I learned: …". No link unless asked.
+3. **Direct mention (5%)**: only where someone asks for a tool or the rules allow it: "Disclosure: I'm the founder. I'm building naelao for exactly this — simulated demo at naelao.com/#showroom."
+
+### X (target: 30–50 replies a day)
+**Setup (once):**
+- Bio: "Building naelao alone: an AI crew that runs your agency, you approve what matters. Founders: N/100 → naelao.com"
+- Pin the launch thread (below). Update N daily. Put the link in your **first reply**, not the main post (link posts are widely reported to get less reach).
+
+**Launch thread (Day 1, pin it):**
+> 1/ I'm trying to get 100 people to pay me $15 so I can finish my AI startup faster. Here's the deal 🧵
+> 2/ naelao: pick an agency template (clipping & UGC, or marketing). A crew of 6 AI teammates finds clients, makes content, checks the work, preps payouts. Nothing goes out and no money moves without your OK.
+> 3/ Example: the crew flags 209k botted views before you pay a clipper. [screenshot]
+> 4/ It's under development. The demo is simulated, but you can click through two full agencies.
+> 5/ $15 once → comes back as $15 AI credit. 12 months no subscription fee from launch. Full refund till 14 days after your invite. 100 spots.
+> 6/ Founders so far: 0/100. I'll post the count every day. Link below 👇
+
+**Where to reply:** search `"clipping agency"`, `"UGC"`, `"content rewards"`, `"SMMA"`, `"whop"`, `#buildinpublic`; turn on notifications for 20 accounts in those niches and reply in the first 10 minutes of their posts (early replies get seen most).
+
+**Reply templates:**
+- Under "clippers are botting views": "The tell is usually the curve: a big jump in under an hour from countries the account never reaches. Pay on views that are still there after 24–48 h, not raw views."
+- Under "agency owners are burnt out": "Most of the week is repeat work between 6 tools: briefs, checking, reports, invoices. Automate the checking first, keep the approving."
+- Under build-in-public posts: "Love this. I'm on day N of getting 100 founders at $15 for my AI agency tool — N/100 so far. What got you your first 10?"
+
+**Daily post:** scoreboard + one real thing (screenshot or 20 s screen recording). Quote-post each new founder (with their OK).
+
+### Reddit (target: 10–15 comments a day, 1 post every 2–3 days)
+Reddit hates ads and loves help. Accounts with no history that post links get removed, so **comment for 1–2 days before you post**.
+- **Subreddits:** r/UGCcreators, r/socialmediamarketing, r/agency, r/SMMA (check it's active), r/Entrepreneur, r/EntrepreneurRideAlong, r/SideProject, r/microsaas, r/smallbusiness, r/content_marketing. Read each sidebar; some allow self-promotion only in weekly threads — use those.
+- **Find threads:** sort by *New* and *Rising*; search "clipping", "UGC rates", "clients", "agency tools", "botted views", "how do you pay clippers".
+- **Comment templates:**
+  - "How do you price UGC?" → give a real breakdown (base fee per video, usage-rights fee per month, whitelisting extra), then: "I'm building a tool that tracks usage-rights end dates for this reason — happy to share the checklist."
+  - "How do I get clients for my agency?" → give 3 concrete steps (niche down, 20 personal emails a day with a free sample, case study from client 1). No link.
+  - Someone asks for a tool → "Disclosure: I'm the founder. naelao is under development; here's a simulated demo of the clipping workflow: naelao.com/#showroom. Founding spots are $15 and refundable if you want in early."
+- **Posts (every 2–3 days):** the "botted views checklist" (Day 3) and "Day N of getting 100 founders at $15 — what's working" in r/SideProject / r/EntrepreneurRideAlong. Reply to **every** comment on your posts within the first 2 hours.
+
+### Facebook (target: 10 comments a day in groups, 1 group post every 2 days)
+Facebook groups are where many small agency owners, UGC creators and local marketers actually talk.
+- **Join 10–15 groups:** search "UGC creators", "SMMA", "social media managers", "digital marketing agency owners", "Whop", "clipping", "freelance video editors", "AI tools for business". Prefer active groups (posts every day) with 5k–200k members. Answer the join questions honestly.
+- **Comment the same way as Reddit**: answer questions in full, no links. Facebook groups are slower, so a great comment keeps getting seen for days.
+- **Group post (only where promo is allowed or in promo-day threads):**
+  > Solo founder here. I'm building an AI crew for small agencies (clipping, UGC, marketing): it checks submissions for fake views, tracks budgets, drafts reports and preps payouts — you just approve. It's under development; you can click a simulated demo at naelao.com/#showroom. I'm looking for 100 founding members at $15 (comes back as credit, refundable). Would love brutal feedback even if it's not for you.
+- **Your own profile:** post the founder story with the scoreboard (friends and friends-of-friends are Day 1 money). Make the post public so it can be shared.
+- **Messenger:** anyone who comments "interested" or asks a question → reply in the thread **and** send a friendly DM.
+
+### Comment tracker (add to the daily tracker)
+| Day | X replies | Reddit comments | FB comments | Posts | Profile visits / clicks | Paid from comments |
+|---|---|---|---|---|---|---|
+
+---
+
 ## Hormozi checklist (read every morning)
 
 - [ ] Did 100+ outreach actions today (warm + cold + comments).
