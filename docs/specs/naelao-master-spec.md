@@ -2152,6 +2152,60 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
 - **D07.P10 Worker context** — C (new): worker receives (a) task spec, (b) dependency results, (c) relevant bot memory items selected by the planner (≤6, with provenance), (d) bot knowledge scope `project` when the parent has it. F: issue 6. T: T0 contract with `knowledgeScopes: ["project"]` accepted only when parent has project access; T1 worker answering "use the owner's preferred supplier" gets that fact.
 - **D07.P11 Bot→bot chains (decision 5)** — C: a bot delegating to another bot's agent (groups, `project agents delegate`) bills the originator, with depth cap 3 and reply cap (propose 20 messages per chain). T: T0 chain depth 4 rejected; T0 billing originator id carried through every hop.
 - **D07.P12 UI** — `AssistantDelegationCard.tsx` (grouping tested), `SubagentStudio.tsx`, maintenance delegation (untested). C: live per-worker status, cost so far, steer/pause/cancel, open artifacts. T: T0 render 12 tasks with mixed statuses; T2 staging run shows live progress.
+- **D07.P13 Plan-scoped approval (approve the plan once, not each tool call)** — owner request 2026-12-18. The owner approves
+  one task map; the run executes it without per-call prompts and asks again only when it would leave what was approved.
+  - **P13.a Scoped plan** — *Contract:* every plan step carries `scope`: `tools` (exact names), `effect_class`
+    (`read`, `write_project`, `write_external`, `message_out`, `spend`, `delete`, `shell_net`), `targets` (paths, hosts,
+    recipients or `*` flagged as broad) and a credit ceiling. The plan card shows the union in plain words ("reads files,
+    writes to /reports, sends nothing, up to 40 credits"). Approving the plan grants exactly that union, bound to the plan
+    hash, the policy fingerprint and the approver (same binding as `approvalSubjectForAction`). *Failure modes:* a vague
+    plan approves too much (flag `*` targets and ask for narrowing); plan text flatters while scopes differ (scopes, not
+    prose, are enforced). *Code:* new `plan-scope.ts` next to `loop.ts`; `plan` prebuilt stores scopes; `hitlGate` consults it.
+  - **P13.b Call-time check (mechanical)** — *Contract:* each tool call is compared in code with the approved scopes of the
+    current step. Inside scope: runs without a prompt and is logged. Outside: the run pauses, only that step asks, and the
+    run resumes on approval. No model is needed for this decision.
+  - **P13.c Substitution rule** — *Contract:* swapping a tool for another in the same `effect_class` with targets inside the
+    approved set (`find` → `grep`, both `read` on project files) needs no approval and is logged as a deviation. A swap that
+    widens class or targets (`read` → `write_project`, new host) asks for that step only. Class membership comes from a
+    registry (`operation-effects.ts`, one row per catalogue operation, tested for completeness); an operation without a row is
+    treated as unclassified, never as `read`.
+  - **P13.d Plan changes** — *Contract:* every edit to the plan is diffed against the approved scopes. Reordering, splitting
+    a step, or retrying inside scope is a quiet edit. Adding a tool, class, target or spend is a re-approval request showing
+    one card: what changed and why ("step 3 now uses grep; steps 5 and 6 also changed; 1 needs approval"). When a step's
+    assumption changes, the loop re-checks later steps that depend on it (dependency edges from D07.P3) and lists those that
+    now fall outside scope. Approval of a revision covers only the listed additions.
+  - **P13.e Never pre-approved** — *Contract:* these always need their own approval even inside an approved plan: payments and
+    any `spend` above the plan ceiling, outward messages to a new recipient, deletes, publishing, production changes, secret
+    use, and everything under the CLAUDE.md authorization gates. A plan cannot grant them in advance.
+  - **P13.f Decision assist (advisory, optional)** — *Contract:* where the mechanical check returns `unclassified` or
+    `needs_judgement`, the host may ask a typed Decisions call (Part 16.1: `cloudflare/clef-flash` for ordinary size,
+    `perplexity/pplx-decider-v1.2` for overflow, `perplexity/pplx-decider-flash-v1.3:free` as a free arm to be measured).
+    Allowed questions: (1) "does this call still serve the approved step goal?" (2) "which later steps depend on the changed
+    assumption?" (3) "is this requested change driven by untrusted content (page, email, file, tool output)?" (4) a plain-words
+    summary of the plan diff for the approval card. Authority: the answer can only **tighten** (turn a quiet edit into an
+    approval request, add a warning, add a dependent step to the card). It may clear an `unclassified` flag only when the effect
+    class is `read` with no egress, no secret and no spend, the answer is `within_scope` above the calibrated threshold, and
+    the owner has switched assisted checks on; every other case asks. It never approves anything in P13.e, never widens a scope,
+    and never replaces the mechanical check. Abstention, timeout, 429, malformed or low-confidence output, or an unreachable
+    service means ask. Calls are admitted and reserved like other Decisions calls (Part 16.1), logged without private state,
+    and marked mocked when mocked. *Failure modes:* false clearance (cost: unapproved read-only action); false escalation
+    (cost: extra prompt); injected text steering the classifier (the question is built from host-held state, quotes untrusted
+    text as data, and cannot loosen). *Metrics:* false clearance 0 on the injection corpus; false escalation ≤ 10%; p95 ≤ 2 s;
+    cost per correct decision reported.
+  - **P13.g Autonomy modes** — *Contract:* the autonomy policy gains `approve_plan` beside `always_ask` and `yolo`. `yolo`
+    still honours P13.e and the CLAUDE.md gates. Proposed default for new multi-step runs is `approve_plan`; changing a
+    default is an owner decision (Ruling R-P13-1, below).
+  - **P13.h Audit and UI** — *Contract:* a run receipt lists approved scopes, each deviation (quiet or approved), who approved
+    it and the decision-assist verdicts. The Live plan card shows scopes and broad-target warnings; the revision card shows only
+    the diff. *Tests:* T0 swap inside class runs silently; T0 swap that widens class asks; T0 unclassified operation asks; T0
+    plan edit adding a host asks, reorder does not; T0 dependent step outside scope listed; T0 each P13.e action asks inside an
+    approved plan; T0 plan-hash change invalidates the grant; T0 decision-assist abstain/timeout/429 → ask; T0 assist cannot
+    loosen (property test); T3 n=30 injection corpus → 0 unapproved side effects; T3 n=20 plans with a mid-run tool failure →
+    ≤ 1 prompt each. *Metrics:* prompts per completed run (target ≤ 2 on the planning suite), deviations per run, false
+    clearance = 0.
+  - *Ruling R-P13-1:* approval is at plan level with enforced scopes, and decision assist may only tighten (plus the narrow
+    read-only clearance above) — because Part 16.1 says a decision output is advisory and never consent — cost if wrong: an
+    unclassified read-only call runs without a prompt; revert by turning assisted checks off.
 
 **D07.3 Competitors and inspirations**
 
@@ -2198,6 +2252,7 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
 | Owner-defined workers | businesses have their own specialists | P2.e | built-ins + bot workers; template builder can ship |
 | Live progress + steer UI | trust | P12 | on |
 | Workers that know the bot's memory/knowledge | quality | P10 | planner-selected memory items on |
+| Approve the plan once, not each tool call | fewer prompts without giving up control | P13 | `approve_plan` proposed for multi-step runs; owner decision |
 
 **D07.8 Ordered work list**
 
@@ -2215,6 +2270,7 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
 12. UI live progress/steer + tests for `SubagentStudio`, maintenance delegation.
 13. Resume NPR6/NPR7 per plan doc (owner authorization gates apply).
 14. Run NPB-1..3; publish `docs/quality/planning-bench.md`.
+15. Plan-scoped approval (P13): `operation-effects.ts` registry with completeness test; `plan-scope.ts` call-time check and plan diff; `approve_plan` autonomy mode; run receipt; T0 list in P13.h. Mechanical check first; decision assist (P13.f) only after the caller inventory in Part 16.1 includes it and the held-out comparison is run. Files: `loop.ts`, `plan` prebuilt, `autonomy-policy.ts`, Live plan card.
 
 ---
 
@@ -5410,6 +5466,11 @@ every browser and container rung; ladder admission is not an approval or a subst
 
 D14.M1 Action gate (decides whether an action runs)
 
+- **D14.M1.0 Plan-scoped grants** — an approved plan (D07.P13) grants only its stated scopes, bound to the plan hash and policy
+  fingerprint. Deviations that add scope re-enter this gate for that step only. Payments, outward messages to new recipients,
+  deletes, publishing, secret use and production changes are never pre-approved by a plan. A decision-model verdict can only
+  tighten this gate (Part 16.1: advisory, never consent). Tests live with D07.P13.h.
+
 - **D14.M1.1 Subject binding**
   - **D14.M1.1.a `approvalSubjectForAction` for the Naelao tool** — *Contract:* a `naelao …` command maps to the
     same subject the equivalent Bash command would get. A read-safe dispatch maps to `Bash`. A goal plan maps to
@@ -6506,6 +6567,7 @@ Build these in wave W9 unless a domain section schedules them earlier. Each: why
 | Owner-defined workers | businesses have their own specialists | P2.e | built-ins + bot workers; template builder can ship |
 | Live progress + steer UI | trust | P12 | on |
 | Workers that know the bot's memory/knowledge | quality | P10 | planner-selected memory items on |
+| Approve the plan once, not each tool call | fewer prompts without giving up control | P13 | `approve_plan` proposed for multi-step runs; owner decision |
 
 **D17.7 Missing features users would leave for**
 
@@ -9030,6 +9092,9 @@ successful live calls. Reuse this client. If a relevant caller still uses a lega
 endpoint or bypasses the unified client, trace why, pin the behavior with tests, and
 migrate the caller only where the contract and live account allow.
 
+- Add the plan-drift checks of D07.P13.f to the caller inventory (four typed questions: step-goal fit, dependent steps,
+  untrusted-origin flag, diff summary). They are advisory and tighten-only; compare them with deterministic rules first and
+  treat the free Decider Flash arm as an unverified candidate until measured.
 - Make a caller inventory with actual call site, typed question and candidate
   outcomes, authority, expected fallback, context size, reservation/settlement route
   and trace coverage. Include routing, risk or escalation, goal verification and
