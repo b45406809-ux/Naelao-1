@@ -120,6 +120,18 @@ managed compute or a D08 ladder rung and does not supersede Cloudflare. Product 
 no implementation kickoff, provider provisioning, publish/send, deploy, flag, spend, or change to
 Part 12 wave order is authorized by this addendum.
 
+#### Operators and client Projects (owner direction 2026-12-19)
+
+The [Naelao operators, operator templates and client Projects specification](naelao-operators-and-client-projects-spec.md)
+records the operator model: one person runs a Bot-staffed service business on Naelao and sells
+outcomes (setup plus retainer) to clients, delivered from operator templates. A client is held as a
+Part 24 shared Project or, when larger, as a subspace linked to a Project through which the parent
+Space operates it, and a Project can be promoted to a subspace in place. It builds on the existing
+SpaceDO graduation routes and lists the gaps against Part 24 and the open owner questions on
+billing, payouts and client Spaces. Product direction and proposals only: Part 24 governs identity,
+membership and isolation; no implementation, schema, payment flow, deploy, flag, spend or change to
+Part 12 wave order is authorized by this addendum.
+
 ### 0.2 Non-negotiables
 
 | # | Rule | Why |
