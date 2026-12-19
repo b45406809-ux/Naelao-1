@@ -1971,6 +1971,80 @@ Notation per leaf: **C** contract · **Code** · **F** failure modes · **T** te
 - **D05.M7.2 Knowledge page** (`knowledge/page.tsx`, no test): upload, status, delete, preview. T: T2 upload 20 MB PDF → indexed status shown; mobile width 360 px usable.
 - **D05.M7.3 "Bot remembered" chip** (missing): when a turn wrote memory, show a chip with Undo (ChatGPT shows "Memory updated"). Default on; Space admin can disable chips for customer chats.
 
+##### D05.M8 Day log and nightly reflection ("dreaming")
+
+Owner request 2026-12-19: log everything a bot does; once a day, as a prebuilt schedule extension, let the bot study its own day and
+update its memory, draft its own skills and write a short "dream" of what it noticed. This is agent-layer learning only: no model is
+trained or fine-tuned on user data (Ruling R-M8-1). Related: D05.M1 (write path), D09 (schedules), D17.S1 (SKILL.md skills),
+D19.M1 (run trace), D07.P13 (scoped approval), D14 (privacy and injection).
+
+- **D05.M8.1 Day log** — *Contract:* an append-only, per-bot log of the day: messages, the approved plan and scopes (D07.P13),
+  each tool call with input and output summary, approvals and deviations, user corrections ("no, do it this way"), errors and
+  retries, outcomes and cost. Secrets and DLP matches are redacted at write time (`dlp.ts`); each row keeps provenance
+  (`origin`: owner, customer:contact-id, tool-output, web, email, other-bot) so later steps can tell trusted from untrusted text.
+  The log lives in the bot's own store, scoped like memory (owner-private, contact, project, Space); a Space admin cannot read an
+  owner's private day log (owner decision 2). Retention: proposed 90 days, then only the reflection artifacts remain; deleted
+  with the bot (30-day grace, D05.M2.4); included in export and erasure. *Failure modes:* log volume and cost (cap per day,
+  compress tool output the way D06.M2.7 spills it); logging a secret (T0 corpus). *Code:* extends the D19.M1 run trace; new
+  `day-log.ts`.
+- **D05.M8.2 Reflection routine (prebuilt extension)** — *Contract:* a prebuilt schedule template, "Nightly reflection", installed
+  off by default and switched on per bot by the owner. It runs once per bot per local day (idempotency key `bot_id + local_date`),
+  at the owner's quiet hour (default 03:00 owner time zone, D09.M2.2), skips when there was no activity or the balance is
+  below a floor, and stops at a per-night credit ceiling (proposed 30 credits). Caller pays is the bot owner (decision 5). It uses
+  the cheap default model (`openrouter/z-ai/glm-5.3-flash`) unless the owner picks another. Its plan is approved once as a fixed
+  plan under D07.P13 with effect classes `read` (its own day log) and `write_project` (memory and skill drafts) only: no outward
+  messages, no spend, no network, no shell. A missed night is not backfilled twice. *Tests:* T0 two sweeps same date → one run;
+  T0 empty day → skipped, 0 credits; T0 ceiling reached → stops with partial result recorded; T0 reflection plan containing
+  `message_out` or `shell_net` → rejected.
+- **D05.M8.3 Phases** — (1) *Collect* the day slice per scope; never mix scopes in one pass (a customer's chat never feeds
+  another customer's memory or the owner's). (2) *Extract* candidate facts, preferences and corrections through the same write
+  path and scope rules as D05.M1.4 (supersede with history, D05.8.8). (3) *Consolidate* memory: merge duplicates, mark
+  superseded rows, apply decay; no owner fact is deleted without owner approval. (4) *Draft skills* (D05.M8.4). (5) *Dream*
+  (D05.M8.5). (6) *Report* (D05.M8.6). Each phase writes a checkpoint so an interrupted night resumes instead of repeating
+  (spend recorded before dispatch; uncertain outcomes reconciled before retry).
+- **D05.M8.4 Self-written skills** — *Contract:* when a procedure appears in at least 3 runs that day or across the last 7
+  days, or the owner corrected the bot, the routine may write a draft `SKILL.md` (Agent Skills format, D17.S1.g) with a purpose,
+  steps, the tools it needs, source run ids and a worked example. Drafts are `status: draft`. A draft cannot add a tool, host,
+  recipient, spend or scope the bot does not already hold; a draft that needs shell, network or spend steps always needs owner
+  approval. Owner reviews a diff; approval makes it `active`. Active skills are watched by skill health (`skill-health.ts`) and
+  demoted to `draft` after consecutive failures. Optional owner setting "auto-activate read-only skills after 5 successful shadow
+  runs" is off by default. *Failure modes:* a skill that encodes a one-off mistake (require ≥3 sightings or an explicit
+  correction); a skill poisoned by untrusted text (see M8.7); skill sprawl (cap 50 drafts per bot, merge near-duplicates).
+- **D05.M8.5 Dreams** — *Contract:* "dreaming" is a cross-day synthesis step: the routine looks across the last 7 days of
+  summaries for patterns, open loops, contradictions and ideas ("you ask for the supplier price every Monday"; "two customers
+  asked about delivery times"). The output is a short dream note with each item marked `inferred`. Inferred items are stored
+  separately, expire in 14 days unless confirmed, are never used for gated or high-stakes actions, and become facts only after the
+  owner confirms them. Dreams are advisory text, never instructions to the bot. *Metrics:* share of dream items the owner confirms
+  (target reported, no bar until measured).
+- **D05.M8.6 Morning report and undo** — *Contract:* a card the next morning: "While you were away: 4 memories proposed, 2
+  merged, 1 skill drafted, 3 dream notes", each with accept, edit, reject. Every change is a revision (D05.M1.3.b); the whole night
+  can be rolled back as one unit; the Memory panel (D05.M7.1) shows source runs for each item. Default for memory facts from
+  owner chats: proposed, not auto-applied, until the owner turns on auto-apply; customer-channel facts stay proposed.
+- **D05.M8.7 Safety against learning the wrong thing** — *Contract:* text whose `origin` is untrusted (web, email, tool output,
+  another bot, a customer) can become a memory fact only as `unverified` with its source, and can never become a skill step,
+  a standing instruction, or a change to scopes. The reflection model receives the log as quoted data inside a fixed frame. A
+  reflection run has no tools beyond reading its slice and writing drafts. Injection corpus T3: 0 poisoned memories rated as
+  facts, 0 poisoned skill steps. A Decisions call (Part 16.1) may flag likely-injected log items to tighten (never to approve),
+  using the same advisory rules as D07.P13.f. Cross-scope leaks: 0.
+- **D05.M8.8 Training boundary** — *Contract:* logs and reflection artifacts are never used to train or fine-tune any model, ours
+  or a provider's, and are sent only to the providers already in the bot's route under their no-training terms (verify per
+  provider; UNVERIFIED until checked). Any future opt-in programme (for example exporting anonymised trajectories) needs its
+  own owner decision, separate explicit consent per Space, a privacy-page change (D23, "is my data used to train models?"), and
+  a deletion path. Public Hermes Agent documentation describes skills and memory kept at the agent layer and trajectory export
+  for training; a nightly training job was not found in a quick check and is unverified.
+- **D05.M8.9 Tests and metrics** — T0: day-log redaction corpus; scope isolation (customer A's log never reaches B's pass); one
+  run per bot per date; resume after interruption without double-writing or double-billing; draft skill cannot widen scopes;
+  untrusted origin never becomes instruction; rollback restores the previous revision; admin cannot read an owner's private day
+  log. T3 n=20 two-day replay: repeat a task after a night of reflection and compare steps, cost and success with and without
+  the learned skill/memory (publish in `docs/quality/memory-bench.md` as NMB-7). Metrics: memory precision on held-out labels,
+  skill acceptance rate, regression rate after activation (target 0 on the replay set), credits per night, share of nights
+  skipped.
+- *Ruling R-M8-1:* reflection proposes, the owner decides, and nothing learned is used to train models — because a bot that
+  rewrites its own memory and skills from logs that contain untrusted text is an injection target, and the privacy page promises
+  no training — cost if wrong: slower learning (one review tap a day); loosen via the auto-apply settings, not by default.
+- *Ruling R-M8-2:* day log retention proposed at 90 days and the nightly ceiling at 30 credits — numbers are placeholders until
+  measured — cost if wrong: edit the defaults; no data migration needed.
+
 **D05.3 Competitors and inspirations**
 
 | Name | URL | What to read / copy | Naelao must match or beat on |
@@ -2044,6 +2118,7 @@ All through staging-only seed tooling (a seed route behind `SEED_TOOLING_ENABLED
 | Memory export/import | lock-in fear; migration from ChatGPT | M2.6 | On; owner |
 | Multilingual recall | "for everyone" | M3.1.a + multilingual embedding evaluation | On |
 | Memory usage visibility | caller pays (decision 5) | show memory/embedding credits per turn in usage | On |
+| Bot that learns overnight | "it gets better the more I use it" | M8 day log, nightly reflection routine, draft skills, dream notes, morning report | Off until the owner switches it on; proposals reviewed by the owner |
 
 **D05.8 Ordered work list**
 
@@ -2068,6 +2143,7 @@ All through staging-only seed tooling (a seed route behind `SEED_TOOLING_ENABLED
 19. **Token-true chunking + multilingual embedding evaluation.** `packages/rag/src/chunk.ts`; benchmark NMB-5. Accept: Ruling recorded with numbers.
 20. **Memory panel edit/source/export + "remembered" chip + temporary chat.** UI files listed in M7; tests with Testing Library + axe. Accept: T0 UI tests, T2 staging persona.
 21. **Run NMB-1/2/4/6 and publish results** in `docs/quality/memory-bench.md` with dataset versions, commit, cost.
+22. **Day log and nightly reflection (D05.M8).** Order: `day-log.ts` with redaction and scope tests; reflection routine as a D09 prebuilt schedule with the D07.P13 fixed plan; memory consolidation through the D05.M1.4 write path; draft skill writer (needs D17.8.7 SKILL.md support); dream notes and morning report; NMB-7. Depends on items 8, 16 and 20 and on D07.8 item 15. Staging only until the injection corpus passes.
 
 ---
 
@@ -2401,6 +2477,7 @@ Scenario to beat: "fresh owner installs a template and gets a working customer-c
 | Feature | Design | Default |
 |---|---|---|
 | Import Agent Skills (SKILL.md) | S1.g | on for owners; Space admin may restrict |
+| Skills the bot writes for itself | repeated work gets faster | D05.M8.4: draft `SKILL.md` from repeated or corrected procedures, owner reviews a diff, no new tools or scopes, demoted by skill health | Drafts only; owner approves; optional auto-activate for read-only skills, off |
 | Template seeds memory/knowledge | T1.g | on |
 | Trustworthy reviews | K1.b | install-gated |
 | Search that finds things | K1.a FTS | relevance sort with q |
@@ -3936,6 +4013,7 @@ Scenario Naelao must win: "weekday 9:00 local, cap 3 emails, tighten mid-week, D
 | Overlap policy | long jobs | Skip/Queue-one | Skip; owner per job |
 | Pause all bot jobs | holidays | bot-level pause flag checked at claim | Owner and Space admin |
 | Calendar exceptions (holidays) | business days | `skip_dates[]` + country holiday set | None; owner |
+| Nightly reflection routine | the bot learns from its day | prebuilt schedule template, one run per bot per local date, fixed plan under D07.P13 (read own log, write memory and skill drafts only); see D05.M8 | Off; owner switches on per bot |
 
 **D09.8 Ordered work list**
 
