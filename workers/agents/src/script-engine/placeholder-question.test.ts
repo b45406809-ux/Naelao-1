@@ -27,7 +27,7 @@ function plannedReasoner(decisions: unknown[]) {
 
 describe("placeholder questions", () => {
   it("recognises content-free questions and passes real ones", () => {
-    for (const text of ["placeholder", "Placeholder.", " TBD ", "?", "...", "", "question", "Your question here", "n/a", "internal", "browser_url"])
+    for (const text of ["placeholder", "Placeholder.", " TBD ", "?", "...", "", "question", "Your question here", "n/a", "internal", "browser_url", "Test question: please reply with anything to confirm this works."])
       expect(isPlaceholderQuestion(text), text).toBe(true);
     for (const text of ["Continue?", "Which date?", "Open example.com now?", "日付は？", "OK to pay $5?"])
       expect(isPlaceholderQuestion(text), text).toBe(false);
@@ -46,15 +46,19 @@ describe("placeholder questions", () => {
     expect(result.result?.output).toBe("Example Domain");
   });
 
-  it("lets the third placeholder through, so a confused model still reaches a person", async () => {
+  // Staging, 2026-12-20: a browser worker's third "placeholder" reached the person, who could only
+  // answer nothing. The run now ends with the error, and its planner sees a failed step.
+  it("ends the run on a third placeholder instead of showing it to a person", async () => {
     const requestQuestion = vi.fn(async () => ({ questionId: "q1", pending: true }));
     const { reasoner } = plannedReasoner([
       { action: "ask", question: "placeholder" },
       { action: "ask", question: "placeholder" },
       { action: "ask", question: "placeholder" },
     ]);
-    await runScriptLoop({ hitlGateway: { requestApproval: vi.fn(), requestQuestion } } as never, surface() as never, reasoner as never, [], { goal: "x", maxSteps: 6 });
-    expect(requestQuestion).toHaveBeenCalledTimes(1);
+    const result = await runScriptLoop({ hitlGateway: { requestApproval: vi.fn(), requestQuestion } } as never, surface() as never, reasoner as never, [], { goal: "x", maxSteps: 6 });
+    expect(requestQuestion).not.toHaveBeenCalled();
+    expect(result.pending_question).toBeUndefined();
+    expect(result.result).toMatchObject({ ok: false, error: expect.stringContaining("question_has_no_content") });
   });
 
   it("asks the person a real question unchanged", async () => {

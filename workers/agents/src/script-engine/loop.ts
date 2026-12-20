@@ -1614,6 +1614,16 @@ export async function runScriptLoop(
               }, usageAcc));
             }
           }
+          // A tool call the model wrote badly can put its own argument text in the name (staging,
+          // 2026-12-20: GLM's browser worker produced the name `//example.com"}'</arg_value>`,
+          // which reached a person as an approval). No operation name has quotes, angle brackets,
+          // braces, backslashes or "//"; refuse it back to the model before any gate asks.
+          if (isMalformedOperationName(decision.name)) {
+            const error = "invalid_operation_name: that call's name was garbled. Call the operation again by its exact name, with its arguments in params.";
+            priorSteps.push({ name: String(decision.name).slice(0, 80), params: {}, ok: false, error });
+            pushTrace({ phase: "run", name: "invalid_operation_name", ok: false, detail: error });
+            continue;
+          }
           const resolved = tools.resolveOperationAlias(decision.name, decision.params);
           decision.name = resolved.name;
           decision.params = resolved.params;
@@ -1637,12 +1647,17 @@ export async function runScriptLoop(
           // who has nothing to answer (staging 2026-12-14: delegated browser workers asked
           // "placeholder" instead of navigating). Refuse it back to the model, at most twice a run.
           const askedTexts = decision.questions?.length ? decision.questions.map((q) => q.question) : [decision.question];
-          if (emptyQuestionRefusals < 2 && askedTexts.every(isPlaceholderQuestion)) {
-            emptyQuestionRefusals++;
+          if (askedTexts.every(isPlaceholderQuestion)) {
             const error = "question_has_no_content: the question says nothing a person could answer. Continue the task with your tools, or ask a specific question.";
-            priorSteps.push({ name: "AskUser", params: { question: decision.question }, ok: false, error });
-            pushTrace({ phase: "run", name: "AskUser", ok: false, detail: error });
-            continue;
+            if (emptyQuestionRefusals < 2) {
+              emptyQuestionRefusals++;
+              priorSteps.push({ name: "AskUser", params: { question: decision.question }, ok: false, error });
+              pushTrace({ phase: "run", name: "AskUser", ok: false, detail: error });
+              continue;
+            }
+            // A third empty question used to reach the person as "placeholder" (staging, 2026-12-20).
+            // End the run with the error instead, so the planner sees a failed step it can retry.
+            return finish({ level, result: { ok: false, error, tier: 1, duration_ms: 0, tokens_used: 0 }, notes: [...notes, `${level} asked only empty questions`] });
           }
           // A worker question is routed to its parent planner when System One can make that
           // distinction confidently. The parent may answer by resuming this same session; any
@@ -2291,6 +2306,11 @@ async function applyTerminalDecision(
   };
 }
 
+/** True when a run decision's operation name cannot be any operation (see the run branch above). */
+export function isMalformedOperationName(name: unknown): boolean {
+  return typeof name !== "string" || !name.trim() || name.length > 160 || /["'<>{}\\`]|\/\//.test(name);
+}
+
 /** True when a question carries no content a person could answer: empty, punctuation only, or a
  *  stand-in word such as "placeholder", "TBD" or "question". A real question of any length passes. */
 export function isPlaceholderQuestion(text: string | undefined): boolean {
@@ -2298,6 +2318,9 @@ export function isPlaceholderQuestion(text: string | undefined): boolean {
   if (!t) return true;
   if (!/[\p{L}\p{N}]/u.test(t)) return true;
   if (/^(placeholder|todo|tbd|tba|n\/a|na|none|null|undefined|question|your question( here)?|text|test|lorem ipsum|xxx+|\.\.\.)$/.test(t)) return true;
+  // A question about the question system itself ("Test question: please reply with anything to
+  // confirm this works.", a staging browser worker, 2026-12-20) asks the person for nothing.
+  if (/^test question\b/.test(t)) return true;
   // One bare word that isn't asked as a question ("internal", seen from a staging browser worker,
   // 2026-12-20) is a label or a fragment, not something a person can answer.
   return /^[a-z0-9_]+$/.test(t) && !/[?？]/.test(text ?? "");
