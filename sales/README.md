@@ -10,3 +10,12 @@
 
 Statuses: new → drafted → approved → sent → replied → call → proposal → won / lost / skip.
 Agents research and draft only. A human approves and sends every message.
+
+## Personal restaurant demos (`restaurant-demo/`)
+
+- `public/make.html` builds a prospect link. Paste a prep pack JSON (kept outside the repo) to add
+  the restaurant's hours, address, full menu, FAQ, currency, booking system and value-panel numbers.
+- That data travels only inside the link, in the `d` parameter (deflate-raw JSON, base64url, see
+  `public/pack.js`); nothing about the prospect is stored in the repo or on the server.
+- `node sales/restaurant-demo/tools/links.mjs <pack.json>... [--opts opts.json]` prints the same
+  links locally. Live answers keep the Worker's caps in `worker/wrangler.toml`.
