@@ -46,20 +46,25 @@ export function LiveBrowserView({ spaceId, sessionKey, creds, fallback }: {
   const [busy, setBusy] = React.useState<"watch" | "control" | "handback" | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const seen = React.useRef<string | null>(null);
+  // The canvas passes a new credentials object on every render. Keying the poll on it restarted the
+  // poll on each render and dropped every answer before it arrived (staging, 2026-12-20), so the
+  // poll keys on the token and reads the current object from a ref.
+  const credsRef = React.useRef(creds);
+  credsRef.current = creds;
 
   React.useEffect(() => {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
       if (typeof document === "undefined" || document.visibilityState === "visible") {
-        try { const listed = await listLiveBrowsers(spaceId, sessionKey, creds); if (!stopped) setSessions(listed.sessions ?? []); }
+        try { const listed = await listLiveBrowsers(spaceId, sessionKey, credsRef.current); if (!stopped) setSessions(listed.sessions ?? []); }
         catch { /* the canvas keeps the last list; the next poll tries again */ }
       }
       if (!stopped) timer = setTimeout(poll, POLL_MS);
     };
     void poll();
     return () => { stopped = true; if (timer) clearTimeout(timer); };
-  }, [spaceId, sessionKey, creds]);
+  }, [spaceId, sessionKey, creds.sessionToken, creds.endUserId]);
 
   const current = pickLiveBrowser(sessions, Date.now());
   // A newly opened browser brings the browser view to the front, once.
@@ -72,10 +77,10 @@ export function LiveBrowserView({ spaceId, sessionKey, creds, fallback }: {
     if (!current) return;
     setBusy(action); setError(null);
     try {
-      const answer = await liveBrowserAction(spaceId, sessionKey, current.id, action, creds);
+      const answer = await liveBrowserAction(spaceId, sessionKey, current.id, action, credsRef.current);
       if (action === "handback") setLink(null);
       else if (answer.live_view) setLink({ ...answer.live_view, id: current.id });
-      const listed = await listLiveBrowsers(spaceId, sessionKey, creds).catch(() => null);
+      const listed = await listLiveBrowsers(spaceId, sessionKey, credsRef.current).catch(() => null);
       if (listed) setSessions(listed.sessions ?? []);
     } catch (caught) { setError(liveBrowserError(caught)); }
     finally { setBusy(null); }

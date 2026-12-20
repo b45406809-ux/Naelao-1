@@ -113,7 +113,7 @@ describe("BrowserSessionDO live view", () => {
 
   it("cannot open a live view for a Kitesurf session capped below Chromium", async () => {
     const capped = { ...scope, maxTier: 4 as const };
-    const { call } = instanceWith({ ...chromium(), scope: capped, engine: "kitesurf", providerSessionId: undefined } as BrowserSessionRecord);
+    const { call } = instanceWith({ ...chromium(), scope: capped, engine: "kitesurf", providerSessionId: undefined } as unknown as BrowserSessionRecord);
     const response = await call("live_view", { scope: capped, control: false });
     expect(await response.json()).toMatchObject({ ok: false, error_code: "browser_live_view_requires_chromium" });
   });

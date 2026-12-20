@@ -31,6 +31,8 @@ export const LIVE_INDEX_LIMIT = 8;
 export const LIVE_VIEW_LINK_MS = 600_000;
 /** While the person has control, the session's idle close waits this long (never past its scope). */
 export const USER_CONTROL_IDLE_MS = 900_000;
+/** While someone watches, the session stays open this long after the watch link opens. */
+export const WATCH_IDLE_MS = 300_000;
 
 export function liveIndexName(scope: Pick<BrowserRuntimeScope, "tenantId" | "spaceId" | "actorId">): string {
   return `live:${scope.tenantId}:${scope.spaceId}:${scope.actorId}`;

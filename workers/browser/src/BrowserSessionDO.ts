@@ -9,7 +9,7 @@ import { BrowserActionJournal, browserActionLimitReached, browserErasureScope, b
   uploadScreenshotWithCleanupIntent, type BrowserSessionRecord } from "./browser-session-state.js";
 import { cookiesForAuthorizedOrigins, localStorageForOrigin, profileOwner, sealProfile, openProfile, type WebsiteState } from "./website-profile.js";
 import { boundedValues, collectBoundedFrameIds, redactObservationText } from "./browser-observation-bounds.js";
-import { agentBlockedByUserControl, liveIndexName, LIVE_VIEW_LINK_MS, safeLiveViewUrl, USER_CONTROL_IDLE_MS, type LiveSessionEntry } from "./browser-live.js";
+import { agentBlockedByUserControl, liveIndexName, LIVE_VIEW_LINK_MS, safeLiveViewUrl, USER_CONTROL_IDLE_MS, WATCH_IDLE_MS, type LiveSessionEntry } from "./browser-live.js";
 
 export interface BrowserEnv {
   ENVIRONMENT: string; PLATFORM_SECRET: string; PLATFORM_DB: D1Database; BROWSER?: Fetcher;
@@ -514,6 +514,9 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
       record = { ...record, control: { holder: "user", since: now }, lastUsedAt: now };
       await this.storeOpen(record);
       await this.ctx.storage.setAlarm(Math.min(record.scope.expiresAt, now + USER_CONTROL_IDLE_MS));
+    } else {
+      // The agent may be done with the page, but the person has just opened it to watch.
+      await this.ctx.storage.setAlarm(Math.min(record.scope.expiresAt, now + WATCH_IDLE_MS));
     }
     await this.indexLive(record);
     return { url, mode: control ? "control" : "watch", readonly, engine: "chromium", session_id: record.scope.sessionId,
