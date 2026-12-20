@@ -50,7 +50,7 @@
     color: var(--lp-ink);
     box-shadow: 0 1px 3px rgba(20, 20, 30, 0.08);
   }
-  .chat-layout.lp-mchat .thread-title .lp-mchat-avatar {
+  .chat-layout.lp-mchat .thread-title > *:first-child:not(:last-child) {
     display: inline-flex;
     vertical-align: middle;
     margin-right: 8px;
