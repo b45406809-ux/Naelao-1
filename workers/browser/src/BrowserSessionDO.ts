@@ -9,6 +9,7 @@ import { BrowserActionJournal, browserActionLimitReached, browserErasureScope, b
   uploadScreenshotWithCleanupIntent, type BrowserSessionRecord } from "./browser-session-state.js";
 import { cookiesForAuthorizedOrigins, localStorageForOrigin, profileOwner, sealProfile, openProfile, type WebsiteState } from "./website-profile.js";
 import { boundedValues, collectBoundedFrameIds, redactObservationText } from "./browser-observation-bounds.js";
+import { agentBlockedByUserControl, liveIndexName, LIVE_VIEW_LINK_MS, safeLiveViewUrl, USER_CONTROL_IDLE_MS, type LiveSessionEntry } from "./browser-live.js";
 
 export interface BrowserEnv {
   ENVIRONMENT: string; PLATFORM_SECRET: string; PLATFORM_DB: D1Database; BROWSER?: Fetcher;
@@ -16,6 +17,8 @@ export interface BrowserEnv {
   BROWSER_SESSION_DO?: DurableObjectNamespace; SPACES_WORKER?: Fetcher; BROWSER_ARTIFACTS?: R2Bucket;
   /** Per-Space session cap (D08b.4). Absent: no cap, the behaviour before admission existed. */
   BROWSER_ADMISSION_DO?: DurableObjectNamespace; BROWSER_SESSIONS_PER_SPACE?: string;
+  /** D08b.M3.i: per-person list of watchable sessions. Absent: no live view, browsing unchanged. */
+  BROWSER_LIVE_INDEX_DO?: DurableObjectNamespace;
 }
 export interface BrowserRequest {
   scope: BrowserRuntimeScope; url?: string; action?: BrowserScopedAction;
@@ -25,10 +28,15 @@ export interface BrowserRequest {
   interactive?: boolean; visual?: boolean; pixelAccurate?: boolean; webgl?: boolean; path?: string;
   /** 1-based page of the page text to return (4,000 characters each). */
   page?: number;
+  /** live_view only: true gives the person control of the page; false is a read-only watch link. */
+  control?: boolean;
 }
 interface AXNode { backendDOMNodeId?: number; frameId?: string; role?: { value?: string }; name?: { value?: string }; properties?: Array<{ name: string; value?: { value?: unknown } }> }
 interface ElementReference { backendNodeId: number; frameId: string; role: string; name: string }
 const IDLE_MS = 120_000;
+function pageAllowed(scope: BrowserRuntimeScope, url: string): boolean {
+  try { assertBrowserUrl(scope, url); return true; } catch { return false; }
+}
 const RECORD = "browser-session";
 
 /** One task-owned remote page. CDP/provider identifiers never cross the agent boundary. */
@@ -102,7 +110,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
     await before;
     try {
       if (await this.ctx.storage.get("closed")) throw new Error("browser_session_closed");
-      await this.authorize(body.scope, method === "act", body.humanLogin);
+      await this.authorize(body.scope, method === "act" || (method === "live_view" && body.control === true) || method === "handback", body.humanLogin);
       const existing = await this.ctx.storage.get<BrowserSessionRecord>(RECORD);
       if (existing && (!sameBrowserOwner(existing.scope, body.scope) || existing.status !== "open" || existing.scope.expiresAt <= Date.now())) throw new Error("browser_session_closed");
       if (existing) {
@@ -110,6 +118,10 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
         if (body.scope.maxTier < (existing.engine === "chromium" ? 5 : 4) || existing.scope.authorizedOrigins.some(origin => !body.scope.authorizedOrigins.includes(origin))) throw new Error("browser_scope_changed");
         body.scope = { ...existing.scope, authorizedActions: existing.scope.authorizedActions.filter(action => body.scope.authorizedActions.includes(action)) };
       }
+      if (method === "live_view") return Response.json({ ok: true, live_view: await this.liveView(existing, body) });
+      if (method === "handback") return Response.json({ ok: true, result: await this.handBack(existing, body) });
+      // The person has the page in the live view: the agent waits instead of acting under them.
+      if (agentBlockedByUserControl(existing?.control ? "user" : undefined, method)) throw new Error("browser_user_in_control");
       if (method === "see") return await this.see(existing, body);
       if (method === "snapshot") {
         if (!existing?.observation || existing.observation.expiresAt <= Date.now()) throw new Error("browser_observation_stale");
@@ -388,6 +400,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
         ...(engine === "chromium" ? { providerSessionId: browser.sessionId() } : {}), lastUsedAt: Date.now() };
       await this.storeOpen(record);
       pendingScreenshotPath = undefined;
+      await this.indexLive(record);
       await this.ctx.storage.setAlarm(Math.min(record.scope.expiresAt, Date.now() + IDLE_MS));
       if (claimed) await journal.finish(body.action!.actionId, observation);
       await client.detach();
@@ -442,6 +455,93 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
     return new Response(bytes, { headers: { "content-type": "image/png", "cache-control": "no-store", "x-browser-engine": record.engine } });
   }
 
+  private async liveIndex(scope: BrowserRuntimeScope, operation: "/upsert" | "/remove", body: unknown): Promise<void> {
+    if (!this.env.BROWSER_LIVE_INDEX_DO) return;
+    const stub = this.env.BROWSER_LIVE_INDEX_DO.get(this.env.BROWSER_LIVE_INDEX_DO.idFromName(liveIndexName(scope)));
+    await stub.fetch(new Request("http://browser-live" + operation, { method: "POST", body: JSON.stringify(body) }));
+  }
+
+  /** Lists this session for its owner's live view. Best effort: browsing never fails on the index. */
+  private async indexLive(record: BrowserSessionRecord): Promise<void> {
+    const entry: LiveSessionEntry = { id: await browserSessionId(record.scope), scope: record.scope, url: record.observation?.url ?? record.url,
+      title: (record.observation?.title ?? "").slice(0, 200), engine: record.engine, control: record.control ? "user" : "agent", updatedAt: Date.now() };
+    await this.liveIndex(record.scope, "/upsert", { entry }).catch(() => undefined);
+  }
+
+  /**
+   * D08b.M3.i: a signed Cloudflare live view link for the page. Watching or taking control is a visual
+   * need, so a Kitesurf session climbs to Browser Run Chromium first (the ladder never comes back
+   * down). A watch link is read-only; a control link lets the person act, and the agent's own
+   * navigate/observe/act wait with browser_user_in_control until they hand back.
+   */
+  private async liveView(existing: BrowserSessionRecord | undefined, body: BrowserRequest): Promise<Record<string, unknown>> {
+    if (!this.env.BROWSER) throw new Error("browser_provider_unavailable");
+    if (!existing || existing.status !== "open") throw new Error("browser_session_closed");
+    let record = existing;
+    let promoted = false;
+    if (record.engine !== "chromium" || !record.providerSessionId) {
+      if (body.scope.maxTier < 5) throw new Error("browser_live_view_requires_chromium");
+      const { url: _url, action: _action, ...rest } = body;
+      await this.operate(record, { ...rest, pixelAccurate: true, visual: false }, "observe");
+      record = (await this.ctx.storage.get<BrowserSessionRecord>(RECORD))!;
+      promoted = true;
+      if (record?.engine !== "chromium" || !record.providerSessionId) throw new Error("browser_live_view_requires_chromium");
+    }
+    const control = body.control === true;
+    let browser: Browser | undefined;
+    let url: string;
+    let readonly = !control;
+    try {
+      try { browser = await puppeteer.connect(this.env.BROWSER, record.providerSessionId!); }
+      catch { throw new Error("browser_provider_session_lost"); }
+      const page = (await browser.pages())[0];
+      if (!page) throw new Error("browser_provider_session_lost");
+      const cdp = await page.createCDPSession() as unknown as { send(method: string, params: Record<string, unknown>): Promise<{ devtoolsFrontendUrl?: unknown }>; detach(): Promise<void> };
+      const request = { mode: "tab", expiresInMs: LIVE_VIEW_LINK_MS };
+      let live: { devtoolsFrontendUrl?: unknown };
+      try { live = await cdp.send("Cloudflare.getLiveView", readonly ? { ...request, guardrails: { mode: "readonly" } } : request); }
+      catch {
+        if (!readonly) throw new Error("browser_live_view_unavailable");
+        // A provider without read-only guardrails still gives a working view; the canvas says so.
+        live = await cdp.send("Cloudflare.getLiveView", request).catch(() => { throw new Error("browser_live_view_unavailable"); });
+        readonly = false;
+      }
+      url = safeLiveViewUrl(live.devtoolsFrontendUrl);
+      await cdp.detach().catch(() => undefined);
+    } finally { if (browser) await browser.disconnect().catch(() => undefined); }
+    const now = Date.now();
+    if (control) {
+      record = { ...record, control: { holder: "user", since: now }, lastUsedAt: now };
+      await this.storeOpen(record);
+      await this.ctx.storage.setAlarm(Math.min(record.scope.expiresAt, now + USER_CONTROL_IDLE_MS));
+    }
+    await this.indexLive(record);
+    return { url, mode: control ? "control" : "watch", readonly, engine: "chromium", session_id: record.scope.sessionId,
+      expires_at: now + LIVE_VIEW_LINK_MS, session_expires_at: record.scope.expiresAt,
+      ...(promoted ? { promoted: true, escalation_reason: "live_view_requested" } : {}) };
+  }
+
+  /** Ends the person's control and gives the agent a fresh observation of where they left the page. */
+  private async handBack(existing: BrowserSessionRecord | undefined, body: BrowserRequest): Promise<BrowserObservation> {
+    if (!existing || existing.status !== "open") throw new Error("browser_session_closed");
+    const record: BrowserSessionRecord = { ...existing, lastUsedAt: Date.now() };
+    delete record.control;
+    await this.storeOpen(record);
+    const { url: _url, action: _action, control: _control, ...rest } = body;
+    // The person may have left the page on a site this task may not use. A failed Chromium operation
+    // closes the provider session, so check where the page is first and return to the task's page.
+    let current: string | undefined;
+    if (this.env.BROWSER && record.providerSessionId) {
+      const browser = await puppeteer.connect(this.env.BROWSER, record.providerSessionId).catch(() => undefined);
+      if (browser) {
+        try { current = (await browser.pages())[0]?.url(); }
+        finally { await browser.disconnect().catch(() => undefined); }
+      }
+    }
+    if (current && !pageAllowed(record.scope, current)) return this.operate(record, { ...rest, url: record.url }, "navigate");
+    return this.operate(record, rest, "observe");
+  }
+
   private async admission(scope: BrowserRuntimeScope, operation: "/acquire" | "/release"): Promise<Response | undefined> {
     if (!this.env.BROWSER_ADMISSION_DO) return undefined;
     const stub = this.env.BROWSER_ADMISSION_DO.get(this.env.BROWSER_ADMISSION_DO.idFromName(`admission:${scope.tenantId}:${scope.spaceId}`));
@@ -478,6 +578,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
     if (record.observation) await this.ctx.storage.delete(record.observation.elements.map(element => "element:" + record.observation!.revision + ":" + element.handle));
     if (record.scope.connectionId) await this.profile(record.scope, "/release").catch(() => undefined);
     await this.admission(record.scope, "/release").catch(() => undefined);
+    await this.liveIndex(record.scope, "/remove", { id: await browserSessionId(record.scope) }).catch(() => undefined);
     // Browser action records may contain prior page observations, and element handles are
     // provider-local state. After provider/R2 cleanup succeeds, purge every key and retain only
     // a non-sensitive tombstone so a stale session cannot be reopened under the same ID.

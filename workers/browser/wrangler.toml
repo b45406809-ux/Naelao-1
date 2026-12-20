@@ -117,3 +117,20 @@ class_name = "BrowserAdmissionDO"
 [[env.production.durable_objects.bindings]]
 name = "BROWSER_ADMISSION_DO"
 class_name = "BrowserAdmissionDO"
+
+# D08b.M3.i: each person's watchable browser sessions per Space (live view and take control).
+[[durable_objects.bindings]]
+name = "BROWSER_LIVE_INDEX_DO"
+class_name = "BrowserLiveIndexDO"
+
+[[migrations]]
+tag = "v4-browser-live-index"
+new_sqlite_classes = ["BrowserLiveIndexDO"]
+
+[[env.staging.durable_objects.bindings]]
+name = "BROWSER_LIVE_INDEX_DO"
+class_name = "BrowserLiveIndexDO"
+
+[[env.production.durable_objects.bindings]]
+name = "BROWSER_LIVE_INDEX_DO"
+class_name = "BrowserLiveIndexDO"

@@ -402,6 +402,8 @@ export { CompanyAutomationWorkflow } from "./workflows/company-automation-workfl
 // ── Env interface ─────────────────────────────────────────────────────────────
 
 export interface AgentsEnv extends Cloudflare.Env {
+  /** naelao-browser: task browser sessions, and their live view for the person who started them. */
+  BROWSER_WORKER?: Fetcher;
   ENVIRONMENT: string;
   QA_SEED_ENABLED?: string;
   QA_SEED_SECRET?: string;
@@ -4649,6 +4651,35 @@ app.get(
     return c.json(runBody, status as 200 | 404 | 500);
   }
 );
+
+// ── D08b.M3.i Live browser view and take control ─────────────────────────────
+//
+// The canvas lists the signed-in person's open task browsers in this Space, opens a read-only
+// watch link or a control link, and hands control back. The browser worker keeps each session's
+// scope and checks that it belongs to this person; signed live links go only to this response.
+async function browserLiveCall(c: { env: AgentsEnv; req: { param(name: string): string; header(name: string): string | undefined } }, tenantId: string, path: string, extra: Record<string, unknown>): Promise<Response> {
+  const spaceId = c.req.param("spaceId");
+  const userId = c.req.header("x-naelao-user-id") ?? "";
+  if (!userId) throw unauthorized("Missing user identity");
+  const space = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<{ id: string }>();
+  if (!space) throw notFound("Space");
+  if (!c.env.BROWSER_WORKER) return Response.json({ sessions: [], configured: false });
+  return c.env.BROWSER_WORKER.fetch(new Request("http://browser/v1/live/" + path, { method: "POST",
+    headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+    body: JSON.stringify({ space_id: spaceId, actor_id: userId, ...extra }) }));
+}
+app.get("/spaces/:spaceId/sessions/:sessionId/agent/browser-live", async (c) => {
+  const tenantId = await requireVerifiedTenant(c);
+  const response = await browserLiveCall(c, tenantId, "sessions", {});
+  return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+});
+app.post("/spaces/:spaceId/sessions/:sessionId/agent/browser-live", async (c) => {
+  const tenantId = await requireVerifiedTenant(c);
+  const body = await c.req.json<{ id?: unknown; action?: unknown }>().catch(() => ({} as { id?: unknown; action?: unknown }));
+  if (typeof body.id !== "string" || !["watch", "control", "handback"].includes(String(body.action))) return c.json({ error_code: "bad_request" }, 400);
+  const response = await browserLiveCall(c, tenantId, "action", { id: body.id, action: body.action });
+  return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+});
 
 // ── GET /spaces/:spaceId/sessions/:sessionId/agent/active-run ─────────────────
 //
