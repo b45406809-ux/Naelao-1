@@ -13,7 +13,7 @@ const corpus = shellCompatCorpus as { cases: CompatCase[] };
 /** Corpus cases whose classification throws. Baseline before D08.8.4 was 45 (25 array assignments, 20 glob words). */
 const MAX_CLASSIFIER_THROWS = 0;
 /** Corpus cases routed above Tier 1. Baseline 95 (60 literal `$(`/arithmetic admissions, 35 unknown commands). */
-const MAX_TIER6_CASES = 95;
+const MAX_TIER6_CASES = 35;
 
 function classifyCorpus() {
   const throwing: string[] = [];

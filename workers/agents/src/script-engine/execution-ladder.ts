@@ -89,6 +89,33 @@ function onlyVirtualCommandsInUnparsedShell(command: string): boolean {
   return true;
 }
 
+/**
+ * D08.M1.a ruling (a), 2026-12-20: the body of a quoted heredoc (`<<'TAG'`) is literal text in bash, so a
+ * `$(` inside it runs nothing. Empty the body and its closing tag so neither is read as a command.
+ * An unquoted heredoc, and any body without its closing tag, is returned unchanged.
+ */
+export function blankQuotedHeredocBodies(command: string): string {
+  const lines = command.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const start = /<<-?\s*'([A-Za-z_][A-Za-z0-9_]*)'/.exec(lines[i]!);
+    if (!start) continue;
+    let end = i + 1;
+    while (end < lines.length && lines[end]!.trim() !== start[1]) end++;
+    if (end >= lines.length) return command;
+    for (let k = i + 1; k <= Math.min(end, lines.length - 1); k++) lines[k] = "";
+    i = end;
+  }
+  return lines.join("\n");
+}
+
+/**
+ * D08.M1.a ruling (a), arithmetic half: `$((…))` whose body has no parenthesis, `$` or backtick runs no
+ * command, so it is replaced by `0` before the virtual-command check. Anything nested stays as it was.
+ */
+export function blankPureArithmeticExpansions(command: string): string {
+  return command.replace(/\$\(\([^()`$]*\)\)/g, "0");
+}
+
 /** Classifies ordinary shell intent without revealing tier mechanics to the model. */
 export function classifyExecutionRoute(command: string): { tier: ExecutionTier; engine: ExecutionEngine; reason: string } {
   let parsed: ReturnType<typeof parseShell>;
@@ -97,13 +124,19 @@ export function classifyExecutionRoute(command: string): { tier: ExecutionTier; 
     // The parser rejects command substitution because nested commands cannot be included in
     // the ordinary shell AST. Preserve the Tier 6 ceiling while code-exec returns a structured
     // capability error instead of failing before admission.
-    if (error instanceof Error && error.message === "shell_substitution_not_supported")
+    if (error instanceof Error && error.message === "shell_substitution_not_supported") {
+      // A `$(` inside a quoted heredoc body is literal (D08.M1.a ruling a). Only the body is blanked; any
+      // `$(` left outside it still fails the virtual-command check and stays Tier 6.
+      const blanked = blankPureArithmeticExpansions(blankQuotedHeredocBodies(command));
+      if (blanked !== command && onlyVirtualCommandsInUnparsedShell(blanked))
+        return { tier: 1, engine: EXECUTION_ENGINES[1], reason: "virtual_posix" };
       return { tier: 6, engine: EXECUTION_ENGINES[6], reason: "dynamic_execution_admission_required" };
+    }
     // Glob words and array assignments are valid bash that the subset parser cannot read. When every
     // command word is a virtual-POSIX builtin they stay Tier 1; anything else is admitted at Tier 6
     // rather than failing the classifier.
     if (error instanceof Error && error.message.startsWith("unsupported_shell_operator:")) {
-      return onlyVirtualCommandsInUnparsedShell(command)
+      return onlyVirtualCommandsInUnparsedShell(blankQuotedHeredocBodies(command))
         ? { tier: 1, engine: EXECUTION_ENGINES[1], reason: "virtual_posix" }
         : { tier: 6, engine: EXECUTION_ENGINES[6], reason: "unparsed_shell_admission_required" };
     }
