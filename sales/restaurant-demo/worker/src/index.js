@@ -58,11 +58,12 @@ export class Limiter {
     }
     if (url.pathname === "/settle") {
       d.cost += Math.min(num(body.cost, 0), 0.05); // one call can never book more than 5 cents
+      if (body.fail) d.lastFail = String(body.fail).slice(0, 300);
       await this.ctx.storage.put("day", d);
       return json({ ok: true });
     }
     if (url.pathname === "/stats") {
-      return json({ date: d.date, cost: +d.cost.toFixed(6), calls: d.calls, ips: Object.keys(d.ips).length, visitors: Object.keys(d.visitors).length, limits: L });
+      return json({ date: d.date, cost: +d.cost.toFixed(6), calls: d.calls, ips: Object.keys(d.ips).length, visitors: Object.keys(d.visitors).length, lastFail: d.lastFail || null, limits: L });
     }
     return json({ ok: false }, 404);
   }
@@ -128,7 +129,7 @@ export default {
       role: m && m.from === "user" ? "user" : "assistant", content: clip(m && m.t, 300),
     })).filter((m) => m.content) : [];
 
-    let out, usage;
+    let out, usage, status = 0, finish = "";
     try {
       const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 12000);
       const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -141,16 +142,20 @@ export default {
       });
       clearTimeout(timer);
       const data = await res.json().catch(() => ({}));
-      usage = data.usage || {};
+      usage = data.usage || {}; status = res.status;
+      finish = (data.choices && data.choices[0] && data.choices[0].finish_reason) || (data.error && data.error.message) || "";
       out = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
       if (!res.ok) out = null;
     } catch { out = null; }
 
     const cost = num(usage && usage.cost, 0) || (num(usage && usage.prompt_tokens, 1500) * PRICE_IN + num(usage && usage.completion_tokens, 400) * PRICE_OUT);
-    await lim.fetch("https://l/settle", { method: "POST", body: JSON.stringify({ cost }) });
-
-    const parsed = parseModelJson(out);
-    if (!parsed || typeof parsed.reply !== "string" || !parsed.reply.trim()) return json({ live: false, reason: "model_failed", cost });
+    let parsed = parseModelJson(out);
+    // A plain-text answer (no JSON) is still a usable reply, just without a booking change.
+    if (!parsed && out && !/[{}]/.test(out) && out.trim().length <= 400) parsed = { reply: out.trim(), action: null };
+    const failed = !parsed || typeof parsed.reply !== "string" || !parsed.reply.trim();
+    const fail = failed ? `${new Date().toISOString()} status=${status} finish=${clip(finish, 60)} out=${clip(out, 200)}` : "";
+    await lim.fetch("https://l/settle", { method: "POST", body: JSON.stringify({ cost, fail }) });
+    if (failed) return json({ live: false, reason: "model_failed", cost });
     return json({ live: true, reply: clip(parsed.reply, 400), action: parsed.action && typeof parsed.action === "object" ? parsed.action : null, cost, left: r.left });
   },
 };
