@@ -147,6 +147,22 @@ When the runtime can run subagents (up to six at once), use them under these rul
   permits one Naelao-managed Cloudflare allocation per Project across branches and tools.
   Agent37 through AgentPort and tunnel computers are explicit tools with separate filesystems
   and authorized transfers. Preserve tunnel consent and legacy runtime erasure.
+- Execution ladder terms (owner direction 2026-12-20; spec: docs/specs/naelao-execution-ladder-spec.md
+  and the master spec §0.1 addendum). Two different ladders share the word "tier" here:
+  - **Target browser/computer ladder:** R1 Kitesurf (read-only) → R2 Browser Run Chromium (clicks,
+    forms, vault login) → R3 container CLI → R4 container desktop. The lowest rung that has every
+    required capability runs the job.
+  - **Code execution (D08):** Tier 1 just-bash (in the Worker; on in staging, production behind
+    `JUST_BASH_ENABLED`), Tier 2 isolate (Dynamic Worker, Python/Wasm, run_js), Tier 3 Workflow,
+    then the container.
+  - **Current production Tier 1 shell is legacy:** `virtual-posix.ts` and `r2-workspace.ts`
+    `executeVirtualShell` run production until the owner flips `JUST_BASH_ENABLED`. Two shells mean
+    two behaviours; do not describe just-bash as legacy, and do not remove the old shell.
+  - **Numbers in code are legacy:** `script-engine/execution-ladder.ts` numbers its tiers 1 sqlite_fs,
+    2 isolate, 3 workflow, 4 kitesurf, 5 chromium, 6 container. That numbering is not the target
+    ladder above. The "Tier 6 design" link below is the project runtime, a separate concept.
+  - Do not delete a legacy path without an owner ruling. The only switch is a flag flip, and a
+    rollout flag is never enabled in production without owner authorization.
 - Only WorkspaceCoordinatorDO checked publication advances canonical state. Restore and upstream
   sync target staging. Default to `checked_handoff` and require runtime evidence for any requested
   `live_single_writer` mode. Preserve AgentPort independence, guest isolation, version and
