@@ -1,9 +1,8 @@
 @import "@naelao/ui/tokens.css";
 @import "@naelao/ui/styles.css";
 
-/* DM Sans, Inter, Space Grotesk are self-hosted (public/fonts); the CSP allows no Google hosts.
+/* DM Sans, Inter, Space Grotesk are self-hosted and linked from layout.tsx (public/fonts).
    Live plan UI fonts: docs/research/live-plan-ui-plan.md. */
-@import url("/fonts/fonts.css");
 
 html,
 body {

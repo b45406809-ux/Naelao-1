@@ -25,6 +25,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   const { locale, dir } = resolveUserLocale(cookies().get(LOCALE_COOKIE)?.value);
   return (
     <html lang={locale} dir={dir} data-theme="light">
+      {/* L3: self-hosted fonts (public/fonts). A <link>, not a CSS @import: the built stylesheet dropped the @import. */}
+      <head>
+        <link rel="stylesheet" href="/fonts/fonts.css" />
+      </head>
       <body>{children}</body>
     </html>
   );
