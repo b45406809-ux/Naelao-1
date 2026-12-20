@@ -1590,6 +1590,15 @@ D22.M7 Roster sidebar, canvas tabs and native widgets (owner direction 2026-12-1
   from the components `ui.render` already whitelists (`table`, `chart`, `form`, `progress`, `diff`, `file`, `metrics`, from
   `UI_COMPONENTS` / `GenerativeUi.tsx`) and adds `stat`, `list`, `timeline`, `text` and `button` (an action). The definition has:
   `title`, `layout` (components with bindings such as `$.available`), `source`, `refresh` and `actions`.
+  - *Renderer and format (subject to the spike below):* the proposed path is to use CopilotKit's open-source generative-UI
+    rendering and a declarative UI spec (A2UI, or Open-JSON-UI as the fallback) as the component and layout format, instead of
+    growing our own. Naelao adds, outside that spec, the fields it does not cover: `source`, `refresh`, `bindings` and `actions`
+    (kept in a Naelao envelope around the spec payload), so the spec can change without touching grants or approvals. A thin
+    adapter (`widget-adapter.ts`) turns a stored definition plus server-fetched values into the spec payload the renderer draws;
+    the browser never receives source URLs, credentials or tool names. We use only the rendering pieces: CopilotKit's chat or agent
+    runtime is not adopted, so there is one agent loop (D06). Pin the package and spec versions (A2UI was at v0.9 when checked,
+    still changing); upgrades go through the widget corpus tests. The existing `GenerativeUi.tsx` registry stays as the fallback
+    renderer and as the home for components the spec lacks.
   - *Sources:* (a) a **microapp** through the tools and events it exposes via the Space MCP hub (D11; the surface may be
     called MCP v2 in the owner's notes, the name and wire contract are proposed), (b) any connected **MCP server**, (c) an **API**
     with a stored credential, (d) an incoming **webhook or Naelao event** (D20). Refresh is on event, on an interval (minimum 30 s,
@@ -1635,6 +1644,20 @@ D22.M7 Roster sidebar, canvas tabs and native widgets (owner direction 2026-12-1
   the same renderer already serves `ui.render` — cost if wrong: unusual layouts need a microapp page instead.
 - *Ruling R-M7-2:* the three-tab cap, the 30 s minimum refresh and the 16 KB definition limit are proposed placeholders — cost if
   wrong: edit constants.
+- *Ruling R-M7-3:* adopt CopilotKit rendering plus a declarative spec for widget UI, subject to the spike D22.W16a — because building
+  charts, forms and layouts from scratch is slower and the spec gives portable definitions — cost if wrong: the spike fails and we
+  keep our own registry (M7.3 text still holds; only the renderer and format change).
+- *Spike D22.W16a (gate before adoption):* in a branch, render the Money widget definition (M7.5) through CopilotKit and the chosen
+  spec behind the adapter, and record: (1) licence of every package and spec used, from their own LICENSE files (UNVERIFIED today;
+  a third-party inventory lists the core packages as MIT); (2) works on React 18.3 and Next 14.2.18 under Cloudflare Pages with
+  `@cloudflare/next-on-pages`; (3) added first-load JS in KB gzipped against the D22.M6.2 budget (200 KB per route, proposed),
+  with only the rendering pieces imported; (4) theming from Naelao tokens including the No colour option (M7.4); (5) axe pass and
+  keyboard operation for every component used; (6) malformed or hostile payloads fall back to the error tile (the 50-definition
+  corpus of M7.3), no remote images or script, bound text inert; (7) streaming and partial updates do not flash or reorder; (8)
+  no second agent runtime or network call to a CopilotKit service from the browser. Pass = all eight; fail on 1, 2 or 6 stops
+  adoption; fail on 3, 4, 5, 7 or 8 needs a fix or wrapper plan recorded before proceeding. Record results in
+  `docs/quality/widget-renderer-spike.md` with package versions, commit and date. No live model call is needed (model-free).
+- *Open:* renderer choice depends on spike D22.W16a; licences unconfirmed.
 - *Open:* the microapp tool and event exposure contract ("MCP v2") is not defined in code yet; see D11 and D15 (`MicroAppDO.ts`).
 
 **D22.3 Competitors and inspirations**
@@ -1706,8 +1729,9 @@ D22.M7 Roster sidebar, canvas tabs and native widgets (owner direction 2026-12-1
 13. D22.W13 Performance budgets in CI (bundle + Lighthouse CI on staging). Accept: budgets enforced.
 14. D22.W14 Roster sidebar (M7.1): two expandable lists, rail, redirects for retired sidebar pages. Accept: M7.1 tests.
 15. D22.W15 Canvas tab catalogue and per-user layout (M7.2), including the No colour option (M7.4). Accept: M7.2 and M7.4 tests.
-16. D22.W16 Native widget runtime (M7.3): definition schema and validator, component registry extended from `UI_COMPONENTS`, server-side source reader through guarded fetch, action gate wiring, error and stale states. Depends on D11 microapp exposure, D14-03 and D07.8 item 15. Accept: M7.3 T0 corpus plus the staging fixture microapp.
-17. D22.W17 Money project template (M7.5) as the first widget-bearing template (D17). Accept: M7.5 staging test.
+16. D22.W16a Renderer spike (M7.3, R-M7-3): CopilotKit rendering plus A2UI or Open-JSON-UI behind `widget-adapter.ts`; results in `docs/quality/widget-renderer-spike.md`. Gate for the next item. Model-free.
+17. D22.W16 Native widget runtime (M7.3): definition schema and validator, component registry extended from `UI_COMPONENTS`, server-side source reader through guarded fetch, action gate wiring, error and stale states. Depends on D11 microapp exposure, D14-03 and D07.8 item 15. Accept: M7.3 T0 corpus plus the staging fixture microapp.
+18. D22.W17 Money project template (M7.5) as the first widget-bearing template (D17). Accept: M7.5 staging test.
 
 ---
 
