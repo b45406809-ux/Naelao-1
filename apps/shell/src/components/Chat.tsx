@@ -2768,7 +2768,7 @@ export function Chat({
               <div className="input-top">
                 <textarea
                   className="msg-input"
-                  placeholder={isLoading ? "Type your next message — it'll send when this finishes…" : threadChatKind === "group" ? "Message the group · @mention the bot for a reply" : "Message…"}
+                  placeholder={isLoading ? "Sends after this reply…" : threadChatKind === "group" ? "Message the group · @mention the bot for a reply" : "Message…"}
                   value={input}
                   ref={inputRef}
                   onChange={(e) => setInput(e.target.value)}

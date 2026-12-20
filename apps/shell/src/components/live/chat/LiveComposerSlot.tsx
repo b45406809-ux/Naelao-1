@@ -50,7 +50,7 @@ export function LiveComposerSlot({
       onChange={onChange}
       onSubmit={onSubmit}
       label={placeholder}
-      placeholder={busy ? "Type your next message. It sends when this finishes." : placeholder}
+      placeholder={busy ? "Sends after this reply" : placeholder}
       inputRef={inputRef}
       busy={busy}
       stopping={stopping}
