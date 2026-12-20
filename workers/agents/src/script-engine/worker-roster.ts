@@ -24,10 +24,13 @@ export interface RosterWorker {
 }
 
 export const WORKER_ROSTER: readonly RosterWorker[] = [
-  { id: "coder", title: "Coder", use_for: "write or change files, run scripts (python3/node), build, test, archives",
-    tools: ["Bash", "Read", "Edit", "code.run_js", "code.execute_python"], shell: ["python3", "node", "tar", "zip", "yq", "jq", "sqlite3", "curl"],
-    skills: ["reusable-command-authoring"], prebuilts: ["code-exec", "file-manager", "r2-workspace", "workspace", "runtime-discovery"], tier: "standard",
-    tips: "Write files with a heredoc (cat > f.py << 'EOF'), run them with python3/node, and answer as soon as the requested check passes. Read and write CSV with Python's csv module, never by splitting on commas." },
+  // Durable workflows: no roster worker carried dynamic-workflow, so a delegated "create and run a
+  // workflow" task found no workflow operation and probed the shell until it gave up (staging,
+  // 2026-12-20). The coder owns them; configuration still decides whether the Space has them.
+  { id: "coder", title: "Coder", use_for: "write or change files, run scripts (python3/node), build, test, archives, durable workflows (create, run, check status)",
+    tools: ["Bash", "Read", "Edit", "code.run_js", "code.execute_python", "workflow.create", "workflow.run", "workflow.status"], shell: ["python3", "node", "tar", "zip", "yq", "jq", "sqlite3", "curl"],
+    skills: ["reusable-command-authoring"], prebuilts: ["code-exec", "file-manager", "r2-workspace", "workspace", "runtime-discovery", "dynamic-workflow"], tier: "standard",
+    tips: "Write files with a heredoc (cat > f.py << 'EOF'), run them with python3/node, and answer as soon as the requested check passes. Read and write CSV with Python's csv module, never by splitting on commas. For a durable workflow, call workflow.create (name, code exporting execute(step, ctx), capabilities) then workflow.run and workflow.status; do not search the shell for a workflow command." },
   { id: "researcher", title: "Researcher", use_for: "search the web, read pages and documents, compare sources, cite",
     tools: ["search", "fetch_page", "document.summarize", "Bash"], shell: ["fetch-md", "curl", "jq"], skills: ["conversation-research-worker"], prebuilts: ["web-search", "knowledge-base", "conversation", "document-processing", "code-exec"], tier: "economy",
     tips: "Search before you answer: run web-search.search (or fetch-md <url>) for every fact that can change (hours, prices, dates, events, addresses) and read at least one source page. Never answer from memory alone. Answer with the findings and their source URLs." },

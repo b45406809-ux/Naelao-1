@@ -2297,5 +2297,8 @@ export function isPlaceholderQuestion(text: string | undefined): boolean {
   const t = (text ?? "").trim().toLowerCase().replace(/[\s.?!…:;,'"`*_-]+$/g, "").replace(/^[\s"'`*_-]+/, "");
   if (!t) return true;
   if (!/[\p{L}\p{N}]/u.test(t)) return true;
-  return /^(placeholder|todo|tbd|tba|n\/a|na|none|null|undefined|question|your question( here)?|text|test|lorem ipsum|xxx+|\.\.\.)$/.test(t);
+  if (/^(placeholder|todo|tbd|tba|n\/a|na|none|null|undefined|question|your question( here)?|text|test|lorem ipsum|xxx+|\.\.\.)$/.test(t)) return true;
+  // One bare word that isn't asked as a question ("internal", seen from a staging browser worker,
+  // 2026-12-20) is a label or a fragment, not something a person can answer.
+  return /^[a-z0-9_]+$/.test(t) && !/[?？]/.test(text ?? "");
 }

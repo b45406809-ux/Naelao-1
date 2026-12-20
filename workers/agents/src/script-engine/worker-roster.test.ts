@@ -49,3 +49,14 @@ describe("specialist roster capability limits", () => {
     expect(findRosterWorker("missing")).toBeUndefined();
   });
 });
+
+describe("durable workflows have a worker", () => {
+  it("lets the coder keep the workflow tools and names them in its brief", async () => {
+    const { constrainRosterCapabilities, findRosterWorker, workerBrief } = await import("./worker-roster.js");
+    const kept = constrainRosterCapabilities("coder", { enabledPrebuilts: ["dynamic-workflow", "browser-use"], selectedSkills: [] });
+    expect(kept.enabledPrebuilts).toEqual(["dynamic-workflow"]);
+    const coder = findRosterWorker("coder")!;
+    expect(coder.use_for).toContain("workflow");
+    expect(workerBrief(coder, "make a workflow")).toContain("workflow.create");
+  });
+});

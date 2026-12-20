@@ -15,6 +15,11 @@ export const metadata: Metadata = {
 
 export const viewport = { themeColor: "#4f46e5" };
 
+// Reading the locale cookie makes every route dynamic, and Cloudflare Pages runs dynamic routes only
+// on the Edge runtime. Without this, next-on-pages refused "/" and "/_not-found" and every staging
+// shell deploy since 2026-12-16 failed (seen 2026-12-20).
+export const runtime = "edge";
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   // D22.W10: the person's stored locale drives lang and dir; no cookie means en/ltr.
   const { locale, dir } = resolveUserLocale(cookies().get(LOCALE_COOKIE)?.value);

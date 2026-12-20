@@ -27,7 +27,7 @@ function plannedReasoner(decisions: unknown[]) {
 
 describe("placeholder questions", () => {
   it("recognises content-free questions and passes real ones", () => {
-    for (const text of ["placeholder", "Placeholder.", " TBD ", "?", "...", "", "question", "Your question here", "n/a"])
+    for (const text of ["placeholder", "Placeholder.", " TBD ", "?", "...", "", "question", "Your question here", "n/a", "internal", "browser_url"])
       expect(isPlaceholderQuestion(text), text).toBe(true);
     for (const text of ["Continue?", "Which date?", "Open example.com now?", "日付は？", "OK to pay $5?"])
       expect(isPlaceholderQuestion(text), text).toBe(false);
