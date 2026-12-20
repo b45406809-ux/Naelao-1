@@ -430,8 +430,6 @@ export interface AgentsEnv extends Cloudflare.Env {
   OPENROUTER_API_KEY?: string;
   SYSTEM_ONE_MODEL?: string;
   SYSTEM_ONE_PROVIDER?: "jev" | "laya" | "clef" | "openrouter";
-  /** Optional. Used only for Anthropic's native web-search tool; chat runs on OpenRouter. */
-  ANTHROPIC_API_KEY?: string;
   PLATFORM_SECRET: string;
   /** Test-environment-only mock LLM endpoint. NaelaoAgentDO ignores this binding outside ENVIRONMENT=test. */
   MODEL_GATEWAY?: Fetcher;
