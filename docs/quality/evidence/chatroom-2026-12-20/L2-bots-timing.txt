@@ -1,0 +1,10 @@
+bot list replaced loading text at 2923ms
+  4368ms done  200 /v1/spaces/ID/product-users/me (started 3000ms)
+  4381ms done  200 /v1/spaces/ID/my-spaces (started 3000ms)
+  4407ms done  200 /v1/spaces/ID/product-users/me/active-space (started 3000ms)
+  5081ms done  200 /v1/spaces/ID/product-users/me (started 4456ms)
+  5586ms done  200 /v1/spaces/ID/projects?include_subspaces=1 (started 4454ms)
+  5657ms done  200 /v1/spaces/ID/agent-definitions?space_id=ID (started 4455ms)
+  5728ms done  200 /v1/spaces/ID/project-steward/reviews (started 4455ms)
+  5859ms done  200 /v1/spaces/ID/threads (started 4458ms)
+  5920ms done  200 /v1/spaces/ID/scheduled-jobs?scope=visible-projects (started 4455ms)
