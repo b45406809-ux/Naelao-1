@@ -1,0 +1,24 @@
+# Live-answer service for the restaurant sales demo. No public address: the demo's Pages
+# Function reaches it through a service binding. Change the caps here and push to redeploy.
+name = "naelao-demo-chat"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+workers_dev = false
+preview_urls = false
+
+[vars]
+LIVE_ENABLED = "1"        # "0" switches every visitor to the scripted answers
+DAILY_BUDGET_USD = "0.25" # hard daily spend cap across all visitors
+DAILY_CALLS = "400"
+PER_IP_DAY = "30"
+PER_VISITOR_DAY = "20"
+MIN_GAP_MS = "1500"
+DEMO_CODES = ""           # comma list; when set, only links with ?k=<code> get live answers
+
+[[durable_objects.bindings]]
+name = "LIMITER"
+class_name = "Limiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Limiter"]

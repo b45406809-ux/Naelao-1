@@ -3,6 +3,10 @@ name: Restaurant demo (Pages)
 # Publishes the static restaurant sales demo in sales/restaurant-demo to its own Cloudflare Pages
 # project (owner request 2026-12-20). The demo walkthrough is served at / and the fictional guest
 # website at /site/. Separate from the Naelao product frontends and their Pages projects.
+# Typed messages get live GLM 5.3 Flash answers through the private naelao-demo-chat Worker,
+# capped per day, per IP and per visitor (worker/wrangler.toml).
+# Only the demo's own key, secret OPENROUTER_API_KEY_FOR_GROKBOT_DEMO (added 2026-12-20), is used;
+# without it the Worker keeps no key and the demo uses scripted answers. The main key is never used.
 
 on:
   push:
@@ -33,17 +37,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Create the Pages project if missing
+      - name: Deploy the live-answer Worker (private, no public address)
+        working-directory: sales/restaurant-demo/worker
+        env:
+          OR_KEY: ${{ secrets.OPENROUTER_API_KEY_FOR_GROKBOT_DEMO }}
         run: |
-          if npx --yes wrangler@3 pages project list | grep -q "$PAGES_PROJECT"; then
-            echo "Project $PAGES_PROJECT exists"
+          npx --yes wrangler@4 deploy
+          if [ -n "$OR_KEY" ]; then
+            echo "Using the demo key (length ${#OR_KEY})"
+            printf '%s' "$OR_KEY" | npx --yes wrangler@4 secret put OPENROUTER_API_KEY
           else
-            npx --yes wrangler@3 pages project create "$PAGES_PROJECT" --production-branch=main
+            echo "::warning::OPENROUTER_API_KEY_FOR_GROKBOT_DEMO is not set; removing the Worker key, scripted answers only"
+            npx --yes wrangler@4 secret delete OPENROUTER_API_KEY --force || true
           fi
-      - name: Deploy
+      - name: Deploy the Pages site and its /api functions
+        working-directory: sales/restaurant-demo
         run: |
-          npx --yes wrangler@3 pages deploy sales/restaurant-demo \
-            --project-name="$PAGES_PROJECT" --branch=main --commit-dirty=true
-      - name: Show the address
-        run: |
-          npx --yes wrangler@3 pages project list | grep "$PAGES_PROJECT" | tee -a "$GITHUB_STEP_SUMMARY"
+          npx --yes wrangler@4 pages deploy --project-name="$PAGES_PROJECT" --branch=main --commit-dirty=true
