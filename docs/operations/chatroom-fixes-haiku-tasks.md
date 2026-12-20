@@ -237,3 +237,10 @@ Finding from code reading and the staging Approvals page:
 - The "Proceed with opening https://example.com?" card and the placeholder planner question ("[note: tool unavailable placeholder]") come from the planner model's own question. The model wrote them, and they are the only items in Approvals.
 
 Not fixed. A real fix means (1) finding why the browser sub-agent dispatch reports `needs_review` (check the sub-agent row and its `goal_dispatch_failed_before_start` or uncertain event for the run), (2) having the planner stop inventing approval text when the tool is unavailable, and (3) filing a true browser-access approval through `hitlGateway.requestApproval` so it appears in Approvals. Step (1) needs a staging run to reproduce, which needs owner spend approval.
+
+## Browser approval reproduction (2026-12-20, second pass)
+
+- Reproduced: the worker reports it opened https://example.com and waits on approval. The planner's question "Do you want me to proceed with opening https://example.com and returning its <title> text?" now appears in Approvals with its real text (the earlier placeholder item is a separate stale question).
+- Answered "Yes, proceed" on Approvals. The question was marked answered (2 decided), but the run did not resume within 2.5 minutes, and the worker's own browser action was never listed in Approvals.
+- So the gap is narrower than before: the planner question reaches Approvals, but answering it does not resume the worker. The worker's browser action has no approval record of its own. Remaining fix: create the worker's action approval through the gateway, and resume the worker on answer (D-076 covers resume).
+- Spend: two reservations at $0.05 each (`l4-browser-repro-2026-12-20`, `l4-browser-approve-answer-2026-12-20`), both settled at cap.
