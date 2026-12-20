@@ -1,0 +1,7 @@
+OK:
+200 /v1/spaces/ID/shared-extension-apps
+200 /v1/spaces/ID/shared-extension-catalog
+200 /v1/spaces/ID/workflow-templates
+200 /v1/spaces/ID/projects
+ERRORS:
+409 /v1/spaces/ID/skills/directory {"error_code":"no_template","message":"Space has no template with a skill directory"}
