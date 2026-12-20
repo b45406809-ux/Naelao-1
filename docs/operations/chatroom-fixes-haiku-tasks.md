@@ -228,3 +228,12 @@ queue has a final checkpoint. Then return to the W1 prompt and continue W1.
 **Defects added:** D-077 to D-084 in `docs/quality/defects.jsonl`.
 
 **Next action:** fix the approval link so the browser worker's access request reaches Approvals with its real text, and carry D-077 forward. Then L1 and L2 need a staging look for the final check.
+
+## Browser approval investigation (2026-12-20, not fixed)
+
+Finding from code reading and the staging Approvals page:
+- Approvals reads only `HITLApprovalDO` requests (`listApprovals` -> `/sessions/inbox/approvals`). The browser worker's access request never became a HITL request, so it cannot show there.
+- The chat's "waiting on your review" text matches a goal-DAG task in `needs_review`. `NaelaoAgentDO.ts` (~line 5048) sets that state when the dispatch outcome is uncertain or the worker row was never created. It is a dispatch problem, not an access approval.
+- The "Proceed with opening https://example.com?" card and the placeholder planner question ("[note: tool unavailable placeholder]") come from the planner model's own question. The model wrote them, and they are the only items in Approvals.
+
+Not fixed. A real fix means (1) finding why the browser sub-agent dispatch reports `needs_review` (check the sub-agent row and its `goal_dispatch_failed_before_start` or uncertain event for the run), (2) having the planner stop inventing approval text when the tool is unavailable, and (3) filing a true browser-access approval through `hitlGateway.requestApproval` so it appears in Approvals. Step (1) needs a staging run to reproduce, which needs owner spend approval.
