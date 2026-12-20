@@ -29,6 +29,10 @@ const ACTION_PHRASES: Record<string, string> = {
   "skill.read": "read a skill",
   "browser.navigate": "open a web page",
   "web.search": "search the web",
+  "workflow.create": "create a workflow",
+  "workflow.run": "run a workflow",
+  "workflow.cancel": "cancel a workflow",
+  "workflow.retry": "retry a workflow",
   askuser: "ask you a question",
 };
 

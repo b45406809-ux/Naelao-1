@@ -216,9 +216,9 @@ describe("billing worker — GET /internal/usage/llm-tokens/check", () => {
   // window it crosses (day/week/month), not just month; allow_quota_overage turns that block
   // into a soft pass instead.
   it("blocks a free-tier org that breaches only the DAILY ceiling, even though monthly usage is still low", async () => {
-    // free daily ceiling is 2_500_000 — this fake DB returns the same figure for every window, so
-    // 3_125_000 breaches day (2_500_000) well before it would ever threaten month (12_500_000).
-    const { env } = makeEnv({ planTier: "free", monthlyTokensUsed: 3_125_000 });
+    // free daily ceiling is 5_000_000 — this fake DB returns the same figure for every window, so
+    // 6_250_000 breaches day (5_000_000) well before it would ever threaten month (12_500_000).
+    const { env } = makeEnv({ planTier: "free", monthlyTokensUsed: 6_250_000 });
     const token = await mintInternalToken(SECRET, "tenant-1");
     const res = await billingWorker.fetch(
       new Request("https://billing.naelao.com/internal/usage/llm-tokens/check", {

@@ -42,7 +42,7 @@ export const dynamicWorkflow: PrebuiltScript = {
   paramHints: {
     "workflow.extensions": "no parameters; lists only this project’s active bound/shared extensions with installation ID, version, scope, exact declared dependency pins, primitive IDs/kinds, workflow runtime and entries when present, and worker-role bindings",
     "workflow.extension.settings": "installation_id, action=status|propose. Status returns only active and draft revisions. Propose requires expected_active_revision, expected_draft_revision, and a partial changes object; it creates an owner-reviewable draft only and never publishes settings.",
-    "workflow.create": "name, code: export async function execute(step, ctx); capabilities: installed operation names; use ctx.params and ctx.tools.call(stableStepKey, operation, params)",
+    "workflow.create": "name, code: export async function execute(step, ctx); capabilities: installed operation names; use ctx.params and ctx.tools.call(stableStepKey, operation, params). `step` is the durable step runner, not a step name: wrap each unit of work in step.do. Example: export async function execute(step, ctx) { const a = await step.do(\"hello\", async () => \"hello\"); return await step.do(\"upper\", async () => a.toUpperCase()); }",
     "workflow.run": "name, params, start_key (reuse for retries), workflow_class, budget_credits, optional installation_id",
     "workflow.status": "id: workflow run ID",
     "workflow.signal": "id, type, payload: JSON event",

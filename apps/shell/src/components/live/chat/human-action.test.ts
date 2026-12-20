@@ -10,6 +10,7 @@ describe("approval card action wording", () => {
     expect(humanAction("mail.send")).toBe("send");
     expect(humanAction("knowledge.index_documents")).toBe("index documents");
     expect(humanAction("memory.facts")).toBe("use facts");
+    expect(humanAction("workflow.run")).toBe("run a workflow");
     expect(humanAction("")).toBe("take an action");
   });
 });

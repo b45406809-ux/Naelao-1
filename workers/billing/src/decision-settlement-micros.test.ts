@@ -37,7 +37,7 @@ describe("decision settlement micro-USD recording", () => {
     const reserve = (id: string) => worker.fetch!(new Request("https://billing.test/internal/decisions/reservations/reserve", {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenant, "x-naelao-internal-token": token },
       body: JSON.stringify({ reservation_id: id, run_id: id, space_id: "space-1", model_id: "openrouter/vendor/model",
-        price_snapshot: priceSnapshot, input_usd_per_token: 0.000001, output_usd_per_token: 0.000001, max_tokens: 1_500_000, max_credits: 5 }),
+        price_snapshot: priceSnapshot, input_usd_per_token: 0.000001, output_usd_per_token: 0.000001, max_tokens: 3_000_000, max_credits: 5 }),
     }), {
       ENVIRONMENT: "test", PLATFORM_SECRET: secret, PLATFORM_DB: db,
       QUOTA_CACHE: { get: async () => null, put: async () => undefined, delete: async () => undefined },
@@ -45,7 +45,7 @@ describe("decision settlement micro-USD recording", () => {
     const responses = await Promise.all([reserve("race-a"), reserve("race-b")]);
     expect(responses.map(response => response.status).sort()).toEqual([201, 402]);
     expect(db.db.prepare("SELECT COALESCE(SUM(max_tokens),0) AS held FROM decision_call_reservations WHERE status='held'").get())
-      .toEqual({ held: 1_500_000 });
+      .toEqual({ held: 3_000_000 });
   });
 
   it("logs Decision reservation window refusals in non-blocking shadow mode", async () => {

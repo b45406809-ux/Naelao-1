@@ -61,7 +61,8 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     // owner 2026-12-01: one worker call is ~10k tokens; 2,000 blocked every free-plan worker. 20,000 still
     // ended every worker after two steps (live UI run 2026-12-02), so a worker may use the plan's monthly
     // token allowance; the monthly quota still caps total spend.
-    max_worker_tokens: 250_000,
+    // Kept at 10% of the free day (D24 rule) when the day doubled on 2026-12-20.
+    max_worker_tokens: 500_000,
     api_keys: 2,
     webhook_subscriptions: 0,
     custom_tools: false,
@@ -70,8 +71,10 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     sso: false,
     audit_log_retention_days: 7,
     monthly_infra_credits: 5_000,
-    daily_tokens: 2_500_000,
-    weekly_tokens: 6_250_000,
+    // owner 2026-12-20 (second staging refusal, same direction "increase the limit"): one live-test day of
+    // planner runs with helpers used the 2.5M free day by mid-morning, at about 60k input tokens a call.
+    daily_tokens: 5_000_000,
+    weekly_tokens: 10_000_000,
     stt_seconds_per_hour: 300,
     stt_seconds_per_day: 900,
     stt_seconds_per_week: 2_400,
