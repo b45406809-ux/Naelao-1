@@ -16,7 +16,7 @@ describe("per-call hold trim", () => {
     const reserveInferenceCost = vi.fn(async (request: { serializedRequestBytes: number; maxOutputTokens: number }) => {
       order.push("reserved");
       expect(request.serializedRequestBytes).toBeGreaterThan(0);
-      expect(request.maxOutputTokens).toBe(1500);
+      expect(request.maxOutputTokens).toBe(8000);
       return true;
     });
     const reasoner = new GatewayReasoner({

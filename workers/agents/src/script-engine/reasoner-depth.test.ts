@@ -166,7 +166,7 @@ describe("pre-inference spend admission", () => {
   it("does not continue when the host budget rejects the reservation", async () => {
     const reserveInferenceCost = vi.fn(async () => false);
     const decision = await new GatewayReasoner(deps(reserveInferenceCost)).decide(input);
-    expect(reserveInferenceCost).toHaveBeenCalledWith(expect.objectContaining({ model: "test-model", maxOutputTokens: 1500 }));
+    expect(reserveInferenceCost).toHaveBeenCalledWith(expect.objectContaining({ model: "test-model", maxOutputTokens: 8000 }));
     expect(decision).toMatchObject({ action: "give_up", reason: "inference_budget_cap_reached: no inference was sent" });
   });
 

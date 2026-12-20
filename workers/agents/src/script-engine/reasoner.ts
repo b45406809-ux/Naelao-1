@@ -1255,8 +1255,11 @@ export class GatewayReasoner implements Reasoner {
       model: queryModel,
       // Thinking shares this cap. At 1500, GLM with reasoning on could spend it all thinking and
       // return no decision — the staging worker then gave up with "unparseable reasoner output".
-      // Only generated tokens are billed, so the larger cap costs nothing when unused.
-      max_tokens: this.deps.reasoning ? 8000 : 1500,
+      // GLM 5.3 Flash also thinks when no reasoning level is requested (delegated workers send
+      // none): a browser worker gave up on staging with "model returned no decision (its output was
+      // reasoning only)" at the 1500 cap (2026-12-20). Only generated tokens are billed, so the
+      // larger cap costs nothing when unused; the plan hold is trimmed to real use after the call.
+      max_tokens: 8000,
       system: boundedContext.system,
       messages: requestMessages,
     };
