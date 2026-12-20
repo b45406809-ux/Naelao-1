@@ -4,8 +4,9 @@ name: Restaurant demo (Pages)
 # project (owner request 2026-12-20). The demo walkthrough is served at / and the fictional guest
 # website at /site/. Separate from the Naelao product frontends and their Pages projects.
 # Typed messages get live GLM 5.3 Flash answers through the private naelao-demo-chat Worker,
-# capped per day, per IP and per visitor (worker/wrangler.toml). A GitHub secret named
-# DEMO_OPENROUTER_API_KEY, if set, is used instead of OPENROUTER_API_KEY.
+# capped per day, per IP and per visitor (worker/wrangler.toml).
+# Only the demo's own key, secret OPENROUTER_API_KEY_FOR_GROKBOT_DEMO (added 2026-12-20), is used;
+# without it the Worker keeps no key and the demo uses scripted answers. The main key is never used.
 
 on:
   push:
@@ -39,13 +40,15 @@ jobs:
       - name: Deploy the live-answer Worker (private, no public address)
         working-directory: sales/restaurant-demo/worker
         env:
-          OR_KEY: ${{ secrets.DEMO_OPENROUTER_API_KEY || secrets.OPENROUTER_API_KEY }}
+          OR_KEY: ${{ secrets.OPENROUTER_API_KEY_FOR_GROKBOT_DEMO }}
         run: |
           npx --yes wrangler@4 deploy
           if [ -n "$OR_KEY" ]; then
+            echo "Using the demo key (length ${#OR_KEY})"
             printf '%s' "$OR_KEY" | npx --yes wrangler@4 secret put OPENROUTER_API_KEY
           else
-            echo "::warning::No OpenRouter key secret; the demo will use scripted answers only"
+            echo "::warning::OPENROUTER_API_KEY_FOR_GROKBOT_DEMO is not set; removing the Worker key, scripted answers only"
+            npx --yes wrangler@4 secret delete OPENROUTER_API_KEY --force || true
           fi
       - name: Deploy the Pages site and its /api functions
         working-directory: sales/restaurant-demo
