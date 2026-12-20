@@ -32,7 +32,7 @@ describe("Plan limits (G-B-ENT01)", () => {
 
   it("free plan has the current monthly token allowance", () => {
     const free = getPlanLimits("free");
-    expect(free.monthly_tokens).toBe(5_000_000);
+    expect(free.monthly_tokens).toBe(12_500_000);
   });
 
   it("enterprise plan allows SSO", () => {

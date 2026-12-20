@@ -139,8 +139,8 @@ describe("llm reservation trim", () => {
   });
   it("lowers a held call to its actual tokens, never raises it, and frees quota for the next call", async () => {
     const db = makeDb();
-    expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", { reservation_id: "r:1", run_id: "r", space_id: "s", estimated_tokens: 900_000 })).status).toBe(201);
-    // The free day cap (1M) is now nearly all held, so a second large call is refused...
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", { reservation_id: "r:1", run_id: "r", space_id: "s", estimated_tokens: 2_400_000 })).status).toBe(201);
+    // The free day cap (2.5M) is now nearly all held, so a second large call is refused...
     expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", { reservation_id: "r:2", run_id: "r", space_id: "s", estimated_tokens: 200_000 })).status).toBe(402);
     // ...until the first call reports what it really used.
     expect((await post(db, "/internal/usage/llm-tokens/reservations/trim", { reservation_id: "r:1", actual_tokens: 15_000 })).body).toEqual({ trimmed: true });
@@ -154,15 +154,15 @@ describe("llm reservation trim", () => {
   it("admits 1,000 concurrent reservations only within the daily limit and returns structured denial details", async () => {
     const db = makeDb();
     const results = await Promise.all(Array.from({ length: 1_000 }, (_, i) => post(db, "/internal/usage/llm-tokens/reservations/reserve", {
-      reservation_id: `parallel:${i}`, run_id: `parallel-run:${i}`, space_id: "s", estimated_tokens: 1_000,
+      reservation_id: `parallel:${i}`, run_id: `parallel-run:${i}`, space_id: "s", estimated_tokens: 2_500,
     })));
     expect(results.filter(result => result.status === 201)).toHaveLength(1_000);
-    expect(db.db.prepare("SELECT SUM(estimated_tokens) AS held FROM llm_token_reservations WHERE status='held'").get()).toEqual({ held: 1_000_000 });
+    expect(db.db.prepare("SELECT SUM(estimated_tokens) AS held FROM llm_token_reservations WHERE status='held'").get()).toEqual({ held: 2_500_000 });
     const denied = await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
       reservation_id: "parallel:over", run_id: "parallel-run:over", space_id: "s", estimated_tokens: 1, max_charge_micros: 1500,
     });
     expect(denied.status).toBe(402);
-    expect(denied.body).toMatchObject({ error_code: "quota_exceeded", window: "day", used: 1_000_000, limit: 1_000_000, price_estimate: 1500 });
+    expect(denied.body).toMatchObject({ error_code: "quota_exceeded", window: "day", used: 2_500_000, limit: 2_500_000, price_estimate: 1500 });
     expect(Date.parse(String(denied.body.resets_at))).toBeGreaterThan(Date.now());
   });
 

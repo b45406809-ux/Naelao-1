@@ -159,7 +159,7 @@ describe("billing worker — GET /internal/usage/llm-tokens/check", () => {
     expect(res.status).toBe(403);
   });
 
-  it("allows a free-tier org under its 5,000,000 monthly token limit", async () => {
+  it("allows a free-tier org under its 12,500,000 monthly token limit", async () => {
     const { env } = makeEnv({ planTier: "free", monthlyTokensUsed: 250_000 });
     const token = await mintInternalToken(SECRET, "tenant-1");
     const res = await billingWorker.fetch(
@@ -170,7 +170,7 @@ describe("billing worker — GET /internal/usage/llm-tokens/check", () => {
     );
     expect(res.status).toBe(200);
     const body = await res.json() as { allowed: boolean; current: number; limit: number; plan_tier: string };
-    expect(body).toMatchObject({ allowed: true, current: 250_000, limit: 5_000_000, plan_tier: "free" });
+    expect(body).toMatchObject({ allowed: true, current: 250_000, limit: 12_500_000, plan_tier: "free" });
   });
 
   it("blocks a free-tier org that has exceeded its monthly token limit", async () => {
@@ -186,7 +186,7 @@ describe("billing worker — GET /internal/usage/llm-tokens/check", () => {
     expect(body.allowed).toBe(false);
   });
 
-  it("a growth-tier org gets the higher 100,000,000 token limit, not the free-tier ceiling", async () => {
+  it("a growth-tier org gets the higher 250,000,000 token limit, not the free-tier ceiling", async () => {
     const { env } = makeEnv({ planTier: "growth", monthlyTokensUsed: 7_500_000 });
     const token = await mintInternalToken(SECRET, "tenant-1");
     const res = await billingWorker.fetch(
@@ -196,7 +196,7 @@ describe("billing worker — GET /internal/usage/llm-tokens/check", () => {
       env as never, execCtx
     );
     const body = await res.json() as { allowed: boolean; limit: number };
-    expect(body).toMatchObject({ allowed: true, limit: 100_000_000 });
+    expect(body).toMatchObject({ allowed: true, limit: 250_000_000 });
   });
 
   it("usage is scoped per-org — tenant-1's heavy usage never affects tenant-2's own check", async () => {
@@ -216,9 +216,9 @@ describe("billing worker — GET /internal/usage/llm-tokens/check", () => {
   // window it crosses (day/week/month), not just month; allow_quota_overage turns that block
   // into a soft pass instead.
   it("blocks a free-tier org that breaches only the DAILY ceiling, even though monthly usage is still low", async () => {
-    // free daily ceiling is 1_000_000 — this fake DB returns the same figure for every window, so
-    // 1_250_000 breaches day (1_000_000) well before it would ever threaten month (5_000_000).
-    const { env } = makeEnv({ planTier: "free", monthlyTokensUsed: 1_250_000 });
+    // free daily ceiling is 2_500_000 — this fake DB returns the same figure for every window, so
+    // 3_125_000 breaches day (2_500_000) well before it would ever threaten month (12_500_000).
+    const { env } = makeEnv({ planTier: "free", monthlyTokensUsed: 3_125_000 });
     const token = await mintInternalToken(SECRET, "tenant-1");
     const res = await billingWorker.fetch(
       new Request("https://billing.naelao.com/internal/usage/llm-tokens/check", {

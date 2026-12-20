@@ -46,7 +46,7 @@ describe("entitlements plan matrix (D24-05)", () => {
     // Open decision (owner): the PlanLimits comment says 10% of the daily quota, but growth, business and
     // enterprise carry 200k, 200k and 2M. Until the owner picks, the table is pinned so a change is deliberate.
     expect(Math.floor(getPlanLimits("free").daily_tokens! / 10)).toBe(getPlanLimits("free").max_worker_tokens);
-    expect(TIERS.map((tier) => getPlanLimits(tier).max_worker_tokens)).toEqual([100_000, 200_000, 200_000, 2_000_000]);
+    expect(TIERS.map((tier) => getPlanLimits(tier).max_worker_tokens)).toEqual([250_000, 500_000, 500_000, 5_000_000]);
   });
 
   it("returns frozen limits that a caller cannot change for later checks", () => {

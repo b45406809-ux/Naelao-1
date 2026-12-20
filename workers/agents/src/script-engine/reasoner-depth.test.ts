@@ -178,7 +178,7 @@ describe("pre-inference spend admission", () => {
   it("does not dispatch a model call after caller-plan quota denial", async () => {
     const fetcher = vi.fn(async () => Response.json({ choices: [{ message: { content: "unexpected" } }] }));
     const decision = await new GatewayReasoner({ ...deps(async () => "plan_token_quota_reached"), fetcher }).decide(input);
-    expect(decision).toMatchObject({ action: "answer", text: expect.stringContaining("No inference was sent") });
+    expect(decision).toMatchObject({ action: "answer", text: expect.stringContaining("Nothing was sent to the model") });
     expect(fetcher).not.toHaveBeenCalled();
   });
 });

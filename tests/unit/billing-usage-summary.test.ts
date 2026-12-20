@@ -68,9 +68,9 @@ describe("getUsageSummary", () => {
     const db = makeDb({ "start of day": 0, "-7 days": 0, "start of month": 0 });
     const summary = await getUsageSummary(db, "org-1", "llm_tokens", "business");
     // Business tier's current maxDailyTokens/maxWeeklyTokens/maxMonthlyTokens entitlements.
-    expect(summary.daily.limit).toBe(100_000_000);
-    expect(summary.weekly.limit).toBe(350_000_000);
-    expect(summary.monthly.limit).toBe(1_000_000_000);
+    expect(summary.daily.limit).toBe(250_000_000);
+    expect(summary.weekly.limit).toBe(875_000_000);
+    expect(summary.monthly.limit).toBe(2_500_000_000);
   });
 
   it("a metric with no dedicated daily/weekly ceiling (api_calls) falls back to the monthly limit for every window", async () => {

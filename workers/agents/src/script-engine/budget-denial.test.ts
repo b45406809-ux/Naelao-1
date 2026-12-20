@@ -9,8 +9,10 @@ describe("group budget refusal text", () => {
     expect(reply.action).toBe("answer");
     expect(reply.text).toContain("Estimated maximum hold: 4 credits");
     expect(reply.text).toContain("1200 estimated input tokens");
-    expect(reply.text).toContain("Check plan usage privately");
-    expect(reply.text).toContain("No inference was sent");
+    expect(reply.text).toContain("send a shorter message");
+    expect(reply.text).toContain("start a new chat");
+    expect(reply.text).toContain("Usage page");
+    expect(reply.text).toContain("Nothing was sent to the model");
     expect(reply.text).not.toContain("balance");
   });
 
