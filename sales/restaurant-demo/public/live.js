@@ -46,10 +46,13 @@
   // Mic: Web Speech recognition where the browser has it (Chrome, Edge, Safari); hidden elsewhere.
   // Speaker: reads bot replies aloud with speechSynthesis when switched on, and always reads the
   // reply to a question that was spoken into the mic.
-  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  var synth = window.speechSynthesis;
+  // Off for now (owner, 2026-12-20: voice is for a paid pilot). Set to true to bring the mic and
+  // read-aloud buttons back; nothing else needs to change.
+  var VOICE_ENABLED = false;
+  var SR = VOICE_ENABLED ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
+  var synth = VOICE_ENABLED ? window.speechSynthesis : null;
   var VOICE_KEY = 'naelao-demo-voice';
-  var voiceOn = (function () { try { return localStorage.getItem(VOICE_KEY) === '1'; } catch (e) { return false; } })();
+  var voiceOn = VOICE_ENABLED && (function () { try { return localStorage.getItem(VOICE_KEY) === '1'; } catch (e) { return false; } })();
   var listening = false, rec = null, speakNext = false;
   function redraw() { if (window.__schedule) window.__schedule(); }
   function speak(text) {
