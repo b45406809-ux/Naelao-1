@@ -33,18 +33,18 @@ export function stepLabel(step: LiveRunStep, active: boolean): string {
     case "reason":
       if (active) return "Thinking";
       if (step.detail === "run") return "Decided to use a tool";
-      if (step.detail === "answer") return "Composed an answer";
+      if (step.detail === "answer") return "Wrote a reply";
       if (step.detail === "distill") return "Wrote a new reusable script";
       if (step.detail === "patch") return "Repaired a script";
       return "Thinking";
     case "observe":
-      return "Observed current state";
+      return "Checked the situation";
     case "find":
-      return "Searched for a matching capability";
+      return "Looked for a tool or skill";
     case "gate":
-      return step.detail ? `Chose approach: ${step.detail}` : "Chose an approach";
+      return "Picked how to do it";
     case "answer":
-      return "Composed a final answer";
+      return "Wrote the final answer";
     case "give_up":
       return step.detail ? `Gave up: ${step.detail}` : "Gave up";
     default:

@@ -98,6 +98,9 @@ export default function ProjectBotsPage() {
       setThreads(nextThreads.filter((thread) => thread.project_id && !thread.parent_thread_id && thread.thread_kind === "primary"));
       setScheduledJobs(nextJobs);
       setStewardReviews(nextReviews);
+      // L2: the bot list is what the person came for. Show it now; the secondary lists below
+      // (invitations, transfers, members, admin rows) fill in afterwards instead of holding the page.
+      setLoading(false);
       try {
         setGroupInvitations((await listBotGroupInvitations(activeSpaceId, session)).filter((invite) => invite.space_id === activeSpaceId));
       } catch {
