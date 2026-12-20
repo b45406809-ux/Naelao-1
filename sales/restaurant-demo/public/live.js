@@ -181,7 +181,7 @@
     if (act && act.type === 'book') {
       var name = cleanName(act.name), size = parseInt(act.size, 10), t2 = String(act.time || '').trim();
       if (!name || !(size >= 1 && size <= 8) || !okTime(t2)) return say(comp, s, a, reply);
-      var r = comp.book(s, size, t2, name); return say(comp, r.s, a, reply.replace(/\s*$/, '') + ' Reference ' + r.ref + '.');
+      var r = comp.book(s, size, t2, name, 'owner\u2019s message'); return say(comp, r.s, a, reply.replace(/\s*$/, '') + ' Reference ' + r.ref + '.');
     }
     if (act && act.type === 'note') {
       b = findRef(s, act.ref); var note = String(act.note || '').replace(/[^\w ,.'-]/g, '').slice(0, 40);
