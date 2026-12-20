@@ -4493,6 +4493,37 @@ async function loadRoutedTask(env: AgentsEnv, tenantId: string, spaceId: string,
   } catch { return null; }
 }
 
+/** This conversation's newest durable tasks, newest first, with their routing fields. Empty when
+ *  TaskDO is unbound or unreachable. */
+async function listSessionTasks(env: AgentsEnv, tenantId: string, spaceId: string, sessionId: string): Promise<RoutedTask[]> {
+  if (!env.TASK_DO) return [];
+  try {
+    const listed = await getTaskDO(env, spaceId).fetch(`http://task-do/tasks?${new URLSearchParams({ space_id: spaceId, session_id: sessionId, include: "route" })}`);
+    if (!listed.ok) return [];
+    const { tasks } = await listed.json<{ tasks?: RoutedTask[] }>();
+    return tasks?.filter(task => task.session_id === sessionId && (task.tenant_id === undefined || task.tenant_id === tenantId)) ?? [];
+  } catch { return []; }
+}
+
+/** How many of a conversation's newest tasks are searched for the Agent DO a run may live on. */
+const SESSION_DO_KEY_SEARCH_LIMIT = 5;
+
+/**
+ * Every Agent DO a run in this conversation may execute on: the recorded DO of its newest tasks,
+ * then the bare session DO.
+ *
+ * An approval's continuation runs on the DO that suspended the run (a Project-bound bot uses a
+ * composite key) under a fresh run id that is not itself a TaskDO task, and the task it continues
+ * is already terminal. Looking only at the active task's DO and the bare session DO therefore
+ * missed it: the chat was told "run not found" while the continuation kept running, and the next
+ * message started a second run beside it instead of queueing (reported on staging, 2026-12-20).
+ */
+function sessionAgentDoKeys(tasks: readonly RoutedTask[], tenantId: string, sessionId: string): string[] {
+  const active = tasks.filter(task => !isTerminalTask(task));
+  const ordered = [...active, ...tasks.filter(task => isTerminalTask(task))].slice(0, SESSION_DO_KEY_SEARCH_LIMIT);
+  return [...new Set([...ordered.map(task => trustedAgentDoKey(task, tenantId, sessionId)), sessionId])];
+}
+
 function isTerminalTask(task: Pick<RoutedTask, "status">): boolean {
   return task.status === "complete" || task.status === "failed";
 }
@@ -4533,6 +4564,15 @@ async function fetchRunOrTaskStatus(
   const control=await getAgentDO(env,tenantId,`${sessionId}:voice-control`);
   const controlResponse=await control.fetch(new Request(`http://agent/runs/${encodeURIComponent(runId)}`));
   if(controlResponse.ok)return {status:200,body:await controlResponse.json()};
+  // An approval's continuation is not a task: look for it on the DOs this conversation's tasks ran on.
+  if (!routed) {
+    const firstKey = trustedAgentDoKey(routed, tenantId, sessionId);
+    for (const key of sessionAgentDoKeys(await listSessionTasks(env, tenantId, spaceId, sessionId), tenantId, sessionId)) {
+      if (key === firstKey) continue;
+      const candidate = await (await getAgentDO(env, tenantId, key)).fetch(new Request(`http://agent-do/runs/${encodeURIComponent(runId)}`, { method: "GET" }));
+      if (candidate.ok) return { status: 200, body: await candidate.json() };
+    }
+  }
   if (!env.TASK_DO) return { status: doResponse.status, body: { id: runId, status: "failed", error: "run not found" } };
   if (routed) return { status: 200, body: taskToRunBody(routed) };
   // Not the routed task (or the routed lookup failed): preserve the original plain lookup, which
@@ -4639,23 +4679,15 @@ app.get("/spaces/:spaceId/sessions/:sessionId/agent/active-run", async (c) => {
   // uses a composite key) and, while it is queued or dispatching, has no Agent DO row yet. Ask
   // TaskDO for this conversation's newest tasks, check the active task's Agent DO and then the
   // bare session DO, and retain the newest task ID for terminal status hydration after a reload.
-  let activeTask: RoutedTask | null = null;
-  let latestTask: RoutedTask | null = null;
-  if (c.env.TASK_DO) {
-    try {
-      // The transcript may have no assistant row after a failed run, so the run ID cannot be
-      // recovered from message metadata. Keep the newest durable task ID available to read-only
-      // status hydration even after it becomes terminal.
-      const listed = await getTaskDO(c.env, spaceId).fetch(`http://task-do/tasks?${new URLSearchParams({ space_id: spaceId, session_id: sessionId, include: "route" })}`);
-      if (listed.ok) {
-        const { tasks } = await listed.json<{ tasks?: RoutedTask[] }>();
-        const sameTenantTasks = tasks?.filter(task => task.session_id === sessionId && (task.tenant_id === undefined || task.tenant_id === tenantId)) ?? [];
-        latestTask = sameTenantTasks[0] ?? null;
-        activeTask = sameTenantTasks.find(task => !isTerminalTask(task)) ?? null;
-      }
-    } catch { /* fall back to the Agent DO alone */ }
-  }
-  const keys = [...new Set([trustedAgentDoKey(activeTask, tenantId, sessionId), sessionId])];
+  // The transcript may have no assistant row after a failed run, so the run ID cannot be
+  // recovered from message metadata. Keep the newest durable task ID available to read-only
+  // status hydration even after it becomes terminal.
+  const sessionTasks = await listSessionTasks(c.env, tenantId, spaceId, sessionId);
+  const latestTask: RoutedTask | null = sessionTasks[0] ?? null;
+  const activeTask: RoutedTask | null = sessionTasks.find(task => !isTerminalTask(task)) ?? null;
+  // Includes the DOs of recent terminal tasks: an approval's continuation runs there, and a new
+  // message must queue behind it rather than start a second run.
+  const keys = sessionAgentDoKeys(sessionTasks, tenantId, sessionId);
   for (const key of keys) {
     const stub = await getAgentDO(c.env, tenantId, key);
     const resp = await stub.fetch(`http://agent-do/active-run?session_id=${encodeURIComponent(sessionId)}`);
