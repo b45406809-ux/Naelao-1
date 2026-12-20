@@ -1368,7 +1368,7 @@ export async function getSkillsDirectory(
 ): Promise<{ template_id: string; skills: DirectorySkill[] } | null> {
   try {
     return await apiFetch<{ template_id: string; skills: DirectorySkill[] }>(
-      `/v1/skills/directory?space_id=${encodeURIComponent(spaceId)}`,
+      `/v1/spaces/${encodeURIComponent(spaceId)}/skills/directory`,
       { session }
     );
   } catch (e) {

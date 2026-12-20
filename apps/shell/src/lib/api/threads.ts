@@ -1061,9 +1061,11 @@ export interface ArchetypePreset {
   description: string;
   allowedScripts: string[];
 }
-export async function listArchetypes(spaceId: string, session: SessionCredentials): Promise<ArchetypePreset[]> {
-  const res = await apiFetch<{ archetypes: ArchetypePreset[] }>(`/v1/spaces/${spaceId}/archetypes`, { session });
-  return res.archetypes ?? [];
+/** H3 ruling: no archetype presets exist in the spec or the Spaces worker (the route answered 404), so
+ *  the shell shows none instead of calling a route with nothing behind it. Restore the call when the
+ *  presets are defined. Cost if wrong: the Workers tab shows no presets until then. */
+export async function listArchetypes(_spaceId: string, _session: SessionCredentials): Promise<ArchetypePreset[]> {
+  return [];
 }
 
 /** A single project agent's own approval-policy override — falls back to the space-wide

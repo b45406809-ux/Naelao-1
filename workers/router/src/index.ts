@@ -999,6 +999,9 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/agent-templates$/,
   // AVOS plan step 5 — the capability-firewall archetype presets a custom agent can opt into;
   // read-only, member-level, same enforcement split as agent-templates above.
+  // H3: the skills directory of a Space the caller belongs to; the Spaces worker checks membership
+  // (requireSpaceMembership) before forwarding to the agents worker.
+  /^\/spaces\/([^/]+)\/skills\/directory$/,
   /^\/spaces\/([^/]+)\/archetypes$/,
   // WS-2 (Space Assistant surface): the Status/Crons panels — additionally gated by
   // resolveEndUserSpaceRole on the spaces worker exactly like the routes above. PATCH is now

@@ -19,6 +19,7 @@ import { standingBlackboardPeer } from "./blackboard-sharing.js";
 import { persistBlackboardWakePolicy } from "./blackboard-wake-policy.js";
 import { createBlackboardRequestIfPublished, retireProjectCoordination, unpublishBlackboardProject } from "./project-coordination-retirement.js";
 import { Hono, type Context } from "hono";
+import { forwardSkillsDirectory } from "./skills-directory.js";
 import { errorResponse, requestId, notFound, requireInternalHmac, mintInternalToken, verifyInternalToken, forbidden, mintLocalTunnelToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError, verifyQaSeedRequest, isQaLabTenant } from "@naelao/http";
 import { readWorkspaceCompat } from "./workspace-compat.js";
 import { serveWorkspaceHistory } from "./workspace-versions.js";
@@ -6050,6 +6051,23 @@ app.use("/spaces/:spaceId/projects", requireInternalHmac((c) => (c as unknown as
 app.use("/spaces/:spaceId/projects", requireSpaceMembership({ GET: "member", POST: "member" }));
 app.use("/spaces/:spaceId/projects/:projectId", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.use("/spaces/:spaceId/projects/:projectId", requireSpaceMembership({ GET: "member", PATCH: "member", DELETE: "member" }));
+// H3: the skills directory for a Space the caller belongs to. Product end users reach it through the
+// router's product-session allowlist; membership is enforced here, before anything is forwarded.
+const skillsDirectoryPath = "/spaces/:spaceId/skills/directory";
+app.use(skillsDirectoryPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use(skillsDirectoryPath, requireSpaceMembership({ GET: "member" }));
+app.get(skillsDirectoryPath, async (c) => {
+  const { spaceId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  if (!identity.tenantId) return c.json({ error_code: "unauthorized" }, 401);
+  return forwardSkillsDirectory({
+    agents: c.env.AGENTS_WORKER,
+    platformSecret: c.env.PLATFORM_SECRET,
+    tenantId: identity.tenantId,
+    spaceId,
+    mint: mintInternalToken,
+  });
+});
 const botGuestModelPolicyPath = "/spaces/:spaceId/projects/:projectId/guest-model-policy";
 app.use(botGuestModelPolicyPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.use(botGuestModelPolicyPath, requireSpaceMembership({ GET: "member", PUT: "member" }));
