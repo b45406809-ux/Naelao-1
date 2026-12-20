@@ -1,10 +1,18 @@
+import { MAX_CHAT_INPUT_BYTES } from "../chat-input-limit.js";
 import { utf8Length } from "./token-estimate.js";
 
 /** Preflight the complete model input. A byte-based estimate is deliberately conservative and
  * is only a guardrail; provider usage and overflow responses remain authoritative. */
 // D05.8.15: memory_context is small and high value, so it is trimmed last among optional fields.
 const OPTIONAL_FIELDS = ["conversation", "observation", "candidate_scripts", "available_operations", "steps_so_far", "earlier_steps", "repair_target", "plan", "memory_context"] as const;
+/** Per-call ceiling on the context the PLATFORM adds (system prompt, tools, history, observations,
+ *  memory). D06.M2.6: independent of the provider's advertised window, so a 1M-token window cannot
+ *  turn a pathological observation into an expensive call. */
 export const MAX_REASONER_INPUT_TOKENS = 32_000;
+/** The person's own message is allowed on top of that ceiling, up to the chat input cap. Without
+ *  this a long paste (now up to 128 KiB) would either crowd out every optional field or make the
+ *  fixed prompt itself exceed the ceiling and fail the run. */
+export const MAX_USER_INPUT_ALLOWANCE_BYTES = MAX_CHAT_INPUT_BYTES;
 export { utf8Length };
 
 export interface BoundedRequestContext {
@@ -22,9 +30,15 @@ export function boundReasonerRequestContext(
   outputTokens = 1500,
   preservedProviderContextChars = 0,
   maxInputTokens = MAX_REASONER_INPUT_TOKENS,
+  /** UTF-8 bytes of the person's own message (the goal). Added to the per-call ceiling, clamped
+   *  to MAX_USER_INPUT_ALLOWANCE_BYTES; the model's real window still caps the total. */
+  userInputBytes = 0,
 ): BoundedRequestContext {
   const contextLimitChars = Math.max(1024, Math.floor(Math.max(2048, windowTokens - outputTokens - 1000) * 3.2));
-  const perCallLimitChars = Math.max(1024, Math.floor(maxInputTokens * 3.2));
+  const userAllowance = Number.isFinite(userInputBytes) && userInputBytes > 0
+    ? Math.min(Math.floor(userInputBytes), MAX_USER_INPUT_ALLOWANCE_BYTES)
+    : 0;
+  const perCallLimitChars = Math.max(1024, Math.floor(maxInputTokens * 3.2)) + userAllowance;
   const limitChars = Math.min(contextLimitChars, perCallLimitChars);
   const payload = JSON.parse(user) as Record<string, unknown>;
   const trimmedFields: string[] = [];

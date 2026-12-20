@@ -85,8 +85,20 @@ export function conversationBudgetForWindow(windowTokens: number | undefined): n
   return Math.min(CONVERSATION_BUDGET_MAX_TOKENS, Math.max(CONVERSATION_BUDGET_MIN_TOKENS, proportional));
 }
 
+/** One message may use at most half of the recent-window budget before it is truncated with a
+ *  visible marker. A fixed 2,000 characters cut a long pasted brief down to its first paragraph on
+ *  the very next turn, although the window had room for far more. Bytes per token matches
+ *  `estimateByteTokens` (3.85), so for ASCII text the cut lands at about half the budget. */
+export const CONVERSATION_MESSAGE_BUDGET_SHARE = 0.5;
+const BYTES_PER_ESTIMATED_TOKEN = 3.85;
+
 export function conversationLimitsForWindow(windowTokens: number | undefined): ConversationLimits {
-  return { ...DEFAULT_CONVERSATION_LIMITS, maxTokens: conversationBudgetForWindow(windowTokens) };
+  const maxTokens = conversationBudgetForWindow(windowTokens);
+  const maxMessageChars = Math.max(
+    DEFAULT_CONVERSATION_LIMITS.maxMessageChars,
+    Math.floor(maxTokens * CONVERSATION_MESSAGE_BUDGET_SHARE * BYTES_PER_ESTIMATED_TOKEN),
+  );
+  return { ...DEFAULT_CONVERSATION_LIMITS, maxTokens, maxMessageChars };
 }
 
 export const COMPACTION_TURN_THRESHOLD = 25;
@@ -115,6 +127,27 @@ export function isolateThreadMessages<T extends ConversationMessage & Partial<Co
 
 export function shouldCompactContext(threadTurns: number, tokenUsageRatio: number): boolean {
   return threadTurns >= COMPACTION_TURN_THRESHOLD || tokenUsageRatio >= COMPACTION_TOKEN_RATIO_THRESHOLD;
+}
+
+/**
+ * Auto compaction decision for one turn, measured against the window the model actually sees.
+ *
+ * `tokenUsageRatio` is the estimated size of the loaded messages over the recent-window budget
+ * (not the provider's whole context window: on a 1M-token model the old ratio could never reach
+ * 0.8, so only the turn count ever fired). `toSummarize` is exactly the set of messages that no
+ * longer fit `limits` and so would be invisible to the model without a summary. Using the same
+ * `limits` for the selection and for `buildConversationContext` keeps the two from drifting: the
+ * summary never re-covers messages the model can still read, and never misses ones it cannot.
+ */
+export function planConversationCompaction(
+  messages: ConversationMessage[],
+  limits: ConversationLimits,
+): { due: boolean; threadTurns: number; tokenUsageRatio: number; toSummarize: ConversationMessage[] } {
+  const threadTurns = messages.filter((message) => message.role === "user").length;
+  const tokens = messages.reduce((sum, message) => sum + estimateTokens(message.content), 0);
+  const tokenUsageRatio = limits.maxTokens > 0 ? tokens / limits.maxTokens : 0;
+  const toSummarize = messagesToSummarize(messages, limits);
+  return { due: shouldCompactContext(threadTurns, tokenUsageRatio) || toSummarize.length > 0, threadTurns, tokenUsageRatio, toSummarize };
 }
 
 export function splitForCompaction(messages: ConversationMessage[], recentTurns = COMPACTION_RECENT_TURNS): {

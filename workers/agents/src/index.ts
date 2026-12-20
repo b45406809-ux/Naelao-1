@@ -168,6 +168,7 @@ import { agentGrantIsActive, ingestProviderEvent, metaProviderEventAdapter, prov
 import { readSidecarRuntimeExecutionProfile, saveSidecarRuntimeExecutionProfile } from "./workspace/sidecar-runtime-execution-profile.js";
 import { readBoundedRequestText, readBoundedResponseText } from "./shared/bounded-response-text.js";
 import { handleSandboxWorkspaceBridge, reconcilePendingWorkspacePublications, sweepExpiredWorkspaceBlobs } from "./sandboxes/workspace-bridge.js";
+import { CHAT_INPUT_LIMIT_MESSAGE, MAX_CHAT_INPUT_BYTES, chatInputTooLarge } from "./chat-input-limit.js";
 
 function safeParse(s: string): unknown {
   try { return JSON.parse(s); } catch { return {}; }
@@ -2470,8 +2471,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   if (!resolvedGoal) {
     throw badRequest("goal is required and must be a string (or the session must already have a user message)");
   }
-  if (resolvedGoal.length > 10_000) {
-    throw badRequest("goal must not exceed 10,000 characters");
+  if (chatInputTooLarge(resolvedGoal)) {
+    throw badRequest(CHAT_INPUT_LIMIT_MESSAGE);
   }
   const body = { ...rawBody, goal: resolvedGoal };
   // Re-verify at the run route so only the in-process mention dispatcher can propagate this
@@ -3362,7 +3363,7 @@ app.post("/agents/:agentId/script/run", async (c) => {
   const tenantId = body.tenantId ?? headerTenantId;
 
   if (!body.goal || typeof body.goal !== "string") throw badRequest("goal is required");
-  if (body.goal.length > 10_000) throw badRequest("goal must not exceed 10,000 characters");
+  if (chatInputTooLarge(body.goal)) throw badRequest(CHAT_INPUT_LIMIT_MESSAGE);
   if (!spaceId) throw badRequest("spaceId is required (header x-naelao-space-id or body.spaceId)");
   if (!tenantId) throw unauthorized("Missing tenant identity");
   // S0.2: The signed token proves the caller legitimately acts for headerTenantId — body.tenantId
@@ -5038,7 +5039,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/ag-ui", async (c) => {
   const goal = typeof last?.content === "string" ? last.content.trim()
     : Array.isArray(last?.content) ? (last!.content as Array<{ type?: string; text?: string }>).filter((p) => p?.type === "text" && typeof p.text === "string").map((p) => p.text).join("\n").trim() : "";
   if (!goal) return c.json({ error_code: "ag_ui_no_user_message", message: "RunAgentInput needs a user message with text." }, 400);
-  if (goal.length > 32_000) return c.json({ error_code: "payload_too_large" }, 413);
+  if (chatInputTooLarge(goal)) return c.json({ error_code: "payload_too_large", max_bytes: MAX_CHAT_INPUT_BYTES }, 413);
   const props = input.forwardedProps ?? {};
   const pick = (key: string) => typeof props[key] === "string" && (props[key] as string).length <= 200 ? { [key]: props[key] as string } : {};
 

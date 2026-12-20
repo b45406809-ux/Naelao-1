@@ -205,8 +205,9 @@ import {
   conversationLimitsForWindow,
   messagesToSummarize,
   buildSummaryPrompt,
-  shouldCompactContext,
+  planConversationCompaction,
   type ConversationContext,
+  type ConversationLimits,
   type ConversationMessage,
 } from "../script-engine/conversation-context.js";
 import { loadTranscriptPages, TRANSCRIPT_PAGE_SIZE } from "../script-engine/transcript-loader.js";
@@ -503,11 +504,6 @@ export const ASSISTANT_MEMORY_SCOPE = "_assistant";
 
 const MODEL_CONTEXT_LIMIT_TOKENS = 190_000;
 
-// Rough token estimator: 1 token ≈ 4 chars (conservative for English text)
-function estimateTokens(text: string): number {
-  return estimateByteTokens(text);
-}
-
 // ProjectConfig fetch result distinguishes a missing config from an unavailable policy record.
 // Callers fail closed on an error instead of silently dropping execution and spend limits.
 type ProjectConfigResult =
@@ -685,6 +681,8 @@ export function processAgentException(
 
 // ── NaelaoAgentDO ────────────────────────────────────────────────────────────
 
+type ConversationCompactionResult = { summarized_messages: number; summary_chars: number; already_current: boolean; remaining_messages: number; complete: boolean };
+
 export interface AgentDOEnv {
   AUDIT_SPEND_ENABLED?: string;
   AUDIT_SPEND_CONFIG?: string;
@@ -815,6 +813,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   /** MS-26: in-flight resumes of budget-held goals (one per parent run id). */
   private readonly activeBudgetResumes = new Map<string, Promise<void>>();
   private readonly workingContexts = new Map<string, ConversationContext>();
+  /** Auto compaction runs off the user's turn. One pass per session at a time; a manual Compact or
+   *  the memory.compact tool waits for an in-flight pass instead of racing it on the same anchor. */
+  private readonly conversationCompactions = new Map<string, Promise<unknown>>();
+  /** Sessions whose transcript was too long for the automatic full scan, keyed like workingContexts. */
+  private readonly compactionScanIncomplete = new Set<string>();
   private async handleWorkflowEffect(request: Request): Promise<Response> {
     const body = await request.json<{ identity: DurableWorkflowIdentity; key: string; operation: string; params: Record<string, unknown>; idempotencyKey: string; airGappedOnly?: boolean }>();
     const identity = body.identity;
@@ -9849,12 +9852,35 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     tenantId: string,
     documentProcessor?: DocumentProcessingGateway,
     sourceMessages?: ConversationMessage[],
-  ): Promise<{ summarized_messages: number; summary_chars: number; already_current: boolean; remaining_messages: number; complete: boolean } | undefined> {
+    limits: ConversationLimits = conversationLimitsForWindow(MODEL_CONTEXT_LIMIT_TOKENS),
+  ): Promise<ConversationCompactionResult | undefined> {
+    // Wait for a background auto pass on the same session first: both advance one anchor row.
+    const running = this.conversationCompactions.get(sessionId);
+    if (running) await running.catch(() => undefined);
+    const pass = this.compactConversationUnlocked(spaceId, projectId, sessionId, tenantId, documentProcessor, sourceMessages, limits);
+    const tracked = pass.finally(() => {
+      if (this.conversationCompactions.get(sessionId) === tracked) this.conversationCompactions.delete(sessionId);
+    });
+    this.conversationCompactions.set(sessionId, tracked);
+    return tracked;
+  }
+
+  private async compactConversationUnlocked(
+    spaceId: string,
+    projectId: string,
+    sessionId: string,
+    tenantId: string,
+    documentProcessor: DocumentProcessingGateway | undefined,
+    sourceMessages: ConversationMessage[] | undefined,
+    limits: ConversationLimits,
+  ): Promise<ConversationCompactionResult | undefined> {
     try {
       const messages = sourceMessages ?? await this.fetchSessionMessages(spaceId, projectId, sessionId, tenantId);
       if (!messages || messages.length === 0) return undefined;
 
-      const toSummarize = messagesToSummarize(messages);
+      // Exactly the messages that no longer fit the window the model sees (same limits as
+      // buildConversationContext), not a fixed 3,000-token window that re-summarized visible text.
+      const toSummarize = messagesToSummarize(messages, limits);
       if (toSummarize.length === 0) {
         // Nothing has fallen outside the recent window yet — honest "nothing to do", not a
         // fabricated success.
@@ -14739,6 +14765,38 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
   }
 
+  /**
+   * Start one background auto compaction pass for a session unless one is already running.
+   * Progress is checkpointed per batch (`covered_through_id`), so a pass cut short by eviction or
+   * a provider error resumes on a later turn. Returns the pass so tests and callers can await it.
+   */
+  private scheduleAutoCompaction(
+    workingKey: string,
+    spaceId: string,
+    projectId: string,
+    sessionId: string,
+    tenantId: string,
+    documentProcessor: DocumentProcessingGateway | undefined,
+    limits: ConversationLimits,
+  ): Promise<unknown> {
+    const running = this.conversationCompactions.get(sessionId);
+    if (running) return running;
+    const pass = (async () => {
+      const fullTranscript = await this.fetchSessionMessages(spaceId, projectId, sessionId, tenantId);
+      if (!fullTranscript || fullTranscript.length === 0) {
+        this.compactionScanIncomplete.add(workingKey);
+        return undefined;
+      }
+      this.compactionScanIncomplete.delete(workingKey);
+      return this.compactConversationUnlocked(spaceId, projectId, sessionId, tenantId, documentProcessor, fullTranscript, limits);
+    })().catch(() => undefined).finally(() => {
+      if (this.conversationCompactions.get(sessionId) === pass) this.conversationCompactions.delete(sessionId);
+    });
+    this.conversationCompactions.set(sessionId, pass);
+    if (typeof this.ctx.waitUntil === "function") this.ctx.waitUntil(pass);
+    return pass;
+  }
+
   private async loadConversationContext(
     spaceId: string,
     projectId: string,
@@ -14753,27 +14811,24 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // Most turns need only the newest page. Fetching 10,000 rows every time made thread cost
       // grow linearly with its lifetime. Load the complete transcript only when the recent page
       // shows that compaction is due.
-      let messages = await this.fetchSessionMessages(spaceId, projectId, sessionId, tenantId, false);
+      const messages = await this.fetchSessionMessages(spaceId, projectId, sessionId, tenantId, false);
       if (!messages || messages.length === 0) {
         this.workingContexts.delete(workingKey);
         return undefined;
       }
 
-      const threadTurns = messages.filter((message) => message.role === "user").length;
-      const tokenUsageRatio = messages.reduce((sum, message) => sum + estimateTokens(message.content), 0) / modelContextTokens;
-      const compactionDue = shouldCompactContext(threadTurns, tokenUsageRatio) || messagesToSummarize(messages).length > 0;
-      let historyIncomplete = false;
-      if (compactionDue) {
-        const fullTranscript = await this.fetchSessionMessages(spaceId, projectId, sessionId, tenantId);
-        if (fullTranscript && fullTranscript.length > 0) {
-          messages = fullTranscript;
-          await this.compactConversationForSession(spaceId, projectId, sessionId, tenantId, documentProcessor, fullTranscript);
-        } else {
-          // A history beyond the safe materialization ceiling must not erase the recent thread
-          // from the planner context. Keep the bounded newest page and disclose the gap.
-          historyIncomplete = true;
-        }
+      // D05.M4.1: the recent window scales with the model window instead of a fixed 3,000 tokens.
+      // The same limits decide what auto compaction summarizes, so the two never drift apart.
+      const limits = conversationLimitsForWindow(modelContextTokens);
+      // D05.M4.2/M4.3 auto compaction: when older messages no longer fit (or the thread is long),
+      // summarize them in the background. This turn answers from the stored summary plus the
+      // recent window; it never waits for up to 20 summary calls before the model can start.
+      if (planConversationCompaction(messages, limits).due) {
+        this.scheduleAutoCompaction(workingKey, spaceId, projectId, sessionId, tenantId, documentProcessor, limits);
       }
+      // A history beyond the safe materialization ceiling must not erase the recent thread from
+      // the planner context. Keep the bounded newest page and disclose the gap.
+      const historyIncomplete = this.compactionScanIncomplete.has(workingKey);
 
       // Summary coverage is anchored to a transcript message ID. Counts alone drift when a user
       // truncates history, so compaction resumes from the exact source row it last summarized.
@@ -14790,8 +14845,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (historyIncomplete) {
         summary = "Older transcript history exceeds the automatic compaction scan limit. Details may be missing; do not infer that an absent fact was never discussed.";
       }
-      // D05.M4.1: the recent window scales with the model window instead of a fixed 3,000 tokens.
-      const context = buildConversationContext(messages, summary, conversationLimitsForWindow(modelContextTokens));
+      const context = buildConversationContext(messages, summary, limits);
       this.workingContexts.set(workingKey, context);
       return context;
     } catch {

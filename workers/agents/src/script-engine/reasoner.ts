@@ -21,7 +21,7 @@ import type { Embedder } from "./types.js";
 import { contextWindowForModel, estimateRequestCostCredits, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, speedNoEndpointAdvice, type OpenRouterProviderRouting, type SpeedLevel } from "@naelao/billing-core";
 import type { MediaClient } from "../shared/openrouter-media.js";
 import { auditPayloadHash, type AuditDispatchGate } from "../shared/audit-gate.js";
-import { boundReasonerRequestContext } from "./request-context-budget.js";
+import { boundReasonerRequestContext, MAX_REASONER_INPUT_TOKENS, utf8Length } from "./request-context-budget.js";
 import { isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "../shared/openrouter-model-catalog.js";
 import { mayRetryGroupGuestFallback } from "../group-guest-model.js";
 import { budgetDenialReply } from "./budget-denial.js";
@@ -1194,6 +1194,8 @@ export class GatewayReasoner implements Reasoner {
       priorProviderTurn
         ? JSON.stringify(priorProviderTurn).length + JSON.stringify(priorProviderToolResults).length + JSON.stringify(this.requestMessagesForRun).length
         : JSON.stringify(this.requestMessagesForRun).length,
+      MAX_REASONER_INPUT_TOKENS,
+      typeof input.goal === "string" ? utf8Length(input.goal) : 0,
     );
     const boundedPayload = JSON.parse(boundedContext.user) as Record<string, unknown>;
     if (!this.staticContextCaptured) {

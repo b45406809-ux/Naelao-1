@@ -39,10 +39,17 @@ describe("conversation compaction over large threads", () => {
         ) => Promise<{ recent: Array<{ content: string }>; summary: string } | undefined>;
       }
     ).loadConversationContext.bind(agent);
+    const pending = (agent as unknown as { conversationCompactions: Map<string, Promise<unknown>> }).conversationCompactions;
 
+    // The turn itself never waits for the full scan: it answers from the newest page at once.
     const result = await load("space-1", "", "session-1", "tenant-1");
     expect(result?.recent.at(-1)?.content).toBe("Transcript item 10001");
-    expect(result?.summary).toContain("exceeds the automatic compaction scan limit");
+    expect(pending.has("session-1")).toBe(true);
+    await pending.get("session-1");
+    // The background pass found the transcript beyond the scan ceiling; the next turn says so.
+    const next = await load("space-1", "", "session-1", "tenant-1");
+    expect(next?.recent.at(-1)?.content).toBe("Transcript item 10001");
+    expect(next?.summary).toContain("exceeds the automatic compaction scan limit");
   });
 
   it("summarizes a transcript beyond 500 messages in bounded batches and checkpoints its last message ID", async () => {
