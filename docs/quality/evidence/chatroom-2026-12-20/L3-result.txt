@@ -1,0 +1,5 @@
+L3 fonts, staging (after fix 827984704)
+font-face rules loaded: 38
+DM Sans loaded face count 1, Inter 4, Space Grotesk 1 (other faces are unused Google subsets, unloaded by design)
+console errors: 1, favicon.ico 404 (pre-existing, not in scope)
+Before: not captured; before the change the Google stylesheet and files were blocked by the shell CSP (style-src and font-src have no Google hosts), so the page used fallback fonts.
