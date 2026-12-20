@@ -133,6 +133,30 @@ promotion rules, template format, client billing and payouts. Product direction 
 Part 24 governs identity, membership and isolation; no implementation, schema, payment flow,
 deploy, flag, spend or change to Part 12 wave order is authorized by this addendum.
 
+#### Browser approval and delegated-worker resume (owner direction 2026-12-20)
+
+A delegated browser worker that needs a person's approval must put that approval where the person
+can act on it. Today the worker's pending action (for example opening https://example.com) reaches
+the planner as a delegate result; the planner then writes its own question, which may carry invented
+or placeholder text, and only that question appears in Approvals. Observed on staging on 2026-12-20:
+the worker reported it had opened the site and was waiting on approval; the question was answered on
+the Approvals page, which marked it answered, but the run did not resume, and the worker's own browser
+action was never listed in Approvals. Required, under D14 (approvals) and D07 (delegation), with
+D08b (browser) and D06 (agent loop) owning the detail:
+
+1. A delegated worker's approval-required action is filed through the same approval gateway as any
+   other gated action, under the parent chat session, with the worker's real action name, parameters and
+   description. It appears in Approvals as that action, not as a planner question.
+2. The planner does not write approval or question text for a worker's pending action; it may only show
+   the approval the gateway holds.
+3. Answering that approval resumes the exact worker attempt that suspended (see defect D-076), and the run
+   reports the result. An approval that cannot resume is shown as expired, not as answered.
+4. Approval and resume are owner-scoped: only Space owners and admins can approve, per D14 rules.
+
+Staging acceptance: one live browser request to example.com, approved once from Approvals, returns the
+page title with the approval shown as decided. Live calls use the test model under the spend ledger;
+no change to rollout flags, production or the Part 12 wave order is authorized by this addendum.
+
 ### 0.2 Non-negotiables
 
 | # | Rule | Why |
