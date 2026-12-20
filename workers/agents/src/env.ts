@@ -18,7 +18,6 @@ export interface Env extends DurableWorkflowHostEnv, Cloudflare.Env {
   AUDIT_BUDGET?: DurableObjectNamespace;
   SYSTEM_ONE_MODEL?: string;
   SYSTEM_ONE_PROVIDER?: "jev" | "laya" | "clef" | "openrouter";
-  ANTHROPIC_API_KEY: string;
   PLATFORM_SECRET: string;
   PLATFORM_DB: D1Database;
   NAELAO_AGENT_DO: DurableObjectNamespace<NaelaoAgentDO>;
