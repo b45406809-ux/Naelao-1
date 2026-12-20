@@ -29,7 +29,7 @@
       'Menu: ' + (X.full || p.menu.map(function (m) { return m[0] + ' ' + m[1]; }).join('; ')) + '.',
       'Featured tonight: ' + p.special + (s.risottoLeft > 0 ? ' (only a few portions left)' : '') + '.' + (X.veg ? ' Vegetarian options: ' + X.veg + '.' : ''),
       X.faq.length ? 'From their website:\n' + X.faq.map(function (f) { return '- ' + f[0] + ' ' + f[1]; }).join('\n') : '',
-      'Anything not listed here: say the team will confirm. Never guess prices, policies or dietary details.',
+      'Only state facts written here. For anything not listed (amenities such as high chairs or parking, policies, prices, dietary details), say you will check with the team and confirm. Booking notes below are what guests asked for, not facts about what the restaurant offers.',
       'Allergies: the kitchen confirms on the night; nothing is guaranteed allergen-free.',
       'Tables tonight (sample): 7:00 and 7:30 are full; other times from 5:00 to 9:30 usually have space for up to 8. Parties over 8 go to ' + N.owner + '.',
       'Cancelling needs the booking reference (starts with MT-).'
@@ -47,7 +47,7 @@
       'Cancelling needs the booking reference (starts with MT-).'
     ];
     if (role === 'owner') {
-      lines.push('Covers booked: ' + (84 + s.coverDelta) + '. Bookings tonight: ' + s.bookings.map(function (b) { return b.id + ' ' + b.name + ' ' + b.size + ' at ' + b.time + ' on ' + b.table + ' (' + b.status + (b.note ? ', ' + b.note : '') + ')'; }).join('; ') + '.');
+      lines.push((N.x && N.x.real ? 'Sample bookings for the demo (notes are guest requests). ' : '') + 'Covers booked: ' + (84 + s.coverDelta) + '. Bookings tonight: ' + s.bookings.map(function (b) { return b.id + ' ' + b.name + ' ' + b.size + ' at ' + b.time + ' on ' + b.table + ' (' + b.status + (b.note ? ', ' + b.note : '') + ')'; }).join('; ') + '.');
       lines.push('Waitlist: ' + (s.wait.map(function (w) { return w.name + ' ' + w.size; }).join(', ') || 'empty') + '. Free tables: ' + (s.freeTables.join(', ') || 'none') + '.');
     }
     return lines.join('\n');

@@ -45,6 +45,7 @@
       faq: (pack.faq || []).slice(0, 12).map(function (f) { return [clip(f.q, 90), clip(f.a, 320)]; }),
       val: { spend: val.spend, refills: val.refills, msgs: val.msgs, wage: val.wage }
     };
+    if (opts.faq) x.faq = x.faq.map(function (f) { return opts.faq[f[0]] ? [f[0], clip(opts.faq[f[0]], 320)] : f; });
     if (opts.veg) x.veg = opts.veg;
     if (opts.price) x.val.price = opts.price;
     var menu = (dl.menu || []).slice(0, 6).map(function (m) { return str(m[0]).replace(/[:;]/g, ' ') + (price(m[1]) ? ':' + price(m[1]) : ''); });

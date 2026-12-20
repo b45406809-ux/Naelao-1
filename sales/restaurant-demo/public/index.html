@@ -335,7 +335,7 @@ tickOutage() {
 }
 roiNumbers(s) {
   const xv = this.names().x.val; const pos = (v, dflt) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : dflt; };
-  const d = { spend: this.names().p.spend, refills: pos(xv.refills, 4), msgs: pos(xv.msgs, 40), wage: pos(xv.wage, 20), price: pos(xv.price, 10000) };
+  const d = { spend: this.names().p.spend, refills: pos(xv.refills, 4), msgs: pos(xv.msgs, 40), wage: pos(xv.wage, 20), price: pos(xv.price, { USD: 10000, GBP: 7500, EUR: 8500 }[this.names().cur] || 10000) };
   const r = Object.assign({}, d, s.roi || {});
   const num = (x, dflt, max) => { const v = Number(String(x).replace(/[^0-9.]/g, '')); return Number.isFinite(v) && v >= 0 ? Math.min(v, max) : dflt; };
   const spend = num(r.spend, d.spend, 1000), refills = num(r.refills, d.refills, 200), msgs = num(r.msgs, d.msgs, 2000), wage = num(r.wage, d.wage, 200), price = num(r.price, d.price, 1000000);

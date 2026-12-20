@@ -26,6 +26,7 @@ p { margin: 0; color: #9A9A9A; font-size: 13px; line-height: 1.5; }
 <label>Owner's first name (optional)<input id="owner" maxlength="24" placeholder="For example, Julian"></label>
 <label>Type of food<select id="cuisine"><option value="bistro">Bistro</option><option value="italian">Italian</option><option value="steakhouse">Steakhouse</option><option value="asian">Asian</option></select></label>
 <label>Currency<select id="cur"><option value="USD">US dollars ($)</option><option value="GBP">Pounds (£)</option><option value="EUR">Euros (€)</option></select></label>
+<label>Setup price in that currency (optional; default 10,000 dollars, 7,500 pounds or 8,500 euros)<input id="price" inputmode="decimal" maxlength="9" placeholder="For example, 7500"></label>
 <label>Booking system, for the outage button (optional)<input id="sys" maxlength="24" placeholder="For example, Resy or SevenRooms"></label>
 <label>Menu, one dish per line as "Dish, price" (optional, 2 to 6 dishes; the first is shown as the special)<textarea id="menu" placeholder="Wood-fired branzino, 34&#10;Spaghetti alle vongole, 26&#10;Olive oil cake, 12"></textarea></label>
 <div class="out" aria-live="polite"><strong>Owner demo</strong><a id="demo" target="_blank" rel="noopener"></a><strong>Guest website</strong><a id="site" target="_blank" rel="noopener"></a></div>
@@ -33,7 +34,7 @@ p { margin: 0; color: #9A9A9A; font-size: 13px; line-height: 1.5; }
 <script src="/pack.js"></script>
 <script>
 (function () {
-  var ids = ['name', 'owner', 'cuisine', 'menu', 'cur', 'sys'];
+  var ids = ['name', 'owner', 'cuisine', 'menu', 'cur', 'sys', 'price'];
   var extra = null, seq = 0;
   function el(i) { return document.getElementById(i); }
   function deflate(bytes) {
@@ -66,7 +67,9 @@ p { margin: 0; color: #9A9A9A; font-size: 13px; line-height: 1.5; }
     if (menu.length >= 2) q.set('menu', menu.join(';'));
     var base = location.origin + '/';
     var x = Object.assign({ v: 1 }, extra || {}, { cur: el('cur').value, sys: el('sys').value.trim() });
-    var plain = !extra && x.cur === 'USD' && !x.sys;
+    var pr = Number(el('price').value.replace(/[^0-9.]/g, ''));
+    if (pr > 0) x.val = Object.assign({}, x.val || {}, { price: pr });
+    var plain = !extra && x.cur === 'USD' && !x.sys && !(pr > 0);
     var mine = ++seq;
     (plain ? Promise.resolve('') : NaelaoPack.encodeExtra(x, deflate)).then(function (dd) {
       if (mine !== seq) return;
