@@ -41,10 +41,13 @@ describe("reasoner request budget with a long user message", () => {
     expect(result.trimmedFields).toEqual(expect.arrayContaining(["conversation", "observation"]));
   });
 
-  it("would have failed the same goal without the user allowance", () => {
+  it("does not make the platform's own context shrink to make room for the person's message", () => {
     const goal = "a".repeat(MAX_CHAT_INPUT_BYTES - 200);
-    expect(() => boundReasonerRequestContext("system", JSON.stringify({ goal }), [], window, 1_500))
-      .toThrow("reasoner_fixed_prompt_exceeds_context_budget");
+    const user = JSON.stringify({ goal, conversation: "c".repeat(400_000) });
+    const conversationKept = (allowance: number) => (JSON.parse(boundReasonerRequestContext(
+      "system", user, [], window, 1_500, 0, MAX_REASONER_INPUT_TOKENS, allowance).user) as { conversation: string }).conversation.length;
+    // Without the allowance the long goal eats into history; with it, history keeps its full share.
+    expect(conversationKept(goal.length) - conversationKept(0)).toBeGreaterThan(goal.length - 1_000);
   });
 
   it("clamps the allowance so an inflated goal size cannot lift the ceiling further", () => {

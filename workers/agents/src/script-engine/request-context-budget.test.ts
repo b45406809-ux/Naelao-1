@@ -38,7 +38,7 @@ describe("complete reasoner request budget", () => {
   });
 
   it("applies the per-call ceiling even when the model window is enormous", () => {
-    const payload = JSON.stringify({ goal: "keep this", memory_context: "m".repeat(180_000), conversation: "c".repeat(180_000) });
+    const payload = JSON.stringify({ goal: "keep this", memory_context: "m".repeat(400_000), conversation: "c".repeat(400_000) });
     const result = boundReasonerRequestContext("system", payload, [], 1_000_000, 1_500);
     expect(result.inputChars).toBeLessThanOrEqual(MAX_REASONER_INPUT_TOKENS * 3.2);
     expect(result.trimmedFields).toContain("memory_context");
@@ -47,9 +47,9 @@ describe("complete reasoner request budget", () => {
 
   // Spec D06.4: token estimates are byte-based, so Chinese (3 bytes/char), Arabic (2) and emoji (4)
   // cannot slip past the ceiling the way a UTF-16 character count let them.
-  it("counts UTF-8 bytes: 50k Chinese characters of tool output are trimmed to the ceiling", () => {
+  it("counts UTF-8 bytes: 120k Chinese characters of tool output are trimmed to the ceiling", () => {
     const utf8 = (text: string) => new TextEncoder().encode(text).length;
-    const observation = "数据分析结果显示增长".repeat(5_000); // 50,000 chars, 150,000 bytes
+    const observation = "数据分析结果显示增长".repeat(12_000); // 120,000 chars, 360,000 bytes
     const payload = JSON.stringify({ goal: "用中文总结 — لخّص النتائج 📊", observation });
     const result = boundReasonerRequestContext("system", payload, [], 1_000_000, 1_500);
     expect(result.trimmedFields).toContain("observation");

@@ -2865,6 +2865,7 @@ Leaves:
   → payload trimmed; adversarial 5 MB observation.
 - *Metrics*: p99 input tokens per call ≤ 20k (target (proposed)).
 - *2026-12-20*: the 32k-token ceiling bounds platform context; the person's own message (chat input cap 131,072 UTF-8 bytes, `chat-input-limit.ts`, same as the Spaces message store) is allowed on top. T: `chat-input-limit.test.ts`.
+- *2026-12-20 (later)*: ceiling raised to 64k tokens; when the run's provider transcript would pass it, the reasoner starts a fresh transcript from the static context and compacted steps instead of throwing. T: `reasoner-transcript-compaction.test.ts`.
 
 **D06.M2.7 Tool output spill**
 - *Contract*: an output over 1,500 tokens is stored (gzip, encrypted, expiry) and the model gets a preview plus the

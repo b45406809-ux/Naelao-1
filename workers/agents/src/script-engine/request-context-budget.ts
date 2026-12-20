@@ -6,9 +6,16 @@ import { utf8Length } from "./token-estimate.js";
 // D05.8.15: memory_context is small and high value, so it is trimmed last among optional fields.
 const OPTIONAL_FIELDS = ["conversation", "observation", "candidate_scripts", "available_operations", "steps_so_far", "earlier_steps", "repair_target", "plan", "memory_context"] as const;
 /** Per-call ceiling on the context the PLATFORM adds (system prompt, tools, history, observations,
- *  memory). D06.M2.6: independent of the provider's advertised window, so a 1M-token window cannot
- *  turn a pathological observation into an expensive call. */
-export const MAX_REASONER_INPUT_TOKENS = 32_000;
+ *  memory and, on later steps, the run's own provider transcript of tool calls and results).
+ *  D06.M2.6: independent of the provider's advertised window, so a 1M-token window cannot turn a
+ *  pathological observation into an expensive call.
+ *
+ *  64,000 (raised from 32,000 on 2026-12-20, owner request after long tool-call runs failed on
+ *  staging): about 205 KB at 3.2 bytes per token. It is not the model's full window on purpose:
+ *  billing holds one plan token per request byte before every call, so a call near a 1M-token
+ *  window would hold more than a free plan's whole 2.5M-token day. When a run's transcript would
+ *  pass this ceiling the reasoner compacts it instead of failing (see `GatewayReasoner`). */
+export const MAX_REASONER_INPUT_TOKENS = 64_000;
 /** The person's own message is allowed on top of that ceiling, up to the chat input cap. Without
  *  this a long paste (now up to 128 KiB) would either crowd out every optional field or make the
  *  fixed prompt itself exceed the ceiling and fail the run. */

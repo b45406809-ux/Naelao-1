@@ -877,6 +877,8 @@ export class GatewayReasoner implements Reasoner {
   private conversationForRun: Record<string, unknown> | undefined;
   private memoryContextForRun: string | undefined;
   private staticContextCaptured = false;
+  /** How many times this run's provider transcript was compacted to fit the per-call ceiling. */
+  transcriptCompactions = 0;
   private staticContextMessage: { role: string; content: string } | undefined;
   private requestMessagesForRun: Array<{ role: string; content: any; [key: string]: unknown }> = [];
   private readonly fallbackSessionId = crypto.randomUUID();
@@ -1171,6 +1173,8 @@ export class GatewayReasoner implements Reasoner {
           }
         : {}),
     });
+    // Kept whole so a mid-run transcript compaction can start again from a fresh first-step payload.
+    const fullUserContent = userContent;
     if (this.staticContextCaptured) {
       const payload = JSON.parse(userContent) as Record<string, unknown>;
       for (const key of STATIC_RUN_CONTEXT_FIELDS) delete payload[key];
@@ -1178,25 +1182,49 @@ export class GatewayReasoner implements Reasoner {
     }
 
     const queryModel = this.deps.model ?? this.deps.ctx.model ?? DEFAULT_WORKING_MODEL;
-    const priorProviderReplay = providerReplayForRequest(this.previousProviderAssistant, queryModel, input.priorSteps);
-    const priorProviderTurn = priorProviderReplay?.message;
-    const priorProviderToolResults = priorProviderReplay?.toolResults ?? [];
+    let priorProviderReplay = providerReplayForRequest(this.previousProviderAssistant, queryModel, input.priorSteps);
     const systemPrompt = this.systemPromptForRun ??= this.deps.manifest
       ? composeUniversalPrompt({ manifest: this.deps.manifest, ...(this.deps.spaceContext ? { spaceContext: this.deps.spaceContext } : {}), protocol: DECISION_INSTRUCTIONS, ...(input.activeCatalog ? { activeCatalog: input.activeCatalog } : {}) })
       : composeSystemPrompt(this.deps.agentPrompt, this.deps.spaceContext, this.deps.founderDirectives, input.activeCatalog);
     const tools = this.toolsForRun ??= decisionTools(queryModel, input.availableOperations);
-    const boundedContext = boundReasonerRequestContext(
-      systemPrompt,
-      userContent,
-      { tools, imageChars: perception.imageUrl?.length ?? 0 },
-      this.deps.contextWindowTokens ?? contextWindowForModel(queryModel),
-      1500,
-      priorProviderTurn
-        ? JSON.stringify(priorProviderTurn).length + JSON.stringify(priorProviderToolResults).length + JSON.stringify(this.requestMessagesForRun).length
-        : JSON.stringify(this.requestMessagesForRun).length,
-      MAX_REASONER_INPUT_TOKENS,
-      typeof input.goal === "string" ? utf8Length(input.goal) : 0,
-    );
+    const boundRequest = () => {
+      const priorProviderTurn = priorProviderReplay?.message;
+      const priorProviderToolResults = priorProviderReplay?.toolResults ?? [];
+      return boundReasonerRequestContext(
+        systemPrompt,
+        userContent,
+        { tools, imageChars: perception.imageUrl?.length ?? 0 },
+        this.deps.contextWindowTokens ?? contextWindowForModel(queryModel),
+        1500,
+        priorProviderTurn
+          ? JSON.stringify(priorProviderTurn).length + JSON.stringify(priorProviderToolResults).length + JSON.stringify(this.requestMessagesForRun).length
+          : JSON.stringify(this.requestMessagesForRun).length,
+        MAX_REASONER_INPUT_TOKENS,
+        typeof input.goal === "string" ? utf8Length(input.goal) : 0,
+      );
+    };
+    let boundedContext: ReturnType<typeof boundReasonerRequestContext>;
+    try {
+      boundedContext = boundRequest();
+    } catch (error) {
+      // Mid-run auto compaction. Every step appends its tool call and result to the provider
+      // transcript (`requestMessagesForRun`), which the field trimmer cannot shorten, so a long
+      // run of tool calls used to fail here once that transcript outgrew the per-call ceiling.
+      // Start a fresh transcript instead: the tail payload still carries this run's steps
+      // (recent ones in full, older ones folded by `compactSteps`), and the static context is
+      // re-sent once so its own optional fields can be trimmed to fit.
+      if (!(error instanceof Error) || !error.message.startsWith("reasoner_fixed_prompt_exceeds_context_budget")
+        || this.requestMessagesForRun.length === 0) throw error;
+      this.requestMessagesForRun = [];
+      this.staticContextCaptured = false;
+      this.staticContextMessage = undefined;
+      priorProviderReplay = undefined;
+      this.transcriptCompactions++;
+      const payload = JSON.parse(fullUserContent) as Record<string, unknown>;
+      payload["run_context_note"] = "Earlier tool calls in this run were compacted to fit the context window. Their outcomes are in steps_so_far and earlier_steps; re-run a read if you need exact output that is no longer shown.";
+      userContent = JSON.stringify(payload);
+      boundedContext = boundRequest();
+    }
     const boundedPayload = JSON.parse(boundedContext.user) as Record<string, unknown>;
     if (!this.staticContextCaptured) {
       const staticContext: Record<string, unknown> = {};
