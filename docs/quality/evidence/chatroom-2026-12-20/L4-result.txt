@@ -1,0 +1,10 @@
+L4 live step updates (free plan)
+- Client poll interval for run progress: 1500 ms (apps/shell/src/lib/run-poll-progress.ts POLL_INTERVAL_MS). Meets the ~2 s target in code.
+- End-to-end step latency: not measured. It needs a live model run, and no further spend was approved for it.
+- Free plan has no streaming (403 feature_not_available, "progress updates by polling"). Plan entitlement left unchanged.
+
+Browser worker retry (reservation l4-browser-worker-retry-2026-12-20, settled at cap $0.05)
+- Message: "Use the browser tool to open https://example.com and reply with only the page title."
+- Result: the bot queued the browser task and asked for approval. Question card: "Proceed with opening https://example.com in the browser?" Live view not shown.
+- Finding: the earlier "malformed output" from the browser worker was not reproduced. The worker is waiting on a human approval for the site, which is the intended gate. Not approved here: approval is the owner's decision.
+- Screenshot: docs/quality/evidence/chatroom-2026-12-20/H2-live-view-2.png
