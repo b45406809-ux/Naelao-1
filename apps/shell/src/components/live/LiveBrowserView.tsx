@@ -10,9 +10,40 @@
 import * as React from "react";
 import { liveBrowserAction, listLiveBrowsers, type LiveBrowserLink, type LiveBrowserSession, type SessionCredentials } from "@/lib/api";
 import { ApiError } from "@/lib/request";
+import { getChatSessionId } from "@/lib/chatSession";
 import "@/app/live-browser.css";
 
-const POLL_MS = 4000;
+/** Poll interval while the browser endpoint answers. */
+export const BROWSER_POLL_MS = 4000;
+/** After a 404 session_unavailable (the session has no browser endpoint yet), poll once a minute. */
+export const BROWSER_POLL_BACKOFF_MS = 60_000;
+
+/** The session to poll: the thread's own session id when it has one, else the session the chat
+ *  stored for this thread. Null means there is no session yet, so no request is made. */
+export function pollableSessionId(explicit: string | null | undefined, stored: string | null | undefined): string | null {
+  return explicit || stored || null;
+}
+
+/** Delay before the next poll, by how the last one ended. */
+export function browserPollDelay(outcome: "ok" | "unavailable" | "error"): number {
+  return outcome === "unavailable" ? BROWSER_POLL_BACKOFF_MS : BROWSER_POLL_MS;
+}
+
+/** The chat's session id for this thread, from the same storage the chat writes. Updates when the
+ *  chat creates a session (naelao:session-created), so polling starts without a reload. */
+function useStoredChatSessionId(spaceId: string, threadKey: string): string | null {
+  const [id, setId] = React.useState<string | null>(() => getChatSessionId(spaceId, threadKey));
+  React.useEffect(() => {
+    setId(getChatSessionId(spaceId, threadKey));
+    const onCreated = (event: Event) => {
+      const detail = (event as CustomEvent<{ spaceId?: string; sessionId?: string; threadId?: string | null }>).detail;
+      if (detail?.spaceId === spaceId && detail.threadId === threadKey && detail.sessionId) setId(detail.sessionId);
+    };
+    window.addEventListener("naelao:session-created", onCreated);
+    return () => window.removeEventListener("naelao:session-created", onCreated);
+  }, [spaceId, threadKey]);
+  return id;
+}
 /** A browser the agent touched in the last ten minutes is still worth showing. */
 const RECENT_MS = 10 * 60_000;
 
@@ -37,9 +68,11 @@ function host(url: string): string {
   try { return new URL(url).host; } catch { return url; }
 }
 
-export function LiveBrowserView({ spaceId, sessionKey, creds, fallback }: {
-  spaceId: string; sessionKey: string; creds: SessionCredentials; fallback: React.ReactNode;
+export function LiveBrowserView({ spaceId, threadKey, explicitSessionId, creds, fallback }: {
+  spaceId: string; threadKey: string; explicitSessionId?: string | null; creds: SessionCredentials; fallback: React.ReactNode;
 }) {
+  const storedSessionId = useStoredChatSessionId(spaceId, threadKey);
+  const sessionKey = pollableSessionId(explicitSessionId, storedSessionId);
   const [sessions, setSessions] = React.useState<LiveBrowserSession[]>([]);
   const [showBrowser, setShowBrowser] = React.useState(true);
   const [link, setLink] = React.useState<(LiveBrowserLink & { id: string }) | null>(null);
@@ -53,14 +86,21 @@ export function LiveBrowserView({ spaceId, sessionKey, creds, fallback }: {
   credsRef.current = creds;
 
   React.useEffect(() => {
+    // No session yet: nothing to poll, and no request.
+    if (!sessionKey) { setSessions([]); return; }
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
+      let outcome: "ok" | "unavailable" | "error" = "ok";
       if (typeof document === "undefined" || document.visibilityState === "visible") {
         try { const listed = await listLiveBrowsers(spaceId, sessionKey, credsRef.current); if (!stopped) setSessions(listed.sessions ?? []); }
-        catch { /* the canvas keeps the last list; the next poll tries again */ }
+        catch (caught) {
+          // A 404 means this session has no browser endpoint: back off instead of asking every few seconds.
+          // The canvas keeps the last list; the next poll tries again.
+          outcome = caught instanceof ApiError && caught.status === 404 ? "unavailable" : "error";
+        }
       }
-      if (!stopped) timer = setTimeout(poll, POLL_MS);
+      if (!stopped) timer = setTimeout(poll, browserPollDelay(outcome));
     };
     void poll();
     return () => { stopped = true; if (timer) clearTimeout(timer); };
@@ -74,7 +114,7 @@ export function LiveBrowserView({ spaceId, sessionKey, creds, fallback }: {
   }, [current, link]);
 
   const act = async (action: "watch" | "control" | "handback") => {
-    if (!current) return;
+    if (!current || !sessionKey) return;
     setBusy(action); setError(null);
     try {
       const answer = await liveBrowserAction(spaceId, sessionKey, current.id, action, credsRef.current);

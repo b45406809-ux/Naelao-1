@@ -95,7 +95,7 @@ export function ProjectCanvas({ project, threads, thread, spaceId, slug, session
   const renderTab = (key: CanvasTabKey) => {
     const view = TAB_VIEWS[key];
     // D08b.M3.i: the Computer view tab shows a task browser when one is open (groups have no Brief card).
-    if (key === "computer") return <LiveBrowserView spaceId={spaceId} sessionKey={thread.session_id ?? thread.id} creds={session}
+    if (key === "computer") return <LiveBrowserView spaceId={spaceId} threadKey={thread.id} explicitSessionId={thread.session_id ?? null} creds={session}
       fallback={<CanvasContainer project={project} spaceId={spaceId} creds={session} standalone canvasView="gui" />} />;
     if (view) return <CanvasContainer project={project} spaceId={spaceId} creds={session} standalone canvasView={view} />;
     const panel = TAB_PANELS[key];
@@ -179,7 +179,7 @@ export function ProjectCanvas({ project, threads, thread, spaceId, slug, session
       cards={{
         main: { title: "Brief", bare: true, body: hasAppCanvas
           ? <CanvasContainer project={project} spaceId={spaceId} creds={session} standalone canvasView="deliverable" />
-          : <LiveBrowserView spaceId={spaceId} sessionKey={thread.session_id ?? thread.id} creds={session}
+          : <LiveBrowserView spaceId={spaceId} threadKey={thread.id} explicitSessionId={thread.session_id ?? null} creds={session}
               fallback={<LiveBriefCard spaceId={spaceId} projectId={project.id} botName={project.name} creds={session} />} /> },
         chat: { title: "Chat", bare: true, body: chat },
       }}
