@@ -57,3 +57,31 @@ describe("interactive run budget", () => {
     expect(assessBudget(resolveLoopBudget({ maxTokens: 100_000 }), { step: 3, stallSteps: 0, tokensUsed: 100_000, maxCallTokens: 10_000 } as never).verdict).toBe("exhausted");
   });
 });
+
+describe("Delegate hands the planner the worker's answer, not a spilled-file pointer", () => {
+  it("compacts the whole receipt before anything is spilled", async () => {
+    const { ScriptToolSurface } = await import("./tool-surface.js");
+    const stored = new Map<string, string>();
+    const bucket = {
+      put: async (key: string, value: string) => { stored.set(key, value); },
+      get: async () => null, head: async () => null, delete: async () => undefined,
+      list: async () => ({ objects: [], truncated: false }),
+    };
+    const executeGoalDag = async (_objective: string, tasks: Array<{ id: string }>) => ({
+      tasks: Object.fromEntries(tasks.map(task => [task.id, { status: "completed", workerId: "worker-1",
+        result: { ok: true, output: { answer: "Python was first released in 1991." } } }])),
+      taskDefinitions: tasks.map(task => ({ ...task, subtask_spec: longBrief })),
+    });
+    const env = {
+      scriptsBucket: bucket, spaceId: "s", agentId: "a", tenantId: "t", platformSecret: "secret",
+      scheduleToolOutputExpiry: async () => undefined, workerTokenBudget: 50_000, delegationDepth: 1,
+      orchestration: { persistGoalTasks: async () => undefined, spawnSubAgent: async () => ({ id: "unused" }), executeGoalDag },
+    };
+    const tools = new ScriptToolSurface(env as never, ["goal-planner"], { plannerScope: "space" });
+    const result = await tools.run("Delegate", { worker: "researcher", task: `Find when Python was first released. ${longBrief}` });
+    expect(result.ok).toBe(true);
+    const text = JSON.stringify(result.output);
+    expect(text).toContain("first released in 1991");
+    expect(text).not.toContain("Full output saved to");
+  });
+});

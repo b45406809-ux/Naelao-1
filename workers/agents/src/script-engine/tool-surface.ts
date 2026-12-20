@@ -1442,9 +1442,12 @@ export class ScriptToolSurface {
       const task = String(args["task"] ?? "").trim();
       if (!task) return asResult(false, null, "task is required");
       const tools = Array.isArray(args["tools"]) ? args["tools"] : typeof args["tools"] === "string" ? String(args["tools"]).split(",") : [];
+      // codeResult: take the receipt whole and compact it here. Spilled first, the planner got a
+      // file pointer whose contents pointed at further spilled files, and never saw the worker's
+      // answer (staging, 2026-12-20). delegationView keeps the result small enough to deliver.
       const result = tools.length
-        ? await this.run("workers.build", { name: args["name"] ?? "custom", tools, skills: args["skills"] ?? [], task })
-        : await this.run("workers.delegate", { worker: args["worker"] ?? "coder", task });
+        ? await this.run("workers.build", { name: args["name"] ?? "custom", tools, skills: args["skills"] ?? [], task }, { codeResult: true })
+        : await this.run("workers.delegate", { worker: args["worker"] ?? "coder", task }, { codeResult: true });
       // Lead with what the worker said: the raw dispatch receipt is mostly the plan, ids and timing,
       // and the step budget truncates observations (~2k chars), which cut the results off (staging).
       return asResult(result.ok, delegationView(result.output), result.error);
@@ -1457,7 +1460,7 @@ export class ScriptToolSurface {
       // apostrophe in the plan text breaks.
       const goalPlan = directGoalPlanCommand(full);
       if (goalPlan) {
-        const planned = await this.run("engine.plan_and_delegate_goal", goalPlan, { plannerInternal: true });
+        const planned = await this.run("engine.plan_and_delegate_goal", goalPlan, { plannerInternal: true, codeResult: true });
         return asResult(planned.ok, delegationView(planned.output), planned.error);
       }
       // Judge only what the shell would see: a `;` or `(` inside a quoted --json value is data, and
