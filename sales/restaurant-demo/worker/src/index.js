@@ -139,6 +139,9 @@ export default {
         headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "content-type": "application/json", "x-title": "Naelao restaurant demo" },
         body: JSON.stringify({
           model: MODEL, provider: ROUTING, max_tokens: 400, temperature: 0.3, usage: { include: true },
+          // Low thinking effort: with a full menu and FAQ in the facts, default thinking could use
+          // all 400 tokens and return no answer (finish=length). Same shape the product sends.
+          reasoning: { effort: "low" },
           messages: [{ role: "system", content: SYSTEM(role, facts) }, ...history, { role: "user", content: text }],
         }),
       });
