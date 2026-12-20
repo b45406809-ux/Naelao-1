@@ -41,6 +41,50 @@
       .then(function (d) { clearTimeout(timer); return d || { live: false }; });
   }
 
+
+  // ---- voice (browser's own speech, no paid service) ----
+  // Mic: Web Speech recognition where the browser has it (Chrome, Edge, Safari); hidden elsewhere.
+  // Speaker: reads bot replies aloud with speechSynthesis when switched on, and always reads the
+  // reply to a question that was spoken into the mic.
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var synth = window.speechSynthesis;
+  var VOICE_KEY = 'naelao-demo-voice';
+  var voiceOn = (function () { try { return localStorage.getItem(VOICE_KEY) === '1'; } catch (e) { return false; } })();
+  var listening = false, rec = null, speakNext = false;
+  function redraw() { if (window.__schedule) window.__schedule(); }
+  function speak(text) {
+    if (!synth || !text) return;
+    try { synth.cancel(); var u = new SpeechSynthesisUtterance(String(text).slice(0, 400)); u.rate = 1.03; u.lang = document.documentElement.lang || 'en-US'; synth.speak(u); } catch (e) {}
+  }
+  function lastBot(list) { for (var i = list.length - 1; i >= 0; i--) { var m = list[i]; if (m.k === 'bot' && !m.tmp && m.t !== TYPING) return m.t; } return ''; }
+  function afterReply(text) { if (voiceOn || speakNext) speak(text); speakNext = false; }
+  function listen(onText) {
+    if (!SR) return;
+    if (listening && rec) { try { rec.stop(); } catch (e) {} return; }
+    try { if (synth) synth.cancel(); } catch (e) {}
+    rec = new SR(); rec.lang = navigator.language || 'en-US'; rec.interimResults = false; rec.maxAlternatives = 1;
+    rec.onresult = function (e) { var t = e.results && e.results[0] && e.results[0][0] && e.results[0][0].transcript; if (t && t.trim()) { speakNext = true; onText(t.trim()); } };
+    rec.onend = function () { listening = false; rec = null; redraw(); };
+    rec.onerror = function () { listening = false; rec = null; redraw(); };
+    try { rec.start(); listening = true; } catch (e) { listening = false; }
+    redraw();
+  }
+  var renderVals = P.renderVals;
+  P.renderVals = function () {
+    var v = renderVals.call(this), comp = this;
+    v.micOk = !!SR; v.speakOk = !!synth;
+    v.micLabel = listening ? 'Listening, press to stop' : 'Ask by voice';
+    v.micBorder = listening ? '#FF5C5C' : '#3A3A3A'; v.micBgDark = listening ? '#4A1F1F' : 'transparent';
+    v.micBorderLight = listening ? '#C0392B' : '#D9CFC1'; v.micBgLight = listening ? '#F8DCD7' : 'transparent';
+    v.voiceOnStr = voiceOn ? 'true' : 'false'; v.voiceWaves = voiceOn ? '1' : '0.25';
+    v.voiceLabel = voiceOn ? 'Replies are read aloud, press to mute' : 'Read replies aloud';
+    v.voiceFgDark = voiceOn ? '#2D8CFF' : '#9A9A9A'; v.voiceFgLight = voiceOn ? '#8A4B12' : '#8C8172';
+    v.toggleVoice = function () { voiceOn = !voiceOn; try { localStorage.setItem(VOICE_KEY, voiceOn ? '1' : '0'); } catch (e) {} if (!voiceOn && synth) synth.cancel(); redraw(); };
+    v.micO = function () { listen(function (t) { comp.ownerSay(t); }); };
+    v.micS = function () { listen(function (t) { comp.put({ sDraft: t }); comp.siteSay(); }); };
+    return v;
+  };
+
   // ---- guest (website chat) ----
   function guestLive(comp, text) {
     var s0 = comp.cur();
@@ -49,8 +93,9 @@
     var N = comp.names();
     call({ role: 'guest', text: text, visitor: visitor, code: code, history: history, facts: { restaurant: N.r, owner: N.owner, bot: 'Host', text: facts(comp, s0, 'guest') } }).then(function (d) {
       var s = comp.cur(); s = comp.apply(s, { guest: s.guest.filter(function (m) { return !m.tmp; }) });
-      if (!d.live) { comp.setState(scriptedGuest.call(comp, s, text)); return; }
-      comp.setState(applyGuest(comp, s, d.reply, d.action, text));
+      if (!d.live) comp.setState(scriptedGuest.call(comp, s, text));
+      else comp.setState(applyGuest(comp, s, d.reply, d.action, text));
+      afterReply(lastBot(comp.cur().guest));
     });
   }
   function applyGuest(comp, s, reply, a, text) {
@@ -107,9 +152,11 @@
         feeds = Object.assign({}, s.feeds); feeds[a] = feeds[a].slice(0, -1); s = comp.apply(s, { feeds: feeds, active: a });
         comp.state = s; scriptedOwner.call(comp, text);
         if (viewing !== a) comp.put({ active: viewing });
+        afterReply(lastBot(comp.cur().feeds[a] || []));
         return;
       }
       comp.setState(applyOwner(comp, s, a, d.reply, d.action));
+      afterReply(lastBot(comp.cur().feeds[a] || []));
     });
   };
   function say(comp, s, a, t) { return comp.apply(s, comp.push(s, a, { k: 'bot', t: t }, false)); }

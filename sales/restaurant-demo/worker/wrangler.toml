@@ -8,7 +8,7 @@ preview_urls = false
 
 [vars]
 LIVE_ENABLED = "1"        # "0" switches every visitor to the scripted answers
-DAILY_BUDGET_USD = "0.25" # hard daily spend cap across all visitors
+DAILY_BUDGET_USD = "0.05" # hard daily spend cap across all visitors (owner, 2026-12-20)
 DAILY_CALLS = "400"
 PER_IP_DAY = "30"
 PER_VISITOR_DAY = "20"
