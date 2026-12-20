@@ -207,3 +207,24 @@ Every task: write a failing test or a failing check first, then fix, then show i
 Done when H1–H4 and L1–L4 are each closed with evidence or recorded with a reason, the
 evidence folder holds before/after screenshots for H1 and the network logs for H2–H4, and the
 queue has a final checkpoint. Then return to the W1 prompt and continue W1.
+
+## Status (2026-12-20)
+
+| Task | State | Evidence / commits |
+|---|---|---|
+| H1 chat layout | Done, verified on staging | `chatroom-2026-12-20/H1-*`; commits 0c4a9fa9a..fedb50b90 |
+| H2 live browser polling | Done for polling; live view not shown | `H2-*`; 93e41c631..5b666d27a |
+| H3 skills and archetypes | Done; empty list on no template (owner decision) | `H3-*`; 1d824a51a, 6760abc59 |
+| H4 first-run Space | Done, verified on staging | `H4-*`; 77d4d5870 |
+| L1 step labels | Done locally, deployed; not yet checked on staging | c266dd2ec |
+| L2 Bots loading | Partly: 5855/5623 ms before, 5416/3128 ms after | `L2-*`; c266dd2ec, dfaf3eb1d |
+| L3 fonts | Done, verified on staging (38 faces load) | `L3-result.txt`; 1422f473c..40e208d22 |
+| L4 step polling | Polling 1.5 s in code; end-to-end not measured | `L4-result.txt`; 40bcfb1f6 |
+
+**Browser worker, example.com (owner asked to approve):** not approved. The first request queued a question ("Proceed with opening https://example.com?"). A typed answer returned "That run is no longer available", and the second request produced a planner question with placeholder text, not a browser-access approval. Defect D-077 records this. The planner question is not answered, because its text is missing.
+
+**Spend:** reservations in `docs/quality/spend-ledger.jsonl`. Settled at cap: 0.05 (retry), 0.05 (approval attempt), 0.05 (resend, a late reservation, recorded as a process error). Total near $0.40 of $0.60 by rough sum.
+
+**Defects added:** D-077 to D-084 in `docs/quality/defects.jsonl`.
+
+**Next action:** fix the approval link so the browser worker's access request reaches Approvals with its real text, and carry D-077 forward. Then L1 and L2 need a staging look for the final check.
