@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Restaurant website · Naelao demo</title>
+<meta name="description" content="The guest-facing website of a fictional restaurant, with booking, cancelling and a chat assistant. Part of a Naelao demo.">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#8A4B12}a:hover{color:#5E3209}
+.lt-scroll::-webkit-scrollbar{width:6px}.lt-scroll::-webkit-scrollbar-thumb{background:rgba(127,127,127,.35);border-radius:6px}
+</style>
+<style>html,body{margin:0}</style>
+</head>
+<body>
+<div id="app"></div>
+<template id="tpl"><div style="min-height: 100vh; background: #FBF8F3; color: #1F1A14; font-family: Inter, -apple-system, sans-serif; font-size: 16px; line-height: 1.55">
+<header style="position: sticky; top: 0; z-index: 5; background: rgba(251,248,243,0.96); border-bottom: 1px solid #E6DED2">
+<div style="max-width: 1180px; margin: 0 auto; padding: 14px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px">
+<a href="#top" style="font-family: Georgia, serif; font-size: 24px; color: #1F1A14; text-decoration: none">{{rname}}</a>
+<nav aria-label="Main" style="display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 15px"><a href="#menu" style="color: #5C5246; text-decoration: none">Menu</a><a href="#book" style="color: #5C5246; text-decoration: none">Book a table</a><a href="#manage" style="color: #5C5246; text-decoration: none">Manage booking</a><a href="#visit" style="color: #5C5246; text-decoration: none">Visit</a></nav>
+<span style="margin-left: auto; display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; background: #F3E6D3; color: #8A4B12">Simulated demo · fictional restaurant</span>
+</div>
+</header>
+<main id="top">
+<section style="max-width: 1180px; margin: 0 auto; padding: 56px 20px 40px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 32px; align-items: center">
+<div style="display: flex; flex-direction: column; gap: 18px">
+<span style="font-size: 13px; color: #8A4B12">{{cuisineLine}}</span>
+<h1 style="margin: 0; font-family: Georgia, serif; font-size: clamp(40px, 6vw, 64px); line-height: 1.05; font-weight: 400">Good food.<br>Great company.</h1>
+<p style="margin: 0; font-size: 18px; color: #5C5246; max-width: 520px">Book a table, ask about the menu or change a booking any time. Our assistant replies in seconds, and the team sees everything.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 10px"><a href="#book" style="display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; border-radius: 999px; background: #1F1A14; color: #FFFFFF; font-weight: 600; text-decoration: none">Book a table</a><button type="button" onClick="{{openChat}}" style="min-height: 48px; padding: 0 22px; border-radius: 999px; border: 1px solid #1F1A14; background: transparent; color: #1F1A14; font: inherit; font-weight: 600; cursor: pointer">Ask a question</button></div>
+</div>
+<div aria-hidden="true" style="aspect-ratio: 4 / 3; border-radius: 28px; background: #2A211A; position: relative; overflow: hidden">
+<svg viewBox="0 0 400 300" width="100%" height="100%" preserveAspectRatio="xMidYMid slice"><rect width="400" height="300" fill="#2A211A"></rect><circle cx="320" cy="70" r="46" fill="#F3C58A" opacity=".9"></circle><rect x="0" y="210" width="400" height="90" fill="#3B2E24"></rect><ellipse cx="200" cy="208" rx="150" ry="26" fill="#EDE4D6"></ellipse><ellipse cx="200" cy="202" rx="96" ry="16" fill="#FFFFFF"></ellipse><ellipse cx="200" cy="198" rx="58" ry="10" fill="#C98B4A"></ellipse><circle cx="182" cy="194" r="6" fill="#7A9A4B"></circle><circle cx="214" cy="193" r="5" fill="#7A9A4B"></circle><rect x="86" y="120" width="8" height="84" rx="4" fill="#D9CFC1"></rect><path d="M74 120h32l-6 30h-20z" fill="#8A2D3B" opacity=".85"></path><rect x="306" y="140" width="6" height="64" rx="3" fill="#D9CFC1"></rect><path d="M296 140h26l-4 18h-18z" fill="#F3E6D3" opacity=".7"></path></svg>
+</div>
+</section>
+
+<section id="menu" style="background: #FFFFFF; border-top: 1px solid #E6DED2; border-bottom: 1px solid #E6DED2">
+<div style="max-width: 1180px; margin: 0 auto; padding: 48px 20px; display: flex; flex-direction: column; gap: 20px">
+<h2 style="margin: 0; font-family: Georgia, serif; font-size: 34px; font-weight: 400">Tonight's menu</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px">
+<sc-for list="{{menu}}" as="m" hint-placeholder-count="4"><div style="padding: 18px; border-radius: 18px; border: 1px solid #E6DED2; background: #FBF8F3; display: flex; flex-direction: column; gap: 8px"><sc-if value="{{m.special}}" hint-placeholder-val="{{ false }}"><span style="align-self: flex-start; display: inline-flex; align-items: center; min-height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #F3E6D3; color: #8A4B12">{{m.tag}}</span></sc-if><strong style="font-size: 17px">{{m.name}}</strong><span style="color: #5C5246">{{m.price}}</span></div></sc-for>
+</div>
+</div>
+</section>
+
+<section style="max-width: 1180px; margin: 0 auto; padding: 48px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 24px">
+<form id="book" onSubmit="{{siteBook}}" style="padding: 24px; border-radius: 22px; background: #FFFFFF; border: 1px solid #E6DED2; display: flex; flex-direction: column; gap: 14px; margin: 0">
+<h2 style="margin: 0; font-family: Georgia, serif; font-size: 28px; font-weight: 400">Book a table for tonight</h2>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<label for="fSize" style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600">Guests<select id="fSize" value="{{fSize}}" onChange="{{onFSize}}" style="min-height: 46px; padding: 0 12px; border-radius: 12px; border: 1px solid #D9CFC1; background: #FBF8F3; color: #1F1A14; font: inherit; font-weight: 400"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select></label>
+<label for="fTime" style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600">Time<select id="fTime" value="{{fTime}}" onChange="{{onFTime}}" style="min-height: 46px; padding: 0 12px; border-radius: 12px; border: 1px solid #D9CFC1; background: #FBF8F3; color: #1F1A14; font: inherit; font-weight: 400"><option value="6:00">6:00 pm</option><option value="6:30">6:30 pm</option><option value="7:00">7:00 pm</option><option value="7:30">7:30 pm</option><option value="8:00">8:00 pm</option><option value="8:15">8:15 pm</option><option value="8:30">8:30 pm</option><option value="9:00">9:00 pm</option><option value="9:30">9:30 pm</option></select></label>
+</div>
+<label for="fName" style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600">Name for the booking<input id="fName" type="text" value="{{fName}}" onChange="{{onFName}}" autocomplete="off" placeholder="For example, Rivera" style="min-height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid #D9CFC1; background: #FBF8F3; color: #1F1A14; font: inherit; font-weight: 400"></label>
+<button type="submit" style="min-height: 48px; border-radius: 999px; border: 0; background: #1F1A14; color: #FFFFFF; font: inherit; font-weight: 600; cursor: pointer">Book the table</button>
+<sc-if value="{{hasBookNote}}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; padding: 12px 14px; border-radius: 12px; background: {{bookNoteBg}}; color: #1F1A14">{{bookNote}}</p></sc-if>
+</form>
+<form id="manage" onSubmit="{{siteCancel}}" style="padding: 24px; border-radius: 22px; background: #FFFFFF; border: 1px solid #E6DED2; display: flex; flex-direction: column; gap: 14px; margin: 0">
+<h2 style="margin: 0; font-family: Georgia, serif; font-size: 28px; font-weight: 400">Manage a booking</h2>
+<p style="margin: 0; color: #5C5246">Plans changed? Cancel with the reference from your confirmation, and we'll offer the table to the next guest on the waitlist.</p>
+<label for="fRef" style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600">Booking reference<input id="fRef" type="text" value="{{fRef}}" onChange="{{onFRef}}" autocomplete="off" placeholder="For example, MT-1037" style="min-height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid #D9CFC1; background: #FBF8F3; color: #1F1A14; font: inherit; font-weight: 400"></label>
+<button type="submit" style="min-height: 48px; border-radius: 999px; border: 1px solid #1F1A14; background: transparent; color: #1F1A14; font: inherit; font-weight: 600; cursor: pointer">Cancel the booking</button>
+<sc-if value="{{hasCancelNote}}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; padding: 12px 14px; border-radius: 12px; background: #F3EEE6; color: #1F1A14">{{cancelNote}}</p></sc-if>
+</form>
+</section>
+
+<section id="visit" style="background: #1F1A14; color: #FBF8F3">
+<div style="max-width: 1180px; margin: 0 auto; padding: 44px 20px 120px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 6px"><h2 style="margin: 0; font-family: Georgia, serif; font-size: 26px; font-weight: 400">Visit {{rname}}</h2><span style="color: #D9CFC1">18 Harbour Lane, a made-up address for this demo</span></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><strong>Hours</strong><span style="color: #D9CFC1">Tuesday to Sunday, 5 to 11 pm. Last orders at 10:15.</span></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><strong>Presenting this demo?</strong><a href="{{ownerLink}}" style="color: #F3C58A">Open the owner's side in another tab</a><span style="color: #D9CFC1; font-size: 14px">Bookings, cancellations and chats here appear there straight away, on this device.</span></div>
+</div>
+</section>
+</main>
+
+<div style="position: fixed; right: 16px; bottom: 16px; z-index: 10; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; max-width: calc(100vw - 32px)">
+<sc-if value="{{chatOpen}}" hint-placeholder-val="{{ false }}"><div role="dialog" aria-label="Chat with Host" style="width: 380px; max-width: 100%; height: min(560px, calc(100vh - 120px)); display: flex; flex-direction: column; border-radius: 20px; background: #FFFFFF; border: 1px solid #E6DED2; box-shadow: 0 18px 48px rgba(31,26,20,0.18); overflow: hidden">
+<div style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid #EFE8DD"><svg width="30" height="30" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 2C26 11 36 18 36 26a16 14 0 0 1-32 0C4 18 14 11 20 2z" fill="#7B4FE0"></path><rect x="15" y="20" width="2.8" height="6" rx="1.4" fill="#111" transform="rotate(-12 16 24)"></rect><rect x="23" y="20" width="2.8" height="6" rx="1.4" fill="#111" transform="rotate(12 24 24)"></rect></svg><span style="display: flex; flex-direction: column; flex: 1"><strong style="font-size: 14px">Host · {{rname}}</strong><span style="font-size: 12px; color: #3D7A4E">Online · replies in seconds</span></span><button type="button" onClick="{{closeChat}}" aria-label="Close chat" style="width: 40px; height: 40px; border: 0; border-radius: 12px; background: transparent; color: #5C5246; font: inherit; font-size: 20px; cursor: pointer">×</button></div>
+<div class="lt-scroll" aria-live="polite" style="flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column-reverse; gap: 8px; padding: 12px 14px">
+<sc-for list="{{guestMsgs}}" as="g" hint-placeholder-count="3"><div style="display: flex; flex-direction: column; align-items: {{g.align}}; gap: 3px"><span style="max-width: 85%; padding: 8px 12px; border-radius: 14px; background: {{g.bg}}; color: {{g.fg}}; font-size: 14px; line-height: 1.45">{{g.t}}</span></div></sc-for>
+</div>
+<form onSubmit="{{sSend}}" style="display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid #EFE8DD; margin: 0"><label for="siteChat" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message Host</label><input id="siteChat" type="text" value="{{sDraft}}" onChange="{{onSDraft}}" autocomplete="off" placeholder="Ask about the menu or a table…" style="flex: 1; min-width: 0; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid #D9CFC1; background: #FBF8F3; color: #1F1A14; font: inherit; font-size: 16px"><button type="submit" style="min-height: 44px; padding: 0 16px; border-radius: 999px; border: 0; background: #1F1A14; color: #FFFFFF; font: inherit; font-weight: 600; cursor: pointer">Send</button></form>
+</div></sc-if>
+<button type="button" onClick="{{toggleChat}}" style="min-height: 52px; padding: 0 20px; border-radius: 999px; border: 0; background: #1F1A14; color: #FFFFFF; font: inherit; font-weight: 600; cursor: pointer; box-shadow: 0 10px 28px rgba(31,26,20,0.25)">{{chatLabel}}</button>
+</div>
+</div>
+</template>
+<script>window.__ownerLink='../'+location.search;</script>
+<script>
+(function(){
+var KEY='naelao-restaurant-demo-v1';
+function save(st){try{localStorage.setItem(KEY,JSON.stringify(st));}catch(e){}}
+window.__save=save;
+class DCLogic{constructor(){this.props={};this.state=undefined;}
+setState(o){this.state=Object.assign({},this.state||{},o);save(this.state);window.__schedule&&window.__schedule();}
+forceUpdate(){window.__schedule&&window.__schedule();}}
+window.DCLogic=DCLogic;
+})();
+</script>
+<script>
+
+class Component extends DCLogic {
+names() {
+  const PRE = {
+    bistro: { special: 'Wild mushroom risotto', soldOut: 'lamb special', veg: 'wild mushroom risotto ($24) and roasted cauliflower with tahini ($21)', dessert: 'crème brûlée', alt: 'berry sorbet', spend: 55,
+      menu: [['Wild mushroom risotto', '$24'], ['Roasted cauliflower, tahini', '$21'], ['Steak frites', '$32'], ['Crème brûlée', '$11']] },
+    italian: { special: 'Truffle tagliatelle', soldOut: 'osso buco', veg: 'truffle tagliatelle ($26) and the margherita pizza ($18)', dessert: 'tiramisu', alt: 'lemon sorbet', spend: 50,
+      menu: [['Truffle tagliatelle', '$26'], ['Margherita pizza', '$18'], ['Veal Milanese', '$34'], ['Tiramisu', '$12']] },
+    steakhouse: { special: 'Dry-aged ribeye', soldOut: 'wagyu flank', veg: 'wild mushroom gnocchi ($27) and the charred cauliflower steak ($24)', dessert: 'chocolate lava cake', alt: 'raspberry sorbet', spend: 95,
+      menu: [['Dry-aged ribeye', '$58'], ['Wild mushroom gnocchi', '$27'], ['Charred cauliflower steak', '$24'], ['Chocolate lava cake', '$14']] },
+    asian: { special: 'Black cod with miso', soldOut: 'duck bao', veg: 'mapo tofu ($19) and the vegetable dumplings ($14)', dessert: 'black sesame ice cream', alt: 'mango sorbet', spend: 60,
+      menu: [['Black cod with miso', '$36'], ['Mapo tofu', '$19'], ['Vegetable dumplings', '$14'], ['Black sesame ice cream', '$9']] }
+  };
+  const pr = this.props || {};
+  const r = (pr.restaurantName && String(pr.restaurantName).trim()) || 'Maison Table';
+  const owner = (pr.ownerName && String(pr.ownerName).trim()) || 'Elena';
+  const p = PRE[pr.cuisine] || PRE.bistro;
+  return { r, owner, p, sig: r + '|' + owner + '|' + (pr.cuisine || 'bistro'), mgr: r === 'Maison Table' ? 'Maison the manager' : 'Manager' };
+}
+base() {
+  const N = this.names();
+  return {
+    sig: N.sig, clock: '6:58 PM', playing: false, step: 0, active: 'host', gDraft: '', oDraft: '', gflow: null, nextRef: 1043, coverDelta: 0,
+    special: N.p.special, risottoLeft: 0,
+    needs: { care: true, reviews: true, supplies: false },
+    unread: { maison: 0, host: 0, care: 1, menu: 0, reviews: 1, supplies: 0 },
+    bookings: [
+      { id: 'MT-1031', time: '6:30', table: 'T2', name: 'Mbeki', size: 4, note: '', status: 'Seated' },
+      { id: 'MT-1034', time: '7:30', table: 'T8', name: 'Patel', size: 6, note: 'high chair', status: 'Booked' },
+      { id: 'MT-1042', time: '8:15', table: 'T6', name: 'Okafor', size: 4, note: '', status: 'Booked' },
+      { id: 'MT-1039', time: '8:30', table: 'T12', name: 'Chen', size: 8, note: 'birthday', status: 'Booked' },
+      { id: 'MT-1036', time: '9:00', table: 'T3', name: 'Reyes', size: 2, note: '', status: 'Booked' },
+      { id: 'MT-1037', time: '9:15', table: 'T5', name: 'Lee', size: 2, note: '', status: 'Booked' }
+    ],
+    wait: [{ name: 'Kim', size: 2 }, { name: 'Silva', size: 4 }, { name: 'Haddad', size: 2 }, { name: 'Brooks', size: 3 }, { name: 'Ito', size: 2 }],
+    freeTables: ['T7', 'T9', 'T10', 'T11', 'T14'],
+    guest: [{ k: 'bot', t: "Hi! I'm Host, the assistant for " + N.r + ". Ask me about the menu, or book or cancel a table." }],
+    feeds: {
+      maison: [
+        { k: 'bot', t: 'Evening plan: 84 covers booked, 2 parties of 8 or more, 5 on the waitlist. Rain after 7, so patio tables move inside.', at: '5:02 PM' },
+        { k: 'note', from: 'Host', t: 'Patel party confirmed, 6 at 7:30. High chair noted on T8.', at: '6:10 PM' }
+      ],
+      host: [
+        { k: 'bot', t: 'Friday is filling up. 7:00 is full for 4, so I offered the Okafor party 8:15 and they took it (MT-1042).', at: '6:12 PM' },
+        { k: 'note', from: N.mgr, t: 'Please hold table 12 for the Chen family at 8:30.', at: '6:20 PM' },
+        { k: 'bot', t: 'Held, and Mr Chen confirmed. Table 12 is booked for 8, with a birthday cake note for the kitchen.', at: '6:41 PM' }
+      ],
+      care: [
+        { k: 'bot', t: 'I answered 11 guest messages today.', at: '6:30 PM' },
+        { k: 'need', t: 'A guest booked for Saturday asks if the kitchen can make the ' + N.p.dessert + ' nut-free. How should I answer?', at: '6:52 PM' }
+      ],
+      menu: [{ k: 'bot', t: 'The ' + N.p.soldOut + ' sold out at lunch. The ' + N.p.special.toLowerCase() + ' is now the special on the website.', at: '3:14 PM' }],
+      reviews: [{ k: 'bot', t: '4 new reviews, all 5 stars. I drafted a short thank-you reply to each one. They wait for your OK.', at: '6:29 PM' }],
+      supplies: [{ k: 'bot', t: 'Friday produce order is confirmed: mushrooms, potatoes and herbs arrive at 10 AM.', at: 'Yesterday' }]
+    }
+  };
+}
+put(patch) { this.setState(Object.assign(this.cur(), patch)); }
+cur() { const b = this.base(); return (this.state && this.state.sig === b.sig) ? Object.assign(b, this.state) : b; }
+componentWillUnmount() { if (this._t) clearTimeout(this._t); }
+push(s, bot, msg, mark) {
+  const feeds = Object.assign({}, s.feeds); feeds[bot] = feeds[bot].concat([Object.assign({ at: s.clock }, msg)]);
+  const unread = Object.assign({}, s.unread); if (mark !== false && bot !== s.active) unread[bot] = (unread[bot] || 0) + 1;
+  return { feeds, unread };
+}
+apply(s, patch) { return Object.assign({}, s, patch); }
+book(s, size, time, name) {
+  const ref = 'MT-' + s.nextRef; const table = s.freeTables[0] || 'T15';
+  let n = this.apply(s, { nextRef: s.nextRef + 1, freeTables: s.freeTables.slice(1), coverDelta: s.coverDelta + size,
+    bookings: s.bookings.concat([{ id: ref, time, table, name, size, note: '', status: 'Booked' }]) });
+  n = this.apply(n, this.push(n, 'host', { k: 'bot', t: 'New booking from the website chat: ' + name + ', ' + size + ' at ' + time + ' on ' + table + ' (' + ref + ').' }));
+  n = this.apply(n, this.push(n, 'maison', { k: 'note', from: 'Host', t: 'Booked ' + name + ', ' + size + ' at ' + time + '. Covers are now ' + (84 + n.coverDelta) + '.' }));
+  return { s: n, ref, table };
+}
+cancel(s, ref, via) {
+  const b = s.bookings.find((x) => x.id === ref && x.status !== 'Cancelled');
+  if (!b) return null;
+  let bookings = s.bookings.map((x) => x.id === ref ? Object.assign({}, x, { status: 'Cancelled' }) : x);
+  let wait = s.wait.slice(); let offered = null;
+  const i = wait.findIndex((w) => w.size <= b.size);
+  if (i >= 0) { offered = wait[i]; wait.splice(i, 1); bookings = bookings.concat([{ id: 'W-' + offered.name, time: b.time, table: b.table, name: offered.name, size: offered.size, note: 'from waitlist', status: 'Offered' }]); }
+  const delta = s.coverDelta - b.size + (offered ? offered.size : 0);
+  let n = this.apply(s, { bookings, wait, coverDelta: delta });
+  const tail = offered ? ' Table ' + b.table + ' is offered to ' + offered.name + ' (' + offered.size + ') from the waitlist.' : ' Nobody on the waitlist fits, so ' + b.table + ' is free.';
+  n = this.apply(n, this.push(n, 'host', { k: 'bot', t: via + ' cancellation: ' + b.name + ', ' + b.size + ' at ' + b.time + ' (' + ref + ').' + tail }));
+  n = this.apply(n, this.push(n, 'maison', { k: 'note', from: 'Host', t: b.name + ' cancelled.' + (offered ? ' ' + offered.name + ' from the waitlist takes the table.' : '') }, false));
+  return { s: n, b, offered };
+}
+reply(s, t, skill) { return this.apply(s, { guest: s.guest.concat([{ k: 'bot', t, skill: skill || '' }]) }); }
+respond(s, text) {
+  const low = text.toLowerCase();
+  const refM = low.match(/mt-?\s?(\d{4})/);
+  if (s.gflow && s.gflow.step === 'cancel' && refM) return this.doCancel(this.apply(s, { gflow: null }), 'MT-' + refM[1]);
+  if (/cancel/.test(low)) {
+    if (refM) return this.doCancel(s, 'MT-' + refM[1]);
+    return this.reply(this.apply(s, { gflow: { step: 'cancel' } }), 'Of course. What is your booking reference? It starts with MT.', 'Handle cancellations');
+  }
+  if (s.gflow && /(table|book|reserv|menu|veg|allerg|hour|open|people|guests|party)/.test(low)) s = this.apply(s, { gflow: null });
+  if (s.gflow && s.gflow.step === 'name') {
+    const nm = text.replace(/^(it'?s|name is|my name is|under|for)\s+/i, '').trim().split(/\s+/)[0] || 'Guest';
+    const name = nm.charAt(0).toUpperCase() + nm.slice(1).replace(/[^A-Za-z'-]/g, '');
+    const r = this.book(this.apply(s, { gflow: null }), s.gflow.size, s.gflow.time, name);
+    return this.reply(r.s, 'Done. Table for ' + s.gflow.size + ' on Friday at ' + s.gflow.time + ' pm under ' + name + '. Your reference is ' + r.ref + '. See you then!', 'Create reservations · owner notified');
+  }
+  const timeM = low.match(/(?:at\s*)?\b(1[0-2]|[5-9])(?::([0-5]\d))?\s*(?:pm)?\b/);
+  if (s.gflow && s.gflow.step === 'time') {
+    let time = null;
+    if (/\b(yes|first|earlier|sure|ok)\b/.test(low)) time = s.gflow.slots[0];
+    else if (/\b(second|later|last)\b/.test(low)) time = s.gflow.slots[s.gflow.slots.length - 1];
+    else if (timeM) time = timeM[1] + ':' + (timeM[2] || '00');
+    if (time) return this.reply(this.apply(s, { gflow: { step: 'name', size: s.gflow.size, time } }), time + ' it is. What name should I put the table under?', 'Check table availability');
+  }
+  if (/(table|book|reserv|tonight|friday|seat|available)/.test(low)) {
+    const sizeM = low.match(/(?:for|party of)\s*(\d{1,2})\b/) || low.match(/\b(\d{1,2})\s*(?:people|guests|persons|of us|pax)\b/);
+    const size = sizeM ? parseInt(sizeM[1], 10) : 2;
+    if (size > 8) {
+      const N = this.names(); let n = this.apply(s, this.push(s, 'care', { k: 'need', t: 'A guest wants a table for ' + size + ' on Friday. Parties over 8 go to you, ' + N.owner + '.' }));
+      n = this.apply(n, { needs: Object.assign({}, n.needs, { care: true }) });
+      return this.reply(n, 'Parties of more than 8 are booked by our manager, ' + N.owner + '. I have passed your request to her and she will reply here shortly.', 'Large party · passed to the owner');
+    }
+    let ask = null; const atM = low.match(/at\s*(1[0-2]|[5-9])(?::([0-5]\d))?/);
+    if (atM) ask = atM[1] + ':' + (atM[2] || '00');
+    const nameM = text.match(/(?:name is|under|name)\s+([A-Za-z'-]+)/i);
+    const full = { '7:00': ['6:30', '8:15'], '7:30': ['6:45', '8:45'] };
+    if (ask && full[ask]) return this.reply(this.apply(s, { gflow: { step: 'time', size, slots: full[ask] } }), 'Friday at ' + ask + ' pm is full for ' + size + '. I can offer ' + full[ask][0] + ' or ' + full[ask][1] + ' pm. Which would you like?', 'Check table availability · source: reservations book');
+    if (ask && nameM) {
+      const name = nameM[1].charAt(0).toUpperCase() + nameM[1].slice(1);
+      const r = this.book(s, size, ask, name);
+      return this.reply(r.s, 'Done. Table for ' + size + ' at ' + ask + ' pm under ' + name + '. Your reference is ' + r.ref + '.', 'Create reservations · owner notified');
+    }
+    if (ask) return this.reply(this.apply(s, { gflow: { step: 'name', size, time: ask } }), ask + ' pm works for ' + size + '. What name should I put it under?', 'Check table availability · source: reservations book');
+    return this.reply(this.apply(s, { gflow: { step: 'time', size, slots: ['6:45', '8:00', '9:30'] } }), 'For ' + size + ' tonight I have 6:45, 8:00 or 9:30 pm. Which suits you?', 'Check table availability · source: reservations book');
+  }
+  if (/(nut|allerg|gluten|dairy|celiac|coeliac|shellfish)/.test(low)) {
+    let n = this.apply(s, this.push(s, 'care', { k: 'bot', t: 'A guest asked about allergies: \u201c' + text + '\u201d. I told them the kitchen can adapt most dishes and to mention it when booking.' }));
+    return this.reply(n, 'Our kitchen can adapt most dishes for allergies. Please mention it when you book and the chef will confirm on the night.', 'Answer menu questions · Guest care told');
+  }
+  if (/(veg|vegan|menu|special|eat|dish|food|risotto|steak|dessert)/.test(low)) {
+    const tail = s.risottoLeft > 0 ? ' Tonight\u2019s special is the ' + this.names().p.special.toLowerCase() + ', and only a few portions are left.' : ' Tonight\u2019s special is the ' + this.names().p.special.toLowerCase() + '.';
+    return this.reply(s, 'Yes, two vegetarian mains: ' + this.names().p.veg + '. Both can be made vegan.' + tail, 'Answer menu questions · source: menu doc');
+  }
+  if (/(hour|open|close|when)/.test(low)) return this.reply(s, 'We are open Tuesday to Sunday, 5 to 11 pm. The kitchen takes last orders at 10:15.', 'Answer menu questions · source: menu doc');
+  if (/(where|address|park|located|find you)/.test(low)) return this.reply(s, 'We are at 18 Harbour Lane, a made-up address for this demo. Street parking is free after 6 pm.', 'Answer menu questions');
+  if (/^(hi|hello|hey|good (morning|evening))/.test(low)) return this.reply(s, 'Hello! Would you like to see tonight\u2019s menu or book a table?');
+  let n = this.apply(s, this.push(s, 'care', { k: 'need', t: 'A guest asked: \u201c' + text + '\u201d. I didn\u2019t have an answer, so I said the team would reply.' }));
+  n = this.apply(n, { needs: Object.assign({}, n.needs, { care: true }) });
+  return this.reply(n, 'Good question. I have passed it to the team and someone will reply here shortly.', 'Handed to Guest care');
+}
+doCancel(s, ref) {
+  const r = this.cancel(s, ref, 'Website');
+  if (!r) return this.reply(s, 'I couldn\u2019t find an active booking ' + ref + '. Could you check the reference in your confirmation text?', 'Handle cancellations');
+  return this.reply(r.s, 'Cancelled ' + ref + ' for Friday at ' + r.b.time + ' pm. The table is free again. Hope to see you another time.', 'Handle cancellations · table released');
+}
+guestSay(text) {
+  if (!text || !text.trim()) return;
+  const s = this.cur();
+  let n = this.apply(s, { guest: s.guest.concat([{ k: 'guest', t: text.trim() }]), gDraft: '' });
+  n = this.respond(n, text.trim());
+  this.setState(n);
+}
+ownerSay(text) {
+  if (!text || !text.trim()) return;
+  const s = this.cur(); const a = s.active;
+  let n = this.apply(s, this.push(s, a, { k: 'owner', t: text.trim() }, false)); n = this.apply(n, { oDraft: '' });
+  const low = text.toLowerCase(); let ans = 'Got it. I\u2019ll take care of that and update you here.';
+  if (a === 'host' && /hold/.test(low)) ans = 'Held. I\u2019ll text the guest to confirm and tell ' + this.names().mgr + '.';
+  if (a === 'host' && /(how many|covers|full)/.test(low)) ans = 'We have ' + (84 + n.coverDelta) + ' covers tonight and ' + n.wait.length + ' parties on the waitlist.';
+  if (a === 'maison' && /(how|status|tonight|going)/.test(low)) ans = 'Tonight is on track: ' + (84 + n.coverDelta) + ' covers, ' + n.wait.length + ' on the waitlist, and nothing urgent.';
+  if (a === 'menu' && /(sold out|86|out of)/.test(low)) ans = 'Done. I marked it sold out on the website and told Host to stop offering it.';
+  n = this.apply(n, this.push(n, a, { k: 'bot', t: ans }, false));
+  this.setState(n);
+}
+act(id) {
+  const s = this.cur(); let n = s;
+  const say = (bot, o, b) => { n = this.apply(n, this.push(n, bot, { k: 'owner', t: o }, false)); n = this.apply(n, this.push(n, bot, { k: 'bot', t: b }, false)); };
+  if (id === 'reviews') { say('reviews', 'Post the replies.', 'Posted. All replies are live on the review sites.'); n = this.apply(n, { needs: Object.assign({}, n.needs, { reviews: false }) }); n = this.apply(n, this.push(n, 'maison', { k: 'note', from: 'Reviews', t: 'Review replies are posted.' }, false)); }
+  if (id === 'careYes') { say('care', 'Yes, the kitchen can make it nut-free.', 'Sent. I told the guest the ' + this.names().p.dessert + ' can be made nut-free and added a note to their booking.'); n = this.apply(n, { needs: Object.assign({}, n.needs, { care: false }) }); }
+  if (id === 'careNo') { say('care', 'Not this week. Suggest the ' + this.names().p.alt + '.', 'Sent. I suggested the ' + this.names().p.alt + ', which is nut-free.'); n = this.apply(n, { needs: Object.assign({}, n.needs, { care: false }) }); }
+  if (id === 'careSeen') { say('care', 'I\u2019ll answer this one myself.', 'Okay. I\u2019ve marked it as yours, and the guest knows a reply is coming.'); n = this.apply(n, { needs: Object.assign({}, n.needs, { care: false }) }); }
+  if (id === 'supplies') { say('supplies', 'Approve the top-up.', 'Approved. The mushroom top-up arrives Saturday at 9 AM.'); n = this.apply(n, { needs: Object.assign({}, n.needs, { supplies: false }) }); }
+  this.setState(n);
+}
+timeline() {
+  return [
+    (s) => { let n = this.apply(s, { clock: '7:05 PM', guest: s.guest.concat([{ k: 'guest', t: 'Hi, any table for 2 at 9:30 tonight? Name is Nguyen.' }]) }); return this.respond(n, 'table for 2 at 9:30 name is Nguyen'); },
+    (s) => { const r = this.cancel(this.apply(s, { clock: '7:20 PM' }), 'MT-1036', 'Text message'); return r ? r.s : s; },
+    (s) => { let n = this.apply(s, { clock: '7:40 PM', needs: Object.assign({}, s.needs, { reviews: true }) }); return this.apply(n, this.push(n, 'reviews', { k: 'bot', t: 'A new 5-star review mentions the ' + this.names().p.special.toLowerCase() + '. I drafted a reply thanking them. It waits for your OK.' })); },
+    (s) => { let n = this.apply(s, { clock: '8:05 PM', risottoLeft: 6 }); return this.apply(n, this.push(n, 'menu', { k: 'bot', t: 'The ' + this.names().p.special.toLowerCase() + ' is down to 6 portions. I added \u201conly a few left\u201d to the special on the website.' })); },
+    (s) => { let n = this.apply(s, { clock: '8:30 PM', bookings: s.bookings.map((b) => (b.id === 'MT-1034' || b.id === 'MT-1039') ? Object.assign({}, b, { status: 'Seated' }) : b) }); return this.apply(n, this.push(n, 'host', { k: 'bot', t: 'The Chen family is seated at table 12 and the Patel party at table 8. The kitchen has the birthday cake note.' })); },
+    (s) => { let n = this.apply(s, { clock: '8:50 PM', needs: Object.assign({}, s.needs, { supplies: true }) }); return this.apply(n, this.push(n, 'supplies', { k: 'need', t: 'Mushrooms will run low tomorrow. I drafted a top-up order for Saturday morning. It waits for your OK.' })); },
+    (s) => { let n = this.apply(s, { clock: '9:30 PM', playing: false }); return this.apply(n, this.push(n, 'maison', { k: 'bot', t: 'Tonight so far: ' + (84 + n.coverDelta) + ' covers, no no-shows, and a cancellation filled from the waitlist. Anything that needs you is marked in yellow.' })); }
+  ];
+}
+tick() {
+  const s = this.cur(); const steps = this.timeline();
+  if (!s.playing || s.step >= steps.length) { this.put({ playing: false }); return; }
+  const n = steps[s.step](s); const done = s.step + 1 >= steps.length;
+  this.setState(Object.assign({}, n, { step: s.step + 1, playing: done ? false : n.playing }));
+  if (!done) this._t = setTimeout(() => this.tick(), 2600);
+}
+renderVals() {
+  const s = this.cur();
+  const BOTS = [
+    { id: 'maison', name: this.names().mgr, role: 'Runs the evening and talks to every bot', color: '#1C6FE0', round: true },
+    { id: 'host', name: 'Host', role: 'Reservations and the waitlist', color: '#7B4FE0' },
+    { id: 'care', name: 'Guest care', role: 'Answers guest messages', color: '#E4307A' },
+    { id: 'menu', name: 'Menu', role: 'Menu, specials and the website', color: '#2D8CFF' },
+    { id: 'reviews', name: 'Reviews', role: 'Drafts replies to reviews', color: '#E0A100' },
+    { id: 'supplies', name: 'Supplies', role: 'Orders from suppliers', color: '#2FCB63' }
+  ];
+  const v = {};
+  v.clock = s.clock; v.playing = s.playing; v.notPlaying = !s.playing;
+  const steps = this.timeline().length;
+  v.playLabel = s.playing ? 'Pause' : (s.step > 0 && s.step < steps ? 'Resume the evening' : (s.step >= steps ? 'Evening played' : 'Play the evening'));
+  v.togglePlay = () => {
+    const c = this.cur();
+    if (c.playing) { if (this._t) clearTimeout(this._t); this.put({ playing: false }); return; }
+    if (c.step >= steps) return;
+    this.put({ playing: true }); this._t = setTimeout(() => this.tick(), 400);
+  };
+  v.reset = () => { if (this._t) clearTimeout(this._t); this.setState(this.base()); };
+  const sc = [['Menu question', 'Do you have vegetarian mains?'], ['Table availability', 'Any table for 4 this Friday at 7?'], ['Make a reservation', 'Can I book a table for 2 tonight at 8?'], ['Cancel a booking', 'Please cancel MT-1037'], ['Big party', 'We need a table for 12 on Friday']];
+  v.scenarios = sc.map(([label, text]) => ({ label, go: () => this.guestSay(text) }));
+  const NN = this.names();
+  v.rname = NN.r; v.owner = NN.owner; v.ownerInitial = NN.owner.charAt(0).toUpperCase();
+  v.menu = NN.p.menu.map(([name, price], i) => ({ name, price, special: i === 0, tag: i === 0 ? (s.risottoLeft > 0 ? 'Special · only a few left' : 'Tonight\u2019s special') : '' }));
+  const answered = 11 + s.guest.filter((m) => m.k === 'bot').length - 1;
+  const refilled = s.bookings.filter((b) => b.status === 'Offered').reduce((a, b) => a + b.size, 0);
+  v.stats = [{ v: String(answered), l: 'guest messages answered' }, { v: '~' + (answered * 3) + ' min', l: 'of staff time saved' }, { v: '$' + (refilled * NN.p.spend), l: 'refilled from the waitlist' }];
+  v.guestMsgs = s.guest.slice().reverse().map((m) => ({ t: m.t, align: m.k === 'guest' ? 'flex-end' : 'flex-start', bg: m.k === 'guest' ? '#1F1A14' : '#F3EEE6', fg: m.k === 'guest' ? '#FFFFFF' : '#1F1A14', hasSkill: !!m.skill, skill: m.skill ? 'Used skill: ' + m.skill : '' }));
+  v.gDraft = s.gDraft; v.onGDraft = (e) => this.put({ gDraft: e.target.value });
+  v.gSend = (e) => { if (e && e.preventDefault) e.preventDefault(); this.guestSay(this.cur().gDraft); };
+  v.oDraft = s.oDraft; v.onODraft = (e) => this.put({ oDraft: e.target.value });
+  v.oSend = (e) => { if (e && e.preventDefault) e.preventDefault(); this.ownerSay(this.cur().oDraft); };
+  v.bots = BOTS.map((b) => {
+    const f = s.feeds[b.id]; const last = f[f.length - 1]; const u = s.unread[b.id] || 0;
+    return { name: b.name, color: b.color, round: !!b.round, drop: !b.round, last: last ? last.t : '', unread: u, hasUnread: u > 0, needs: !!s.needs[b.id], bg: b.id === s.active ? '#262626' : 'transparent', current: b.id === s.active ? 'true' : 'false',
+      pick: () => { const c = this.cur(); const unread = Object.assign({}, c.unread); unread[b.id] = 0; this.put({ active: b.id, unread }); } };
+  });
+  const A = BOTS.find((b) => b.id === s.active) || BOTS[1];
+  v.activeName = A.name; v.activeRole = A.role; v.oPlaceholder = 'Message ' + A.name + '…';
+  v.feed = s.feeds[s.active].slice().reverse().map((m) => {
+    const owner = m.k === 'owner', note = m.k === 'note', need = m.k === 'need';
+    return { t: m.t, at: m.at || '', justify: owner ? 'flex-end' : 'flex-start', bg: owner ? '#1C4FA0' : (note ? '#181818' : '#222222'), border: need ? '#FEBC2E' : (note ? '#3A3A3A' : 'transparent'),
+      hasLabel: note || need, label: need ? 'NEEDS YOU' : (note ? 'MESSAGE FROM ' + String(m.from || '').toUpperCase() : ''), labelColor: need ? '#FEBC2E' : '#9A9A9A' };
+  });
+  const primary = { border: '0', bg: '#F2F2F2', fg: '#121212' }, quiet = { border: '1px solid #3A3A3A', bg: 'transparent', fg: '#F2F2F2' };
+  const acts = [];
+  if (s.active === 'reviews' && s.needs.reviews) acts.push(Object.assign({ label: 'Post the replies', go: () => this.act('reviews') }, primary));
+  if (s.active === 'care' && s.needs.care) { acts.push(Object.assign({ label: 'Yes, nut-free is fine', go: () => this.act('careYes') }, primary)); acts.push(Object.assign({ label: 'Suggest the sorbet', go: () => this.act('careNo') }, quiet)); acts.push(Object.assign({ label: 'I\u2019ll answer it', go: () => this.act('careSeen') }, quiet)); }
+  if (s.active === 'supplies' && s.needs.supplies) acts.push(Object.assign({ label: 'Approve the top-up', go: () => this.act('supplies') }, primary));
+  v.actions = acts; v.hasActions = acts.length > 0;
+  const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const pill = { Seated: '#1F7A46', Booked: '#1C5FC0', Offered: '#9A5600', Held: '#9A5600', Cancelled: '#555555' };
+  v.book = s.bookings.slice().sort((a, b) => toMin(a.time) - toMin(b.time) || (a.status === 'Cancelled' ? -1 : 1)).map((r) => ({ time: r.time, table: r.table, status: r.status, label: r.name + ' · ' + r.size + (r.note ? ' · ' + r.note : ''), pillBg: pill[r.status] || '#555555', deco: r.status === 'Cancelled' ? 'line-through' : 'none', nameColor: r.status === 'Cancelled' ? '#8C8C8C' : '#F2F2F2', rowBg: r.status === 'Cancelled' ? 'transparent' : '#1B1B1B' }));
+  v.covers = 84 + s.coverDelta;
+  v.wait = s.wait.map((w) => ({ label: w.name + ' · ' + w.size })); v.waitCount = s.wait.length; v.waitEmpty = s.wait.length === 0;
+
+  const cs = this.cur(); const cz = (this.props || {}).cuisine || 'bistro';
+  v.cuisineLine = { bistro: 'Neighbourhood bistro', italian: 'Italian kitchen', steakhouse: 'Steakhouse and grill', asian: 'Modern Asian kitchen' }[cz] || 'Neighbourhood bistro';
+  v.sizeOpts = ['1','2','3','4','5','6','7','8']; v.timeOpts = ['6:00','6:30','7:00','7:30','8:00','8:15','8:30','9:00','9:30'];
+  v.fSize = cs.fSize || '2'; v.fTime = cs.fTime || '8:00'; v.fName = cs.fName || ''; v.fRef = cs.fRef || ''; v.sDraft = cs.sDraft || '';
+  v.onFSize = (e) => this.put({ fSize: e.target.value }); v.onFTime = (e) => this.put({ fTime: e.target.value });
+  v.onFName = (e) => this.put({ fName: e.target.value }); v.onFRef = (e) => this.put({ fRef: e.target.value }); v.onSDraft = (e) => this.put({ sDraft: e.target.value });
+  v.siteBook = () => this.siteBook(); v.siteCancel = () => this.siteCancel(); v.sSend = () => this.siteSay();
+  v.bookNote = cs.bookNote || ''; v.hasBookNote = !!cs.bookNote; v.bookNoteBg = cs.bookOk ? '#E3F0E5' : '#F3EEE6';
+  v.cancelNote = cs.cancelNote || ''; v.hasCancelNote = !!cs.cancelNote;
+  v.chatOpen = !!cs.chatOpen; v.chatLabel = cs.chatOpen ? 'Close chat' : 'Chat with Host';
+  v.toggleChat = () => this.put({ chatOpen: !this.cur().chatOpen }); v.openChat = () => this.put({ chatOpen: true }); v.closeChat = () => this.put({ chatOpen: false });
+  v.ownerLink = window.__ownerLink || '../'; v.siteLink = window.__siteLink || 'site/';
+  return v;
+}
+
+siteBook(e) {
+  const s = this.cur(); const size = parseInt(s.fSize || '2', 10); const time = s.fTime || '8:00';
+  const name = String(s.fName || '').trim().replace(/[^A-Za-z' -]/g, '').slice(0, 30);
+  if (!name) { this.put({ bookNote: 'Please add a name for the booking.', bookOk: false }); return; }
+  if (time === '7:00' || time === '7:30') { this.put({ bookNote: time + ' pm is full tonight. 6:30 or 8:15 pm are free.', bookOk: false }); return; }
+  const nm = name.charAt(0).toUpperCase() + name.slice(1);
+  const r = this.book(s, size, time, nm);
+  this.setState(this.apply(r.s, { fName: '', bookOk: true, bookNote: 'Booked. Table for ' + size + ' tonight at ' + time + ' pm under ' + nm + '. Your reference is ' + r.ref + '.' }));
+}
+siteCancel(e) {
+  const s = this.cur(); const m = String(s.fRef || '').toLowerCase().match(/mt-?\s?(\d{4})/);
+  if (!m) { this.put({ cancelNote: 'Please enter a reference like MT-1037.' }); return; }
+  const ref = 'MT-' + m[1]; const r = this.cancel(s, ref, 'Website');
+  if (!r) { this.put({ cancelNote: 'We couldn\u2019t find an active booking ' + ref + '.' }); return; }
+  this.setState(this.apply(r.s, { fRef: '', cancelNote: 'Cancelled ' + ref + ' for tonight at ' + r.b.time + ' pm. Hope to see you another time.' }));
+}
+siteSay() { const t = this.cur().sDraft; if (!t || !t.trim()) return; const s = this.cur(); let n = this.apply(s, { guest: s.guest.concat([{ k: 'guest', t: t.trim() }]), sDraft: '' }); this.setState(this.respond(n, t.trim())); }
+}
+
+</script>
+<script>
+(function(){
+var FIXED=false;var ISDEMO=false;var KEY='naelao-restaurant-demo-v1';
+var q=new URLSearchParams(location.search);
+var comp=new Component();
+comp.props={restaurantName:q.get('name')||undefined,ownerName:q.get('owner')||undefined,cuisine:q.get('cuisine')||undefined};
+var rn=comp.names().r;document.title=ISDEMO?rn+' · Naelao':rn+' · book a table';
+try{var saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved&&saved.sig===comp.base().sig){saved.playing=false;comp.state=saved;}}catch(e){}
+window.addEventListener('storage',function(e){if(e.key!==KEY)return;try{var s=JSON.parse(e.newValue||'null');if(!s){comp.state=undefined;}else if(s.sig===comp.base().sig){var keepPlay=comp.state&&comp.state.playing;comp.state=Object.assign({},s,ISDEMO?{playing:!!keepPlay}:{});}schedule();}catch(err){}});
+var tpl=document.getElementById('tpl');var root=document.getElementById('app');
+var HOLE=/\{\{\s*([^}]+?)\s*\}\}/g;
+function look(path,scope){path=path.trim();if(path==='true')return true;if(path==='false')return false;if(/^-?\d+(\.\d+)?$/.test(path))return Number(path);var parts=path.split('.');var v=scope;for(var i=0;i<parts.length;i++){if(v==null)return undefined;v=v[parts[i]];}return v;}
+function whole(s){var m=s.match(/^\s*\{\{\s*([^}]+?)\s*\}\}\s*$/);return m?m[1]:null;}
+function interp(s,scope){return s.replace(HOLE,function(_,p){var v=look(p,scope);return v==null?'':String(v);});}
+var EV={onclick:'click',onsubmit:'submit',onchange:'input',oninput:'input'};
+function render(node,scope,parent,svg){
+  if(node.nodeType===3){parent.appendChild(document.createTextNode(interp(node.nodeValue,scope)));return;}
+  if(node.nodeType!==1)return;
+  var tag=node.localName;
+  if(tag==='sc-if'){if(look(whole(node.getAttribute('value')||'')||'',scope))kids(node,scope,parent,svg);return;}
+  if(tag==='sc-for'){var list=look(whole(node.getAttribute('list')||'')||'',scope)||[];var as=node.getAttribute('as')||'item';list.forEach(function(it,i){var s=Object.create(scope);s[as]=it;s.$index=i;kids(node,s,parent,svg);});return;}
+  var isSvg=svg||tag==='svg';
+  var el=isSvg?document.createElementNS('http://www.w3.org/2000/svg',tag):document.createElement(tag);
+  var later=null;
+  for(var i=0;i<node.attributes.length;i++){var a=node.attributes[i];var n=a.name;if(n.indexOf('hint-')===0)continue;
+    if(EV[n]){var fp=whole(a.value);var fn=fp&&look(fp,scope);if(typeof fn==='function'){(function(fn,type){el.addEventListener(type,function(e){if(type==='submit')e.preventDefault();fn(e);});if(tag==='select'&&type==='input')el.addEventListener('change',function(e){fn(e);});})(fn,EV[n]);}continue;}
+    var w=whole(a.value);var val=w!==null?look(w,scope):interp(a.value,scope);
+    if(n==='value'&&(tag==='input'||tag==='select'||tag==='textarea')){later=val==null?'':String(val);if(tag!=='select')el.setAttribute('value',later);continue;}
+    if(val===false||val==null)continue;
+    el.setAttribute(n,val===true?'':String(val));}
+  kids(node,scope,el,isSvg);
+  if(later!==null)el.value=later;
+  parent.appendChild(el);
+}
+function kids(node,scope,parent,svg){var c=node.content?node.content.childNodes:node.childNodes;for(var i=0;i<c.length;i++)render(c[i],scope,parent,svg);}
+var pending=false;
+function schedule(){if(pending)return;pending=true;requestAnimationFrame(draw);}
+window.__schedule=schedule;
+function draw(){pending=false;
+  var act=document.activeElement;var fid=act&&act.id;var ss=null,se=null;try{if(fid&&act.selectionStart!=null){ss=act.selectionStart;se=act.selectionEnd;}}catch(e){}
+  var scrolls=[].map.call(root.querySelectorAll('.lt-scroll'),function(e){return e.scrollTop;});
+  var vals=comp.renderVals();var frag=document.createDocumentFragment();kids(tpl,vals,frag,false);
+  root.replaceChildren(frag);
+  [].forEach.call(root.querySelectorAll('.lt-scroll'),function(e,i){if(scrolls[i]!=null)e.scrollTop=scrolls[i];});
+  if(fid){var f=document.getElementById(fid);if(f){f.focus({preventScroll:true});if(ss!=null&&f.setSelectionRange){try{f.setSelectionRange(ss,se);}catch(e){}}}}
+}
+function fit(){if(!FIXED)return;var s=Math.min(window.innerWidth/1440,window.innerHeight/900);var st=document.getElementById('stage');st.style.transform='scale('+s+')';st.style.left=Math.max(0,(window.innerWidth-1440*s)/2)+'px';st.style.top=Math.max(0,(window.innerHeight-900*s)/2)+'px';}
+window.addEventListener('resize',fit);fit();draw();
+})();
+</script>
+
+</body>
+</html>
