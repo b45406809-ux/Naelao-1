@@ -8,6 +8,9 @@ export interface BrowserSessionRecord {
   engine: "kitesurf" | "chromium"; url: string; observation?: BrowserObservation;
   sensitiveNavigation?: boolean;
   cookies?: unknown[]; actions: number; screenshots: string[]; lastUsedAt: number;
+  /** The newest screenshot's metadata. A later observation without a screenshot replaces
+   *  `observation`, and browser.see path=latest then found nothing (staging, 2026-12-20). */
+  lastScreenshot?: NonNullable<BrowserObservation["screenshot"]>;
 }
 /** Existing interactive sessions stay on Chromium; never silently downgrade authenticated state. */
 export function selectBrowserEngineForSession(current: BrowserSessionRecord["engine"] | undefined, requested: BrowserSessionRecord["engine"]): BrowserSessionRecord["engine"] {

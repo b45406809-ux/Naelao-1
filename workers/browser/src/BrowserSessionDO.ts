@@ -383,7 +383,8 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
       if (record.observation) {
         await this.ctx.storage.delete(record.observation.elements.map(element => "element:" + record.observation!.revision + ":" + element.handle));
       }
-      record = { ...record, ...(body.sensitiveNavigation?{sensitiveNavigation:true}:{}), engine, observation, url: observation.url, cookies: engine === "kitesurf" ? await page.cookies() : [],
+      record = { ...record, ...(body.sensitiveNavigation?{sensitiveNavigation:true}:{}), engine, observation, url: observation.url,
+        ...(observation.screenshot ? { lastScreenshot: observation.screenshot } : {}), cookies: engine === "kitesurf" ? await page.cookies() : [],
         ...(engine === "chromium" ? { providerSessionId: browser.sessionId() } : {}), lastUsedAt: Date.now() };
       await this.storeOpen(record);
       pendingScreenshotPath = undefined;
@@ -426,8 +427,10 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
   }
 
   private async see(record: BrowserSessionRecord | undefined, body: BrowserRequest): Promise<Response> {
-    if (!record?.observation?.screenshot || !this.env.BROWSER_ARTIFACTS) throw new Error("browser_screenshot_not_found");
-    const screenshot = record.observation.screenshot;
+    const screenshot = record?.observation?.screenshot ?? record?.lastScreenshot;
+    // The newest screenshot stays viewable after a later text-only observation, while it is still
+    // one of this session's kept screenshots (older ones are deleted after eight).
+    if (!record || !screenshot || !record.screenshots.includes(screenshot.path) || !this.env.BROWSER_ARTIFACTS) throw new Error("browser_screenshot_not_found");
     if (body.path && body.path !== "latest" && body.path !== screenshot.path) throw new Error("browser_screenshot_not_authorized");
     const object = await this.env.BROWSER_ARTIFACTS.get(screenshot.path);
     if (!object || object.size > 4 * 1024 * 1024) throw new Error("browser_screenshot_not_found");
