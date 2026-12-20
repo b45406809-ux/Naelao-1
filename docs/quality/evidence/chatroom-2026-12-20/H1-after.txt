@@ -1,0 +1,4 @@
+{"size":"desktop-900","ok":true,"viewportHeight":900,"composerGapPx":42,"cardHeightPx":728,"cardShare":0.81}
+{"size":"desktop-1200","ok":true,"viewportHeight":1200,"composerGapPx":42,"cardHeightPx":1028,"cardShare":0.86}
+{"size":"iphone-13","ok":true,"viewportHeight":664,"composerGapPx":0,"cardHeightPx":607,"cardShare":0.91}
+PASS
