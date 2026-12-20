@@ -3,59 +3,90 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Restaurant bots · live demo · Naelao</title>
-<meta name="description" content="A simulated live demo of AI bots running a restaurant: bookings, waitlist, guest messages, reviews and supplies, with a Play button that runs an evening.">
+<title>Restaurant website · Naelao demo</title>
+<meta name="description" content="The guest-facing website of a fictional restaurant, with booking, cancelling and a chat assistant. Part of a Naelao demo.">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
 <style>
 body{margin:0}
 a{color:#8A4B12}a:hover{color:#5E3209}
 .lt-scroll::-webkit-scrollbar{width:6px}.lt-scroll::-webkit-scrollbar-thumb{background:rgba(127,127,127,.35);border-radius:6px}
 </style>
-<style>html,body{margin:0;background:#0A0A0A}.lt-feedwrap{max-width:760px}@media(max-width:900px){.lt-root{height:auto!important;min-height:100vh;overflow:visible!important}.lt-shell{flex-direction:column}.lt-owner{flex-direction:column}.lt-nav{width:100%!important;flex-direction:row!important;overflow-x:auto;overflow-y:hidden!important;border-right:0!important;border-bottom:1px solid #232323}.lt-nav>div:first-child{display:none!important}.lt-nav button{min-width:210px;width:auto!important}.lt-chat{height:72vh;border-right:0!important}.lt-book{width:100%!important;border-top:1px solid #232323}}</style>
+<style>html,body{margin:0}</style>
 </head>
 <body>
 <div id="app"></div>
-<template id="tpl">
-<div class="lt-root" style="width: 100%; height: 100vh; height: 100dvh; display: flex; flex-direction: column; position: relative; overflow: hidden; font-family: Inter, -apple-system, sans-serif; font-size: 13px; background: #0A0A0A; color: #F2F2F2">
-
-<header class="lt-head" style="min-height: 56px; flex: none; box-sizing: border-box; padding: 8px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; border-bottom: 1px solid #232323">
-<span style="display: flex; align-items: baseline; gap: 10px"><strong style="font-size: 18px; font-weight: 700; letter-spacing: -0.02em">naelao</strong><span style="font-size: 14px; color: #CFCFCF">{{rname}}</span></span>
-<span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 9px; border-radius: 999px; font-size: 11px; background: #2C2C2C; color: #CFCFCF">Simulated demo · no AI calls</span>
-<span style="margin-left: auto; font-size: 13px; color: #CFCFCF" aria-live="polite">Friday · {{clock}}</span>
-<button type="button" onClick="{{togglePlay}}" style="min-height: 36px; padding: 0 16px; border-radius: 999px; border: 0; background: #F2F2F2; color: #121212; font: inherit; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 8px"><sc-if value="{{playing}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="3" y="2" width="3" height="10" rx="1" fill="currentColor"></rect><rect x="8" y="2" width="3" height="10" rx="1" fill="currentColor"></rect></svg></sc-if><sc-if value="{{notPlaying}}" hint-placeholder-val="{{ true }}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 2.5l8 4.5-8 4.5z" fill="currentColor"></path></svg></sc-if>{{playLabel}}</button>
-<a href="{{siteLink}}" target="_blank" rel="noopener" style="min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid #3A3A3A; color: #F2F2F2; display: inline-flex; align-items: center; text-decoration: none">Open the guest website</a><button type="button" onClick="{{reset}}" style="min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid #3A3A3A; background: transparent; color: #F2F2F2; font: inherit; cursor: pointer">Reset</button>
+<template id="tpl"><div style="min-height: 100vh; background: #FBF8F3; color: #1F1A14; font-family: Inter, -apple-system, sans-serif; font-size: 16px; line-height: 1.55">
+<header style="position: sticky; top: 0; z-index: 5; background: rgba(251,248,243,0.96); border-bottom: 1px solid #E6DED2">
+<div style="max-width: 1180px; margin: 0 auto; padding: 14px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px">
+<a href="#top" style="font-family: Georgia, serif; font-size: 24px; color: #1F1A14; text-decoration: none">{{rname}}</a>
+<nav aria-label="Main" style="display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 15px"><a href="#menu" style="color: #5C5246; text-decoration: none">Menu</a><a href="#book" style="color: #5C5246; text-decoration: none">Book a table</a><a href="#manage" style="color: #5C5246; text-decoration: none">Manage booking</a><a href="#visit" style="color: #5C5246; text-decoration: none">Visit</a></nav>
+<span style="margin-left: auto; display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; background: #F3E6D3; color: #8A4B12">Simulated demo · fictional restaurant</span>
+</div>
 </header>
-
-<div class="lt-shell" style="flex: 1; min-height: 0; display: flex">
-
-<section class="lt-owner" aria-label="Owner workspace" style="flex: 1; min-width: 0; display: flex; background: #121212">
-
-<nav aria-label="Bots" class="lt-scroll lt-nav" style="width: 280px; flex: none; box-sizing: border-box; padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid #232323; overflow-y: auto">
-<div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px 12px"><span style="width: 30px; height: 30px; border-radius: 50%; background: #E8E2D6; color: #1F1A14; font-weight: 700; display: flex; align-items: center; justify-content: center">{{ownerInitial}}</span><span style="display: flex; flex-direction: column"><strong style="font-size: 13px">{{owner}}</strong><span style="font-size: 11px; color: #9A9A9A">Owner view</span></span></div>
-<sc-for list="{{bots}}" as="b" hint-placeholder-count="6"><button type="button" onClick="{{b.pick}}" aria-current="{{b.current}}" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 8px; border: 0; border-radius: 14px; background: {{b.bg}}; color: #F2F2F2; font: inherit; text-align: left; cursor: pointer"><span style="position: relative; display: inline-flex; flex: none; width: 36px; height: 36px"><sc-if value="{{b.round}}" hint-placeholder-val="{{ false }}"><svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="{{b.color}}"></circle><rect x="15" y="15" width="2.8" height="6" rx="1.4" fill="#111" transform="rotate(-12 16 19)"></rect><rect x="23" y="15" width="2.8" height="6" rx="1.4" fill="#111" transform="rotate(12 24 19)"></rect></svg></sc-if><sc-if value="{{b.drop}}" hint-placeholder-val="{{ true }}"><svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 2C26 11 36 18 36 26a16 14 0 0 1-32 0C4 18 14 11 20 2z" fill="{{b.color}}"></path><rect x="15" y="20" width="2.8" height="6" rx="1.4" fill="#111" transform="rotate(-12 16 24)"></rect><rect x="23" y="20" width="2.8" height="6" rx="1.4" fill="#111" transform="rotate(12 24 24)"></rect></svg></sc-if><sc-if value="{{b.needs}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; right: -2px; top: -2px; width: 12px; height: 12px; border-radius: 50%; background: #FEBC2E; box-shadow: 0 0 0 2px #121212"></span></sc-if></span><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="display: flex; align-items: center; gap: 6px"><strong style="font-size: 13px; font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{b.name}}</strong><sc-if value="{{b.hasUnread}}" hint-placeholder-val="{{ false }}"><span style="min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: #2D8CFF; color: #FFFFFF; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{b.unread}}</span></sc-if></span><span style="font-size: 11px; color: #9A9A9A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{b.last}}</span></span></button></sc-for>
-</nav>
-
-<div class="lt-chat" style="flex: 1; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid #232323">
-<div style="padding: 14px 18px; border-bottom: 1px solid #232323; display: flex; flex-direction: column; gap: 2px"><strong style="font-size: 15px">{{activeName}}</strong><span style="font-size: 12px; color: #9A9A9A">{{activeRole}}</span></div>
-<div class="lt-scroll" aria-live="polite" style="flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column-reverse; gap: 10px; padding: 14px 18px">
-<sc-for list="{{feed}}" as="f" hint-placeholder-count="3"><div style="display: flex; justify-content: {{f.justify}}"><div style="max-width: 86%; box-sizing: border-box; padding: 10px 12px; border-radius: 14px; background: {{f.bg}}; border: 1px solid {{f.border}}; display: flex; flex-direction: column; gap: 4px"><sc-if value="{{f.hasLabel}}" hint-placeholder-val="{{ false }}"><span style="font-size: 10px; font-weight: 600; letter-spacing: .05em; color: {{f.labelColor}}">{{f.label}}</span></sc-if><span style="font-size: 13px; line-height: 1.45; color: #F2F2F2">{{f.t}}</span><span style="font-size: 10px; color: #8C8C8C">{{f.at}}</span></div></div></sc-for>
+<main id="top">
+<section style="max-width: 1180px; margin: 0 auto; padding: 56px 20px 40px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 32px; align-items: center">
+<div style="display: flex; flex-direction: column; gap: 18px">
+<span style="font-size: 13px; color: #8A4B12">{{cuisineLine}}</span>
+<h1 style="margin: 0; font-family: Georgia, serif; font-size: clamp(40px, 6vw, 64px); line-height: 1.05; font-weight: 400">Good food.<br>Great company.</h1>
+<p style="margin: 0; font-size: 18px; color: #5C5246; max-width: 520px">Book a table, ask about the menu or change a booking any time. Our assistant replies in seconds, and the team sees everything.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 10px"><a href="#book" style="display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; border-radius: 999px; background: #1F1A14; color: #FFFFFF; font-weight: 600; text-decoration: none">Book a table</a><button type="button" onClick="{{openChat}}" style="min-height: 48px; padding: 0 22px; border-radius: 999px; border: 1px solid #1F1A14; background: transparent; color: #1F1A14; font: inherit; font-weight: 600; cursor: pointer">Ask a question</button></div>
 </div>
-<sc-if value="{{hasActions}}" hint-placeholder-val="{{ false }}"><div style="display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 18px; border-top: 1px solid #232323"><sc-for list="{{actions}}" as="ac" hint-placeholder-count="2"><button type="button" onClick="{{ac.go}}" style="min-height: 36px; padding: 0 14px; border-radius: 999px; border: {{ac.border}}; background: {{ac.bg}}; color: {{ac.fg}}; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer">{{ac.label}}</button></sc-for></div></sc-if>
-<form onSubmit="{{oSend}}" style="display: flex; gap: 8px; padding: 12px 18px; border-top: 1px solid #232323; margin: 0"><label for="ownerInput" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message this bot as the owner</label><input id="ownerInput" type="text" value="{{oDraft}}" onChange="{{onODraft}}" placeholder="{{oPlaceholder}}" autocomplete="off" style="flex: 1; min-width: 0; min-height: 40px; box-sizing: border-box; padding: 0 14px; border-radius: 12px; border: 1px solid #3A3A3A; background: #1E1E1E; color: #F2F2F2; font: inherit; font-size: 13px"><button type="submit" style="min-height: 40px; padding: 0 16px; border-radius: 12px; border: 0; background: #2D8CFF; color: #FFFFFF; font: inherit; font-weight: 600; cursor: pointer">Send</button></form>
+<div aria-hidden="true" style="aspect-ratio: 4 / 3; border-radius: 28px; background: #2A211A; position: relative; overflow: hidden">
+<svg viewBox="0 0 400 300" width="100%" height="100%" preserveAspectRatio="xMidYMid slice"><rect width="400" height="300" fill="#2A211A"></rect><circle cx="320" cy="70" r="46" fill="#F3C58A" opacity=".9"></circle><rect x="0" y="210" width="400" height="90" fill="#3B2E24"></rect><ellipse cx="200" cy="208" rx="150" ry="26" fill="#EDE4D6"></ellipse><ellipse cx="200" cy="202" rx="96" ry="16" fill="#FFFFFF"></ellipse><ellipse cx="200" cy="198" rx="58" ry="10" fill="#C98B4A"></ellipse><circle cx="182" cy="194" r="6" fill="#7A9A4B"></circle><circle cx="214" cy="193" r="5" fill="#7A9A4B"></circle><rect x="86" y="120" width="8" height="84" rx="4" fill="#D9CFC1"></rect><path d="M74 120h32l-6 30h-20z" fill="#8A2D3B" opacity=".85"></path><rect x="306" y="140" width="6" height="64" rx="3" fill="#D9CFC1"></rect><path d="M296 140h26l-4 18h-18z" fill="#F3E6D3" opacity=".7"></path></svg>
 </div>
-
-<aside aria-label="Reservations book" class="lt-scroll lt-book" style="width: 320px; flex: none; box-sizing: border-box; padding: 14px 14px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto">
-<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px" aria-label="Tonight, handled by the bots"><sc-for list="{{stats}}" as="st" hint-placeholder-count="3"><div style="padding: 8px; border-radius: 10px; background: #1B1B1B; display: flex; flex-direction: column; gap: 2px"><strong style="font-size: 16px">{{st.v}}</strong><span style="font-size: 10px; line-height: 1.3; color: #9A9A9A">{{st.l}}</span></div></sc-for></div><div style="display: flex; flex-direction: column; gap: 2px"><strong style="font-size: 14px">Reservations · Friday</strong><span style="font-size: 12px; color: #9A9A9A" aria-live="polite">{{covers}} covers booked</span></div>
-<div style="display: flex; flex-direction: column; gap: 4px"><sc-for list="{{book}}" as="r" hint-placeholder-count="6"><div style="display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 10px; border-radius: 10px; background: {{r.rowBg}}"><span style="width: 34px; font-size: 12px; font-weight: 600">{{r.time}}</span><span style="width: 28px; font-size: 11px; color: #9A9A9A">{{r.table}}</span><span style="flex: 1; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: {{r.deco}}; color: {{r.nameColor}}">{{r.label}}</span><span style="padding: 2px 7px; border-radius: 6px; font-size: 10px; font-weight: 600; background: {{r.pillBg}}; color: #FFFFFF">{{r.status}}</span></div></sc-for></div>
-<div style="display: flex; flex-direction: column; gap: 4px; margin-top: 4px"><strong style="font-size: 12px; color: #CFCFCF">Waitlist · {{waitCount}}</strong><sc-for list="{{wait}}" as="w" hint-placeholder-count="5"><span style="font-size: 12px; color: #9A9A9A">{{w.label}}</span></sc-for><sc-if value="{{waitEmpty}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; color: #9A9A9A">Nobody waiting</span></sc-if></div>
-<p style="margin: auto 0 0; font-size: 11px; line-height: 1.5; color: #8C8C8C">Bookings and cancellations made on the guest website land here and in Host's chat. Press Play the evening to watch the bots work.</p>
-</aside>
-
 </section>
+
+<section id="menu" style="background: #FFFFFF; border-top: 1px solid #E6DED2; border-bottom: 1px solid #E6DED2">
+<div style="max-width: 1180px; margin: 0 auto; padding: 48px 20px; display: flex; flex-direction: column; gap: 20px">
+<h2 style="margin: 0; font-family: Georgia, serif; font-size: 34px; font-weight: 400">Tonight's menu</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px">
+<sc-for list="{{menu}}" as="m" hint-placeholder-count="4"><div style="padding: 18px; border-radius: 18px; border: 1px solid #E6DED2; background: #FBF8F3; display: flex; flex-direction: column; gap: 8px"><sc-if value="{{m.special}}" hint-placeholder-val="{{ false }}"><span style="align-self: flex-start; display: inline-flex; align-items: center; min-height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #F3E6D3; color: #8A4B12">{{m.tag}}</span></sc-if><strong style="font-size: 17px">{{m.name}}</strong><span style="color: #5C5246">{{m.price}}</span></div></sc-for>
+</div>
+</div>
+</section>
+
+<section style="max-width: 1180px; margin: 0 auto; padding: 48px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 24px">
+<form id="book" onSubmit="{{siteBook}}" style="padding: 24px; border-radius: 22px; background: #FFFFFF; border: 1px solid #E6DED2; display: flex; flex-direction: column; gap: 14px; margin: 0">
+<h2 style="margin: 0; font-family: Georgia, serif; font-size: 28px; font-weight: 400">Book a table for tonight</h2>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<label for="fSize" style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600">Guests<select id="fSize" value="{{fSize}}" onChange="{{onFSize}}" style="min-height: 46px; padding: 0 12px; border-radius: 12px; border: 1px solid #D9CFC1; background: #FBF8F3; color: #1F1A14; font: inherit; font-weight: 400"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select></label>
+<label for="fTime" style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600">Time<select id="fTime" value="{{fTime}}" onChange="{{onFTime}}" style="min-height: 46px; padding: 0 12px; border-radius: 12px; border: 1px solid #D9CFC1; background: #FBF8F3; color: #1F1A14; font: inherit; font-weight: 400"><option value="6:00">6:00 pm</option><option value="6:30">6:30 pm</option><option value="7:00">7:00 pm</option><option value="7:30">7:30 pm</option><option value="8:00">8:00 pm</option><option value="8:15">8:15 pm</option><option value="8:30">8:30 pm</option><option value="9:00">9:00 pm</option><option value="9:30">9:30 pm</option></select></label>
+</div>
+<label for="fName" style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600">Name for the booking<input id="fName" type="text" value="{{fName}}" onChange="{{onFName}}" autocomplete="off" placeholder="For example, Rivera" style="min-height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid #D9CFC1; background: #FBF8F3; color: #1F1A14; font: inherit; font-weight: 400"></label>
+<button type="submit" style="min-height: 48px; border-radius: 999px; border: 0; background: #1F1A14; color: #FFFFFF; font: inherit; font-weight: 600; cursor: pointer">Book the table</button>
+<sc-if value="{{hasBookNote}}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; padding: 12px 14px; border-radius: 12px; background: {{bookNoteBg}}; color: #1F1A14">{{bookNote}}</p></sc-if>
+</form>
+<form id="manage" onSubmit="{{siteCancel}}" style="padding: 24px; border-radius: 22px; background: #FFFFFF; border: 1px solid #E6DED2; display: flex; flex-direction: column; gap: 14px; margin: 0">
+<h2 style="margin: 0; font-family: Georgia, serif; font-size: 28px; font-weight: 400">Manage a booking</h2>
+<p style="margin: 0; color: #5C5246">Plans changed? Cancel with the reference from your confirmation, and we'll offer the table to the next guest on the waitlist.</p>
+<label for="fRef" style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600">Booking reference<input id="fRef" type="text" value="{{fRef}}" onChange="{{onFRef}}" autocomplete="off" placeholder="For example, MT-1037" style="min-height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid #D9CFC1; background: #FBF8F3; color: #1F1A14; font: inherit; font-weight: 400"></label>
+<button type="submit" style="min-height: 48px; border-radius: 999px; border: 1px solid #1F1A14; background: transparent; color: #1F1A14; font: inherit; font-weight: 600; cursor: pointer">Cancel the booking</button>
+<sc-if value="{{hasCancelNote}}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; padding: 12px 14px; border-radius: 12px; background: #F3EEE6; color: #1F1A14">{{cancelNote}}</p></sc-if>
+</form>
+</section>
+
+<section id="visit" style="background: #1F1A14; color: #FBF8F3">
+<div style="max-width: 1180px; margin: 0 auto; padding: 44px 20px 120px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 6px"><h2 style="margin: 0; font-family: Georgia, serif; font-size: 26px; font-weight: 400">Visit {{rname}}</h2><span style="color: #D9CFC1">18 Harbour Lane, a made-up address for this demo</span></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><strong>Hours</strong><span style="color: #D9CFC1">Tuesday to Sunday, 5 to 11 pm. Last orders at 10:15.</span></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><strong>Presenting this demo?</strong><a href="{{ownerLink}}" style="color: #F3C58A">Open the owner's side in another tab</a><span style="color: #D9CFC1; font-size: 14px">Bookings, cancellations and chats here appear there straight away, on this device.</span></div>
+</div>
+</section>
+</main>
+
+<div style="position: fixed; right: 16px; bottom: 16px; z-index: 10; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; max-width: calc(100vw - 32px)">
+<sc-if value="{{chatOpen}}" hint-placeholder-val="{{ false }}"><div role="dialog" aria-label="Chat with Host" style="width: 380px; max-width: 100%; height: min(560px, calc(100vh - 120px)); display: flex; flex-direction: column; border-radius: 20px; background: #FFFFFF; border: 1px solid #E6DED2; box-shadow: 0 18px 48px rgba(31,26,20,0.18); overflow: hidden">
+<div style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid #EFE8DD"><svg width="30" height="30" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 2C26 11 36 18 36 26a16 14 0 0 1-32 0C4 18 14 11 20 2z" fill="#7B4FE0"></path><rect x="15" y="20" width="2.8" height="6" rx="1.4" fill="#111" transform="rotate(-12 16 24)"></rect><rect x="23" y="20" width="2.8" height="6" rx="1.4" fill="#111" transform="rotate(12 24 24)"></rect></svg><span style="display: flex; flex-direction: column; flex: 1"><strong style="font-size: 14px">Host · {{rname}}</strong><span style="font-size: 12px; color: #3D7A4E">Online · replies in seconds</span></span><button type="button" onClick="{{closeChat}}" aria-label="Close chat" style="width: 40px; height: 40px; border: 0; border-radius: 12px; background: transparent; color: #5C5246; font: inherit; font-size: 20px; cursor: pointer">×</button></div>
+<div class="lt-scroll" aria-live="polite" style="flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column-reverse; gap: 8px; padding: 12px 14px">
+<sc-for list="{{guestMsgs}}" as="g" hint-placeholder-count="3"><div style="display: flex; flex-direction: column; align-items: {{g.align}}; gap: 3px"><span style="max-width: 85%; padding: 8px 12px; border-radius: 14px; background: {{g.bg}}; color: {{g.fg}}; font-size: 14px; line-height: 1.45">{{g.t}}</span></div></sc-for>
+</div>
+<form onSubmit="{{sSend}}" style="display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid #EFE8DD; margin: 0"><label for="siteChat" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message Host</label><input id="siteChat" type="text" value="{{sDraft}}" onChange="{{onSDraft}}" autocomplete="off" placeholder="Ask about the menu or a table…" style="flex: 1; min-width: 0; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid #D9CFC1; background: #FBF8F3; color: #1F1A14; font: inherit; font-size: 16px"><button type="submit" style="min-height: 44px; padding: 0 16px; border-radius: 999px; border: 0; background: #1F1A14; color: #FFFFFF; font: inherit; font-weight: 600; cursor: pointer">Send</button></form>
+</div></sc-if>
+<button type="button" onClick="{{toggleChat}}" style="min-height: 52px; padding: 0 20px; border-radius: 999px; border: 0; background: #1F1A14; color: #FFFFFF; font: inherit; font-weight: 600; cursor: pointer; box-shadow: 0 10px 28px rgba(31,26,20,0.25)">{{chatLabel}}</button>
 </div>
 </div>
 </template>
-<script>window.__siteLink='site/'+location.search;</script>
+<script>window.__ownerLink='../'+location.search;</script>
 <script>
 (function(){
 var KEY='naelao-restaurant-demo-v1';
@@ -361,9 +392,10 @@ siteSay() { const t = this.cur().sDraft; if (!t || !t.trim()) return; const s = 
 }
 
 </script>
+<script src="/live.js"></script>
 <script>
 (function(){
-var FIXED=false;var ISDEMO=true;var KEY='naelao-restaurant-demo-v1';
+var FIXED=false;var ISDEMO=false;var KEY='naelao-restaurant-demo-v1';
 var q=new URLSearchParams(location.search);
 var comp=new Component();
 comp.props={restaurantName:q.get('name')||undefined,ownerName:q.get('owner')||undefined,cuisine:q.get('cuisine')||undefined};

@@ -1,0 +1,8 @@
+# Cloudflare Pages project for the restaurant sales demo (naelao-restaurant-demo.pages.dev).
+name = "naelao-restaurant-demo"
+pages_build_output_dir = "./public"
+compatibility_date = "2025-06-01"
+
+[[services]]
+binding = "CHAT"
+service = "naelao-demo-chat"
