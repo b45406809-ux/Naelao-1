@@ -1,0 +1,34 @@
+import { describe, expect, it, vi } from "vitest";
+import { ScriptToolSurface } from "./tool-surface.js";
+
+const bucket = { list: vi.fn(async () => ({ objects: [], truncated: false })) } as unknown as R2Bucket;
+const env = { scriptsBucket: bucket, spaceId: "s", agentId: "a", tenantId: "t" };
+
+describe("planner discovery of helper operations", () => {
+  it("names the helper for a worker operation the planner cannot call", async () => {
+    const tools = new ScriptToolSurface(env as never, ["goal-planner", "dynamic-workflow"], { plannerScope: "space" });
+    expect(tools.availableOperations()).not.toContain("workflow.status");
+    await expect(tools.run("tools.describe", { name: "workflow.status" })).resolves.toMatchObject({
+      ok: true, output: { ok: false, helper: "coder", error: expect.stringContaining("Delegate the step to the Coder helper") },
+    });
+    const search = await tools.run("tools.search", { query: "workflow status" });
+    expect(search).toMatchObject({ ok: true, output: { helper_operations: expect.arrayContaining([
+      expect.objectContaining({ name: "workflow.status", helper: "coder" }),
+    ]) } });
+  });
+
+  it("keeps unknown and unconfigured operations unknown", async () => {
+    const tools = new ScriptToolSurface(env as never, ["goal-planner"], { plannerScope: "space" });
+    await expect(tools.run("tools.describe", { name: "workflow.status" })).resolves.toMatchObject({
+      ok: true, output: { ok: false, error: expect.stringContaining("Unknown operation") },
+    });
+    const search = await tools.run("tools.search", { query: "workflow status" }) as { output: Record<string, unknown> };
+    expect(search.output["helper_operations"]).toBeUndefined();
+  });
+
+  it("adds nothing outside planner scope", async () => {
+    const tools = new ScriptToolSurface(env as never, ["dynamic-workflow"]);
+    const search = await tools.run("tools.search", { query: "workflow status" }) as { output: Record<string, unknown> };
+    expect(search.output["helper_operations"]).toBeUndefined();
+  });
+});

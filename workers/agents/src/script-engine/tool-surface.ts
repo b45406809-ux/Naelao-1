@@ -41,6 +41,7 @@ import { validProviderUsage, type UniversalAgentRole } from "@naelao/agent-sdk";
 import { appToolHint, appToolOperation } from "@naelao/agent-sdk";
 import { isToolAllowedForRole } from "./agent-firewall.js";
 import { isPlannerOperationAllowed, type AssistantInteractionRole, type PlannerScope } from "./agent-topology.js";
+import { WORKER_ROSTER, type RosterWorker } from "./worker-roster.js";
 
 const GROUP_MEMBER_READ_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
   "Read", "Glob", "Grep", "search", "fetch_page", "extract_content", "ui.render",
@@ -600,6 +601,19 @@ export class ScriptToolSurface {
     return !PLANNER_INTERNAL_OPERATIONS.has(name) && (approvedGroupConnector || isPlannerOperationAllowed(this.plannerScope, name));
   }
 
+  /** A planner cannot call worker operations itself, so tools.search and tools.describe hid them
+   *  completely and a planner asked for "workflow.status" answered "Unknown operation" instead of
+   *  delegating (staging, 2026-12-20). This names the roster helper that carries an enabled
+   *  operation the planner may not call. Viewer-hidden and planner-internal operations stay hidden. */
+  private helperForHiddenOperation(name: string): RosterWorker | undefined {
+    if (!this.plannerScope || PLANNER_INTERNAL_OPERATIONS.has(name)) return undefined;
+    if (this.env.effectiveRole === "viewer" && !this.isViewerOperationDiscoverable(name)) return undefined;
+    const entry = this.ops.get(name);
+    if (!entry || this.isPlannerVisible(name)) return undefined;
+    return WORKER_ROSTER.find((worker) => worker.tools.includes(name))
+      ?? WORKER_ROSTER.find((worker) => worker.prebuilts.includes(entry.prebuilt.name));
+  }
+
   /** The shared_files preset adds exactly one operation to a viewer's read surface. The CAS layer
    * separately enforces group-prefix-only create semantics, so this never grants Edit or Bash. */
   private isViewerOperationAllowed(name: string): boolean {
@@ -651,7 +665,7 @@ export class ScriptToolSurface {
    * too, the first 8 operations overall — a search must always give the model somewhere to go
    * next rather than a dead end.
    */
-  private searchOperations(query: string): { query: string; results: Array<{ name: string; script: string; description: string; param_hint?: string }> } {
+  private searchOperations(query: string): { query: string; results: Array<{ name: string; script: string; description: string; param_hint?: string }>; helper_operations?: Array<{ name: string; helper: string; description: string }> } {
     const tokenize = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/i).filter(Boolean);
     const wanted = tokenize(query);
     const scored: Array<{ name: string; script: string; description: string; paramHint?: string; hits: number }> = [];
@@ -667,7 +681,21 @@ export class ScriptToolSurface {
     let top = scored.filter((s) => s.hits > 0).slice(0, 8);
     if (top.length === 0) top = scored.filter((s) => CORE_OPERATIONS.has(s.name)).slice(0, 8);
     if (top.length === 0) top = scored.slice(0, 8);
+    const helperOps: Array<{ name: string; helper: string; description: string; hits: number }> = [];
+    if (this.plannerScope && wanted.length > 0) {
+      for (const [opName, { prebuilt }] of this.ops) {
+        const helper = this.helperForHiddenOperation(opName);
+        if (!helper) continue;
+        const haystack = new Set(tokenize(`${opName} ${prebuilt.name} ${prebuilt.description} ${prebuilt.paramHints?.[opName] ?? ""}`));
+        const nameTokens = new Set(tokenize(opName));
+        // Every operation of one script shares its description, so a word in the name counts twice.
+        const hits = wanted.filter((w) => haystack.has(w)).length + wanted.filter((w) => nameTokens.has(w)).length;
+        if (hits > 0) helperOps.push({ name: opName, helper: helper.id, description: `Delegate to the ${helper.title} helper. ${this.operationDescription(opName, prebuilt.description)}`.slice(0, 240), hits });
+      }
+      helperOps.sort((a, b) => b.hits - a.hits || a.name.localeCompare(b.name));
+    }
     return {
+      ...(helperOps.length > 0 ? { helper_operations: helperOps.slice(0, 5).map(({ hits: _hits, ...rest }) => rest) } : {}),
       query,
       results: top.map(({ name, script, description, paramHint }) => ({
         name,
@@ -683,6 +711,11 @@ export class ScriptToolSurface {
    *  a bad script.run call, so tools.describe and script.run never disagree about what exists. */
   private describeOperation(name: string): unknown {
     const entry = this.ops.get(name);
+    const helper = this.helperForHiddenOperation(name);
+    if (helper) {
+      return { ok: false, helper: helper.id,
+        error: `${name} runs inside a helper, not as one of your own tools. Delegate the step to the ${helper.title} helper (role ${helper.id}) and name ${name} in its task.` };
+    }
     if (entry && !this.isPlannerVisible(name)) {
       return { ok: false, error: `Unknown operation: ${name}.` };
     }
