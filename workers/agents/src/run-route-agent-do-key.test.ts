@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mintInternalToken } from "@naelao/http";
+import { getDOName } from "@naelao/crypto";
 import { createDOStorage } from "../../../tests/unit/helpers/sqlite-do-shim.js";
 import { TaskDO } from "./do/TaskDO.js";
 import { AgentTaskWorkflow, agentTaskDispatchHeaders } from "./workflows/AgentTaskWorkflow.js";
@@ -176,5 +177,42 @@ describe("AgentTaskWorkflow honours a recorded stop (R3)", () => {
     expect(outcome).toBe("failed");
     expect(dispatched).toEqual([]);
     expect(await (await f.call("/tasks/task-1")).json()).toMatchObject({ status: "failed", error: "Run cancelled before it started", result: { error_code: "run_cancelled" } });
+  });
+});
+
+// Staging, 2026-12-20: an approval's continuation runs under a fresh run id on the DO that
+// suspended the run, and the task it continues is already terminal. The chat was told "run not
+// found" while it kept running, and the next message started a second run instead of queueing.
+describe("an approval continuation on a terminal task's Agent DO", () => {
+  const key = `${sessionId}:agent-x`;
+  const continuation: AgentReply = async (name, r) => {
+    const path = new URL(r.url).pathname;
+    if (name !== await getDOName("agent", key, tenantId, secret)) return Response.json({ active: false }, { status: 404 });
+    if (path === "/runs/resume-1") return Response.json({ id: "resume-1", status: "running" });
+    if (path === "/active-run") return Response.json({ active: true, run_id: "resume-1", status: "running" });
+    return Response.json({}, { status: 404 });
+  };
+
+  it("status finds the continuation on the DO the conversation's task ran on", async () => {
+    const f = await harness({ agentDoKey: key, agent: continuation });
+    await f.call("/tasks/task-1/status", "PUT", { status: "processing" });
+    await f.call("/tasks/task-1/status", "PUT", { status: "complete", result: JSON.stringify({ final_answer: "waiting for approval" }) });
+    const response = await request(`${base}/runs/resume-1`, f.env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id: "resume-1", status: "running" });
+  });
+
+  it("active-run reports the continuation so a new message queues behind it", async () => {
+    const f = await harness({ agentDoKey: key, agent: continuation });
+    await f.call("/tasks/task-1/status", "PUT", { status: "processing" });
+    await f.call("/tasks/task-1/status", "PUT", { status: "complete", result: "{}" });
+    expect(await (await request(`${base}/active-run`, f.env)).json()).toMatchObject({ active: true, run_id: "resume-1" });
+  });
+
+  it("still answers not found for a run that is nowhere", async () => {
+    const f = await harness({ agentDoKey: key, agent: continuation });
+    await f.call("/tasks/task-1/status", "PUT", { status: "processing" });
+    await f.call("/tasks/task-1/status", "PUT", { status: "complete", result: "{}" });
+    expect((await request(`${base}/runs/missing-run`, f.env)).status).toBe(404);
   });
 });
