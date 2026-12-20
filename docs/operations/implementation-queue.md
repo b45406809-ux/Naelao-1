@@ -71,6 +71,15 @@ Defect (new, browser worker path, not the panel): delegated browser navigation r
 Spend: reservation `h2-browser-live-2-2026-12-20`, settled as unknown (no usage receipt; max 0.02 USD). Total H2 live messages: two, both approved (the second by owner OK).
 Next action: owner decides whether to spend more live messages on the browser worker. The panel fix itself stands (H2 polling evidence above).
 
+### 2026-12-20 — Chat room H4 — first-run Space panel; Discover only calls Spaces the user belongs to (staging)
+Cause: a new account is not a member of the product root Space, but Discover defaulted to it, so `workflow-templates`, `shared-extension-catalog`, `shared-extension-apps`, `projects`, `skills/directory` and `archetypes` answered 403 "Not a member of this Space" (and archetypes 404). With no Space, the Spaces tab said only "No additional spaces are connected to this account."
+Change: `lib/space-scope.ts` `memberScopedSpaceId` (pure: active id only if the member list has it, else null). `active-space-context.tsx` carries `memberSpaceIds`, set by the shell layout from `listMySpaces`. `DiscoverCatalog` and `WorkerTemplatesDiscover` use the scoped id and make no Space call without one. `SpacesDiscover` shows a first-run panel ("Create your first Space", one button that opens the existing create dialog).
+Ruling: no Space is created at signup. The spec (grep "first space|personal space|onboarding") does not require one, so H4 step 4 does not apply. Cost if wrong: a new user sees one extra click; a server change would be needed to auto-create.
+Evidence: local. `space-scope.test.ts` failed before (module missing), passes after (4 tests). Shell `tsc --noEmit` exit 0. `vitest run src/components/discover src/components/spaces src/lib`: 86 files pass.
+Staging (commit 77d4d5870, deploy run 50651651582), new synthetic account `h4-firstrun-20261220T164919Z-1`: first-run page shows the panel with zero 403/404 responses (`H4-first-run.png`). After creating a Space ("active"), Discover shows no 403s. Remaining there: `skills/directory` 401 and `archetypes` 404, which are H3, not H4 (`H4-after-create.png`).
+Not checked: the Dashboard/Bots redirect to Discover still happens for a user with no Space, by design (the panel is the next step). Home after create was not re-screenshotted in this check.
+Next action: H3 (skills 401 and archetypes 404).
+
 ### 2026-12-20 — Chat room H1 — chat fills the window; phone header and busy hint (staging)
 Cause: `ProjectCanvas.tsx` wraps bot and group chats in `bot-workspace bot-workspace-flat` with no CSS rule, so the canvas shrank to its content (chat card 376 px tall; composer 394–694 px above the bottom). Phone title hard-cut mid-letter (`.thread-title` is flex, so text-overflow did not apply); busy composer hint cut off.
 Change: `apps/shell/src/app/live-canvas.css` (full-height rule for the wrapper); `live-mobile.css` (title ellipsis; avatar spacing via `> :first-child`); busy hint shortened in `LiveComposerSlot.tsx` and `Chat.tsx` to "Sends after this reply". New check `scripts/qa/browser/chatroom-layout.mjs`.
