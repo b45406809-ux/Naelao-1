@@ -72,19 +72,75 @@ export async function readMarkdownFetchResponse(response: Response, fallbackUrl:
   };
 }
 
+/**
+ * D08.8.5: canonical key for a pip dependency set. Same requirements in any order, with different
+ * name spellings (PEP 503), equivalent release numbers (PEP 440: "2.31" == "2.31.0"), extras order,
+ * whitespace or specifier order, yield the same key; any other difference yields a different key.
+ * Embedded verbatim in PYTHON_HARNESS (it needs only `createHash`) and tested by evaluating this source.
+ */
+export const PIP_VENV_KEY_SOURCE = `
+function pipNormaliseVersion(version) {
+  const lower = version.toLowerCase().replace(/^v/, "");
+  const match = /^(\\d+(?:\\.\\d+)*)(.*)$/.exec(lower);
+  if (!match) return lower;
+  const release = match[1].split(".").map((part) => String(Number(part)));
+  while (release.length > 1 && release[release.length - 1] === "0") release.pop();
+  return release.join(".") + match[2];
+}
+function pipCanonicalRequirement(raw) {
+  const text = String(raw).trim();
+  const match = /^([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\\s*(\\[[^\\]]*\\])?\\s*(.*)$/.exec(text);
+  if (!match) return text.replace(/\\s+/g, "");
+  const name = match[1].toLowerCase().replace(/[-_.]+/g, "-");
+  const extras = match[2]
+    ? "[" + [...new Set(match[2].slice(1, -1).split(",").map((extra) => extra.trim().toLowerCase().replace(/[-_.]+/g, "-")).filter(Boolean))].sort().join(",") + "]"
+    : "";
+  let rest = match[3].replace(/\\s+/g, "");
+  if (rest.startsWith("@")) return name + extras + rest;
+  let markers = "";
+  const semicolon = rest.indexOf(";");
+  if (semicolon >= 0) { markers = rest.slice(semicolon); rest = rest.slice(0, semicolon); }
+  const clauses = rest.split(",").filter(Boolean).map((clause) => {
+    const parts = /^(===|==|!=|~=|>=|<=|>|<)?(.*)$/.exec(clause);
+    const operator = parts[1] || "";
+    const version = parts[2];
+    return operator + (version.includes("*") ? version.toLowerCase() : pipNormaliseVersion(version));
+  }).sort();
+  return name + extras + clauses.join(",") + markers;
+}
+function pipVenvKey(deps) {
+  const canonical = [...new Set(deps.map(pipCanonicalRequirement))].sort();
+  return createHash("sha256").update(JSON.stringify(canonical)).digest("hex").slice(0, 32);
+}
+`;
+
 const PYTHON_HARNESS = `
 import { execFileSync } from "node:child_process";
-import { writeFileSync, mkdtempSync } from "node:fs";
+import { writeFileSync, mkdtempSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
+import { createHash } from "node:crypto";
+${PIP_VENV_KEY_SOURCE}
 export async function run(args, ctx) {
   const code = args.code;
   if (!code || typeof code !== "string") throw new Error("code is required");
   const timeoutMs = (Number(args.timeout) || 30) * 1000;
   const deps = Array.isArray(args.install_deps) ? args.install_deps.map(String) : [];
+  let python = "python3";
   if (deps.length > 0) {
-    execFileSync("pip3", ["install", "--quiet", ...deps], { timeout: timeoutMs, encoding: "utf8" });
+    // D08.8.5: one venv per dependency key per container; a completed install is reused, never reinstalled.
+    const venv = join(tmpdir(), "naelao-pip-venv", pipVenvKey(deps));
+    python = join(venv, "bin", "python3");
+    if (!existsSync(join(venv, ".installed"))) {
+      try {
+        execFileSync("python3", ["-m", "venv", venv], { timeout: timeoutMs, encoding: "utf8" });
+        execFileSync(join(venv, "bin", "pip"), ["install", "--quiet", ...deps], { timeout: timeoutMs, encoding: "utf8" });
+        writeFileSync(join(venv, ".installed"), "", "utf8");
+      } catch (error) {
+        rmSync(venv, { recursive: true, force: true });
+        throw error;
+      }
+    }
   }
   const dir = mkdtempSync(join(tmpdir(), "py-"));
   const file = join(dir, "script.py");
@@ -92,7 +148,7 @@ export async function run(args, ctx) {
   // §A1.17 Phase K: run with cwd = the project's synced /workspace (ctx.workspaceDir) so a
   // Python script's relative file I/O reads/writes the same persistent, project-shared
   // filesystem BASH_HARNESS below already assumed — matches its existing cwd convention.
-  const stdout = execFileSync("python3", [file], { timeout: timeoutMs, encoding: "utf8", cwd: (ctx && ctx.workspaceDir) || "/workspace" });
+  const stdout = execFileSync(python, [file], { timeout: timeoutMs, encoding: "utf8", cwd: (ctx && ctx.workspaceDir) || "/workspace" });
   return { stdout };
 }
 `;
