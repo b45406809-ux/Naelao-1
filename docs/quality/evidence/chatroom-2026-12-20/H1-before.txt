@@ -1,0 +1,4 @@
+{"size":"desktop-900","ok":false,"viewportHeight":900,"composerGapPx":394,"cardHeightPx":376,"cardShare":0.42}
+{"size":"desktop-1200","ok":false,"viewportHeight":1200,"composerGapPx":694,"cardHeightPx":376,"cardShare":0.31}
+{"size":"iphone-13","ok":false,"viewportHeight":664,"composerGapPx":243,"cardHeightPx":364,"cardShare":0.55}
+FAIL: 3 of 3 sizes

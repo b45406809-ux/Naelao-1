@@ -732,3 +732,17 @@
   background: #fff;
   color: #17181c;
 }
+
+/* Bot and group workspace wrapper (ProjectCanvas.tsx). Without a rule it shrinks to its content
+   and the chat stops partway down the window. Fill the parent column instead. */
+.bot-workspace.bot-workspace-flat {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+.bot-workspace.bot-workspace-flat > .lp-cv {
+  flex: 1 1 auto;
+  min-height: 0;
+}
