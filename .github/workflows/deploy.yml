@@ -35,7 +35,7 @@ on:
         type: boolean
         default: true
       sync_secrets:
-        description: "Staging only: copy model and Cloudflare keys from GitHub secrets into the staging Workers first"
+        description: "Staging only: copy model, Cloudflare, Resend and Composio keys from GitHub secrets into the staging Workers first"
         type: boolean
         default: false
 
@@ -166,6 +166,7 @@ jobs:
           CF_API_TOKEN_VALUE: ${{ secrets.CF_API_TOKEN }}
           CF_ANALYTICS_API_TOKEN_VALUE: ${{ secrets.CF_ANALYTICS_API_TOKEN || secrets.CF_API_TOKEN }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          COMPOSIO_API_KEY: ${{ secrets.COMPOSIO_API_KEY }}
         run: |
           put() { # put <secret name> <value env var> <worker script>...
             local name="$1" var="$2"; shift 2
@@ -179,6 +180,8 @@ jobs:
           put CF_API_TOKEN CF_API_TOKEN_VALUE naelao-workflows-staging
           put CF_ANALYTICS_API_TOKEN CF_ANALYTICS_API_TOKEN_VALUE naelao-analytics-staging
           put RESEND_API_KEY RESEND_API_KEY naelao-notifications-staging
+          # The Apps directory (agents) and Composio tool calls (mcp-hub) both read COMPOSIO_API_KEY.
+          put COMPOSIO_API_KEY COMPOSIO_API_KEY naelao-agents-staging naelao-mcp-hub-staging
 
       - name: Deploy Workers
         run: |

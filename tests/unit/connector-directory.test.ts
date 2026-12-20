@@ -11,6 +11,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   listDirectory,
+  curatedLogos,
   resolveConnectTarget,
   parseDirectoryAppId,
   directoryAppId,
@@ -384,5 +385,18 @@ describe("listDirectory ordering", () => {
     });
 
     expect(page.apps.map((a) => a.slug)).toEqual(["gmail"]);
+  });
+});
+
+describe("curatedLogos", () => {
+  it("does not cache an empty lookup, so logos appear once the Composio key is set", async () => {
+    const cache = memoryKv();
+    expect(await curatedLogos({ cache })).toEqual({});
+    expect(await cache.get("connector-curated-logos:v4")).toBeNull();
+
+    mockFetch((url) => url.includes("/toolkits/") ? json({ slug: "notion", name: "Notion", meta: { logo: "https://logos.example.com/notion.png" } }) : json({}, 404));
+    const logos = await curatedLogos({ COMPOSIO_API_KEY: "test-key", cache });
+    expect(Object.values(logos)).toContain("https://logos.example.com/notion.png");
+    expect(await cache.get("connector-curated-logos:v4")).not.toBeNull();
   });
 });

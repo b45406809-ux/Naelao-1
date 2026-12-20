@@ -86,7 +86,9 @@ export async function curatedLogos(env: DirectoryEnv & { cache?: KVNamespace }):
     const toolkit = await getComposioToolkit({ apiKey: env.COMPOSIO_API_KEY!, slug: c.composio!.toolkit_slug });
     if (toolkit?.logo) out[c.id] = toolkit.logo;
   }));
-  await env.cache?.put(key, JSON.stringify(out), { expirationTtl: 86_400 });
+  // Cache only a lookup that found logos: an empty result (no key yet, or a Composio outage) would
+  // otherwise keep every curated card iconless for a day after the key is configured.
+  if (Object.keys(out).length > 0) await env.cache?.put(key, JSON.stringify(out), { expirationTtl: 86_400 });
   return out;
 }
 export function curatedCategories(): ConnectorCategory[] { return ["course_product", "newsletter", "community", "booking", "marketplace", "freelance", "social", "voice", "support", "content_gen", "crm", "ads", "email", "productivity"]; }
