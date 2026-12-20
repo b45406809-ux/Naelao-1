@@ -55,6 +55,12 @@ Ruling: background compaction means the first turn after messages fall out of th
 Staging: pushed as `3a25d57`; Deploy (launch stack) run `50558170425` deployed all 21 Workers to staging (`naelao-agents-staging` version `b730b4ea-098f-40e5-93f0-5067434c9c0a`); its Pages step failed with the same `npm error code ELSPROBLEMS` (invalid `@naelao/*` workspace links under `apps/shell/node_modules`) seen since run `50091133686` on 2026-12-17, so the health probe was skipped and Shell/dashboard on staging are unchanged. CI `50558170424`: lint and typecheck pass. Not verified live: this session cannot reach the staging hosts, and no live chat or model call was made.
 Open: Shell has no pre-send size hint (the store's error is shown); channel threads (WhatsApp/Slack) still have no stored summary; D05.M4.4 structured summary not done.
 
+### 2026-12-20 — D22.M2.4 / D22.M7.3 — chat `ui.render` to use the same renderer as widgets (owner: "use this for the chat render.ui too")
+Evidence: spec text only; no code, no install.
+Change: `docs/specs/naelao-master-spec.md` D22.M2.4 gains a shared-renderer paragraph (seven existing components mapped, stored transcripts unchanged, no data source in chat, "pin as widget") and tests; D22.M7.3 notes one renderer for chat and canvas; R-M7-3 widened; Ruling R-M2-4; spike gains check 9 (stored chat-block corpus); work list item D22.W18.
+Ruling: R-M2-4 — chat moves to the shared renderer only after the spike passes and transcript fixtures match — cost if wrong: chat and widgets could differ; revert the adapter mapping, `GenerativeUi.tsx` stays as fallback.
+Open: depends on D22.W16a.
+
 ### 2026-12-20 — D22.M7.3 — widget UI to use CopilotKit rendering and a declarative spec, subject to a spike (owner: "we don't have to create from scratch, we can use CopilotKit ui")
 Evidence: spec text only; web search on CopilotKit's generative-UI patterns (controlled, declarative via A2UI or Open-JSON-UI, open-ended via MCP Apps) and AG-UI; no install, no code, no live call. Licences and bundle size UNVERIFIED.
 Change: `docs/specs/naelao-master-spec.md` D22.M7.3 gains a renderer and format paragraph (Naelao envelope for source, refresh, bindings and actions; adapter; rendering pieces only; pinned versions; `GenerativeUi.tsx` as fallback), Ruling R-M7-3, spike D22.W16a with eight pass or fail checks, and work-list renumbering (W16a, W16, W17).

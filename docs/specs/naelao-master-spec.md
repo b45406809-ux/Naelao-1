@@ -1518,6 +1518,18 @@ D22.M2 Chat surface (shell)
 - **D22.M2.4 Generative UI blocks** — *Code:* `GenerativeUi.tsx` (tested), `CitationBadge.tsx`,
   `InlineQuestionCard.tsx`, `InterruptedRunCard.tsx`. *Tests:* (1) T0 malformed block JSON → plain text fallback.
   (2) T2 charts have text alternatives.
+  *Renderer (subject to spike D22.W16a, R-M7-3, R-M2-4):* chat blocks drawn by `ui.render` use the same renderer and declarative
+  format as native widgets (D22.M7.3), so there is one component set, one theme, one accessibility bar and one validator for
+  chat and canvas. The tool name and its current input stay accepted: `validateUiRender` keeps the seven existing components
+  (`table`, `chart`, `form`, `progress`, `diff`, `file`, `metrics`) and maps each to the new format in the adapter, so stored
+  messages and bot prompts keep working and old transcripts render the same. New components and layouts become available to
+  `ui.render` only through the shared registry. Chat blocks have no data source or refresh: the bot passes literal values, the
+  block is frozen in the transcript, and a `form` or button still returns its result to the bot through the existing
+  `onAction` path and the action gate. A bot can offer "pin as widget", which turns a block into a widget definition for the
+  owner to confirm (M7.3). If the spike fails, `GenerativeUi.tsx` remains the chat renderer.
+  *Tests:* T0 every stored `ui.render` fixture from the current transcript corpus renders to the same text content before and
+  after; T0 unknown component or malformed props → plain text fallback; T2 chat block and widget with the same definition look
+  the same; T2 no remote image or script loads from a block.
 - **D22.M2.5 Workspace side panel** — *Code:* `AssistantSidePanels.tsx`, panel resizer (`role="separator"`).
   *Tests:* (1) T2 resizer operable by keyboard (arrow keys) — today pointer only. (2) T2 tablet: panel becomes a
   sheet.
@@ -1598,7 +1610,8 @@ D22.M7 Roster sidebar, canvas tabs and native widgets (owner direction 2026-12-1
     the browser never receives source URLs, credentials or tool names. We use only the rendering pieces: CopilotKit's chat or agent
     runtime is not adopted, so there is one agent loop (D06). Pin the package and spec versions (A2UI was at v0.9 when checked,
     still changing); upgrades go through the widget corpus tests. The existing `GenerativeUi.tsx` registry stays as the fallback
-    renderer and as the home for components the spec lacks.
+    renderer and as the home for components the spec lacks. The chat tool `ui.render` uses the same renderer (D22.M2.4), so a
+    component added for widgets is available in chat and the reverse.
   - *Sources:* (a) a **microapp** through the tools and events it exposes via the Space MCP hub (D11; the surface may be
     called MCP v2 in the owner's notes, the name and wire contract are proposed), (b) any connected **MCP server**, (c) an **API**
     with a stored credential, (d) an incoming **webhook or Naelao event** (D20). Refresh is on event, on an interval (minimum 30 s,
@@ -1644,9 +1657,10 @@ D22.M7 Roster sidebar, canvas tabs and native widgets (owner direction 2026-12-1
   the same renderer already serves `ui.render` — cost if wrong: unusual layouts need a microapp page instead.
 - *Ruling R-M7-2:* the three-tab cap, the 30 s minimum refresh and the 16 KB definition limit are proposed placeholders — cost if
   wrong: edit constants.
-- *Ruling R-M7-3:* adopt CopilotKit rendering plus a declarative spec for widget UI, subject to the spike D22.W16a — because building
+- *Ruling R-M7-3:* adopt CopilotKit rendering plus a declarative spec for widget UI and the chat `ui.render` blocks, subject to the spike D22.W16a — because building
   charts, forms and layouts from scratch is slower and the spec gives portable definitions — cost if wrong: the spike fails and we
   keep our own registry (M7.3 text still holds; only the renderer and format change).
+- *Ruling R-M2-4:* chat `ui.render` moves to the shared renderer only after the spike passes and the transcript fixtures render the same — cost if wrong: a mixed state where chat and widgets differ; revert the mapping in the adapter.
 - *Spike D22.W16a (gate before adoption):* in a branch, render the Money widget definition (M7.5) through CopilotKit and the chosen
   spec behind the adapter, and record: (1) licence of every package and spec used, from their own LICENSE files (UNVERIFIED today;
   a third-party inventory lists the core packages as MIT); (2) works on React 18.3 and Next 14.2.18 under Cloudflare Pages with
@@ -1654,8 +1668,9 @@ D22.M7 Roster sidebar, canvas tabs and native widgets (owner direction 2026-12-1
   with only the rendering pieces imported; (4) theming from Naelao tokens including the No colour option (M7.4); (5) axe pass and
   keyboard operation for every component used; (6) malformed or hostile payloads fall back to the error tile (the 50-definition
   corpus of M7.3), no remote images or script, bound text inert; (7) streaming and partial updates do not flash or reorder; (8)
-  no second agent runtime or network call to a CopilotKit service from the browser. Pass = all eight; fail on 1, 2 or 6 stops
-  adoption; fail on 3, 4, 5, 7 or 8 needs a fix or wrapper plan recorded before proceeding. Record results in
+  no second agent runtime or network call to a CopilotKit service from the browser; (9) the seven current `ui.render` components map
+  to the new format and a corpus of stored chat blocks renders with the same text content. Pass = all nine; fail on 1, 2 or 6 stops
+  adoption; fail on 3, 4, 5, 7, 8 or 9 needs a fix or wrapper plan recorded before proceeding. Record results in
   `docs/quality/widget-renderer-spike.md` with package versions, commit and date. No live model call is needed (model-free).
 - *Open:* renderer choice depends on spike D22.W16a; licences unconfirmed.
 - *Open:* the microapp tool and event exposure contract ("MCP v2") is not defined in code yet; see D11 and D15 (`MicroAppDO.ts`).
@@ -1729,9 +1744,10 @@ D22.M7 Roster sidebar, canvas tabs and native widgets (owner direction 2026-12-1
 13. D22.W13 Performance budgets in CI (bundle + Lighthouse CI on staging). Accept: budgets enforced.
 14. D22.W14 Roster sidebar (M7.1): two expandable lists, rail, redirects for retired sidebar pages. Accept: M7.1 tests.
 15. D22.W15 Canvas tab catalogue and per-user layout (M7.2), including the No colour option (M7.4). Accept: M7.2 and M7.4 tests.
-16. D22.W16a Renderer spike (M7.3, R-M7-3): CopilotKit rendering plus A2UI or Open-JSON-UI behind `widget-adapter.ts`; results in `docs/quality/widget-renderer-spike.md`. Gate for the next item. Model-free.
+16. D22.W16a Renderer spike (M7.3, R-M7-3): CopilotKit rendering plus A2UI or Open-JSON-UI behind `widget-adapter.ts`, also for chat `ui.render` (M2.4, check 9); results in `docs/quality/widget-renderer-spike.md`. Gate for the next item. Model-free.
 17. D22.W16 Native widget runtime (M7.3): definition schema and validator, component registry extended from `UI_COMPONENTS`, server-side source reader through guarded fetch, action gate wiring, error and stale states. Depends on D11 microapp exposure, D14-03 and D07.8 item 15. Accept: M7.3 T0 corpus plus the staging fixture microapp.
 18. D22.W17 Money project template (M7.5) as the first widget-bearing template (D17). Accept: M7.5 staging test.
+19. D22.W18 Move chat `ui.render` to the shared renderer (M2.4): adapter mapping for the seven components, transcript fixture corpus, "pin as widget". Depends on W16a passing and W16. Accept: M2.4 tests.
 
 ---
 
