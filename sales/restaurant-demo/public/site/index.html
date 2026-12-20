@@ -68,8 +68,8 @@ a{color:#8A4B12}a:hover{color:#5E3209}
 
 <section id="visit" style="background: #1F1A14; color: #FBF8F3">
 <div style="max-width: 1180px; margin: 0 auto; padding: 44px 20px 120px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 24px">
-<div style="display: flex; flex-direction: column; gap: 6px"><h2 style="margin: 0; font-family: Georgia, serif; font-size: 26px; font-weight: 400">Visit {{rname}}</h2><span style="color: #D9CFC1">18 Harbour Lane, a made-up address for this demo</span></div>
-<div style="display: flex; flex-direction: column; gap: 6px"><strong>Hours</strong><span style="color: #D9CFC1">Tuesday to Sunday, 5 to 11 pm. Last orders at 10:15.</span></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><h2 style="margin: 0; font-family: Georgia, serif; font-size: 26px; font-weight: 400">Visit {{rname}}</h2><span style="color: #D9CFC1">{{siteAddr}}</span></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><strong>Hours</strong><span style="color: #D9CFC1">{{siteHours}}</span></div>
 <div style="display: flex; flex-direction: column; gap: 6px"><strong>Presenting this demo?</strong><a href="{{ownerLink}}" style="color: #F3C58A">Open the owner's side in another tab</a><span style="color: #D9CFC1; font-size: 14px">Bookings, cancellations and chats here appear there straight away, on this device.</span></div>
 </div>
 </section>
@@ -118,14 +118,30 @@ names() {
   const r = clean(pr.restaurantName, 40) || 'Maison Table';
   const custom = r !== 'Maison Table';
   const owner = clean(pr.ownerName, 24) || (custom ? 'the owner' : 'Elena');
+  // d=... in a prospect link: hours, address, FAQ, full menu, value numbers (see pack.js)
+  const x = pr.extra && typeof pr.extra === 'object' ? pr.extra : {};
+  const cur = ({ GBP: 1, EUR: 1, USD: 1 })[String(x.cur || '').toUpperCase()] ? String(x.cur).toUpperCase() : 'USD';
+  const sym = { GBP: '\u00a3', EUR: '\u20ac', USD: '$' }[cur];
+  const arr = (a, n) => Array.isArray(a) ? a.slice(0, n) : [];
+  const X = {
+    addr: clean(x.addr, 120), tel: clean(x.tel, 30), bk: clean(x.bk, 400), full: clean(x.full, 1800), about: clean(x.about, 70), veg: clean(x.veg, 160), sys: clean(x.sys, 24),
+    hrs: arr(x.hrs, 8).map((h) => arr(h, 3).map((t) => clean(t, 80))).filter((h) => h[0]),
+    faq: arr(x.faq, 12).map((f) => [clean(f && f[0], 90), clean(f && f[1], 320)]).filter((f) => f[0] && f[1]),
+    val: x.val && typeof x.val === 'object' ? x.val : {}
+  };
+  X.hoursLine = X.hrs.map((h) => h[0] + ': ' + (h[1] ? h[1] + (h[2] ? ', ' + h[2] : '') : h[2])).join('. ');
+  X.real = custom && !!(X.addr || X.hrs.length || X.faq.length);
   let p = PRE[pr.cuisine] || PRE.bistro;
   // menu=Dish:12;Dish two:18 (up to 6 items) from a prospect link
   const items = String(pr.menu || '').split(';').map((x) => x.split(':')).map(([n, pz]) => [clean(n, 40), clean(pz, 8).replace(/[^0-9.]/g, '')]).filter(([n]) => n).slice(0, 6);
   if (items.length >= 2) {
-    const menu = items.map(([n, pz]) => [n, pz ? '$' + pz : '']);
+    const menu = items.map(([n, pz]) => [n, pz ? sym + pz : '']);
     p = Object.assign({}, p, { menu, special: menu[0][0], soldOut: 'lunch special', veg: 'vegetarian options the team can tell you about', dessert: menu[menu.length - 1][0].toLowerCase(), alt: 'a dessert the kitchen confirms is nut-free' });
   }
-  return { r, owner, p, custom, sig: r + '|' + owner + '|' + (pr.cuisine || 'bistro') + '|' + (pr.menu || ''), mgr: r === 'Maison Table' ? 'Maison the manager' : 'Manager' };
+  const spend = Number(X.val.spend);
+  if (Number.isFinite(spend) && spend > 0) p = Object.assign({}, p, { spend: Math.min(spend, 1000) });
+  let h = 0; const ds = String(pr.d || ''); for (let i = 0; i < ds.length; i++) h = (h * 31 + ds.charCodeAt(i)) | 0;
+  return { r, owner, p, custom, x: X, cur, sym, sys: X.sys || 'Resy', sig: r + '|' + owner + '|' + (pr.cuisine || 'bistro') + '|' + (pr.menu || '') + '|' + h, mgr: r === 'Maison Table' ? 'Maison the manager' : 'Manager' };
 }
 base() {
   const N = this.names();
@@ -231,7 +247,7 @@ respond(s, text) {
     if (size > 8) {
       const N = this.names(); let n = this.apply(s, this.push(s, 'care', { k: 'need', t: 'A guest wants a table for ' + size + ' on Friday. Parties over 8 go to you, ' + N.owner + '.' }));
       n = this.apply(n, { needs: Object.assign({}, n.needs, { care: true }) });
-      return this.reply(n, 'Parties of more than 8 are booked by our manager, ' + N.owner + '. I have passed your request to her and she will reply here shortly.', 'Large party · passed to the owner');
+      return this.reply(n, 'Parties of more than 8 are arranged by ' + (N.custom ? N.owner : 'our manager, ' + N.owner) + '. I have passed your request on, and you will get a reply here shortly.', 'Large party · passed to the owner');
     }
     let ask = null; const atM = low.match(/at\s*(1[0-2]|[5-9])(?::([0-5]\d))?/);
     if (atM) ask = atM[1] + ':' + (atM[2] || '00');
@@ -253,10 +269,11 @@ respond(s, text) {
   }
   if (/(veg|vegan|menu|special|eat|dish|food|risotto|steak|dessert)/.test(low)) {
     const tail = s.risottoLeft > 0 ? ' Tonight\u2019s special is the ' + this.names().p.special.toLowerCase() + ', and only a few portions are left.' : ' Tonight\u2019s special is the ' + this.names().p.special.toLowerCase() + '.';
-    return this.reply(s, 'Yes, two vegetarian mains: ' + this.names().p.veg + '. Both can be made vegan.' + tail, 'Answer menu questions · source: menu doc');
+    const NV = this.names(); const vegLine = !NV.custom ? 'Yes, two vegetarian mains: ' + NV.p.veg + '. Both can be made vegan.' : (NV.x.veg ? 'Vegetarian options include ' + NV.x.veg + '.' : 'The team can tell you about vegetarian options tonight.');
+    return this.reply(s, vegLine + tail, 'Answer menu questions · source: menu doc');
   }
-  if (/(hour|open|close|when)/.test(low)) return this.reply(s, 'We are open Tuesday to Sunday, 5 to 11 pm. The kitchen takes last orders at 10:15.', 'Answer menu questions · source: menu doc');
-  if (/(where|address|park|located|find you)/.test(low)) return this.reply(s, 'We are at 18 Harbour Lane, a made-up address for this demo. Street parking is free after 6 pm.', 'Answer menu questions');
+  if (/(hour|open|close|when)/.test(low)) { const X = this.names().x; return this.reply(s, X.hoursLine ? 'Our hours: ' + X.hoursLine + '.' : 'We are open Tuesday to Sunday, 5 to 11 pm. The kitchen takes last orders at 10:15.', 'Answer menu questions · source: ' + (X.hoursLine ? 'website' : 'menu doc')); }
+  if (/(where|address|park|located|find you)/.test(low)) { const X = this.names().x; return this.reply(s, X.addr ? 'We are at ' + X.addr + '.' + (X.tel ? ' You can call us on ' + X.tel + '.' : '') : 'We are at 18 Harbour Lane, a made-up address for this demo. Street parking is free after 6 pm.', 'Answer menu questions'); }
   if (/^(hi|hello|hey|good (morning|evening))/.test(low)) return this.reply(s, 'Hello! Would you like to see tonight\u2019s menu or book a table?');
   let n = this.apply(s, this.push(s, 'care', { k: 'need', t: 'A guest asked: \u201c' + text + '\u201d. I didn\u2019t have an answer, so I said the team would reply.' }));
   n = this.apply(n, { needs: Object.assign({}, n.needs, { care: true }) });
@@ -312,7 +329,7 @@ oClock(s, add) { const m = (s.oBase || 430) + add; const h = Math.floor(m / 60),
 oSlot(s, add) { const m = Math.ceil(((s.oBase || 430) + add) / 15) * 15; const h = Math.floor(m / 60), mm = m % 60; return ((h - 1) % 12 + 1) + ':' + String(mm).padStart(2, '0'); }
 outageSteps() {
   return [
-    (s) => { let n = this.apply(s, { clock: this.oClock(s, 0), outage: true }); n = this.apply(n, this.push(n, 'host', { k: 'need', t: 'Simulated outage: the online booking system (for example Resy) stopped responding at ' + this.oClock(s, 0).replace(' PM', '') + '. Guests can still book through the website, chat and texts. I\u2019m keeping every booking in my own book until it\u2019s back.' })); return this.apply(n, this.push(n, 'maison', { k: 'note', from: 'Host', t: 'Booking system is down. Nothing is lost: I\u2019m holding new bookings and will enter them when it\u2019s back.' })); },
+    (s) => { let n = this.apply(s, { clock: this.oClock(s, 0), outage: true }); n = this.apply(n, this.push(n, 'host', { k: 'need', t: 'Simulated outage: the online booking system (' + (this.names().x.sys ? this.names().sys : 'for example Resy') + ') stopped responding at ' + this.oClock(s, 0).replace(' PM', '') + '. Guests can still book through the website, chat and texts. I\u2019m keeping every booking in my own book until it\u2019s back.' })); return this.apply(n, this.push(n, 'maison', { k: 'note', from: 'Host', t: 'Booking system is down. Nothing is lost: I\u2019m holding new bookings and will enter them when it\u2019s back.' })); },
     (s) => { let n = this.apply(s, { clock: this.oClock(s, 4), guest: s.guest.concat([{ k: 'guest', t: 'Can we get a table for 4 at ' + this.oSlot(s, s.oBase > 430 ? 45 : 95) + '? Name is Wong.' }]) }); return this.respond(n, 'table for 4 at ' + this.oSlot(s, s.oBase > 430 ? 45 : 95) + ' name is Wong'); },
     (s) => this.book(this.apply(s, { clock: this.oClock(s, 12) }), 2, this.oSlot(s, s.oBase > 430 ? 60 : 110), 'Diaz', 'text message').s,
     (s) => { const held = s.bookings.filter((b) => b.status === 'Held'); let n = this.apply(s, { clock: this.oClock(s, 40), outage: false, oPlaying: false, bookings: s.bookings.map((b) => b.status === 'Held' ? Object.assign({}, b, { status: 'Booked', note: b.note ? b.note + ', entered after outage' : 'entered after outage' }) : b) });
@@ -328,7 +345,8 @@ tickOutage() {
   if (!done) this._o = setTimeout(() => this.tickOutage(), 2600);
 }
 roiNumbers(s) {
-  const d = { spend: this.names().p.spend, refills: 4, msgs: 40, wage: 20, price: 10000 };
+  const xv = this.names().x.val; const pos = (v, dflt) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : dflt; };
+  const d = { spend: this.names().p.spend, refills: pos(xv.refills, 4), msgs: pos(xv.msgs, 40), wage: pos(xv.wage, 20), price: pos(xv.price, 10000) };
   const r = Object.assign({}, d, s.roi || {});
   const num = (x, dflt, max) => { const v = Number(String(x).replace(/[^0-9.]/g, '')); return Number.isFinite(v) && v >= 0 ? Math.min(v, max) : dflt; };
   const spend = num(r.spend, d.spend, 1000), refills = num(r.refills, d.refills, 200), msgs = num(r.msgs, d.msgs, 2000), wage = num(r.wage, d.wage, 200), price = num(r.price, d.price, 1000000);
@@ -372,9 +390,10 @@ renderVals() {
   };
   v.reset = () => { if (this._t) clearTimeout(this._t); if (this._o) clearTimeout(this._o); this.setState(this.base()); };
   v.outage = !!s.outage; v.outageDone = s.oStep >= this.outageSteps().length;
-  v.outageLabel = s.oPlaying ? 'Outage running\u2026' : (v.outageDone ? 'Outage handled' : 'What if Resy goes down?');
+  v.outageLabel = s.oPlaying ? 'Outage running\u2026' : (v.outageDone ? 'Outage handled' : 'What if ' + this.names().sys + ' goes down?');
   v.playOutage = () => { const c = this.cur(); if (c.oPlaying || c.oStep >= this.outageSteps().length) return; const [ch, cm] = c.clock.replace(' PM', '').split(':').map(Number); const now = (ch % 12 + 12) * 60 + cm; this.put({ oPlaying: true, active: 'host', oBase: now < 430 ? 430 : Math.ceil((now + 5) / 5) * 5 }); this._o = setTimeout(() => this.tickOutage(), 400); };
-  const fmt = (x) => '$' + Math.round(x).toLocaleString('en-US');
+  const SYM = this.names().sym; v.curSym = SYM;
+  const fmt = (x) => SYM + Math.round(x).toLocaleString('en-US');
   const R = this.roiNumbers(s);
   v.roiOpen = !!s.roiOpen; v.openRoi = () => this.put({ roiOpen: true }); v.closeRoi = () => this.put({ roiOpen: false });
   v.roiSpend = String(R.r.spend); v.roiRefills = String(R.r.refills); v.roiMsgs = String(R.r.msgs); v.roiWage = String(R.r.wage); v.roiPrice = String(R.r.price);
@@ -392,7 +411,7 @@ renderVals() {
   v.menu = NN.p.menu.map(([name, price], i) => ({ name, price, special: i === 0, tag: i === 0 ? (s.risottoLeft > 0 ? 'Special · only a few left' : 'Tonight\u2019s special') : '' }));
   const answered = 11 + s.guest.filter((m) => m.k === 'bot').length - 1;
   const refilled = s.bookings.filter((b) => b.note === 'from waitlist' && b.status !== 'Offered' && b.status !== 'Cancelled').reduce((a, b) => a + b.size, 0);
-  v.stats = [{ v: String(answered), l: 'guest messages answered' }, { v: '~' + (answered * 3) + ' min', l: 'of staff time saved' }, { v: '$' + (refilled * NN.p.spend), l: 'refilled from the waitlist' }];
+  v.stats = [{ v: String(answered), l: 'guest messages answered' }, { v: '~' + (answered * 3) + ' min', l: 'of staff time saved' }, { v: NN.sym + (refilled * NN.p.spend), l: 'refilled from the waitlist' }];
   v.guestMsgs = s.guest.slice().reverse().map((m) => ({ t: m.t, align: m.k === 'guest' ? 'flex-end' : 'flex-start', bg: m.k === 'guest' ? '#1F1A14' : '#F3EEE6', fg: m.k === 'guest' ? '#FFFFFF' : '#1F1A14', hasSkill: !!m.skill, skill: m.skill ? 'Used skill: ' + m.skill : '' }));
   v.gDraft = s.gDraft; v.onGDraft = (e) => this.put({ gDraft: e.target.value });
   v.gSend = (e) => { if (e && e.preventDefault) e.preventDefault(); this.guestSay(this.cur().gDraft); };
@@ -423,7 +442,10 @@ renderVals() {
   v.wait = s.wait.map((w) => ({ label: w.name + ' · ' + w.size })); v.waitCount = s.wait.length; v.waitEmpty = s.wait.length === 0;
 
   const cs = this.cur(); const cz = (this.props || {}).cuisine || 'bistro';
-  v.cuisineLine = { bistro: 'Neighbourhood bistro', italian: 'Italian kitchen', steakhouse: 'Steakhouse and grill', asian: 'Modern Asian kitchen' }[cz] || 'Neighbourhood bistro';
+  const NX = this.names().x;
+  v.siteAddr = NX.addr || '18 Harbour Lane, a made-up address for this demo';
+  v.siteHours = NX.hoursLine ? NX.hoursLine + '.' : 'Tuesday to Sunday, 5 to 11 pm. Last orders at 10:15.';
+  v.cuisineLine = NX.about || { bistro: 'Neighbourhood bistro', italian: 'Italian kitchen', steakhouse: 'Steakhouse and grill', asian: 'Modern Asian kitchen' }[cz] || 'Neighbourhood bistro';
   v.sizeOpts = ['1','2','3','4','5','6','7','8']; v.timeOpts = ['6:00','6:30','7:00','7:30','8:00','8:15','8:30','9:00','9:30'];
   v.fSize = cs.fSize || '2'; v.fTime = cs.fTime || '8:00'; v.fName = cs.fName || ''; v.fRef = cs.fRef || ''; v.fContact = cs.fContact || ''; v.onFContact = (e) => this.put({ fContact: e.target.value }); v.sDraft = cs.sDraft || '';
   v.onFSize = (e) => this.put({ fSize: e.target.value }); v.onFTime = (e) => this.put({ fTime: e.target.value });
@@ -466,7 +488,13 @@ siteSay() { const t = this.cur().sDraft; if (!t || !t.trim()) return; const s = 
 var FIXED=false;var ISDEMO=false;var KEY='naelao-restaurant-demo-v1';
 var q=new URLSearchParams(location.search);
 var comp=new Component();
-comp.props={restaurantName:q.get('name')||undefined,ownerName:q.get('owner')||undefined,cuisine:q.get('cuisine')||undefined,menu:q.get('menu')||undefined};
+comp.props={restaurantName:q.get('name')||undefined,ownerName:q.get('owner')||undefined,cuisine:q.get('cuisine')||undefined,menu:q.get('menu')||undefined,d:q.get('d')||undefined};
+function unb64(t){t=t.replace(/-/g,'+').replace(/_/g,'/');while(t.length%4)t+='=';var b=atob(t),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;}
+function readExtra(d){try{if(!d||d.length>12000)return Promise.resolve(null);var k=d.charAt(0),u=unb64(d.slice(1));
+  var p=k==='z'&&typeof DecompressionStream!=='undefined'?new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer():(k==='j'?Promise.resolve(u.buffer):Promise.reject());
+  return p.then(function(b){return JSON.parse(new TextDecoder().decode(b));}).catch(function(){return null;});}catch(e){return Promise.resolve(null);}}
+readExtra(comp.props.d).then(function(x){comp.props.extra=x||undefined;boot();});
+function boot(){
 var rn=comp.names().r;document.title=ISDEMO?rn+' · Naelao':rn+' · book a table';
 try{var saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved&&saved.sig===comp.base().sig){saved.playing=false;comp.state=saved;}}catch(e){}
 window.addEventListener('storage',function(e){if(e.key!==KEY)return;try{var s=JSON.parse(e.newValue||'null');if(!s){comp.state=undefined;}else if(s.sig===comp.base().sig){var keepPlay=comp.state&&comp.state.playing;comp.state=Object.assign({},s,ISDEMO?{playing:!!keepPlay}:{});}schedule();}catch(err){}});
@@ -509,6 +537,7 @@ function draw(){pending=false;
 }
 function fit(){if(!FIXED)return;var s=Math.min(window.innerWidth/1440,window.innerHeight/900);var st=document.getElementById('stage');st.style.transform='scale('+s+')';st.style.left=Math.max(0,(window.innerWidth-1440*s)/2)+'px';st.style.top=Math.max(0,(window.innerHeight-900*s)/2)+'px';}
 window.addEventListener('resize',fit);fit();draw();
+}
 })();
 </script>
 

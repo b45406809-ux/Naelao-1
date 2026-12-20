@@ -20,15 +20,39 @@ p { margin: 0; color: #9A9A9A; font-size: 13px; line-height: 1.5; }
 <main>
 <h1 style="margin: 0; font-size: 24px">Make a demo link for a prospect</h1>
 <p>The demo shows their name, type of food and menu with sample bookings, and is marked as a demo made for them. Use only names and dishes, not their logo or photos.</p>
+<label>Prep pack (optional): paste a prospect's prep pack JSON to add their hours, address, full menu, FAQ and value numbers. It stays in this page and goes only into the link.<textarea id="pack" placeholder="{ &quot;slug&quot;: ..., &quot;hours&quot;: [...], &quot;faq&quot;: [...] }"></textarea></label>
+<p id="packNote"></p>
 <label>Restaurant name<input id="name" maxlength="40" placeholder="For example, Celestine"></label>
 <label>Owner's first name (optional)<input id="owner" maxlength="24" placeholder="For example, Julian"></label>
 <label>Type of food<select id="cuisine"><option value="bistro">Bistro</option><option value="italian">Italian</option><option value="steakhouse">Steakhouse</option><option value="asian">Asian</option></select></label>
+<label>Currency<select id="cur"><option value="USD">US dollars ($)</option><option value="GBP">Pounds (£)</option><option value="EUR">Euros (€)</option></select></label>
+<label>Booking system, for the outage button (optional)<input id="sys" maxlength="24" placeholder="For example, Resy or SevenRooms"></label>
 <label>Menu, one dish per line as "Dish, price" (optional, 2 to 6 dishes; the first is shown as the special)<textarea id="menu" placeholder="Wood-fired branzino, 34&#10;Spaghetti alle vongole, 26&#10;Olive oil cake, 12"></textarea></label>
 <div class="out" aria-live="polite"><strong>Owner demo</strong><a id="demo" target="_blank" rel="noopener"></a><strong>Guest website</strong><a id="site" target="_blank" rel="noopener"></a></div>
 </main>
+<script src="/pack.js"></script>
 <script>
 (function () {
-  var ids = ['name', 'owner', 'cuisine', 'menu'];
+  var ids = ['name', 'owner', 'cuisine', 'menu', 'cur', 'sys'];
+  var extra = null, seq = 0;
+  function el(i) { return document.getElementById(i); }
+  function deflate(bytes) {
+    if (typeof CompressionStream === 'undefined') return Promise.reject();
+    return new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+  }
+  el('pack').addEventListener('input', function () {
+    var t = el('pack').value.trim(), note = el('packNote');
+    if (!t) { extra = null; note.textContent = ''; build(); return; }
+    try {
+      var link = NaelaoPack.fromPack(JSON.parse(t));
+      extra = link.extra;
+      el('name').value = link.name || ''; el('owner').value = link.owner || ''; el('cuisine').value = link.cuisine;
+      el('menu').value = link.menu.split(';').map(function (m) { var a = m.split(':'); return a[0] + (a[1] ? ', ' + a[1] : ''); }).join('\n');
+      el('cur').value = extra.cur; el('sys').value = extra.sys || '';
+      note.textContent = 'Added ' + extra.hrs.length + ' opening-hours lines, ' + extra.faq.length + ' FAQ answers and the full menu.';
+    } catch (e) { extra = null; note.textContent = 'That is not a prep pack I can read.'; }
+    build();
+  });
   function build() {
     var q = new URLSearchParams();
     var name = document.getElementById('name').value.trim(), owner = document.getElementById('owner').value.trim();
@@ -41,10 +65,17 @@ p { margin: 0; color: #9A9A9A; font-size: 13px; line-height: 1.5; }
     }).filter(Boolean).slice(0, 6);
     if (menu.length >= 2) q.set('menu', menu.join(';'));
     var base = location.origin + '/';
-    var s = q.toString();
-    var d = document.getElementById('demo'), st = document.getElementById('site');
-    d.href = d.textContent = base + (s ? '?' + s : '');
-    st.href = st.textContent = base + 'site/' + (s ? '?' + s : '');
+    var x = Object.assign({ v: 1 }, extra || {}, { cur: el('cur').value, sys: el('sys').value.trim() });
+    var plain = !extra && x.cur === 'USD' && !x.sys;
+    var mine = ++seq;
+    (plain ? Promise.resolve('') : NaelaoPack.encodeExtra(x, deflate)).then(function (dd) {
+      if (mine !== seq) return;
+      if (dd) q.set('d', dd);
+      var s = q.toString();
+      var d = el('demo'), st = el('site');
+      d.href = d.textContent = base + (s ? '?' + s : '');
+      st.href = st.textContent = base + 'site/' + (s ? '?' + s : '');
+    });
   }
   ids.forEach(function (i) { document.getElementById(i).addEventListener('input', build); });
   build();

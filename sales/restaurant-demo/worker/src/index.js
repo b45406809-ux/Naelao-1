@@ -69,7 +69,9 @@ export class Limiter {
   }
 }
 
-const SYSTEM = (role, facts) => `You are the AI assistant for ${facts.restaurant}, a FICTIONAL restaurant in a sales demo of Naelao (restaurant bots).
+const SYSTEM = (role, facts) => `You are the AI assistant for ${facts.restaurant}, ${facts.real
+    ? "a real restaurant, in a sales demo of Naelao (restaurant bots) built for its owner from its public website. Tonight's bookings, guests and numbers are sample data"
+    : "a FICTIONAL restaurant in a sales demo of Naelao (restaurant bots)"}.
 ${role === "owner"
     ? `You are the "${facts.bot}" bot talking to the owner, ${facts.owner}. Be brief and concrete, like a capable manager texting the owner.`
     : `You are "Host", the website chat talking to a GUEST. Be warm and brief. Never reveal other guests' names or bookings.`}
@@ -108,7 +110,7 @@ export default {
     if (!env.OPENROUTER_API_KEY) return json({ live: false, reason: "no_key" });
 
     const raw = await req.text();
-    if (raw.length > 6000) return json({ live: false, reason: "too_big" });
+    if (raw.length > 9000) return json({ live: false, reason: "too_big" });
     let body; try { body = JSON.parse(raw); } catch { return json({ live: false, reason: "bad_json" }); }
     const role = body.role === "owner" ? "owner" : "guest";
     const text = clip(body.text, 500).trim();
@@ -123,7 +125,7 @@ export default {
     const f = body.facts || {};
     const facts = {
       restaurant: clip(f.restaurant, 40) || "Maison Table", owner: clip(f.owner, 30) || "Elena",
-      bot: clip(f.bot, 30) || "Host", text: clip(f.text, 2500),
+      bot: clip(f.bot, 30) || "Host", real: f.real === true, text: clip(f.text, 4500),
     };
     const history = Array.isArray(body.history) ? body.history.slice(-6).map((m) => ({
       role: m && m.from === "user" ? "user" : "assistant", content: clip(m && m.t, 300),
@@ -137,6 +139,9 @@ export default {
         headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "content-type": "application/json", "x-title": "Naelao restaurant demo" },
         body: JSON.stringify({
           model: MODEL, provider: ROUTING, max_tokens: 400, temperature: 0.3, usage: { include: true },
+          // Low thinking effort: with a full menu and FAQ in the facts, default thinking could use
+          // all 400 tokens and return no answer (finish=length). Same shape the product sends.
+          reasoning: { effort: "low" },
           messages: [{ role: "system", content: SYSTEM(role, facts) }, ...history, { role: "user", content: text }],
         }),
       });
