@@ -379,6 +379,55 @@ export function workerAnswers(value: unknown, depth = 0, found: string[] = []): 
   return found;
 }
 
+/**
+ * What the planner should see from a delegation: status first, then each worker's answer, then one
+ * short line per task. The raw `engine.plan_and_delegate_goal` result leads with the objective and
+ * every task's full brief (and the journal repeats the briefs in `taskDefinitions`), and the step
+ * context keeps only the first ~2,000 characters of an observation. So the planner saw the plan it
+ * had just written and never the workers' results, and reported that the helper "returned only its
+ * plan" (staging, 2026-12-20).
+ */
+export function delegationView(output: unknown): unknown {
+  if (!output || typeof output !== "object" || Array.isArray(output)) return output;
+  const result = output as Record<string, unknown>;
+  const dispatch = result.dispatch && typeof result.dispatch === "object" ? result.dispatch as Record<string, unknown> : undefined;
+  if (!dispatch) return output;
+  const states = dispatch.tasks && typeof dispatch.tasks === "object" ? dispatch.tasks as Record<string, Record<string, unknown>> : {};
+  const definitions = Array.isArray(result.tasks) ? result.tasks as Array<Record<string, unknown>> : [];
+  const ids = definitions.length ? definitions.map((task) => String(task.id ?? "")) : Object.keys(states);
+  const answers: string[] = [];
+  const tasks = ids.filter(Boolean).map((id) => {
+    const definition = definitions.find((task) => String(task.id) === id);
+    const state = states[id] ?? {};
+    const workerResult = state.result && typeof state.result === "object" ? state.result as Record<string, unknown> : undefined;
+    const taskAnswers = workerAnswers(workerResult);
+    for (const answer of taskAnswers) if (!answers.includes(answer)) answers.push(answer);
+    const error = workerResult?.error ?? state.decisionReviewReason;
+    return {
+      id,
+      ...(typeof definition?.title === "string" ? { title: definition.title.slice(0, 120) } : {}),
+      status: String(state.status ?? "missing"),
+      ...(typeof workerResult?.status === "string" ? { worker_status: workerResult.status } : {}),
+      ...(typeof state.workerId === "string" ? { worker_id: state.workerId } : {}),
+      ...(error !== undefined ? { error: String(typeof error === "string" ? error : JSON.stringify(error)).slice(0, 300) } : {}),
+      // A result with none of the usual answer keys is still shown, bounded, rather than lost.
+      ...(!taskAnswers.length && workerResult?.output !== undefined
+        ? { result_preview: (typeof workerResult.output === "string" ? workerResult.output : JSON.stringify(workerResult.output)).slice(0, 800) }
+        : {}),
+    };
+  });
+  const completed = tasks.length > 0 && tasks.every((task) => task.status === "completed");
+  return {
+    status: typeof result.status === "string" ? result.status : completed ? "completed" : "incomplete",
+    completed: typeof result.completed === "boolean" ? result.completed : completed,
+    ...(typeof result.message === "string" ? { message: result.message } : {}),
+    ...(answers.length ? { worker_answer: answers.join("\n\n") } : {}),
+    tasks,
+    ...(typeof result.error_code === "string" ? { error_code: result.error_code } : {}),
+    ...(result.terminal === true ? { terminal: true } : {}),
+  };
+}
+
 const MAX_GOAL_PLAN_INVOCATIONS_PER_RUN = 2;
 
 function stablePlanKey(value: unknown): string {
@@ -1396,10 +1445,9 @@ export class ScriptToolSurface {
       const result = tools.length
         ? await this.run("workers.build", { name: args["name"] ?? "custom", tools, skills: args["skills"] ?? [], task })
         : await this.run("workers.delegate", { worker: args["worker"] ?? "coder", task });
-      // Lead with what the worker said: the raw dispatch receipt is mostly ids and timing, and the
-      // step budget truncates observations (~2k chars), which cut the worker's answer off (staging).
-      const answers = workerAnswers(result.output);
-      return asResult(result.ok, answers.length ? { worker_answer: answers.join("\n\n"), dispatch: result.output } : result.output, result.error);
+      // Lead with what the worker said: the raw dispatch receipt is mostly the plan, ids and timing,
+      // and the step budget truncates observations (~2k chars), which cut the results off (staging).
+      return asResult(result.ok, delegationView(result.output), result.error);
     });
     /** Coordination CLI without a shell: one `naelao|skill|tool` command, no pipes/redirection/substitution. */
     op("Naelao", async (args) => {
@@ -1410,7 +1458,7 @@ export class ScriptToolSurface {
       const goalPlan = directGoalPlanCommand(full);
       if (goalPlan) {
         const planned = await this.run("engine.plan_and_delegate_goal", goalPlan, { plannerInternal: true });
-        return asResult(planned.ok, planned.output, planned.error);
+        return asResult(planned.ok, delegationView(planned.output), planned.error);
       }
       // Judge only what the shell would see: a `;` or `(` inside a quoted --json value is data, and
       // rejecting it refused every goal plan whose text had one (staging, twice in one run).

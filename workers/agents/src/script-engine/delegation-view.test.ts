@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { delegationView } from "./tool-surface.js";
+import { assessBudget, DEFAULT_LOOP_BUDGET, resolveLoopBudget } from "./loop-budget.js";
+
+const longBrief = "Detailed worker brief. ".repeat(400); // about 9,000 characters, like a real plan
+
+function planResult(workerResult: Record<string, unknown>, status: "completed" | "failed" = "completed") {
+  return {
+    objective: "Read ten pages and report one fact each",
+    tasks: [{ id: "t1", title: "browser: read ten pages", subtask_spec: longBrief, assigned_role: "browser" }],
+    dispatch: {
+      tasks: { t1: { status, workerId: "worker-1", result: { id: "worker-1", ok: status === "completed", ...workerResult } } },
+      taskDefinitions: [{ id: "t1", subtask_spec: longBrief }],
+    },
+    context_isolation: "no_parent_conversation",
+  };
+}
+
+describe("delegation results the planner can see", () => {
+  it("puts the worker's answer inside the first 2,000 characters instead of the plan", () => {
+    const view = delegationView(planResult({ output: { answer: "Zimbabwe population: 16.6 million (2024)." } }));
+    const text = JSON.stringify(view);
+    expect(text.slice(0, 2_000)).toContain("16.6 million");
+    expect(text).not.toContain("Detailed worker brief");
+    expect(view).toMatchObject({ status: "completed", completed: true, tasks: [{ id: "t1", status: "completed", worker_id: "worker-1" }] });
+  });
+
+  it("shows a bounded preview when the worker's result has no answer field", () => {
+    const view = delegationView(planResult({ output: { facts: ["Harare founded 1890"] } })) as { tasks: Array<{ result_preview?: string }> };
+    expect(view.tasks[0]?.result_preview).toContain("Harare founded 1890");
+  });
+
+  it("keeps the failure, status and message of an unfinished plan up front", () => {
+    const raw = { ...planResult({ error: "navigation_denied" }, "failed"), status: "incomplete", completed: false, terminal: true,
+      error_code: "goal_dag_incomplete", message: "This plan did not complete: t1=failed." };
+    const view = delegationView(raw);
+    const text = JSON.stringify(view);
+    expect(text.slice(0, 2_000)).toContain("navigation_denied");
+    expect(view).toMatchObject({ status: "incomplete", completed: false, message: raw.message, error_code: "goal_dag_incomplete", terminal: true });
+  });
+
+  it("passes through anything that is not a plan result", () => {
+    expect(delegationView("plain")).toBe("plain");
+    expect(delegationView({ ok: true })).toEqual({ ok: true });
+  });
+});
+
+describe("interactive run budget", () => {
+  it("has no default token ceiling and a 90-step runaway ceiling", () => {
+    expect(DEFAULT_LOOP_BUDGET.maxTokens).toBeUndefined();
+    expect(DEFAULT_LOOP_BUDGET.maxSteps).toBe(90);
+    // The 15th call of a long batch that used 200,000 tokens so far may still run.
+    expect(assessBudget(resolveLoopBudget(), { step: 15, stallSteps: 0, tokensUsed: 200_000, maxCallTokens: 15_000 } as never).verdict).toBe("continue");
+  });
+
+  it("still honours a ceiling a caller passes, as delegated workers do", () => {
+    expect(assessBudget(resolveLoopBudget({ maxTokens: 100_000 }), { step: 3, stallSteps: 0, tokensUsed: 100_000, maxCallTokens: 10_000 } as never).verdict).toBe("exhausted");
+  });
+});

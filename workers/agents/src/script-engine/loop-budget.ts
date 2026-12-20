@@ -60,9 +60,20 @@ export interface LoopBudget {
  * Spend is separately capped per session by `sessionCreditCeiling` (the session budget guard), so
  * this ceiling is a per-run backstop rather than the only thing standing between a user and a bill.
  */
+/*
+ * 2026-12-20 (owner: "remove the step limit or match what other agents do"): an interactive run no
+ * longer has a default token ceiling, and the runaway step ceiling is 90. The 120,000-token ceiling
+ * stopped a 15-call batch after 8 calls on staging once each call carried a long transcript. Other
+ * open agent loops bound a run by a wall clock and loop detection rather than a token count
+ * (OpenClaw's agent loop documents per-attempt timeouts and loop detection, no per-run cap; a
+ * 90-turn default for Hermes Agent is recalled, UNVERIFIED). Naelao keeps four bounds instead:
+ * this step ceiling, the stall detector below, the run's wall clock (`deadlineAt`, 10 minutes for
+ * a chat), and billing, which admits every call against the plan allowance and spend caps before
+ * it is sent. Callers that need a token ceiling (delegated workers, scheduled jobs) still pass one.
+ */
 export const DEFAULT_LOOP_BUDGET: LoopBudget = {
-  maxSteps: 50,
-  maxTokens: 120_000,
+  maxSteps: 90,
+  maxTokens: undefined,
   maxStallSteps: 6,
 };
 
