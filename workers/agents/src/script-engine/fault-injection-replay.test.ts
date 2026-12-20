@@ -4,6 +4,8 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GatewayReasoner } from "./reasoner.js";
+import { classifyFailure } from "@naelao/events";
+import { buildConversationContext, conversationLimitsForWindow, renderConversationForReasoner } from "./conversation-context.js";
 
 const GLM = "openrouter/z-ai/glm-5.3-flash";
 const EVIDENCE = {
@@ -109,5 +111,39 @@ describe("D06-B5 fault-injection replay", () => {
     expect(streamedCalls).toHaveLength(2);
     expect(decision.action).toBe("give_up");
     expect(decision.reason).toMatch(/^model returned no decision/);
+  });
+});
+
+// D06.4 row "OpenRouter returns 502 for 40 s → 2 retries, then interrupted-run card 'clears on its
+// own'". The gateway failure text must classify as a failure that clears on its own, or the card
+// tells the person (and the next wake-up brief) that nothing will change.
+describe("D06.4 row: a 502 outage ends as a card that clears on its own", () => {
+  it("the give_up for a persistent 502 classifies as clears_on_its_own, agent_actionable false", async () => {
+    const { decision } = await replay(["server-error-5xx"]);
+    expect(decision.action).toBe("give_up");
+    expect(classifyFailure(decision.reason, 502, "infrastructure")).toMatchObject({
+      clears_on_its_own: true,
+      agent_actionable: false,
+    });
+  });
+});
+
+// D06.4 row "Year-old chat with 100k messages, new message → conversation slice bounded; per-call
+// input ≤ 20k tokens". Pure slice: 100k seeded messages through the same budget the DO uses for a
+// 190k-token window (MODEL_CONTEXT_LIMIT_TOKENS), rendered the way the reasoner payload carries them.
+describe("D06.4 row: a 100k-message chat stays under the per-call input ceiling", () => {
+  it("bounds the rendered conversation block to 20k estimated tokens (190k window)", () => {
+    const messages = Array.from({ length: 100_000 }, (_, i) => ({
+      id: `m${i}`,
+      role: i % 2 ? "assistant" : "user",
+      content: `message ${i}: ${"the quarterly numbers were discussed in detail ".repeat(12)}`,
+    }));
+    const limits = conversationLimitsForWindow(190_000);
+    const ctx = buildConversationContext(messages, "", limits);
+    const rendered = JSON.stringify(renderConversationForReasoner(ctx));
+    expect(ctx.compacted).toBe(true);
+    expect(ctx.totalMessages).toBe(100_000);
+    expect(ctx.recent.length).toBeLessThanOrEqual(limits.maxMessages);
+    expect(Math.ceil(new TextEncoder().encode(rendered).length / 3.2)).toBeLessThanOrEqual(20_000);
   });
 });

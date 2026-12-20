@@ -127,6 +127,12 @@ const RULES: Rule[] = [
       /too many requests/i,
       /\b429\b/,
       /\b503\b/,
+      // A 502/504 from the gateway in front of a provider is the same outage shape as a 503 (seen in
+      // the D06.4 "502 for 40 s" row): it clears on its own, so the card must not tell the person
+      // nothing will change.
+      /\b50[24]\b/,
+      /bad gateway/i,
+      /gateway time-?out/i,
       /overloaded/i,
       /high demand/i,
       /temporarily unavailable/i,
