@@ -57,6 +57,38 @@ export function requiresNativeCompilation(command: string): boolean {
     (/\bpython3?\s+-c\b/i.test(command) && /\b(?:import|from)\s+(?:torch|tensorflow|cv2|opencv|scipy|numpy|pandas|sklearn|jax|xgboost)\b/i.test(command));
 }
 
+const LOCAL_VIRTUAL_COMMANDS = new Set(["cat", "head", "tail", "grep", "sed", "awk", "find", "jq", "diff", "sort", "uniq", "wc", "pwd", "echo", "printf", "ls", "true", "false", "touch", "rm", "cp", "mv", "naelao"]);
+
+/**
+ * Tier-1 fallback for shapes the legacy subset parser cannot read (glob words, `NAME=( … )` array
+ * assignments). Returns true only when every command word is a plain virtual-POSIX name. Quoted text is
+ * blanked first so quoted `make` is not a command; any subshell, process substitution, background `&`,
+ * or non-plain command word returns false and the caller keeps the conservative Tier 6 route.
+ */
+function onlyVirtualCommandsInUnparsedShell(command: string): boolean {
+  let scrubbed = "";
+  let quote: string | undefined;
+  let escaped = false;
+  for (const c of command) {
+    if (escaped) { scrubbed += "_"; escaped = false; continue; }
+    if (c === "\\" && quote !== "'") { scrubbed += "_"; escaped = true; continue; }
+    if (quote) { if (c === quote) quote = undefined; scrubbed += "_"; continue; }
+    if (c === "'" || c === '"') { quote = c; scrubbed += "_"; continue; }
+    scrubbed += c;
+  }
+  if (quote || escaped) return false;
+  const shape = scrubbed.replace(/\b([A-Za-z_][A-Za-z0-9_]*)=\([^()]*\)/g, "$1=_");
+  if (/[()`]|(?<!&)&(?!&)|[<>]\(/.test(shape)) return false;
+  for (const segment of shape.split(/&&|\|\||[;|\n]/)) {
+    const words = segment.trim().split(/\s+/).filter(Boolean);
+    while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]!)) words.shift();
+    if (!words.length) continue;
+    const name = words[0]!;
+    if (!/^[A-Za-z0-9._-]+$/.test(name) || !LOCAL_VIRTUAL_COMMANDS.has(name)) return false;
+  }
+  return true;
+}
+
 /** Classifies ordinary shell intent without revealing tier mechanics to the model. */
 export function classifyExecutionRoute(command: string): { tier: ExecutionTier; engine: ExecutionEngine; reason: string } {
   let parsed: ReturnType<typeof parseShell>;
@@ -67,15 +99,22 @@ export function classifyExecutionRoute(command: string): { tier: ExecutionTier; 
     // capability error instead of failing before admission.
     if (error instanceof Error && error.message === "shell_substitution_not_supported")
       return { tier: 6, engine: EXECUTION_ENGINES[6], reason: "dynamic_execution_admission_required" };
+    // Glob words and array assignments are valid bash that the subset parser cannot read. When every
+    // command word is a virtual-POSIX builtin they stay Tier 1; anything else is admitted at Tier 6
+    // rather than failing the classifier.
+    if (error instanceof Error && error.message.startsWith("unsupported_shell_operator:")) {
+      return onlyVirtualCommandsInUnparsedShell(command)
+        ? { tier: 1, engine: EXECUTION_ENGINES[1], reason: "virtual_posix" }
+        : { tier: 6, engine: EXECUTION_ENGINES[6], reason: "unparsed_shell_admission_required" };
+    }
     throw error;
   }
-  const local = new Set(["cat", "head", "tail", "grep", "sed", "awk", "find", "jq", "diff", "sort", "uniq", "wc", "pwd", "echo", "printf", "ls", "true", "false", "touch", "rm", "cp", "mv", "naelao"]);
   let selected: { tier: ExecutionTier; reason: string } = { tier: 1, reason: "virtual_posix" };
   for (const { argv } of parsed.flatMap((pipeline) => pipeline.commands)) {
     const name = argv[0];
     if (!name) continue;
     let route: typeof selected;
-    if (local.has(name)) route = { tier: 1, reason: "virtual_posix" };
+    if (LOCAL_VIRTUAL_COMMANDS.has(name)) route = { tier: 1, reason: "virtual_posix" };
     else if (name === "workflow" || name === "schedule") route = { tier: 3, reason: "durable_workflow" };
     else if (name === "browse") route = argv.some((arg) => ["--screenshot", "--pdf", "--visual"].includes(arg)) ? { tier: 5, reason: "visual_browser" } : { tier: 4, reason: "dom_browser" };
     else if (name === "see") route = { tier: 5, reason: "on_demand_vision" };
