@@ -54,7 +54,7 @@ a{color:#8A4B12}a:hover{color:#5E3209}
 
 </section>
 </div>
-<sc-if value="{{roiOpen}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box">
+<sc-if value="{{roiOpen}}" hint-placeholder-val="{{ false }}"><div style="position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box">
 <div role="dialog" aria-modal="true" aria-label="Monthly value" class="lt-scroll" style="width: 100%; max-width: 560px; max-height: 100%; overflow-y: auto; box-sizing: border-box; padding: 20px; border-radius: 18px; background: #141414; border: 1px solid #2C2C2C; display: flex; flex-direction: column; gap: 14px">
 <div style="display: flex; align-items: center; gap: 10px"><strong style="font-size: 18px; flex: 1">What this is worth each month</strong><button type="button" onClick="{{closeRoi}}" aria-label="Close" style="min-height: 36px; min-width: 36px; border-radius: 999px; border: 1px solid #3A3A3A; background: transparent; color: #F2F2F2; font: inherit; cursor: pointer">×</button></div>
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px">
