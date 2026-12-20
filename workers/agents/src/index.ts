@@ -13087,7 +13087,8 @@ app.get("/skills/directory", async (c) => {
   if (!spaceId) throw badRequest("space_id is required");
 
   const templateId = c.req.query("template_id") || (await resolveSpaceTemplate(c.env, spaceId, tenantId));
-  if (!templateId) return c.json({ error_code: "no_template", message: "Space has no template with a skill directory" }, 409);
+  // A Space with no template has an empty directory, not an error: the shell shows an empty list.
+  if (!templateId) return c.json({ template_id: null, skills: [], count: 0 });
 
   const templateLib = SkillLibrary.forTemplate(c.env.SCRIPTS_R2, templateId);
   const spaceLib = new SkillLibrary(c.env.SCRIPTS_R2, spaceId);
