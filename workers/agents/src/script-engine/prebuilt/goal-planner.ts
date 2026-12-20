@@ -254,7 +254,17 @@ export const goalPlanner: PrebuiltScript = {
       // D07.8.5: without the catalogue the tool names cannot be verified, so refuse rather than accept.
       if (!ctx.commands) throw new Error("worker_tool_catalogue_unavailable");
       const unknown = tools.filter((tool) => !ctx.commands!.has(tool));
-      if (unknown.length) throw new Error(`unknown tools: ${unknown.join(", ")} (find them with: naelao tools search <query>)`);
+      if (unknown.length) {
+        // Say which real operation names were meant. A planner on staging passed `browse`, the
+        // shell spelling, and could not tell from the bare refusal that `browser.navigate` exists.
+        const known = [...ctx.commands.keys()];
+        const hints = unknown.map((tool) => {
+          const stem = tool.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 6);
+          const close = stem.length >= 3 ? known.filter((op) => op.toLowerCase().replace(/[^a-z0-9.]/g, "").includes(stem)).slice(0, 6) : [];
+          return close.length ? `${tool} (did you mean ${close.join(", ")}?)` : tool;
+        });
+        throw new Error(`unknown tools: ${hints.join("; ")}. Tools are operation names such as web.search; find them with: naelao tools search <query>`);
+      }
       return ctx.run("engine.plan_and_delegate_goal", { objective: task, tasks: [{ id: "t1", title: `${name}: ${task.slice(0, 80)}`,
         subtask_spec: workerBrief({ title: name, tools, shell: [], skills }, task), assigned_role: `custom:${name}`,
         worker_tools: tools, worker_skills: skills }] });

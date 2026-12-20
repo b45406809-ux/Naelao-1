@@ -108,4 +108,16 @@ describe("workers.build fails closed", () => {
     })).rejects.toThrow("worker_tool_catalogue_unavailable");
     expect(run).not.toHaveBeenCalled();
   });
+
+  it("names the real operation a mistyped tool name probably meant", async () => {
+    const run = vi.fn();
+    const commands = new Map([
+      ["browser.navigate", { operation: "browser.navigate", requiresTier: 2 as const, usage: "navigate" }],
+      ["web.search", { operation: "web.search", requiresTier: 1 as const, usage: "search" }],
+    ]);
+    await expect(goalPlanner.operations["workers.build"]!({ name: "x", tools: ["browse"], task: "look" }, {
+      env: {} as never, commands, run,
+    })).rejects.toThrow("browse (did you mean browser.navigate?)");
+    expect(run).not.toHaveBeenCalled();
+  });
 });

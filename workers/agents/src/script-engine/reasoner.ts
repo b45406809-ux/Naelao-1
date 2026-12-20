@@ -486,6 +486,33 @@ function safeJsonObject(raw: string): unknown {
 
 const REPAIR_INSTRUCTION = "Your last reply was empty or was not a valid decision. Reply again with ONLY the JSON decision object (or call one of the decision tools), no other text. If you are finished, reply with action \"answer\" and your final answer in \"text\".";
 
+/** How much of a reasoning-only reply's thinking the repair retry shows the model. */
+const REASONING_REPAIR_TAIL_CHARS = 2_000;
+
+/** A non-terminal decision object written inside reasoning text, or null. Scans the JSON objects
+ *  in the text from the last one back, since the model's final plan is the one it meant to act on.
+ *  Terminal actions (answer, give_up) are refused: reasoning is not a reply to the person. */
+export function decisionFromReasoningText(thinking: string): ReasonDecision | null {
+  const tail = thinking.slice(-20_000);
+  for (let end = tail.lastIndexOf("}"); end > 0; end = tail.lastIndexOf("}", end - 1)) {
+    let depth = 0;
+    let start = -1;
+    for (let i = end; i >= 0; i--) {
+      const ch = tail[i];
+      if (ch === "}") depth++;
+      else if (ch === "{" && --depth === 0) { start = i; break; }
+    }
+    if (start < 0) continue;
+    try {
+      const decision = coerceDecision(JSON.parse(tail.slice(start, end + 1)));
+      if (decision && decision.action !== "answer" && decision.action !== "give_up") return decision;
+    } catch {
+      // not a JSON object; keep scanning
+    }
+  }
+  return null;
+}
+
 export function coerceDecision(parsed: unknown): ReasonDecision | null {
   if (!parsed || typeof parsed !== "object") return null;
   const o = parsed as Record<string, unknown>;
@@ -1640,8 +1667,21 @@ export class GatewayReasoner implements Reasoner {
       // Empty or truncated/invalid JSON reply (e.g. a reasoning model that spent its output budget
       // thinking). One repair retry with the bad output and a JSON-only instruction; a prose reply
       // to the repair is accepted as the final answer by the branch above.
+      // GLM 5.3 Flash sometimes ends a turn after thinking alone, with the decision it meant to
+      // make written in its reasoning (seen on a staging browser worker, 2026-12-20, also at an
+      // 8,000-token cap). A non-terminal decision spelled out there is still the model's own
+      // choice, so use it. A terminal answer is never taken from reasoning text.
+      if (trimmed === "" && thinking) {
+        const fromThinking = decisionFromReasoningText(thinking);
+        if (fromThinking) return fromThinking;
+      }
       if (repairBad === undefined) {
-        const repaired = await this.repairDecision(input, text);
+        // Show the model the end of its own reasoning, so the retry turns it into the call
+        // instead of thinking the same thing through again with nothing on the page.
+        const badOutput = trimmed === "" && thinking
+          ? `(No decision was given. My reasoning ended with:) ${thinking.slice(-REASONING_REPAIR_TAIL_CHARS)}`
+          : text;
+        const repaired = await this.repairDecision(input, badOutput);
         if (repaired) return repaired;
       }
       // Spec D06.4: a model that spends its whole output thinking and emits no decision gives up
