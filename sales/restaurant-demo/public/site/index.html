@@ -308,12 +308,14 @@ timeline() {
     (s) => { let n = this.seatUntil(this.apply(s, { clock: '9:30 PM', playing: false }), '9:30'); return this.apply(n, this.push(n, 'maison', { k: 'bot', t: 'Tonight so far: ' + (84 + n.coverDelta) + ' covers, no no-shows, and a cancellation filled from the waitlist. Anything that needs you is marked in yellow.' })); }
   ];
 }
+oClock(s, add) { const m = (s.oBase || 430) + add; const h = Math.floor(m / 60), mm = m % 60; return ((h - 1) % 12 + 1) + ':' + String(mm).padStart(2, '0') + ' PM'; }
+oSlot(s, add) { const m = Math.ceil(((s.oBase || 430) + add) / 15) * 15; const h = Math.floor(m / 60), mm = m % 60; return ((h - 1) % 12 + 1) + ':' + String(mm).padStart(2, '0'); }
 outageSteps() {
   return [
-    (s) => { let n = this.apply(s, { clock: '7:10 PM', outage: true }); n = this.apply(n, this.push(n, 'host', { k: 'need', t: 'Simulated outage: the online booking system (for example Resy) stopped responding at 7:10. Guests can still book through the website, chat and texts. I\u2019m keeping every booking in my own book until it\u2019s back.' })); return this.apply(n, this.push(n, 'maison', { k: 'note', from: 'Host', t: 'Booking system is down. Nothing is lost: I\u2019m holding new bookings and will enter them when it\u2019s back.' })); },
-    (s) => { let n = this.apply(s, { clock: '7:14 PM', guest: s.guest.concat([{ k: 'guest', t: 'Can we get a table for 4 at 8:45? Name is Wong.' }]) }); return this.respond(n, 'table for 4 at 8:45 name is Wong'); },
-    (s) => this.book(this.apply(s, { clock: '7:22 PM' }), 2, '9:00', 'Diaz', 'text message').s,
-    (s) => { const held = s.bookings.filter((b) => b.status === 'Held'); let n = this.apply(s, { clock: '7:50 PM', outage: false, oPlaying: false, bookings: s.bookings.map((b) => b.status === 'Held' ? Object.assign({}, b, { status: 'Booked', note: b.note ? b.note + ', entered after outage' : 'entered after outage' }) : b) });
+    (s) => { let n = this.apply(s, { clock: this.oClock(s, 0), outage: true }); n = this.apply(n, this.push(n, 'host', { k: 'need', t: 'Simulated outage: the online booking system (for example Resy) stopped responding at ' + this.oClock(s, 0).replace(' PM', '') + '. Guests can still book through the website, chat and texts. I\u2019m keeping every booking in my own book until it\u2019s back.' })); return this.apply(n, this.push(n, 'maison', { k: 'note', from: 'Host', t: 'Booking system is down. Nothing is lost: I\u2019m holding new bookings and will enter them when it\u2019s back.' })); },
+    (s) => { let n = this.apply(s, { clock: this.oClock(s, 4), guest: s.guest.concat([{ k: 'guest', t: 'Can we get a table for 4 at ' + this.oSlot(s, s.oBase > 430 ? 45 : 95) + '? Name is Wong.' }]) }); return this.respond(n, 'table for 4 at ' + this.oSlot(s, s.oBase > 430 ? 45 : 95) + ' name is Wong'); },
+    (s) => this.book(this.apply(s, { clock: this.oClock(s, 12) }), 2, this.oSlot(s, s.oBase > 430 ? 60 : 110), 'Diaz', 'text message').s,
+    (s) => { const held = s.bookings.filter((b) => b.status === 'Held'); let n = this.apply(s, { clock: this.oClock(s, 40), outage: false, oPlaying: false, bookings: s.bookings.map((b) => b.status === 'Held' ? Object.assign({}, b, { status: 'Booked', note: b.note ? b.note + ', entered after outage' : 'entered after outage' }) : b) });
       n = this.apply(n, this.push(n, 'host', { k: 'bot', t: 'The booking system is back. I entered the ' + held.length + ' bookings taken while it was down (' + held.map((b) => b.name).join(', ') + '), checked for double bookings and texted each guest a confirmation.' }));
       return this.apply(n, this.push(n, 'maison', { k: 'note', from: 'Host', t: 'Outage over after 40 minutes. ' + held.length + ' bookings taken, none lost.' })); }
   ];
@@ -371,7 +373,7 @@ renderVals() {
   v.reset = () => { if (this._t) clearTimeout(this._t); if (this._o) clearTimeout(this._o); this.setState(this.base()); };
   v.outage = !!s.outage; v.outageDone = s.oStep >= this.outageSteps().length;
   v.outageLabel = s.oPlaying ? 'Outage running\u2026' : (v.outageDone ? 'Outage handled' : 'What if Resy goes down?');
-  v.playOutage = () => { const c = this.cur(); if (c.oPlaying || c.oStep >= this.outageSteps().length) return; this.put({ oPlaying: true, active: 'host' }); this._o = setTimeout(() => this.tickOutage(), 400); };
+  v.playOutage = () => { const c = this.cur(); if (c.oPlaying || c.oStep >= this.outageSteps().length) return; const [ch, cm] = c.clock.replace(' PM', '').split(':').map(Number); const now = (ch % 12 + 12) * 60 + cm; this.put({ oPlaying: true, active: 'host', oBase: now < 430 ? 430 : Math.ceil((now + 5) / 5) * 5 }); this._o = setTimeout(() => this.tickOutage(), 400); };
   const fmt = (x) => '$' + Math.round(x).toLocaleString('en-US');
   const R = this.roiNumbers(s);
   v.roiOpen = !!s.roiOpen; v.openRoi = () => this.put({ roiOpen: true }); v.closeRoi = () => this.put({ roiOpen: false });
