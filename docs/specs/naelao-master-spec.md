@@ -1565,6 +1565,78 @@ D22.M6 Cross-cutting quality
 - **D22.M6.5 Error telemetry** — client errors reported with request id, no PII. *Tests:* (1) T2 thrown error in a
   page appears in the analytics sink within 60 s (D19).
 
+D22.M7 Roster sidebar, canvas tabs and native widgets (owner direction 2026-12-19, designed in the "Naelao Live plan · Roster sidebar" artifact: boards LPNav, LPChatTabs, LPChatDash, LPMoney, LPWidget)
+- **D22.M7.1 Roster sidebar** — *Contract:* below the search bar the sidebar has two expandable lists and nothing else: **Bots**
+  (each row: avatar, name, one-line state; the working bot's plan steps expand under its row, D22.M2.4) and **Projects** (each
+  row: stacked member avatars, kind, member bots; a project's plan steps expand under it). Each list has a "+" (hire a bot, new
+  project), collapses with a chevron, and remembers its state per user. The Space footer (name, credit use) stays. Dashboard,
+  Approvals, Sessions, Discover and the bot list page are no longer sidebar destinations: their items are canvas tabs (M7.2) and
+  stay reachable through search (`⌘K`). A collapsed icon rail shows the same two lists as avatars. Virtualised at 1,000 rows
+  (D22.4). *Tests:* T2 keyboard reaches every row and chevron; T2 360 px sheet; T0 a route that used to be a sidebar page still
+  resolves (redirect or search hit); T0 collapse state persists.
+- **D22.M7.2 Canvas tabs catalogue** — *Contract:* a bot chat or project canvas holds a main panel, the chat, and up to 3 added tab
+  tiles (proposed cap; layout lock stops accidental moves; unlock to drag or resize). "+ Tabs" opens a searchable catalogue in
+  groups: **Dashboard** (this week, crew right now, coming up today, who worked when, finished recently), **Decide and review**
+  (approvals, approval rules, sessions), **Team and projects** (team, hire a bot, projects, discover), **Widgets from microapps**
+  (see M7.3), **Everyday** (files, tasks, memory, inbox), **Automate** (schedules, helpers, skills, channels) and **For builders**
+  (terminal, code, computer view, local folders, model and context, web preview). The pieces of a page become tabs, not the whole
+  page. A tab shows only what the viewer may read (D04 scopes, owner decision 2: an admin never sees an owner's private chat
+  content through a tab). Installed templates (Space, project, bot), microapps and extensions can add catalogue entries and a
+  default tab set; a project template ships its default layout. *Tests:* T0 each tab's data call carries the viewer's identity;
+  T0 admin viewing an owner-private bot sees no private rows; T2 cap of 3 enforced with a message; T2 layout lock; T0 tab layout
+  saves per user and per bot or project.
+- **D22.M7.3 Native widgets (JSON-defined)** — *Contract:* a widget is a JSON definition rendered by Naelao's own component
+  registry, not a custom web page. A bot, a user or a template writes the definition; no widget code runs. The registry starts
+  from the components `ui.render` already whitelists (`table`, `chart`, `form`, `progress`, `diff`, `file`, `metrics`, from
+  `UI_COMPONENTS` / `GenerativeUi.tsx`) and adds `stat`, `list`, `timeline`, `text` and `button` (an action). The definition has:
+  `title`, `layout` (components with bindings such as `$.available`), `source`, `refresh` and `actions`.
+  - *Sources:* (a) a **microapp** through the tools and events it exposes via the Space MCP hub (D11; the surface may be
+    called MCP v2 in the owner's notes, the name and wire contract are proposed), (b) any connected **MCP server**, (c) an **API**
+    with a stored credential, (d) an incoming **webhook or Naelao event** (D20). Refresh is on event, on an interval (minimum 30 s,
+    proposed) or on open. The server reads the source, never the browser: credentials stay in the vault (D11.M5), requests go
+    through the guarded fetch path (D14-03), responses are size-capped and schema-checked, and the browser receives only the
+    values the definition binds.
+  - *Why native:* a microapp page needs its own load and runs its own code; a native widget is a few KB of JSON drawn with
+    components already in the shell, so it loads with the page and looks consistent. Microapps still exist for full custom UIs;
+    widgets are the lightweight way to show a microapp's data inside a chat or project.
+  - *Safety:* a definition can only reach sources the Space has granted to that project (a widget cannot name a new host or a new
+    credential); it is read-only unless it declares `actions`; each action maps to a named microapp or MCP tool, and any action
+    with an effect beyond `read` goes through the action gate (D14.M1) and the plan-scoped approval rules (D07.P13). Moving money,
+    sending messages to new recipients, deleting and publishing are never pre-approved by a widget (D07.P13.e). Text bound from a
+    source is rendered as text, never as markup or links that auto-load (no remote images; D14 note on `ui.render`). Invalid
+    definitions show a plain error tile and keep the last good render. A widget shows a "last updated" time and a clear state when
+    its source is down, stale or revoked.
+  - *Authoring and sharing:* the bot proposes a definition from a plain sentence ("show my Whop wallet balance and today's
+    payments"), with a live preview and a connections list (source, event, API read, action needing approval). Owners can edit the
+    JSON. Widgets are versioned, belong to a project or a Space, can ship in a project template, a bot template or an extension
+    (D17), and can be published to the marketplace with the same review receipt as other extensions. *Failure modes:* source
+    returns a huge payload (cap and truncate with a label); schema drift in a microapp (binding resolves to nothing: show "not
+    available", never a wrong number); loop of refresh events (rate limit per widget and per Space); a widget that tries to read
+    another project's source (denied at the read).
+  - *Tests:* T0 definition schema validation with a corpus of 50 invalid definitions; T0 unknown component → error tile; T0 binding
+    to a missing field → "not available"; T0 widget naming an ungranted source → rejected at save and at read; T0 credential never
+    appears in the browser payload or logs; T0 action with money effect asks even when the plan or widget says otherwise; T0
+    markup in bound text is inert; T2 staging microapp event refreshes the widget in under 3 s; T2 source outage keeps last value
+    and shows state. *Metrics:* widget first paint ≤ 200 ms after the page (proposed), definition size ≤ 16 KB, p95 refresh latency.
+- **D22.M7.4 Canvas colour including "no colour"** — *Contract:* the canvas colour picker offers a set of accent colours and a
+  **No colour** option, shown first with a crossed swatch. With No colour the canvas panel is transparent with a neutral border,
+  accents (tile icons, check marks, drag handles, layout-lock) use a neutral dark grey, and the unlocked grid dots are neutral.
+  The choice is saved per user per bot or project and survives reload; the default stays the current accent. Contrast: every
+  accent, including neutral, keeps text at 4.5:1 and non-text at 3:1 on white tiles. *Tests:* T0 `none` returns the neutral
+  palette and no tinted background; T2 axe pass in each colour including none; T2 choice persists per project.
+- **D22.M7.5 Worked example: Money project** — *Contract:* a project template "Money" installs a bookkeeping bot and an
+  operations bot, a project chat, and a default tab set: wallet balance, money in over 14 days, payments today, needs your OK
+  (approvals for refunds and payouts) and where the money came from. The data comes from a Whop wallet microapp through its
+  tools and `payment.succeeded` event; the Withdraw and refund buttons call named microapp tools through the approval gate. The
+  same pattern serves any microapp: the owner installs the microapp, grants it to the project, and adds or asks for widgets.
+  *Tests:* T2 on staging with a fixture microapp: install template → widgets show fixture data; fire `payment.succeeded` → feed
+  updates; press Withdraw → approval card, no money moves until approved (fixture ledger).
+- *Ruling R-M7-1:* widgets are JSON over a fixed component registry, not custom UI code — because it keeps them fast and safe and
+  the same renderer already serves `ui.render` — cost if wrong: unusual layouts need a microapp page instead.
+- *Ruling R-M7-2:* the three-tab cap, the 30 s minimum refresh and the 16 KB definition limit are proposed placeholders — cost if
+  wrong: edit constants.
+- *Open:* the microapp tool and event exposure contract ("MCP v2") is not defined in code yet; see D11 and D15 (`MicroAppDO.ts`).
+
 **D22.3 Competitors and inspirations**
 
 | Repo / product | What to read | Copy / beat | Benchmark |
@@ -1609,6 +1681,7 @@ D22.M6 Cross-cutting quality
 - **Keyboard shortcuts** (`⌘K` switcher, `⌘/` help, `↑` edit last). Default on; user can disable.
 - **Global search** (bots, chats, files) from one box. Default scoped to what the viewer can read.
 - **Notification center with per-chat mute.** Default: mentions only.
+- **Native widgets and a bot-and-project roster.** Roster sidebar plus canvas tabs (M7.1, M7.2) and JSON widgets from microapps, MCP, APIs and webhooks (M7.3). Default: widgets off until a template or owner adds one; one No colour option (M7.4).
 
 **D22.8 Ordered work list**
 1. D22.W1 `ui-routes.json` inventory + CI gate (D22.M3.1). Files: `docs/quality/inventory/`, script under
@@ -1631,6 +1704,10 @@ D22.M6 Cross-cutting quality
 11. D22.W11 CSP + security headers for shell/dash/portal. Accept: M6.4 tests.
 12. D22.W12 PWA manifest + offline read cache. Accept: M6.3 test.
 13. D22.W13 Performance budgets in CI (bundle + Lighthouse CI on staging). Accept: budgets enforced.
+14. D22.W14 Roster sidebar (M7.1): two expandable lists, rail, redirects for retired sidebar pages. Accept: M7.1 tests.
+15. D22.W15 Canvas tab catalogue and per-user layout (M7.2), including the No colour option (M7.4). Accept: M7.2 and M7.4 tests.
+16. D22.W16 Native widget runtime (M7.3): definition schema and validator, component registry extended from `UI_COMPONENTS`, server-side source reader through guarded fetch, action gate wiring, error and stale states. Depends on D11 microapp exposure, D14-03 and D07.8 item 15. Accept: M7.3 T0 corpus plus the staging fixture microapp.
+17. D22.W17 Money project template (M7.5) as the first widget-bearing template (D17). Accept: M7.5 staging test.
 
 ---
 
@@ -2491,6 +2568,7 @@ Scenario to beat: "fresh owner installs a template and gets a working customer-c
 | Feature | Design | Default |
 |---|---|---|
 | Import Agent Skills (SKILL.md) | S1.g | on for owners; Space admin may restrict |
+| Project templates that ship widgets and tabs | a Money, Sales or Support project looks right on install | D22.M7.3 and M7.5: default tab set, widgets, bots, microapps | on for templates; owner can remove any tab |
 | Skills the bot writes for itself | repeated work gets faster | D05.M8.4: draft `SKILL.md` from repeated or corrected procedures, owner reviews a diff, no new tools or scopes, demoted by skill health | Drafts only; owner approves; optional auto-activate for read-only skills, off |
 | Template seeds memory/knowledge | T1.g | on |
 | Trustworthy reviews | K1.b | install-gated |
