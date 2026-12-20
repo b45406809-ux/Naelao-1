@@ -92,7 +92,7 @@ export default function ShellLayout({ children }: { children: React.ReactNode })
 
 function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   const product = useProduct();
-  const { activeSpaceId, setActiveSpace, setSupportContact, isHydrated: activeSpaceHydrated } = useActiveSpace();
+  const { activeSpaceId, setActiveSpace, setSupportContact, isHydrated: activeSpaceHydrated, setMemberSpaceIds } = useActiveSpace();
   const { session, isHydrated, isAuthenticated } = useProductAuth();
   const router = useRouter();
   const pathname = usePathname();
@@ -207,10 +207,10 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
     setSpacesLoaded(false);
     setSpacesError(null);
     listMySpaces(product.space_id, { sessionToken: session.session_token, endUserId: session.end_user_id })
-      .then((items) => { if (!cancelled) { setSpaces(items); setSpacesLoaded(true); } })
-      .catch((cause: unknown) => { if (!cancelled) { setSpacesError(describeSpacesLoadFailure(cause)); setSpacesLoaded(true); } });
+      .then((items) => { if (!cancelled) { setSpaces(items); setMemberSpaceIds(items.map((item) => item.id)); setSpacesLoaded(true); } })
+      .catch((cause: unknown) => { if (!cancelled) { setSpacesError(describeSpacesLoadFailure(cause)); setMemberSpaceIds(null); setSpacesLoaded(true); } });
     return () => { cancelled = true; };
-  }, [session?.session_token, session?.end_user_id, product.space_id, spacesRetry]);
+  }, [session?.session_token, session?.end_user_id, product.space_id, spacesRetry, setMemberSpaceIds]);
 
   React.useEffect(() => {
     if (!activeSpaceHydrated || !spacesLoaded || spacesError) return;

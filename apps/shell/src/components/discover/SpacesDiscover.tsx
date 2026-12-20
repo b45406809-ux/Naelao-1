@@ -5,6 +5,7 @@ import { DiscoverNav } from "@/components/discover/DiscoverNav";
 import Link from "next/link";
 import { Modal, useToast, Toast } from "@naelao/ui";
 import "@/app/live-admin.css";
+import "@/app/live-spaces.css";
 import { LiveIcon } from "@/components/live/icons";
 import { botColor, initialOf } from "@/lib/bot-color";
 import { useProduct } from "@/lib/product-context";
@@ -882,7 +883,14 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
                 <button type="button" className="lpa-btn lpa-btn-sm" onClick={() => void refresh()}>Retry</button>
               </div>
             ) : spaces.length === 0 ? (
-              <p className="lpa-empty">No additional spaces are connected to this account.</p>
+              // H4: a new account has no Space yet. Say what a Space is for and give one next step.
+              <div className="lpa-first-run" data-testid="first-space-panel">
+                <h3 className="lpa-first-run-title">Create your first Space</h3>
+                <p className="lpa-muted">A Space holds your bots, files and people. You can start with one and add more later.</p>
+                <button type="button" className="lpa-btn lpa-btn-dark" onClick={() => { setCreateError(null); setActivationNotice(null); setCreatedSpaceId(null); setActivationReview(null); setCreateOpen(true); }}>
+                  <LiveIcon name="plus" size={15} /> Create my Space
+                </button>
+              </div>
             ) : visibleSpaces.length === 0 ? (
               <p className="lpa-empty">No space matches &ldquo;{query}&rdquo;.</p>
             ) : visibleSpaces.map((space) => {

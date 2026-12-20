@@ -12,6 +12,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
+import { memberScopedSpaceId } from "@/lib/space-scope";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { botColor, initialOf } from "@/lib/bot-color";
 import { describeCron } from "@/lib/cron-label";
@@ -56,14 +57,22 @@ export interface DiscoverCatalog {
  *  not hide the others). */
 export function useDiscoverCatalog(): DiscoverCatalog {
   const creds = useSessionCredentials();
-  const { activeSpaceId } = useActiveSpace();
+  const { activeSpaceId, memberSpaceIds } = useActiveSpace();
+  // H4: a new account has no membership of the product root; Space-scoped calls would 403.
+  const scopedSpaceId = memberScopedSpaceId(activeSpaceId, memberSpaceIds);
   const [state, setState] = React.useState<Omit<DiscoverCatalog, "refresh">>({
     loading: true, error: false, apps: [], extensions: [], templates: [], skills: null, archetypes: [], workflows: [], bots: [],
   });
   const [attempt, setAttempt] = React.useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: attempt drives explicit reloads.
   React.useEffect(() => {
-    if (!creds || !activeSpaceId) return;
+    if (!creds) return;
+    if (!scopedSpaceId) {
+      // The member list has loaded and this account has no Space to scope to: nothing to load.
+      if (memberSpaceIds) setState((current) => ({ ...current, loading: false, error: false }));
+      return;
+    }
+    const activeSpaceId = scopedSpaceId;
     let live = true;
     setState((current) => ({ ...current, loading: true, error: false }));
     let failed = 0;
@@ -92,7 +101,7 @@ export function useDiscoverCatalog(): DiscoverCatalog {
       });
     });
     return () => { live = false; };
-  }, [activeSpaceId, creds?.sessionToken, attempt]);
+  }, [scopedSpaceId, memberSpaceIds === null, creds?.sessionToken, attempt]);
   return { ...state, refresh: () => setAttempt((value) => value + 1) };
 }
 

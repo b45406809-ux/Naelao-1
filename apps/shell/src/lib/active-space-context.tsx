@@ -32,6 +32,9 @@ export interface ActiveSpaceContextValue {
    *  Populated by the shell layout once the manifest loads; null until then or if unset. */
   supportContact: string | null;
   setSupportContact: (contact: string | null) => void;
+  /** Space ids the signed-in user is a member of, or null until the shell has loaded them. */
+  memberSpaceIds: string[] | null;
+  setMemberSpaceIds: (ids: string[] | null) => void;
 }
 
 const ActiveSpaceContext = React.createContext<ActiveSpaceContextValue | null>(null);
@@ -55,6 +58,7 @@ export function ActiveSpaceProvider({
   const [activeSpaceName, setActiveSpaceName] = React.useState<string | null>(null);
   const [supportContact, setSupportContact] = React.useState<string | null>(null);
   const [isHydrated, setIsHydrated] = React.useState(false);
+  const [memberSpaceIds, setMemberSpaceIds] = React.useState<string[] | null>(null);
   const preferenceWrites = React.useRef<Promise<unknown>>(Promise.resolve());
 
   // ProductUserDO is authoritative across devices. Keep sessionStorage as a local fallback if
@@ -131,8 +135,10 @@ export function ActiveSpaceProvider({
       setActiveSpace,
       supportContact,
       setSupportContact,
+      memberSpaceIds,
+      setMemberSpaceIds,
     }),
-    [activeSpaceId, activeSpaceName, productSpaceId, isHydrated, setActiveSpace, supportContact]
+    [activeSpaceId, activeSpaceName, productSpaceId, isHydrated, setActiveSpace, supportContact, memberSpaceIds]
   );
 
   return <ActiveSpaceContext.Provider value={value}>{children}</ActiveSpaceContext.Provider>;

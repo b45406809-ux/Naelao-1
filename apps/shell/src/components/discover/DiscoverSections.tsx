@@ -14,6 +14,7 @@ import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { listArchetypes, listProjects, type ArchetypePreset, type Project } from "@/lib/api";
+import { memberScopedSpaceId } from "@/lib/space-scope";
 import { botHref } from "@/lib/bot-routes";
 import { botColor } from "@/lib/bot-color";
 import { relativeTime } from "@/lib/relativeTime";
@@ -109,8 +110,9 @@ export function BotTemplatesDiscover({ onShowSpaceTemplates }: { onShowSpaceTemp
 
 export function WorkerTemplatesDiscover({ onShowWorkers }: { onShowWorkers: () => void }) {
   const creds = useSessionCredentials();
-  const { activeSpaceId } = useActiveSpace();
-  const { data, error, retry } = useLoad<ArchetypePreset[]>(creds ? () => listArchetypes(activeSpaceId, creds) : null);
+  const { activeSpaceId, memberSpaceIds } = useActiveSpace();
+  const scopedSpaceId = memberScopedSpaceId(activeSpaceId, memberSpaceIds);
+  const { data, error, retry } = useLoad<ArchetypePreset[]>(creds && scopedSpaceId ? () => listArchetypes(scopedSpaceId, creds) : null);
   return (
     <LivePage className="lc-page">
       <LivePageHeader
