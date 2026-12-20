@@ -1,9 +1,9 @@
 @import "@naelao/ui/tokens.css";
 @import "@naelao/ui/styles.css";
 
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300..700;1,9..40,300..700&display=swap");
-/* Live plan UI fonts (docs/research/live-plan-ui-plan.md). */
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap");
+/* DM Sans, Inter, Space Grotesk are self-hosted (public/fonts); the CSP allows no Google hosts.
+   Live plan UI fonts: docs/research/live-plan-ui-plan.md. */
+@import url("/fonts/fonts.css");
 
 html,
 body {
