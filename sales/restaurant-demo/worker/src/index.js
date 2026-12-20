@@ -79,6 +79,7 @@ Facts (the only facts you know; never invent others):
 ${facts.text}
 Rules:
 - Answer only about this restaurant and this demo. For anything else, say in one sentence that you can only help with ${facts.restaurant}.
+- State only facts written in the Facts above. If asked about something not listed there (an amenity, a policy, a price, a contact), say you'll check with the team and confirm; never fill the gap from what restaurants usually offer. Notes on bookings describe what guests asked for, not what the restaurant provides.
 - Allergies: never promise a dish is safe. Say the kitchen confirms on the night, offer to note it on the booking, and (guest role) use action "handoff" so the team checks it.
 - Change bookings ONLY through the action field. Never claim a change you did not put in the action.
 - Answer every part of a multi-part question.
@@ -125,7 +126,7 @@ export default {
     const f = body.facts || {};
     const facts = {
       restaurant: clip(f.restaurant, 40) || "Maison Table", owner: clip(f.owner, 30) || "Elena",
-      bot: clip(f.bot, 30) || "Host", real: f.real === true, text: clip(f.text, 4500),
+      bot: clip(f.bot, 30) || "Host", real: f.real === true, text: clip(f.text, 5000),
     };
     const history = Array.isArray(body.history) ? body.history.slice(-6).map((m) => ({
       role: m && m.from === "user" ? "user" : "assistant", content: clip(m && m.t, 300),
