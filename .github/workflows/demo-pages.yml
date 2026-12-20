@@ -1,0 +1,49 @@
+name: Restaurant demo (Pages)
+
+# Publishes the static restaurant sales demo in sales/restaurant-demo to its own Cloudflare Pages
+# project (owner request 2026-12-20). The demo walkthrough is served at / and the fictional guest
+# website at /site/. Separate from the Naelao product frontends and their Pages projects.
+
+on:
+  push:
+    branches: [Mcbt5s-Backup-2]
+    paths:
+      - "sales/restaurant-demo/**"
+      - ".github/workflows/demo-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy restaurant demo
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+      PAGES_PROJECT: naelao-restaurant-demo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Create the Pages project if missing
+        run: |
+          if npx --yes wrangler@3 pages project list | grep -q "$PAGES_PROJECT"; then
+            echo "Project $PAGES_PROJECT exists"
+          else
+            npx --yes wrangler@3 pages project create "$PAGES_PROJECT" --production-branch=main
+          fi
+      - name: Deploy
+        run: |
+          npx --yes wrangler@3 pages deploy sales/restaurant-demo \
+            --project-name="$PAGES_PROJECT" --branch=main --commit-dirty=true
+      - name: Show the address
+        run: |
+          npx --yes wrangler@3 pages project list | grep "$PAGES_PROJECT" | tee -a "$GITHUB_STEP_SUMMARY"
