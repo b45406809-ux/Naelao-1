@@ -635,3 +635,38 @@ export async function stopProjectTask(spaceId: string, projectId: string, taskId
     `/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/task-stop`,
     { method: "POST", session, body: JSON.stringify({ task_id: taskId }) });
 }
+
+/** D08b.M3.i: one of the signed-in person's open task browsers in this Space. */
+export interface LiveBrowserSession {
+  id: string;
+  url: string;
+  title: string;
+  engine: "kitesurf" | "chromium";
+  control: "agent" | "user";
+  agent_id: string;
+  run_id: string;
+  updated_at: number;
+  expires_at: number;
+}
+
+export interface LiveBrowserLink {
+  url: string;
+  mode: "watch" | "control";
+  readonly: boolean;
+  engine: "chromium";
+  expires_at: number;
+  session_expires_at?: number;
+  promoted?: boolean;
+  escalation_reason?: string;
+}
+
+/** The person's open task browsers in this Space, newest first. */
+export async function listLiveBrowsers(spaceId: string, sessionId: string, session: SessionCredentials): Promise<{ sessions: LiveBrowserSession[]; configured?: boolean }> {
+  return apiFetch(`/v1/spaces/${spaceId}/sessions/${encodeURIComponent(sessionId)}/agent/browser-live`, { session, retries: 0 });
+}
+
+/** Watch (read-only), take control, or hand back one browser. A watch or control answer carries a
+ *  signed live view link: show it in this person's own browser only, never store or send it. */
+export async function liveBrowserAction(spaceId: string, sessionId: string, id: string, action: "watch" | "control" | "handback", session: SessionCredentials): Promise<{ ok?: boolean; live_view?: LiveBrowserLink; error_code?: string }> {
+  return apiFetch(`/v1/spaces/${spaceId}/sessions/${encodeURIComponent(sessionId)}/agent/browser-live`, { session, method: "POST", body: JSON.stringify({ id, action }), retries: 0, timeoutMs: 60_000 });
+}

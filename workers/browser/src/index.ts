@@ -7,6 +7,8 @@ import { browserSessionId } from "./browser-session-state.js";
 export { WebsiteProfileDO } from "./WebsiteProfileDO.js";
 export { BrowserSessionDO } from "./BrowserSessionDO.js";
 export { BrowserAdmissionDO } from "./BrowserAdmissionDO.js";
+export { BrowserLiveIndexDO } from "./BrowserLiveIndexDO.js";
+import { liveIndexName, type LiveSessionEntry } from "./browser-live.js";
 
 const app = new Hono<{ Bindings: BrowserEnv }>();
 app.use("*", requestId);
@@ -76,6 +78,40 @@ app.post("/v1/browser/:operation", async c => {
   return stub.fetch(new Request("http://browser-session/" + operation, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   }));
+});
+// D08b.M3.i: live view and take control. The agents worker calls these for the signed-in person
+// (actor) only; a model's browser calls use /v1/browser and can never reach them. The stored scope
+// stays here: the caller names a session by its id from /v1/live/sessions.
+const liveIdentity = async (c: { req: { json<T>(): Promise<T>; header(name: string): string | undefined } }) => {
+  const body = await c.req.json<{ space_id?: unknown; actor_id?: unknown; id?: unknown; action?: unknown }>().catch(() => ({} as Record<string, unknown>));
+  const ok = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9:_.-]{1,200}$/.test(value);
+  if (!ok(body.space_id) || !ok(body.actor_id)) return undefined;
+  return { tenantId: c.req.header("x-naelao-tenant-id") ?? "", spaceId: body.space_id, actorId: body.actor_id,
+    ...(ok(body.id) ? { id: body.id } : {}), ...(typeof body.action === "string" ? { action: body.action } : {}) };
+};
+app.post("/v1/live/sessions", async c => {
+  const who = await liveIdentity(c);
+  if (!who) return c.json({ error_code: "bad_request" }, 400);
+  if (!c.env.BROWSER_LIVE_INDEX_DO) return c.json({ sessions: [], configured: false });
+  const index = c.env.BROWSER_LIVE_INDEX_DO.get(c.env.BROWSER_LIVE_INDEX_DO.idFromName(liveIndexName(who)));
+  const listed = await index.fetch(new Request("http://browser-live/list", { method: "POST", body: "{}" }));
+  return c.json({ ...(await listed.json<{ sessions: unknown[] }>()), configured: true });
+});
+app.post("/v1/live/action", async c => {
+  const who = await liveIdentity(c);
+  if (!who?.id || !["watch", "control", "handback"].includes(who.action ?? "")) return c.json({ error_code: "bad_request" }, 400);
+  if (!c.env.BROWSER_LIVE_INDEX_DO || !c.env.BROWSER_SESSION_DO) return c.json({ error_code: "browser_live_view_unavailable" }, 503);
+  const index = c.env.BROWSER_LIVE_INDEX_DO.get(c.env.BROWSER_LIVE_INDEX_DO.idFromName(liveIndexName(who)));
+  const found = await index.fetch(new Request("http://browser-live/get", { method: "POST", body: JSON.stringify({ id: who.id }) }));
+  if (!found.ok) return c.json({ error_code: "browser_session_not_found" }, 404);
+  const { entry } = await found.json<{ entry: LiveSessionEntry }>();
+  // The index is per person; check the stored scope too, so an entry can only act for its owner.
+  if (entry.scope.tenantId !== who.tenantId || entry.scope.spaceId !== who.spaceId || entry.scope.actorId !== who.actorId || entry.id !== await browserSessionId(entry.scope))
+    return c.json({ error_code: "forbidden" }, 403);
+  const session = c.env.BROWSER_SESSION_DO.get(c.env.BROWSER_SESSION_DO.idFromName("browser:" + entry.id));
+  const operation = who.action === "handback" ? "handback" : "live_view";
+  return session.fetch(new Request("http://browser-session/" + operation, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ scope: entry.scope, ...(operation === "live_view" ? { control: who.action === "control" } : {}) }) }));
 });
 app.get("/health", c => c.json({ ok: true, service: "browser",
   provider_configured: Boolean(c.env.BROWSER), sessions_configured: Boolean(c.env.BROWSER_SESSION_DO) }));

@@ -3599,6 +3599,7 @@ D08b.M3 Browser session
 - D08b.M3.f login profiles and secret redaction
 - D08b.M3.g screenshots/`see` and artifact storage
 - D08b.M3.h idle alarm, cancel, erasure
+- D08b.M3.i live view and take control (owner, 2026-12-20)
 D08b.M4 Researcher behaviour
 - D08b.M4.a search-before-answer
 - D08b.M4.b citation in final answer
@@ -3687,6 +3688,38 @@ Leaves:
 - *Contract*: alarm closes at idle or scope expiry; provider session closed; no orphan sessions.
 - *Tests*: T2 open session, wait idle+1 min → `puppeteer.sessions` has none for it.
 - *Metrics*: orphan browser sessions = 0 (Cloudflare browser minutes are billed).
+
+**D08b.M3.i Live view and take control** (owner request, 2026-12-20: "is the canvas opening the browser
+container so user can see what the agent is doing plus things like take control")
+- *Contract*: while a task browser is open, the chat canvas shows it to the person who started the task
+  (scope `actorId`): the page title and address, and which rung it runs on (Kitesurf "Fast reader" or
+  Browser Run Chromium). The one-bot canvas brings a Browser view to the front of its main card when a new
+  browser opens (Brief stays one tap away); the Computer view tab shows the same view in any canvas.
+  - *Watch live* opens Cloudflare's live view (`Cloudflare.getLiveView`, mode `tab`) of the page in the
+    canvas, read-only (`guardrails: {mode: "readonly"}`). If the provider refuses read-only, the link still
+    opens and the canvas says clicks reach the page.
+  - *Take control* opens an interactive live view link. The session records `control: user`; the agent's
+    `navigate`/`observe`/`act` answer `browser_user_in_control` (the agent tells the person what it needs and
+    waits) and the idle close waits up to 15 minutes, never past the scope's expiry. *Hand back* clears
+    control and returns a fresh observation; if the person left the page on an origin the task may not use,
+    the session returns to the task's page first.
+  - Ladder: Kitesurf has no picture, so watching or taking control climbs the session to Browser Run
+    Chromium first (`escalation_reason: live_view_requested`); a scope capped below tier 5 answers
+    `browser_live_view_requires_chromium`. Chromium never comes back down (D08b.M3.b).
+  - Security: a live view link is a signed credential. It is created on request for the signed-in owner,
+    returned only to that person's browser, never stored, logged or sent to a model. Sessions are listed per
+    person per Space (`BrowserLiveIndexDO`, newest 8); the browser worker checks the stored scope's tenant,
+    Space and actor on every live action, and the model's `/v1/browser` route cannot reach `/v1/live`.
+- *Code*: `workers/browser/src/browser-live.ts`, `BrowserLiveIndexDO.ts`, `BrowserSessionDO.ts`
+  (`liveView`, `handBack`), browser `/v1/live/sessions|action`; agents
+  `GET|POST /spaces/:spaceId/sessions/:sessionId/agent/browser-live`; shell
+  `components/live/LiveBrowserView.tsx`.
+- *Tests*: T0 `browser-live.test.ts` (index, read-only watch link, read-only fallback, control blocks agent
+  steps, capped scope), `browser-live-route.test.ts` (owner only, allowed actions), shell
+  `live-browser-view.test.ts`; T2 staging: a browser task opens the Browser view, Watch live shows the page,
+  Take control blocks the agent, Hand back resumes it.
+- *Limits*: the scope lifetime (10 minutes from the task's first browser call) still bounds a session; phone
+  layouts show only the chat today.
 
 **D08b.M4.a Search before answer / D08b.M4.b Citation**
 - *Contract*: researcher worker searches for any changeable fact and cites URLs.
