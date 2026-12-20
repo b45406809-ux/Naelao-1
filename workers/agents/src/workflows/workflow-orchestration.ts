@@ -76,7 +76,8 @@ export function createWorkflowHooks(env: DurableWorkflowHostEnv, scope: { tenant
         ...(scope.groupTrigger && options.workflowClass === "vertical_extension" ? { groupTrigger: scope.groupTrigger } : {}) });
       return { ...result, instanceId: result.id, workflow: name, context: "clean", max_context_tokens: options.maxContextTokens ?? 2000 };
     },
-    workflowStatus: async (id) => journal(id).status(actor()),
+    workflowStatus: async (id) => workflowStatusView(await journal(id).status(actor()),
+      (pointer) => journal(id).readArtifact(id, pointer)),
     workflowCancel: async (id) => { await journal(id).cancel(actor()); return { ok: true, cancelled: id }; },
     workflowSignal: async (id, type, payload) => { await journal(id).signal(actor(), type, payload); return { ok: true, signalled: id }; },
     workflowRetry: async (id) => { await journal(id).retry(actor()); return { ok: true, retrying: id }; },
@@ -90,5 +91,38 @@ export function createWorkflowHooks(env: DurableWorkflowHostEnv, scope: { tenant
       if (!response.ok) throw new Error("workflow_schedule_failed:" + response.status);
       return readBoundedResponseJson<{ id: string }>(response, 64 * 1024);
     },
+  };
+}
+
+/** What a caller needs from a run's journal, state and result first. The raw record put the
+ *  state and result after up to 256 artifact keys, and a planner's 2,000-character view of the
+ *  tool result cut it off before either (staging, 2026-12-20). */
+export async function workflowStatusView(
+  record: { identity: { runId: string; definitionId?: string; workflowClass?: string }; status: string; attempt: number; updatedAt: number;
+    result?: unknown; error?: string; usedCredits?: number; budgetCredits?: number; artifactKeys?: string[]; effectCount?: number; usageUncertain?: boolean },
+  readResult: (pointer: never) => Promise<unknown>,
+): Promise<Record<string, unknown>> {
+  let output: unknown;
+  let outputError: string | undefined;
+  if (record.status === "succeeded" && record.result) {
+    try { output = await readResult(record.result as never); }
+    catch (error) { outputError = error instanceof Error ? error.message.slice(0, 200) : "workflow_result_unreadable"; }
+  }
+  const outputText = output === undefined ? undefined : typeof output === "string" ? output : JSON.stringify(output);
+  return {
+    id: record.identity.runId,
+    status: record.status,
+    ...(outputText !== undefined ? { output: outputText.length > 1_000 ? `${outputText.slice(0, 1_000)}… (${outputText.length} characters)` : output } : {}),
+    ...(outputError ? { output_error: outputError } : {}),
+    ...(record.error ? { error: record.error } : {}),
+    attempt: record.attempt,
+    updated_at: new Date(record.updatedAt).toISOString(),
+    ...(record.identity.definitionId ? { workflow: record.identity.definitionId } : {}),
+    ...(record.identity.workflowClass ? { workflow_class: record.identity.workflowClass } : {}),
+    ...(record.usedCredits !== undefined ? { used_credits: record.usedCredits } : {}),
+    ...(record.budgetCredits !== undefined ? { budget_credits: record.budgetCredits } : {}),
+    ...(record.effectCount !== undefined ? { effects: record.effectCount } : {}),
+    ...(record.usageUncertain ? { usage_uncertain: true } : {}),
+    artifacts: record.artifactKeys?.length ?? 0,
   };
 }
