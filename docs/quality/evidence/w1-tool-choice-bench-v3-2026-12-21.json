@@ -1,0 +1,3194 @@
+{
+  "reservationId": "w1-live-tool-choice-bench-v3-2026-12-21",
+  "model": "z-ai/glm-5.3-flash",
+  "runs": 3,
+  "maxTokens": 1024,
+  "promptRoles": [
+    "planner",
+    "worker"
+  ],
+  "summary": {
+    "total": 180,
+    "correct": 76,
+    "accuracy": 0.4222222222222222,
+    "outcomes": {
+      "correct": 76,
+      "wrong_tool": 89,
+      "bad_args": 4,
+      "no_tool_call": 11
+    },
+    "perRole": {
+      "worker": {
+        "total": 90,
+        "correct": 53,
+        "accuracy": 0.5888888888888889,
+        "no_tool_call": 0,
+        "wrong_tool": 37,
+        "bad_args": 0
+      },
+      "planner": {
+        "total": 90,
+        "correct": 23,
+        "accuracy": 0.25555555555555554,
+        "no_tool_call": 11,
+        "wrong_tool": 52,
+        "bad_args": 4
+      }
+    },
+    "perTool": {
+      "Bash": {
+        "total": 18,
+        "correct": 13,
+        "accuracy": 0.7222222222222222,
+        "no_tool_call": 0,
+        "wrong_tool": 5,
+        "bad_args": 0
+      },
+      "Read": {
+        "total": 18,
+        "correct": 9,
+        "accuracy": 0.5,
+        "no_tool_call": 0,
+        "wrong_tool": 9,
+        "bad_args": 0
+      },
+      "Edit": {
+        "total": 18,
+        "correct": 0,
+        "accuracy": 0,
+        "no_tool_call": 0,
+        "wrong_tool": 18,
+        "bad_args": 0
+      },
+      "Glob": {
+        "total": 18,
+        "correct": 18,
+        "accuracy": 1,
+        "no_tool_call": 0,
+        "wrong_tool": 0,
+        "bad_args": 0
+      },
+      "Grep": {
+        "total": 18,
+        "correct": 13,
+        "accuracy": 0.7222222222222222,
+        "no_tool_call": 0,
+        "wrong_tool": 5,
+        "bad_args": 0
+      },
+      "Delegate": {
+        "total": 18,
+        "correct": 0,
+        "accuracy": 0,
+        "no_tool_call": 1,
+        "wrong_tool": 17,
+        "bad_args": 0
+      },
+      "AskUser": {
+        "total": 18,
+        "correct": 1,
+        "accuracy": 0.05555555555555555,
+        "no_tool_call": 6,
+        "wrong_tool": 8,
+        "bad_args": 3
+      },
+      "Naelao": {
+        "total": 18,
+        "correct": 5,
+        "accuracy": 0.2777777777777778,
+        "no_tool_call": 4,
+        "wrong_tool": 8,
+        "bad_args": 1
+      },
+      "Show": {
+        "total": 18,
+        "correct": 0,
+        "accuracy": 0,
+        "no_tool_call": 0,
+        "wrong_tool": 18,
+        "bad_args": 0
+      },
+      "Discover": {
+        "total": 18,
+        "correct": 17,
+        "accuracy": 0.9444444444444444,
+        "no_tool_call": 0,
+        "wrong_tool": 1,
+        "bad_args": 0
+      }
+    },
+    "finishReasons": {
+      "tool_calls": 169,
+      "length": 11
+    },
+    "reasoningOnly": 9,
+    "reasoningTokens": 47784,
+    "usage": {
+      "promptTokens": 657986,
+      "completionTokens": 57228,
+      "totalTokens": 715214
+    }
+  },
+  "results": [
+    {
+      "run": 1,
+      "id": "tc-001",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3657,
+        "completionTokens": 122,
+        "totalTokens": 3779,
+        "reasoningTokens": 58
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-002",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "correct",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 59,
+        "totalTokens": 3712,
+        "reasoningTokens": 38
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-003",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "correct",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 839,
+        "totalTokens": 4490,
+        "reasoningTokens": 768
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-004",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3652,
+        "completionTokens": 122,
+        "totalTokens": 3774,
+        "reasoningTokens": 56
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-005",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "correct",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3658,
+        "completionTokens": 63,
+        "totalTokens": 3721,
+        "reasoningTokens": 45
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-006",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "correct",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 101,
+        "totalTokens": 3755,
+        "reasoningTokens": 48
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-007",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "correct",
+      "chosen": "Read",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3657,
+        "completionTokens": 64,
+        "totalTokens": 3721,
+        "reasoningTokens": 38
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-008",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 56,
+        "totalTokens": 3712,
+        "reasoningTokens": 29
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-009",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "correct",
+      "chosen": "Read",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 86,
+        "totalTokens": 3739,
+        "reasoningTokens": 47
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-010",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 170,
+        "totalTokens": 3823,
+        "reasoningTokens": 127
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-011",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "correct",
+      "chosen": "Read",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3661,
+        "completionTokens": 111,
+        "totalTokens": 3772,
+        "reasoningTokens": 81
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-012",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3657,
+        "completionTokens": 65,
+        "totalTokens": 3722,
+        "reasoningTokens": 37
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-013",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3670,
+        "completionTokens": 208,
+        "totalTokens": 3878,
+        "reasoningTokens": 98
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-014",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3661,
+        "completionTokens": 120,
+        "totalTokens": 3781,
+        "reasoningTokens": 57
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-015",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Read",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3661,
+        "completionTokens": 97,
+        "totalTokens": 3758,
+        "reasoningTokens": 69
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-016",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 66,
+        "totalTokens": 3722,
+        "reasoningTokens": 40
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-017",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3657,
+        "completionTokens": 189,
+        "totalTokens": 3846,
+        "reasoningTokens": 123
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-018",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 190,
+        "totalTokens": 3846,
+        "reasoningTokens": 100
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-019",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3652,
+        "completionTokens": 367,
+        "totalTokens": 4019,
+        "reasoningTokens": 274
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-020",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 109,
+        "totalTokens": 3760,
+        "reasoningTokens": 76
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-021",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 100,
+        "totalTokens": 3754,
+        "reasoningTokens": 72
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-022",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 84,
+        "totalTokens": 3737,
+        "reasoningTokens": 55
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-023",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 97,
+        "totalTokens": 3751,
+        "reasoningTokens": 65
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-024",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3662,
+        "completionTokens": 88,
+        "totalTokens": 3750,
+        "reasoningTokens": 64
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-025",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "correct",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3655,
+        "completionTokens": 80,
+        "totalTokens": 3735,
+        "reasoningTokens": 55
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-026",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "correct",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 103,
+        "totalTokens": 3756,
+        "reasoningTokens": 74
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-027",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "correct",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3655,
+        "completionTokens": 113,
+        "totalTokens": 3768,
+        "reasoningTokens": 73
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-028",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 124,
+        "totalTokens": 3780,
+        "reasoningTokens": 71
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-029",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "correct",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 94,
+        "totalTokens": 3750,
+        "reasoningTokens": 64
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-030",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 86,
+        "totalTokens": 3739,
+        "reasoningTokens": 40
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-031",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3664,
+        "completionTokens": 269,
+        "totalTokens": 3933,
+        "reasoningTokens": 203
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-032",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "wrong_tool",
+      "chosen": "AskUser",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 976,
+        "totalTokens": 4632,
+        "reasoningTokens": 768
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-033",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3660,
+        "completionTokens": 206,
+        "totalTokens": 3866,
+        "reasoningTokens": 139
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-034",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "wrong_tool",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3660,
+        "completionTokens": 306,
+        "totalTokens": 3966,
+        "reasoningTokens": 158
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-035",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3657,
+        "completionTokens": 96,
+        "totalTokens": 3753,
+        "reasoningTokens": 50
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-036",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "wrong_tool",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 262,
+        "totalTokens": 3916,
+        "reasoningTokens": 143
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-037",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "no_tool_call",
+      "chosen": null,
+      "hadToolCall": false,
+      "finishReason": "length",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3662,
+        "completionTokens": 1024,
+        "totalTokens": 4686,
+        "reasoningTokens": 810
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-038",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 282,
+        "totalTokens": 3938,
+        "reasoningTokens": 277
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-039",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "bad_args",
+      "chosen": "AskUser",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3663,
+        "completionTokens": 586,
+        "totalTokens": 4249,
+        "reasoningTokens": 460
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-040",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 842,
+        "totalTokens": 4498,
+        "reasoningTokens": 768
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-041",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3659,
+        "completionTokens": 266,
+        "totalTokens": 3925,
+        "reasoningTokens": 187
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-042",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "no_tool_call",
+      "chosen": null,
+      "hadToolCall": false,
+      "finishReason": "length",
+      "reasoningOnly": true,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 1024,
+        "totalTokens": 4677,
+        "reasoningTokens": 1024
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-043",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "no_tool_call",
+      "chosen": null,
+      "hadToolCall": false,
+      "finishReason": "length",
+      "reasoningOnly": true,
+      "usage": {
+        "promptTokens": 3662,
+        "completionTokens": 1024,
+        "totalTokens": 4686,
+        "reasoningTokens": 1228
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-044",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "correct",
+      "chosen": "Naelao",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 878,
+        "totalTokens": 4529,
+        "reasoningTokens": 839
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-045",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "wrong_tool",
+      "chosen": "AskUser",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 932,
+        "totalTokens": 4586,
+        "reasoningTokens": 768
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-046",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "no_tool_call",
+      "chosen": null,
+      "hadToolCall": false,
+      "finishReason": "length",
+      "reasoningOnly": true,
+      "usage": {
+        "promptTokens": 3652,
+        "completionTokens": 1024,
+        "totalTokens": 4676,
+        "reasoningTokens": 1024
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-047",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "correct",
+      "chosen": "Naelao",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 215,
+        "totalTokens": 3869,
+        "reasoningTokens": 155
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-048",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3649,
+        "completionTokens": 884,
+        "totalTokens": 4533,
+        "reasoningTokens": 820
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-049",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 196,
+        "totalTokens": 3849,
+        "reasoningTokens": 131
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-050",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3652,
+        "completionTokens": 591,
+        "totalTokens": 4243,
+        "reasoningTokens": 536
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-051",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 455,
+        "totalTokens": 4108,
+        "reasoningTokens": 366
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-052",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3655,
+        "completionTokens": 85,
+        "totalTokens": 3740,
+        "reasoningTokens": 48
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-053",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 133,
+        "totalTokens": 3784,
+        "reasoningTokens": 59
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-054",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 432,
+        "totalTokens": 4085,
+        "reasoningTokens": 386
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-055",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "correct",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 217,
+        "totalTokens": 3868,
+        "reasoningTokens": 162
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-056",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "correct",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3657,
+        "completionTokens": 132,
+        "totalTokens": 3789,
+        "reasoningTokens": 74
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-057",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "correct",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3652,
+        "completionTokens": 122,
+        "totalTokens": 3774,
+        "reasoningTokens": 90
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-058",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "correct",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3652,
+        "completionTokens": 819,
+        "totalTokens": 4471,
+        "reasoningTokens": 768
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-059",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "correct",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3658,
+        "completionTokens": 358,
+        "totalTokens": 4016,
+        "reasoningTokens": 406
+      }
+    },
+    {
+      "run": 1,
+      "id": "tc-060",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "correct",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 183,
+        "totalTokens": 3834,
+        "reasoningTokens": 115
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-001",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3658,
+        "completionTokens": 115,
+        "totalTokens": 3773,
+        "reasoningTokens": 53
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-002",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "correct",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 72,
+        "totalTokens": 3725,
+        "reasoningTokens": 36
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-003",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "correct",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 142,
+        "totalTokens": 3793,
+        "reasoningTokens": 94
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-004",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "correct",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3652,
+        "completionTokens": 92,
+        "totalTokens": 3744,
+        "reasoningTokens": 51
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-005",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "correct",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3650,
+        "completionTokens": 54,
+        "totalTokens": 3704,
+        "reasoningTokens": 33
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-006",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 209,
+        "totalTokens": 3863,
+        "reasoningTokens": 176
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-007",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "correct",
+      "chosen": "Read",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3657,
+        "completionTokens": 86,
+        "totalTokens": 3743,
+        "reasoningTokens": 59
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-008",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 99,
+        "totalTokens": 3755,
+        "reasoningTokens": 74
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-009",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "correct",
+      "chosen": "Read",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 70,
+        "totalTokens": 3723,
+        "reasoningTokens": 30
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-010",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 70,
+        "totalTokens": 3723,
+        "reasoningTokens": 22
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-011",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "correct",
+      "chosen": "Read",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3661,
+        "completionTokens": 63,
+        "totalTokens": 3724,
+        "reasoningTokens": 32
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-012",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3657,
+        "completionTokens": 163,
+        "totalTokens": 3820,
+        "reasoningTokens": 134
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-013",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3670,
+        "completionTokens": 373,
+        "totalTokens": 4043,
+        "reasoningTokens": 326
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-014",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3661,
+        "completionTokens": 217,
+        "totalTokens": 3878,
+        "reasoningTokens": 157
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-015",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Read",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3661,
+        "completionTokens": 73,
+        "totalTokens": 3734,
+        "reasoningTokens": 45
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-016",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 70,
+        "totalTokens": 3726,
+        "reasoningTokens": 35
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-017",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3657,
+        "completionTokens": 285,
+        "totalTokens": 3942,
+        "reasoningTokens": 176
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-018",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 210,
+        "totalTokens": 3866,
+        "reasoningTokens": 97
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-019",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3652,
+        "completionTokens": 302,
+        "totalTokens": 3954,
+        "reasoningTokens": 244
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-020",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 171,
+        "totalTokens": 3822,
+        "reasoningTokens": 113
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-021",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 129,
+        "totalTokens": 3783,
+        "reasoningTokens": 100
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-022",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 72,
+        "totalTokens": 3725,
+        "reasoningTokens": 43
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-023",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3662,
+        "completionTokens": 84,
+        "totalTokens": 3746,
+        "reasoningTokens": 58
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-024",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 57,
+        "totalTokens": 3711,
+        "reasoningTokens": 23
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-025",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "correct",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3655,
+        "completionTokens": 58,
+        "totalTokens": 3713,
+        "reasoningTokens": 33
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-026",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "correct",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 72,
+        "totalTokens": 3725,
+        "reasoningTokens": 43
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-027",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "correct",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3663,
+        "completionTokens": 112,
+        "totalTokens": 3775,
+        "reasoningTokens": 73
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-028",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 187,
+        "totalTokens": 3843,
+        "reasoningTokens": 148
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-029",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "correct",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3655,
+        "completionTokens": 95,
+        "totalTokens": 3750,
+        "reasoningTokens": 65
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-030",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 110,
+        "totalTokens": 3763,
+        "reasoningTokens": 52
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-031",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3664,
+        "completionTokens": 393,
+        "totalTokens": 4057,
+        "reasoningTokens": 322
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-032",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "no_tool_call",
+      "chosen": null,
+      "hadToolCall": false,
+      "finishReason": "length",
+      "reasoningOnly": true,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 1024,
+        "totalTokens": 4680,
+        "reasoningTokens": 1024
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-033",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3660,
+        "completionTokens": 722,
+        "totalTokens": 4382,
+        "reasoningTokens": 626
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-034",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3660,
+        "completionTokens": 866,
+        "totalTokens": 4526,
+        "reasoningTokens": 768
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-035",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3657,
+        "completionTokens": 104,
+        "totalTokens": 3761,
+        "reasoningTokens": 39
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-036",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "wrong_tool",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3662,
+        "completionTokens": 174,
+        "totalTokens": 3836,
+        "reasoningTokens": 92
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-037",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "no_tool_call",
+      "chosen": null,
+      "hadToolCall": false,
+      "finishReason": "length",
+      "reasoningOnly": true,
+      "usage": {
+        "promptTokens": 3662,
+        "completionTokens": 1024,
+        "totalTokens": 4686,
+        "reasoningTokens": 1024
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-038",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 419,
+        "totalTokens": 4075,
+        "reasoningTokens": 361
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-039",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "correct",
+      "chosen": "AskUser",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3663,
+        "completionTokens": 285,
+        "totalTokens": 3948,
+        "reasoningTokens": 225
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-040",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "no_tool_call",
+      "chosen": null,
+      "hadToolCall": false,
+      "finishReason": "length",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 1024,
+        "totalTokens": 4680,
+        "reasoningTokens": 979
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-041",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3659,
+        "completionTokens": 685,
+        "totalTokens": 4344,
+        "reasoningTokens": 636
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-042",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "bad_args",
+      "chosen": "AskUser",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 962,
+        "totalTokens": 4615,
+        "reasoningTokens": 768
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-043",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "bad_args",
+      "chosen": "Naelao",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 1024,
+        "totalTokens": 4678,
+        "reasoningTokens": 977
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-044",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "correct",
+      "chosen": "Naelao",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 678,
+        "totalTokens": 4329,
+        "reasoningTokens": 605
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-045",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 533,
+        "totalTokens": 4187,
+        "reasoningTokens": 454
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-046",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "wrong_tool",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 421,
+        "totalTokens": 4072,
+        "reasoningTokens": 349
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-047",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "correct",
+      "chosen": "Naelao",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 258,
+        "totalTokens": 3912,
+        "reasoningTokens": 194
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-048",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "wrong_tool",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3649,
+        "completionTokens": 276,
+        "totalTokens": 3925,
+        "reasoningTokens": 228
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-049",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 136,
+        "totalTokens": 3789,
+        "reasoningTokens": 91
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-050",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3652,
+        "completionTokens": 228,
+        "totalTokens": 3880,
+        "reasoningTokens": 174
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-051",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 442,
+        "totalTokens": 4095,
+        "reasoningTokens": 376
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-052",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3655,
+        "completionTokens": 116,
+        "totalTokens": 3771,
+        "reasoningTokens": 53
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-053",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 400,
+        "totalTokens": 4051,
+        "reasoningTokens": 306
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-054",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 459,
+        "totalTokens": 4112,
+        "reasoningTokens": 394
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-055",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "correct",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 158,
+        "totalTokens": 3809,
+        "reasoningTokens": 104
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-056",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "correct",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3657,
+        "completionTokens": 130,
+        "totalTokens": 3787,
+        "reasoningTokens": 96
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-057",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "correct",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3652,
+        "completionTokens": 89,
+        "totalTokens": 3741,
+        "reasoningTokens": 55
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-058",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "correct",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3652,
+        "completionTokens": 709,
+        "totalTokens": 4361,
+        "reasoningTokens": 628
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-059",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "correct",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3650,
+        "completionTokens": 215,
+        "totalTokens": 3865,
+        "reasoningTokens": 185
+      }
+    },
+    {
+      "run": 2,
+      "id": "tc-060",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "correct",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 530,
+        "totalTokens": 4181,
+        "reasoningTokens": 416
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-001",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3657,
+        "completionTokens": 98,
+        "totalTokens": 3755,
+        "reasoningTokens": 40
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-002",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "correct",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 66,
+        "totalTokens": 3719,
+        "reasoningTokens": 46
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-003",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "correct",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 145,
+        "totalTokens": 3796,
+        "reasoningTokens": 96
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-004",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "correct",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3652,
+        "completionTokens": 178,
+        "totalTokens": 3830,
+        "reasoningTokens": 125
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-005",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "correct",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3650,
+        "completionTokens": 58,
+        "totalTokens": 3708,
+        "reasoningTokens": 37
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-006",
+      "role": "worker",
+      "expected": "Bash",
+      "outcome": "correct",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 208,
+        "totalTokens": 3862,
+        "reasoningTokens": 145
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-007",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "correct",
+      "chosen": "Read",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3657,
+        "completionTokens": 54,
+        "totalTokens": 3711,
+        "reasoningTokens": 26
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-008",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 74,
+        "totalTokens": 3730,
+        "reasoningTokens": 49
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-009",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "correct",
+      "chosen": "Read",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 103,
+        "totalTokens": 3756,
+        "reasoningTokens": 64
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-010",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3661,
+        "completionTokens": 119,
+        "totalTokens": 3780,
+        "reasoningTokens": 76
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-011",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "correct",
+      "chosen": "Read",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3661,
+        "completionTokens": 80,
+        "totalTokens": 3741,
+        "reasoningTokens": 50
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-012",
+      "role": "worker",
+      "expected": "Read",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3657,
+        "completionTokens": 79,
+        "totalTokens": 3736,
+        "reasoningTokens": 52
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-013",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3670,
+        "completionTokens": 146,
+        "totalTokens": 3816,
+        "reasoningTokens": 100
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-014",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3661,
+        "completionTokens": 113,
+        "totalTokens": 3774,
+        "reasoningTokens": 60
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-015",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Read",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3661,
+        "completionTokens": 100,
+        "totalTokens": 3761,
+        "reasoningTokens": 73
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-016",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 87,
+        "totalTokens": 3743,
+        "reasoningTokens": 39
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-017",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3657,
+        "completionTokens": 144,
+        "totalTokens": 3801,
+        "reasoningTokens": 63
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-018",
+      "role": "worker",
+      "expected": "Edit",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 125,
+        "totalTokens": 3781,
+        "reasoningTokens": 67
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-019",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3652,
+        "completionTokens": 653,
+        "totalTokens": 4305,
+        "reasoningTokens": 599
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-020",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 123,
+        "totalTokens": 3774,
+        "reasoningTokens": 92
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-021",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 68,
+        "totalTokens": 3722,
+        "reasoningTokens": 39
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-022",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 110,
+        "totalTokens": 3763,
+        "reasoningTokens": 84
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-023",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 72,
+        "totalTokens": 3726,
+        "reasoningTokens": 39
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-024",
+      "role": "worker",
+      "expected": "Glob",
+      "outcome": "correct",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 116,
+        "totalTokens": 3770,
+        "reasoningTokens": 83
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-025",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "correct",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3655,
+        "completionTokens": 71,
+        "totalTokens": 3726,
+        "reasoningTokens": 44
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-026",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "correct",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 72,
+        "totalTokens": 3725,
+        "reasoningTokens": 44
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-027",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "correct",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3655,
+        "completionTokens": 73,
+        "totalTokens": 3728,
+        "reasoningTokens": 40
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-028",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "correct",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 244,
+        "totalTokens": 3900,
+        "reasoningTokens": 191
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-029",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "correct",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3655,
+        "completionTokens": 201,
+        "totalTokens": 3856,
+        "reasoningTokens": 168
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-030",
+      "role": "worker",
+      "expected": "Grep",
+      "outcome": "wrong_tool",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 297,
+        "totalTokens": 3950,
+        "reasoningTokens": 217
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-031",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3664,
+        "completionTokens": 428,
+        "totalTokens": 4092,
+        "reasoningTokens": 335
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-032",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 729,
+        "totalTokens": 4385,
+        "reasoningTokens": 649
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-033",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3660,
+        "completionTokens": 450,
+        "totalTokens": 4110,
+        "reasoningTokens": 367
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-034",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3660,
+        "completionTokens": 523,
+        "totalTokens": 4183,
+        "reasoningTokens": 447
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-035",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3658,
+        "completionTokens": 154,
+        "totalTokens": 3812,
+        "reasoningTokens": 86
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-036",
+      "role": "planner",
+      "expected": "Delegate",
+      "outcome": "wrong_tool",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 908,
+        "totalTokens": 4562,
+        "reasoningTokens": 797
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-037",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "no_tool_call",
+      "chosen": null,
+      "hadToolCall": false,
+      "finishReason": "length",
+      "reasoningOnly": true,
+      "usage": {
+        "promptTokens": 3662,
+        "completionTokens": 1024,
+        "totalTokens": 4686,
+        "reasoningTokens": 1024
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-038",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 342,
+        "totalTokens": 3998,
+        "reasoningTokens": 286
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-039",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "bad_args",
+      "chosen": "AskUser",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3663,
+        "completionTokens": 517,
+        "totalTokens": 4180,
+        "reasoningTokens": 375
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-040",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "wrong_tool",
+      "chosen": "Grep",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3656,
+        "completionTokens": 920,
+        "totalTokens": 4576,
+        "reasoningTokens": 846
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-041",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3659,
+        "completionTokens": 527,
+        "totalTokens": 4186,
+        "reasoningTokens": 459
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-042",
+      "role": "planner",
+      "expected": "AskUser",
+      "outcome": "no_tool_call",
+      "chosen": null,
+      "hadToolCall": false,
+      "finishReason": "length",
+      "reasoningOnly": true,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 1024,
+        "totalTokens": 4677,
+        "reasoningTokens": 1024
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-043",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "no_tool_call",
+      "chosen": null,
+      "hadToolCall": false,
+      "finishReason": "length",
+      "reasoningOnly": true,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 1024,
+        "totalTokens": 4678,
+        "reasoningTokens": 1024
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-044",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "no_tool_call",
+      "chosen": null,
+      "hadToolCall": false,
+      "finishReason": "length",
+      "reasoningOnly": true,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 1024,
+        "totalTokens": 4675,
+        "reasoningTokens": 1024
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-045",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 701,
+        "totalTokens": 4355,
+        "reasoningTokens": 634
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-046",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "wrong_tool",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 651,
+        "totalTokens": 4302,
+        "reasoningTokens": 590
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-047",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "correct",
+      "chosen": "Naelao",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3654,
+        "completionTokens": 150,
+        "totalTokens": 3804,
+        "reasoningTokens": 85
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-048",
+      "role": "planner",
+      "expected": "Naelao",
+      "outcome": "wrong_tool",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3649,
+        "completionTokens": 509,
+        "totalTokens": 4158,
+        "reasoningTokens": 482
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-049",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 586,
+        "totalTokens": 4239,
+        "reasoningTokens": 499
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-050",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3652,
+        "completionTokens": 576,
+        "totalTokens": 4228,
+        "reasoningTokens": 526
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-051",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 347,
+        "totalTokens": 4000,
+        "reasoningTokens": 291
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-052",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3655,
+        "completionTokens": 133,
+        "totalTokens": 3788,
+        "reasoningTokens": 71
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-053",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Bash",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 217,
+        "totalTokens": 3868,
+        "reasoningTokens": 89
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-054",
+      "role": "planner",
+      "expected": "Show",
+      "outcome": "wrong_tool",
+      "chosen": "Glob",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3653,
+        "completionTokens": 935,
+        "totalTokens": 4588,
+        "reasoningTokens": 863
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-055",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "correct",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 174,
+        "totalTokens": 3825,
+        "reasoningTokens": 116
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-056",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "correct",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3665,
+        "completionTokens": 163,
+        "totalTokens": 3828,
+        "reasoningTokens": 118
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-057",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "correct",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3652,
+        "completionTokens": 94,
+        "totalTokens": 3746,
+        "reasoningTokens": 63
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-058",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "wrong_tool",
+      "chosen": "Naelao",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3652,
+        "completionTokens": 624,
+        "totalTokens": 4276,
+        "reasoningTokens": 587
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-059",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "correct",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 90,
+        "totalTokens": 3741,
+        "reasoningTokens": 60
+      }
+    },
+    {
+      "run": 3,
+      "id": "tc-060",
+      "role": "planner",
+      "expected": "Discover",
+      "outcome": "correct",
+      "chosen": "Discover",
+      "hadToolCall": true,
+      "finishReason": "tool_calls",
+      "reasoningOnly": false,
+      "usage": {
+        "promptTokens": 3651,
+        "completionTokens": 219,
+        "totalTokens": 3870,
+        "reasoningTokens": 141
+      }
+    }
+  ]
+}
