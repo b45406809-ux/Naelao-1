@@ -79,4 +79,11 @@ describe("planner and worker prompts are split by role (W1 close-out Step 1)", (
     expect(worker).not.toContain("agent.list_workers");
     expect(worker).not.toContain("Space and Project assistant conversations");
   });
+
+  it("neither role is told to ask the person to confirm a request they already made (D-085)", () => {
+    for (const text of [planner, worker]) {
+      expect(text).not.toContain("you MUST use AskUser");
+      expect(text).toContain("Never use AskUser to ask the person to confirm or approve what they already asked you to do");
+    }
+  });
 });
