@@ -14,6 +14,13 @@ describe("planner protocol matches planner tools", () => {
     expect(unknown).toEqual([]);
   });
 
+  // D06.8.13 AskUser rule: an ambiguous, destructive or person-only decision is asked first, not guessed from the workspace.
+  it("makes AskUser the first tool call for ambiguous or person-only requests, without inspecting first", () => {
+    expect(PLANNER_FIRST_PROTOCOL).toContain("the first tool call is the AskUser tool with the questions");
+    expect(PLANNER_FIRST_PROTOCOL).toContain("do not inspect the workspace first to guess");
+    expect(PLANNER_FIRST_PROTOCOL).toContain("never ask in plain text");
+  });
+
   it("routes coordination commands through the Naelao tool", () => {
     expect(PLANNER_FIRST_PROTOCOL).toContain("Naelao tool");
     expect(PLANNER_FIRST_PROTOCOL).toContain("goal plan --json");
