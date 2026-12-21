@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { boardBody, boardKindForTrigger, noticeSignature, readSessionBoard, writeSessionActivity, type BoardWriteOptions } from "./session-activity-client.js";
+import { boardBody, boardKindForTrigger, noticeSignature, readSessionBoard, writeSessionActivity, type BoardWriteOptions, BOARD_HEARTBEAT_MS, createBoardRun } from "./session-activity-client.js";
 
 const opts = (over: Partial<BoardWriteOptions> = {}): BoardWriteOptions => ({
   spacesWorker: { fetch: vi.fn(async () => Response.json({ revision: 1, changed: true })) } as unknown as Fetcher,
@@ -50,5 +50,52 @@ describe("D07.P15.d.1 agent-side board writes", () => {
   it("ignores the changing age when deciding whether the notice changed", () => {
     expect(noticeSignature("- a is running (2 min ago; files: x)")).toBe(noticeSignature("- a is running (7 min ago; files: x)"));
     expect(noticeSignature("- a is running (2 min ago)")).not.toBe(noticeSignature("- a is parked (2 min ago)"));
+  });
+});
+
+describe("createBoardRun (per-step board writes)", () => {
+  const opts = { sessionId: "s1", userId: "u", goal: "g" } as never;
+  const edit = (file: string, ok: boolean | null = true) => ({ phase: "run", name: "Edit", detail: "Edit", params: { file_path: file }, ...(ok === null ? {} : { ok }) }) as never;
+  const recorder = () => {
+    const writes: Array<{ state: string; paths: number }> = [];
+    let clock = 1_000_000;
+    const run = createBoardRun(opts, { now: () => clock, write: async (_o, state) => {
+      await Promise.resolve();
+      writes.push({ state: state.state, paths: (state.trace ?? []).filter(s => s.name === "Edit").length });
+      return true;
+    } });
+    return { run, writes, tick: (ms: number) => { clock += ms; } };
+  };
+
+  it("writes on a newly touched file, not on in-flight or unchanged steps, and heartbeats a long run", async () => {
+    const { run, writes, tick } = recorder();
+    await run.start();
+    expect(run.step(edit("a.ts", null))).toBeUndefined();
+    await run.step(edit("a.ts"));
+    expect(run.step(edit("a.ts"))).toBeUndefined();
+    tick(BOARD_HEARTBEAT_MS);
+    await run.step({ phase: "reason", detail: "x", ok: true } as never);
+    await run.step(edit("b.ts"));
+    expect(writes.map(w => w.state)).toEqual(["running", "running", "running", "running"]);
+    expect(writes[1]!.paths).toBe(1);
+  });
+
+  it("keeps the final write last and ignores steps that arrive after it", async () => {
+    const { run, writes } = recorder();
+    void run.start();
+    void run.step(edit("a.ts"));
+    const last = run.finish({ state: "finished" });
+    expect(run.step(edit("late.ts"))).toBeUndefined();
+    await last;
+    expect(writes.map(w => w.state)).toEqual(["running", "running", "finished"]);
+    expect(writes[2]!.paths).toBe(1);
+  });
+
+  it("keeps writing after one write fails", async () => {
+    let calls = 0;
+    const run = createBoardRun(opts, { write: async () => { calls += 1; if (calls === 1) throw new Error("down"); return true; } });
+    await run.start();
+    await run.finish({ state: "finished" });
+    expect(calls).toBe(2);
   });
 });

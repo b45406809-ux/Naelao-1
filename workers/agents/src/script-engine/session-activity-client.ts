@@ -64,6 +64,46 @@ export async function writeSessionActivity(opts: BoardWriteOptions, state: Board
   } catch { return false; }
 }
 
+/** A running row is rewritten at least this often while steps complete, so a long run is never shown as stalled. */
+export const BOARD_HEARTBEAT_MS = 60_000;
+
+/**
+ * One run's board writes, in order. A completed step writes only when the touched files changed or the last write
+ * is a heartbeat old, so writes stay at most one per step and usually far fewer. Writes are chained and nothing is
+ * accepted after `finish`, so a late "running" can never land on top of the run's final row.
+ */
+export function createBoardRun(opts: BoardWriteOptions, deps: { write?: typeof writeSessionActivity; now?: () => number } = {}) {
+  const write = deps.write ?? writeSessionActivity;
+  const now = deps.now ?? Date.now;
+  const steps: TraceStep[] = [];
+  let paths = "";
+  let lastWrite = 0;
+  let finished = false;
+  let chain: Promise<unknown> = Promise.resolve();
+  const queue = (state: BoardState): Promise<unknown> => {
+    lastWrite = now();
+    chain = chain.then(() => write(opts, state)).catch(() => false);
+    return chain;
+  };
+  return {
+    start: (): Promise<unknown> => queue({ state: "running" }),
+    /** A live checkpoint. In-flight ones (no `ok` yet) are ignored. Returns the write it queued, if any. */
+    step(checkpoint: Omit<TraceStep, "seq" | "ts">): Promise<unknown> | undefined {
+      if (finished || checkpoint.ok === undefined) return undefined;
+      steps.push(checkpoint as TraceStep);
+      const next = changedPathsFromTrace(steps).join("\n");
+      if (next === paths && now() - lastWrite < BOARD_HEARTBEAT_MS) return undefined;
+      paths = next;
+      return queue({ state: "running", trace: steps.slice() });
+    },
+    /** The run's last write; `trace` is the loop's own when it has one, else the steps seen live. */
+    finish(state: BoardState): Promise<unknown> {
+      finished = true;
+      return queue({ ...state, trace: state.trace ?? steps.slice() });
+    },
+  };
+}
+
 /** The board rows this viewer may see, or null when the board cannot be read (a run then proceeds without a notice). */
 export async function readSessionBoard(opts: BoardWriteOptions): Promise<NoticeRow[] | null> {
   if (!opts.userId) return null;

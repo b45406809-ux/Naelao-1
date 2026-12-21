@@ -9,7 +9,7 @@ import { estimateByteTokens } from "../script-engine/token-estimate.js";
 import { dynamicSandboxNamespace } from "../script-engine/dynamic-containers.js";
 import { sandboxInstanceName, workspaceBranchScope } from "../script-engine/sandbox-routing.js";
 import { containerWorkerConcurrency, validateContainerScope, type ContainerInvocationScope } from "../script-engine/container-policy.js";
-import { noticeSignature, readSessionBoard, writeSessionActivity, type BoardWriteOptions } from "../script-engine/session-activity-client.js";
+import { createBoardRun, noticeSignature, readSessionBoard, type BoardWriteOptions } from "../script-engine/session-activity-client.js";
 import { composeNotifications } from "../script-engine/session-notifications.js";
 import { buildRunDigest } from "../script-engine/run-digest.js";
 import { childFanout, issueDelegationContract, verifyDelegationContract, type DelegationContract } from "../script-engine/delegation-contract.js";
@@ -8595,7 +8595,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           ...(body.workspaceBranch ? { branch: body.workspaceBranch } : {}) }
       : null;
     let boardTrace: TraceStep[] | undefined;
-    if (boardOptions) this.keepAlive(writeSessionActivity(boardOptions, { state: "running" }));
+    const boardRun = boardOptions ? createBoardRun(boardOptions) : null;
+    if (boardRun) this.keepAlive(boardRun.start());
     // D07.P14: this run supersedes any earlier run in the same chat session, so worker requests
     // an earlier run left parked can no longer resume into it and close now.
     if (!continuation && !isSubAgent && sessionId && this.env.HITL_APPROVAL_DO) {
@@ -9291,6 +9292,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // sessionId is what makes this run findable again from a tab that was never open for it.
         this.buildLiveProgressReporter(runId, sessionId),
         this.buildSubAgentProgressReporter(body.context),
+        // D07.P15.d.1: the board follows the run step by step, so others see what a long run has touched so far.
+        boardRun ? (checkpoint: Omit<TraceStep, "seq" | "ts">) => { const write = boardRun.step(checkpoint); if (write) this.keepAlive(write); } : undefined,
       ]);
       // The thread's own history — without it the agent has no memory of the conversation it is
       // replying in. Best-effort: undefined simply means "no history", the prior behaviour.
@@ -9987,12 +9990,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // is nothing to report and no more onProgress will fire, so the live window is over.
       const entry = this.liveRuns.get(runId);
       if (entry && !entry.terminal) this.liveRuns.delete(runId);
-      if (boardOptions) {
+      if (boardRun) {
         // Parked when a worker or this run's own suspended step still waits on a person; otherwise finished.
         const ownSuspended = this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM suspended_runs WHERE run_id = ? AND status IN ('suspended','resuming')", runId)
           .toArray()[0] as { n?: number } | undefined;
         const parkedItems = this.waitingWorkerRunIds().length + Number(ownSuspended?.n ?? 0);
-        this.keepAlive(writeSessionActivity(boardOptions, { state: parkedItems > 0 ? "parked" : "finished", pendingItems: parkedItems,
+        this.keepAlive(boardRun.finish({ state: parkedItems > 0 ? "parked" : "finished", pendingItems: parkedItems,
           ...(boardTrace ? { trace: boardTrace } : {}) }));
       }
       // A finished planner run leaves no one to consume its workers' open questions/approvals.
