@@ -33,18 +33,18 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D06.8.8 | D06 | 2964 | Remove duplicate op names |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
 | D06.8.9 | D06 | 2966 | Split `DECISION_INSTRUCTIONS` into planner/worker/specialist variants; planner text has no Bash |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
 | D06.8.10 | D06 | 2968 | Build the T1 token-replay tool (`scripts/token-replay.mjs`) |  | closed | token-replay tool, synthetic fixture |
-| D06.8.11 | D06 | 2970 | Append-only message layout in `GatewayReasoner.decide` (static context message + assistant/tool pairs + tail) |  | partial | prefix-layout T0 green; REASONER_MESSAGE_LAYOUT gate absent; staging D06-B1/B2 cached share >=60% open |
+| D06.8.11 | D06 | 2970 | Append-only message layout in `GatewayReasoner.decide` (static context message + assistant/tool pairs + tail) |  | partial | REASONER_MESSAGE_LAYOUT gate landed and wired (staging+prod stay append_only); staging cached-share >=60% (D06-B1) open; spec says tails are not transcript, code re-sends them: owner ruling open |
 | D06.8.12 | D06 | 2973 | Fold steps in blocks of 5 (stable prefix) |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
 | D06.8.13 | D06 | 2974 | Create `scripts/glm-tool-choice-bench.mjs` + 60-task dataset `tests/eval-datasets/tool-choice-v1.jsonl`; run n |  | partial | bench built; live run needs spend reservation |
-| D06.8.14 | D06 | 2976 | Remove legacy `/run` (return 410) and `computeLlmCostUsd`; delete `privateLoraInferenceInput` |  | partial | legacy /run removed but returns no explicit 410 |
-| D06.8.15 | D06 | 2978 | Replace `grounded_answer` with OpenRouter web plugin on GLM or remove the op |  | partial | grounded_answer gone; vestigial ANTHROPIC apiKey plumbing remains (index.ts ~3004/3411/3925); add no-key T0 |
+| D06.8.14 | D06 | 2976 | Remove legacy `/run` (return 410) and `computeLlmCostUsd`; delete `privateLoraInferenceInput` |  | closed | 2026-12-21: DO /run returns 410 (tested); public /agents/.../run returns 404 by ruling; no caller |
+| D06.8.15 | D06 | 2978 | Replace `grounded_answer` with OpenRouter web plugin on GLM or remove the op |  | closed | 2026-12-21: ANTHROPIC key declaration removed, no-key test; remote secret deletion owner-gated |
 | D06.8.16 | D06 | 2980 | Update `ai-client.ts` header to the owner decision (no Workers AI) |  | closed | verified 2026-12-16: agents D06 set 134/134, billing-core 373/373, gateway 20/20 |
-| D06.8.17 | D06 | 2981 | Fault-injection replay suite D06-B5 |  | partial | fault-injection 6 + failure-table 6 pass; T1 100k slice bound, T1 40s 502 card, T0 60-op auto-disclosure unmapped |
+| D06.8.17 | D06 | 2981 | Fault-injection replay suite D06-B5 |  | partial | 2026-12-21: 100k clamp 16,400 (worst 19,879), 502/504 classifier done; escape-heavy messages reach ~37k (escape-aware sizing open); 60-op disclosure open |
 | D08.8.1 | D08 | 3307 | Build shell-compat corpus generator (`scripts/gen-shell-compat.mjs`) and fixtures |  | partial | corpus and generator exist; no consumer (D08.8.2) |
-| D08.8.2 | D08 | 3308 | Differential test `just-bash-compat.test.ts` against both shells |  | open | needs differential test over cases.json |
+| D08.8.2 | D08 | 3308 | Differential test `just-bash-compat.test.ts` against both shells |  | closed | 2026-12-21: just-bash-compat.test.ts 300 cases, known-differences maxCount 0 |
 | D08.8.3 | D08 | 3310 | NPR6 live proof (blocked on owner/NQA02 gate per queue) → then production flag (NPR7) |  | open | staging NPR6 retry: settle reservation npr6-item9-staging-2026-12-11 first |
-| D08.8.4 | D08 | 3312 | Classify on AST instead of regex (`execution-ladder.ts`) |  | partial | AST classifier 30/30; false-escalation metric not met (45 parser throws on corpus) |
-| D08.8.5 | D08 | 3313 | Cache pip deps per container (`code-exec.ts` PYTHON_HARNESS venv keyed by sorted deps) |  | open | no pip venv cache keyed by deps; T0 then implement |
+| D08.8.4 | D08 | 3312 | Classify on AST instead of regex (`execution-ladder.ts`) |  | partial | 2026-12-21: 0 throws; tier-6 35/300 flag off, 10/300 just-bash on; remaining 10 are set -e; if/then/fi (control words) |
+| D08.8.5 | D08 | 3313 | Cache pip deps per container (`code-exec.ts` PYTHON_HARNESS venv keyed by sorted deps) |  | partial | 2026-12-21: content-keyed pip venv cache built (7 tests); unreachable until isolated-runtime accepts install_deps |
 | D08.8.6 | D08 | 3315 | Roster/native tool name test (D08.M6.a); fix brief wording to name real callable syntax |  | partial | roster T0 5/5; T3 n=10 live not run (spend ledger) |
 | D08.8.7 | D08 | 3317 | Add `workers/sandboxes/src/routes.test.ts` covering all 34 routes' auth/tenant/idempotency |  | closed | verified: sandboxes routes 105/105; modal-host 85/85 |
 | D08.8.8 | D08 | 3318 | Modal host spec-validation tests (`host.test.ts` exists? add cases) |  | closed | verified: sandboxes routes 105/105; modal-host 85/85 |
@@ -149,7 +149,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D04.W12 | D04 | 1441 | Rewrite `docs/research/collab-like-team-bots.md` Rulings that conflict with decisions 2/4/5 (Space plan pays a |  | open |  |
 | D10.8.1 | D10 | 4113 | Add `charge_micros`, `provider_cost_micros`, `price_status`, `payer_id`, `originator_user_id`, `chat_id` colum |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
 | D10.8.4 | D10 | 4116 | Settle route writes `project_id`, `payer_id`; agents pass them |  | closed | settle attribution |
-| D10.8.6 | D10 | 4118 | Plan admission for automation runs |  | open | automation admission / reserve-before-dispatch missing; with D09.8.11 |
+| D10.8.6 | D10 | 4118 | Plan admission for automation runs |  | partial | 2026-12-21: reserve-before-dispatch for scheduled runs (6 tests, fail closed); settle with real usage + DO-side reuse open (D09-B6) |
 | D10.8.10 | D10 | 4122 | `resolvePayer` + guest model/fallback + price/balance reply (with D04 groups) |  | partial | chat-payer seam not wired; needs bot-owner source |
 | P24.2 | P24 | 10162 | Registry and lifecycle |  | open |  |
 | P24.3 | P24 | 10191 | Membership and authority |  | open |  |

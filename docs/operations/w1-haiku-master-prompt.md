@@ -68,7 +68,7 @@ record why, and keep going."**
   `workflow_dispatch` runs. Staging flags. Synthetic `@example.com` / `@example.invalid` accounts.
 - Live model calls **only** with the test model (§3.3), tiny prompts, each logged before and after
   in `docs/quality/spend-ledger.jsonl` (reservation line, then settlement line; copy the format of
-  the existing lines). Recorded total so far: about **$0.21**. Stop live work at **$0.60 total**
+  the existing lines). Recorded total so far: about **$0.21**. Stop live work at **$2.00 total** (owner raised the key budget 2026-12-21; was $0.60)
   (the OpenRouter key's own budget, the lower of that and the spec's $10 N6 ceiling) and record
   `Blocked: live spend — owner raises the budget`.
 - No pull requests. Commit and push to `Mcbt5s-Backup-2` directly.
