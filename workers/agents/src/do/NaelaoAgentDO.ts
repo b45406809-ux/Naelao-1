@@ -3090,7 +3090,16 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               resume_do_id: this.ctx.id.toString(),
             }),
           }));
+          // A refused filing (for example a 400 from HITLApprovalDO) has no approval_id. Reporting it as
+          // pending would suspend the run with nothing in Approvals and nothing to resume, so it is a refusal.
+          if (!createResp.ok) {
+            await createResp.body?.cancel().catch(() => undefined);
+            return { approvalId: "", approved: false, reason: `approval_unavailable: request could not be filed (${createResp.status})` };
+          }
           const { approval_id } = await readBoundedResponseJson<{ approval_id: string }>(createResp, 2 * 1024 * 1024);
+          if (typeof approval_id !== "string" || !approval_id) {
+            return { approvalId: "", approved: false, reason: "approval_unavailable: filing returned no approval id" };
+          }
 
           // §A1.17 Phase O: "if the agent wants human approval, the assistant is triggered so it
           // always knows what's going on, and uses a channel script to tell the user." Fire this
