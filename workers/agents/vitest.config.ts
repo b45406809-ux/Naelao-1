@@ -51,6 +51,11 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // Measured 2026-12-21: this worker has ~480 test files on 4 cores. Tests that import the whole worker
+    // entry (index.ts) take 5-6 s on a cold import even alone, and the slowest others take 2.6-3.8 s alone,
+    // so the 5 s default failed them whenever files ran in parallel. 30 s still fails a real hang.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     server: { deps: { inline: ["@cloudflare/dynamic-workflows"] } },
     include: ["src/**/*.test.ts", "container/**/*.test.mjs", "../../tests/unit/run-cancellation.test.ts", "../../tests/unit/run-status-pending-approval.test.ts"],
   },

@@ -139,7 +139,7 @@ import { projectJournal } from "./script-engine/prebuilt/project-journal.js";
 import type { PrebuiltOpContext } from "./script-engine/prebuilt/index.js";
 import { customAgentToConfig } from "./agent-templates.js";
 import { writeAgentConfig, createAgentConfigLockGateway } from "./script-engine/agent-config.js";
-import { actorAddress, parseExtensionPrimitive, type ContainerContract, type ThreadTier } from "@naelao/agent-sdk";
+import { actorAddress, MAX_GROUP_MENTION_DISPATCH, parseExtensionPrimitive, type ContainerContract, type ThreadTier } from "@naelao/agent-sdk";
 import { agUiSseFrame, createAgUiTranslator, type RunSnapshot } from "@naelao/agent-sdk";
 import { isAppToolSource, normalizeAppToolResult, validateAppTools, type AppToolDefinition } from "@naelao/agent-sdk";
 import { applyDurableObjectJurisdiction, isSpaceNetworkEgressDenied } from "@naelao/security";
@@ -3066,7 +3066,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
 // replying agent, before this endpoint returns — the async Workflow path has no such
 // callback-to-messages wiring today (a separate, real follow-up, not solved here).
 // A group mention chain has independent depth and total-reply bounds from its signed originator.
-const MAX_MENTION_DISPATCH = 4;
+// D04.W5: one cap shared with the Space message route and the mention parser (five bots per message).
+const MAX_MENTION_DISPATCH = MAX_GROUP_MENTION_DISPATCH;
 const MAX_GROUP_MENTION_DEPTH = 3;
 const MAX_GROUP_MENTION_REPLIES = 10;
 
@@ -3221,10 +3222,11 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
 
   const groupChainId = groupMembers ? crypto.randomUUID() : undefined;
   const runOne = async ({ agentId, projectId }: { agentId: string; projectId: string | undefined }, goalText: string,
-    chain?: GroupMentionChainContext) => {
+    chain?: GroupMentionChainContext, preMintedToken?: string) => {
     // S0.2 follow-up: /agent/run now requires the internal token — mint a fresh one for this
-    // in-process dispatch (this handler already verified the OUTER caller above).
-    const dispatchToken = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
+    // in-process dispatch (this handler already verified the OUTER caller above). A caller that starts
+    // several runs at once passes tokens it minted up front, so the runs start in target order.
+    const dispatchToken = preMintedToken ?? await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
     const runResp = await app.request(
       `/spaces/${spaceId}/sessions/${sessionId}/agent/run`,
       {
@@ -3321,7 +3323,10 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
     return c.json({ dispatched, mentioned_count: mentioned.length, group_chain_id: groupChainId, originator_user_id: userId,
       reply_count: dispatched.length, ...(chainLimitReached ? { message: "chain limit reached", chain_limit_reached: true } : {}) });
   } else {
-    dispatched = await Promise.all(targets.map((target) => runOne(target, body.text!)));
+    // Mint every token first: a per-run mint inside runOne takes a different time per call, which let
+    // runs reach /agent/run out of mention order.
+    const dispatchTokens = await Promise.all(targets.map(() => mintInternalToken(c.env.PLATFORM_SECRET, tenantId)));
+    dispatched = await Promise.all(targets.map((target, index) => runOne(target, body.text!, undefined, dispatchTokens[index])));
   }
 
   return c.json({ dispatched, mentioned_count: mentioned.length });
