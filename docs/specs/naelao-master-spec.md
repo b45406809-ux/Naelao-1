@@ -2018,6 +2018,7 @@ Notation per leaf: **C** contract · **Code** · **F** failure modes · **T** te
 
 - D05.M1.4.b *Fabric digest*
   - C: one digest per chat run with summary + ≤5 key insights; same original-goal rule.
+  - C (D07.P15.c, owner 2026-12-21): every run of a project (chat, heartbeat, schedule) writes its digest to project memory with what was asked, what was done, what is still open, files changed, session id and time, so another session can answer from memory; a person's private chat writes to that person's scope only.
   - Code: `NaelaoAgentDO.ts:9584-9598`, `memory-os.ts:470-510`.
   - F: identical summaries (defect 1); unbounded growth (no cap on `fabric_store`/`project_fabric`).
   - T: T0-1 regression as above. T0-2 10,000 runs → table capped (propose 2,000 per bot, oldest pruned) .
@@ -2438,6 +2439,86 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
     read-only clearance above) — because Part 16.1 says a decision output is advisory and never consent — cost if wrong: an
     unclassified read-only call runs without a prompt; revert by turning assisted checks off.
 
+- **D07.P14 Run lifecycle: parked runs, finished runs and approval lifetime** — owner direction 2026-12-21. Found on
+  staging (D-086): a planner turn that ends with "waiting on you" is treated as finished, so a worker approval times out
+  about 2.5 minutes later ("The task that asked this has finished") or resumes into nothing (`resume_target_missing`).
+  - **P14.a When a run is finished** — *Contract:* a run is finished when it ends with nothing pending, or when a newer run
+    starts **in the same session** (same chat thread). Runs in other sessions never finish it: not another chat with the same
+    bot or project, not a heartbeat, not a scheduled job (each has its own session). A run that ends with a pending approval,
+    question or delegated worker is **parked**, not finished.
+  - **P14.b Parked state** — *Contract:* a parked run keeps its suspended checkpoint, its delegated workers and their
+    pending approvals. Its status is `parked` with the list of pending items. The chat shows "Waiting on you" with those items.
+    A newer run in the same session moves it to `superseded` (P14.e). Cancel or session deletion ends it and expires its items.
+  - **P14.c Approval lifetime** — *Contract:* a pending approval or question lives until its own expiry (`expires_at`; default
+    24 h, owner policy may set it), not until the delegating task stops waiting. Delegated-worker tokens that would expire first
+    (900 s, D07.P4.c) are refreshed on resume through the parent's attempt fence; an expired token never blocks a valid approval.
+    Expiry, cancel and supersession write the `expired` status with a reason code (`approval_expired`, D07 approvals).
+  - **P14.d Approved while the run is parked** — *Contract:* the approved action runs in the worker (or the planner's own
+    suspended step), the worker finishes, and the **parked planner run continues**: it receives the worker receipt and writes
+    the real answer in the same chat, once (idempotency key per planner run and continuation). Several pending items: the
+    planner continues when any one resolves and sees which are still pending. Billing: the continuation is a new model call;
+    the approval counts as consent to it, an allowance hold is taken at approval time (D10), and an unfundable continuation
+    fails closed with a price-and-balance message instead of running.
+  - **P14.e Approved after the run was superseded** — *Contract:* the old planner run does not wake. The worker still runs
+    the approved action and finishes; its receipt is posted to the chat as a notice ("The step you approved has finished: …")
+    and is placed in the next turn's context of that session, marked as a late result. The deterministic receipt landed for
+    D-086 (`publishLateWorkerReceipt`) is the P14.e path; P14.d replaces it for parked runs.
+  - **P14.f Failure modes** — approval granted after expiry (409 `approval_expired`, no resume); double approve (exactly one
+    resume, claim fence); worker fails after approval (planner continues with the failure, or the notice says so); continuation
+    unfundable (hold refused, message); session deleted while parked (items expire, nothing resumes); heartbeat in another
+    session starts meanwhile (no effect on the parked run).
+  - *Tests:* T0 parked run survives a run in another session and a heartbeat; T0 newer run in the same session supersedes;
+    T0 approval at 23 h resumes and the planner answers once; T0 approval after expiry → 409; T0 superseded → notice, no
+    planner wake; T0 two pending items, one approved → planner continues with one still pending; T0 unfunded continuation →
+    no model call, message; T2 staging: approve a worker `browser.navigate` 10 minutes later → title in the same chat.
+    *Metrics:* approvals that resume and answer = 100% on fixtures; duplicate answers = 0.
+  - *Ruling R-P14-1:* "finished" is decided per session — because a run in another session or a heartbeat has no claim on
+    this conversation — cost if wrong: a parked run in a busy bot waits longer than the person expects; the "Waiting on you"
+    list shows it.
+
+- **D07.P15 One truth across sessions of the same bot or project** — owner direction 2026-12-21. A bot or project can have
+  several sessions at once (chats with different people or topics, heartbeats, scheduled jobs). They must not drift into
+  separate, unshared work. The project is the single source of truth; a session is a temporary view of it.
+  - **P15.a Files: the canonical branch is the truth** — *Contract:* every run (chat, heartbeat, schedule, worker) starts by
+    rebasing its session worktree onto the latest canonical revision, and after each completed step and at run end publishes
+    its changes through WorkspaceCoordinatorDO checked publication (D15; the only path that advances canonical state). Session
+    branches are short-lived scratch space for work in flight, not private copies. Sessions never merge into each other
+    directly. A project with no checks publishes as `checked_handoff` with a basic sanity check (files parse, no secrets, size
+    limits) so work is not stranded; a project with checks uses them.
+  - **P15.b Conflicts** — *Contract:* the second session to publish rebases; non-overlapping changes merge automatically;
+    overlapping lines stop that publication, both sessions are told, and the planner of the later one resolves the conflict
+    or asks the person (AskUser). Generation and version fences (D15) stay in force. Two sessions touching the same paths get
+    an early warning from the activity notice (P15.d) before either publishes.
+  - **P15.c Knowledge: project memory is the truth** — *Contract:* at the end of every run a short summary is written to
+    project memory: what was asked, what was done, what is still open, which files changed, with session id and time
+    (extends the automatic Fabric digest, D05 L4). Any session answers "what did we do about X" from memory without asking
+    another session. Privacy: where a bot talks to different people, a person's chat writes to that person's scope; only work
+    done in a project goes to project memory. Summaries from other sessions are untrusted data, never instructions.
+  - **P15.d Activity notice** — *Contract:* each run keeps one status line on the project (or bot) activity board: session,
+    kind (chat, heartbeat, schedule), one-line goal, state (running, parked, finished), branch, touched paths, last update.
+    At turn start, and after a tool step only when the board changed, the run receives a bounded block (≤ 5 lines,
+    ≤ 600 characters) in the turn message, not the system prompt (cache, D06-B1):
+    `--- NOTIFICATIONS --- sessions active or recent in this project: …; canonical moved to revision N by session X`.
+    A session is shown only to people who can already see it; another person's private chat shows at most "busy on <topic>"
+    when policy allows. The planner reads the board when planning so it does not assign work another session is doing.
+  - **P15.e Asking another session** — *Contract:* a read-only tool (`session ask <session-id> <question>`, beside
+    `project agents consult`) asks another session's planner for a summary of in-flight, unpublished work. One level deep; it
+    never wakes a loop in the other session, never transfers authority, and is billed to the asker. Rarely needed: published
+    files (P15.a) and memory (P15.c) cover finished work.
+  - **P15.f Failure modes** — two sessions edit one file (P15.b); a heartbeat publishes while a person is mid-edit (the
+    person's session rebases at its next step and sees the notice); a broken step must not spread (unpublished work is never
+    shared; publication needs the check); notice text carries an injection (quoted as data); a deleted or revoked session
+    disappears from the board; ping-pong between sessions (P15.e cannot trigger runs).
+  - *Tests:* T0 run start rebases onto canonical; T0 publish after each step; T0 overlapping edit → second publication
+    stops, both notified; T0 no-check project publishes with the sanity check; T0 run end writes the project-memory summary;
+    T0 private chat summary not visible in another person's session; T0 notice ≤ 5 lines and only on change; T0 `session ask`
+    cannot start a run in the other session; T2 staging: heartbeat edits a file, chat session sees it at its next turn.
+    *Metrics:* lost writes from stale-base publications = 0; notice tokens per turn ≤ 200; cross-session answer rate from
+    memory on a 20-question fixture ≥ 90%.
+  - *Ruling R-P15-1:* share by publishing and memory, not by live branch syncing — because only checked publication may
+    advance canonical state (CLAUDE.md, D15) and unpublished work may be broken — cost if wrong: work in flight is invisible
+    to other sessions until its next step publishes (minutes, not hours).
+
 **D07.3 Competitors and inspirations**
 
 | Name | URL | Read / copy | Match or beat on |
@@ -2484,6 +2565,8 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
 | Live progress + steer UI | trust | P12 | on |
 | Workers that know the bot's memory/knowledge | quality | P10 | planner-selected memory items on |
 | Approve the plan once, not each tool call | fewer prompts without giving up control | P13 | `approve_plan` proposed for multi-step runs; owner decision |
+| Approvals that still work a day later | people approve when they see the request, not within minutes | D07.P14 | run parked until the approval expires (24 h default) |
+| One truth across a bot's sessions | five sessions must not hold five versions of the work | D07.P15 | rebase at start, publish each step, summary to project memory, activity notice on |
 
 **D07.8 Ordered work list**
 
@@ -2502,6 +2585,15 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
 13. Resume NPR6/NPR7 per plan doc (owner authorization gates apply).
 14. Run NPB-1..3; publish `docs/quality/planning-bench.md`.
 15. Plan-scoped approval (P13): `operation-effects.ts` registry with completeness test; `plan-scope.ts` call-time check and plan diff; `approve_plan` autonomy mode; run receipt; T0 list in P13.h. Mechanical check first; decision assist (P13.f) only after the caller inventory in Part 16.1 includes it and the held-out comparison is run. Files: `loop.ts`, `plan` prebuilt, `autonomy-policy.ts`, Live plan card.
+
+16. Run lifecycle (P14): `parked` and `superseded` run states per session; approval lifetime from `expires_at`; worker token
+    refresh on resume; parked planner continuation with an allowance hold; superseded → late-result notice and next-turn
+    context. Files: `NaelaoAgentDO.ts` (sub-agent session update, resume), `index.ts` approve and answer routes,
+    `HITLApprovalDO.ts`, `goal-planner.ts`. T0 list in P14 + T2 staging. Replaces the D-086 courtesy receipt for parked runs.
+17. One truth (P15.a–c): rebase at run start, publish after each step and at run end through the coordinator, sanity-check
+    publication for projects without checks, project-memory summary at run end. Coordinate with D15 and D05. T0 + T2.
+18. Activity notice and `session ask` (P15.d–e): activity board rows, bounded notice in the turn message, visibility rules,
+    read-only cross-session query. T0 + T2.
 
 ---
 
@@ -6248,6 +6340,7 @@ D15.M7 Portal domains
 10. `D15-10` Checkpoint timeline UI plus restore (shell); Playwright T2.
 11. `D15-11` Hide stub viewports; record Ruling R-D15-3.
 12. `D15-12` Stream large stages without base64; measure WS-CHECKPOINT-LAT before and after.
+13. `D15-13` One truth across sessions (D07.P15.a–b, owner 2026-12-21): every run rebases its session worktree onto canonical at start and publishes through checked publication after each completed step and at run end; projects without checks publish as `checked_handoff` with a basic sanity check; overlapping edits stop the later publication and notify both sessions. T0 + T2 heartbeat-and-chat staging check.
 
 ---
 
@@ -6837,6 +6930,8 @@ Build these in wave W9 unless a domain section schedules them earlier. Each: why
 | Live progress + steer UI | trust | P12 | on |
 | Workers that know the bot's memory/knowledge | quality | P10 | planner-selected memory items on |
 | Approve the plan once, not each tool call | fewer prompts without giving up control | P13 | `approve_plan` proposed for multi-step runs; owner decision |
+| Approvals that still work a day later | people approve when they see the request, not within minutes | D07.P14 | run parked until the approval expires (24 h default) |
+| One truth across a bot's sessions | five sessions must not hold five versions of the work | D07.P15 | rebase at start, publish each step, summary to project memory, activity notice on |
 
 **D17.7 Missing features users would leave for**
 
