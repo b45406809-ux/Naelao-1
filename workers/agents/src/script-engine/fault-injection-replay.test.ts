@@ -146,4 +146,22 @@ describe("D06.4 row: a 100k-message chat stays under the per-call input ceiling"
     expect(ctx.recent.length).toBeLessThanOrEqual(limits.maxMessages);
     expect(Math.ceil(new TextEncoder().encode(rendered).length / 3.2)).toBeLessThanOrEqual(20_000);
   });
+
+  // Worst case (D06.8.17 case (a), see docs/quality/components/D06/D06-B5-fault-injection-replay.md):
+  // every message is long (about 5,000 characters) and the model window is 1,000,000 tokens, so the
+  // recent budget is the largest the clamp gives. The rendered block must still be ≤ 20k tokens,
+  // measured as ceil(UTF-8 bytes / 3.2) like the row above.
+  it("worst case: long messages on a 1M window still render at most 20k estimated tokens", () => {
+    const messages = Array.from({ length: 100_000 }, (_, i) => ({
+      id: `m${i}`,
+      role: i % 2 ? "assistant" : "user",
+      content: `message ${i}: ${"the quarterly numbers were discussed in detail, with long supporting context. ".repeat(70)}`.slice(0, 5_000),
+    }));
+    const limits = conversationLimitsForWindow(1_000_000);
+    const ctx = buildConversationContext(messages, "", limits);
+    const rendered = JSON.stringify(renderConversationForReasoner(ctx));
+    expect(ctx.compacted).toBe(true);
+    expect(ctx.totalMessages).toBe(100_000);
+    expect(Math.ceil(new TextEncoder().encode(rendered).length / 3.2)).toBeLessThanOrEqual(20_000);
+  });
 });

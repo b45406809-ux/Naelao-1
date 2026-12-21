@@ -72,17 +72,29 @@ export const DEFAULT_CONVERSATION_LIMITS: ConversationLimits = {
   maxMessageChars: 2000,
 };
 
-/** D05.M4.1: the recent window is 15 percent of the model window, clamped to 3,000..24,000 tokens. */
+/** D05.M4.1: the recent window is 15 percent of the model window, clamped to 3,000..16,400 tokens.
+ *  The ceiling was 24,000. D06.4 sets a per-call input bound of 20k tokens (a 100k-message chat), and
+ *  the rendered block runs about 1.2x the byte estimate (`ceil(bytes / 3.2)` against 3.85 bytes per
+ *  token), so 24,000 rendered at about 28,900 tokens. The largest budget whose worst uniform-length
+ *  message mix stays at or under 20,000 is 16,400 (19,879 measured; 16,500 measures 20,001). Ruling
+ *  2026-12-20 (lead). */
 export const CONVERSATION_WINDOW_SHARE = 0.15;
 export const CONVERSATION_BUDGET_MIN_TOKENS = 3_000;
-export const CONVERSATION_BUDGET_MAX_TOKENS = 24_000;
+export const CONVERSATION_BUDGET_MAX_TOKENS = 16_400;
+/** The pre-D06.4 ceiling. It still sizes the single-message cap (below), so one long pasted brief
+ *  keeps its D05.M4.1 length; only the total recent budget moved. */
+const CONVERSATION_MESSAGE_CAP_BASIS_MAX_TOKENS = 24_000;
 
-export function conversationBudgetForWindow(windowTokens: number | undefined): number {
+function proportionalBudget(windowTokens: number | undefined, ceiling: number): number {
   if (windowTokens === undefined || !Number.isFinite(windowTokens) || windowTokens <= 0) {
     return DEFAULT_CONVERSATION_LIMITS.maxTokens;
   }
   const proportional = Math.round(windowTokens * CONVERSATION_WINDOW_SHARE);
-  return Math.min(CONVERSATION_BUDGET_MAX_TOKENS, Math.max(CONVERSATION_BUDGET_MIN_TOKENS, proportional));
+  return Math.min(ceiling, Math.max(CONVERSATION_BUDGET_MIN_TOKENS, proportional));
+}
+
+export function conversationBudgetForWindow(windowTokens: number | undefined): number {
+  return proportionalBudget(windowTokens, CONVERSATION_BUDGET_MAX_TOKENS);
 }
 
 /** One message may use at most half of the recent-window budget before it is truncated with a
@@ -94,9 +106,10 @@ const BYTES_PER_ESTIMATED_TOKEN = 3.85;
 
 export function conversationLimitsForWindow(windowTokens: number | undefined): ConversationLimits {
   const maxTokens = conversationBudgetForWindow(windowTokens);
+  const capBasis = proportionalBudget(windowTokens, CONVERSATION_MESSAGE_CAP_BASIS_MAX_TOKENS);
   const maxMessageChars = Math.max(
     DEFAULT_CONVERSATION_LIMITS.maxMessageChars,
-    Math.floor(maxTokens * CONVERSATION_MESSAGE_BUDGET_SHARE * BYTES_PER_ESTIMATED_TOKEN),
+    Math.floor(capBasis * CONVERSATION_MESSAGE_BUDGET_SHARE * BYTES_PER_ESTIMATED_TOKEN),
   );
   return { ...DEFAULT_CONVERSATION_LIMITS, maxTokens, maxMessageChars };
 }

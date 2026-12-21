@@ -2,15 +2,17 @@ import { describe, expect, it } from "vitest";
 import { buildConversationContext, conversationLimitsForWindow, DEFAULT_CONVERSATION_LIMITS, planConversationCompaction } from "./conversation-context.js";
 
 // D05.M4.1 / D05.8.14: the recent window scales with the model window (15 percent, clamped to
-// 3,000..24,000 tokens), and truncation never splits a surrogate pair.
+// 3,000..16,400 tokens; D06.4 per-call bound 20k, ruling 2026-12-20), and truncation never splits a surrogate pair.
 describe("window-proportional conversation budget", () => {
   it.each([
     [24_000, 3_600],
     [10_000, 3_000],
     [32_000, 4_800],
-    [128_000, 19_200],
-    [190_000, 24_000],
-    [1_000_000, 24_000],
+    // D06.4: per-call input ≤ 20k tokens; the 16,400 ceiling (ruling 2026-12-20) also applies here,
+    // because the proportional 19,200 budget renders above 20k for long messages.
+    [128_000, 16_400],
+    [190_000, 16_400],
+    [1_000_000, 16_400],
     [undefined, DEFAULT_CONVERSATION_LIMITS.maxTokens],
   ])("window %s gets a %s token budget", (window, budget) => {
     expect(conversationLimitsForWindow(window).maxTokens).toBe(budget);
@@ -39,7 +41,9 @@ describe("auto compaction plan", () => {
   const message = (index: number, content = `message ${index}`) => ({ id: `m${index}`, role: index % 2 ? "assistant" : "user", content });
 
   it("lets one message use up to half the recent window before truncating it", () => {
-    expect(limits.maxTokens).toBe(24_000);
+    // D06.4 per-call bound (20k tokens, ruling 2026-12-20) lowers the total to 16,400. The single-message
+    // cap is still sized from the old 24,000 basis, so a long pasted brief keeps its length.
+    expect(limits.maxTokens).toBe(16_400);
     expect(limits.maxMessageChars).toBe(46_200);
     expect(conversationLimitsForWindow(10_000).maxMessageChars).toBe(5_775);
     expect(DEFAULT_CONVERSATION_LIMITS.maxMessageChars).toBe(2_000);
@@ -53,8 +57,8 @@ describe("auto compaction plan", () => {
   });
 
   it("measures the token ratio against the recent-window budget, not the provider window", () => {
-    // About 0.8 of a 24,000-token budget in two messages that each still fit.
-    const big = "x".repeat(Math.ceil(0.8 * 24_000 * 3.85 / 2));
+    // About 0.8 of a 16,400-token budget (D06.4 ruling 2026-12-20) in two messages that each still fit.
+    const big = "x".repeat(Math.ceil(0.8 * 16_400 * 3.85 / 2));
     const plan = planConversationCompaction([message(0, big), message(1, big)], limits);
     expect(plan.tokenUsageRatio).toBeGreaterThanOrEqual(0.8);
     expect(plan.due).toBe(true);
