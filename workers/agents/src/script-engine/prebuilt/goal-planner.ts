@@ -333,8 +333,17 @@ export const goalPlanner: PrebuiltScript = {
           return status === "awaiting_human_input" || status === "awaiting_planner_input";
         });
         if (waiting.length === unfinished.length) {
+          // A worker's gated action is already filed in Approvals. Name it so the planner points the person
+          // at that card instead of writing its own question (which cannot resume the worker).
+          const pendingApprovals = waiting.flatMap(task => {
+            const pending = (dispatch.tasks[task.id] as { result?: { pending_approval?: { approval_id?: string; action_name?: string } } } | undefined)?.result?.pending_approval;
+            return pending?.approval_id ? [`${task.id}: ${pending.action_name ?? "action"} (approval ${pending.approval_id})`] : [];
+          });
+          const approvalNote = pendingApprovals.length
+            ? ` The approval is already filed in Approvals: ${pendingApprovals.join("; ")}. Tell the user to approve it there. Do NOT write your own question for it.`
+            : "";
           return { objective, tasks, dispatch, status: "awaiting_human_input", completed: false,
-            message: `Waiting on the person: ${waiting.map(describe).join(", ")}. A worker asked for approval or an answer and has NOT finished. Tell the user what is waiting for them; do not retry the delegation and never report it as done.`,
+            message: `Waiting on the person: ${waiting.map(describe).join(", ")}. A worker asked for approval or an answer and has NOT finished.${approvalNote} Tell the user what is waiting for them; do not retry the delegation and never report it as done.`,
             context_isolation: "no_parent_conversation", max_output_tokens_per_worker: planBudget };
         }
         // Return terminal execution state as a successful tool result rather than throwing a
