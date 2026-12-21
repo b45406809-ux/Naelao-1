@@ -44,4 +44,25 @@ describe("D07.P15.d.1 activity board routes", () => {
     expect(await rows("p2")).toEqual([]);
     expect(await rows("p1")).toEqual(["keep"]);
   });
+
+  it("shows another person's private chat only when the project allows presence, and never its goal line", async () => {
+    const storage = createDOStorage();
+    applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "board-route-test" } as never);
+    storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility) VALUES('p9','space-1','P9','public')");
+    await space.fetch(new Request("http://space/projects/p9/session-activity", { method: "PUT", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ session_id: "s1", kind: "chat", owner_user_id: "alice", visibility: "private", goal_line: "Secret plan", state: "running", touched_paths: ["a.md"] }) }));
+    // A caller cannot turn presence on with a query parameter.
+    const read = async () => (await (await space.fetch(new Request("http://space/projects/p9/session-activity?viewer_id=bob&presence=1"))).json()) as { rows: Array<Record<string, unknown>> };
+    const patch = (value: unknown) => space.fetch(new Request("http://space/projects/p9?tenant_id=tenant-1", { method: "PATCH",
+      headers: { "content-type": "application/json" }, body: JSON.stringify({ allow_session_presence: value }) }));
+
+    expect((await read()).rows).toEqual([]);
+    expect((await patch(true)).status).toBe(200);
+    const shown = await read();
+    expect(shown.rows).toHaveLength(1);
+    expect(JSON.stringify(shown)).not.toContain("Secret plan");
+    expect((await patch(false)).status).toBe(200);
+    expect((await read()).rows).toEqual([]);
+  });
 });

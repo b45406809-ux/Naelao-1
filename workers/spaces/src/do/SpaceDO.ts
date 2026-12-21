@@ -4152,6 +4152,12 @@ const MIGRATIONS: Migration[] = [
     description: "session_activity: project activity board rows and revision counter (D07.P15.d.1)",
     up: SESSION_ACTIVITY_MIGRATION_SQL,
   },
+  {
+    // D07.P15.d.1: may other members see that a private chat is active (never its goal line or owner)? Off by default.
+    version: 195,
+    description: "projects.allow_session_presence: opt-in presence of private chats on the activity board (D07.P15.d.1)",
+    up: `ALTER TABLE projects ADD COLUMN allow_session_presence INTEGER NOT NULL DEFAULT 0 CHECK (allow_session_presence IN (0,1));`,
+  },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -7920,8 +7926,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (boardMatch?.[1] && method === "GET") {
         const viewerId = url.searchParams.get("viewer_id") ?? "";
         if (!/^[A-Za-z0-9._:-]{1,160}$/.test(viewerId)) return Response.json({ error_code: "bad_request", message: "invalid_viewer_id" }, { status: 400 });
+        // The project's own setting decides presence, never the caller. A bot with no project row has it off.
+        const presence = queryOne<{ allow_session_presence: number }>(this.ctx.storage.sql as never,
+          "SELECT allow_session_presence FROM projects WHERE id = ?", boardMatch[1]);
         return Response.json(listVisibleSessionActivity(this.ctx.storage.sql as never, boardMatch[1],
-          { userId: viewerId, allowPresence: url.searchParams.get("presence") === "1" }, Date.now()));
+          { userId: viewerId, allowPresence: presence?.allow_session_presence === 1 }, Date.now()));
       }
 
       const projFabricBriefMatch = url.pathname.match(
@@ -12162,6 +12171,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         name?: string;
         description?: string;
         show_sub_threads?: boolean;
+        /** D07.P15.d.1: let other members see that a private chat here is active (not its goal or owner). */
+        allow_session_presence?: boolean;
         status?: "active" | "archived";
         /** Which agent runs here by default (template-seeded or admin-assigned). null clears it —
          *  a project is never permanently bound to one agent; the builder/Space Assistant can
@@ -12452,6 +12463,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         this.ctx.storage.sql as never,
         "UPDATE projects SET description = ? WHERE id = ?",
         body.description,
+        projectId
+      );
+    }
+    if (body.allow_session_presence !== undefined) {
+      execute(
+        this.ctx.storage.sql as never,
+        "UPDATE projects SET allow_session_presence = ? WHERE id = ?",
+        body.allow_session_presence === true ? 1 : 0,
         projectId
       );
     }
