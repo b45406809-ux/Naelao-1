@@ -1329,6 +1329,30 @@ describe("WorkspaceCoordinatorDO checked publication", () => {
     expect(await replay.json()).toMatchObject({ publication: { status: "published", revision: 3, mergeResolutions: [{ path: "notes.txt" }] } });
   });
 
+  it("stops a merge that would publish a secret or broken JSON as a conflict, and publishes a clean change (D07.P15.a)", async () => {
+    const { instance } = setup();
+    await call(instance, "/v1/initialize", { scope, branch: "main", entries: [] });
+    const secret = `token=AKIA${"ABCDEFGHIJKLMNOP"}`;
+    for (const [name, files, expected] of [
+      ["secret", { "config.txt": secret }, "sanity_secret"],
+      ["json", { "data.json": "{oops" }, "sanity_invalid_json"],
+    ] as const) {
+      await call(instance, "/v1/branch", { scope, sourceBranch: "main", branch: `runs/sanity-${name}` });
+      const child = await (await call(instance, "/v1/open", { scope, branch: `runs/sanity-${name}`, actorId: "worker", runtimeId: "runtime-worker", allocationGeneration: 1 })).json() as { session: { id: string } };
+      expect((await call(instance, "/v1/checkpoint", { sessionId: child.session.id, allocationGeneration: 1, fence: 0, baseRevision: 1, idempotencyKey: `cp-${name}`,
+        changes: Object.entries(files).map(([path, content]) => ({ path, expectedHash: null, contentBase64: btoa(content) })) })).status).toBe(200);
+      const merged = await (await call(instance, "/v1/merge", { sessionId: child.session.id, targetBranch: "main", allocationGeneration: 1, fence: 0, idempotencyKey: `merge-${name}` })).json() as { publication: { status: string; conflicts: Array<{ path: string; reason: string }> } };
+      expect(merged.publication.status).toBe("conflicted");
+      expect(merged.publication.conflicts.map((conflict) => conflict.reason)).toEqual([expected]);
+      expect(JSON.stringify(merged)).not.toContain("AKIA");
+    }
+    expect(await (await call(instance, "/v1/head?branch=main")).json()).toMatchObject({ head: { revision: 1 } });
+    await call(instance, "/v1/branch", { scope, sourceBranch: "main", branch: "runs/sanity-clean" });
+    const clean = await (await call(instance, "/v1/open", { scope, branch: "runs/sanity-clean", actorId: "worker", runtimeId: "runtime-worker", allocationGeneration: 1 })).json() as { session: { id: string } };
+    await call(instance, "/v1/checkpoint", { sessionId: clean.session.id, allocationGeneration: 1, fence: 0, baseRevision: 1, idempotencyKey: "cp-clean", changes: [{ path: "data.json", expectedHash: null, contentBase64: btoa('{"ok":true}') }] });
+    expect(await (await call(instance, "/v1/merge", { sessionId: clean.session.id, targetBranch: "main", allocationGeneration: 1, fence: 0, idempotencyKey: "merge-clean" })).json()).toMatchObject({ publication: { status: "published" } });
+  });
+
   it("rejects case-colliding paths and retains both branches", async () => {
     const { instance } = setup();
     await call(instance, "/v1/initialize", { scope, branch: "main", entries: [] });

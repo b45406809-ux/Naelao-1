@@ -1,3 +1,4 @@
+import { SANITY_SCAN_MAX_FILE_BYTES, SANITY_SCAN_MAX_TOTAL_BYTES, isSanityScanPath, sanityFinding } from "./publication-sanity.js";
 import { DurableObject } from "cloudflare:workers";
 import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, verifyInternalToken } from "@naelao/http";
 import {
@@ -236,7 +237,10 @@ function workspaceConflictMetricCategory(reason: unknown): WorkspaceOpsMetricCat
     case "file_directory_collision": return "file_directory_collision";
     case "metadata_conflict": return "metadata";
     case "review_required": return "review_required";
-    case "size_limit": return "size_limit";
+    case "size_limit":
+    case "sanity_file_too_large": return "size_limit";
+    case "sanity_secret":
+    case "sanity_invalid_json": return "review_required";
     case "invalid_utf8": return "invalid_encoding";
     case "binary_content": return "binary_content";
     case "line_limit": return "line_limit";
@@ -1881,6 +1885,23 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
       }
       conflicts.push({ path, ...(otherPath ? { otherPath } : {}), expectedHash: baseEntry?.sha256 ?? null,
         actualHash: targetEntry?.sha256 ?? null, sourceHash: sourceEntry?.sha256 ?? null, reason });
+    }
+    // D07.P15.a: basic sanity check on what this merge would publish (parse, secrets, size). Findings stop the
+    // publication as conflicts so both sessions are told; the matched text is never recorded.
+    let sanityScanned = 0;
+    for (const path of changedPaths) {
+      const entry = working.get(path);
+      if (!entry || conflicts.some((conflict) => conflict.path === path)) continue;
+      const merged = textCandidates.get(path);
+      let bytes: Uint8Array | undefined = merged?.content;
+      if (!bytes && entry.size <= SANITY_SCAN_MAX_FILE_BYTES && sanityScanned + entry.size <= SANITY_SCAN_MAX_TOTAL_BYTES && isSanityScanPath(path)
+          && entry.objectKey.startsWith(contentPrefix(targetHead.scope))) {
+        const object = await this.env.SCRIPTS_R2!.get(entry.objectKey);
+        if (object && object.size === entry.size) { bytes = new Uint8Array(await object.arrayBuffer()); sanityScanned += entry.size; }
+      }
+      const finding = sanityFinding(path, merged?.content.byteLength ?? entry.size, bytes);
+      if (finding) conflicts.push({ path, expectedHash: base.get(path)?.sha256 ?? null, actualHash: parent.get(path)?.sha256 ?? null,
+        sourceHash: entry.sha256, reason: finding });
     }
     const proposedPaths = new Set(parent.keys());
     for (const path of changedPaths) {
