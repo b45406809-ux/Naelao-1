@@ -43,6 +43,9 @@ function baseUserFacingErrorMessage(raw: unknown, errorCode?: string, fallback =
   if (value.includes("gateway network error") || value.includes("network error") || value.includes("timed out") || value.includes("503") || value.includes("502") || value.includes("500")) {
     return "The model service is temporarily unavailable. Please try again in a moment.";
   }
+  if (value.includes("approval_expired")) {
+    return "This approval expired before the paused work could resume, so nothing was run. Ask again if it is still needed.";
+  }
   if (value.includes("run not found") || value.includes("run_not_found")) {
     return "That run is no longer available. Please send the request again.";
   }

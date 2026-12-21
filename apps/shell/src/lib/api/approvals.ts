@@ -19,7 +19,7 @@ export interface PendingApproval {
   /** JSON string of the arguments the agent wants to run with — shown so a decision is informed. */
   tool_input: string;
   action_description: string;
-  status: "pending" | "approved" | "rejected" | "timeout";
+  status: "pending" | "approved" | "rejected" | "timeout" | "expired";
   reject_reason: string | null;
   created_at: string;
   expires_at: number;

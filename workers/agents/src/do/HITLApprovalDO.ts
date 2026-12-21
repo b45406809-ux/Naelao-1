@@ -29,7 +29,11 @@ const MAX_APPROVAL_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_TOOL_INPUT_BYTES = 64 * 1024;
 const MAX_APPROVAL_LIST = 50;
 
-type ApprovalStatus = "pending" | "approved" | "answered" | "rejected" | "timeout";
+// "expired" (D07, spec addendum 2026-12-20 req. 3): a decision that could not resume the paused
+// work. Distinct from "timeout" (nobody answered in time) so the person is told the approval lapsed,
+// never that it was answered.
+type ApprovalStatus = "pending" | "approved" | "answered" | "rejected" | "timeout" | "expired";
+const EXPIRY_REASON_CODE = /^[a-z_]{1,64}$/;
 
 interface ApprovalRow {
   id: string;
@@ -66,6 +70,8 @@ interface ApprovalRow {
   /** Group context retained for current-authority checks at read, decision and resume. */
   approval_group_thread_id: string | null;
   approval_guest_bot_id: string | null;
+  /** D07: machine reason code set when an answered or approved request could not resume. */
+  expired_reason_code: string | null;
 }
 
 export class HITLApprovalDO extends DurableObject {
@@ -95,7 +101,8 @@ export class HITLApprovalDO extends DurableObject {
         answer             TEXT,
         approver_user_id   TEXT,
         approval_group_thread_id TEXT,
-        approval_guest_bot_id TEXT
+        approval_guest_bot_id TEXT,
+        expired_reason_code TEXT
       );
       CREATE INDEX IF NOT EXISTS idx_approvals_run ON approvals(run_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status, created_at DESC);
@@ -118,6 +125,7 @@ export class HITLApprovalDO extends DurableObject {
       "ALTER TABLE approvals ADD COLUMN approver_user_id TEXT",
       "ALTER TABLE approvals ADD COLUMN approval_group_thread_id TEXT",
       "ALTER TABLE approvals ADD COLUMN approval_guest_bot_id TEXT",
+      "ALTER TABLE approvals ADD COLUMN expired_reason_code TEXT",
     ]) {
       try { this.ctx.storage.sql.exec(migration); } catch { /* already present */ }
     }
@@ -293,6 +301,30 @@ export class HITLApprovalDO extends DurableObject {
       const hasMore = rows.length > MAX_APPROVAL_LIST;
       return Response.json({ approvals: rows.slice(0, MAX_APPROVAL_LIST), has_more: hasMore,
         next_offset: hasMore ? offset + MAX_APPROVAL_LIST : null });
+    }
+
+    // POST /requests/:approvalId/expire — D07: the decision (or the pending request) can no longer
+    // resume its paused work. Ends it as "expired" with a reason code; never as "answered". Refused
+    // once a person declined it or it was consumed, so a decided record is not rewritten.
+    const expireMatch = url.pathname.match(/^\/requests\/([^/]+)\/expire$/);
+    if (method === "POST" && expireMatch?.[1]) {
+      const value: unknown = await request.json().catch(() => undefined);
+      const reasonCode = value && typeof value === "object" && !Array.isArray(value) ? (value as { reason_code?: unknown }).reason_code : undefined;
+      if (typeof reasonCode !== "string" || !EXPIRY_REASON_CODE.test(reasonCode))
+        return Response.json({ error: "invalid_request" }, { status: 400 });
+      const rows = this.ctx.storage.sql
+        .exec(`SELECT id, status, consumed_at FROM approvals WHERE id = ?`, expireMatch[1])
+        .toArray() as unknown as Array<{ id: string; status: string; consumed_at: string | null }>;
+      if (!rows[0]) return Response.json({ error: "not_found" }, { status: 404 });
+      const row = rows[0];
+      if (!["pending", "answered", "approved"].includes(row.status) || row.consumed_at) {
+        return Response.json({ error: "already_resolved", current_status: row.status }, { status: 409 });
+      }
+      this.ctx.storage.sql.exec(
+        `UPDATE approvals SET status = 'expired', expired_reason_code = ?, reject_reason = ?, resolved_at = ? WHERE id = ?`,
+        reasonCode, "The paused work could not resume, so this request expired. Nothing was run.", new Date().toISOString(), row.id
+      );
+      return Response.json({ id: row.id, status: "expired", reason_code: reasonCode });
     }
 
     // PUT /requests/:approvalId/approve

@@ -215,7 +215,7 @@ export class DurableVoiceTurns {
             status?: string;
             resumed_run?: typeof run;
           }>(response, 262144);
-          if (["rejected", "timeout"].includes(approval.status ?? "")) {
+          if (["rejected", "timeout", "expired"].includes(approval.status ?? "")) {
             const reply =
               "That action was not authorized. The task’s saved progress is available in Naelao.";
             await this.journal.put("voice:pending", {

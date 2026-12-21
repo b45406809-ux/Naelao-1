@@ -9406,7 +9406,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }
 
       if (result.pending_approval) {
-        this.persistSuspendedRun(result.pending_approval, {
+        if (!this.persistSuspendedRun(result.pending_approval, {
           runId, spaceId, tenantId, agentId, sessionId, projectId, userId, callerRole,
           model: body.model, goal: body.goal, deliberationRound: result.deliberation_round,
           approvalPolicyFingerprint: currentApprovalPolicyFingerprint, payerEvidence: body.openRouterCapabilityEvidence,
@@ -9414,7 +9414,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
           ...(delegation ? { delegation } : {}),
           ...(verifiedGroupExecution ? { groupExecution: verifiedGroupExecution } : {}),
-        });
+        })) {
+          this.finishLiveRun(runId, { status: "failed", error: "The approval could not be saved, so nothing was run. Ask again to retry." });
+          return Response.json({ error_code: "approval_checkpoint_failed", message: "The approval could not be saved, so nothing was run. Ask again to retry." }, { status: 503, headers: { "cache-control": "no-store" } });
+        }
         void this.logAgentActivity(spaceId, tenantId, agentId, "approval_requested", {
           projectId: projectId ?? null,
           threadId: sessionId,
@@ -9432,7 +9435,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }
 
       if (result.pending_question) {
-        this.persistSuspendedRun(result.pending_question, {
+        if (!this.persistSuspendedRun(result.pending_question, {
           runId, spaceId, tenantId, agentId, sessionId, projectId, userId, callerRole,
           model: body.model, goal: body.goal, deliberationRound: result.deliberation_round,
           approvalPolicyFingerprint: currentApprovalPolicyFingerprint, payerEvidence: body.openRouterCapabilityEvidence,
@@ -9440,7 +9443,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
           ...(delegation ? { delegation } : {}),
           ...(verifiedGroupExecution ? { groupExecution: verifiedGroupExecution } : {}),
-        });
+        })) {
+          this.finishLiveRun(runId, { status: "failed", error: "The question could not be saved, so nothing was run. Ask again to retry." });
+          return Response.json({ error_code: "approval_checkpoint_failed", message: "The question could not be saved, so nothing was run. Ask again to retry." }, { status: 503, headers: { "cache-control": "no-store" } });
+        }
         void this.logAgentActivity(spaceId, tenantId, agentId, "approval_requested", {
           projectId: projectId ?? null,
           threadId: sessionId,
@@ -10911,8 +10917,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * already completed — carried so the resumed pass hands it to the model as steps-so-far rather
    * than doing it a second time.
    *
-   * Best-effort by design: a run that suspended has already returned its pending state to the
-   * caller, and throwing here would turn a correctly-paused run into a failed one.
+   * D07 (spec addendum 2026-12-20 req. 3): a failed insert is no longer swallowed. It is logged
+   * (structured, no goal or parameters) and the approval it was meant to resume is expired, so the
+   * person never sees an approval that cannot resume. Returns false so the caller refuses the run.
    */
   private persistSuspendedRun(
     pending:
@@ -10938,9 +10945,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         accepted_target: string | null;
       };
     }
-  ): void {
+  ): boolean {
+    const approvalId = "approval_id" in pending ? pending.approval_id : pending.question_id;
     try {
-      const approvalId = "approval_id" in pending ? pending.approval_id : pending.question_id;
       const appTool = "app_tool" in pending ? pending.app_tool : undefined;
       const actionName = "action_name" in pending ? pending.action_name : appTool ? `app.${appTool.name}` : "AskUser";
       const params = "params" in pending ? pending.params
@@ -10963,9 +10970,30 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       );
       if (ctx.appTools) this.ctx.storage.sql.exec(`UPDATE suspended_runs SET app_tools_json = ? WHERE approval_id = ?`, JSON.stringify(ctx.appTools), approvalId);
       if (ctx.groupExecution) this.ctx.storage.sql.exec(`UPDATE suspended_runs SET group_authority_json = ? WHERE approval_id = ?`, JSON.stringify(ctx.groupExecution), approvalId);
-    } catch {
-      /* the run is already correctly paused; losing the checkpoint must not fail it */
+      return true;
+    } catch (error) {
+      console.error(JSON.stringify({ event: "suspended_run_persist_failed", approvalId, runId: ctx.runId, spaceId: ctx.spaceId,
+        error: error instanceof Error ? error.name : "unknown" }));
+      this.expireApprovalForResume(ctx.spaceId, approvalId, "checkpoint_not_saved");
+      return false;
     }
+  }
+
+  /** D07: end a held approval as expired (never answered) when its paused work cannot resume. Best-effort. */
+  private expireApprovalForResume(spaceId: string, approvalId: string, reasonCode: string): void {
+    const hitl = this.env.HITL_APPROVAL_DO;
+    if (!hitl) return;
+    const work = hitl.get(hitl.idFromName(`hitl:${spaceId}`)).fetch(new Request(
+      `http://hitl/requests/${encodeURIComponent(approvalId)}/expire`,
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reason_code: reasonCode }) },
+    )).then(async (response) => { await response.arrayBuffer().catch(() => undefined); }, (error: unknown) => {
+      console.error(JSON.stringify({ event: "approval_expire_failed", approvalId, reasonCode,
+        error: error instanceof Error ? error.name : "unknown" }));
+    });
+    // Detach from the request when the runtime allows it; the expiry is a single small write and is
+    // retried by nothing else, so a missing waitUntil (test contexts) must not turn it into a throw.
+    if (typeof this.ctx.waitUntil === "function") this.ctx.waitUntil(work);
+    else void work;
   }
 
   /**
@@ -11258,6 +11286,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         groupExecution = data;
       } catch {
         this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status = 'stale' WHERE approval_id = ?`, approvalId);
+        this.expireApprovalForResume(row["space_id"] ?? "", approvalId, "resume_authority_changed");
         return Response.json({ resumed: false, reason: "group guest authority is no longer active; start a new group run" }, { status: 409 });
       }
     }
@@ -11283,6 +11312,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
     // Trust HITLApprovalDO, not the caller, for whether this was actually approved.
     let approved = false;
+    let hitlStatus: string | undefined;
     let approvedActionEvidence: ApprovedActionEvidence | undefined;
     if (this.env.HITL_APPROVAL_DO) {
       try {
@@ -11297,8 +11327,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             state.approval_group_thread_id !== groupExecution.group_thread_id ||
             state.approval_guest_bot_id !== groupExecution.guest_bot_id)) {
           this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status = 'stale' WHERE approval_id = ?`, approvalId);
+          this.expireApprovalForResume(row["space_id"] ?? "", approvalId, "resume_authority_changed");
           return Response.json({ resumed: false, reason: "approval owner or group scope changed" }, { status: 409 });
         }
+        hitlStatus = state.status;
         if (state.status === "answered" && (state.kind === "question" || state.kind === "app_tool")) approved = true;
         if (state.status === "approved" && (state.kind ?? "approval") === "approval") {
           let exactInputMatches = false;
@@ -11310,6 +11342,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           const identityMatches = state.run_id === row["run_id"] && state.tool_name === row["action_name"];
           if (!identityMatches || !exactInputMatches) {
             this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status = 'stale' WHERE approval_id = ?`, approvalId);
+            this.expireApprovalForResume(row["space_id"] ?? "", approvalId, "resume_action_changed");
             return Response.json({ resumed: false, reason: "approved action no longer matches the exact request; review it again" }, { status: 409 });
           }
           approved = true;
@@ -11335,6 +11368,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
     if (!approved) {
       this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status = 'rejected' WHERE approval_id = ?`, approvalId);
+      // A person's decision that nonetheless cannot resume is shown as expired, not answered (D07 req. 3).
+      if (hitlStatus === "answered" || hitlStatus === "approved") this.expireApprovalForResume(row["space_id"] ?? "", approvalId, "resume_checkpoint_stale");
       return Response.json({ resumed: false, reason: "approval was not granted" });
     }
 
@@ -11357,6 +11392,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         }
         if (!current) {
           this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='stale' WHERE approval_id=?`, approvalId);
+          this.expireApprovalForResume(row["space_id"] ?? "", approvalId, "resume_authority_changed");
           return Response.json({ resumed: false, reason: "connector configuration changed; review the action again" }, { status: 409 });
         }
         serviceResumeContext = savedContext;
@@ -11382,6 +11418,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (serviceResumeContext || row["context_json"]
         || error instanceof Error && error.message.startsWith("heartbeat_session_service_identity")) {
         this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='stale' WHERE approval_id=?`, approvalId);
+        this.expireApprovalForResume(row["space_id"] ?? "", approvalId, "resume_authority_changed");
         return Response.json({ resumed: false, reason: "scheduled service identity could not be verified; review the job again" }, { status: 409 });
       }
     }

@@ -47,7 +47,7 @@ export function summarizeApprovalDecisions(rows: ReadonlyArray<ApprovalStatRow>)
     if (row.kind === "app_tool") continue;
     if (row.status === "approved" || row.status === "answered") stats.approved += 1;
     else if (row.status === "rejected") stats.declined += 1;
-    else if (row.status === "timeout") { stats.expired += 1; continue; }
+    else if (row.status === "timeout" || row.status === "expired") { stats.expired += 1; continue; }
     else { stats.pending += 1; continue; }
     const created = parseTime(row.created_at);
     const resolved = parseTime(row.resolved_at);

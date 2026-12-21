@@ -127,6 +127,7 @@ const STATUS_LABEL: Record<PendingApproval["status"], { label: string; tone: str
   approved: { label: "Approved", tone: "good" },
   rejected: { label: "Declined", tone: "bad" },
   timeout: { label: "Expired", tone: "muted" },
+  expired: { label: "Expired", tone: "muted" },
 };
 
 export default function ApprovalsPage() {

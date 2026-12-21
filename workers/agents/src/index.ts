@@ -5940,6 +5940,8 @@ app.put("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/approve", as
   if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
   const stub = getHitlDo(c.env, spaceId);
   if (!await approvalBelongsToSession(stub, approvalId, sessionId)) return c.json({ error_code: "not_found" }, 404);
+  const refusal = await refuseIfApprovalCannotResume(c.env as AgentsEnv, stub, approvalId, await readApprovalRow(stub, approvalId));
+  if (refusal) return refusal;
   const res = await stub.fetch(`http://do/requests/${approvalId}/approve`, { method: "PUT" });
   // Approving is only half the job: if a run suspended waiting on this, it has to actually pick
   // back up. Fire-and-forget so the approver's click returns immediately — the resume can take
@@ -5948,6 +5950,33 @@ app.put("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/approve", as
   if (res.ok) c.executionCtx.waitUntil(resumeSuspendedRun(c.env, tenantId, spaceId, approvalId));
   return res;
 });
+
+/** D07 (spec addendum 2026-12-20 req. 3): before a pending approval is decided, confirm the paused run it
+ *  resumes still exists. If it does not, the approval ends as EXPIRED with a reason code and the decision is
+ *  refused, so the person is never told an approval was answered when nothing can resume. Returns null when
+ *  the decision may proceed; a run we cannot reach fails closed (503) rather than recording an unresumable decision. */
+async function refuseIfApprovalCannotResume(
+  env: AgentsEnv, stub: ReturnType<typeof getHitlDo>, approvalId: string, row: Record<string, unknown> | null,
+): Promise<Response | null> {
+  const resumeDoId = typeof row?.["resume_do_id"] === "string" ? row["resume_do_id"] : null;
+  // Only a pending approval with a loop behind it (not an HTTP agent-key gate) has a run to resume.
+  if (row?.["status"] !== "pending" || !resumeDoId || !env.NAELAO_AGENT_DO) return null;
+  const unavailable = () => Response.json({ error_code: "approval_resume_unavailable", message: "The paused run could not be reached. Try again." },
+    { status: 503, headers: { "cache-control": "no-store" } });
+  const statusRes = await env.NAELAO_AGENT_DO.get(env.NAELAO_AGENT_DO.idFromString(resumeDoId))
+    .fetch(`http://agent-do/script/resume-status?approvalId=${encodeURIComponent(approvalId)}`).catch(() => null);
+  if (!statusRes?.ok) return unavailable();
+  const status = await statusRes.json<{ status?: string | null }>().catch(() => null);
+  if (!status) return unavailable();
+  if (status.status === "suspended" || status.status === "resuming") return null;
+  const reasonCode = status.status === null || status.status === undefined ? "resume_target_missing" : "resume_checkpoint_stale";
+  await stub.fetch(`http://do/requests/${encodeURIComponent(approvalId)}/expire`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reason_code: reasonCode }),
+  });
+  return Response.json({ error_code: "approval_expired", reason_code: reasonCode, status: "expired",
+    message: "The paused work can no longer resume, so this approval expired. Nothing was run; ask again if it is still needed." },
+    { status: 409, headers: { "cache-control": "no-store" } });
+}
 
 /** Nudge the space's agent DO to continue whatever run was waiting on this approval. Best-effort
  *  in both directions: no suspended run is the normal case (an approval opened by the HTTP agent
@@ -6975,8 +7004,10 @@ app.put("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/answer", asy
   const stub = getHitlDo(c.env, spaceId);
   if (!await approvalBelongsToSession(stub, approvalId, sessionId)) return c.json({ error_code: "not_found" }, 404);
   // App-tool calls are answered only by the caller's own app, through agent/app-tools/results.
-  const kindRow = await stub.fetch(`http://do/requests/${approvalId}`).then((r) => r.ok ? r.json<{ kind?: string }>() : null).catch(() => null);
-  if (kindRow?.kind === "app_tool") return c.json({ error_code: "app_tool_needs_result" }, 400);
+  const approvalRow = await readApprovalRow(stub, approvalId);
+  if (approvalRow?.["kind"] === "app_tool") return c.json({ error_code: "app_tool_needs_result" }, 400);
+  const refusal = await refuseIfApprovalCannotResume(c.env as AgentsEnv, stub, approvalId, approvalRow);
+  if (refusal) return refusal;
   const res = await stub.fetch(`http://do/requests/${approvalId}/answer`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
