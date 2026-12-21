@@ -3126,6 +3126,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               };
             }
           }
+          // One last look before suspending: a decision made while the wait was ending found no checkpoint to
+          // resume (the approve route lets it through during the inline wait), so honour it here.
+          const last = await stub.fetch(new Request(`http://hitl/requests/${approval_id}`)).catch(() => null);
+          const lastRow = last?.ok ? await readBoundedResponseJson<{ status: string; reject_reason?: string | null }>(last, 2 * 1024 * 1024).catch(() => null) : null;
+          if (lastRow && lastRow.status !== "pending") {
+            return { approvalId: approval_id, approved: lastRow.status === "approved", ...(lastRow.reject_reason ? { reason: lastRow.reject_reason } : {}) };
+          }
           return {
             approvalId: approval_id,
             approved: false,

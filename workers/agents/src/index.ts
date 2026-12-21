@@ -5972,6 +5972,14 @@ async function refuseIfApprovalCannotResume(
   const status = await statusRes.json<{ status?: string | null }>().catch(() => null);
   if (!status) return unavailable();
   if (status.status === "suspended" || status.status === "resuming") return null;
+  // D07.P14: a run still inside its inline wait (a worker holds it open for up to 120 s, a planner 20 s)
+  // has not written its checkpoint yet; its own poll picks the decision up. Expiring the request now
+  // ended the worker with "not approved" for a person who approved within seconds.
+  if (status.status === null || status.status === undefined) {
+    const createdMs = typeof row?.["created_at"] === "string" ? Date.parse(row["created_at"]) : NaN;
+    const worker = typeof row?.["run_id"] === "string" && row["run_id"].includes(":");
+    if (Number.isFinite(createdMs) && Date.now() - createdMs < (worker ? 125_000 : 25_000)) return null;
+  }
   const reasonCode = status.status === null || status.status === undefined ? "resume_target_missing" : "resume_checkpoint_stale";
   await stub.fetch(`http://do/requests/${encodeURIComponent(approvalId)}/expire`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reason_code: reasonCode }),

@@ -18,7 +18,7 @@ function fakeDb(memberRole: string | null) {
   };
 }
 
-function harness(memberRole: string | null, options: { resumeDoId?: string | null; suspendedStatus?: string | null } = {}) {
+function harness(memberRole: string | null, options: { resumeDoId?: string | null; suspendedStatus?: string | null; row?: Record<string, unknown> } = {}) {
   const hitlCalls: Array<{ method: string; path: string; body?: unknown }> = [];
   const hitl = {
     idFromName: (name: string) => name,
@@ -27,7 +27,7 @@ function harness(memberRole: string | null, options: { resumeDoId?: string | nul
         const request = typeof input === "string" ? new Request(input, init) : input;
         const path = new URL(request.url).pathname;
         hitlCalls.push({ method: request.method, path, ...(request.method === "POST" ? { body: await request.clone().json() } : {}) });
-        if (request.method === "GET") return Response.json({ id: "appr-w1", session_id: "chat-1", status: "pending", kind: "question", resume_do_id: options.resumeDoId ?? null });
+        if (request.method === "GET") return Response.json({ id: "appr-w1", session_id: "chat-1", status: "pending", kind: "question", resume_do_id: options.resumeDoId ?? null, ...options.row });
         return Response.json({ id: "appr-w1", status: "answered" });
       },
     }),
@@ -88,5 +88,20 @@ describe("D07 delegated-worker approval answer authority", () => {
     expect(response.status).toBe(200);
     expect(hitlCalls.some((call) => call.method === "PUT" && call.path === "/requests/appr-w1/answer")).toBe(true);
     expect(hitlCalls.some((call) => call.method === "POST")).toBe(false);
+  });
+
+  it("lets a fresh worker approval through while the worker is still inside its inline wait (D07.P14)", async () => {
+    const { env, hitlCalls } = harness("owner", { resumeDoId: "do-worker-1", suspendedStatus: null,
+      row: { run_id: "planner:t1", created_at: new Date(Date.now() - 20_000).toISOString() } });
+    const response = await answer(env, "owner-user");
+    expect(response.status).toBe(200);
+    expect(hitlCalls.some((call) => call.method === "PUT" && call.path === "/requests/appr-w1/answer")).toBe(true);
+    expect(hitlCalls.some((call) => call.path.endsWith("/expire"))).toBe(false);
+  });
+
+  it("still expires an old worker approval whose paused run is gone", async () => {
+    const { env } = harness("owner", { resumeDoId: "do-worker-1", suspendedStatus: null,
+      row: { run_id: "planner:t1", created_at: new Date(Date.now() - 300_000).toISOString() } });
+    expect((await answer(env, "owner-user")).status).toBe(409);
   });
 });
