@@ -151,13 +151,18 @@
     },
     {
       "path": "workers/mcp-hub/src/composio.ts",
-      "maxCalls": 2,
-      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+      "maxCalls": 5,
+      "reason": "D14-06 baseline: dynamic fetch predates the rule; D11 added three more calls (execute, connection, tools list) to the fixed Composio API_BASE host with an encoded path (no caller-supplied host); move to guardedFetch (D14-03)"
     },
     {
       "path": "workers/mcp-hub/src/index.ts",
       "maxCalls": 5,
       "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
+    },
+    {
+      "path": "workers/mcp-hub/src/mcp-client.ts",
+      "maxCalls": 2,
+      "reason": "D11.M2 MCP client: the URL is caller-supplied but every call site in workers/mcp-hub/src/index.ts runs validateMcpUrl (SSRF guard, tested in mcp-hub-ssrf.test.ts) first; move to guardedFetch (D14-03)"
     },
     {
       "path": "workers/mcp-hub/src/pipedream.ts",
