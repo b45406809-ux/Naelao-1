@@ -10926,3 +10926,148 @@ Grant Alex access to all five and Sam limited access to A. Add a pending Bot in 
 Record fixture IDs, revisions, expected versus actual results, evidence paths and remaining
 gaps per Part 12. Distinguish simulated overlap from verified live capacity. A label change,
 successful migration or passing private Bot suite alone cannot close this requirement.
+
+## Part 25 — Factories, project workers and worker computers
+
+**Owner direction · 2026-12-21 · design, implementation pending.** Users build factories of any kind (software,
+content, social media, research, operations) out of Naelao-native bots and workers. A factory in a Project works in that
+Project's workspace and computer. A Bot invited to five Projects works in each Project's resources, never copying them
+into its own. Builds on Part 24 (shared Projects, `RunScope`, executors, billing), D07 (planner, goal DAG, P15 one truth),
+D08 (execution ladder) and D09 (workflow host on Cloudflare Workflows). Where this Part and Part 24 overlap, Part 24's
+contracts hold and this Part adds to them.
+
+Reference product: Factory (factory.ai) describes Droids (agents), Automations (recurring work), Droid Computers
+(persistent machines per agent) and Missions (multi-day, multi-agent work split into milestones, Git as the source of
+truth). Its users value long runs that keep going and check themselves, not the builder screen. Claims are the vendor's own
+(UNVERIFIED independently).
+
+### 25.1 What a factory is
+
+- **F1 Definition** — *Contract:* a factory is a versioned JSON definition owned by a Project or a Bot, with five parts:
+  - **Stations:** each names its executor (25.4) and its inputs and outputs.
+  - **Line:** either `fixed` (a graph of stations run in order or in parallel) or `mission` (a goal that the planner splits
+    into milestones and tasks through the goal DAG, `goal-dag.ts`).
+  - **Triggers:** schedule (D09), webhook or Naelao event (D20), microapp event (D11), or a person.
+  - **Quality gates:** each station declares what "done" means. A gate is a check command, a test run, a structured
+    review by another worker with a rubric, a schema check, or a person's approval. A station whose gate fails goes to a fixer
+    (at most 2, as in the goal DAG) and then escalates to the person. It never passes silently.
+  - **Output:** checked publication to the workspace (D15), a file or artifact, or an outward action (post, send, publish).
+    Every outward action goes through the action gate (D14.M1) and the plan-scoped approval rules (D07.P13). A factory never
+    posts, sends, spends or publishes without approval unless the owner has added an explicit standing rule for that exact
+    action and destination. Moving money is never pre-approved (D07.P13.e).
+- **F2 Runtime** — *Contract:* a factory run is a durable Cloudflare Workflow instance in the D09 workflow host (`workflow-host.ts`).
+  Each station is a durable step: saved, retried with the logical effect key kept (P24.11), able to sleep for hours or wait for
+  an event or approval. Mission lines call the goal DAG inside the run. Runs survive restarts and deploys. A definition change
+  never alters a run already in flight; the run finishes on the version it started with.
+- **F3 Budget and stop** — *Contract:* every run has a credit ceiling, reserved through D10 before any billable step (the
+  goal-credit ceiling and budget hold already exist). At the ceiling the run pauses with a reason and asks; it never
+  overspends. A person can pause, resume or stop any run; stopping cancels pending steps and closes worker computers (25.6).
+- **F4 Dashboard** — *Contract:* a factory has a canvas widget (D22.M7.3) showing runs, the current station of each, gate
+  results, credits used against the ceiling, waiting approvals and the last output. Each run has a trace (D19.M1).
+- **F5 Templates** — *Contract:* factories ship as Project or Bot templates and in the marketplace (D17) with the same review
+  receipt as extensions. Two starter templates prove the design before users build their own:
+  - **Software factory:** mission line. Plan milestones → coder workers on run branches → test gate → reviewer worker gate →
+    checked publication. Outward actions: none by default.
+  - **Content factory:** fixed line. Find topics (web, D08b) → write a script → make media → brand and fact-check gate →
+    person approves → post. Posting needs approval every time until the owner adds a standing rule.
+
+### 25.2 Bots work in Project resources
+
+- **F6 Scope routing** — *Contract (restates P24.07 and P24.09 for this Part):* a Bot's session in a Project runs with
+  `RunScope.projectId` = the Project and `performer` = the Bot. The Bot uses the same tool names it always uses (Read, Write,
+  Bash, Delegate, browser and so on). The host routes each call by scope to the Project's workspace, computer, connectors and
+  memory. The Bot does not choose and cannot override the target. The Bot's own workspace, computer and private memory are not
+  reachable from a Project session, and Project data never flows into the Bot's own resources.
+- **F7 No copying by default** — *Ruling R-F7:* a Bot works directly in the Project's resources and never clones the
+  Project workspace into its own environment — because two copies drift, leak client data into the Bot's resources and break
+  the one-truth rule (D07.P15) — cost if wrong: a Bot cannot work offline from a Project; an explicit export by an
+  authorized member remains possible.
+- **F8 Many Projects, one Bot** — *Contract:* one Bot may hold one active session in each of many Projects at once; each
+  session is bound to its own scope (P24.08), and fair scheduling applies. Halting one Project never blocks the Bot's others.
+
+### 25.3 Project workers
+
+- **F9 Project workers** — *Contract:* a Project owns worker definitions, just as a Bot does (`workers.build`: name,
+  instructions, tools, skills, model tier). Project admins and owners create, edit and remove them. Any planner acting in
+  the Project (a Bot's Project session or the Project's own planner) can delegate to Project workers. A Bot's own workers may
+  also be delegated to inside a Project session; they then run in the Project's scope (F6) and bring only their instructions
+  and skills, never the Bot's secrets or private memory (P24.09c).
+- **F10 Same tools for the planner** — *Contract:* the planner's `Delegate` and `naelao workers list` show both sets, labelled
+  "project" and "own". The delegation contract records which set the worker came from, and its scope is the run's scope.
+
+### 25.4 Executors in workflows
+
+- **F11 Assignable executors** — *Contract:* any workflow step or factory station, in a Project or a Bot, names one executor:
+  a Bot (a planner that may delegate), a Project worker, a Bot worker, or a deterministic service grant (P24.11). Assigning a
+  worker directly skips the planner, so simple steps cost one worker run instead of a planner run plus a worker run. The
+  executor is persisted before dispatch. If its authority lapses (Bot removed, worker deleted, grant revoked), the step pauses
+  with a reason and asks for reassignment; a replacement is never chosen silently.
+
+### 25.5 Shared Project sessions
+
+- **F12 Group session** — *Contract:* a Project session is a group session (D04). Several people and Bots can take part;
+  each Bot run keeps its own run record and attribution (`performer`), the transcript is visible to members by their grant,
+  and each run appears on the Project activity board (D07.P15.d). Writes go through run branches and the checked merge
+  (D07.P15.a–b): two runs editing the same file get a conflict, never a silent overwrite. Interactive control that cannot be
+  shared (a browser being driven, a terminal) is serialized: a second controller waits or gets a busy result (Part 24, P24.09).
+
+### 25.6 Worker computers
+
+- **Today:** a Project has one Naelao-managed Tier 6 container at a time (Tier 6 runtime plan; `sandboxInstanceName` maps
+  every branch to `sandbox:<space>:<project>`). Parallel workers share it with per-run scratch and branch-scoped workspaces.
+  Most worker steps need no container at all: Tier 1 (just-bash) and Tier 2 (isolates) are already per worker and cheap.
+- **Cost facts (Cloudflare pricing page, checked 2026-12-21):** CPU is billed on active use ($0.000020 per vCPU-second);
+  memory ($0.0000025 per GiB-second) and disk are billed on the provisioned size for as long as the instance runs. So separate
+  containers are not free: CPU work costs about the same split or shared, but every running instance pays for its memory
+  and disk, including while its worker waits on the model, which is most of an agent's time. N parallel containers cost
+  roughly N times the memory and disk for their running time, plus N cold starts.
+- **F13 Worker computers (amends the single-allocation rule)** — *Contract:* a Project keeps one primary computer. When a
+  station or task needs a container of its own (long builds, parallel test runs, a desktop, its own browser), the host may
+  start a **worker computer**: a separate container from the Project's approved image, checked out at the worker's run
+  branch, under the same Project scope. Rules:
+  - Each start is reserved through D10 before it starts, against the payer resolved by P24.12, and counts against the
+    Project's and the plan's limits: max worker computers at once per Project and per Space, max lifetime, credits per run.
+    Limits are plan settings (placeholders until D10 sets them: free 0, paid 2, team 6 at once).
+  - A worker computer stops after a short idle time (proposed 2 minutes) and always when its task ends; nothing is left
+    running. It is registered for cleanup and erasure like the primary (Tier 6 plan).
+  - Shared state comes through the platform, not a shared disk: files through the workspace coordinator (publish and read
+    by revision), credentials and logins from the vault (D11.M5) injected at use time, browser sign-ins from the Project's
+    browser profile as a read-only snapshot. A worker computer never writes back to the shared profile; a change to a
+    sign-in goes through a serialized update. Five Projects still never share a browser profile.
+  - The ladder still picks the lowest rung that has every needed capability (execution ladder spec). A worker computer is
+    used only when the step needs a container and the primary is busy or the step asks for isolation.
+- *Ruling R-F13:* add worker computers on demand with plan limits and fast idle stop, rather than one computer per worker
+  always — because agents spend most of their time waiting on the model and memory is billed while a container runs —
+  cost if wrong: some parallel work waits for the primary; raise the plan limit.
+- *Open:* exact plan limits and idle time; whether a worker computer may use a different image size than the primary;
+  desktop (R4) worker computers.
+
+### 25.7 Failure modes
+
+Run stuck on a station (gate fails, fixers exhausted → escalate, never loop); runaway fan-out (goal DAG fan-out caps, credit
+ceiling); posting twice after a retry (effect key, reconcile before replay, P24.11); definition edited mid-run (run keeps its
+version); executor removed mid-run (pause and ask, F11); Bot removed from the Project (its runs stop, Project work stays);
+worker computer orphaned (idle stop and cleanup sweep); two factories editing the same file (checked merge conflict);
+injected text in a fetched page or a post comment steering a station (untrusted data, D14; outward actions still need
+approval); social platform rate limits or bans (respect provider limits; no automated account creation).
+
+### 25.8 Tests
+
+- T0: definition schema with a corpus of invalid definitions; a fixed line runs stations in order and in parallel as
+  declared; a failed gate goes to a fixer, then escalates; a Project session's Read/Write/Bash reach the Project workspace
+  and never the Bot's own (and the reverse); a Bot worker delegated in a Project runs in Project scope without the Bot's
+  secrets; an outward action without a standing rule asks every time; the credit ceiling pauses a run; a worker computer
+  start without a reservation is refused; a worker computer stops when its task ends; a definition change does not alter an
+  in-flight run; a removed executor pauses the step.
+- T2 (staging, test model, tiny prompts): the software factory template completes a 2-milestone fixture repo task with the
+  test gate; the content factory template stops at the person's approval and posts nothing until approved (fixture
+  destination only, never a real account); one Bot in three Projects runs three factories without any cross-Project read;
+  two parallel stations each get a worker computer and both stop within the idle limit.
+- *Metrics:* stations completed per run without escalation, gate catch rate on a seeded bad-output fixture, credits per run,
+  worker-computer idle seconds per run, cross-scope reads (must be 0).
+
+### 25.9 Order
+
+After Part 24 (W3) and D07 planning (W4): (1) F9–F10 Project workers; (2) F11 executors; (3) F1–F4 factory definition and
+runtime on the D09 workflow host; (4) F5 the two templates on staging; (5) F13 worker computers behind a staging flag, then
+plan limits from D10. F6–F8 and F12 are delivered by Part 24 and only verified here. Recorded in the queue; not started.
