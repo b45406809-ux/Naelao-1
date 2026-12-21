@@ -5744,6 +5744,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             workspaceBranch, JSON.stringify({ model: contract.model, role: contract.role, maxTier: contract.maxTier,
               actorId: userId, agentId: workerAgentId, tenantId, spaceId, projectId: projectId ?? null,
               parentDoId: this.ctx.id.toString(),
+              // Where the planner's answer lives, so a worker that finishes after the planner ended its
+              // turn (a worker approval granted later) can publish its receipt to the original chat.
+              chatSessionId: parentThreadId ?? null, plannerAgentId: agentId,
               modelRequirements, filePaths: contract.filePaths ?? [], workerCapabilities: contract.workerCapabilities ?? null,
               workerTools: requestedWorkerTools ?? null, workerSkills: requestedWorkerSkills ?? null,
               runtimeCapability: contract.runtimeCapability ?? null,
@@ -6768,7 +6771,36 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return Response.json({ error_code: "worker_session_inactive" }, { status: 409 });
     }
     if (status === "failed") await this.retireWorkerBranchBestEffort(id, "ended");
+    if (status === "done" || status === "failed") await this.publishLateWorkerReceipt(id, saved, status, output, body.error);
     return Response.json({ ok: true });
+  }
+
+  /**
+   * A worker that was suspended on an approval finishes after the planner already ended its turn with
+   * "waiting on you" (D-086). Nothing is waiting on the receipt, so publish it to the original chat as
+   * one deterministic message, once per worker attempt. Skipped while the planner run is still live
+   * (it will answer itself) and for workers that never had a resumed continuation.
+   */
+  private async publishLateWorkerReceipt(
+    workerId: string, saved: Record<string, unknown>, status: "done" | "failed", output: unknown, error: string | undefined,
+  ): Promise<void> {
+    try {
+      const row = this.ctx.storage.sql.exec<{ parent_run_id: string; resume_run_id: string | null; attempt: number }>(
+        "SELECT parent_run_id,resume_run_id,attempt FROM sub_agents WHERE id=?", workerId).toArray()[0];
+      if (!row?.resume_run_id) return;
+      if (this.liveRuns.has(row.parent_run_id)) return;
+      const sessionId = typeof saved["chatSessionId"] === "string" ? saved["chatSessionId"] : "";
+      const spaceId = typeof saved["spaceId"] === "string" ? saved["spaceId"] : "";
+      const tenantId = typeof saved["tenantId"] === "string" ? saved["tenantId"] : "";
+      const agentId = typeof saved["plannerAgentId"] === "string" ? saved["plannerAgentId"] : "";
+      if (!sessionId || !spaceId || !tenantId || !agentId) return;
+      const text = typeof output === "string" ? output : output === undefined || output === null ? "" : JSON.stringify(output);
+      const message = status === "done"
+        ? `The step you approved has finished.${text.trim() ? `\n\n${text.trim().slice(0, 4000)}` : ""}`
+        : `The step you approved ran, but the worker did not finish: ${String(error ?? "unknown error").slice(0, 500)}`;
+      await this.writeAgentAnswerToSession(sessionId, spaceId, tenantId, message, agentId,
+        { worker_id: workerId, late_worker_receipt: true }, `${row.parent_run_id}:worker:${workerId}:a${row.attempt}`);
+    } catch { /* the worker's own result is already stored; the chat message is a courtesy */ }
   }
 
   private async reportWorkerSessionUpdate(delegation: DelegationContract, update: {

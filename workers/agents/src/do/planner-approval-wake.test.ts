@@ -72,11 +72,12 @@ function buildFixture(hitlStatus: "approved" | "denied") {
 }
 
 /** Seeds the planner's waiting row and the worker's suspended approval, after each DO's real boot schema. */
-async function seedWaitingWorker(f: ReturnType<typeof buildFixture>) {
+async function seedWaitingWorker(f: ReturnType<typeof buildFixture>, chat = false) {
   await f.parent.fetch(new Request("http://agent/fixture-init"));
   await f.child.fetch(new Request("http://agent/fixture-init"));
   f.parentStorage.sql.exec(`INSERT INTO sub_agents (id,parent_run_id,goal,status,configuration_json)
-    VALUES (?,?,?,'awaiting_human_input',?)`, workerId, plannerRunId, "Read heading", JSON.stringify(f.scope));
+    VALUES (?,?,?,'awaiting_human_input',?)`, workerId, plannerRunId, "Read heading",
+    JSON.stringify(chat ? { ...f.scope, chatSessionId: originalChat, plannerAgentId: "planner-agent" } : f.scope));
   f.childStorage.sql.exec(`INSERT INTO suspended_runs (approval_id,run_id,space_id,tenant_id,agent_id,session_id,
     project_id,user_id,caller_role,model,goal,action_name,action_input_json,approval_policy_fingerprint,delegation_json,created_at)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, "approved-browser", "paused-run", f.delegation.spaceId, f.delegation.tenantId,
@@ -166,5 +167,61 @@ describe("planner approval wake", () => {
       .receiveFromSubAgentImpl(workerId);
     expect(received).toMatchObject({ ok: false, status: "awaiting_human_input" });
     expect(f.sendToSpaces, "a denied approval must not publish to the original chat").not.toHaveBeenCalled();
+  });
+
+  // D-086: the planner already ended its turn ("waiting on you"), so nothing waits on the receipt.
+  async function resumeWith(f: ReturnType<typeof buildFixture>, result: Record<string, unknown>) {
+    const run = vi.fn(async (request: Request) => {
+      const body = await request.clone().json() as Record<string, any>;
+      const context = body.context;
+      await f.parentFetch(new Request("http://agent/internal/sub-agents/start-check", {
+        method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant",
+          "x-naelao-internal-token": await mintInternalToken(secret, "tenant") },
+        body: JSON.stringify({ ...f.scope, workerId, parentRunId: context.parent_run_id,
+          attempt: context.worker_attempt, runId: body.runId, resumeAuthorized: context.worker_resume_authorized }),
+      }));
+      return Response.json({ result, trace: [] });
+    });
+    (f.child as unknown as { handleScriptRun: typeof run }).handleScriptRun = run;
+    await f.child.fetch(new Request("http://agent/script/resume", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ approvalId: "approved-browser" }),
+    }));
+  }
+
+  it("publishes the worker receipt to the original chat once when the planner already ended its turn", async () => {
+    const f = buildFixture("approved");
+    await seedWaitingWorker(f, true);
+    await resumeWith(f, { ok: true, output: "Example Domain", tokens_used: 7 });
+    expect(f.sendToSpaces).toHaveBeenCalledTimes(1);
+    const request = f.sendToSpaces.mock.calls[0]![0];
+    expect(new URL(request.url).pathname).toBe("/spaces/space/sessions/original-chat/messages");
+    const body = await request.json() as Record<string, any>;
+    expect(body).toMatchObject({ role: "assistant", agent_id: "planner-agent", client_message_id: `run:${plannerRunId}:worker:${workerId}:a1` });
+    expect(body.content).toContain("Example Domain");
+    // The planner's own answer key is untouched, so the earlier "waiting on you" message and this receipt coexist.
+    expect(body.client_message_id).not.toBe(`run:${plannerRunId}`);
+  });
+
+  it("publishes a failure notice when the approved step ran but the worker failed", async () => {
+    const f = buildFixture("approved");
+    await seedWaitingWorker(f, true);
+    await resumeWith(f, { ok: false, error: "browser crashed", tokens_used: 3 });
+    expect(f.sendToSpaces).toHaveBeenCalledTimes(1);
+    expect((await f.sendToSpaces.mock.calls[0]![0].json() as Record<string, any>).content).toContain("did not finish: browser crashed");
+  });
+
+  it("does not publish while the planner run is still live (it answers itself)", async () => {
+    const f = buildFixture("approved");
+    await seedWaitingWorker(f, true);
+    (f.parent as unknown as { liveRuns: Map<string, unknown> }).liveRuns.set(plannerRunId, { steps: [], updatedAt: Date.now() });
+    await resumeWith(f, { ok: true, output: "Example Domain", tokens_used: 7 });
+    expect(f.sendToSpaces).not.toHaveBeenCalled();
+  });
+
+  it("does not publish when the approval was denied", async () => {
+    const f = buildFixture("denied");
+    await seedWaitingWorker(f, true);
+    await resumeWith(f, { ok: true, output: "must not run", tokens_used: 1 });
+    expect(f.sendToSpaces).not.toHaveBeenCalled();
   });
 });
