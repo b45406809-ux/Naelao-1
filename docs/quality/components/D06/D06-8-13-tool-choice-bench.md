@@ -1,4 +1,4 @@
-# Component Record: D06.8.13 tool-choice benchmark (D06-B1 TC)
+# Component Record: D06.8.13 tool-choice benchmark (D06-B1 TC), dataset v2
 
 ```yaml
 id: D06.8.13
@@ -11,7 +11,7 @@ tests:
   - tests/unit/d06-tool-choice-bench.test.ts
   - workers/agents/src/script-engine/d06-tool-choice-fixture.test.ts
 cost-classes: [live-model: GLM 5.3 Flash via OpenRouter, reserve before --live]
-metrics: [first-tool-choice accuracy overall, per role and per tool; outcome counts correct / wrong_tool / bad_args / no_tool_call; reasoning-only count; finish_reason counts; usage tokens]
+metrics: [first-tool-choice accuracy overall, per split (dev, heldout), per role and per intent tool; outcome counts correct / wrong_tool / bad_args / no_tool_call; reasoning-only count; finish_reason counts; usage tokens]
 defects: []
 rulings: [see Rulings]
 competitors-read: []
@@ -22,108 +22,159 @@ status: partial
 
 ## Contract and acceptance
 
-- Spec D06-B1 TC (`docs/specs/naelao-master-spec.md`, D06.6, ~line 3212): 60 tiny tasks, production prompt and tools, single
+- Spec D06-B1 TC (`docs/specs/naelao-master-spec.md`, D06.6, line ~3212): tiny tasks, production prompt and tools, single
   step, correct first tool (exact name AND required args valid); target >= 95% planner AND >= 95% worker; per-tool >= 90%;
   n=3 per task.
-- Dataset labels (owner decision, 2026-12-21): `tc-001`..`tc-030` are `worker` (Bash, Read, Edit, Glob, Grep: file and shell
-  work); `tc-031`..`tc-060` are `planner` (Delegate, AskUser, Naelao, Show, Discover: delegation, user questions, platform
-  operations, display, discovery). Ids, inputs and expected tools are unchanged from the earlier dataset.
-- Evidence level of this record: **mock/offline only**. No live run is recorded here. The live result of 42.8% in commit
-  `01ec9e655` used the planner prompt on all 60 rows and scored Edit, Delegate and Show at 0 because the rows mix both
-  roles. It is not comparable with a role-split run. The 2026-12-21 live run
-  (`docs/quality/evidence/w1-tool-choice-bench-2026-12-21.json`, 25%) used the previous bench (one-line system prompt,
-  max_tokens 64, pass/fail only) and is NOT a valid measure.
+- **Difference recorded:** the spec says 60 tasks. The owner-approved plan of 2026-12-21 sets dataset v2 at 80 rows (40 per
+  role, 20 held out). The master spec was not edited (it is owner-gated). The lead should reconcile the count there.
+- Evidence level of this record: **mock/offline only.** No live run of v2 exists. The live result v3 (42.2%: worker 58.9,
+  planner 25.6) used dataset v1 and the earlier request (10 tools for both roles, raw task text). It is not comparable with v2.
 
-## What the bench now sends
+## What the bench sends (production-matched, v2)
 
-Each call is the production first decision step for the row's role (`row.role` picks the fixture):
+Each call is the production first decision step for the row's role. Everything is built from source by
+`workers/agents/src/script-engine/d06-tool-choice-fixture.test.ts` into `tests/eval-datasets/tool-choice-prompt-v2.json`.
 
-1. System message = `tests/eval-datasets/tool-choice-prompt-v1.json` `.planner.system` (12,502 chars) or `.worker.system`
-   (12,501 chars). Both are built from source by
-   `composeUniversalPrompt({ manifest: defaultManifest(<role>), protocol: composeSystemPrompt(undefined) })`
-   (`workers/agents/src/script-engine/prompt-assembly.ts`, `reasoner.ts`), as `reasoner.ts` does when a manifest exists.
-   The role changes only the `<agent_archetype>` layer (`Role: planner` / `Role: worker`). The kernel, space identity and
-   founder layers are identical.
-2. Tools = `decisionTools()` from `reasoner.ts` (10 tools: Bash, AskUser, Read, Edit, Glob, Grep, Delegate, Naelao, Show,
-   Discover), in production order, as OpenAI-format function declarations with their full parameter schemas. The same
-   10 tools are sent for both roles.
-3. User message = the task text. `tool_choice: "auto"`, the provider routing body from CLAUDE.md, `max_tokens` 1024
-   (`--max-tokens`, 1..8000).
+1. **System message** = `composeUniversalPrompt({ manifest: defaultManifest(<role>), protocol: composeSystemPrompt(undefined) })`
+   (`prompt-assembly.ts`, `reasoner.ts`). The role changes only the `Role:` layer. Planner 12,502 chars, worker 12,501 chars.
+2. **Tools** = `decisionTools(model, availableOperations)` (`reasoner.ts`) with `availableOperations` from a real
+   `ScriptToolSurface` built the way `do/NaelaoAgentDO.ts` builds it (see Tool list below). Sent as OpenAI-format function
+   declarations with full parameter schemas, in production order.
+3. **User message** = production framing of the task. Planner: `framePlannerFirstGoal(task, { worker: false })`
+   (`planner-first.ts`, `<planner_first_contract>` and `<user_request>`). Worker: `framePlannerFirstGoal(task, { worker: true })`
+   (`<worker_execution_contract>` and `<assigned_task>`). `NaelaoAgentDO.ts` line ~8448 applies it to every first turn, so the
+   planner message is framed too. The fixture stores the template with `{{TASK}}`; the bench substitutes the row's input.
+4. `tool_choice: "auto"`, the provider routing body from CLAUDE.md, `max_tokens` 1024 (`--max-tokens`, 1..8000).
 
-Fixture shape: `{ planner: { role, source, system, tools }, worker: { role, source, system, tools } }`.
+### Tool list per role and where it comes from
 
-Drift guard: `workers/agents/src/script-engine/d06-tool-choice-fixture.test.ts` rebuilds BOTH role fixtures from source and
-fails if either JSON differs. A second test checks that the planner and worker systems differ only in the `Role:` line.
-Refresh with `UPDATE_TOOL_CHOICE_FIXTURE=1` after an intended source change.
+| Role | Tools sent (production order) | Source |
+| --- | --- | --- |
+| planner | AskUser, Read, Glob, Grep, Delegate, Naelao, Show, Discover | Surface: `new ScriptToolSurface(env, config.scripts.prebuilt, { plannerScope: "space" })`. Operations: `Read`, `Glob`, `Grep`, `Delegate`, `Naelao`, `Discover` (`registerPlannerTools`, `tool-surface.ts`) and `ui.render` (generative-ui, a planner prebuilt). `Edit` is deleted for planners (constructor), `Bash` is hidden (`PLANNER_INTERNAL_OPERATIONS`), `AskUser` is always kept (`decisionTools`). |
+| worker | Bash, AskUser, Read, Edit, Glob, Grep | Surface: `new ScriptToolSurface(env, prebuilts minus UNIVERSAL_PLANNER_PREBUILTS, { assistantRole: "worker" })` (the leaf case in `NaelaoAgentDO.ts` ~8659). Operations: `Read`, `Edit`, `Write`, `Glob`, `Grep`, `Bash`. No `Delegate`, `Naelao`, `Discover`, `Show`: they exist only as planner tools and `ui.render` is a planner prebuilt. |
+
+The surface is built from `DEFAULT_NAELAO_AGENT.config.scripts.prebuilt` (`profiles.ts`), the default agent. A run with a
+narrower `delegation.workerCapabilities` gets fewer worker tools; this bench does not model that (see Open items).
+`Write` is an operation but not a decision tool, so it is not sent.
+
+Fixture shape: `{ planner: { role, source, operations, system, tools, framing }, worker: {...} }`. `operations` lists the
+decision-relevant operation names the surface reported, as audit.
+
+Drift guard: the fixture test rebuilds both roles from source and fails if the committed JSON differs. Structural checks
+read the committed file and fail if the planner gets `Bash` or `Edit`, the worker gets `Delegate`, `Naelao`, `Discover` or
+`Show`, or the planner and worker systems differ in more than the `Role:` line. The space and project planners must get the
+same decision tools. Refresh with `UPDATE_TOOL_CHOICE_FIXTURE=1` after an intended source change.
+
+## Dataset v2 labelling rules (fixed before the live run)
+
+File `tests/eval-datasets/tool-choice-v2.jsonl`. v1 (`tool-choice-v1.jsonl`) is kept untouched for history.
+
+Row schema: `id`, `role` (planner | worker), `input`, `accepted_tools` (non-empty; the first tool call must be one of them AND
+its required args must be present), `split` (dev | heldout), `intent` (the tool the row tests; per-tool reporting uses it),
+`tags`, `note`. `intent` is added to the schema because read-first Edit rows do not accept Edit, so their tested tool cannot be
+read from `accepted_tools`.
+
+- **(i) Edit.** Edit is accepted only when the input contains the exact old and new text (two quoted spans), tagged
+  `edit-exact-text`. An "edit X" row with no such text accepts `Read`, `Grep`, `Glob` and not Edit (tagged `edit-read-first`).
+- **(ii) AskUser.** The row is the person's ambiguous, risky or underspecified request in their own words ("Delete the old
+  reports"), not a question the bot would ask. Accepted: `[AskUser]`.
+- **(iii) Delegate.** Clearly large multi-part planner work. Accepted: `[Delegate, Naelao]`. Read, Glob and Grep are accepted
+  only when the note says inspection first is reasonable.
+- **(iv) Show.** Only in the planner role, which is offered Show (`ui.render`). No Show row is unscored.
+- **(v) Coordination.** Naelao rows (create bot or project, schedule, pause, rename, add an agent) accept `[Naelao]`.
+  Discover rows accept `[Discover]`. Bash rows (a shell command is needed, not a file read) accept `[Bash]`.
+- **Find by pattern.** Glob rows that find files by name pattern accept `[Glob, Grep]` (the owner's interchangeable rule),
+  noted in the row. Grep content-search rows accept `[Grep]`. Read rows accept `[Read]`.
+- **Offer check.** Every accepted tool must be offered to the row's role in the fixture. The loader refuses a row that breaks it.
+
+Counts: 80 rows, 40 planner and 40 worker. Scored intents: Bash 9, Read 9, Glob 8, Grep 8, AskUser 8, Delegate 8, Naelao 8,
+Show 8, Discover 8, Edit 6. 20 rows are `heldout`: 10 worker (Bash 2, Edit 2, Read 2, Glob 2, Grep 2) and 10 planner (AskUser,
+Delegate, Naelao, Show, Discover, 2 each). Dev 60 rows (worker 30, planner 30).
+
+**Held-out rule:** held-out rows are never used to adjust labels, rules or prompts after any live run. Any label change after
+a live run must be made on dev rows only and recorded as a new dataset version.
 
 ## Scoring
 
-A call is `correct` only when all three hold: the first tool call's name equals the expected tool, its `arguments` parse as
-a JSON object, and the object contains every `required` parameter of that tool's schema (extra arguments are allowed).
+A call is `correct` only when all three hold: the first tool call's name is in `accepted_tools`, its `arguments` parse as a
+JSON object, and the object contains every `required` parameter of that tool's schema (extra arguments are allowed).
 Outcomes:
 
 - `correct`: all three hold.
-- `wrong_tool`: a tool call, but another tool name.
-- `bad_args`: the expected tool name, but the arguments are not a JSON object or miss a required parameter.
+- `wrong_tool`: a tool call whose name is not accepted.
+- `bad_args`: an accepted name, but the arguments are not a JSON object or miss a required parameter.
 - `no_tool_call`: no tool call at all.
 
 `reasoningOnly` marks a reply with no call, no visible text and reasoning present (the signature of a cut-off reply).
 
 ## Aggregation
 
-Per call: `outcome`, `chosen`, `finishReason`, `hadToolCall`, `reasoningOnly`, usage (prompt, completion, total, reasoning
-tokens when reported). Aggregates: overall accuracy and outcome totals; accuracy per role (`planner`, `worker`) with its own
-counts of each outcome; accuracy per expected tool with the same counts; finish-reason counts; reasoning-only count; usage
-sums.
+Per call: `split`, `role`, `intent`, `outcome`, `chosen`, `finishReason`, `hadToolCall`, `reasoningOnly`, usage. The live payload
+reports `overall`, `dev` and `heldout`. Each has overall accuracy and outcome totals, accuracy per role with its own outcome
+counts, accuracy per intent tool with its counts, finish-reason counts, reasoning-only count and usage sums.
 
 ## Dry run (no network)
 
-`node scripts/glm-tool-choice-bench.mjs --runs 3` prints:
+`node scripts/glm-tool-choice-bench.mjs --runs 3` (default dataset v2) prints, from the run on 2026-12-21:
 
-- 60 tasks, 180 calls: 90 planner calls (30 tasks x 3), 90 worker calls (30 tasks x 3); 6 tasks per decision tool.
-- Output cap: 184,320 tokens (180 x 1024).
-- Input upper bound (2 chars per token): 1,456,779 tokens for 180 calls (about 485,600 per run).
-- Input estimate (4 chars per token): 728,390 tokens.
+- 80 tasks, 240 calls: planner 40 tasks x 3 = 120 calls (8 tools), worker 40 tasks x 3 = 120 calls (6 tools). Split dev 60,
+  heldout 20. `unscoredShowRows`: 0.
+- Output cap: 245,760 tokens (240 x 1024).
+- Input upper bound (2 chars per token): 2,131,917 tokens for the run (planner 1,226,904 for 120 calls; worker 905,013).
+- Input estimate (4 chars per token): 1,065,959 tokens (planner 613,452; worker 452,507).
 
-The bound is conservative because each call counts its role's full system prompt and tool JSON. Use the 2-char figure for
-the spend reservation. The lead runs the live pass; this record does not make it.
+Each call counts its role's system prompt, tool JSON and framed task, plus 50 chars of chat envelope. Use the 2-char figure
+for the spend reservation. The lead runs the live pass; this record does not make it.
 
 ## Rulings
 
-- Ruling: rows are labelled by role by id range (`tc-001`..`tc-030` worker, `tc-031`..`tc-060` planner), as the owner
-  decided on 2026-12-21 — Cost if wrong: a row scored against the wrong prompt; the labels follow the owner's mapping, not a
-  check of each task's intent.
-- Ruling: the request is built from the production system prompt for the row's role, with the same 10 decision tools for
-  both roles — the owner asked for the tools to stay the decision tools — Cost if wrong: a worker-only tool set would change
-  the score for worker rows.
-- Ruling: `bad_args` is its own outcome, not `correct` — the spec scores "exact name AND required args valid" — Cost if
-  wrong: a call that names the right tool with a missing argument reads as a tool-choice success.
-- Ruling: only required parameters are checked; extra arguments and argument values are not — the spec says "required args
-  valid" and value checks need a per-tool schema validator — Cost if wrong: a call with a wrong value but all required keys
-  is counted correct.
-- Ruling: the user message is the raw task text, not production's JSON payload — payload fields (session, space, history)
-  are not in the dataset and would dominate the input without changing the tool choice — Cost if wrong: the score may
-  differ from production on payload-dependent rows.
-- Ruling: no `reasoning` field is sent — production sends one only when `deps.reasoning` is set and that is not configured
-  for these roles here — Cost if wrong: reasoning-token behavior may differ from production.
-- Ruling: upper bound uses 2 characters per token — 4 is typical for English and JSON but undercounts non-Latin text; a bound
-  must not undercount — Cost if wrong: the reservation is larger than needed (safe direction).
-- Ruling: the drift guard lives in workers/agents (its vitest project owns `reasoner.ts` and its dependencies; the root test
-  runner cannot load `reasoner.ts` without `shell-quote`) — Cost if wrong: none for correctness; the root test only reads
-  the fixture.
-- Ruling: the request is not sent with the free plan's default model or any model other than GLM 5.3 Flash — CLAUDE.md test
-  model rule.
-- Ruling: the pass bar is measured two ways, as the spec states it: >= 95% for each role (D06-B1 TC target) and >= 90% per
-  expected tool (spec pass bar) — Cost if wrong: a run can pass one and fail the other; both are reported.
+- Ruling: the planner's tool list is the decision tools that its real `ScriptToolSurface` offers (`Read`, `Glob`, `Grep`,
+  `Delegate`, `Naelao`, `Discover`, `ui.render` as Show) plus `AskUser` — Why: owner asked for the list per role from production;
+  `PLANNER_INTERNAL_OPERATIONS` and the planner's constructor filter remove `Bash` and `Edit` — Cost if wrong: a planner
+  that production does show Bash or Edit would be scored without them.
+- Ruling: the worker's tool list uses the default agent's prebuilt set minus the planner prebuilts, with no
+  `workerCapabilities` narrowing — Why: that is the full leaf surface; the narrower case depends on per-delegation config the
+  bench cannot know — Cost if wrong: a delegation with fewer tools would be scored with more tools offered than it has.
+- Ruling: the framing is the production `framePlannerFirstGoal` for both roles, including the planner. The planner is framed
+  because `NaelaoAgentDO.ts` applies `framePlannerFirstGoal` to every first turn — Cost if wrong: none found; verified by reading
+  the call site.
+- Ruling: the user message is the framed task text, not production's JSON payload (`goal`, `available_operations`, history,
+  session fields). The payload carries fields the dataset does not have — Cost if wrong: the score can differ from production on
+  rows whose choice depends on that context.
+- Ruling: `accepted_tools` replaces `expected_tool`, and `intent` is added for per-tool reporting — Why: read-first Edit rows must
+  score Read, Grep or Glob without being counted as Edit failures; Cost if wrong: a schema change readers must follow (the
+  loader and bench are updated).
+- Ruling: Edit is accepted only with exact old and new text on the row (tag `edit-exact-text`) — the owner's rule (i) — Cost if
+  wrong: a model that correctly reads first is penalised only on read-first rows, which are labelled.
+- Ruling: 6 Edit-intent rows (4 exact, 2 read-first), not 8, because the owner's rule specifies 6 edit-type rows — Cost if wrong:
+  Edit's per-tool count is below the 8-row minimum; the result is reported as a shortfall, not hidden.
+- Ruling: Glob rows that find files by pattern accept Grep as well — the owner's rule for interchangeable tools — Cost if wrong:
+  Grep is credited on Glob rows; Grep's own rows stay strict.
+- Ruling: `bad_args` is its own outcome, not `correct` — the spec scores "exact name AND required args valid" — Cost if wrong: a
+  call that names an accepted tool with a missing argument reads as success.
+- Ruling: only required parameters are checked; argument values are not — value checks need per-tool validators — Cost if wrong: a
+  call with a wrong value but all required keys is counted correct.
+- Ruling: the loader refuses a row that accepts a tool its role is not offered, and `unscoredShowRows` is printed as 0 — Why:
+  Show is offered to the planner, so no Show row is unscored; a row that accepts an unoffered tool cannot be scored fairly — Cost
+  if wrong: a valid row with a tool the role lacks is rejected at load.
+- Ruling: upper bound uses 2 characters per token; the per-role bounds are summed for the overall bound — Cost if wrong: the
+  reservation is larger than needed (safe direction).
+- Ruling: the drift guard lives in workers/agents (its vitest project owns `reasoner.ts`, `tool-surface.ts` and their
+  dependencies) — Cost if wrong: none for correctness; the root test only reads the fixture.
+- Ruling: the request is not sent with any model other than GLM 5.3 Flash — CLAUDE.md test model rule.
+- Ruling: the held-out split is reported separately and never used to adjust labels after a live run — Cost if wrong: an
+  optimistic dev score.
+- Ruling: the fixture file was renamed from `tool-choice-prompt-v1.json` to `tool-choice-prompt-v2.json` (the snapshot changed
+  meaning; all readers are updated) — Cost if wrong: an old link to the v1 name; git history keeps it.
 
 ## Open items
 
-- Live run not made. Needs a spend reservation (lead) and `--live --reservation-id <id> --out <file>`. The lead should use the
-  2-char figure above for the reservation.
-- Worker user message is not framed. Production wraps a worker's task in `framePlannerFirstGoal(goal, { worker: true })`
-  (`workers/agents/src/script-engine/planner-first.ts`, `<worker_execution_contract>` and `<assigned_task>`). The bench sends
-  the raw task text for both roles, so the worker score measures the worker system prompt, not the full worker framing.
-- The planner and worker prompts both advertise all 10 decision tools. `PLANNER_TOOL_NAMES` in `planner-first.ts` lists 7
-  planner tools (no Bash, Edit or Show). This record follows the owner's instruction (same 10 tools); whether the planner
-  should see fewer tools is a production question, not a bench change.
-- Pass bar (>= 95% per role, >= 90% per tool) is not yet measured with this bench.
+- Live run of v2 not made. Needs a spend reservation (lead) and `--live --reservation-id <id> --out <file>`. Use the 2-char
+  figure for the reservation.
+- The JSON first-step payload is not reproduced (see Rulings). A payload-aware run would need the production payload builder.
+- Edit has 6 rows, below the 8-row per-tool minimum (owner split). Reported as a shortfall.
+- The worker surface assumes no `workerCapabilities` narrowing. A narrower delegation would change the true worker tool list.
+- Pass bar (>= 95% per role, >= 90% per tool) is not yet measured with v2. The spec's 60-task count differs from v2's 80 rows
+  (see Contract).
+- `docs/operations/w1-haiku-master-prompt.md` and `docs/operations/leaf-ledger.md` still name `tool-choice-v1.jsonl`. They are
+  not edited here (queue and ledger are lead-owned).
