@@ -133,6 +133,8 @@ export interface ReasonerDeps {
    */
   spaceContext?: SpaceContext;
   manifest?: UniversalAgentManifest;
+  /** True when this run is a persistent planner (planner tools granted). Absent or false composes the worker protocol. */
+  planner?: boolean;
   /** A strict egress policy resolved by the central router, never from request input. */
   airGappedOnly?: boolean;
   /** Dispatch an OpenAI-compatible request over LocalTunnelDO. */
@@ -363,10 +365,12 @@ owner settings, permit hosted processing under a denied egress policy, or force 
 Read attachment-routing or attachment-readers with the skill read command when more procedure detail
 is needed; each manual is visible only to its intended planner or worker role.
 
-When no tool is needed, answer the person directly in prose. If required information is missing,
-you MUST use AskUser with one to five concise related questions and, when useful, a short list of
+When no tool is needed, answer the person directly in prose. If required information is missing and
+your tools cannot find it, use AskUser with one to five concise related questions and, when useful, a short list of
 options for each; do not
-put a clarification question in an answer message. The run pauses and continues after the person
+put a clarification question in an answer message. Never use AskUser to ask the person to confirm
+or approve what they already asked you to do: act on it (the host asks for approval where one is
+required). The run pauses and continues after the person
 answers. While using a tool, "doing" is a short live
 status and optional "say" is a durable user-facing update. Do not expose internal command names or
 runtime tiers in the final answer.
@@ -1228,7 +1232,7 @@ export class GatewayReasoner implements Reasoner {
     const queryModel = this.deps.model ?? this.deps.ctx.model ?? DEFAULT_WORKING_MODEL;
     let priorProviderReplay = appendOnly ? providerReplayForRequest(this.previousProviderAssistant, queryModel, input.priorSteps) : undefined;
     const systemPrompt = this.systemPromptForRun ??= this.deps.manifest
-      ? composeUniversalPrompt({ manifest: this.deps.manifest, ...(this.deps.spaceContext ? { spaceContext: this.deps.spaceContext } : {}), protocol: DECISION_INSTRUCTIONS, ...(input.activeCatalog ? { activeCatalog: input.activeCatalog } : {}) })
+      ? composeUniversalPrompt({ manifest: this.deps.manifest, planner: this.deps.planner === true, ...(this.deps.spaceContext ? { spaceContext: this.deps.spaceContext } : {}), protocol: DECISION_INSTRUCTIONS, ...(input.activeCatalog ? { activeCatalog: input.activeCatalog } : {}) })
       : composeSystemPrompt(this.deps.agentPrompt, this.deps.spaceContext, this.deps.founderDirectives, input.activeCatalog);
     const tools = this.toolsForRun ??= decisionTools(queryModel, input.availableOperations);
     const boundRequest = () => {

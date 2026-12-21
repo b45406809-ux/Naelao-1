@@ -21,7 +21,7 @@ const manifest: UniversalAgentManifest = {
 
 describe("Batch 04 universal kernel", () => {
   it("compiles the four generic prompt layers in deterministic order", () => {
-    const prompt = composeUniversalPrompt({ manifest, spaceContext: { name: "Research Space", setup_status: "complete" } });
+    const prompt = composeUniversalPrompt({ manifest, planner: true, spaceContext: { name: "Research Space", setup_status: "complete" } });
     const tags = ["universal_operating_kernel", "space_identity", "agent_archetype", "founder_custom_directives"];
     expect(tags.map((tag) => prompt.indexOf(`<${tag}>`))).toEqual([...tags.map((tag) => prompt.indexOf(`<${tag}>`))].sort((a, b) => a - b));
     expect(prompt).toContain("Ask before external changes.");
