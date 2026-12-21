@@ -24,9 +24,11 @@ describe("mid-run transcript auto compaction", () => {
         usage: { prompt_tokens: 10, completion_tokens: 5 },
       });
     });
+    // D06.8.11: compaction belongs to the append-only transcript; digest builds none.
     const reasoner = new GatewayReasoner({
       apiKey: "", gateway: { openRouterApiKey: "k" }, fetcher: fetcher as unknown as typeof fetch,
       ctx: { spaceId: "s", model: GLM }, model: GLM, openRouterCapabilityEvidence: EVIDENCE,
+      messageLayout: "append_only",
     } as never);
 
     const steps: Array<{ name: string; params: Record<string, unknown>; ok: boolean; output?: unknown }> = [];

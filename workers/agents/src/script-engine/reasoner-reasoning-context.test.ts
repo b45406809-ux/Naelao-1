@@ -24,12 +24,14 @@ describe("OpenRouter reasoning metadata continuity", () => {
       { choices: [{ message: { role: "assistant", content: null, tool_calls: [{ type: "function", function: { name: "answer", arguments: JSON.stringify({ text: "done" }) } }] } }], usage: { prompt_tokens: 3, completion_tokens: 2 } },
     ];
     const fetcher = vi.fn(async () => Response.json(responses[fetcher.mock.calls.length - 1]));
+    // D06.8.11: this test pins provider-turn replay, which only the append-only layout does.
     const reasoner = new GatewayReasoner({
       apiKey: "",
       gateway: { openRouterApiKey: "test-key" },
       ctx: { spaceId: "space", agentId: "bot", model },
       model,
       openRouterCapabilityEvidence: evidence,
+      messageLayout: "append_only",
       fetcher: fetcher as unknown as typeof fetch,
     } as never);
 

@@ -65,8 +65,22 @@ import {
   type ProviderAssistantMessage,
 } from "../shared/ai-client.js";
 
+/**
+ * D06.8.11 `REASONER_MESSAGE_LAYOUT`: how each call's messages are assembled.
+ *  - `append_only`: static context message, then the replayed assistant/tool pairs of this run, then the tail.
+ *  - `digest`: every call is one user message carrying the full JSON payload; no provider turns are replayed.
+ */
+export type ReasonerMessageLayout = "append_only" | "digest";
+
+/** Resolves the raw `REASONER_MESSAGE_LAYOUT` value. Unset, unknown or misspelt values mean `digest`. */
+export function resolveReasonerMessageLayout(value: unknown): ReasonerMessageLayout {
+  return value === "append_only" || value === "append" ? "append_only" : "digest";
+}
+
 export interface ReasonerDeps {
   gateway: GatewayOpts;
+  /** Raw `REASONER_MESSAGE_LAYOUT` value, resolved by `resolveReasonerMessageLayout`. Absent = `digest`. */
+  messageLayout?: string;
   /** Host-owned transport override for isolated deterministic integration tests. Production callers
    * leave this unset and use the configured Cloudflare/provider endpoint. */
   fetcher?: typeof globalThis.fetch;
@@ -1202,14 +1216,17 @@ export class GatewayReasoner implements Reasoner {
     });
     // Kept whole so a mid-run transcript compaction can start again from a fresh first-step payload.
     const fullUserContent = userContent;
-    if (this.staticContextCaptured) {
+    // D06.8.11: `digest` never splits static context out and never replays provider turns.
+    const messageLayout = resolveReasonerMessageLayout(this.deps.messageLayout);
+    const appendOnly = messageLayout === "append_only";
+    if (appendOnly && this.staticContextCaptured) {
       const payload = JSON.parse(userContent) as Record<string, unknown>;
       for (const key of STATIC_RUN_CONTEXT_FIELDS) delete payload[key];
       userContent = JSON.stringify(payload);
     }
 
     const queryModel = this.deps.model ?? this.deps.ctx.model ?? DEFAULT_WORKING_MODEL;
-    let priorProviderReplay = providerReplayForRequest(this.previousProviderAssistant, queryModel, input.priorSteps);
+    let priorProviderReplay = appendOnly ? providerReplayForRequest(this.previousProviderAssistant, queryModel, input.priorSteps) : undefined;
     const systemPrompt = this.systemPromptForRun ??= this.deps.manifest
       ? composeUniversalPrompt({ manifest: this.deps.manifest, ...(this.deps.spaceContext ? { spaceContext: this.deps.spaceContext } : {}), protocol: DECISION_INSTRUCTIONS, ...(input.activeCatalog ? { activeCatalog: input.activeCatalog } : {}) })
       : composeSystemPrompt(this.deps.agentPrompt, this.deps.spaceContext, this.deps.founderDirectives, input.activeCatalog);
@@ -1240,7 +1257,8 @@ export class GatewayReasoner implements Reasoner {
       // Start a fresh transcript instead: the tail payload still carries this run's steps
       // (recent ones in full, older ones folded by `compactSteps`), and the static context is
       // re-sent once so its own optional fields can be trimmed to fit.
-      if (!(error instanceof Error) || !error.message.startsWith("reasoner_fixed_prompt_exceeds_context_budget")
+      // `digest` builds no transcript, so there is nothing to compact: it fails closed like the first step.
+      if (!appendOnly || !(error instanceof Error) || !error.message.startsWith("reasoner_fixed_prompt_exceeds_context_budget")
         || this.requestMessagesForRun.length === 0) throw error;
       this.requestMessagesForRun = [];
       this.staticContextCaptured = false;
@@ -1253,7 +1271,7 @@ export class GatewayReasoner implements Reasoner {
       boundedContext = boundRequest();
     }
     const boundedPayload = JSON.parse(boundedContext.user) as Record<string, unknown>;
-    if (!this.staticContextCaptured) {
+    if (appendOnly && !this.staticContextCaptured) {
       const staticContext: Record<string, unknown> = {};
       for (const key of STATIC_RUN_CONTEXT_FIELDS) {
         if (Object.prototype.hasOwnProperty.call(boundedPayload, key)) {
@@ -1270,9 +1288,11 @@ export class GatewayReasoner implements Reasoner {
         ? [{ type: "text" as const, text: JSON.stringify(boundedPayload) }, { type: "image_url" as const, image_url: { url: perception.imageUrl } }]
         : JSON.stringify(boundedPayload),
     };
-    const requestMessages = this.requestMessagesForRun.length
-      ? [...this.requestMessagesForRun, ...(repairBad === undefined && priorProviderReplay ? [priorProviderReplay.message, ...priorProviderReplay.toolResults] : []), tailMessage]
-      : [this.staticContextMessage!, tailMessage];
+    const requestMessages = !appendOnly
+      ? [tailMessage]
+      : this.requestMessagesForRun.length
+        ? [...this.requestMessagesForRun, ...(repairBad === undefined && priorProviderReplay ? [priorProviderReplay.message, ...priorProviderReplay.toolResults] : []), tailMessage]
+        : [this.staticContextMessage!, tailMessage];
     const query: {
       model: string;
       max_tokens: number;
@@ -1300,7 +1320,8 @@ export class GatewayReasoner implements Reasoner {
         responseFormat = { type: "json_object" };
       }
     }
-    this.requestMessagesForRun = query.messages.map(message => ({ ...message }));
+    // Only the append-only layout keeps a transcript to replay; `digest` keeps none.
+    this.requestMessagesForRun = appendOnly ? query.messages.map(message => ({ ...message })) : [];
 
     // Dynamic models are admitted at /agent/run using the active Space key's fresh public
     // catalog snapshot. Carry that non-secret evidence all the way to dispatch and re-check it

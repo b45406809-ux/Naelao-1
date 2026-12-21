@@ -21,7 +21,8 @@ describe("D06.M2.8 cache-friendly request layout", () => {
       }
       return Response.json({ choices: [{ message: { content: JSON.stringify({ action: "answer", text: "done" }) }, finish_reason: "stop" }], usage: { prompt_tokens: 2, completion_tokens: 1 } });
     });
-    const reasoner = new GatewayReasoner({ apiKey: "", gateway: { openRouterApiKey: "test-only" }, ctx: { spaceId: "space", agentId: "agent", model }, model, openRouterCapabilityEvidence: evidence, fetcher });
+    // D06.8.11: this test pins the append-only layout, which is no longer the default.
+    const reasoner = new GatewayReasoner({ apiKey: "", gateway: { openRouterApiKey: "test-only" }, ctx: { spaceId: "space", agentId: "agent", model }, model, openRouterCapabilityEvidence: evidence, fetcher, messageLayout: "append_only" });
     const goal = "Read the notes";
     await reasoner.decide({ goal, level: "L2", sessionId: "run-cache-1", snapshot: { step: 1 }, candidates: [], availableOperations: [] } as never);
     await reasoner.decide({ goal, level: "L2", sessionId: "run-cache-1", snapshot: { step: 2 }, candidates: [], availableOperations: [], priorSteps: [{ name: "Bash", params: { commands: "cat notes.txt" }, ok: true, output: "notes" }] } as never);
