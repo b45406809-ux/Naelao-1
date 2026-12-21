@@ -6825,6 +6825,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * fails closed with the usual message. Returns true when a continuation was started (the caller then
    * skips the courtesy receipt). Exactly one continuation per worker attempt.
    */
+  /** Keeps best-effort background work alive past the response; without a request context it just runs. */
+  private keepAlive(work: Promise<unknown>): void {
+    const ctx = this.ctx as { waitUntil?: (p: Promise<unknown>) => void };
+    if (typeof ctx.waitUntil === "function") ctx.waitUntil(work);
+    else void work.catch(() => undefined);
+  }
+
   private async continueParkedPlanner(
     workerId: string, saved: Record<string, unknown>, status: "done" | "failed", output: unknown, error: string | undefined,
   ): Promise<boolean> {
@@ -8588,12 +8595,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           ...(body.workspaceBranch ? { branch: body.workspaceBranch } : {}) }
       : null;
     let boardTrace: TraceStep[] | undefined;
-    if (boardOptions) this.ctx.waitUntil(writeSessionActivity(boardOptions, { state: "running" }));
+    if (boardOptions) this.keepAlive(writeSessionActivity(boardOptions, { state: "running" }));
     // D07.P14: this run supersedes any earlier run in the same chat session, so worker requests
     // an earlier run left parked can no longer resume into it and close now.
     if (!continuation && !isSubAgent && sessionId && this.env.HITL_APPROVAL_DO) {
       const hitl = this.env.HITL_APPROVAL_DO.get(this.env.HITL_APPROVAL_DO.idFromName(`hitl:${spaceId}`));
-      this.ctx.waitUntil(hitl.fetch(new Request("http://hitl/supersede-worker-requests", {
+      this.keepAlive(hitl.fetch(new Request("http://hitl/supersede-worker-requests", {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ session_id: sessionId, before: runStartedIso }),
       })).then((r) => r.body?.cancel()).catch(() => undefined));
@@ -9984,7 +9991,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const ownSuspended = this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM suspended_runs WHERE run_id = ? AND status IN ('suspended','resuming')", runId)
           .toArray()[0] as { n?: number } | undefined;
         const parkedItems = this.waitingWorkerRunIds().length + Number(ownSuspended?.n ?? 0);
-        this.ctx.waitUntil(writeSessionActivity(boardOptions, { state: parkedItems > 0 ? "parked" : "finished", pendingItems: parkedItems,
+        this.keepAlive(writeSessionActivity(boardOptions, { state: parkedItems > 0 ? "parked" : "finished", pendingItems: parkedItems,
           ...(boardTrace ? { trace: boardTrace } : {}) }));
       }
       // A finished planner run leaves no one to consume its workers' open questions/approvals.
