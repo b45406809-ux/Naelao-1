@@ -1194,7 +1194,7 @@ export class ScriptToolSurface {
       // refused ordinary `python3 x.py` on a Tier-5 Project before the shell could run it.
       const route = name === "Bash" && this.env.justBashEnabled
         ? { tier: 1 as ExecutionTier, engine: EXECUTION_ENGINES[1], reason: "just_bash" }
-        : name === "Bash" ? await classifyExecutionRouteWithSentry(mutationIntent, this.env.fastDecision).catch((error: unknown) => {
+        : name === "Bash" ? await classifyExecutionRouteWithSentry(mutationIntent, this.env.fastDecision, { justBash: this.env.justBashEnabled === true }).catch((error: unknown) => {
         // just-bash reads full bash; the Bash op itself escalates when the script needs more than Tier 1.
         if (this.env.justBashEnabled && isLegacyShellSyntaxError(error)) return { tier: 1 as ExecutionTier, engine: EXECUTION_ENGINES[1], reason: "just_bash" };
         throw error;

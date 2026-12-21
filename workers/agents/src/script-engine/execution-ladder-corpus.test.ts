@@ -14,6 +14,11 @@ const corpus = shellCompatCorpus as { cases: CompatCase[] };
 const MAX_CLASSIFIER_THROWS = 0;
 /** Corpus cases routed above Tier 1. Baseline 95 (60 literal `$(`/arithmetic admissions, 35 unknown commands). */
 const MAX_TIER6_CASES = 35;
+/**
+ * D08.8.4 ruling (b), just-bash active. Measured 2026-12-21: 10 (all `set -e; if false; then …; fi`, the
+ * `if`/`then`/`fi` control flow is not in the just-bash command set). Target was ≤ 6 (2 % of 300); not yet met.
+ */
+const MAX_TIER6_CASES_JUST_BASH = 10;
 
 function classifyCorpus() {
   const throwing: string[] = [];
@@ -60,5 +65,13 @@ describe("Execution Ladder AST classifier over the shell-compat corpus (D08.8.4)
   it("tier-6 route count over the corpus is a ratchet that may only go down", () => {
     const { tier6 } = classifyCorpus();
     expect(tier6).toBeLessThanOrEqual(MAX_TIER6_CASES);
+  });
+
+  it("with just-bash active the tier-6 route count is a ratchet that may only go down (target 2% = 6, not yet met)", () => {
+    let tier6 = 0;
+    for (const item of corpus.cases) {
+      if (classifyExecutionRoute(item.command, { justBash: true }).tier > 1) tier6++;
+    }
+    expect(tier6).toBeLessThanOrEqual(MAX_TIER6_CASES_JUST_BASH);
   });
 });

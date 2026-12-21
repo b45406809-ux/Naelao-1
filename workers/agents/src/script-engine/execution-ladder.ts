@@ -58,6 +58,18 @@ export function requiresNativeCompilation(command: string): boolean {
 }
 
 const LOCAL_VIRTUAL_COMMANDS = new Set(["cat", "head", "tail", "grep", "sed", "awk", "find", "jq", "diff", "sort", "uniq", "wc", "pwd", "echo", "printf", "ls", "true", "false", "touch", "rm", "cp", "mv", "naelao"]);
+/**
+ * D08.8.4 ruling (b): commands only the just-bash shell implements (`set` is a builtin there; yq/tar/zip/unzip are
+ * its registered extras). The production virtual-posix shell cannot run them, so they are Tier 1 only when
+ * just-bash is the active shell.
+ */
+export const JUST_BASH_EXTRA_COMMANDS: ReadonlySet<string> = new Set(["set", "yq", "tar", "zip", "unzip"]);
+const JUST_BASH_VIRTUAL_COMMANDS: ReadonlySet<string> = new Set([...LOCAL_VIRTUAL_COMMANDS, ...JUST_BASH_EXTRA_COMMANDS]);
+
+export interface ExecutionRouteOptions {
+  /** True only when the just-bash shell is the active Tier 1 shell (`JUST_BASH_ENABLED`). Default false. */
+  justBash?: boolean;
+}
 
 /**
  * Tier-1 fallback for shapes the legacy subset parser cannot read (glob words, `NAME=( … )` array
@@ -65,7 +77,7 @@ const LOCAL_VIRTUAL_COMMANDS = new Set(["cat", "head", "tail", "grep", "sed", "a
  * blanked first so quoted `make` is not a command; any subshell, process substitution, background `&`,
  * or non-plain command word returns false and the caller keeps the conservative Tier 6 route.
  */
-function onlyVirtualCommandsInUnparsedShell(command: string): boolean {
+function onlyVirtualCommandsInUnparsedShell(command: string, localNames: ReadonlySet<string> = LOCAL_VIRTUAL_COMMANDS): boolean {
   let scrubbed = "";
   let quote: string | undefined;
   let escaped = false;
@@ -84,7 +96,7 @@ function onlyVirtualCommandsInUnparsedShell(command: string): boolean {
     while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]!)) words.shift();
     if (!words.length) continue;
     const name = words[0]!;
-    if (!/^[A-Za-z0-9._-]+$/.test(name) || !LOCAL_VIRTUAL_COMMANDS.has(name)) return false;
+    if (!/^[A-Za-z0-9._-]+$/.test(name) || !localNames.has(name)) return false;
   }
   return true;
 }
@@ -117,7 +129,8 @@ export function blankPureArithmeticExpansions(command: string): string {
 }
 
 /** Classifies ordinary shell intent without revealing tier mechanics to the model. */
-export function classifyExecutionRoute(command: string): { tier: ExecutionTier; engine: ExecutionEngine; reason: string } {
+export function classifyExecutionRoute(command: string, options: ExecutionRouteOptions = {}): { tier: ExecutionTier; engine: ExecutionEngine; reason: string } {
+  const localNames = options.justBash === true ? JUST_BASH_VIRTUAL_COMMANDS : LOCAL_VIRTUAL_COMMANDS;
   let parsed: ReturnType<typeof parseShell>;
   try { parsed = parseShell(command); }
   catch (error) {
@@ -128,7 +141,7 @@ export function classifyExecutionRoute(command: string): { tier: ExecutionTier; 
       // A `$(` inside a quoted heredoc body is literal (D08.M1.a ruling a). Only the body is blanked; any
       // `$(` left outside it still fails the virtual-command check and stays Tier 6.
       const blanked = blankPureArithmeticExpansions(blankQuotedHeredocBodies(command));
-      if (blanked !== command && onlyVirtualCommandsInUnparsedShell(blanked))
+      if (blanked !== command && onlyVirtualCommandsInUnparsedShell(blanked, localNames))
         return { tier: 1, engine: EXECUTION_ENGINES[1], reason: "virtual_posix" };
       return { tier: 6, engine: EXECUTION_ENGINES[6], reason: "dynamic_execution_admission_required" };
     }
@@ -136,7 +149,7 @@ export function classifyExecutionRoute(command: string): { tier: ExecutionTier; 
     // command word is a virtual-POSIX builtin they stay Tier 1; anything else is admitted at Tier 6
     // rather than failing the classifier.
     if (error instanceof Error && error.message.startsWith("unsupported_shell_operator:")) {
-      return onlyVirtualCommandsInUnparsedShell(blankQuotedHeredocBodies(command))
+      return onlyVirtualCommandsInUnparsedShell(blankQuotedHeredocBodies(command), localNames)
         ? { tier: 1, engine: EXECUTION_ENGINES[1], reason: "virtual_posix" }
         : { tier: 6, engine: EXECUTION_ENGINES[6], reason: "unparsed_shell_admission_required" };
     }
@@ -147,7 +160,7 @@ export function classifyExecutionRoute(command: string): { tier: ExecutionTier; 
     const name = argv[0];
     if (!name) continue;
     let route: typeof selected;
-    if (LOCAL_VIRTUAL_COMMANDS.has(name)) route = { tier: 1, reason: "virtual_posix" };
+    if (localNames.has(name)) route = { tier: 1, reason: "virtual_posix" };
     else if (name === "workflow" || name === "schedule") route = { tier: 3, reason: "durable_workflow" };
     else if (name === "browse") route = argv.some((arg) => ["--screenshot", "--pdf", "--visual"].includes(arg)) ? { tier: 5, reason: "visual_browser" } : { tier: 4, reason: "dom_browser" };
     else if (name === "see") route = { tier: 5, reason: "on_demand_vision" };
@@ -169,9 +182,10 @@ export function classifyExecutionRoute(command: string): { tier: ExecutionTier; 
  */
 export async function classifyExecutionRouteWithSentry(
   command: string,
-  sentry?: Pick<FastDecisionGateway, "noul">
+  sentry?: Pick<FastDecisionGateway, "noul">,
+  options: ExecutionRouteOptions = {}
 ): Promise<{ tier: ExecutionTier; engine: ExecutionEngine; reason: string; sentry?: { provider: "openrouter"; confidence?: number; model?: string } }> {
-  const baseline = classifyExecutionRoute(command);
+  const baseline = classifyExecutionRoute(command, options);
   if (!sentry || baseline.tier === 6 || baseline.reason === "command_capability_discovery_required" || baseline.tier === 1) return baseline;
   try {
     const decision = await sentry.noul({
