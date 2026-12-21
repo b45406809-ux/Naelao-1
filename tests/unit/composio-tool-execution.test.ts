@@ -13,6 +13,7 @@ import { join } from "node:path";
 import mcpHubWorker from "../../workers/mcp-hub/src/index.js";
 import { mintInternalToken } from "@naelao/http";
 import { createFakeD1 } from "../stubs/d1-sqlite.js";
+import { meteringBillingWorker, meteringBillingWorkerDown } from "../helpers/platform-metering.js";
 
 const PLATFORM_SECRET = "test-platform-secret";
 const PLATFORM_COMPOSIO_KEY = "naelao-platform-composio-key";
@@ -41,6 +42,7 @@ function makeEnv(overrides: Record<string, unknown> = {}) {
     PLATFORM_SECRET,
     COMPOSIO_API_KEY: PLATFORM_COMPOSIO_KEY,
     PLATFORM_DB: db,
+    BILLING_WORKER: meteringBillingWorker(),
     ...overrides,
   };
 }
@@ -200,5 +202,21 @@ describe("composio tool execution — real v3 API shape", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { tools: unknown[] };
     expect(body.tools).toEqual([]);
+  });
+
+  it("denies a platform-key call with 503 metering_unavailable and never reaches Composio when metering is down (D11.M3.3)", async () => {
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+      return Response.json({ data: { id: 42 }, error: null, successful: true });
+    }) as typeof fetch;
+
+    const env = makeEnv({ BILLING_WORKER: meteringBillingWorkerDown() });
+    await seedComposioServer(env, "srv-metering");
+
+    const res = await callTool(env, "srv-metering", "GITHUB_CREATE_ISSUE", { repo: "x", title: "y" });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error_code: "metering_unavailable" });
+    expect(calls).toHaveLength(0);
   });
 });

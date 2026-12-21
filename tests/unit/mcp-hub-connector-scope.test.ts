@@ -134,6 +134,6 @@ describe("mcp-hub tools/call — the real x-naelao-user-id header reaches buildA
       execCtx
     );
     expect(res.status).toBe(200);
-    expect(capturedBody).toEqual({ on_behalf_of_user_id: "member-42" });
+    expect(capturedBody).toEqual({ on_behalf_of_user_id: "member-42", target_url: "https://mail.example.com" });
   });
 });

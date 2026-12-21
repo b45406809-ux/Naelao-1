@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, it, expect, beforeEach } from "vitest";
 import credentialsWorker, { type CredentialsEnv, generateCredentialToken } from "../../workers/credentials/src/index.js";
 import { createFakeD1 } from "../stubs/d1-sqlite.js";
+import { assertCredentialMigrationsComplete, credentialMigrationSql } from "../helpers/credential-migrations.js";
 import { mintInternalToken } from "@naelao/http";
 
 // Credential hierarchy (CLAUDE.md open follow-up): per-user (default) + per-space (shared) +
@@ -12,18 +11,9 @@ import { mintInternalToken } from "@naelao/http";
 // matters because the table never existed in any prior migration (a pre-existing gap closed
 // alongside the hierarchy).
 
-const MIGRATION_SQL = readFileSync(
-  join(__dirname, "../../infra/migrations/0040_space_credentials.sql"),
-  "utf8"
-);
-const SHARING_MIGRATION_SQL = readFileSync(
-  join(__dirname, "../../infra/migrations/0069_credential_sharing_and_product_tier.sql"),
-  "utf8"
-);
-const PROJECT_BOUND_CREDENTIALS_SQL = readFileSync(
-  join(__dirname, "../../infra/migrations/0082_project_bound_credentials.sql"),
-  "utf8"
-);
+// All credential-table migrations (0040 create, 0069/0082/0351 alters), applied in order via the
+// shared helper so this fixture cannot drift from the worker's column set again.
+const CREDENTIAL_MIGRATIONS = credentialMigrationSql();
 // Minimal stand-in for the real `spaces` table (see infra/migrations/0003_spaces.sql +
 // 0034_space_hierarchy.sql) — only the columns resolveCredential's product-root walk actually
 // reads. Full spaces-table migration coverage lives in create-space-record.test.ts and friends.
@@ -53,7 +43,7 @@ const SPACES_STUB_SQL = `
 const execCtx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
 
 function makeEnv(): CredentialsEnv & { PLATFORM_DB: unknown; ANALYTICS: unknown } {
-  const fakeDb = createFakeD1([SPACES_STUB_SQL, MIGRATION_SQL, SHARING_MIGRATION_SQL, PROJECT_BOUND_CREDENTIALS_SQL]);
+  const fakeDb = createFakeD1([SPACES_STUB_SQL, ...CREDENTIAL_MIGRATIONS]);
   fakeDb.db.exec("INSERT INTO orgs (id, status) VALUES ('tenant-1', 'active')");
   const analytics = { writeDataPoint() {} };
   return {
@@ -108,6 +98,12 @@ async function req(
     ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
   });
 }
+
+describe("credential migration fixture", () => {
+  it("covers every migration that alters space_credentials (no drift from the worker's columns)", () => {
+    expect(() => assertCredentialMigrationsComplete()).not.toThrow();
+  });
+});
 
 describe("credential hierarchy", () => {
   let env: ReturnType<typeof makeEnv>;

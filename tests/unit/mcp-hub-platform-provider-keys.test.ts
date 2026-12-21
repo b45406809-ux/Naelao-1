@@ -4,6 +4,7 @@ import { join } from "node:path";
 import mcpHubWorker from "../../workers/mcp-hub/src/index.js";
 import { mintInternalToken } from "@naelao/http";
 import { createFakeD1 } from "../stubs/d1-sqlite.js";
+import { meteringBillingWorker } from "../helpers/platform-metering.js";
 
 // Spec G-BF01/G-BF02 (Appendix BF, universal-tools doctrine): provider-backed connectors
 // (Composio/Pipedream) are PLATFORM-KEYED — Naelao holds ONE provider key as a Workers Secret
@@ -41,6 +42,7 @@ function makeEnv(overrides: Record<string, unknown> = {}) {
     ENVIRONMENT: "test",
     PLATFORM_SECRET,
     PLATFORM_DB: db,
+    BILLING_WORKER: meteringBillingWorker(),
     ...overrides,
   };
 }

@@ -8,6 +8,7 @@ import { mintInternalToken } from "@naelao/http";
 import { decryptAuthenticated, encryptAuthenticated, generateDek } from "../../packages/crypto/src/index.js";
 import credentialWorker, { generateCredentialToken, type CredentialsEnv } from "../../workers/credentials/src/index.js";
 import { createVaultProxy } from "../../workers/agents/src/script-engine/vault-proxy.js";
+import { credentialMigrationSql } from "../helpers/credential-migrations.js";
 
 interface SqliteDatabase {
   exec(sql: string): void;
@@ -41,8 +42,8 @@ function sqlite(path: string, mode: string, sql: string, values: unknown[] = [])
   return result.stdout.trim() ? JSON.parse(result.stdout) as unknown : null;
 }
 const here = dirname(fileURLToPath(import.meta.url));
-const migrationFiles = ["0040_space_credentials.sql", "0069_credential_sharing_and_product_tier.sql", "0082_project_bound_credentials.sql"];
-const migrationSql = migrationFiles.map((file) => readFileSync(join(here, "../../infra/migrations", file), "utf8"));
+// Every credential-table migration in apply order (shared helper; see tests/helpers/credential-migrations.ts).
+const migrationSql = credentialMigrationSql();
 const spaceSchema = `
   CREATE TABLE orgs (id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'active');
   INSERT INTO orgs (id, status) VALUES ('tenant-step05', 'active');

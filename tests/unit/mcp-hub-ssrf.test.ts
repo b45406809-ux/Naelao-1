@@ -4,6 +4,7 @@ import { join } from "node:path";
 import mcpHubWorker from "../../workers/mcp-hub/src/index.js";
 import { mintInternalToken } from "@naelao/http";
 import { createFakeD1 } from "../stubs/d1-sqlite.js";
+import { meteringBillingWorker } from "../helpers/platform-metering.js";
 
 // S0.5: validateMcpUrl was a literal hostname/IP blocklist with NO DNS resolution — a
 // DNS-rebinding attack (register a public-IP hostname, then repoint its DNS to
@@ -189,7 +190,7 @@ describe("mcp-hub Phase P — Composio/Pipedream provider routing", () => {
   function makeEnvP(overrides: Record<string, unknown> = {}) {
     const db = createFakeD1(MIGRATIONS);
     for (const id of ["space-1", "space-p", "space-a"]) void db.prepare("INSERT INTO spaces (id, tenant_id, spacetype_id, name) VALUES (?, 'tenant-1', 'type-1', ?)").bind(id, id).run();
-    return { ENVIRONMENT: "test", PLATFORM_SECRET, PLATFORM_DB: db, ...overrides };
+    return { ENVIRONMENT: "test", PLATFORM_SECRET, PLATFORM_DB: db, BILLING_WORKER: meteringBillingWorker(), ...overrides };
   }
 
   it("registers a Composio connector and stores connector_provider + provider_connection_id", async () => {
