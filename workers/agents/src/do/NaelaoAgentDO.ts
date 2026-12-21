@@ -8633,6 +8633,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     engineEnv.workerTokenBudget = typeof requestedWorkerBudget === "number" && Number.isSafeInteger(requestedWorkerBudget) && requestedWorkerBudget > 0
       ? Math.min(requestedWorkerBudget, MAX_SUB_AGENT_BUDGET_TOKENS)
       : getPlanLimits("free").max_worker_tokens;
+    if (boardOptions) engineEnv.projectSessionsRead = () => readSessionBoard(boardOptions);
     engineEnv.runId = runId;
     const executionController = new AbortController();
     this.executionControllers.set(runId, executionController);

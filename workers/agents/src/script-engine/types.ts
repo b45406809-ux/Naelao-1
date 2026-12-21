@@ -1066,6 +1066,8 @@ export interface ScriptEngineEnv {
   workspaceRevisionRead?: (input: { path: string; revision: number }) => Promise<{
     revision: number; sha256: string | null; bytes: Uint8Array | null; contentType?: string; deleted: boolean;
   } | null>;
+  /** D07.P15.d.1: the activity-board rows this person may see, read at call time. Null when the board cannot be read. */
+  projectSessionsRead?: () => Promise<Array<import("./session-notifications.js").NoticeRow> | null>;
   /** Trusted per-run reservation for a bounded persistent-planner excerpt response. */
   consumePlannerExcerptBudget?: (maxBytes: number) => boolean | Promise<boolean>;
   /** Project-scoped writer critical section shared with the explicit legacy migration barrier. */

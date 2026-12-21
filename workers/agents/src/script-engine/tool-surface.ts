@@ -758,7 +758,7 @@ export class ScriptToolSurface {
     if (builtins.length) rows.push(`Preconfigured skills: ${builtins.map(skill => skill.name).join(", ")}.`);
     rows.push("Virtual CLI namespaces: avos chore, ext:, auto:. Discover or read a role-matched skill for details.");
     if (this.plannerScope === "space") rows.push("Scope: Space assistant routes bounded work to Projects or specialists.");
-    else if (this.plannerScope === "project") rows.push("Scope: Project assistant leads this Project and delegates bounded work.");
+    else if (this.plannerScope === "project") rows.push("Scope: Project assistant leads this Project and delegates bounded work. Other sessions in this Project: `naelao project sessions list` (read-only; say so to the person before assigning a path another running session touched).");
     else if (this.assistantRole === "project_specialist") rows.push("Scope: named Project specialist; execute only assigned work.");
     else rows.push("Scope: worker; execute only the assigned task and listed capabilities.");
     return rows.join("\n").slice(0, 2_200);

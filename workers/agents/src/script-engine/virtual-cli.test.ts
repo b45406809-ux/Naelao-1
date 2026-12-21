@@ -42,6 +42,12 @@ describe("VirtualCliDispatcher", () => {
       operation: "thread.list_project_agents", params: { query: "invoice reconciliation" },
     });
   });
+  it("maps `naelao project sessions list` to the read-only board operation", () => {
+    expect(interceptPlatformCli("naelao project sessions list")).toEqual({ operation: "project_journal.list_sessions", params: {} });
+    expect(interceptPlatformCli("naelao project sessions")).toEqual({ operation: "project_journal.list_sessions", params: {} });
+    expect(() => interceptPlatformCli("naelao project sessions ask x")).toThrow("usage: naelao project sessions list");
+  });
+
   it("parses an exact Project decision lookup and rejects broad or invalid selectors", () => {
     expect(interceptPlatformCli("naelao project decision decision-42 --revision 3")).toEqual({
       operation: "project_journal.read_decision", params: { decision_id: "decision-42", revision: 3 },

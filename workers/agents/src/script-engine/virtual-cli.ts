@@ -105,6 +105,11 @@ function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispat
     throw new Error("usage: naelao project agents [list|consult|delegate] ...");
   }
 
+  if (words[1] === "project" && words[2] === "sessions") {
+    if ((words[3] ?? "list") !== "list" || words.length > 4) throw new Error("usage: naelao project sessions list");
+    return { operation: "project_journal.list_sessions", params: {} };
+  }
+
   if (words[1] === "project" && words[2] === "decision") {
     const { positional, body } = bodyAndFlags(words.slice(3));
     const decisionId = positional[0] ?? body.decision_id;
@@ -144,7 +149,7 @@ function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispat
     };
   }
 
-  throw new Error("usage: naelao project agents list|consult|delegate or naelao worker <worker_id> <operation>");
+  throw new Error("usage: naelao project agents list|consult|delegate, naelao project sessions list or naelao worker <worker_id> <operation>");
 }
 
 /** Recover JSON flags before shell tokenization removes JSON's inner quotes. */

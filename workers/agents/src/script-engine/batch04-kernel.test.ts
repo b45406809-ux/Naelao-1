@@ -107,6 +107,8 @@ describe("Batch 04 universal kernel", () => {
     expect(isPlannerOperationAllowed("project", "project_journal.read_workspace_excerpt")).toBe(true);
     expect(isPlannerOperationAllowed("space", "project_journal.read_workspace_excerpt")).toBe(false);
     expect(isPlannerOperationAllowed("project", "project_journal.read_decisions")).toBe(false);
+    expect(isPlannerOperationAllowed("project", "project_journal.list_sessions")).toBe(true);
+    expect(isPlannerOperationAllowed("space", "project_journal.list_sessions")).toBe(false);
     expect(isPlannerOperationAllowed("project", "Read")).toBe(true); // NPR8: planner Read is the read-only planner tool
     expect(isPlannerOperationAllowed("space", "Edit")).toBe(false);
     expect(isPlannerOperationAllowed("project", "Edit")).toBe(false);
