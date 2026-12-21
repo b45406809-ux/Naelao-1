@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
+import { FINISHED_RETENTION_MS, SESSION_ACTIVITY_MIGRATION_SQL, STALLED_AFTER_MS, boardText, deleteSessionActivity, listVisibleSessionActivity,
+  parseSessionActivity, upsertSessionActivity } from "./session-activity.js";
+
+const fresh = () => { const storage = createDOStorage(); storage.sql.exec(SESSION_ACTIVITY_MIGRATION_SQL); return storage.sql as never; };
+const write = (over: Record<string, unknown> = {}) => {
+  const parsed = parseSessionActivity({ session_id: "s1", kind: "chat", owner_user_id: "alice", visibility: "project", goal_line: "Fix the title",
+    state: "running", touched_paths: ["a.md"], ...over });
+  if (!parsed.ok) throw new Error(parsed.error);
+  return parsed.value;
+};
+const alice = { userId: "alice", allowPresence: false };
+const bob = { userId: "bob", allowPresence: false };
+
+describe("D07.P15.d.1 session activity board", () => {
+  it("replaces a session's row in place and bumps the revision only on a real change", () => {
+    const sql = fresh();
+    const first = upsertSessionActivity(sql, "p1", write(), 1000);
+    expect(first).toEqual({ revision: 1, changed: true });
+    expect(upsertSessionActivity(sql, "p1", write(), 2000)).toEqual({ revision: 1, changed: false });
+    expect(upsertSessionActivity(sql, "p1", write({ touched_paths: ["a.md", "b.md"] }), 3000)).toEqual({ revision: 2, changed: true });
+    expect(listVisibleSessionActivity(sql, "p1", alice, 3000).rows).toHaveLength(1);
+  });
+
+  it("shows a private chat to its owner in full and hides it from others unless presence is allowed, never with its goal line", () => {
+    const sql = fresh();
+    upsertSessionActivity(sql, "p1", write({ visibility: "private", goal_line: "Secret plan" }), 1000);
+    expect(listVisibleSessionActivity(sql, "p1", alice, 1000).rows[0]).toMatchObject({ goal_line: "Secret plan", own: true });
+    expect(listVisibleSessionActivity(sql, "p1", bob, 1000).rows).toEqual([]);
+    const seen = listVisibleSessionActivity(sql, "p1", { userId: "bob", allowPresence: true }, 1000).rows[0]!;
+    expect(seen).toMatchObject({ private: true, own: false, touched_paths: ["a.md"] });
+    expect(seen).not.toHaveProperty("goal_line");
+    expect(seen).not.toHaveProperty("owner_user_id");
+  });
+
+  it("shows heartbeat and project-visible rows to every member", () => {
+    const sql = fresh();
+    upsertSessionActivity(sql, "p1", write({ session_id: "hb", kind: "heartbeat", owner_user_id: null, goal_line: "Daily check" }), 1000);
+    expect(listVisibleSessionActivity(sql, "p1", bob, 1000).rows[0]).toMatchObject({ kind: "heartbeat", goal_line: "Daily check" });
+  });
+
+  it("marks a silent running row as stalled and drops finished rows after retention", () => {
+    const sql = fresh();
+    upsertSessionActivity(sql, "p1", write(), 1000);
+    expect(listVisibleSessionActivity(sql, "p1", alice, 1000 + STALLED_AFTER_MS + 1).rows[0]!.state).toBe("stalled");
+    upsertSessionActivity(sql, "p1", write({ session_id: "s2", state: "finished" }), 1000);
+    expect(listVisibleSessionActivity(sql, "p1", alice, 1000 + FINISHED_RETENTION_MS + 1).rows.map((r) => r.session_id)).toEqual(["s1"]);
+  });
+
+  it("deleting a session removes its row and bumps the revision", () => {
+    const sql = fresh();
+    upsertSessionActivity(sql, "p1", write(), 1000);
+    expect(deleteSessionActivity(sql, "p1", "s1")).toEqual({ revision: 2, removed: true });
+    expect(deleteSessionActivity(sql, "p1", "s1")).toEqual({ revision: 2, removed: false });
+    expect(listVisibleSessionActivity(sql, "p1", alice, 2000).rows).toEqual([]);
+  });
+
+  it("keeps boards apart", () => {
+    const sql = fresh();
+    upsertSessionActivity(sql, "p1", write(), 1000);
+    expect(listVisibleSessionActivity(sql, "p2", alice, 1000).rows).toEqual([]);
+  });
+
+  it("scrubs secrets and control characters, bounds text and paths, and refuses malformed or ownerless chat rows", () => {
+    expect(boardText(`token AKIA${"ABCDEFGHIJKLMNOP"}\nnext`, 120)).toBe("token [redacted] next");
+    expect(boardText("x".repeat(500), 120)).toHaveLength(120);
+    const many = parseSessionActivity({ session_id: "s", kind: "heartbeat", visibility: "project", state: "running", touched_paths: Array.from({ length: 40 }, (_, i) => `f${i}`) });
+    expect(many.ok && many.value.touchedPaths).toHaveLength(20);
+    expect(parseSessionActivity({ session_id: "s", kind: "chat", visibility: "project", state: "running" })).toEqual({ ok: false, error: "chat_requires_owner" });
+    expect(parseSessionActivity({ session_id: "bad id", kind: "chat", visibility: "private", state: "running" })).toEqual({ ok: false, error: "invalid_session_id" });
+    expect(parseSessionActivity({ session_id: "s", kind: "other", visibility: "private", state: "running" })).toEqual({ ok: false, error: "invalid_kind" });
+  });
+});

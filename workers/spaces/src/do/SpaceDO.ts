@@ -7,6 +7,7 @@ import { parseScratchpadCiphertext } from "@naelao/agent-sdk";
 import { parseArtifactLinters, lintArtifact } from "@naelao/agent-sdk";
 import { normalizeWorkspacePath } from "../../../agents/src/script-engine/workspace-paths.js";
 import { DurableObject } from "cloudflare:workers";
+import { SESSION_ACTIVITY_MIGRATION_SQL, deleteSessionActivity, listVisibleSessionActivity, parseSessionActivity, upsertSessionActivity } from "./session-activity.js";
 import { applyMigrations, execute, queryAll, queryOne, validateMigrationSequence } from "@naelao/db";
 import { AUDIT_LIST_DEFAULT, AUDIT_LIST_MAX, getLimits as getWorkerLimits, getUserPreferences as getWorkerUserPreferences, listAudit as listWorkerPreferenceAudit, putLimits as putWorkerLimits, putUserPreferences as putWorkerUserPreferences, validateLimitsBody, validateUserPreferencesBody } from "./worker-preferences-store.js";
 import { clearProjectMemoryHold, getProjectMemoryHold, backfillLegacyDeletionTombstones, hasPendingProjectMemoryTombstones, markProjectDeleted, PROJECT_MEMORY_RETENTION_DAYS, setProjectMemoryHold, sweepDeletedProjectMemory } from "./project-memory-retention.js";
@@ -4145,6 +4146,12 @@ const MIGRATIONS: Migration[] = [
     up: `ALTER TABLE projects ADD COLUMN entity_type TEXT NOT NULL DEFAULT 'bot' CHECK (entity_type IN ('bot','shared_project'));
       CREATE INDEX IF NOT EXISTS idx_projects_entity_type ON projects(space_id, entity_type);`,
   },
+  {
+    // D07.P15.d.1: the project/bot activity board, one row per session plus a per-board revision counter.
+    version: 194,
+    description: "session_activity: project activity board rows and revision counter (D07.P15.d.1)",
+    up: SESSION_ACTIVITY_MIGRATION_SQL,
+  },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -7896,6 +7903,26 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       );
       if (method === "DELETE" && projFactIdMatch?.[1] && projFactIdMatch?.[2])
         return this.deleteProjectFact(projFactIdMatch[1], projFactIdMatch[2], url.searchParams);
+
+      // D07.P15.d.1: the activity board. Internal callers only (this DO is reached through HMAC-checked
+      // routes); the reader's identity and the project's presence policy come from the caller's checked view.
+      const boardMatch = url.pathname.match(/^\/projects\/([^/]+)\/session-activity$/);
+      if (boardMatch?.[1] && method === "PUT") {
+        const parsed = parseSessionActivity(await request.json().catch(() => null));
+        if (!parsed.ok) return Response.json({ error_code: "bad_request", message: parsed.error }, { status: 400 });
+        return Response.json(upsertSessionActivity(this.ctx.storage.sql as never, boardMatch[1], parsed.value, Date.now()));
+      }
+      if (boardMatch?.[1] && method === "DELETE") {
+        const sessionId = url.searchParams.get("session_id") ?? "";
+        if (!/^[A-Za-z0-9._:-]{1,160}$/.test(sessionId)) return Response.json({ error_code: "bad_request", message: "invalid_session_id" }, { status: 400 });
+        return Response.json(deleteSessionActivity(this.ctx.storage.sql as never, boardMatch[1], sessionId));
+      }
+      if (boardMatch?.[1] && method === "GET") {
+        const viewerId = url.searchParams.get("viewer_id") ?? "";
+        if (!/^[A-Za-z0-9._:-]{1,160}$/.test(viewerId)) return Response.json({ error_code: "bad_request", message: "invalid_viewer_id" }, { status: 400 });
+        return Response.json(listVisibleSessionActivity(this.ctx.storage.sql as never, boardMatch[1],
+          { userId: viewerId, allowPresence: url.searchParams.get("presence") === "1" }, Date.now()));
+      }
 
       const projFabricBriefMatch = url.pathname.match(
         /^\/projects\/([^/]+)\/memory\/fabric\/brief$/
