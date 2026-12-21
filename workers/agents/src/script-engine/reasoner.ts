@@ -133,6 +133,8 @@ export interface ReasonerDeps {
    */
   spaceContext?: SpaceContext;
   manifest?: UniversalAgentManifest;
+  /** True when this run is a persistent planner (planner tools granted). Absent or false composes the worker protocol. */
+  planner?: boolean;
   /** A strict egress policy resolved by the central router, never from request input. */
   airGappedOnly?: boolean;
   /** Dispatch an OpenAI-compatible request over LocalTunnelDO. */
@@ -1228,7 +1230,7 @@ export class GatewayReasoner implements Reasoner {
     const queryModel = this.deps.model ?? this.deps.ctx.model ?? DEFAULT_WORKING_MODEL;
     let priorProviderReplay = appendOnly ? providerReplayForRequest(this.previousProviderAssistant, queryModel, input.priorSteps) : undefined;
     const systemPrompt = this.systemPromptForRun ??= this.deps.manifest
-      ? composeUniversalPrompt({ manifest: this.deps.manifest, ...(this.deps.spaceContext ? { spaceContext: this.deps.spaceContext } : {}), protocol: DECISION_INSTRUCTIONS, ...(input.activeCatalog ? { activeCatalog: input.activeCatalog } : {}) })
+      ? composeUniversalPrompt({ manifest: this.deps.manifest, planner: this.deps.planner === true, ...(this.deps.spaceContext ? { spaceContext: this.deps.spaceContext } : {}), protocol: DECISION_INSTRUCTIONS, ...(input.activeCatalog ? { activeCatalog: input.activeCatalog } : {}) })
       : composeSystemPrompt(this.deps.agentPrompt, this.deps.spaceContext, this.deps.founderDirectives, input.activeCatalog);
     const tools = this.toolsForRun ??= decisionTools(queryModel, input.availableOperations);
     const boundRequest = () => {

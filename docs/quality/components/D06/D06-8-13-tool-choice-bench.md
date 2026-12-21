@@ -236,6 +236,23 @@ for the spend reservation. The lead runs the live pass; this record does not mak
 - Ruling: the fixture file was renamed from `tool-choice-prompt-v1.json` to `tool-choice-prompt-v2.json` (the snapshot changed
   meaning; all readers are updated) — Cost if wrong: an old link to the v1 name; git history keeps it.
 
+## Step 1 prompt split (W1 close-out, 2026-12-21)
+
+Code-only change (no spend, no labels touched). Evidence for the cause: `docs/quality/evidence/w1-tool-choice-bench-v5-c4-askuser-2026-12-21.json`.
+
+- `composeUniversalPrompt` takes `planner: boolean`. The planner block (`PLANNER_COORDINATION_LINES` + `PLANNER_FIRST_PROTOCOL`)
+  is appended only when it is true. Otherwise the short `WORKER_PROTOCOL` is appended. The kernel keeps only role-neutral lines.
+- Production sets the flag from the same predicate that grants planner scope: `!executionTurn` in `NaelaoAgentDO.ts`, passed to
+  `assembleUniversalAgent` and to `ReasonerDeps.planner`.
+- Kernel line: "Read a known path directly; search only when you do not know where something is."
+- Planner protocol: delegation rule ("A large request is not ambiguous"), narrowed AskUser rule, and the Show data-in-hand rule.
+- The fixture `tests/eval-datasets/tool-choice-prompt-v2.json` was regenerated. System prompt size, chars/4 against HEAD:
+  planner 3,183 to 3,332 tokens (+149); worker 3,183 to 1,904 (-1,279). With the framing template, the planner first step is
+  4,466 to 4,751 (+285) and the worker 3,248 to 1,969 (-1,279). The worker framing is unchanged at 263 chars.
+- Tests: `workers/agents/src/script-engine/prompt-role-split.test.ts` (new, 9 tests). The planner-versus-worker invariant in
+  `d06-tool-choice-fixture.test.ts` was changed on purpose (see Rulings).
+- Labels, `tool-choice-v2.jsonl` and the bench script are unchanged. No live run was made. The gate still applies to Step 3.
+
 ## Open items
 
 - Live run of v2 not made. Needs a spend reservation (lead) and `--live --reservation-id <id> --out <file>`. Use the 2-char

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { composeSystemPrompt, decisionTools } from "./reasoner";
-import { composeUniversalPrompt, defaultManifest } from "./prompt-assembly";
+import { composeUniversalPrompt, defaultManifest, PLANNER_COORDINATION_LINES, WORKER_PROTOCOL } from "./prompt-assembly";
 import { framePlannerFirstGoal, PLANNER_FIRST_PROTOCOL, PLANNER_TOOL_NAMES } from "./planner-first";
 import { ScriptToolSurface } from "./tool-surface";
 import { DEFAULT_NAELAO_AGENT } from "./profiles";
@@ -42,7 +42,7 @@ function availableOperationsFor(role: Role, scope: "space" | "project" = "space"
  * agent_archetype layer ("Role: <role>"). */
 function productionFixtureFromSource(role: Role) {
   const availableOperations = availableOperationsFor(role);
-  const system = composeUniversalPrompt({ manifest: defaultManifest(role), protocol: composeSystemPrompt(undefined) });
+  const system = composeUniversalPrompt({ manifest: defaultManifest(role), planner: role === "planner", protocol: composeSystemPrompt(undefined) });
   const tools = decisionTools(MODEL, availableOperations).map((tool) => ({
     type: "function",
     function: { name: tool.name, description: tool.description, parameters: tool.parameters },
@@ -110,11 +110,17 @@ describe("D06.8.13 production first-step fixture", () => {
     expect(worker.framing.template).not.toContain("<user_request>");
   });
 
-  it("the planner and worker systems differ only in the role layer, so a drift in either source is caught separately", () => {
+  // W1 close-out Step 1 changed this invariant on purpose: the planner gets its protocol block and the worker gets
+  // WORKER_PROTOCOL. Otherwise the two systems still differ only in the role layer and that block.
+  it("the planner and worker systems differ only in the role layer and the role protocol block, so a drift in either source is caught separately", () => {
     const { planner, worker } = committed();
     expect(planner.system).toContain("Role: planner");
     expect(worker.system).toContain("Role: worker");
-    expect(planner.system.replace("Role: planner", "Role: worker")).toBe(worker.system);
+    const escapeXml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const plannerBlock = escapeXml(`${PLANNER_COORDINATION_LINES}\n\n${PLANNER_FIRST_PROTOCOL}`);
+    expect(planner.system).toContain(plannerBlock);
+    expect(worker.system).toContain(escapeXml(WORKER_PROTOCOL));
+    expect(planner.system.replace("Role: planner", "Role: worker").replace(plannerBlock, escapeXml(WORKER_PROTOCOL))).toBe(worker.system);
   });
 });
 
