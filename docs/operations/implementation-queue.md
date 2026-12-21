@@ -4199,3 +4199,5 @@ Prepared an isolated branch `codex/w2-d01-review` from exact fetched base `3e773
 
 
 - CI fix (2026-12-21): CI failed on `9fb153a0f` (18 root tests). Causes: (1) the board client's two service-binding fetches were untraced, tripping the D19.8.4 ratchet — now sent through `withTrace`, baseline not raised; (2) `this.ctx.waitUntil` is absent in the root test fakes — new `keepAlive` helper runs the work directly when there is no request context; (3) the inventory (`externals.json`) was stale. Root suite 4190/4190 after the fix, agents suite 3337 passed. Lesson: also run `pnpm exec vitest run --config tests/vitest.config.ts` before pushing worker changes.
+
+- Spec (owner direction 2026-12-21): master spec D22.M7.6 added — instant, native-feeling microapps on the canvas (widget first, shared kit, preload/keep-alive; sandboxed component-tree rendering later behind spike D22.W16b), Ruling R-M7-4. Widgets stay JSON with no code (R-M7-1 unchanged). Not yet scheduled into a wave; candidate leaves for the D22 wave.

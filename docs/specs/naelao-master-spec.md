@@ -1677,6 +1677,51 @@ D22.M7 Roster sidebar, canvas tabs and native widgets (owner direction 2026-12-1
   same pattern serves any microapp: the owner installs the microapp, grants it to the project, and adds or asks for widgets.
   *Tests:* T2 on staging with a fixture microapp: install template → widgets show fixture data; fire `payment.succeeded` → feed
   updates; press Withdraw → approval card, no money moves until approved (fixture ledger).
+- **D22.M7.6 Instant, native-feeling microapps on the canvas** (owner direction 2026-12-21, after OpenAI's "Intelligent UI"
+  write-up) — *Context:* ChatGPT draws each answer from components already built into its app: the model writes Markdown, JSX
+  and JavaScript against OpenAI's own components, a server compiler turns it into a program, a client sandbox runs it, and mobile
+  draws native views. Nothing loads per answer, which is why it looks native and instant. Turning it on first more than doubled
+  their server CPU; profiling with parallel coding agents brought the extra cost to a low single-digit percentage by launch
+  (OpenAI's own figures, no workload numbers published, UNVERIFIED independently). Naelao's native widgets (M7.3) already work
+  the same way for data; microapps are slow because each is its own page that downloads and starts its own code.
+  *Contract:* widgets stay JSON with no code (R-M7-1). Microapps stay as they are (their own code, own sandbox, D15), and are made
+  to feel native and instant in four steps, the first three in scope now:
+  - **(a) Widget first.** A microapp placed on the canvas shows as a native JSON widget (its summary view, from the microapp's
+    declared tools and events through M7.3) drawn at once by the shell. The full microapp loads only when the person opens it.
+    A microapp can declare one or more summary widgets in its manifest; without one, the canvas shows its name, icon and last
+    snapshot. *Tests:* T0 manifest summary widget validates through the M7.3 schema; T2 a canvas with three microapps paints
+    every tile with no microapp page loaded (network log shows no microapp bundle until a tile is opened).
+  - **(b) One kit, one look.** A microapp SDK ships the same components, tokens, fonts and colour modes as the shell (including
+    No colour, M7.4), served from one immutable, long-cached URL shared by all microapps, so the shared code downloads once and
+    a microapp looks like part of Naelao. Microapps may use their own UI; the kit is the default in templates and the generator.
+    *Tests:* T2 second microapp open fetches no kit bytes (cache hit); T2 axe pass on the kit components in each colour mode.
+  - **(c) Open instantly.** Preload a microapp when its tile is visible or hovered (bounded: at most 2 preloads at once, none on
+    metered or save-data connections), show its last snapshot or skeleton while it starts, and keep it alive in the background
+    when the person switches tabs (at most 3 alive per canvas; the oldest is suspended, not reloaded, when possible). Preload
+    never grants anything: grants and approvals apply at open exactly as today (D14, D07.P13). *Tests:* T2 open-to-interactive
+    p75 ≤ 300 ms for a preloaded kit microapp on the staging fixture (proposed); T2 tab switch back keeps state without reload;
+    T0 a preloaded but unopened microapp makes no tool call.
+  - **(d) Native rendering for microapps (later, gated by spike D22.W16b).** The OpenAI pattern applied to microapps: the
+    microapp's logic runs in a sandbox (a Web Worker in the browser or a D08 Tier 2 isolate) and returns a component tree in the
+    M7.3 / spike-D22.W16a format, which the shell draws with its own components. The microapp never injects DOM, so it opens
+    instantly, matches the theme and could later render as native mobile views. Actions still go through named tools and the
+    action gate. Not started until the spike passes; microapps that need full custom UI keep their page either way.
+  *Failure modes:* summary widget source down (M7.3 stale state, never a wrong number); preload storms on a large canvas (cap
+  above, rate limit per Space); a kept-alive microapp keeps running timers (suspended after 5 min hidden, proposed); kit version
+  drift (the kit URL is versioned; microapps pin a major version).
+  *Metrics:* canvas first paint with N microapps (N = 1, 3, 6), microapp open-to-interactive p50/p75, kit bytes per open, CPU per
+  canvas view.
+- *Ruling R-M7-4:* microapps get "widget first, shared kit, preload and keep-alive" now, and the sandboxed component-tree
+  renderer (M7.6.d) only after spike D22.W16b — because (a)–(c) remove most waiting at little cost, while (d) is the largest
+  change and OpenAI's own version first doubled server CPU — cost if wrong: microapps feel slower than ChatGPT's answers until
+  (d) lands.
+- *Spike D22.W16b (gate before M7.6.d, after D22.W16a):* port the Money fixture microapp (M7.5) to run its logic in a Web Worker
+  and in a Tier 2 isolate, returning a component tree drawn by the shared renderer. Record: (1) open-to-interactive against the
+  page version; (2) CPU per open and per update on client and server, against the page version (fail if server CPU per canvas
+  view rises more than 10 %, proposed); (3) bundle bytes per microapp; (4) every action still goes through named tools and the
+  action gate; (5) hostile trees (unknown components, huge trees, markup in text) fall back to the error tile; (6) no network
+  access from the sandbox except the granted tool API; (7) which of the Money app's screens cannot be expressed as a tree (they
+  stay page-based). Record results in `docs/quality/microapp-native-spike.md`. Model-free.
 - *Ruling R-M7-1:* widgets are JSON over a fixed component registry, not custom UI code — because it keeps them fast and safe and
   the same renderer already serves `ui.render` — cost if wrong: unusual layouts need a microapp page instead.
 - *Ruling R-M7-2:* the three-tab cap, the 30 s minimum refresh and the 16 KB definition limit are proposed placeholders — cost if
@@ -1697,6 +1742,7 @@ D22.M7 Roster sidebar, canvas tabs and native widgets (owner direction 2026-12-1
   adoption; fail on 3, 4, 5, 7, 8 or 9 needs a fix or wrapper plan recorded before proceeding. Record results in
   `docs/quality/widget-renderer-spike.md` with package versions, commit and date. No live model call is needed (model-free).
 - *Open:* renderer choice depends on spike D22.W16a; licences unconfirmed.
+- *Open:* M7.6.d depends on spike D22.W16b; the microapp manifest field for summary widgets and the kit's package name are not defined yet.
 - *Open:* the microapp tool and event exposure contract ("MCP v2") is not defined in code yet; see D11 and D15 (`MicroAppDO.ts`).
 
 **D22.3 Competitors and inspirations**
