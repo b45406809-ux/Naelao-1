@@ -98,6 +98,53 @@ describe("D06.8.13 tool-choice dataset v2", () => {
     for (const row of readFirst) expect(row.accepted_tools).toEqual(expect.arrayContaining(["Read", "Grep", "Glob"]));
   });
 
+  it("v3: exact-text Edit rows accept [Edit, Read], and a read-first Edit row never accepts Edit", () => {
+    const exact = rows.filter((row) => row.intent === "Edit" && row.tags.includes("edit-exact-text"));
+    expect(exact).toHaveLength(4);
+    for (const row of exact) expect(row.accepted_tools, row.id).toEqual(["Edit", "Read"]);
+    for (const row of rows.filter((candidate) => candidate.intent === "Edit" && !candidate.tags.includes("edit-exact-text"))) {
+      expect(row.accepted_tools, row.id).not.toContain("Edit");
+    }
+  });
+
+  it("v3: every Show row carries its data in the input (a proxy: two numbers, a pipe table, or three comma-separated values)", () => {
+    const shows = rows.filter((row) => row.intent === "Show");
+    expect(shows).toHaveLength(8);
+    for (const row of shows) {
+      const numbers = row.input.match(/\d+(\.\d+)?/g) ?? [];
+      const hasData = numbers.length >= 2 || row.input.includes("|") || /\b\w+, \w+, \w+\b/.test(row.input);
+      expect(hasData, row.id).toBe(true);
+      expect(row.accepted_tools, row.id).toEqual(["Show"]);
+    }
+  });
+
+  it("v3: a row that names a file gets no Glob or Grep unless it tests them, and Delegate, AskUser, Naelao and Discover rows get no inspection tool", () => {
+    const namesFile = /\b[\w-]+\.(ts|tsx|md|json|jsonl|mjs|sql|toml|ya?ml|js)\b/;
+    for (const row of rows.filter((candidate) => candidate.intent !== "Glob" && candidate.intent !== "Grep" && namesFile.test(candidate.input))) {
+      expect(row.accepted_tools.filter((tool) => tool === "Glob" || tool === "Grep"), row.id).toEqual([]);
+    }
+    for (const row of rows.filter((candidate) => ["Delegate", "AskUser", "Naelao", "Discover"].includes(candidate.intent))) {
+      if (row.intent === "Delegate" && /inspect/i.test(row.note)) continue; // p2-012: inspect-first allowed by its note (v2, unchanged)
+      expect(row.accepted_tools.filter((tool) => ["Bash", "Edit", "Read", "Glob", "Grep"].includes(tool)), row.id).toEqual([]);
+    }
+  });
+
+  it("v3: keeps the v2 ids and splits (ids 001 to 040 per role; 031 to 040 held out) and pins the nine v3 rows", () => {
+    const ids = rows.map((row) => row.id).sort();
+    const expected = [...Array.from({ length: 40 }, (_, i) => `w2-${String(i + 1).padStart(3, "0")}`), ...Array.from({ length: 40 }, (_, i) => `p2-${String(i + 1).padStart(3, "0")}`)].sort();
+    expect(ids).toEqual(expected);
+    for (const row of rows) expect(row.split === "heldout", row.id).toBe(Number(row.id.slice(3)) >= 31);
+    expect(rows.filter((row) => row.tags.includes("label-v3")).map((row) => row.id).sort()).toEqual(
+      ["p2-019", "p2-020", "p2-022", "p2-023", "p2-037", "w2-008", "w2-009", "w2-010", "w2-033"].sort(),
+    );
+  });
+
+  it("v3: the loader still refuses an accepted tool its role is not offered (Show for a worker, Edit for a planner, Naelao for a worker)", () => {
+    expect(() => loadDataset(rowJson({ role: "worker", accepted_tools: ["Show"], intent: "Show" }), roleTools)).toThrow("tool_choice_dataset_tool_not_offered_line_1");
+    expect(() => loadDataset(rowJson({ role: "planner", accepted_tools: ["Edit"], intent: "Edit", tags: ["edit-exact-text"] }), roleTools)).toThrow("tool_choice_dataset_tool_not_offered_line_1");
+    expect(() => loadDataset(rowJson({ role: "worker", accepted_tools: ["Naelao"], intent: "Naelao" }), roleTools)).toThrow("tool_choice_dataset_tool_not_offered_line_1");
+  });
+
   it("rejects a malformed row before any call: bad split, empty accepted list, unknown tool, role mismatch, missing note", () => {
     expect(() => loadDataset(rowJson(), roleTools)).toThrow("tool_choice_dataset_size_1");
     expect(() => loadDataset(rowJson({ split: "train" }), roleTools)).toThrow("tool_choice_dataset_split_invalid_line_1");
@@ -214,7 +261,11 @@ describe("D06.8.13 tool-choice dataset v2", () => {
     expect(plan.perRole.planner).toMatchObject({ tasks: 40, calls: 120 });
     expect(plan.perRole.worker).toMatchObject({ tasks: 40, calls: 120 });
     expect(plan.perRole.planner.upperBoundInputTokens).toBeGreaterThan(40 * 3 * 1000);
-    expect(plan.upperBoundInputTokens).toBeGreaterThanOrEqual(plan.estimatedInputTokensAt4CharsPerToken * 2 - 1);
+    // Each role rounds up on its own, so the slack is one token per role (two overall), not one in total.
+    for (const role of ["planner", "worker"]) {
+      expect(plan.perRole[role].upperBoundInputTokens).toBeGreaterThanOrEqual(plan.perRole[role].estimatedInputTokensAt4CharsPerToken * 2 - 1);
+    }
+    expect(plan.upperBoundInputTokens).toBeGreaterThanOrEqual(plan.estimatedInputTokensAt4CharsPerToken * 2 - 2);
     expect(plan.perRole.planner.upperBoundInputTokens + plan.perRole.worker.upperBoundInputTokens).toBe(plan.upperBoundInputTokens);
     expect(plan.split).toEqual({ dev: 60, heldout: 20 });
   });

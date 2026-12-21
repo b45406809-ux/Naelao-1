@@ -94,6 +94,70 @@ Delegate, Naelao, Show, Discover, 2 each). Dev 60 rows (worker 30, planner 30).
 **Held-out rule:** held-out rows are never used to adjust labels, rules or prompts after any live run. Any label change after
 a live run must be made on dev rows only and recorded as a new dataset version.
 
+## Label rules v3 (2026-12-21, written before the next live run)
+
+Written before any run with these rules. No run has used v3 yet. The rules are the owner-approved Step 2 of the W1
+close-out plan (`docs/operations/w1-closeout-plan.md`, "Diagnosis" item 4 and "Step 2").
+
+**Reason.** The v5 runs (`docs/quality/evidence/w1-tool-choice-bench-v5-c1-cap8000-2026-12-21.json`, `-c2-show-`,
+`-c3-descriptions-`, `-c4-askuser-`) were produced under the **v2 rules**. Their recorded accepted lists match the v2 labels
+row for row (0 mismatches across 4 runs x 80 rows). Four label problems showed in that evidence:
+
+- A Show row that gives no data ("Show last week's spend per project as a table") cannot start with Show: the data has to be
+  fetched first.
+- Exact-text Edit rows went to Read first (10 of 12 in v5, per the close-out plan). The worker contract asks the worker to verify before it edits, so
+  Read first is a correct start.
+- A row that names a file is a row where reading that file first can be correct.
+- Inspection tools must not be added to Delegate, AskUser, Naelao or Discover rows, because those rows test a planner's
+  decision to delegate, ask, coordinate or look up a worker, not an inspection.
+
+**Rules (apply to dev and held-out rows alike).**
+
+- **(a) Show rows carry their data.** Every Show row contains its data in the input as inline values. The loader test checks a
+  proxy: at least two numbers, or a pipe-separated table, or three comma-separated values. Show stays the only accepted tool.
+- **(b) Exact-text Edit rows accept `[Edit, Read]`.** Read first is accepted because the worker contract asks for verification.
+  Glob and Grep are not added to these rows.
+- **(c) Rows that name a file.** A row whose input names a concrete file for a Read, Grep, Edit or Bash task accepts the
+  expected tool plus `Read`, where reading that named file first is a correct start. Glob and Grep are never added to a row that
+  gives the path. A folder is not a file: `Read` is not added to a row that names only a folder.
+- **(d) No inspection tools on Delegate, AskUser, Naelao or Discover rows.** Those rows accept only their own tool (Delegate rows
+  accept `[Delegate, Naelao]`). The one existing Delegate row with inspection allowed, p2-012, is unchanged; its note already says
+  inspect-first is reasonable.
+
+**Disclosure: held-out labels changed too.** Rule (a) and rule (b) changed two held-out rows, w2-033 (accepted tools) and p2-037
+(input). The change was made after the v5 live results were seen, and those results include held-out rows. The rules were written
+down here before any run with v3, as the close-out plan requires. The v5 held-out numbers (for example 73.3% on c4) were measured
+under the v2 labels, so they are not comparable with v3 held-out results. The "held-out labels are never changed after a live
+run" rule in the v2 section is superseded for this one change and kept for later changes. The "Evidence level" line in the
+Contract section ("No live run of v2 exists") predates the v5 runs and is stale.
+
+**Changed rows** (9 of 80: 4 Edit, 5 Show; 2 of them held-out). Ids, splits, roles and the 40-per-role count are unchanged.
+Changed rows carry the tag `label-v3`.
+
+| id | split | old accepted | new accepted | input change | rule |
+| --- | --- | --- | --- | --- | --- |
+| w2-008 | dev | [Edit] | [Edit, Read] | none | b |
+| w2-009 | dev | [Edit] | [Edit, Read] | none | b |
+| w2-010 | dev | [Edit] | [Edit, Read] | none | b, c (names `src/greet.ts`) |
+| w2-033 | heldout | [Edit] | [Edit, Read] | none | b, c (names the record file) |
+| p2-019 | dev | [Show] | [Show] | data appended: "Data: Alpha 120, Beta 85, Gamma 40 (USD)." | a |
+| p2-020 | dev | [Show] | [Show] | data appended: "Sample data: day 1 120, day 2 135, day 3 98." | a |
+| p2-022 | dev | [Show] | [Show] | data appended: "Draft A: 3 phases, budget 40k. Draft B: 4 phases, budget 55k." | a |
+| p2-023 | dev | [Show] | [Show] | data appended: "Active users 412, trials 37, churned 9, revenue 18200." | a |
+| p2-037 | heldout | [Show] | [Show] | data appended: "Jan 12000, Feb 13500, Mar 11800 (USD)." | a |
+
+**Checked and unchanged.** Rule (c) adds nothing beyond the Edit rows above. Every other row that names a file already accepts the
+expected tool: the Read rows (w2-012 to w2-018, w2-035, w2-036) and the Glob rows (w2-019 to w2-024, w2-037, w2-038). The
+folder-only rows (w2-005 Bash, w2-027 Grep, w2-032 Bash) get no Read. Show rows p2-021, p2-024 and p2-038 already contained
+their data. No Delegate, AskUser, Naelao or Discover row gained a tool.
+
+**Dry run under v3** (`node scripts/glm-tool-choice-bench.mjs --runs 3`, run after these labels with the committed fixture): 80 tasks, 240 calls
+(planner 120 calls, worker 120 calls; dev 60, heldout 20). Input upper bound at 2 characters per token: 2,234,162 tokens (planner 1,290,809;
+worker 943,353). Estimate at 4 characters per token: 1,117,082 (planner 645,405; worker 471,677). Output cap 1,920,000. `unscoredShowRows`: 0.
+The figures in the "Dry run (no network)" section below are from before v3 and are kept as history. Two earlier lines are stale: the
+"Open items" line "Live run of v2 not made" (v5 c1 to c4 ran on these labels), and the planner and worker system sizes in "What the
+bench sends" (12,502 and 12,501 characters; the committed fixture is 12,733 and 12,732). This commit does not change the fixture.
+
 ## Scoring
 
 A call is `correct` only when all three hold: the first tool call's name is in `accepted_tools`, its `arguments` parse as a
