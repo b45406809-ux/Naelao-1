@@ -766,6 +766,10 @@ export function decisionFromToolCall(call: ToolCall): ReasonDecision | null {
 
   switch (call.name) {
     case "AskUser": {
+      // D-085: the browser worker's junk asks arrive as `"questions": []` beside filler text. An explicit
+      // empty list breaks the tool's own schema (minItems 1), so it is a malformed call to repair, not a
+      // question to put in front of the person.
+      if (Array.isArray(a["questions"]) && a["questions"].length === 0) return null;
       const questions = Array.isArray(a["questions"])
         ? a["questions"].filter((value): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value))
           .map((value): PlannerQuestion | null => {

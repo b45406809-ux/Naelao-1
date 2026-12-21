@@ -23,4 +23,12 @@ describe("Bash tool-call repair", () => {
     expect(coerceOperationToolCall({ name: "project-coordination:thread.create", arguments: { title: "x" } }))
       .toEqual({ action: "run", name: "thread.create", params: { title: "x" } });
   });
+
+  it("D-085: an AskUser call with an explicit empty questions list is malformed, a real ask still parses", () => {
+    expect(decisionFromToolCall({ name: "AskUser", arguments: { question: "Should I proceed?", questions: [], doing: "Asking" } } as never)).toBeNull();
+    expect(decisionFromToolCall({ name: "AskUser", arguments: { question: "Which account?", doing: "Asking" } } as never))
+      .toMatchObject({ action: "ask", question: "Which account?" });
+    expect(decisionFromToolCall({ name: "AskUser", arguments: { question: "x", questions: [{ question: "Which account?" }] } } as never))
+      .toMatchObject({ action: "ask", question: "Which account?" });
+  });
 });
