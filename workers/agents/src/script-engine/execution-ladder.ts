@@ -66,6 +66,34 @@ const LOCAL_VIRTUAL_COMMANDS = new Set(["cat", "head", "tail", "grep", "sed", "a
 export const JUST_BASH_EXTRA_COMMANDS: ReadonlySet<string> = new Set(["set", "yq", "tar", "zip", "unzip"]);
 const JUST_BASH_VIRTUAL_COMMANDS: ReadonlySet<string> = new Set([...LOCAL_VIRTUAL_COMMANDS, ...JUST_BASH_EXTRA_COMMANDS]);
 
+/**
+ * D08.8.4 ruling (c), 2026-12-21: shell control words in command position are local syntax under just-bash.
+ * `if`/`then`/`else`/`elif`/`fi`, `while`/`until`/`do`/`done`, `{`/`}`/`!`/`esac` are stripped; `for NAME [in …]`
+ * and `case WORD in` are stripped with their header, and the word list of a `for` is data, not commands. What
+ * remains is the command the shell would run, and it is classified as before. A word that is not in command
+ * position (an argument, `echo then`) is never touched.
+ */
+const SHELL_CONTROL_WORDS: ReadonlySet<string> = new Set(["if", "then", "else", "elif", "fi", "while", "until", "do", "done", "{", "}", "!", "esac"]);
+export function commandWordsAfterControlSyntax(words: readonly string[]): string[] {
+  let rest = [...words];
+  while (rest.length) {
+    const head = rest[0]!;
+    if (SHELL_CONTROL_WORDS.has(head)) { rest = rest.slice(1); continue; }
+    if (head === "for") {
+      rest = rest.slice(2);
+      if (rest[0] === "in") return [];
+      continue;
+    }
+    if (head === "case") {
+      rest = rest.slice(2);
+      if (rest[0] === "in") rest = rest.slice(1);
+      continue;
+    }
+    break;
+  }
+  return rest;
+}
+
 export interface ExecutionRouteOptions {
   /** True only when the just-bash shell is the active Tier 1 shell (`JUST_BASH_ENABLED`). Default false. */
   justBash?: boolean;
@@ -77,7 +105,7 @@ export interface ExecutionRouteOptions {
  * blanked first so quoted `make` is not a command; any subshell, process substitution, background `&`,
  * or non-plain command word returns false and the caller keeps the conservative Tier 6 route.
  */
-function onlyVirtualCommandsInUnparsedShell(command: string, localNames: ReadonlySet<string> = LOCAL_VIRTUAL_COMMANDS): boolean {
+function onlyVirtualCommandsInUnparsedShell(command: string, localNames: ReadonlySet<string> = LOCAL_VIRTUAL_COMMANDS, controlSyntax = false): boolean {
   let scrubbed = "";
   let quote: string | undefined;
   let escaped = false;
@@ -94,8 +122,9 @@ function onlyVirtualCommandsInUnparsedShell(command: string, localNames: Readonl
   for (const segment of shape.split(/&&|\|\||[;|\n]/)) {
     const words = segment.trim().split(/\s+/).filter(Boolean);
     while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]!)) words.shift();
-    if (!words.length) continue;
-    const name = words[0]!;
+    const commands = controlSyntax ? commandWordsAfterControlSyntax(words) : words;
+    if (!commands.length) continue;
+    const name = commands[0]!;
     if (!/^[A-Za-z0-9._-]+$/.test(name) || !localNames.has(name)) return false;
   }
   return true;
@@ -141,7 +170,7 @@ export function classifyExecutionRoute(command: string, options: ExecutionRouteO
       // A `$(` inside a quoted heredoc body is literal (D08.M1.a ruling a). Only the body is blanked; any
       // `$(` left outside it still fails the virtual-command check and stays Tier 6.
       const blanked = blankPureArithmeticExpansions(blankQuotedHeredocBodies(command));
-      if (blanked !== command && onlyVirtualCommandsInUnparsedShell(blanked, localNames))
+      if (blanked !== command && onlyVirtualCommandsInUnparsedShell(blanked, localNames, options.justBash === true))
         return { tier: 1, engine: EXECUTION_ENGINES[1], reason: "virtual_posix" };
       return { tier: 6, engine: EXECUTION_ENGINES[6], reason: "dynamic_execution_admission_required" };
     }
@@ -149,14 +178,15 @@ export function classifyExecutionRoute(command: string, options: ExecutionRouteO
     // command word is a virtual-POSIX builtin they stay Tier 1; anything else is admitted at Tier 6
     // rather than failing the classifier.
     if (error instanceof Error && error.message.startsWith("unsupported_shell_operator:")) {
-      return onlyVirtualCommandsInUnparsedShell(blankQuotedHeredocBodies(command), localNames)
+      return onlyVirtualCommandsInUnparsedShell(blankQuotedHeredocBodies(command), localNames, options.justBash === true)
         ? { tier: 1, engine: EXECUTION_ENGINES[1], reason: "virtual_posix" }
         : { tier: 6, engine: EXECUTION_ENGINES[6], reason: "unparsed_shell_admission_required" };
     }
     throw error;
   }
   let selected: { tier: ExecutionTier; reason: string } = { tier: 1, reason: "virtual_posix" };
-  for (const { argv } of parsed.flatMap((pipeline) => pipeline.commands)) {
+  for (const { argv: rawArgv } of parsed.flatMap((pipeline) => pipeline.commands)) {
+    const argv = options.justBash === true ? commandWordsAfterControlSyntax(rawArgv) : rawArgv;
     const name = argv[0];
     if (!name) continue;
     let route: typeof selected;

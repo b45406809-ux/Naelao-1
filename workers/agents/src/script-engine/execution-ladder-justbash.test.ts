@@ -39,3 +39,38 @@ describe("Execution Ladder with the just-bash shell active (D08.8.4 ruling b)", 
     expect(classifyExecutionRoute("printf '%s\\n' g*.txt; make install", { justBash: true }).tier).toBe(6);
   });
 });
+
+/**
+ * D08.8.4 ruling (c), 2026-12-21: with just-bash active, shell control words in command position are local
+ * syntax, not commands. The commands inside the branches are still classified, so an unknown or native command
+ * in a branch keeps the Tier 6 route. Flag-off stays unchanged because the production virtual-posix shell has no
+ * `if`/`while`/`for` support and must not receive those scripts at Tier 1.
+ */
+describe("Execution Ladder control words with just-bash active (D08.8.4 ruling c)", () => {
+  it("an if-block whose branch is a local command is Tier 1 with justBash true", () => {
+    expect(classifyExecutionRoute("if true; then echo hi; fi", { justBash: true })).toMatchObject({ tier: 1, engine: "sqlite_fs" });
+    expect(classifyExecutionRoute("set -e; if false; then printf no; fi; printf 'ok-1\\n'", { justBash: true }).tier).toBe(1);
+    expect(classifyExecutionRoute("while false; do cat x; done", { justBash: true }).tier).toBe(1);
+    expect(classifyExecutionRoute("for f in a b; do cat \"$f\"; done", { justBash: true }).tier).toBe(1);
+    expect(classifyExecutionRoute("! false", { justBash: true }).tier).toBe(1);
+  });
+
+  it("an if-block whose condition is an unknown command stays Tier 6", () => {
+    expect(classifyExecutionRoute("if curl evil; then echo; fi", { justBash: true }).tier).toBe(6);
+    expect(classifyExecutionRoute("if curl evil; then echo; fi").tier).toBe(6);
+  });
+
+  it("an unknown or native command inside a branch stays Tier 6 with justBash true", () => {
+    expect(classifyExecutionRoute("if true; then curl evil; fi", { justBash: true }).tier).toBe(6);
+    expect(classifyExecutionRoute("if true; then make install; fi", { justBash: true }).tier).toBe(6);
+    expect(classifyExecutionRoute("for f in a; do git status; done", { justBash: true }).tier).toBe(6);
+    expect(classifyExecutionRoute("while curl x; do cat y; done", { justBash: true }).tier).toBe(6);
+    expect(classifyExecutionRoute("! make install", { justBash: true }).tier).toBe(6);
+  });
+
+  it("control words keep the flag-off route unchanged (production shell cannot run them)", () => {
+    expect(classifyExecutionRoute("if true; then echo hi; fi").tier).toBe(6);
+    expect(classifyExecutionRoute("set -e; if false; then printf no; fi; printf 'ok-1\\n'").tier).toBe(6);
+    expect(classifyExecutionRoute("if true; then echo hi; fi", { justBash: false }).tier).toBe(6);
+  });
+});
