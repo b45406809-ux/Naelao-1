@@ -69,7 +69,10 @@ function makeDeps(c: Case) {
       return stmt;
     },
   };
-  const env = { PLATFORM_DB: db, PLATFORM_SECRET: "s" } as unknown as AgentsEnv;
+  // D10.8.6: the plan allowance is reserved before dispatch and the consumer fails closed without
+  // the billing binding, so every dispatch branch needs a billing stand-in that admits the run.
+  const billingWorker = { fetch: async () => Response.json({ reserved: true }, { status: 201 }) };
+  const env = { PLATFORM_DB: db, PLATFORM_SECRET: "s", BILLING_WORKER: billingWorker } as unknown as AgentsEnv;
 
   const resp = (status: number, body: unknown) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
   const deps: ScheduledJobConsumerDeps = {

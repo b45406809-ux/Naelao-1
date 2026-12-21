@@ -76,6 +76,8 @@ function makeEnv(opts: {
   const env = {
     PLATFORM_SECRET: "test-secret",
     PLATFORM_DB: db,
+    // D10.8.6: the plan allowance is reserved before any dispatch; the billing worker admits it.
+    BILLING_WORKER: { async fetch() { return Response.json({ reserved: true }, { status: 201 }); } },
     NAELAO_AGENT_DO: { idFromName: (n: string) => ({ toString: () => n }), get: () => agentDoStub },
     SPACES_WORKER: { async fetch(req: Request) {
       // A project routine first opens its structural project thread, then links the run session.

@@ -41,6 +41,8 @@ function makeEnv(opts: { stillAuthorized: boolean }) {
   const env = {
     PLATFORM_SECRET: "test-secret",
     PLATFORM_DB: db,
+    // D10.8.6: the plan allowance is reserved before the revision fence runs; admit it here.
+    BILLING_WORKER: { async fetch() { return Response.json({ reserved: true }, { status: 201 }); } },
     NAELAO_AGENT_DO: { idFromName: (n: string) => ({ toString: () => n }), get: () => ({
       async fetch(req: Request | string) {
         const url = typeof req === "string" ? req : req.url;

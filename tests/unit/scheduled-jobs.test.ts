@@ -657,8 +657,10 @@ describe("handleAgentTicksQueue (agents worker queue consumer)", () => {
     fireCalls: Array<{ url: string; body: unknown; request_id: string | null }>;
     updates: Array<{ id: string; last_run_at: number; consecutive_failures?: number; last_error?: string | null; enabled?: number }>;
     eventFireCalls: Array<{ url: string; body: unknown }>;
+    runOutcomes: string[];
   } {
     const fireCalls: Array<{ url: string; body: unknown; request_id: string | null }> = [];
+    const runOutcomes: string[] = [];
     const updates: Array<{ id: string; last_run_at: number; consecutive_failures?: number; last_error?: string | null; enabled?: number }> = [];
     const db = {
       // markScheduledJobDispatchOutcomeUnknown issues its writes as one batch.
@@ -691,6 +693,8 @@ describe("handleAgentTicksQueue (agents worker queue consumer)", () => {
             } else if (/consecutive_failures = 0, last_error = NULL/.test(sql)) {
               updates.push({ id: args[1] as string, last_run_at: args[0] as number, consecutive_failures: 0, last_error: null });
             }
+            // updateScheduledJobRunOutcome: UPDATE scheduled_job_runs SET outcome_status = ? ...
+            if (/UPDATE scheduled_job_runs\s+SET outcome_status = \?/.test(sql)) runOutcomes.push(args[0] as string);
             return { meta: { changes: 1 } };
           },
         };
@@ -724,12 +728,15 @@ describe("handleAgentTicksQueue (agents worker queue consumer)", () => {
     const env = {
       PLATFORM_SECRET: "test-secret",
       PLATFORM_DB: db,
+      // D10.8.6: a scheduled run reserves the owner's plan allowance before dispatch; the billing
+      // worker admits it (201) so the dispatch under test is reached.
+      BILLING_WORKER: { async fetch() { return Response.json({ reserved: true }, { status: 201 }); } },
       NAELAO_AGENT_DO: agentDoNamespace,
       AGENT_CACHE: { async get() { return null; }, async put() {} },
       SPACES_WORKER: spacesWorkerStub,
       ANALYTICS: { writeDataPoint() {} },
     } as unknown as AgentsEnv;
-    return { env, fireCalls, updates, eventFireCalls };
+    return { env, fireCalls, updates, eventFireCalls, runOutcomes };
   }
 
   function makeBatch(messages: AgentTickMessage[]): { batch: { messages: Array<{ body: AgentTickMessage; ack: () => void; retry: () => void }> }; acked: AgentTickMessage[]; retried: AgentTickMessage[] } {
@@ -856,20 +863,21 @@ describe("handleAgentTicksQueue (agents worker queue consumer)", () => {
     expect(retried).toHaveLength(0);
   });
 
-  it("a scheduled_job tick that fails to fire records the failure and still acks (not retries) the message", async () => {
+  it("a scheduled_job tick whose direct fire returns 5xx is an unknown outcome and still acks (not retries) the message", async () => {
+    // A project-scoped job: a direct script fire needs its project (scheduled_script_scope_required
+    // otherwise), so this exercises the AgentDO 5xx branch and not a scope refusal.
     const jobRow: ScheduledJobFullRow = {
-      id: "job-fail", space_id: "space-1", tenant_id: "tenant-1", project_id: null,
+      id: "job-fail", space_id: "space-1", tenant_id: "tenant-1", project_id: "proj-1",
       cron_expression: "* * * * *", script_name: "s", params: "{}", last_run_at: null,
       created_at: "2020-01-01 00:00:00", consecutive_failures: 0,
     };
-    const { env, updates } = makeConsumerEnv({ jobRow, agentDoStatus: 500 });
+    const { env, updates, runOutcomes } = makeConsumerEnv({ jobRow, agentDoStatus: 500 });
     const { batch, acked, retried } = makeBatch([{ kind: "scheduled_job", spaceId: "space-1", tenantId: "tenant-1", jobId: "job-fail" }]);
     await handleAgentTicksQueue(batch as never, env);
-    // The failure is recorded (last_run_at advances, consecutive_failures increments) inside
-    // handleAgentTick itself — a failed SCRIPT fire is not a QUEUE-level failure, so the
-    // message acks normally rather than being redelivered by CF Queues.
-    expect(updates).toHaveLength(1);
-    expect(updates[0]!.consecutive_failures).toBe(1);
+    // A 5xx may have started the direct effect, so the run is recorded as outcome_unknown (kept
+    // for owner reconciliation) and is NOT counted as a failed fire: consecutive_failures is untouched.
+    expect(runOutcomes).toEqual(["outcome_unknown"]);
+    expect(updates).toHaveLength(0);
     expect(acked).toHaveLength(1);
     expect(retried).toHaveLength(0);
   });
