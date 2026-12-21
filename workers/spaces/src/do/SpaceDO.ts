@@ -7,7 +7,7 @@ import { parseScratchpadCiphertext } from "@naelao/agent-sdk";
 import { parseArtifactLinters, lintArtifact } from "@naelao/agent-sdk";
 import { normalizeWorkspacePath } from "../../../agents/src/script-engine/workspace-paths.js";
 import { DurableObject } from "cloudflare:workers";
-import { SESSION_ACTIVITY_MIGRATION_SQL, deleteSessionActivity, listVisibleSessionActivity, parseSessionActivity, upsertSessionActivity } from "./session-activity.js";
+import { SESSION_ACTIVITY_MIGRATION_SQL, SESSION_ENDED_STATUSES, clearSessionActivityBoard, deleteSessionActivity, deleteSessionActivityEverywhere, deleteSessionActivityForOwner, listVisibleSessionActivity, parseSessionActivity, upsertSessionActivity } from "./session-activity.js";
 import { applyMigrations, execute, queryAll, queryOne, validateMigrationSequence } from "@naelao/db";
 import { AUDIT_LIST_DEFAULT, AUDIT_LIST_MAX, getLimits as getWorkerLimits, getUserPreferences as getWorkerUserPreferences, listAudit as listWorkerPreferenceAudit, putLimits as putWorkerLimits, putUserPreferences as putWorkerUserPreferences, validateLimitsBody, validateUserPreferencesBody } from "./worker-preferences-store.js";
 import { clearProjectMemoryHold, getProjectMemoryHold, backfillLegacyDeletionTombstones, hasPendingProjectMemoryTombstones, markProjectDeleted, PROJECT_MEMORY_RETENTION_DAYS, setProjectMemoryHold, sweepDeletedProjectMemory } from "./project-memory-retention.js";
@@ -9953,6 +9953,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         now,
         sessionId
       );
+      // D07.P15.d.1: a session that is over leaves the activity board now, not after the retention window.
+      if (SESSION_ENDED_STATUSES.has(body.status)) deleteSessionActivityEverywhere(this.ctx.storage.sql as never, sessionId);
     }
     if (body.metadata) {
       execute(
@@ -10162,12 +10164,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         "DELETE FROM sessions WHERE id = ?",
         session.id
       );
+      deleteSessionActivityEverywhere(this.ctx.storage.sql as never, session.id);
       sessionsDeleted++;
     }
 
     // What bots learned about this person in their private chats is theirs; pending team
     // suggestions they made go too. Approved team memory stays with the team.
     execute(this.ctx.storage.sql as never, "DELETE FROM project_facts WHERE owner_user_id = ?", userId);
+    deleteSessionActivityForOwner(this.ctx.storage.sql as never, userId);
     execute(this.ctx.storage.sql as never, "DELETE FROM project_memory_suggestions WHERE proposed_by = ? AND status = 'pending'", userId);
 
     // Also remove injection attempt records for this user
@@ -12260,6 +12264,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       try {
         this.ctx.storage.transactionSync(() => {
           execute(sql, "UPDATE projects SET status = ? WHERE id = ?", body.status, projectId);
+          // D07.P15.d.1: an archived or deleted project (or bot) has no live sessions; its board is emptied.
+          if (body.status !== "active") clearSessionActivityBoard(sql as never, projectId);
           // MS-22: reopening a deleted Project cancels its pending memory purge, so a later plain
           // archive cannot inherit an old deletion tombstone. A new delete writes a fresh one.
           if (body.status === "active") execute(sql, "DELETE FROM project_deletion_tombstones WHERE project_id = ? AND memory_purged_at IS NULL", projectId);

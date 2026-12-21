@@ -117,6 +117,32 @@ export function deleteSessionActivity(sql: SqlStorage, boardKey: string, session
   return { revision: bumpRevision(sql, boardKey), removed: true };
 }
 
+/** A session with one of these statuses is over for good, so it leaves every board at once. */
+export const SESSION_ENDED_STATUSES = new Set(["deleted", "archived", "closed", "ended"]);
+
+/** Remove one session's row from every board it is on (a session is normally on one). Returns boards changed. */
+export function deleteSessionActivityEverywhere(sql: SqlStorage, sessionId: string): number {
+  const boards = queryAll<{ board_key: string }>(sql, "SELECT board_key FROM session_activity WHERE session_id = ?", sessionId);
+  for (const { board_key } of boards) deleteSessionActivity(sql, board_key, sessionId);
+  return boards.length;
+}
+
+/** Remove every row a person owns, on every board (account erasure). Returns rows removed. */
+export function deleteSessionActivityForOwner(sql: SqlStorage, userId: string): number {
+  const rows = queryAll<{ board_key: string; session_id: string }>(sql, "SELECT board_key, session_id FROM session_activity WHERE owner_user_id = ?", userId);
+  for (const row of rows) deleteSessionActivity(sql, row.board_key, row.session_id);
+  return rows.length;
+}
+
+/** Empty one board (its project or bot was archived or deleted). Returns rows removed. */
+export function clearSessionActivityBoard(sql: SqlStorage, boardKey: string): number {
+  const n = queryOne<{ n: number }>(sql, "SELECT COUNT(*) AS n FROM session_activity WHERE board_key = ?", boardKey)?.n ?? 0;
+  if (!n) return 0;
+  execute(sql, "DELETE FROM session_activity WHERE board_key = ?", boardKey);
+  bumpRevision(sql, boardKey);
+  return n;
+}
+
 /** Drop finished rows past retention. Returns the number removed; bumps the revision once if any went. */
 export function pruneSessionActivity(sql: SqlStorage, boardKey: string, now: number): number {
   const stale = queryAll<{ session_id: string }>(sql, "SELECT session_id FROM session_activity WHERE board_key = ? AND state = 'finished' AND updated_at < ?", boardKey, now - FINISHED_RETENTION_MS);

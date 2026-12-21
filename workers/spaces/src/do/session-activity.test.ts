@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
-import { FINISHED_RETENTION_MS, SESSION_ACTIVITY_MIGRATION_SQL, STALLED_AFTER_MS, boardText, deleteSessionActivity, listVisibleSessionActivity,
+import { FINISHED_RETENTION_MS, SESSION_ACTIVITY_MIGRATION_SQL, STALLED_AFTER_MS, SESSION_ENDED_STATUSES, boardText, clearSessionActivityBoard, deleteSessionActivity, deleteSessionActivityEverywhere,
+  deleteSessionActivityForOwner, listVisibleSessionActivity,
   parseSessionActivity, upsertSessionActivity } from "./session-activity.js";
 
 const fresh = () => { const storage = createDOStorage(); storage.sql.exec(SESSION_ACTIVITY_MIGRATION_SQL); return storage.sql as never; };
@@ -70,5 +71,25 @@ describe("D07.P15.d.1 session activity board", () => {
     expect(parseSessionActivity({ session_id: "s", kind: "chat", visibility: "project", state: "running" })).toEqual({ ok: false, error: "chat_requires_owner" });
     expect(parseSessionActivity({ session_id: "bad id", kind: "chat", visibility: "private", state: "running" })).toEqual({ ok: false, error: "invalid_session_id" });
     expect(parseSessionActivity({ session_id: "s", kind: "other", visibility: "private", state: "running" })).toEqual({ ok: false, error: "invalid_kind" });
+  });
+
+  it("removes a session from every board, a person's rows on every board, and a whole board, bumping each revision once", () => {
+    const sql = fresh();
+    upsertSessionActivity(sql, "p1", write({ session_id: "a", owner_user_id: "alice" }), 1000);
+    upsertSessionActivity(sql, "p1", write({ session_id: "b", owner_user_id: "bob" }), 1000);
+    upsertSessionActivity(sql, "p2", write({ session_id: "a", owner_user_id: "alice" }), 1000);
+    expect(deleteSessionActivityEverywhere(sql, "a")).toBe(2);
+    expect(listVisibleSessionActivity(sql, "p1", bob, 2000).rows.map(r => r.session_id)).toEqual(["b"]);
+    expect(listVisibleSessionActivity(sql, "p2", bob, 2000).rows).toEqual([]);
+    expect(deleteSessionActivityEverywhere(sql, "a")).toBe(0);
+    upsertSessionActivity(sql, "p1", write({ session_id: "c", owner_user_id: "bob" }), 3000);
+    expect(deleteSessionActivityForOwner(sql, "bob")).toBe(2);
+    expect(listVisibleSessionActivity(sql, "p1", alice, 4000).rows).toEqual([]);
+    upsertSessionActivity(sql, "p3", write({ session_id: "x" }), 5000);
+    const before = listVisibleSessionActivity(sql, "p3", alice, 5000).revision;
+    expect(clearSessionActivityBoard(sql, "p3")).toBe(1);
+    expect(listVisibleSessionActivity(sql, "p3", alice, 5000)).toMatchObject({ rows: [], revision: before + 1 });
+    expect(clearSessionActivityBoard(sql, "p3")).toBe(0);
+    expect([...SESSION_ENDED_STATUSES].sort()).toEqual(["archived", "closed", "deleted", "ended"]);
   });
 });
