@@ -44,7 +44,7 @@ Each call is the production first decision step for the row's role. Everything i
    (`planner-first.ts`, `<planner_first_contract>` and `<user_request>`). Worker: `framePlannerFirstGoal(task, { worker: true })`
    (`<worker_execution_contract>` and `<assigned_task>`). `NaelaoAgentDO.ts` line ~8448 applies it to every first turn, so the
    planner message is framed too. The fixture stores the template with `{{TASK}}`; the bench substitutes the row's input.
-4. `tool_choice: "auto"`, the provider routing body from CLAUDE.md, `max_tokens` 1024 (`--max-tokens`, 1..8000).
+4. `tool_choice: "auto"`, the provider routing body from CLAUDE.md, `max_tokens` 8000 (`--max-tokens`, 1..8000). 8000 is production's decision cap (`reasoner.ts`, `max_tokens: 8000`).
 
 ### Tool list per role and where it comes from
 
@@ -119,7 +119,7 @@ counts, accuracy per intent tool with its counts, finish-reason counts, reasonin
 
 - 80 tasks, 240 calls: planner 40 tasks x 3 = 120 calls (8 tools), worker 40 tasks x 3 = 120 calls (6 tools). Split dev 60,
   heldout 20. `unscoredShowRows`: 0.
-- Output cap: 245,760 tokens (240 x 1024).
+- Output cap: 1,920,000 tokens (240 x 8000).
 - Input upper bound (2 chars per token): 2,131,917 tokens for the run (planner 1,226,904 for 120 calls; worker 905,013).
 - Input estimate (4 chars per token): 1,065,959 tokens (planner 613,452; worker 452,507).
 
@@ -128,6 +128,11 @@ for the spend reservation. The lead runs the live pass; this record does not mak
 
 ## Rulings
 
+- Ruling: the default `max_tokens` is 8000, production's decision cap, not 1024 — Why: production sends 8000 (`reasoner.ts`
+  decision query; reasoning shares the cap). At 1024 the v4 baseline (`docs/quality/evidence/w1-tool-choice-bench-v4-baseline-2026-12-21.json` on origin, not in this base)
+  ended 15 of 240 calls with `finish_reason: length` while still reasoning, with no tool call, so those misses measured the cap,
+  not the choice. The 1024 cap also understated the Delegate and Naelao no-call counts — Cost if wrong: the 1024 runs are not
+  comparable to v2 live runs; `--max-tokens 1024` still reproduces them.
 - Ruling: the planner's tool list is the decision tools that its real `ScriptToolSurface` offers (`Read`, `Glob`, `Grep`,
   `Delegate`, `Naelao`, `Discover`, `ui.render` as Show) plus `AskUser` — Why: owner asked for the list per role from production;
   `PLANNER_INTERNAL_OPERATIONS` and the planner's constructor filter remove `Bash` and `Edit` — Cost if wrong: a planner

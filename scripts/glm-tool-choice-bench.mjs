@@ -8,7 +8,7 @@
 // Default is a dry run: it validates the dataset and the prompt fixture, prints the call plan per role and upper and
 // estimated bounds on input tokens, and makes no network call. A live run needs --live, OPENROUTER_API_KEY and a spend
 // reservation id from scripts/qa/spend-ledger.mjs (reserve first, settle after).
-// Usage: node scripts/glm-tool-choice-bench.mjs [--dataset <file>] [--live --reservation-id <id> --out <file>] [--runs 3] [--max-tokens 1024]
+// Usage: node scripts/glm-tool-choice-bench.mjs [--dataset <file>] [--live --reservation-id <id> --out <file>] [--runs 3] [--max-tokens 8000]
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -17,8 +17,9 @@ export const DECISION_TOOLS = ["Bash", "AskUser", "Read", "Edit", "Glob", "Grep"
 export const ROLES = ["planner", "worker"];
 export const SPLITS = ["dev", "heldout"];
 export const DEFAULT_RUNS = 3;
-// Reasoning models spend completion tokens before a tool call, so a small cap can end a reply with no call at all.
-export const DEFAULT_MAX_TOKENS = 1024;
+// Production's decision cap (reasoner.ts, max_tokens 8000). Reasoning shares this cap, so a smaller cap can end a reply
+// with no call at all: at 1024, 15 of 240 baseline calls were cut off while reasoning.
+export const DEFAULT_MAX_TOKENS = 8000;
 export const MAX_TOKENS_CEILING = 8000;
 export const TASK_PLACEHOLDER = "{{TASK}}";
 // Upper bound: 2 characters per token is conservative for JSON, English and most scripts (a 4-char estimate is shown too).
@@ -106,7 +107,7 @@ export function loadPromptFixture(text) {
   return loaded;
 }
 
-/** The --max-tokens value: default 1024, an integer from 1 to 8000. */
+/** The --max-tokens value: default 8000 (production's cap), an integer from 1 to 8000. */
 export function parseMaxTokens(value) {
   if (value === undefined) return DEFAULT_MAX_TOKENS;
   const parsed = Number(value);

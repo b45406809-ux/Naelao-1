@@ -129,11 +129,11 @@ describe("D06.8.13 tool-choice dataset v2", () => {
     expect(() => loadPromptFixture(planOnly)).toThrow("tool_choice_prompt_role_missing_worker");
   });
 
-  it("builds the request the way production does: the role's framed task, the role's tools, 1024 tokens", () => {
+  it("builds the request the way production does: the role's framed task, the role's tools, 8000 tokens", () => {
     const worker = buildChatRequest({ id: "w", role: "worker", input: "Run the test suite.", accepted_tools: ["Bash"] }, fixtures);
     expect(worker.model).toBe("z-ai/glm-5.3-flash");
     expect(worker.max_tokens).toBe(DEFAULT_MAX_TOKENS);
-    expect(DEFAULT_MAX_TOKENS).toBe(1024);
+    expect(DEFAULT_MAX_TOKENS).toBe(8000);
     expect(worker.tool_choice).toBe("auto");
     expect(worker.messages[0]).toEqual({ role: "system", content: fixtures.worker.system });
     expect(worker.messages[1].content).toBe(fixtures.worker.framing.template.split("{{TASK}}").join("Run the test suite."));
@@ -145,7 +145,7 @@ describe("D06.8.13 tool-choice dataset v2", () => {
   });
 
   it("parses --max-tokens and refuses a value outside 1..8000", () => {
-    expect(parseMaxTokens(undefined)).toBe(1024);
+    expect(parseMaxTokens(undefined)).toBe(8000);
     expect(parseMaxTokens("2048")).toBe(2048);
     expect(() => parseMaxTokens("0")).toThrow("tool_choice_max_tokens_invalid");
     expect(() => parseMaxTokens("9000")).toThrow("tool_choice_max_tokens_invalid");
@@ -210,7 +210,7 @@ describe("D06.8.13 tool-choice dataset v2", () => {
     const result = spawnSync(process.execPath, [BENCH], { encoding: "utf8" });
     expect(result.status).toBe(0);
     const plan = JSON.parse(result.stdout);
-    expect(plan).toMatchObject({ mode: "dry-run", tasks: 80, calls: 240, maxTokens: 1024, promptRoles: ["planner", "worker"], unscoredShowRows: 0 });
+    expect(plan).toMatchObject({ mode: "dry-run", tasks: 80, calls: 240, maxTokens: 8000, promptRoles: ["planner", "worker"], unscoredShowRows: 0 });
     expect(plan.perRole.planner).toMatchObject({ tasks: 40, calls: 120 });
     expect(plan.perRole.worker).toMatchObject({ tasks: 40, calls: 120 });
     expect(plan.perRole.planner.upperBoundInputTokens).toBeGreaterThan(40 * 3 * 1000);
