@@ -9,6 +9,7 @@ import { estimateByteTokens } from "../script-engine/token-estimate.js";
 import { dynamicSandboxNamespace } from "../script-engine/dynamic-containers.js";
 import { sandboxInstanceName, workspaceBranchScope } from "../script-engine/sandbox-routing.js";
 import { containerWorkerConcurrency, validateContainerScope, type ContainerInvocationScope } from "../script-engine/container-policy.js";
+import { buildRunDigest } from "../script-engine/run-digest.js";
 import { childFanout, issueDelegationContract, verifyDelegationContract, type DelegationContract } from "../script-engine/delegation-contract.js";
 import { BASH_HARNESS } from "../script-engine/prebuilt/code-exec.js";
 import { fetchStoredWorkerPreferences, resolveGoalPreferencesSnapshot, unavailableGoalPreferences, usableGoalPreferences, type GoalPreferencesSnapshot } from "../goal-worker-preferences.js";
@@ -9751,7 +9752,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           await engineEnv.memoryStore.recordFabric({
             ...(userId ? { userId } : {}),
             sessionId,
-            summary: `Goal: ${userGoal.slice(0, 300)}\nOutcome: ${result.result.output.slice(0, 500)}`,
+            summary: buildRunDigest({
+              goal: userGoal, ok: true, output: result.result.output, trace: result.trace ?? [], sessionId,
+              trigger: typeof body.context?.["trigger"] === "string" ? String(body.context["trigger"]) : "chat", at: new Date(),
+            }),
             keyInsights: result.notes.slice(-5),
           });
         } catch {
@@ -9776,6 +9780,23 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         } catch {
           /* best-effort — an automatic episodic note is a convenience, not run-critical */
         }
+      }
+
+      // D07.P15.c: a run that did not finish still leaves its digest, so another session can see what was
+      // tried and what is still open. Best-effort, same posture as the Fabric write above.
+      if (engineEnv.memoryStore && result.result && !result.result.ok) {
+        try {
+          await engineEnv.memoryStore.recordFabric({
+            ...(userId ? { userId } : {}),
+            sessionId,
+            summary: buildRunDigest({
+              goal: userGoal, ok: false, error: typeof result.result.error === "string" ? result.result.error : undefined,
+              trace: result.trace ?? [], sessionId,
+              trigger: typeof body.context?.["trigger"] === "string" ? String(body.context["trigger"]) : "chat", at: new Date(),
+            }),
+            keyInsights: result.notes.slice(-5),
+          });
+        } catch { /* best-effort */ }
       }
 
       // Security audit follow-up (observability gap): one row per completed run, independent of

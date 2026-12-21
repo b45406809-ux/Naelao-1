@@ -60,7 +60,7 @@ describe("original goal reaches memory", () => {
   });
 
   it("stores fabric and episodic notes from the user goal only", () => {
-    expect(source).toContain("summary: `Goal: ${userGoal.slice(0, 300)}");
+    expect(source).toContain("buildRunDigest({\n              goal: userGoal,");
     expect(source).toContain("text: `Goal: ${userGoal.slice(0, 300)}");
     expect(source).not.toContain("Goal: ${body.goal.slice(0, 300)}");
   });
