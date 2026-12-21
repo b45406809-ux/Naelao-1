@@ -4,8 +4,9 @@
 // generates a fresh nonce per request, sends it to Next through the request header CSP (Next 14 applies it to its own
 // inline bootstrap scripts), and returns the same policy on the response. Cost if wrong: hydration scripts without the
 // nonce are blocked and pages stay blank. Verify on staging in a browser (T2) before any production rollout.
-// style-src keeps 'unsafe-inline' because React inline style attributes are used throughout. 'unsafe-eval' is never
-// allowed. Session credentials stay in HttpOnly cookies on the /api/naelao proxy.
+// style-src keeps 'unsafe-inline' because React inline style attributes are used throughout. 'unsafe-eval' and
+// plain-http localhost connections are allowed only under `next dev` (NODE_ENV "development"); without them no page
+// hydrates or reaches the local API. Built pages (staging, production) never get either. Session credentials stay in HttpOnly cookies on the /api/naelao proxy.
 
 export const SHELL_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -22,16 +23,20 @@ export function generateCspNonce(): string {
   return btoa(binary);
 }
 
+// What `next dev` alone needs: its webpack runtime evaluates strings, and the local test/dev API is plain http.
+const DEV_LOCAL_ORIGINS = " http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*";
+
 export function shellContentSecurityPolicy(nonce: string): string {
   if (!/^[A-Za-z0-9+/=]{16,64}$/.test(nonce)) throw new Error("invalid CSP nonce");
+  const dev = process.env.NODE_ENV === "development";
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
     "media-src 'self' blob: https:",
-    "connect-src 'self' https: wss:",
+    `connect-src 'self' https: wss:${dev ? DEV_LOCAL_ORIGINS : ""}`,
     "frame-src 'self' blob: data: https:",
     "worker-src 'self' blob:",
     "object-src 'none'",

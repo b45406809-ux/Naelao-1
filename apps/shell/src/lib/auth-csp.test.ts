@@ -46,6 +46,21 @@ describe("shell Content-Security-Policy (D01.M3.1)", () => {
     expect(directives.get("frame-ancestors")).toEqual(["'self'"]);
   });
 
+  it.each([
+    ["development", true],
+    ["production", false],
+    ["test", false],
+  ])("allows 'unsafe-eval' and local http only under the dev server (NODE_ENV=%s)", async (mode, allowed) => {
+    vi.stubEnv("NODE_ENV", mode);
+    vi.resetModules();
+    const { middleware } = await import("../middleware");
+
+    const csp = middleware(new NextRequest("https://shell.test/login")).headers.get("content-security-policy");
+
+    expect((parsePolicy(csp ?? "").get("script-src") ?? []).includes("'unsafe-eval'")).toBe(allowed);
+    expect((parsePolicy(csp ?? "").get("connect-src") ?? []).includes("http://127.0.0.1:*")).toBe(allowed);
+  });
+
   it("keeps the rewrite behaviour while adding the header", async () => {
     vi.stubEnv("NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG", "naelao");
     vi.resetModules();

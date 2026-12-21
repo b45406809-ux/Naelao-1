@@ -474,7 +474,7 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
   await expect(page.getByText(createdProject.id, { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Review archive and workspace cleanup" }).click();
-  const confirmation = page.getByRole("checkbox", { name: /I understand that this will archive this Project/ });
+  const confirmation = page.getByRole("checkbox", { name: /I understand that this will archive this Bot/ });
   await expect(confirmation).not.toBeChecked();
   const archiveButton = page.getByRole("button", { name: "Archive and clean workspace" });
   await expect(archiveButton).toBeDisabled();
