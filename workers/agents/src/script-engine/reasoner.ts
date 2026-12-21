@@ -642,7 +642,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
   return [
     {
       name: "Bash",
-      description: "Run a shell command.",
+      description: "Run a shell command: tests, installs, git, system info. Do not use it to read or search files.",
       parameters: {
         type: "object",
         properties: {
@@ -655,7 +655,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
     },
     {
       name: "AskUser",
-      description: "Ask the person for clarification.",
+      description: "Ask the person when a detail the task needs is missing. Never ask in plain text, and never ask to confirm what they already asked for.",
       parameters: {
         type: "object",
         properties: {
@@ -682,7 +682,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
     },
     {
       name: "Read",
-      description: "Read workspace files.",
+      description: "Read a known file by path or line range. Not for finding a file by name or searching its contents.",
       parameters: {
         type: "object",
         properties: { path: { type: "string" }, paths: { type: "array", items: { type: "string" } }, line_start: { type: "number" }, line_end: { type: "number" }, query: { type: "string" }, doing: DOING_PARAM },
@@ -691,7 +691,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
     },
     {
       name: "Edit",
-      description: "Edit workspace files.",
+      description: "Change a file you already know the exact old text of; read it first if you do not. Not for new files.",
       parameters: {
         type: "object",
         properties: { path: { type: "string" }, old_text: { type: "string" }, new_text: { type: "string" }, doing: DOING_PARAM },
@@ -700,32 +700,32 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
     },
     {
       name: "Glob",
-      description: "Find files.",
+      description: "Find files by name or path pattern. Not for searching inside files.",
       parameters: { type: "object", properties: { pattern: { type: "string" }, path: { type: "string" }, doing: DOING_PARAM }, required: ["pattern", "doing"] },
     },
     {
       name: "Grep",
-      description: "Search files.",
+      description: "Search inside files for text. Not for finding files by name.",
       parameters: { type: "object", properties: { pattern: { type: "string" }, path: { type: "string" }, glob: { type: "string" }, ignore_case: { type: "boolean" }, doing: DOING_PARAM }, required: ["pattern", "doing"] },
     },
     {
       name: "Delegate",
-      description: "Delegate a task to a specialist.",
+      description: "Hand a large, multi-step or long-running task to a specialist worker. Do not use it for a single lookup.",
       parameters: { type: "object", properties: { task: { type: "string" }, worker: { type: "string" }, tools: { type: "array", items: { type: "string" } }, skills: { type: "array", items: { type: "string" } }, name: { type: "string" }, doing: DOING_PARAM }, required: ["task", "doing"] },
     },
     {
       name: "Naelao",
-      description: "Coordinate Naelao work.",
+      description: "Run a Naelao coordination command: create or pause a bot, project or schedule, change members or connectors. Not for reading files or running shell commands.",
       parameters: { type: "object", properties: { command: { type: "string" }, doing: DOING_PARAM, say: SAY_PARAM }, required: ["command", "doing"] },
     },
     {
       name: "Show",
-      description: "Show structured content.",
+      description: "Put a table, chart, diff or card on screen. Not for plain answers, which belong in the reply.",
       parameters: { type: "object", properties: { component: { type: "string", enum: ["table", "chart", "progress", "metrics", "diff", "file"] }, props: { type: "object" }, doing: DOING_PARAM }, required: ["component", "props", "doing"] },
     },
     {
       name: "Discover",
-      description: "Discover capabilities.",
+      description: "Look up available workers, tools, skills, connectors or MCP servers. Not for running them.",
       parameters: { type: "object", properties: { kind: { type: "string", enum: ["workers", "tools", "skills"] }, query: { type: "string" }, id: { type: "string" }, doing: DOING_PARAM }, required: ["kind", "doing"] },
     },
   ].filter((tool) => tool.name === "AskUser" || !availableOperations
