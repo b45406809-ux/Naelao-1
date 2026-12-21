@@ -39,6 +39,7 @@
  * BusinessDO, so this is the only sandbox-addressing scheme left.)
  */
 
+import { mergeWithRaceRetry } from "../workspace/merge-retry.js";
 import { DurableObject } from "cloudflare:workers";
 import { readBytesWithHash } from "../script-engine/r2-cas.js";
 import { readBoundedRequestBytes, readBoundedResponseText, RequestBodyTooLargeError, verifyInternalToken } from "@naelao/http";
@@ -1752,10 +1753,11 @@ export abstract class SandboxRuntimeBase extends DurableObject {
               const targetBranch = session.parentBranch;
               if (!targetBranch) throw new Error("workspace_merge_target_missing");
               const runHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(session.runId)))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-              const merged = await this.workspaceCoordinatorCall(await this.unifiedWorkspaceIdentity(workspaceScope, scope.tenantId).then((value) => value.scope), "/v1/merge", {
+              const mergeScope = await this.unifiedWorkspaceIdentity(workspaceScope, scope.tenantId).then((value) => value.scope);
+              const { response: merged } = await mergeWithRaceRetry(() => this.workspaceCoordinatorCall(mergeScope, "/v1/merge", {
                 sessionId: session.id, targetBranch, allocationGeneration: generation, fence: session.fence,
                 idempotencyKey: `run-merge-${runHash.slice(0, 40)}`,
-              });
+              }));
               const mergeResult = await merged.json<{ publication?: { status?: string; conflicts?: unknown[] }; error_code?: string }>().catch(() => ({} as { publication?: { status?: string; conflicts?: unknown[] }; error_code?: string }));
               if (!merged.ok || !mergeResult.publication || !["published", "noop"].includes(mergeResult.publication.status ?? "")) {
                 return Response.json({ ok: false, error: `workspace_${mergeResult.error_code ?? mergeResult.publication?.status ?? `http_${merged.status}`}`, conflicts: mergeResult.publication?.conflicts ?? [], working_branch: session.branch }, { status: 409 });
