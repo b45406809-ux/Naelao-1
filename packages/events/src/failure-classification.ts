@@ -115,7 +115,10 @@ const RULES: Rule[] = [
     kind: "rate_limited",
     clears_on_its_own: true,
     agent_actionable: false,
-    summary: "Too many requests in a short window. This clears by itself within minutes.",
+    // One line for every shape this kind covers: a 429 (too many requests), a 503 (overloaded) and a
+    // 502/504 (the provider or gateway is temporarily unavailable). A 502 is an outage, not a
+    // request-count limit, so the copy must not say "too many requests".
+    summary: "The model provider is temporarily unavailable or busy. This clears by itself within minutes; retry shortly.",
     // 503/overloaded belongs here, not in model_unavailable: an overloaded provider is a wait,
     // not a misconfiguration. Observed live — Gemini returned 503 "This model is currently
     // experiencing high demand" and it classified as `unknown`, whose agent_actionable:true sends

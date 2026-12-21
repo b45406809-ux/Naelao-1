@@ -9742,7 +9742,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           if (!projectId || leadUserId) void this.createSpaceNotification(spaceId, tenantId, {
             kind: "run_failed",
             title: `'${agentId}' couldn't finish: ${body.goal.slice(0, 80)}`,
-            body: `${failureText ? failureText.slice(0, 400) : "Run did not complete successfully"}\n\n${classification.summary}`,
+            // A failure that clears by itself shows only the plain summary: the raw provider text
+            // ("reasoner gateway error 502 ...") stays in the activity log, not on the person's card.
+            body: classification.clears_on_its_own
+              ? classification.summary
+              : `${failureText ? failureText.slice(0, 400) : "Run did not complete successfully"}\n\n${classification.summary}`,
             severity: classification.clears_on_its_own ? "info" : "warning",
             projectId: projectId ?? null,
             sourceAgentId: agentId,
