@@ -158,4 +158,16 @@ describe("HITLApprovalDO request boundaries", () => {
     const bad = await call(instance, "/close-worker-requests", "POST", { session_id: "chat", since, keep_run_ids: [42] });
     expect(bad.response.status).toBe(400);
   });
+
+  it("closes parked worker requests only when a newer run starts in the same session (D07.P14)", async () => {
+    const instance = createApprovalDO();
+    await call(instance, "/requests", "POST", request("chat", { run_id: "dispatch:parked" }));
+    await call(instance, "/requests", "POST", request("other", { run_id: "dispatch2:parked" }));
+    const before = new Date(Date.now() + 1000).toISOString();
+    const closed = await call(instance, "/supersede-worker-requests", "POST", { session_id: "chat", before });
+    expect(closed.json.closed).toBe(1);
+    const decided = await call(instance, "/requests?session_id=inbox&state=decided");
+    expect(decided.json.approvals.map((a: any) => `${a.run_id}/${a.status}`)).toEqual(["dispatch:parked/timeout"]);
+    expect((await call(instance, "/supersede-worker-requests", "POST", { session_id: "chat" })).response.status).toBe(400);
+  });
 });

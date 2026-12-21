@@ -241,6 +241,22 @@ export class HITLApprovalDO extends DurableObject {
       return Response.json({ closed });
     }
 
+    // POST /supersede-worker-requests — D07.P14: a newer run started in the same session, so the
+    // earlier run is over for good. Worker requests it left parked (kept open at its end so a late
+    // approval could still resume them) close now with their own reason, not before.
+    if (method === "POST" && url.pathname === "/supersede-worker-requests") {
+      const value = await request.json().catch(() => undefined) as { session_id?: unknown; before?: unknown } | undefined;
+      if (!value || typeof value.session_id !== "string" || !value.session_id || typeof value.before !== "string")
+        return Response.json({ error: "invalid_request" }, { status: 400 });
+      const closed = this.ctx.storage.sql.exec(
+        `UPDATE approvals SET status = 'timeout', reject_reason = ?, resolved_at = ?
+          WHERE status = 'pending' AND session_id = ? AND instr(run_id, ':') > 0 AND created_at < ?`,
+        "superseded: a newer message started in this chat — ask again if it is still needed.",
+        new Date().toISOString(), value.session_id, value.before,
+      ).rowsWritten;
+      return Response.json({ closed });
+    }
+
     // GET /requests/:approvalId — poll for approval status
     const approvalMatch = url.pathname.match(/^\/requests\/([^/]+)$/);
     if (method === "GET" && approvalMatch?.[1]) {

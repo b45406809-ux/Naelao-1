@@ -8513,6 +8513,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
     engineEnv.runId = runId;
     const runStartedIso = new Date().toISOString();
+    // D07.P14: this run supersedes any earlier run in the same chat session, so worker requests
+    // an earlier run left parked can no longer resume into it and close now.
+    if (!continuation && !isSubAgent && sessionId && this.env.HITL_APPROVAL_DO) {
+      const hitl = this.env.HITL_APPROVAL_DO.get(this.env.HITL_APPROVAL_DO.idFromName(`hitl:${spaceId}`));
+      this.ctx.waitUntil(hitl.fetch(new Request("http://hitl/supersede-worker-requests", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId, before: runStartedIso }),
+      })).then((r) => r.body?.cancel()).catch(() => undefined));
+    }
     // A delegated worker runs under a hidden `subagent-*` session. Its approvals and questions are
     // filed under the parent's visible chat session so the person sees them while the planner is
     // still waiting, not only after the whole run has given up.
