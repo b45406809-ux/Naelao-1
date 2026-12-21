@@ -2501,6 +2501,47 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
     `--- NOTIFICATIONS --- sessions active or recent in this project: …; canonical moved to revision N by session X`.
     A session is shown only to people who can already see it; another person's private chat shows at most "busy on <topic>"
     when policy allows. The planner reads the board when planning so it does not assign work another session is doing.
+  - **P15.d.1 Board rules** — owner request 2026-12-21 ("write down the board rules first"); design, not yet built.
+    - *Where it lives:* one `session_activity` table in SpaceDO, beside `project_fabric` (project-scoped shared state; an agent
+      DO is addressed per session, so it cannot hold a board that other sessions read). A bot with no project uses its own
+      bot id as the board key. The existing blackboard (`space_blackboard_cards`) is cross-project cards and is not reused.
+    - *One row per session*, replaced in place: `board_key`, `session_id`, `kind` (`chat` | `heartbeat` | `schedule` | `worker`
+      is never a row: workers roll up into their planner's row), `owner_user_id` (null for heartbeat and schedule),
+      `visibility` (`project` | `private`), `goal_line` (≤ 120 chars, from the run's goal, redacted by the same filter as audit
+      summaries), `state` (`running` | `parked` | `finished`), `branch`, `touched_paths` (≤ 20, paths only, never content),
+      `canonical_revision_seen`, `updated_at`. No message text, tool output or file content is ever stored on the board.
+    - *Who writes:* only the run's own agent DO, with its internal token, at run start (`running`), after each completed
+      step when the touched paths changed (not on every tool call), when it parks (`parked`, with the pending item count) and at
+      run end (`finished`). A row that has not changed for 10 minutes while `running` is shown as `stalled`; a `finished` row
+      is kept 24 hours, a `parked` row until its approval expires, then deleted. Session deletion or revocation deletes the row
+      in the same transaction (`D07.P15.f`).
+    - *Who sees what (decided at read time, never cached in the row):* a heartbeat or schedule row is visible to every
+      member who can see the project. A chat row with `visibility: project` (a chat started inside the project, with no
+      private flag) is visible to members who can open that chat. A `private` chat row (a person's own chat with the bot, or one
+      with a private flag) is shown to others only as `busy (<owner>)` plus its `touched_paths` overlap, never its goal line, and
+      only when the project's policy allows presence; to the owner it shows in full. The reader's role rank is checked against the
+      row's `required_role_rank` the same way `project_fabric` does. Role downgrade or removal hides rows at the next read.
+    - *What a run receives:* `--- NOTIFICATIONS ---` composed at read time into the turn message (never the system prompt, so
+      prompt caching, D06-B1, is untouched), at most 5 lines and 600 characters, in this order: (1) paths this run touched that
+      another session also touched since this run started, with that session's kind and state (the early warning of P15.b);
+      (2) canonical moved since this run's base (revision, session kind, changed path count, never contents); (3) other active
+      sessions, newest first, one line each; (4) one `+N more` line. Nothing is injected when the board did not change since the
+      run last read it (compared by a board revision counter), so quiet projects add no tokens.
+    - *Trust:* every line is data composed by the platform from structured fields, with the goal line quoted and wrapped as
+      untrusted text; the block states that it is information about other sessions and not an instruction, and a line is dropped
+      whole rather than truncated mid-word. A session cannot write another session's row.
+    - *Planner use:* the planner is told the board exists in its coordination lines (planner role only; workers get no notice) and
+      may read the full visible board with a read-only operation `project sessions list`; it does not assign a path another
+      running session has touched without saying so to the person.
+    - *Failure modes:* board unavailable → the run proceeds with no notice (never blocks a run); a write that fails is retried
+      once and then skipped; a stale `running` row from a crashed run expires through the stalled rule; two sessions reading at
+      once see the same revision counter; a goal line that carries an injection is inert because it is only ever quoted.
+    - *Tests:* T0 row replaced in place, not appended; T0 private row shows no goal line to another member and the full line to its
+      owner; T0 role downgrade hides a row at the next read; T0 notice ≤ 5 lines and ≤ 600 characters with 50 active sessions;
+      T0 no notice when the revision did not change; T0 overlap line appears only for paths touched since this run started; T0
+      session deletion removes the row; T0 injected goal line is quoted and does not reach the system prompt; T0 board outage
+      does not fail a run. *Metrics:* notice tokens per turn ≤ 200; board write ≤ 1 per completed step; zero reads that cross a
+      visibility rule on the fixture.
   - **P15.e Asking another session** — *Contract:* a read-only tool (`session ask <session-id> <question>`, beside
     `project agents consult`) asks another session's planner for a summary of in-flight, unpublished work. One level deep; it
     never wakes a loop in the other session, never transfers authority, and is billed to the asker. Rarely needed: published
@@ -2592,8 +2633,9 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
     `HITLApprovalDO.ts`, `goal-planner.ts`. T0 list in P14 + T2 staging. Replaces the D-086 courtesy receipt for parked runs.
 17. One truth (P15.a–c): rebase at run start, publish after each step and at run end through the coordinator, sanity-check
     publication for projects without checks, project-memory summary at run end. Coordinate with D15 and D05. T0 + T2.
-18. Activity notice and `session ask` (P15.d–e): activity board rows, bounded notice in the turn message, visibility rules,
-    read-only cross-session query. T0 + T2.
+18. Activity notice and `session ask` (P15.d–e): activity board rows (rules in P15.d.1), bounded notice in the turn message,
+    visibility rules, read-only cross-session query. Build order: SpaceDO table and read/write routes, agent-DO writes, notice
+    composer, planner `project sessions list`, then `session ask`. T0 + T2.
 
 ---
 
