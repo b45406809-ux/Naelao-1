@@ -8229,6 +8229,19 @@ app.all("/spaces/:spaceId/projects/:projectId/memory/*", async (c) => {
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 
+// D07.P15.d.1: the project activity board. Internal-only like the memory routes above: the agents worker
+// writes a session's row and reads the board for the person the run answers.
+app.use("/spaces/:spaceId/projects/:projectId/session-activity", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.all("/spaces/:spaceId/projects/:projectId/session-activity", async (c) => {
+  const { spaceId, projectId } = c.req.param();
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? getCallerIdentity(c).tenantId;
+  if (!tenantId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const url = new URL(c.req.url);
+  const res = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}/session-activity${url.search}`, c.req.method, c.req.raw.body ?? undefined);
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+
 // Reviewed learnings (Grok Bot-style Team Bots): team memory a collaborator taught the bot waits
 // here until the bot's owner or a manager approves or rejects it. SpaceDO checks the reviewer's
 // project/space role; the reviewer id comes only from the router-verified identity.

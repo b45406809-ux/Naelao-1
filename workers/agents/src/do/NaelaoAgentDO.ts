@@ -9,6 +9,7 @@ import { estimateByteTokens } from "../script-engine/token-estimate.js";
 import { dynamicSandboxNamespace } from "../script-engine/dynamic-containers.js";
 import { sandboxInstanceName, workspaceBranchScope } from "../script-engine/sandbox-routing.js";
 import { containerWorkerConcurrency, validateContainerScope, type ContainerInvocationScope } from "../script-engine/container-policy.js";
+import { writeSessionActivity, type BoardWriteOptions } from "../script-engine/session-activity-client.js";
 import { buildRunDigest } from "../script-engine/run-digest.js";
 import { childFanout, issueDelegationContract, verifyDelegationContract, type DelegationContract } from "../script-engine/delegation-contract.js";
 import { BASH_HARNESS } from "../script-engine/prebuilt/code-exec.js";
@@ -8579,6 +8580,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
     engineEnv.runId = runId;
     const runStartedIso = new Date().toISOString();
+    // D07.P15.d.1: this session's row on the project (or bot) activity board. Best-effort, never awaited by the run.
+    const boardOptions: BoardWriteOptions | null = !continuation && !isSubAgent && sessionId && this.env.SPACES_WORKER && tenantId
+      ? { spacesWorker: this.env.SPACES_WORKER, platformSecret: this.env.PLATFORM_SECRET, mintInternalToken, spaceId, tenantId,
+          boardKey: projectId || agentId, sessionId, userId, trigger: body.context?.["trigger"], goal: body.goal,
+          ...(body.workspaceBranch ? { branch: body.workspaceBranch } : {}) }
+      : null;
+    let boardTrace: TraceStep[] | undefined;
+    if (boardOptions) this.ctx.waitUntil(writeSessionActivity(boardOptions, { state: "running" }));
     // D07.P14: this run supersedes any earlier run in the same chat session, so worker requests
     // an earlier run left parked can no longer resume into it and close now.
     if (!continuation && !isSubAgent && sessionId && this.env.HITL_APPROVAL_DO) {
@@ -9743,6 +9752,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         );
       }
 
+      boardTrace = result.trace ?? [];
       // Layer 4 (Fabric) auto-consolidation (spec: "runs LLM-driven session extraction
       // post-run"). Reuses the trace this run already produced instead of a second LLM call —
       // an honest, cost-conscious approximation of the spec's Icarus-framework extraction.
@@ -9950,6 +9960,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // is nothing to report and no more onProgress will fire, so the live window is over.
       const entry = this.liveRuns.get(runId);
       if (entry && !entry.terminal) this.liveRuns.delete(runId);
+      if (boardOptions) {
+        // Parked when a worker or this run's own suspended step still waits on a person; otherwise finished.
+        const ownSuspended = this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM suspended_runs WHERE run_id = ? AND status IN ('suspended','resuming')", runId)
+          .toArray()[0] as { n?: number } | undefined;
+        const parkedItems = this.waitingWorkerRunIds().length + Number(ownSuspended?.n ?? 0);
+        this.ctx.waitUntil(writeSessionActivity(boardOptions, { state: parkedItems > 0 ? "parked" : "finished", pendingItems: parkedItems,
+          ...(boardTrace ? { trace: boardTrace } : {}) }));
+      }
       // A finished planner run leaves no one to consume its workers' open questions/approvals.
       const terminalStatus = entry?.terminal?.status;
       if (!continuation?.rehearsal && !isSubAgent && sessionId && (terminalStatus === "completed" || terminalStatus === "failed") && this.env.HITL_APPROVAL_DO) {
