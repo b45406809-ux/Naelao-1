@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
-import { FINISHED_RETENTION_MS, SESSION_ACTIVITY_MIGRATION_SQL, STALLED_AFTER_MS, SESSION_ENDED_STATUSES, boardText, clearSessionActivityBoard, deleteSessionActivity, deleteSessionActivityEverywhere,
+import { FINISHED_RETENTION_MS, SESSION_ACTIVITY_MIGRATION_SQL, SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQL, STALLED_AFTER_MS, SESSION_ENDED_STATUSES, boardText, clearSessionActivityBoard, deleteSessionActivity, deleteSessionActivityEverywhere,
   deleteSessionActivityForOwner, listVisibleSessionActivity,
   parseSessionActivity, upsertSessionActivity } from "./session-activity.js";
 
-const fresh = () => { const storage = createDOStorage(); storage.sql.exec(SESSION_ACTIVITY_MIGRATION_SQL); return storage.sql as never; };
+const fresh = () => { const storage = createDOStorage(); storage.sql.exec(SESSION_ACTIVITY_MIGRATION_SQL); storage.sql.exec(SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQL); return storage.sql as never; };
 const write = (over: Record<string, unknown> = {}) => {
   const parsed = parseSessionActivity({ session_id: "s1", kind: "chat", owner_user_id: "alice", visibility: "project", goal_line: "Fix the title",
     state: "running", touched_paths: ["a.md"], ...over });
@@ -91,5 +91,20 @@ describe("D07.P15.d.1 session activity board", () => {
     expect(listVisibleSessionActivity(sql, "p3", alice, 5000)).toMatchObject({ rows: [], revision: before + 1 });
     expect(clearSessionActivityBoard(sql, "p3")).toBe(0);
     expect([...SESSION_ENDED_STATUSES].sort()).toEqual(["archived", "closed", "deleted", "ended"]);
+  });
+
+  it("hides a row from a reader below the writer's role rank, except from its own owner", () => {
+    const sql = fresh();
+    upsertSessionActivity(sql, "p1", { ...write({ owner_user_id: "alice" }), requiredRoleRank: 3 }, 1000);
+    upsertSessionActivity(sql, "p1", { ...write({ session_id: "s2", owner_user_id: "carol" }), requiredRoleRank: 1 }, 1000);
+    const seen = (userId: string, roleRank?: number) => listVisibleSessionActivity(sql, "p1", { userId, allowPresence: false, ...(roleRank === undefined ? {} : { roleRank }) }, 2000)
+      .rows.map(r => r.session_id).sort();
+    expect(seen("bob")).toEqual([]);
+    expect(seen("bob", 1)).toEqual(["s2"]);
+    expect(seen("bob", 3)).toEqual(["s1", "s2"]);
+    expect(seen("alice", 0)).toEqual(["s1"]);
+    // A change of rank alone is a change: readers must look again.
+    expect(upsertSessionActivity(sql, "p1", { ...write({ owner_user_id: "alice" }), requiredRoleRank: 1 }, 3000).changed).toBe(true);
+    expect(seen("bob", 1)).toEqual(["s1", "s2"]);
   });
 });

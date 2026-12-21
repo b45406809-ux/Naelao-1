@@ -23,6 +23,8 @@ export interface Project {
   bot_paused_at?: string | null;
   bot_paused_by?: string | null;
   viewer_can_pause?: boolean;
+  /** D07.P15.d.1: other members may see that a private chat is working. Off by default. */
+  allow_session_presence?: boolean | 0 | 1;
   viewer_can_change_avatar?: boolean;
   // Project kinds select interaction layout; domain capabilities come from templates/extensions.
   kind?: ProjectKind;
@@ -346,6 +348,7 @@ export async function updateProject(
     max_threads: number;
     default_agent_id: string | null;
     allowed_agent_ids: string[] | null;
+    allow_session_presence: boolean;
   }>
 ): Promise<Project> {
   return apiFetch(`/v1/spaces/${spaceId}/projects/${projectId}`, {

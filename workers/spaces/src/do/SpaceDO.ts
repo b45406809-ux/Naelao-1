@@ -7,7 +7,7 @@ import { parseScratchpadCiphertext } from "@naelao/agent-sdk";
 import { parseArtifactLinters, lintArtifact } from "@naelao/agent-sdk";
 import { normalizeWorkspacePath } from "../../../agents/src/script-engine/workspace-paths.js";
 import { DurableObject } from "cloudflare:workers";
-import { SESSION_ACTIVITY_MIGRATION_SQL, SESSION_ENDED_STATUSES, clearSessionActivityBoard, deleteSessionActivity, deleteSessionActivityEverywhere, deleteSessionActivityForOwner, listVisibleSessionActivity, parseSessionActivity, upsertSessionActivity } from "./session-activity.js";
+import { SESSION_ACTIVITY_MIGRATION_SQL, SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQL, SESSION_ENDED_STATUSES, boardRoleRank, clearSessionActivityBoard, deleteSessionActivity, deleteSessionActivityEverywhere, deleteSessionActivityForOwner, listVisibleSessionActivity, parseSessionActivity, upsertSessionActivity } from "./session-activity.js";
 import { applyMigrations, execute, queryAll, queryOne, validateMigrationSequence } from "@naelao/db";
 import { AUDIT_LIST_DEFAULT, AUDIT_LIST_MAX, getLimits as getWorkerLimits, getUserPreferences as getWorkerUserPreferences, listAudit as listWorkerPreferenceAudit, putLimits as putWorkerLimits, putUserPreferences as putWorkerUserPreferences, validateLimitsBody, validateUserPreferencesBody } from "./worker-preferences-store.js";
 import { clearProjectMemoryHold, getProjectMemoryHold, backfillLegacyDeletionTombstones, hasPendingProjectMemoryTombstones, markProjectDeleted, PROJECT_MEMORY_RETENTION_DAYS, setProjectMemoryHold, sweepDeletedProjectMemory } from "./project-memory-retention.js";
@@ -4158,6 +4158,11 @@ const MIGRATIONS: Migration[] = [
     description: "projects.allow_session_presence: opt-in presence of private chats on the activity board (D07.P15.d.1)",
     up: `ALTER TABLE projects ADD COLUMN allow_session_presence INTEGER NOT NULL DEFAULT 0 CHECK (allow_session_presence IN (0,1));`,
   },
+  {
+    version: 196,
+    description: "session_activity.required_role_rank: board rows follow the writer's role rank (D07.P15.d.1)",
+    up: SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQL,
+  },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -7916,7 +7921,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (boardMatch?.[1] && method === "PUT") {
         const parsed = parseSessionActivity(await request.json().catch(() => null));
         if (!parsed.ok) return Response.json({ error_code: "bad_request", message: parsed.error }, { status: 400 });
-        return Response.json(upsertSessionActivity(this.ctx.storage.sql as never, boardMatch[1], parsed.value, Date.now()));
+        return Response.json(upsertSessionActivity(this.ctx.storage.sql as never, boardMatch[1],
+          { ...parsed.value, requiredRoleRank: boardRoleRank(url.searchParams.get("role_rank")) }, Date.now()));
       }
       if (boardMatch?.[1] && method === "DELETE") {
         const sessionId = url.searchParams.get("session_id") ?? "";
@@ -7930,7 +7936,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         const presence = queryOne<{ allow_session_presence: number }>(this.ctx.storage.sql as never,
           "SELECT allow_session_presence FROM projects WHERE id = ?", boardMatch[1]);
         return Response.json(listVisibleSessionActivity(this.ctx.storage.sql as never, boardMatch[1],
-          { userId: viewerId, allowPresence: presence?.allow_session_presence === 1 }, Date.now()));
+          { userId: viewerId, allowPresence: presence?.allow_session_presence === 1,
+            roleRank: boardRoleRank(url.searchParams.get("role_rank")) }, Date.now()));
       }
 
       const projFabricBriefMatch = url.pathname.match(

@@ -8592,6 +8592,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const boardOptions: BoardWriteOptions | null = !continuation && !isSubAgent && sessionId && this.env.SPACES_WORKER && tenantId
       ? { spacesWorker: this.env.SPACES_WORKER, platformSecret: this.env.PLATFORM_SECRET, mintInternalToken, spaceId, tenantId,
           boardKey: projectId || agentId, sessionId, userId, trigger: body.context?.["trigger"], goal: body.goal,
+          roleRank: () => engineEnv.memoryRoleRank?.value ?? 0,
           ...(body.workspaceBranch ? { branch: body.workspaceBranch } : {}) }
       : null;
     let boardTrace: TraceStep[] | undefined;

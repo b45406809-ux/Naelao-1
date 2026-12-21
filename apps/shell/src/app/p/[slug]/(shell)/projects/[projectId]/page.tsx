@@ -92,6 +92,7 @@ import {
 import { knowledgeContentByteLength, PROJECT_KNOWLEDGE_MAX_CONTENT_BYTES } from "@/lib/knowledge-upload-limits";
 import { readKnowledgePdfFile } from "@/lib/knowledge-pdf-preview";
 import { KnowledgeCsvPreview } from "@/components/KnowledgeCsvPreview";
+import { SessionPresenceToggle } from "@/components/SessionPresenceToggle";
 import { Button, FormInput, FormTextarea, Toast, useToast } from "@naelao/ui";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -773,6 +774,21 @@ export default function ProjectDetailPage() {
       show(err instanceof Error ? err.message : "Couldn't save mention policy");
     } finally {
       setSavingMentionPolicy(false);
+    }
+  }
+
+  const [savingPresence, setSavingPresence] = React.useState(false);
+  async function handleSessionPresence(next: boolean) {
+    if (!creds || !project || savingPresence) return;
+    setSavingPresence(true);
+    try {
+      await updateProject(activeSpaceId, params.projectId, creds, { allow_session_presence: next });
+      setProject(current => current ? { ...current, allow_session_presence: next } : current);
+      show(next ? "Members can now see when a private chat is working" : "Private chats are hidden from other members");
+    } catch (err) {
+      show(err instanceof Error ? err.message : "Couldn't save that setting");
+    } finally {
+      setSavingPresence(false);
     }
   }
 
@@ -2166,6 +2182,8 @@ export default function ProjectDetailPage() {
                   {mentionPolicyLoadFailed && <p role="status" className="lp-bx-error">Couldn't load the saved policy. Refresh this page before changing it.</p>}
                   {savingMentionPolicy && <p role="status" className="lp-bx-muted">Saving…</p>}
                 </div>
+                {canSetMention && <SessionPresenceToggle botName={project.name} checked={Boolean(project.allow_session_presence)}
+                  saving={savingPresence} onChange={(next) => void handleSessionPresence(next)} />}
                 <p className="lp-bx-muted lp-bs-gap">Guest bots ask for their access when they’re invited, and the bot’s owner accepts or reduces it on the Bots page.</p>
                 {creds && <details className="lp-bs-inline-more">
                   <summary>Coordination proposals</summary>

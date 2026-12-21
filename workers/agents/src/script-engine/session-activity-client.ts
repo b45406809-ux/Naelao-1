@@ -24,6 +24,8 @@ export interface BoardWriteOptions {
   boardKey: string;
   sessionId: string;
   userId?: string | undefined;
+  /** The acting person's role rank, read at call time (it can be narrowed after the run starts). */
+  roleRank?: (() => number) | undefined;
   trigger?: unknown;
   goal: string;
   branch?: string | undefined;
@@ -56,7 +58,7 @@ export async function writeSessionActivity(opts: BoardWriteOptions, state: Board
   try {
     const token = await opts.mintInternalToken(opts.platformSecret, opts.tenantId);
     const response = await withTrace(opts.spacesWorker, { traceId: generateTraceId() }).fetch(new Request(
-      `http://spaces-worker/spaces/${encodeURIComponent(opts.spaceId)}/projects/${encodeURIComponent(opts.boardKey)}/session-activity`,
+      `http://spaces-worker/spaces/${encodeURIComponent(opts.spaceId)}/projects/${encodeURIComponent(opts.boardKey)}/session-activity?role_rank=${opts.roleRank?.() ?? 0}`,
       { method: "PUT", headers: { "content-type": "application/json", "x-naelao-tenant-id": opts.tenantId, "x-naelao-internal-token": token },
         body: JSON.stringify(body) }));
     await response.body?.cancel().catch(() => undefined);
@@ -110,7 +112,7 @@ export async function readSessionBoard(opts: BoardWriteOptions): Promise<NoticeR
   try {
     const token = await opts.mintInternalToken(opts.platformSecret, opts.tenantId);
     const response = await withTrace(opts.spacesWorker, { traceId: generateTraceId() }).fetch(new Request(
-      `http://spaces-worker/spaces/${encodeURIComponent(opts.spaceId)}/projects/${encodeURIComponent(opts.boardKey)}/session-activity?viewer_id=${encodeURIComponent(opts.userId)}`,
+      `http://spaces-worker/spaces/${encodeURIComponent(opts.spaceId)}/projects/${encodeURIComponent(opts.boardKey)}/session-activity?viewer_id=${encodeURIComponent(opts.userId)}&role_rank=${opts.roleRank?.() ?? 0}`,
       { method: "GET", headers: { "x-naelao-tenant-id": opts.tenantId, "x-naelao-internal-token": token } }));
     if (!response.ok) { await response.body?.cancel().catch(() => undefined); return null; }
     const body = await response.json<{ rows?: NoticeRow[] }>().catch(() => null);

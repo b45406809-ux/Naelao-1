@@ -25,6 +25,16 @@ export const SESSION_ACTIVITY_MIGRATION_SQL = `
     revision INTEGER NOT NULL
   );`;
 
+/** The reader's role rank is checked against the writer's, the same way project_fabric does (spec D07.P15.d.1). */
+export const SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQL =
+  `ALTER TABLE session_activity ADD COLUMN required_role_rank INTEGER NOT NULL DEFAULT 0;`;
+
+/** 0 (viewer) to 3 (owner); anything missing or unreadable is 0. */
+export function boardRoleRank(value: unknown): number {
+  const n = typeof value === "string" ? Number.parseInt(value, 10) : typeof value === "number" ? Math.trunc(value) : 0;
+  return Number.isFinite(n) ? Math.max(0, Math.min(3, n)) : 0;
+}
+
 export const GOAL_LINE_MAX = 120;
 export const TOUCHED_PATHS_MAX = 20;
 export const PATH_MAX = 200;
@@ -55,6 +65,8 @@ export interface SessionActivityWrite {
   branch?: string | null;
   touchedPaths?: string[];
   canonicalRevisionSeen?: number | null;
+  /** Set by the route from the writer's role, never from the body. */
+  requiredRoleRank?: number;
 }
 
 export type SessionActivityParse = { ok: true; value: SessionActivityWrite } | { ok: false; error: string };
@@ -92,20 +104,21 @@ function bumpRevision(sql: SqlStorage, boardKey: string): number {
 /** Replace the session's row in place and bump the board revision only when something changed. */
 export function upsertSessionActivity(sql: SqlStorage, boardKey: string, write: SessionActivityWrite, now: number): { revision: number; changed: boolean } {
   const existing = queryOne<{ owner_user_id: string | null; visibility: string; kind: string; goal_line: string; state: string; pending_items: number;
-    branch: string | null; touched_paths_json: string; canonical_revision_seen: number | null }>(sql,
+    branch: string | null; touched_paths_json: string; canonical_revision_seen: number | null; required_role_rank: number }>(sql,
     "SELECT * FROM session_activity WHERE board_key = ? AND session_id = ?", boardKey, write.sessionId);
   const paths = JSON.stringify(write.touchedPaths ?? []);
-  const same = existing && existing.owner_user_id === (write.ownerUserId ?? null) && existing.visibility === write.visibility && existing.kind === write.kind
+  const rank = boardRoleRank(write.requiredRoleRank);
+  const same = existing && existing.required_role_rank === rank && existing.owner_user_id === (write.ownerUserId ?? null) && existing.visibility === write.visibility && existing.kind === write.kind
     && existing.goal_line === (write.goalLine ?? "") && existing.state === write.state && existing.pending_items === (write.pendingItems ?? 0)
     && existing.branch === (write.branch ?? null) && existing.touched_paths_json === paths
     && existing.canonical_revision_seen === (write.canonicalRevisionSeen ?? null);
-  execute(sql, `INSERT INTO session_activity (board_key, session_id, kind, owner_user_id, visibility, goal_line, state, pending_items, branch, touched_paths_json, canonical_revision_seen, updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+  execute(sql, `INSERT INTO session_activity (board_key, session_id, kind, owner_user_id, visibility, goal_line, state, pending_items, branch, touched_paths_json, canonical_revision_seen, updated_at, required_role_rank)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(board_key, session_id) DO UPDATE SET kind=excluded.kind, owner_user_id=excluded.owner_user_id, visibility=excluded.visibility,
       goal_line=excluded.goal_line, state=excluded.state, pending_items=excluded.pending_items, branch=excluded.branch,
-      touched_paths_json=excluded.touched_paths_json, canonical_revision_seen=excluded.canonical_revision_seen, updated_at=excluded.updated_at`,
+      touched_paths_json=excluded.touched_paths_json, canonical_revision_seen=excluded.canonical_revision_seen, updated_at=excluded.updated_at, required_role_rank=excluded.required_role_rank`,
     boardKey, write.sessionId, write.kind, write.ownerUserId ?? null, write.visibility, write.goalLine ?? "", write.state, write.pendingItems ?? 0,
-    write.branch ?? null, paths, write.canonicalRevisionSeen ?? null, now);
+    write.branch ?? null, paths, write.canonicalRevisionSeen ?? null, now, rank);
   if (same) return { revision: queryOne<{ revision: number }>(sql, "SELECT revision FROM session_activity_revision WHERE board_key = ?", boardKey)?.revision ?? 0, changed: false };
   return { revision: bumpRevision(sql, boardKey), changed: true };
 }
@@ -152,7 +165,8 @@ export function pruneSessionActivity(sql: SqlStorage, boardKey: string, now: num
   return stale.length;
 }
 
-export interface BoardViewer { userId: string; /** Whether the project's policy lets other people's private chats show as "busy". */ allowPresence: boolean }
+export interface BoardViewer { userId: string; /** Whether the project's policy lets other people's private chats show as "busy". */ allowPresence: boolean;
+  /** The reader's role rank; absent means the lowest. */ roleRank?: number }
 
 export interface BoardRow {
   session_id: string; kind: "chat" | "heartbeat" | "schedule"; state: "running" | "parked" | "finished" | "stalled";
@@ -167,7 +181,8 @@ export function listVisibleSessionActivity(sql: SqlStorage, boardKey: string, vi
   const revision = queryOne<{ revision: number }>(sql, "SELECT revision FROM session_activity_revision WHERE board_key = ?", boardKey)?.revision ?? 0;
   const rows = queryAll<{ session_id: string; kind: BoardRow["kind"]; owner_user_id: string | null; visibility: string; goal_line: string; state: "running" | "parked" | "finished";
     pending_items: number; branch: string | null; touched_paths_json: string; canonical_revision_seen: number | null; updated_at: number }>(sql,
-    "SELECT * FROM session_activity WHERE board_key = ? ORDER BY updated_at DESC LIMIT ?", boardKey, BOARD_MAX_ROWS);
+    "SELECT * FROM session_activity WHERE board_key = ? AND (required_role_rank <= ? OR owner_user_id = ?) ORDER BY updated_at DESC LIMIT ?",
+    boardKey, boardRoleRank(viewer.roleRank), viewer.userId, BOARD_MAX_ROWS);
   const out: BoardRow[] = [];
   for (const row of rows) {
     const own = row.owner_user_id !== null && row.owner_user_id === viewer.userId;

@@ -43,7 +43,7 @@ describe("D07.P15.d.1 agent-side board writes", () => {
     expect(await readSessionBoard(o)).toEqual(rows);
     const request = (o.spacesWorker.fetch as ReturnType<typeof vi.fn>).mock.calls[0]![0] as Request;
     expect(request.method).toBe("GET");
-    expect(new URL(request.url).search).toBe("?viewer_id=alice");
+    expect(new URL(request.url).search).toBe("?viewer_id=alice&role_rank=0");
     expect(await readSessionBoard(opts({ spacesWorker: { fetch: async () => new Response("no", { status: 500 }) } as unknown as Fetcher }))).toBeNull();
     expect(await readSessionBoard(opts({ userId: undefined }))).toBeNull();
   });
