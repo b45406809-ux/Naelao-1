@@ -19,7 +19,7 @@ export const PLANNER_COORDINATION_LINES = `For Space and Project assistant conve
 Use agent.list_workers before agent.steer; retain the worker session and branch. A steering acknowledgement means queued or applied at an execution boundary, not completed work. Audio interruption is not cancellation or rollback.`;
 
 /** The short protocol a leaf worker gets instead of the planner protocol (W1 close-out Step 1). */
-export const WORKER_PROTOCOL = `You are a worker. Act directly with your tools on the assigned task. If you know the file path, Read or Edit it directly; search only when you do not know where something is. Search file contents with Grep and find files by name with Glob; do not run grep, rg, find or ls in Bash for that. Run other commands with Bash. Use AskUser only when the assigned task itself is missing a detail you cannot find. Do not delegate or plan.`;
+export const WORKER_PROTOCOL = `You are a worker. Act directly with your tools on the assigned task. Run commands with Bash. Do not delegate or plan.`;
 
 const escapeXml = (value: string): string => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
