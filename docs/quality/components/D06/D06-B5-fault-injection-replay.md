@@ -28,4 +28,18 @@ Rulings (D06.8.17):
 
 Ruling (2026-12-20, lead, D06.4 20k per-call bound): the total recent-window ceiling is 16,400 tokens (was 24,000), so `CONVERSATION_BUDGET_MAX_TOKENS` = 16,400 in `workers/agents/src/script-engine/conversation-context.ts`. The single-message cap still comes from the old 24,000 basis (46,200 characters on 1M, 36,960 on 128k), because `auto-compaction.test.ts` keeps a 36,000-character pasted brief whole. Measured: a full sweep over uniform message lengths 1..46,200 gives 19,879 tokens at 16,400 (16,500 gives 20,001; 17,000 gives 20,603). A 19,200 budget (old 128k value) gives 23,251 tokens, so the 128k window moves to 16,400 too. Cost if wrong: a long pasted block costs more input per call than the bound.
 
-OPEN (not fixed, needs lead ruling): escape-heavy messages. The bound counts UTF-8 bytes of the message text, but the reasoner payload is JSON: quotes and newlines are escaped (`\"`, `\n`), so the rendered block is about 2× the byte count. Measured on the 1M window at 16,400: 5,000 quote characters per message → 37,765 tokens; 5,000 newline characters per message → 37,765 tokens. Prose and CJK stay under 20k (19,879 and 18,947). The 20k bound therefore holds for ordinary text but not for escape-heavy text. Fixing it needs escape-aware sizing in `conversation-context.ts` (estimate the JSON-encoded length) or a lower budget, and a lead ruling on which one.
+RESOLVED (2026-12-21, owner decision: escape-aware sizing). The recent window now sizes each message by its JSON-escaped length (`jsonEscapedBytes` in `conversation-context.ts`: UTF-8 bytes of the message inside its JSON string literal, so `"` and `\\` and newline cost 2 bytes, other controls 6, lone surrogates 6). The per-message cap (`maxMessageChars`, field name kept) is measured the same way, so the newest message, which is always kept, cannot exceed it either. The total budget stays at 16,400.
+
+Measured worst rendered tokens (`ceil(bytes / 3.2)` of `JSON.stringify(renderConversationForReasoner(ctx))`, 300 uniform messages, every length from 1 to the cap, 1M and 128k windows):
+
+| Message kind | Before (16,400 budget) | After (16,400 budget) |
+|---|---|---|
+| prose | 19,872 | 19,872 |
+| CJK | 43,490 (cap length, newest message kept whole) | 19,853 |
+| quotes | 39,516 | 19,869 |
+| newlines | 39,516 | 19,869 |
+| backslashes | 39,516 | 19,869 |
+| emoji | 29,054 | 19,869 |
+| mixed (`\"\n季a`) | not measured | 19,869 |
+
+The 16,400 constant does not need to drop: the worst case stays 131 tokens under 20,000 for every kind on both windows. Regression tests: `fault-injection-replay.test.ts` › "worst case: {quote,newline,backslash,cjk,emoji} messages on a {1000000,128000} window render at most 20k estimated tokens" (10 tests; before the fix, 10 failed: quote 37,654 at length 2,709, cjk 21,816 at 23,100, emoji 29,055 at 46,200); `conversation-budget.test.ts` › "counts a quote-heavy message at its JSON-escaped size", "truncates by escaped size…", "sizes a message exactly as its JSON string literal". Prose behaviour is unchanged: ASCII and prose have the same escaped and UTF-8 length, and `auto-compaction.test.ts` still keeps the 36,000-character brief whole. Cost of the change: a long CJK or emoji message is now cut at about a third of its former character count (the cap is in bytes, not UTF-16 units), so a 46,200-byte cap keeps about 15,400 CJK characters rather than 46,200.

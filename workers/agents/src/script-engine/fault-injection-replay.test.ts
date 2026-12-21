@@ -164,4 +164,36 @@ describe("D06.4 row: a 100k-message chat stays under the per-call input ceiling"
     expect(ctx.totalMessages).toBe(100_000);
     expect(Math.ceil(new TextEncoder().encode(rendered).length / 3.2)).toBeLessThanOrEqual(20_000);
   });
+
+  // D06.8.17 case (a) follow-up (owner decision 2026-12-21): quotes and newlines escape to 2 bytes
+  // inside the JSON payload, and CJK and emoji are 3 and 4 bytes. Each kind is checked at the lengths
+  // that were worst before escape-aware sizing (10,481 quotes, 2,709 prose characters) and at the
+  // per-message cap, on the 1M and 128k windows.
+  const ESCAPE_KINDS: Record<string, (n: number) => string> = {
+    quote: (n) => '"'.repeat(n),
+    newline: (n) => "\n".repeat(n).slice(0, n),
+    backslash: (n) => "\\".repeat(n),
+    cjk: (n) => "季度数字详细讨论并附有长篇背景说明。".repeat(Math.ceil(n / 18)).slice(0, n),
+    emoji: (n) => "😀".repeat(Math.ceil(n / 2)).slice(0, n),
+  };
+  const WORST_LENGTHS = [2_709, 10_481, 23_100, 46_200];
+  for (const window of [1_000_000, 128_000]) {
+    for (const [kind, make] of Object.entries(ESCAPE_KINDS)) {
+      it(`worst case: ${kind} messages on a ${window} window render at most 20k estimated tokens`, () => {
+        const limits = conversationLimitsForWindow(window);
+        for (const length of [...WORST_LENGTHS, limits.maxMessageChars]) {
+          const shared = make(length);
+          const messages = Array.from({ length: 100_000 }, (_, i) => ({
+            id: `m${i}`,
+            role: i % 2 ? "assistant" : "user",
+            content: `${i}:${shared}`,
+          }));
+          const ctx = buildConversationContext(messages, "", limits);
+          const rendered = JSON.stringify(renderConversationForReasoner(ctx));
+          expect(ctx.compacted, `${kind} length ${length}`).toBe(true);
+          expect(Math.ceil(new TextEncoder().encode(rendered).length / 3.2), `${kind} length ${length}`).toBeLessThanOrEqual(20_000);
+        }
+      });
+    }
+  }
 });

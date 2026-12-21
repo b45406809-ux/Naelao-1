@@ -1,4 +1,4 @@
-import { estimateByteTokens } from "./token-estimate.js";
+import { utf8Length } from "./token-estimate.js";
 /**
  * Conversation context — what the model actually knows about the thread it's replying in.
  *
@@ -58,7 +58,8 @@ export interface ConversationLimits {
    *  messages is still noise, and each one costs structure tokens in the JSON payload. */
   maxMessages: number;
   /** Single messages longer than this are truncated rather than allowed to evict the rest of
-   *  the conversation on their own. */
+   *  the conversation on their own. Measured in JSON-escaped UTF-8 bytes (`jsonEscapedBytes`), the
+   *  bytes the message occupies inside the reasoner payload; for ASCII prose that equals characters. */
   maxMessageChars: number;
 }
 
@@ -100,7 +101,7 @@ export function conversationBudgetForWindow(windowTokens: number | undefined): n
 /** One message may use at most half of the recent-window budget before it is truncated with a
  *  visible marker. A fixed 2,000 characters cut a long pasted brief down to its first paragraph on
  *  the very next turn, although the window had room for far more. Bytes per token matches
- *  `estimateByteTokens` (3.85), so for ASCII text the cut lands at about half the budget. */
+ *  `estimateTokens` (3.85), so for ASCII text the cut lands at about half the budget. */
 export const CONVERSATION_MESSAGE_BUDGET_SHARE = 0.5;
 const BYTES_PER_ESTIMATED_TOKEN = 3.85;
 
@@ -172,18 +173,46 @@ export function splitForCompaction(messages: ConversationMessage[], recentTurns 
   return { archive: messages.slice(0, split), recent: messages.slice(split) };
 }
 
-/** Rough token estimate. chars/4 is the convention already used elsewhere in this codebase for
- *  budgeting; it is an estimate for sizing, never for billing. */
-export function estimateTokens(text: string): number {
-  return estimateByteTokens(text);
+/** UTF-8 bytes one code point (or lone code unit) occupies inside a JSON string literal. The reasoner
+ *  payload is JSON, so a quote or backslash costs 2 bytes, the control characters newline, carriage
+ *  return, tab, backspace and form feed cost 2 bytes, other control characters and lone surrogates
+ *  cost 6 (a unicode escape), and everything else costs its
+ *  UTF-8 length. Matches `utf8Length(JSON.stringify(s)) - 2` for every string. */
+function escapedCharBytes(ch: string): number {
+  const code = ch.codePointAt(0)!;
+  if (ch.length === 1 && code >= 0xd800 && code <= 0xdfff) return 6;
+  if (code === 0x22 || code === 0x5c) return 2;
+  if (code < 0x20) return code === 0x08 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d ? 2 : 6;
+  return utf8Length(ch);
 }
 
-function truncateMessage(m: ConversationMessage, maxChars: number): ConversationMessage {
-  if (m.content.length <= maxChars) return m;
-  // Never cut between the halves of a surrogate pair (emoji and other astral characters).
-  let cut = maxChars;
-  const previous = m.content.charCodeAt(cut - 1);
-  if (cut > 0 && previous >= 0xd800 && previous <= 0xdbff) cut -= 1;
+/** Bytes of `text` as it appears between the quotes of its JSON string literal (D06.8.17 case (a)
+ *  follow-up, owner decision 2026-12-21). Prose and CJK match their UTF-8 length; quotes, backslashes
+ *  and newlines cost two bytes each, so a quote-heavy message is sized at its rendered size. */
+export function jsonEscapedBytes(text: string): number {
+  let bytes = 0;
+  for (const ch of text) bytes += escapedCharBytes(ch);
+  return bytes;
+}
+
+/** Rendered-size token estimate: `jsonEscapedBytes` over the 3.85 bytes-per-token ratio. The budget
+ *  and the rendered block use the same unit, so the bound holds for escape-heavy text too. */
+export function estimateTokens(text: string): number {
+  return Math.ceil(jsonEscapedBytes(text) / BYTES_PER_ESTIMATED_TOKEN);
+}
+
+function truncateMessage(m: ConversationMessage, maxBytes: number): ConversationMessage {
+  if (jsonEscapedBytes(m.content) <= maxBytes) return m;
+  // Take whole code points until the escaped size would pass the cap. Iterating by code point
+  // never cuts between the halves of a surrogate pair (emoji and other astral characters).
+  let bytes = 0;
+  let cut = 0;
+  for (const ch of m.content) {
+    const cost = escapedCharBytes(ch);
+    if (bytes + cost > maxBytes) break;
+    bytes += cost;
+    cut += ch.length;
+  }
   return {
     ...m,
     // Say it was cut. A silently truncated message reads as a complete one that simply ended

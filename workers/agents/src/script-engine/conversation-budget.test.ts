@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildConversationContext, conversationLimitsForWindow, DEFAULT_CONVERSATION_LIMITS, planConversationCompaction } from "./conversation-context.js";
+import { buildConversationContext, conversationLimitsForWindow, DEFAULT_CONVERSATION_LIMITS, jsonEscapedBytes, planConversationCompaction } from "./conversation-context.js";
 
 // D05.M4.1 / D05.8.14: the recent window scales with the model window (15 percent, clamped to
 // 3,000..16,400 tokens; D06.4 per-call bound 20k, ruling 2026-12-20), and truncation never splits a surrogate pair.
@@ -72,5 +72,38 @@ describe("auto compaction plan", () => {
     expect(plan.toSummarize).toHaveLength(context.omittedMessages);
     expect(plan.toSummarize.at(-1)?.id).toBe("m14");
     expect(context.recent[0]?.content).toBe("message 15");
+  });
+});
+
+// D06.8.17 case (a) follow-up (owner decision 2026-12-21): the reasoner payload is JSON, so quotes,
+// backslashes and newlines are escaped (2 bytes each) and a message is sized by its JSON-escaped length.
+describe("escape-aware conversation sizing", () => {
+  it("counts a quote-heavy message at its JSON-escaped size", () => {
+    // 3,000 quote characters are 3,000 bytes of text but 6,000 bytes inside the JSON payload.
+    // With a 1,000-token budget the older 500-character prose message fits beside a 3,000-character
+    // prose message (787 tokens) but not beside the same length of quotes (1,566 tokens).
+    const limits = { ...DEFAULT_CONVERSATION_LIMITS, maxTokens: 1_000, maxMessageChars: 46_200 };
+    const older = { id: "a", role: "user", content: "p".repeat(500) };
+    const prose = { id: "b", role: "user", content: "p".repeat(3_000) };
+    const quotes = { id: "b", role: "user", content: '"'.repeat(3_000) };
+    expect(buildConversationContext([older, prose], "", limits).recent).toHaveLength(2);
+    expect(buildConversationContext([older, quotes], "", limits).recent).toHaveLength(1);
+  });
+
+  it("truncates by escaped size, so the newest message cannot exceed the per-message cap", () => {
+    // 100,000 quotes are 200,000 escaped bytes. The cap of 46,200 keeps 23,100 quotes and the marker.
+    const ctx = buildConversationContext([{ id: "q", role: "user", content: '"'.repeat(100_000) }], "", conversationLimitsForWindow(1_000_000));
+    const text = ctx.recent[0]!.content;
+    expect(text.indexOf("…")).toBe(23_100);
+    expect(text).toContain("[truncated");
+  });
+
+  it("sizes a message exactly as its JSON string literal", () => {
+    // Consistency with the payload itself: the escaped size is the UTF-8 length of the JSON literal
+    // minus its two quotes, for every escape class (quote, backslash, controls, CJK, emoji, lone surrogate).
+    const samples = ['"', "\\", "\n\r\t\b\f", "\u0001\u001f", "季度", "😀x", "a\ud800b", "plain prose 123", "\u2028"];
+    for (const sample of samples) {
+      expect(jsonEscapedBytes(sample)).toBe(new TextEncoder().encode(JSON.stringify(sample)).length - 2);
+    }
   });
 });
