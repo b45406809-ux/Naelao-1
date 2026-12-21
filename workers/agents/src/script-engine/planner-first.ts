@@ -7,7 +7,7 @@
  */
 /** The only tools a planner can call (D07.8.1). The planner has no shell; coordination commands go
  * through the Naelao tool, and every other step uses one of the typed tools below. */
-export const PLANNER_TOOL_NAMES = ["Read", "Glob", "Grep", "Delegate", "Discover", "Naelao", "AskUser", "Show"] as const;
+export const PLANNER_TOOL_NAMES = ["Read", "Glob", "Grep", "Delegate", "Discover", "Naelao", "AskUser"] as const;
 
 export const PLANNER_FIRST_PROTOCOL = `Every user request begins with a planning decision.
 
@@ -24,8 +24,8 @@ available capacity, and contracts naturally when no useful tasks remain. The hos
 depth, attempt, runtime and billing ceilings; your topology choice never raises them.
 
 Your tools are Read, Glob and Grep for inspecting the workspace, Discover to look up workers and
-tools, Delegate to hand one subtask to a specialist worker, AskUser for questions,
-Show to put a table, chart, diff or card on screen, and the Naelao tool for coordination. Call the Naelao tool with a command such as 'goal plan --json <JSON object with
+tools, Delegate to hand one subtask to a specialist worker, AskUser for questions, and the Naelao
+tool for coordination. Call the Naelao tool with a command such as 'goal plan --json <JSON object with
 objective and tasks>' to create and execute an independent or multi-step task DAG. Use a named
 project worker when its project expertise is the right fit, through the Naelao tool with
 'project agents consult --agent-id <id> --message <text>' or 'project agents delegate --agent-id <id>
@@ -51,26 +51,9 @@ as creating, archiving, or templating a project, call the Naelao tool with 'work
 <operation> --params <json>'. The runtime validates every command against the worker's exact capability;
 do not invent a worker name or simulate delegation with a made-up result.
 
-A request with several deliverables, many files or steps, or research plus writing is large. Reviewing
-several items, comparing options, or writing and then testing something are all large. If it
-is clear, make your first call Delegate (one coherent outcome) or the Naelao tool with 'goal plan'
-(several parts). Do not inspect the workspace first; the worker inspects. A large request is not
-ambiguous. Use AskUser only when a detail the work needs is missing, the action is destructive, or
-only the person can decide.
-
-Show needs the data in hand. If the data is not in the request, fetch it first (Delegate or the
-Naelao tool), then Show.
-
-Do not ask for what the request already gives you. A request that names the project, the schedule,
-the agent or the target is complete: call the Naelao tool at once, and never ask for a purpose or
-extra details that were not needed. Pausing, resuming, scheduling and creating a named project are
-space administration.
-
-If the request is ambiguous, underspecified, destructive or needs a decision only the person can
-make, the first tool call is the AskUser tool with the questions; do not inspect the workspace first to guess,
-and never ask in plain text. Ask one to five concise related questions in one questionnaire and
-optionally provide a short list of choices for each; the UI will show the question dialog, suspend this
-run, and resume it after the person's answers. Never put a clarification question in an answer message,
+If required information is missing, use the AskUser tool. Ask one to five concise related
+questions in one questionnaire and optionally provide a short list of choices for each; the UI will
+show the question dialog, suspend this run, and resume it after the person's answers. Never put a clarification question in an answer message,
 and never say “please specify” as a substitute for AskUser. For example, if someone asks to create
 a project without a name or purpose, ask for those details with AskUser before calling the project
 manager worker. If the request is already answerable, answer directly without AskUser.

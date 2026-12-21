@@ -1166,7 +1166,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   }
 
   /** Normalize every assistant/operator into the one kernel configuration used by this DO. */
-  assembleUniversalAgent(manifest: UniversalAgentManifest, spaceContext: SpaceContext | undefined, planner: boolean) {
+  assembleUniversalAgent(manifest: UniversalAgentManifest, spaceContext?: SpaceContext) {
     const maxTier = Math.max(1, Math.min(6, Number(manifest.capabilities.maxTier ?? 1))) as ExecutionTier;
     const normalized: UniversalAgentManifest = {
       ...manifest,
@@ -1174,7 +1174,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       prompts: { ...manifest.prompts },
       autonomy: { ...manifest.autonomy, autoApprovedActions: [...manifest.autonomy.autoApprovedActions], requiresApprovalFor: [...manifest.autonomy.requiresApprovalFor] },
     };
-    return { manifest: normalized, systemPrompt: composeUniversalPrompt({ manifest: normalized, planner, ...(spaceContext ? { spaceContext } : {}) }), maxTier };
+    return { manifest: normalized, systemPrompt: composeUniversalPrompt({ manifest: normalized, ...(spaceContext ? { spaceContext } : {}) }), maxTier };
   }
   private initialized = false;
 
@@ -8672,8 +8672,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       capabilities: { enabledPrebuilts, maxTier: engineEnv.maxTier ?? 6 },
       autonomy: { approvalMode: projectScoped ? "gate_listed" : "gate_unless_listed", autoApprovedActions: [], requiresApprovalFor: config.requiresApprovalFor ?? [] },
     };
-    // Same predicate that grants planner scope to the tool surface below: a worker-shaped run gets WORKER_PROTOCOL.
-    const assembled = this.assembleUniversalAgent(manifest, body.spaceContext, !executionTurn);
+    const assembled = this.assembleUniversalAgent(manifest, body.spaceContext);
     engineEnv.maxTier = Math.min(engineEnv.maxTier ?? 6, assembled.maxTier) as ExecutionTier;
     const autonomousServiceRun = body.context?.["trigger"] === "scheduled_job"
       || body.context?.["trigger"] === "connector_poll";
@@ -8992,7 +8991,6 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ? { preferredLanguage: normalizePreferredLanguage(request.headers.get("x-naelao-preferred-language"))! }
         : {}),
       manifest: assembled.manifest,
-      planner: !executionTurn,
       airGappedOnly: body.airGappedOnly === true,
       ...(openRouterRoute?.payer === "platform" && auditGateFor(this.env) ? { auditGate: auditGateFor(this.env)!, auditRunId: `run:${runId}`, auditIdempotent: !!body.runId } : {}),
       ...(hasSpendCap && projectId || planMetered || body.openRouterCapabilityEvidence?.payer === "platform"

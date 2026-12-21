@@ -15,11 +15,9 @@ describe("D06.M2.2 role-specific tool schemas", () => {
     expect(names(workerOperations)).toEqual(["Bash", "AskUser", "Read", "Edit", "Glob", "Grep", "Delegate", "Naelao", "Show", "Discover"]);
   });
 
-  // The budget was 900 before the D06.8.13 descriptions (worker schema ~893). Those descriptions say when to use and not
-  // use each tool, which the tool-choice bench measured as needed; the worker schema is now ~1043 estimated tokens.
-  it("keeps each role schema under the 1100-token estimate", () => {
-    expect(estimateTextTokens(JSON.stringify(decisionTools(DEFAULT_WORKING_MODEL, plannerOperations)))).toBeLessThanOrEqual(1100);
-    expect(estimateTextTokens(JSON.stringify(decisionTools(DEFAULT_WORKING_MODEL, workerOperations)))).toBeLessThanOrEqual(1100);
+  it("keeps each role schema under the proposed 900-token estimate", () => {
+    expect(estimateTextTokens(JSON.stringify(decisionTools(DEFAULT_WORKING_MODEL, plannerOperations)))).toBeLessThanOrEqual(900);
+    expect(estimateTextTokens(JSON.stringify(decisionTools(DEFAULT_WORKING_MODEL, workerOperations)))).toBeLessThanOrEqual(900);
   });
 
   it("keeps the tool bytes stable across steps even if the operation list changes", async () => {

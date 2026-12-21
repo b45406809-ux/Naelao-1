@@ -9,16 +9,9 @@ describe("planner protocol matches planner tools", () => {
   });
 
   it("names only planner tools when it mentions a tool", () => {
-    const mentioned = new Set(PLANNER_FIRST_PROTOCOL.match(/\b(?:Read|Glob|Grep|Delegate|Discover|Naelao|AskUser|Show|Bash|Write|Edit|Shell)\b/g) ?? []);
+    const mentioned = new Set(PLANNER_FIRST_PROTOCOL.match(/\b(?:Read|Glob|Grep|Delegate|Discover|Naelao|AskUser|Bash|Write|Edit|Shell)\b/g) ?? []);
     const unknown = [...mentioned].filter((name) => !PLANNER_TOOL_NAMES.includes(name as never));
     expect(unknown).toEqual([]);
-  });
-
-  // D06.8.13 AskUser rule: an ambiguous, destructive or person-only decision is asked first, not guessed from the workspace.
-  it("makes AskUser the first tool call for ambiguous or person-only requests, without inspecting first", () => {
-    expect(PLANNER_FIRST_PROTOCOL).toContain("the first tool call is the AskUser tool with the questions");
-    expect(PLANNER_FIRST_PROTOCOL).toContain("do not inspect the workspace first to guess");
-    expect(PLANNER_FIRST_PROTOCOL).toContain("never ask in plain text");
   });
 
   it("routes coordination commands through the Naelao tool", () => {

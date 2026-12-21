@@ -133,8 +133,6 @@ export interface ReasonerDeps {
    */
   spaceContext?: SpaceContext;
   manifest?: UniversalAgentManifest;
-  /** True when this run is a persistent planner (planner tools granted). Absent or false composes the worker protocol. */
-  planner?: boolean;
   /** A strict egress policy resolved by the central router, never from request input. */
   airGappedOnly?: boolean;
   /** Dispatch an OpenAI-compatible request over LocalTunnelDO. */
@@ -365,12 +363,10 @@ owner settings, permit hosted processing under a denied egress policy, or force 
 Read attachment-routing or attachment-readers with the skill read command when more procedure detail
 is needed; each manual is visible only to its intended planner or worker role.
 
-When no tool is needed, answer the person directly in prose. If required information is missing and
-your tools cannot find it, use AskUser with one to five concise related questions and, when useful, a short list of
+When no tool is needed, answer the person directly in prose. If required information is missing,
+you MUST use AskUser with one to five concise related questions and, when useful, a short list of
 options for each; do not
-put a clarification question in an answer message. Never use AskUser to ask the person to confirm
-or approve what they already asked you to do: act on it (the host asks for approval where one is
-required). The run pauses and continues after the person
+put a clarification question in an answer message. The run pauses and continues after the person
 answers. While using a tool, "doing" is a short live
 status and optional "say" is a durable user-facing update. Do not expose internal command names or
 runtime tiers in the final answer.
@@ -642,7 +638,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
   return [
     {
       name: "Bash",
-      description: "Run a shell command: tests, installs, git, system info. Do not use it to read or search files.",
+      description: "Run a shell command.",
       parameters: {
         type: "object",
         properties: {
@@ -655,7 +651,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
     },
     {
       name: "AskUser",
-      description: "Ask the person when a detail the task needs is missing. Never ask in plain text, and never ask to confirm what they already asked for.",
+      description: "Ask the person for clarification.",
       parameters: {
         type: "object",
         properties: {
@@ -682,7 +678,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
     },
     {
       name: "Read",
-      description: "Read a known file by path or line range. Not for finding a file by name or searching its contents.",
+      description: "Read workspace files.",
       parameters: {
         type: "object",
         properties: { path: { type: "string" }, paths: { type: "array", items: { type: "string" } }, line_start: { type: "number" }, line_end: { type: "number" }, query: { type: "string" }, doing: DOING_PARAM },
@@ -691,7 +687,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
     },
     {
       name: "Edit",
-      description: "Change a file you already know the exact old text of; read it first if you do not. Not for new files.",
+      description: "Edit workspace files.",
       parameters: {
         type: "object",
         properties: { path: { type: "string" }, old_text: { type: "string" }, new_text: { type: "string" }, doing: DOING_PARAM },
@@ -700,32 +696,32 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
     },
     {
       name: "Glob",
-      description: "Find files by name or path pattern. Not for searching inside files.",
+      description: "Find files.",
       parameters: { type: "object", properties: { pattern: { type: "string" }, path: { type: "string" }, doing: DOING_PARAM }, required: ["pattern", "doing"] },
     },
     {
       name: "Grep",
-      description: "Search inside files for text. Not for finding files by name.",
+      description: "Search files.",
       parameters: { type: "object", properties: { pattern: { type: "string" }, path: { type: "string" }, glob: { type: "string" }, ignore_case: { type: "boolean" }, doing: DOING_PARAM }, required: ["pattern", "doing"] },
     },
     {
       name: "Delegate",
-      description: "Hand a large, multi-step or long-running task to a specialist worker. Do not use it for a single lookup.",
+      description: "Delegate a task to a specialist.",
       parameters: { type: "object", properties: { task: { type: "string" }, worker: { type: "string" }, tools: { type: "array", items: { type: "string" } }, skills: { type: "array", items: { type: "string" } }, name: { type: "string" }, doing: DOING_PARAM }, required: ["task", "doing"] },
     },
     {
       name: "Naelao",
-      description: "Run a Naelao coordination command: create or pause a bot, project or schedule, change members or connectors. Not for reading files or running shell commands.",
+      description: "Coordinate Naelao work.",
       parameters: { type: "object", properties: { command: { type: "string" }, doing: DOING_PARAM, say: SAY_PARAM }, required: ["command", "doing"] },
     },
     {
       name: "Show",
-      description: "Put a table, chart, diff or card on screen. Not for plain answers, which belong in the reply.",
+      description: "Show structured content.",
       parameters: { type: "object", properties: { component: { type: "string", enum: ["table", "chart", "progress", "metrics", "diff", "file"] }, props: { type: "object" }, doing: DOING_PARAM }, required: ["component", "props", "doing"] },
     },
     {
       name: "Discover",
-      description: "Look up available workers, tools, skills, connectors or MCP servers. Not for running them.",
+      description: "Discover capabilities.",
       parameters: { type: "object", properties: { kind: { type: "string", enum: ["workers", "tools", "skills"] }, query: { type: "string" }, id: { type: "string" }, doing: DOING_PARAM }, required: ["kind", "doing"] },
     },
   ].filter((tool) => tool.name === "AskUser" || !availableOperations
@@ -1232,7 +1228,7 @@ export class GatewayReasoner implements Reasoner {
     const queryModel = this.deps.model ?? this.deps.ctx.model ?? DEFAULT_WORKING_MODEL;
     let priorProviderReplay = appendOnly ? providerReplayForRequest(this.previousProviderAssistant, queryModel, input.priorSteps) : undefined;
     const systemPrompt = this.systemPromptForRun ??= this.deps.manifest
-      ? composeUniversalPrompt({ manifest: this.deps.manifest, planner: this.deps.planner === true, ...(this.deps.spaceContext ? { spaceContext: this.deps.spaceContext } : {}), protocol: DECISION_INSTRUCTIONS, ...(input.activeCatalog ? { activeCatalog: input.activeCatalog } : {}) })
+      ? composeUniversalPrompt({ manifest: this.deps.manifest, ...(this.deps.spaceContext ? { spaceContext: this.deps.spaceContext } : {}), protocol: DECISION_INSTRUCTIONS, ...(input.activeCatalog ? { activeCatalog: input.activeCatalog } : {}) })
       : composeSystemPrompt(this.deps.agentPrompt, this.deps.spaceContext, this.deps.founderDirectives, input.activeCatalog);
     const tools = this.toolsForRun ??= decisionTools(queryModel, input.availableOperations);
     const boundRequest = () => {

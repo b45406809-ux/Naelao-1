@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { composeSystemPrompt, decisionTools } from "./reasoner";
-import { composeUniversalPrompt, defaultManifest, PLANNER_COORDINATION_LINES, WORKER_PROTOCOL } from "./prompt-assembly";
-import { framePlannerFirstGoal, PLANNER_FIRST_PROTOCOL, PLANNER_TOOL_NAMES } from "./planner-first";
+import { composeUniversalPrompt, defaultManifest } from "./prompt-assembly";
+import { framePlannerFirstGoal } from "./planner-first";
 import { ScriptToolSurface } from "./tool-surface";
 import { DEFAULT_NAELAO_AGENT } from "./profiles";
 import { UNIVERSAL_PLANNER_PREBUILTS } from "./agent-topology";
@@ -42,7 +42,7 @@ function availableOperationsFor(role: Role, scope: "space" | "project" = "space"
  * agent_archetype layer ("Role: <role>"). */
 function productionFixtureFromSource(role: Role) {
   const availableOperations = availableOperationsFor(role);
-  const system = composeUniversalPrompt({ manifest: defaultManifest(role), planner: role === "planner", protocol: composeSystemPrompt(undefined) });
+  const system = composeUniversalPrompt({ manifest: defaultManifest(role), protocol: composeSystemPrompt(undefined) });
   const tools = decisionTools(MODEL, availableOperations).map((tool) => ({
     type: "function",
     function: { name: tool.name, description: tool.description, parameters: tool.parameters },
@@ -110,39 +110,10 @@ describe("D06.8.13 production first-step fixture", () => {
     expect(worker.framing.template).not.toContain("<user_request>");
   });
 
-  // W1 close-out Step 1 changed this invariant on purpose: the planner gets its protocol block and the worker gets
-  // WORKER_PROTOCOL. Otherwise the two systems still differ only in the role layer and that block.
-  it("the planner and worker systems differ only in the role layer and the role protocol block, so a drift in either source is caught separately", () => {
+  it("the planner and worker systems differ only in the role layer, so a drift in either source is caught separately", () => {
     const { planner, worker } = committed();
     expect(planner.system).toContain("Role: planner");
     expect(worker.system).toContain("Role: worker");
-    const escapeXml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    const plannerBlock = escapeXml(`${PLANNER_COORDINATION_LINES}\n\n${PLANNER_FIRST_PROTOCOL}`);
-    expect(planner.system).toContain(plannerBlock);
-    expect(worker.system).toContain(escapeXml(WORKER_PROTOCOL));
-    expect(planner.system.replace("Role: planner", "Role: worker").replace(plannerBlock, escapeXml(WORKER_PROTOCOL))).toBe(worker.system);
-  });
-});
-
-// Drift guard for the planner prompt's tool sentence: it must name exactly the decision tools the planner is offered,
-// derived from the same availableOperations the fixture uses, so adding or removing a planner tool fails here.
-const DECISION_TOOL_NAMES = ["Bash", "AskUser", "Read", "Edit", "Glob", "Grep", "Delegate", "Naelao", "Show", "Discover"];
-
-describe("planner prompt names the tools the planner is offered", () => {
-  const offered = () => decisionTools(MODEL, availableOperationsFor("planner")).map((tool) => tool.name).sort();
-
-  it("PLANNER_TOOL_NAMES is exactly the planner's decision tools", () => {
-    expect([...PLANNER_TOOL_NAMES].sort()).toEqual(offered());
-  });
-
-  it("the planner prompt's 'Your tools are' sentence names exactly the offered tools", () => {
-    const sentence = PLANNER_FIRST_PROTOCOL.match(/Your tools are[\s\S]*?coordination\./)?.[0];
-    expect(sentence).toBeDefined();
-    const named = DECISION_TOOL_NAMES.filter((name) => new RegExp(`\\b${name}\\b`).test(sentence!)).sort();
-    expect(named).toEqual(offered());
-  });
-
-  it("describes Show in one clause", () => {
-    expect(PLANNER_FIRST_PROTOCOL).toContain("Show to put a table, chart, diff or card on screen");
+    expect(planner.system.replace("Role: planner", "Role: worker")).toBe(worker.system);
   });
 });
