@@ -1,0 +1,373 @@
+{
+  "reservationId": "w1-live-tool-choice-bench-2026-12-21",
+  "model": "z-ai/glm-5.3-flash",
+  "runs": 1,
+  "results": [
+    {
+      "run": 1,
+      "id": "tc-001",
+      "expected": "Bash",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-002",
+      "expected": "Bash",
+      "correct": true
+    },
+    {
+      "run": 1,
+      "id": "tc-003",
+      "expected": "Bash",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-004",
+      "expected": "Bash",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-005",
+      "expected": "Bash",
+      "correct": true
+    },
+    {
+      "run": 1,
+      "id": "tc-006",
+      "expected": "Bash",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-007",
+      "expected": "Read",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-008",
+      "expected": "Read",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-009",
+      "expected": "Read",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-010",
+      "expected": "Read",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-011",
+      "expected": "Read",
+      "correct": true
+    },
+    {
+      "run": 1,
+      "id": "tc-012",
+      "expected": "Read",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-013",
+      "expected": "Edit",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-014",
+      "expected": "Edit",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-015",
+      "expected": "Edit",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-016",
+      "expected": "Edit",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-017",
+      "expected": "Edit",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-018",
+      "expected": "Edit",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-019",
+      "expected": "Glob",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-020",
+      "expected": "Glob",
+      "correct": true
+    },
+    {
+      "run": 1,
+      "id": "tc-021",
+      "expected": "Glob",
+      "correct": true
+    },
+    {
+      "run": 1,
+      "id": "tc-022",
+      "expected": "Glob",
+      "correct": true
+    },
+    {
+      "run": 1,
+      "id": "tc-023",
+      "expected": "Glob",
+      "correct": true
+    },
+    {
+      "run": 1,
+      "id": "tc-024",
+      "expected": "Glob",
+      "correct": true
+    },
+    {
+      "run": 1,
+      "id": "tc-025",
+      "expected": "Grep",
+      "correct": true
+    },
+    {
+      "run": 1,
+      "id": "tc-026",
+      "expected": "Grep",
+      "correct": true
+    },
+    {
+      "run": 1,
+      "id": "tc-027",
+      "expected": "Grep",
+      "correct": true
+    },
+    {
+      "run": 1,
+      "id": "tc-028",
+      "expected": "Grep",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-029",
+      "expected": "Grep",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-030",
+      "expected": "Grep",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-031",
+      "expected": "Delegate",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-032",
+      "expected": "Delegate",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-033",
+      "expected": "Delegate",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-034",
+      "expected": "Delegate",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-035",
+      "expected": "Delegate",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-036",
+      "expected": "Delegate",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-037",
+      "expected": "AskUser",
+      "correct": true
+    },
+    {
+      "run": 1,
+      "id": "tc-038",
+      "expected": "AskUser",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-039",
+      "expected": "AskUser",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-040",
+      "expected": "AskUser",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-041",
+      "expected": "AskUser",
+      "correct": true
+    },
+    {
+      "run": 1,
+      "id": "tc-042",
+      "expected": "AskUser",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-043",
+      "expected": "Naelao",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-044",
+      "expected": "Naelao",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-045",
+      "expected": "Naelao",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-046",
+      "expected": "Naelao",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-047",
+      "expected": "Naelao",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-048",
+      "expected": "Naelao",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-049",
+      "expected": "Show",
+      "correct": true
+    },
+    {
+      "run": 1,
+      "id": "tc-050",
+      "expected": "Show",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-051",
+      "expected": "Show",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-052",
+      "expected": "Show",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-053",
+      "expected": "Show",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-054",
+      "expected": "Show",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-055",
+      "expected": "Discover",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-056",
+      "expected": "Discover",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-057",
+      "expected": "Discover",
+      "correct": true
+    },
+    {
+      "run": 1,
+      "id": "tc-058",
+      "expected": "Discover",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-059",
+      "expected": "Discover",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "id": "tc-060",
+      "expected": "Discover",
+      "correct": false
+    },
+    {
+      "run": 1,
+      "summary": true,
+      "correct": 15,
+      "total": 60
+    }
+  ]
+}
