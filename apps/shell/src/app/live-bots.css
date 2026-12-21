@@ -851,7 +851,7 @@
   transition: transform 0.15s;
 }
 .lp-bs-toggle input:checked + .lp-bs-switch {
-  background: var(--lp-good-text);
+  background: var(--lp-good-text, #1f6b3a);
 }
 .lp-bs-toggle input:checked + .lp-bs-switch::after {
   transform: translateX(16px);
