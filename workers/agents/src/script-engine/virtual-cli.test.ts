@@ -45,7 +45,10 @@ describe("VirtualCliDispatcher", () => {
   it("maps `naelao project sessions list` to the read-only board operation", () => {
     expect(interceptPlatformCli("naelao project sessions list")).toEqual({ operation: "project_journal.list_sessions", params: {} });
     expect(interceptPlatformCli("naelao project sessions")).toEqual({ operation: "project_journal.list_sessions", params: {} });
-    expect(() => interceptPlatformCli("naelao project sessions ask x")).toThrow("usage: naelao project sessions list");
+    expect(() => interceptPlatformCli("naelao project sessions purge")).toThrow("usage: naelao project sessions list");
+    expect(() => interceptPlatformCli("naelao project sessions ask abcd1234")).toThrow("usage: naelao project sessions ask");
+    expect(interceptPlatformCli("naelao project sessions ask abcd1234 --question \"what are you editing\"")).toEqual({
+      operation: "project_journal.ask_session", params: { session_id: "abcd1234", question: "what are you editing" } });
   });
 
   it("parses an exact Project decision lookup and rejects broad or invalid selectors", () => {

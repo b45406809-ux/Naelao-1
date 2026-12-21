@@ -23,3 +23,35 @@ describe("project_journal.list_sessions", () => {
     expect(await list({}, ctx({ projectId: "p", projectSessionsRead: async () => null }))).toEqual({ ok: false, reason: "project_sessions_unavailable" });
   });
 });
+
+const ask = projectJournal.operations["project_journal.ask_session"]!;
+describe("project_journal.ask_session", () => {
+  const fabric = (sessionId: string, summary: string, createdAt: number) => ({ id: summary, sessionId, summary, keyInsights: [], score: 1, createdAt });
+  const env = (rows: unknown[], entries: unknown[] = []) => ({ projectId: "p", projectSessionsRead: async () => rows,
+    memoryStore: { recallFabric: async () => entries } });
+
+  it("answers from the board row and that session's own summaries, newest first, without a model", async () => {
+    const result = await ask({ session_id: "s-other-1", question: "what files?" }, ctx(env(
+      [row({ goal_line: "fix login" })],
+      [fabric("s-other-1", "old", 1), fabric("s-zzz", "not theirs", 9), fabric("s-other-1", "new", 5)]))) as
+      { ok: boolean; session: { goal?: string }; summaries: string[]; touched_paths: string[] };
+    expect(result.ok).toBe(true);
+    expect(result.session.goal).toBe("fix login");
+    expect(result.summaries).toEqual(["new", "old"]);
+    expect(result.touched_paths).toEqual(["a.ts"]);
+  });
+  it("shows a private chat's state only, and never your own or an unknown session", async () => {
+    const priv = await ask({ session_id: "s-other-1", question: "q" }, ctx(env([row({ private: true })], [fabric("s-other-1", "secret", 1)]))) as
+      { ok: boolean; private?: boolean; summaries: string[] };
+    expect(priv).toMatchObject({ ok: true, private: true, summaries: [] });
+    expect(await ask({ session_id: "s-other-1", question: "q" }, ctx(env([row({ own: true })])))).toEqual({ ok: false, reason: "session_not_visible" });
+    expect(await ask({ session_id: "s-missing", question: "q" }, ctx(env([row({})])))).toEqual({ ok: false, reason: "session_not_visible" });
+  });
+  it("accepts an 8+ character prefix only when it matches one session, and validates input", async () => {
+    const rows = [row({ session_id: "abcdef12-1" }), row({ session_id: "abcdef12-2" })];
+    expect(await ask({ session_id: "abcdef12", question: "q" }, ctx(env(rows)))).toEqual({ ok: false, reason: "session_not_visible" });
+    expect(await ask({ session_id: "abcdef12-1", question: "q" }, ctx(env(rows)))).toMatchObject({ ok: true });
+    expect(await ask({ session_id: "ab", question: "q" }, ctx(env(rows)))).toEqual({ ok: false, reason: "session_ask_reference_invalid" });
+    expect(await ask({ session_id: "abcdef12-1", question: " " }, ctx(env(rows)))).toEqual({ ok: false, reason: "session_ask_reference_invalid" });
+  });
+});

@@ -106,7 +106,14 @@ function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispat
   }
 
   if (words[1] === "project" && words[2] === "sessions") {
-    if ((words[3] ?? "list") !== "list" || words.length > 4) throw new Error("usage: naelao project sessions list");
+    if (words[3] === "ask") {
+      const { positional, body } = bodyAndFlags(words.slice(4));
+      const sessionId = positional[0] ?? body.session_id;
+      const question = typeof body.question === "string" ? body.question : positional.slice(1).join(" ");
+      if (typeof sessionId !== "string" || !sessionId || !question.trim()) throw new Error("usage: naelao project sessions ask <session-id> --question <text>");
+      return { operation: "project_journal.ask_session", params: { session_id: sessionId, question } };
+    }
+    if ((words[3] ?? "list") !== "list" || words.length > 4) throw new Error("usage: naelao project sessions list | ask <session-id> --question <text>");
     return { operation: "project_journal.list_sessions", params: {} };
   }
 
