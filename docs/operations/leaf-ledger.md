@@ -150,7 +150,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D10.8.1 | D10 | 4113 | Add `charge_micros`, `provider_cost_micros`, `price_status`, `payer_id`, `originator_user_id`, `chat_id` colum |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
 | D10.8.4 | D10 | 4116 | Settle route writes `project_id`, `payer_id`; agents pass them |  | closed | settle attribution |
 | D10.8.6 | D10 | 4118 | Plan admission for automation runs |  | partial | 2026-12-21: reserve before dispatch + DO settles actual tokens; paused-run continuation and blackboard wakes unheld; staging check open |
-| D10.8.10 | D10 | 4122 | `resolvePayer` + guest model/fallback + price/balance reply (with D04 groups) |  | partial | chat-payer seam not wired; needs bot-owner source |
+| D10.8.10 | D10 | 4122 | `resolvePayer` + guest model/fallback + price/balance reply (with D04 groups) |  | partial | 2026-12-21: pure resolveChatPayer + 13 tests; wiring into index.ts blocked: spaces guest-authority must return the host bot owner, caller credit headroom and per-model estimate need a verified billing-core source, group pool awaits D04.W6/W7 |
 | P24.2 | P24 | 10162 | Registry and lifecycle |  | open |  |
 | P24.3 | P24 | 10191 | Membership and authority |  | open |  |
 | P24.4 | P24 | 10228 | Execution and isolation |  | open |  |
