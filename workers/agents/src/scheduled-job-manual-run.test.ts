@@ -47,6 +47,9 @@ function harness(options: { enabled?: number; goal?: string | null; busy?: boole
       if (options.queueFails) throw new Error("queue down");
       sent.push(message);
     }) },
+    // D10.8.6: a scheduled run reserves the owner's plan allowance before dispatch. This fixture's
+    // owner is within allowance, so the reserve (and the later release) succeed.
+    BILLING_WORKER: { fetch: async () => Response.json({ reserved: true, released: true }, { status: 201 }) },
     SPACES_WORKER: { fetch: async (input: Request) => {
       const path = new URL(input.url).pathname;
       if (path === "/internal/project-lifecycle") return Response.json({ active: true });

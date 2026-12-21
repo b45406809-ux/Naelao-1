@@ -5,6 +5,7 @@
  * passed in through `deps` and `Date.now()` for the sweep instant routed through `deps.now`.
  */
 import { isCronDue } from "@naelao/events";
+import { mintInternalToken } from "@naelao/http";
 import {
   evaluateScheduledJobGate,
   MAX_SCHEDULED_JOB_RUN_CREDITS,
@@ -91,6 +92,77 @@ export function scheduledJobActionDecision(
     { runCreditsUsed: 0, runsToday: 0, outboundThisRun: 0, outboundToday: 0 },
     { kind: "action", action },
   );
+}
+
+/** D10.8.6: output-token share of a scheduled run's plan hold (the billing worker's own worst-case
+ * estimate is one token per request byte plus the output cap). Ruling: 4096, matching a typical cap.
+ * Cost if wrong: a hold that is too small under-reserves one run; too large refuses a run early. */
+export const SCHEDULED_RUN_ALLOWANCE_OUTPUT_TOKENS = 4_096;
+/** D10.8.6: a scheduled run may last up to this long; the hold must outlive it. The billing worker
+ * accepts 60 s to 2 h. */
+export const SCHEDULED_RUN_ALLOWANCE_LEASE_SECONDS = 2 * 60 * 60;
+
+export type ScheduledRunAllowance =
+  | { ok: true; reservationId: string }
+  | { ok: false; refused: true; errorCode: string }
+  | { ok: false; refused: false; errorCode: "billing_admission_unavailable" };
+
+/** D10.8.6 / D09.8.11: reserve the owner's plan allowance for one scheduled run, using the same
+ * billing-worker run reservation (`/internal/usage/llm-tokens/reservations/reserve`) that interactive
+ * runs hold per model call. Refusal (402) carries the billing window reason. An unreachable or
+ * inconsistent answer fails closed: the run is not dispatched. The hold is keyed by the run id, so a
+ * redelivery of the same sweep reuses it rather than adding a second one. */
+export async function reserveScheduledRunAllowance(
+  env: Pick<Index.AgentsEnv, "BILLING_WORKER" | "PLATFORM_SECRET">,
+  input: { row: Pick<ScheduledJobRow, "id" | "space_id" | "tenant_id" | "project_id" | "goal" | "script_name" | "updated_at">;
+    runId: string; serviceIdentityId: string; requestedBy?: string | undefined },
+): Promise<ScheduledRunAllowance> {
+  const reservationId = `${input.runId}:allowance`;
+  if (!env.BILLING_WORKER) return { ok: false, refused: false, errorCode: "billing_admission_unavailable" };
+  const tenantId = input.row.tenant_id;
+  const estimatedInputTokens = new TextEncoder().encode(input.row.goal ?? input.row.script_name).byteLength;
+  try {
+    const response = await env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reserve", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
+        "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
+      body: JSON.stringify({
+        reservation_id: reservationId, run_id: input.runId, space_id: input.row.space_id, payer_id: tenantId,
+        project_id: input.row.project_id,
+        estimated_tokens: Math.max(1, estimatedInputTokens + SCHEDULED_RUN_ALLOWANCE_OUTPUT_TOKENS),
+        expires_in_seconds: SCHEDULED_RUN_ALLOWANCE_LEASE_SECONDS,
+        service_identity_id: input.serviceIdentityId, service_authorization_revision: input.row.updated_at,
+        ...(input.requestedBy ? { originator_user_id: input.requestedBy } : {}),
+      }),
+    }));
+    if (response.status === 402) {
+      const body = await response.json().catch(() => null) as { error_code?: unknown } | null;
+      return { ok: false, refused: true, errorCode: typeof body?.error_code === "string" ? body.error_code : "quota_exceeded" };
+    }
+    if (!response.ok) return { ok: false, refused: false, errorCode: "billing_admission_unavailable" };
+    return { ok: true, reservationId };
+  } catch {
+    return { ok: false, refused: false, errorCode: "billing_admission_unavailable" };
+  }
+}
+
+/** D10.8.6: release a scheduled run's plan hold on every exit path. A failed release leaves the hold
+ * to expire at its lease end; it never throws into the dispatch's own outcome handling. */
+export async function releaseScheduledRunAllowance(
+  env: Pick<Index.AgentsEnv, "BILLING_WORKER" | "PLATFORM_SECRET">,
+  input: { tenantId: string; reservationId: string },
+): Promise<void> {
+  if (!env.BILLING_WORKER) return;
+  try {
+    await env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/release", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId,
+        "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId) },
+      body: JSON.stringify({ reservation_id: input.reservationId }),
+    }));
+  } catch (error) {
+    console.error(`[scheduled-jobs] plan hold release failed reservation=${input.reservationId}:`, (error as Error).message);
+  }
 }
 
 export interface ScheduledJobConsumerDeps {
@@ -184,6 +256,21 @@ export async function handleScheduledJobMessage(
   const recordRun = (opts: Parameters<typeof recordScheduledJobRun>[2]) =>
     recordScheduledJobRun(env, row, requestedBy ? { ...opts, requestedBy } : opts);
   const serviceIdentity = scheduledJobExecutionIdentity({ jobId: row.id, revision: row.updated_at, sweepKey });
+  // D10.8.6 / D09.8.11: the owner's plan allowance is reserved before anything dispatches. A refused
+  // or unreachable admission releases this run's claim and never reaches the AgentDO or a model.
+  const allowance = await reserveScheduledRunAllowance(env, {
+    row, runId: serviceIdentity.runId, serviceIdentityId: serviceIdentity.serviceIdentityId, requestedBy,
+  });
+  if (!allowance.ok) {
+    await recordRun(allowance.refused
+      ? { ok: false, outcomeStatus: "skipped_billing", error: allowance.errorCode, firedAt: now }
+      : { ok: false, outcomeStatus: "failed", error: allowance.errorCode, firedAt: now });
+    await releaseScheduledJobDispatch(env.PLATFORM_DB, {
+      jobId: row.id, sweepKey, claimToken, status: allowance.refused ? "skipped" : "failed",
+    });
+    return;
+  }
+  const allowanceReservationId = allowance.reservationId;
   const dispatchStarted = Date.now();
   let claimStatus: "completed" | "failed" | "skipped" | "outcome_unknown" = "failed";
   let directEffectMayHaveStarted = false;
@@ -381,6 +468,10 @@ export async function handleScheduledJobMessage(
       claimStatus = "failed";
     }
   } finally {
+    // Every exit path (completed, failed, skipped, unknown outcome) releases the plan hold. The
+    // hold is released rather than settled here because the actual model usage is recorded by the
+    // AgentDO run, not by this consumer.
+    await releaseScheduledRunAllowance(env, { tenantId: row.tenant_id, reservationId: allowanceReservationId });
     await releaseScheduledJobDispatch(env.PLATFORM_DB, {
       jobId: row.id, sweepKey, claimToken, status: claimStatus,
       ...(!row.goal ? { runId: serviceIdentity.runId } : {}),
