@@ -103,6 +103,15 @@ function makeEnv(opts: {
         },
       }),
     },
+    // D10.8.6: a scheduled run reserves its plan allowance before dispatch; without a billing
+    // admission the run fails closed ("billing_admission_unavailable") and never reaches the DO.
+    BILLING_WORKER: {
+      fetch: async (req: Request) => {
+        const path = new URL(req.url).pathname;
+        if (path.endsWith("/reservations/reserve")) return Response.json({ ok: true }, { status: 201 });
+        return Response.json({ ok: true }, { status: 200 });
+      },
+    },
     AGENT_CACHE: { get: async () => null, put: async () => undefined },
   } as never;
 }

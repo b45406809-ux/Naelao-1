@@ -169,6 +169,7 @@ import { readSidecarRuntimeExecutionProfile, saveSidecarRuntimeExecutionProfile 
 import { readBoundedRequestText, readBoundedResponseText } from "./shared/bounded-response-text.js";
 import { handleSandboxWorkspaceBridge, reconcilePendingWorkspacePublications, sweepExpiredWorkspaceBlobs } from "./sandboxes/workspace-bridge.js";
 import { CHAT_INPUT_LIMIT_MESSAGE, MAX_CHAT_INPUT_BYTES, chatInputTooLarge } from "./chat-input-limit.js";
+import { traceparentFor, withTrace } from "@naelao/tracing";
 
 function safeParse(s: string): unknown {
   try { return JSON.parse(s); } catch { return {}; }
@@ -4670,7 +4671,9 @@ async function browserLiveCall(c: { env: AgentsEnv; req: { param(name: string): 
   const space = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<{ id: string }>();
   if (!space) throw notFound("Space");
   if (!c.env.BROWSER_WORKER) return Response.json({ sessions: [], configured: false });
-  return c.env.BROWSER_WORKER.fetch(new Request("http://browser/v1/live/" + path, { method: "POST",
+  // D19.8.4: carry the caller's trace into the browser worker (a fresh trace when none was sent).
+  const incomingTrace = c.req.header("traceparent") ? new Headers({ traceparent: c.req.header("traceparent")! }) : new Headers();
+  return withTrace(c.env.BROWSER_WORKER, traceparentFor(incomingTrace)).fetch(new Request("http://browser/v1/live/" + path, { method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
     body: JSON.stringify({ space_id: spaceId, actor_id: userId, ...extra }) }));
 }

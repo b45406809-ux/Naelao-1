@@ -32,7 +32,7 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
   });
 
   it("creates a primary thread by default", async () => {
-    const created = await call(spaceDO, "/threads", "POST", { space_id: "space1", title: "Hello" });
+    const created = await call(spaceDO, "/threads", "POST", { space_id: "space1", created_by: "owner-1", title: "Hello" });
     expect(created.status).toBe(201);
     expect(created.json.thread_kind).toBe("primary");
     expect(created.json.parent_thread_id).toBeNull();
@@ -44,7 +44,7 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
   });
 
   it("a sub_agent thread with parent_thread_id is hidden from the default list, visible with include_sub_threads", async () => {
-    const parent = await call(spaceDO, "/threads", "POST", { space_id: "space1", title: "Parent" });
+    const parent = await call(spaceDO, "/threads", "POST", { space_id: "space1", thread_tier: "tier_1_team", title: "Parent" });
     await call(spaceDO, "/threads", "POST", {
       space_id: "space1",
       id: "sub-1",
@@ -84,6 +84,7 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
       project_id: project.json.id,
       thread_kind: "channel",
       channel: "whatsapp",
+      thread_tier: "tier_2_task",
       channel_session_id: "chsess-1",
       title: "whatsapp: +1555",
     });
@@ -101,12 +102,14 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
       thread_kind: "channel",
       channel: "discord",
       channel_session_id: "chsess-dupe",
+      thread_tier: "tier_2_task",
     });
     const second = await call(spaceDO, "/threads", "POST", {
       space_id: "space1",
       thread_kind: "channel",
       channel: "discord",
       channel_session_id: "chsess-dupe",
+      thread_tier: "tier_2_task",
     });
     expect(first.json.id).toBe(second.json.id);
 
@@ -115,7 +118,7 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
   });
 
   it("GET /threads/:id fetches a single thread, 404s when missing", async () => {
-    const created = await call(spaceDO, "/threads", "POST", { space_id: "space1", title: "Solo" });
+    const created = await call(spaceDO, "/threads", "POST", { space_id: "space1", thread_tier: "tier_1_team", title: "Solo" });
     const got = await call(spaceDO, `/threads/${created.json.id}`, "GET");
     expect(got.status).toBe(200);
     expect(got.json.title).toBe("Solo");
@@ -137,12 +140,12 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
     });
 
     it("defaults session_id to null when omitted", async () => {
-      const created = await call(spaceDO, "/threads", "POST", { space_id: "space1", title: "No session" });
+      const created = await call(spaceDO, "/threads", "POST", { space_id: "space1", thread_tier: "tier_1_team", title: "No session" });
       expect(created.json.session_id).toBeNull();
     });
 
     it("an explicit parent_thread_id filter is answered in full regardless of show_sub_threads", async () => {
-      const parent = await call(spaceDO, "/threads", "POST", { space_id: "space1", title: "Parent" });
+      const parent = await call(spaceDO, "/threads", "POST", { space_id: "space1", thread_tier: "tier_1_team", title: "Parent" });
       const consult1 = await call(spaceDO, "/threads", "POST", {
         space_id: "space1", thread_kind: "sub_agent", thread_tier: "tier_2_task", parent_thread_id: parent.json.id,
         session_id: "sess-1", title: "Consult: agent1",
@@ -152,7 +155,7 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
         session_id: "sess-2", title: "Consult: agent2",
       });
       // An unrelated subthread under a DIFFERENT parent must never leak in.
-      const other = await call(spaceDO, "/threads", "POST", { space_id: "space1", title: "Other parent" });
+      const other = await call(spaceDO, "/threads", "POST", { space_id: "space1", thread_tier: "tier_1_team", title: "Other parent" });
       await call(spaceDO, "/threads", "POST", {
         space_id: "space1", thread_kind: "sub_agent", thread_tier: "tier_2_task", parent_thread_id: other.json.id, session_id: "sess-3",
       });
@@ -165,7 +168,7 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
     });
 
     it("a parent_thread_id filter with no matching subthreads returns an empty list, not an error", async () => {
-      const parent = await call(spaceDO, "/threads", "POST", { space_id: "space1", title: "Lonely parent" });
+      const parent = await call(spaceDO, "/threads", "POST", { space_id: "space1", thread_tier: "tier_1_team", title: "Lonely parent" });
       const list = await call(spaceDO, `/threads?space_id=space1&parent_thread_id=${parent.json.id}`, "GET");
       expect(list.status).toBe(200);
       expect(list.json.count).toBe(0);
@@ -193,7 +196,7 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
     });
 
     it("a thread-linked session is excluded from GET /sessions (the flat recent-conversations list)", async () => {
-      const thread = await call(spaceDO, "/threads", "POST", { space_id: "space1", title: "New thread" });
+      const thread = await call(spaceDO, "/threads", "POST", { space_id: "space1", thread_tier: "tier_1_team", title: "New thread" });
       const threadSession = await call(spaceDO, "/sessions", "POST", {
         space_id: "space1", tenant_id: "tenant1", thread_id: thread.json.id,
       });
@@ -207,7 +210,7 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
     });
 
     it("a thread-linked session is still excluded from the end_user_id-scoped list", async () => {
-      const thread = await call(spaceDO, "/threads", "POST", { space_id: "space1", title: "New thread" });
+      const thread = await call(spaceDO, "/threads", "POST", { space_id: "space1", thread_tier: "tier_1_team", title: "New thread" });
       const threadSession = await call(spaceDO, "/sessions", "POST", {
         space_id: "space1", tenant_id: "tenant1", end_user_id: "user1", thread_id: thread.json.id,
       });
@@ -222,7 +225,7 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
     });
 
     it("never clobbers an existing link — a second thread_id session-create for the same thread doesn't relink it", async () => {
-      const thread = await call(spaceDO, "/threads", "POST", { space_id: "space1", title: "New thread" });
+      const thread = await call(spaceDO, "/threads", "POST", { space_id: "space1", thread_tier: "tier_1_team", title: "New thread" });
       const first = await call(spaceDO, "/sessions", "POST", { space_id: "space1", tenant_id: "tenant1", thread_id: thread.json.id });
       const second = await call(spaceDO, "/sessions", "POST", { space_id: "space1", tenant_id: "tenant1", thread_id: thread.json.id });
       expect(second.status).toBe(201); // creating the session itself always succeeds
@@ -243,7 +246,7 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
   // convention `projects` already established): "delete" is `status: 'archived'`.
   describe("PATCH /threads/:id — rename and/or archive (no hard delete)", () => {
     it("renames a thread", async () => {
-      const thread = await call(spaceDO, "/threads", "POST", { space_id: "space1", title: "Old title" });
+      const thread = await call(spaceDO, "/threads", "POST", { space_id: "space1", thread_tier: "tier_1_team", title: "Old title" });
       const updated = await call(spaceDO, `/threads/${thread.json.id}`, "PATCH", { title: "New title" });
       expect(updated.status).toBe(200);
       expect(updated.json.title).toBe("New title");
@@ -254,7 +257,7 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
     });
 
     it("archives a thread — the platform's equivalent of 'delete'", async () => {
-      const thread = await call(spaceDO, "/threads", "POST", { space_id: "space1", title: "To archive" });
+      const thread = await call(spaceDO, "/threads", "POST", { space_id: "space1", thread_tier: "tier_1_team", title: "To archive" });
       const updated = await call(spaceDO, `/threads/${thread.json.id}`, "PATCH", { status: "archived" });
       expect(updated.status).toBe(200);
       expect(updated.json.status).toBe("archived");
@@ -264,14 +267,14 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
     });
 
     it("can rename and archive in the same call", async () => {
-      const thread = await call(spaceDO, "/threads", "POST", { space_id: "space1", title: "Both" });
+      const thread = await call(spaceDO, "/threads", "POST", { space_id: "space1", thread_tier: "tier_1_team", title: "Both" });
       const updated = await call(spaceDO, `/threads/${thread.json.id}`, "PATCH", { title: "Renamed and archived", status: "archived" });
       expect(updated.json.title).toBe("Renamed and archived");
       expect(updated.json.status).toBe("archived");
     });
 
     it("rejects an invalid status", async () => {
-      const thread = await call(spaceDO, "/threads", "POST", { space_id: "space1", title: "x" });
+      const thread = await call(spaceDO, "/threads", "POST", { space_id: "space1", thread_tier: "tier_1_team", title: "x" });
       const bad = await call(spaceDO, `/threads/${thread.json.id}`, "PATCH", { status: "deleted" });
       expect(bad.status).toBe(400);
     });
@@ -282,7 +285,7 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
     });
 
     it("400s when nothing to update was provided", async () => {
-      const thread = await call(spaceDO, "/threads", "POST", { space_id: "space1", title: "x" });
+      const thread = await call(spaceDO, "/threads", "POST", { space_id: "space1", thread_tier: "tier_1_team", title: "x" });
       const res = await call(spaceDO, `/threads/${thread.json.id}`, "PATCH", {});
       expect(res.status).toBe(400);
     });

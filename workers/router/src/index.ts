@@ -241,6 +241,20 @@ app.use("*", async (c, next) => {
   return;
 });
 app.use("*", requestId);
+// D21.M1.5 path hygiene: a path that carries a bidi override/isolate control (U+202A–U+202E,
+// U+2066–U+2069, U+200E/U+200F, U+061C) or a C0/C1 control character is rejected before auth and
+// routing, so it can never be displayed or matched as if it were a different route.
+const BIDI_OR_CONTROL_IN_PATH = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+app.use("*", async (c, next) => {
+  let decodedPath: string;
+  try { decodedPath = decodeURIComponent(new URL(c.req.url).pathname); } catch {
+    return c.json({ error_code: "bad_request", message: "Malformed path" }, 400);
+  }
+  if (BIDI_OR_CONTROL_IN_PATH.test(decodedPath)) {
+    return c.json({ error_code: "bad_request", message: "Path contains disallowed control characters" }, 400);
+  }
+  return next();
+});
 app.use("*", async (c, next) => { validateEnv(c.env); await next(); });
 
 // ── Health check (unauthenticated) ───────────────────────────────────────────

@@ -9,10 +9,11 @@ import { isInternalTokenV2, verifyInternalTokenV2 } from "./internal-token-v2.js
 // Keep Context import used for module augmentation below
 type _CtxRef = Context;
 
-// Attach request ID to every request
+// Attach request ID to every request. Client ids are accepted only when they match the D21.M1.1
+// contract (≤ 64 characters of [A-Za-z0-9-]); anything else is replaced with a generated UUID.
 export const requestId = createMiddleware(async (c, next) => {
   const candidate = c.req.header("x-request-id") ?? "";
-  const id = /^[A-Za-z0-9._:-]{1,128}$/.test(candidate)
+  const id = /^[A-Za-z0-9-]{1,64}$/.test(candidate)
     ? candidate
     : crypto.randomUUID();
   c.set("requestId", id);

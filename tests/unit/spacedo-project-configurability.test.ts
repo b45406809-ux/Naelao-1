@@ -240,8 +240,8 @@ describe("SpaceDO projects — max_threads + thread creation enforcement", () =>
     const doInstance = makeSpaceDO();
     // A project exists with max_threads: 1, but these threads don't reference it.
     await call(doInstance, "/projects", "POST", { space_id: "space1", created_by: "owner-1", name: "Orders", max_threads: 1 });
-    const t1 = await call(doInstance, "/threads", "POST", { space_id: "space1", title: "One" });
-    const t2 = await call(doInstance, "/threads", "POST", { space_id: "space1", title: "Two" });
+    const t1 = await call(doInstance, "/threads", "POST", { space_id: "space1", thread_tier: "tier_1_team", title: "One" });
+    const t2 = await call(doInstance, "/threads", "POST", { space_id: "space1", thread_tier: "tier_1_team", title: "Two" });
     expect(t1.status).toBe(201);
     expect(t2.status).toBe(201);
   });

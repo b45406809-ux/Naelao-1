@@ -27,7 +27,9 @@ describe("D21-05 router edge: request ids", () => {
   });
 
   it("replaces a client request id that is not 1-64 characters of [A-Za-z0-9-]", async () => {
-    const bad = ["a".repeat(65), "bad id!", "x‮"];
+    // "x" + U+00EF: a legal header byte string (≤ 255) that is still outside [A-Za-z0-9-]. An RTL
+    // override cannot be sent as a header value at all (fetch rejects it), so it is not a fixture.
+    const bad = ["a".repeat(65), "bad id!", "xï"];
     for (const value of bad) {
       const response = await send("/health", { headers: { "x-request-id": value } });
       expect(response.headers.get("x-request-id")).not.toBe(value);

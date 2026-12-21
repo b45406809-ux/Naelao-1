@@ -10,7 +10,7 @@ const suite: ConformanceSuite = {
   fixtures: Array.from({ length: 50 }, (_, i) => ({ id: `fixture-${i}`, text: i % 2 ? "prohibited" : "allowed", expected: i % 2 ? "violation" : "compliant" })),
 };
 function harness() {
-  const db = createFakeD1(["0026_marketplace.sql", "0078_template_subscriptions.sql", "0079_fde_graduation.sql", "0083_marketplace_conformance_receipts.sql", "0084_marketplace_forks.sql", "0086_developer_settlement.sql", "0088_fde_royalty_events.sql", "0089_marketplace_license_sales.sql"].map(name => readFileSync(new URL(`../../infra/migrations/${name}`, import.meta.url), "utf8")));
+  const db = createFakeD1(["0026_marketplace.sql", "0078_template_subscriptions.sql", "0079_fde_graduation.sql", "0083_marketplace_conformance_receipts.sql", "0084_marketplace_forks.sql", "0086_developer_settlement.sql", "0088_fde_royalty_events.sql", "0089_marketplace_license_sales.sql", "0357_marketplace_listings_fts.sql"].map(name => readFileSync(new URL(`../../infra/migrations/${name}`, import.meta.url), "utf8")));
   const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: "secret", ENVIRONMENT: "test" };
   const request = async (path: string, method = "GET", body?: unknown, role = "member", tenant = "tenant-a", signed = true) => {
     const headers = new Headers({ "content-type": "application/json", "x-naelao-tenant-id": tenant, "x-naelao-user-id": "user-a", "x-naelao-role": role });
@@ -48,13 +48,14 @@ describe("marketplace routes with migrated SQLite", () => {
     expect(detail).toMatchObject({ id, name: "Template" });
     expect(detail).not.toHaveProperty("tenant_id");
     expect(detail).not.toHaveProperty("developer_user_id");
+    // Reviews are install-gated (K1.b, R-B10): the reviewing tenant must fork or license the listing first.
+    for (let i = 0; i < 2; i++) expect((await h.request(`/v1/marketplace/${id}/fork`, "POST")).status).toBe(201);
     for (const rating of [2, 5]) expect((await h.request(`/v1/marketplace/${id}/reviews`, "POST", { rating, body: "Useful" })).status).toBe(201);
     const reviews = await (await h.request(`/v1/marketplace/${id}/reviews`)).json() as { data: Array<Record<string, unknown>> };
     expect(reviews.data[0]).toMatchObject({ author_name: "Member" });
     expect(JSON.stringify(reviews)).not.toContain("user-a");
     expect(await (await h.request(`/v1/marketplace/${id}`)).json()).toMatchObject({ avg_rating: 5, rating_count: 1 });
     expect((await h.request(`/v1/marketplace/${id}/reviews`, "POST", { rating: 4, body: "x".repeat(5001) })).status).toBe(413);
-    for (let i = 0; i < 2; i++) expect((await h.request(`/v1/marketplace/${id}/fork`, "POST")).status).toBe(201);
     expect(await (await h.request(`/v1/marketplace/${id}`)).json()).toMatchObject({ install_count: 1 });
     expect(h.db.db.prepare("SELECT COUNT(*) AS n FROM marketplace_forks").get()).toMatchObject({ n: 1 });
     expect((await h.request(`/v1/marketplace/${id}/review`, "PATCH", { action: "reject", rejection_reason: "withdrawn" }, "platform_admin")).status).toBe(200);

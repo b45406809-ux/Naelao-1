@@ -97,10 +97,13 @@ describe("GET /skills/directory", () => {
     expect(byName["store-provision"]).toBe(false);
   });
 
-  it("returns a real 409, not a crash, when the space has no template", async () => {
+  it("returns an empty directory (200, not a 409 or a crash) when the space has no template", async () => {
+    // Owner decision (H3, commit 6760abc59): a Space with no template has an empty directory,
+    // not an error, so the shell can render an empty list.
     const bucket = fakeBucket();
     const res = await req(makeEnv(bucket, null), "/skills/directory?space_id=space-1");
-    expect(res.status).toBe(409);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ template_id: null, skills: [], count: 0 });
   });
 
   it("400s when space_id is missing", async () => {

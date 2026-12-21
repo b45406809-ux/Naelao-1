@@ -594,13 +594,23 @@ async function deprovisionSpace(msg: SpaceDeprovisionMessage, env: Env): Promise
 
 // ── Queue handler ────────────────────────────────────────────────────────────
 
+// D21.M2.3: a batch runs with bounded parallelism (at most this many provision/deprovision jobs in
+// flight). One message that fails never stops the others: an escaped error is retried for that
+// message only.
+export const PROVISION_QUEUE_CONCURRENCY = 4;
+
 export async function queue(batch: MessageBatch<ProvisionMessage>, env: Env): Promise<void> {
-  for (const message of batch.messages) {
-    await handleProvisionQueueMessage(message, {
-      provision: (body) => provisionSpace(body, env),
-      deprovision: (body) => deprovisionSpace(body, env),
-    });
-  }
+  const pending = [...batch.messages];
+  const worker = async (): Promise<void> => {
+    for (let message = pending.shift(); message !== undefined; message = pending.shift()) {
+      await handleProvisionQueueMessage(message, {
+        provision: (body) => provisionSpace(body, env),
+        deprovision: (body) => deprovisionSpace(body, env),
+      }).catch(() => message.retry());
+    }
+  };
+  const lanes = Math.min(PROVISION_QUEUE_CONCURRENCY, pending.length);
+  await Promise.all(Array.from({ length: lanes }, () => worker()));
 }
 
 const app = new Hono<{ Bindings: Env }>();

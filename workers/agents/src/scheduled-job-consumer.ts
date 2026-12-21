@@ -15,6 +15,7 @@ import {
   type ScheduledJobRulesV1,
 } from "@naelao/security";
 import { isWithinScheduledQuietHours } from "@naelao/types";
+import { generateTraceId, withTrace } from "@naelao/tracing";
 import {
   claimScheduledJobDispatch, manualScheduledJobClaimCurrent, markScheduledJobDispatchOutcomeUnknown,
   releaseScheduledJobDispatch, scheduledJobDispatchSnapshotCurrent, scheduledJobExecutionIdentity,
@@ -122,7 +123,7 @@ export async function reserveScheduledRunAllowance(
   const tenantId = input.row.tenant_id;
   const estimatedInputTokens = new TextEncoder().encode(input.row.goal ?? input.row.script_name).byteLength;
   try {
-    const response = await env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reserve", {
+    const response = await withTrace(env.BILLING_WORKER, { traceId: generateTraceId() }).fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reserve", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
@@ -154,7 +155,7 @@ export async function releaseScheduledRunAllowance(
 ): Promise<void> {
   if (!env.BILLING_WORKER) return;
   try {
-    await env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/release", {
+    await withTrace(env.BILLING_WORKER, { traceId: generateTraceId() }).fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/release", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId) },
