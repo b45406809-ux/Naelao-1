@@ -72,12 +72,14 @@ function buildFixture(hitlStatus: "approved" | "denied") {
 }
 
 /** Seeds the planner's waiting row and the worker's suspended approval, after each DO's real boot schema. */
-async function seedWaitingWorker(f: ReturnType<typeof buildFixture>, chat = false) {
+async function seedWaitingWorker(f: ReturnType<typeof buildFixture>, chat: boolean | "parked" = false) {
   await f.parent.fetch(new Request("http://agent/fixture-init"));
   await f.child.fetch(new Request("http://agent/fixture-init"));
   f.parentStorage.sql.exec(`INSERT INTO sub_agents (id,parent_run_id,goal,status,configuration_json)
     VALUES (?,?,?,'awaiting_human_input',?)`, workerId, plannerRunId, "Read heading",
-    JSON.stringify(chat ? { ...f.scope, chatSessionId: originalChat, plannerAgentId: "planner-agent" } : f.scope));
+    JSON.stringify(chat ? { ...f.scope, chatSessionId: originalChat, plannerAgentId: "planner-agent",
+      ...(chat === "parked" ? { callerRole: "product_end_user", plannerModel: "openrouter/z-ai/glm-5.3-flash" } : {}) } : f.scope));
+  if (chat === "parked") f.parentStorage.sql.exec(`INSERT INTO run_state (run_id, session_id, status, started_at, updated_at) VALUES (?,?,?,?,?)`, plannerRunId, originalChat, "completed", 1000, 1000);
   f.childStorage.sql.exec(`INSERT INTO suspended_runs (approval_id,run_id,space_id,tenant_id,agent_id,session_id,
     project_id,user_id,caller_role,model,goal,action_name,action_input_json,approval_policy_fingerprint,delegation_json,created_at)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, "approved-browser", "paused-run", f.delegation.spaceId, f.delegation.tenantId,
@@ -223,5 +225,62 @@ describe("planner approval wake", () => {
     await seedWaitingWorker(f, true);
     await resumeWith(f, { ok: true, output: "must not run", tokens_used: 1 });
     expect(f.sendToSpaces).not.toHaveBeenCalled();
+  });
+
+  describe("parked planner continuation (D07.P14.d)", () => {
+    function spyRuns(f: ReturnType<typeof buildFixture>, status = 200, body: unknown = {}) {
+      const calls: Array<Record<string, any> & { headers: Headers }> = [];
+      (f.parent as unknown as { handleScriptRunWithAllowance: (r: Request) => Promise<Response> }).handleScriptRunWithAllowance = async (r: Request) => {
+        calls.push({ ...(await r.json() as Record<string, any>), headers: r.headers });
+        return Response.json(body, { status });
+      };
+      return calls;
+    }
+    const settle = () => new Promise((r) => setTimeout(r, 20));
+
+    it("starts one planner run in the same chat with the result and posts no receipt", async () => {
+      const f = buildFixture("approved");
+      await seedWaitingWorker(f, "parked");
+      const calls = spyRuns(f);
+      await resumeWith(f, { ok: true, output: "Example Domain", tokens_used: 7 });
+      await settle();
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ sessionId: originalChat, agentId: "planner-agent", userId: "member", model: "openrouter/z-ai/glm-5.3-flash",
+        context: { trigger: "parked_continuation", parked_parent_run_id: plannerRunId } });
+      expect(calls[0]!.goal).toContain("Example Domain");
+      expect(calls[0]!.headers.get("x-naelao-role")).toBe("product_end_user");
+      expect(f.sendToSpaces).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the receipt when a newer run started in the same session", async () => {
+      const f = buildFixture("approved");
+      await seedWaitingWorker(f, "parked");
+      f.parentStorage.sql.exec(`INSERT INTO run_state (run_id, session_id, status, started_at, updated_at) VALUES ('newer', ?, 'completed', 2000, 2000)`, originalChat);
+      const calls = spyRuns(f);
+      await resumeWith(f, { ok: true, output: "Example Domain", tokens_used: 7 });
+      await settle();
+      expect(calls).toHaveLength(0);
+      expect(f.sendToSpaces).toHaveBeenCalledTimes(1);
+    });
+
+    it("a run in another session does not supersede the parked run", async () => {
+      const f = buildFixture("approved");
+      await seedWaitingWorker(f, "parked");
+      f.parentStorage.sql.exec(`INSERT INTO run_state (run_id, session_id, status, started_at, updated_at) VALUES ('heartbeat', 'other-session', 'completed', 2000, 2000)`);
+      const calls = spyRuns(f);
+      await resumeWith(f, { ok: true, output: "Example Domain", tokens_used: 7 });
+      await settle();
+      expect(calls).toHaveLength(1);
+    });
+
+    it("tells the chat when the continuation is refused (unfunded)", async () => {
+      const f = buildFixture("approved");
+      await seedWaitingWorker(f, "parked");
+      spyRuns(f, 402, { message: "Not enough balance to continue" });
+      await resumeWith(f, { ok: true, output: "Example Domain", tokens_used: 7 });
+      await settle();
+      expect(f.sendToSpaces).toHaveBeenCalledTimes(1);
+      expect((await f.sendToSpaces.mock.calls[0]![0].json() as Record<string, any>).content).toContain("Not enough balance to continue");
+    });
   });
 });

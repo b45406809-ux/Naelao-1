@@ -5747,6 +5747,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               // Where the planner's answer lives, so a worker that finishes after the planner ended its
               // turn (a worker approval granted later) can publish its receipt to the original chat.
               chatSessionId: parentThreadId ?? null, plannerAgentId: agentId,
+              plannerModel: currentModel ?? null, callerRole: runtimeEnv.callerRole ?? null,
               modelRequirements, filePaths: contract.filePaths ?? [], workerCapabilities: contract.workerCapabilities ?? null,
               workerTools: requestedWorkerTools ?? null, workerSkills: requestedWorkerSkills ?? null,
               runtimeCapability: contract.runtimeCapability ?? null,
@@ -6771,7 +6772,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return Response.json({ error_code: "worker_session_inactive" }, { status: 409 });
     }
     if (status === "failed") await this.retireWorkerBranchBestEffort(id, "ended");
-    if (status === "done" || status === "failed") await this.publishLateWorkerReceipt(id, saved, status, output, body.error);
+    if (status === "done" || status === "failed") {
+      if (!await this.continueParkedPlanner(id, saved, status, output, body.error))
+        await this.publishLateWorkerReceipt(id, saved, status, output, body.error);
+    }
     return Response.json({ ok: true });
   }
 
@@ -6801,6 +6805,60 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       await this.writeAgentAnswerToSession(sessionId, spaceId, tenantId, message, agentId,
         { worker_id: workerId, late_worker_receipt: true }, `${row.parent_run_id}:worker:${workerId}:a${row.attempt}`);
     } catch { /* the worker's own result is already stored; the chat message is a courtesy */ }
+  }
+
+  /**
+   * D07.P14.d: the planner run that delegated this worker is parked (it ended with the worker waiting
+   * on a person) and nothing newer has started in its chat session, so the approved step's result goes
+   * back to the planner as a new run in that session. The run goes through the normal run gates and
+   * plan admission under the principal that started the parent run, so an unfundable continuation
+   * fails closed with the usual message. Returns true when a continuation was started (the caller then
+   * skips the courtesy receipt). Exactly one continuation per worker attempt.
+   */
+  private async continueParkedPlanner(
+    workerId: string, saved: Record<string, unknown>, status: "done" | "failed", output: unknown, error: string | undefined,
+  ): Promise<boolean> {
+    try {
+      const row = this.ctx.storage.sql.exec<{ parent_run_id: string; resume_run_id: string | null; attempt: number }>(
+        "SELECT parent_run_id,resume_run_id,attempt FROM sub_agents WHERE id=?", workerId).toArray()[0];
+      if (!row?.resume_run_id || this.liveRuns.has(row.parent_run_id)) return false;
+      const str = (k: string): string => typeof saved[k] === "string" ? saved[k] as string : "";
+      const sessionId = str("chatSessionId"), spaceId = str("spaceId"), tenantId = str("tenantId");
+      const agentId = str("plannerAgentId"), userId = str("actorId"), callerRole = str("callerRole"), model = str("plannerModel");
+      if (!sessionId || !spaceId || !tenantId || !agentId || !userId || !callerRole || !model) return false;
+      const parent = this.ctx.storage.sql.exec<{ started_at: number }>("SELECT started_at FROM run_state WHERE run_id=?", row.parent_run_id).toArray()[0];
+      if (!parent) return false;
+      const newer = this.ctx.storage.sql.exec(
+        "SELECT 1 FROM run_state WHERE session_id=? AND run_id<>? AND started_at>? LIMIT 1", sessionId, row.parent_run_id, parent.started_at).toArray();
+      if (newer.length > 0) return false; // superseded (P14.e): the receipt path handles it
+      this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS parked_continuations (key TEXT PRIMARY KEY, created_at INTEGER NOT NULL)");
+      const key = `${row.parent_run_id}:worker:${workerId}:a${row.attempt}`;
+      if (this.ctx.storage.sql.exec("INSERT OR IGNORE INTO parked_continuations (key, created_at) VALUES (?, ?)", key, Date.now()).rowsWritten === 0) return true;
+      const text = typeof output === "string" ? output : output === undefined || output === null ? "" : JSON.stringify(output);
+      const goal = status === "done"
+        ? `The step you delegated and the person approved has finished.${text.trim() ? `\nResult:\n${text.trim().slice(0, 4000)}` : ""}\nContinue the person's earlier request using this result and give them the final answer.`
+        : `The step you delegated and the person approved ran, but the worker did not finish: ${String(error ?? "unknown error").slice(0, 500)}\nTell the person what happened and what to do next.`;
+      const runId = `${row.parent_run_id}-cont-${workerId.slice(0, 12)}-a${row.attempt}`;
+      const projectId = typeof saved["projectId"] === "string" ? saved["projectId"] : undefined;
+      const started = (async () => {
+        const response = await this.handleScriptRunWithAllowance(new Request("http://agent-do/script/run", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-naelao-user-id": userId, "x-naelao-role": callerRole, "x-naelao-tenant-id": tenantId },
+          body: JSON.stringify({ goal, spaceId, agentId, tenantId, userId, sessionId, runId, model, ...(projectId ? { projectId } : {}),
+            context: { trigger: "parked_continuation", parked_parent_run_id: row.parent_run_id } }),
+        }));
+        if (!response.ok) {
+          const detail = await response.json().catch(() => null) as { message?: unknown; error?: unknown } | null;
+          const why = typeof detail?.message === "string" ? detail.message : typeof detail?.error === "string" ? detail.error : `status ${response.status}`;
+          await this.writeAgentAnswerToSession(sessionId, spaceId, tenantId,
+            `The step you approved has finished, but I could not continue the task: ${why.slice(0, 300)}`, agentId,
+            { worker_id: workerId, parked_continuation_refused: true }, `${key}:refused`).catch(() => undefined);
+        }
+      })().catch(() => undefined);
+      // The run outlives this request (a planner turn takes minutes), so the runtime must keep it alive.
+      if (typeof this.ctx.waitUntil === "function") this.ctx.waitUntil(started);
+      return true;
+    } catch { return false; }
   }
 
   private async reportWorkerSessionUpdate(delegation: DelegationContract, update: {
