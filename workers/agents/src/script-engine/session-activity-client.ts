@@ -2,6 +2,7 @@
 // worker's internal route. Best-effort: the board is an aid, so a failed write never fails or delays a run.
 import { changedPathsFromTrace } from "./run-digest.js";
 import type { TraceStep } from "./types.js";
+import type { NoticeRow } from "./session-notifications.js";
 
 export type BoardRowKind = "chat" | "heartbeat" | "schedule";
 
@@ -61,3 +62,23 @@ export async function writeSessionActivity(opts: BoardWriteOptions, state: Board
     return response.ok;
   } catch { return false; }
 }
+
+/** The board rows this viewer may see, or null when the board cannot be read (a run then proceeds without a notice). */
+export async function readSessionBoard(opts: BoardWriteOptions): Promise<NoticeRow[] | null> {
+  if (!opts.userId) return null;
+  try {
+    const token = await opts.mintInternalToken(opts.platformSecret, opts.tenantId);
+    const response = await opts.spacesWorker.fetch(new Request(
+      `http://spaces-worker/spaces/${encodeURIComponent(opts.spaceId)}/projects/${encodeURIComponent(opts.boardKey)}/session-activity?viewer_id=${encodeURIComponent(opts.userId)}`,
+      { method: "GET", headers: { "x-naelao-tenant-id": opts.tenantId, "x-naelao-internal-token": token } }));
+    if (!response.ok) { await response.body?.cancel().catch(() => undefined); return null; }
+    const body = await response.json<{ rows?: NoticeRow[] }>().catch(() => null);
+    return Array.isArray(body?.rows) ? body!.rows!.slice(0, 100) : null;
+  } catch { return null; }
+}
+
+/** The notice with its changing "N min ago" removed, so a run is told again only when something real changed. */
+export function noticeSignature(text: string): string {
+  return text.replace(/\(\d+ min ago/g, "(");
+}
+

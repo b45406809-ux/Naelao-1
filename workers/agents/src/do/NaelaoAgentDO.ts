@@ -9,7 +9,8 @@ import { estimateByteTokens } from "../script-engine/token-estimate.js";
 import { dynamicSandboxNamespace } from "../script-engine/dynamic-containers.js";
 import { sandboxInstanceName, workspaceBranchScope } from "../script-engine/sandbox-routing.js";
 import { containerWorkerConcurrency, validateContainerScope, type ContainerInvocationScope } from "../script-engine/container-policy.js";
-import { writeSessionActivity, type BoardWriteOptions } from "../script-engine/session-activity-client.js";
+import { noticeSignature, readSessionBoard, writeSessionActivity, type BoardWriteOptions } from "../script-engine/session-activity-client.js";
+import { composeNotifications } from "../script-engine/session-notifications.js";
 import { buildRunDigest } from "../script-engine/run-digest.js";
 import { childFanout, issueDelegationContract, verifyDelegationContract, type DelegationContract } from "../script-engine/delegation-contract.js";
 import { BASH_HARNESS } from "../script-engine/prebuilt/code-exec.js";
@@ -9335,6 +9336,24 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           memoryContext = undefined;
         }
       }
+      // D07.P15.d.1: what other sessions of this project are doing, told once per real change and carried in the
+      // per-run context (data about other sessions, never an instruction). A board that cannot be read adds nothing.
+      let boardNotice: string | undefined;
+      if (boardOptions && !continuation?.goalResume) {
+        try {
+          const rows = await readSessionBoard(boardOptions);
+          const text = rows ? composeNotifications({ rows, ownSessionId: sessionId, now: Date.now() }) : null;
+          if (text) {
+            const seenKey = `board_notice:${sessionId}`;
+            const signature = noticeSignature(text);
+            if (await this.ctx.storage.get<string>(seenKey) !== signature) {
+              boardNotice = text;
+              await this.ctx.storage.put(seenKey, signature);
+            }
+          }
+        } catch { boardNotice = undefined; }
+      }
+      if (boardNotice) memoryContext = memoryContext ? `${memoryContext}\n\n${boardNotice}` : boardNotice;
       const goalResume = rehearsalRecorder ? undefined : continuation?.goalResume;
       const result: LoopResult = goalResume ? await this.runBudgetResumedGoal(engineEnv, goalResume) : await runScriptLoop(engineEnv, tools, reasoner, config.scripts.prebuilt, {
         goal: body.goal + attachmentContext,
