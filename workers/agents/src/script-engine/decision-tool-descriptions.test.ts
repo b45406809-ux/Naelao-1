@@ -33,7 +33,7 @@ describe("decision tool descriptions say when to use each tool and when not to",
     expect(description("Glob")).toContain("Not for searching inside files.");
     expect(description("Grep")).toContain("Not for finding files by name.");
     expect(description("Delegate")).toContain("Do not use it for a single lookup.");
-    expect(description("AskUser")).toContain("Never ask in plain text.");
+    expect(description("AskUser")).toContain("Never ask in plain text, and never ask to confirm what they already asked for.");
     expect(description("Show")).toContain("Put a table, chart, diff or card on screen.");
   });
 });

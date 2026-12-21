@@ -655,7 +655,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
     },
     {
       name: "AskUser",
-      description: "Ask the person a question when the request is ambiguous, risky or missing details. Never ask in plain text.",
+      description: "Ask the person when a detail the task needs is missing. Never ask in plain text, and never ask to confirm what they already asked for.",
       parameters: {
         type: "object",
         properties: {
