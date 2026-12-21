@@ -4,6 +4,7 @@ import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
 import { createContainerWorkspaceGateway } from "../script-engine/container-workspace.js";
+import { scheduledRunAllowanceHoldFromRequest, scheduledRunAllowanceSettlement, type ScheduledRunAllowanceHold } from "../scheduled-run-allowance.js";
 import { estimateByteTokens } from "../script-engine/token-estimate.js";
 import { dynamicSandboxNamespace } from "../script-engine/dynamic-containers.js";
 import { sandboxInstanceName, workspaceBranchScope } from "../script-engine/sandbox-routing.js";
@@ -1831,7 +1832,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
       // POST /script/run — script-first loop (authoritative agent model)
       if (method === "POST" && url.pathname === "/script/run") {
-        return this.handleScriptRun(request);
+        return this.handleScriptRunWithAllowance(request);
       }
 
       // POST /script/rehearse — a dry run of the same script-first loop: same admission, billing,
@@ -7899,6 +7900,29 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }, { status: 201 });
   }
 
+  /** D10.8.6 part 2: adopt the consumer's `<runId>:allowance` hold for a scheduled run, and make sure it is
+   * settled or released whatever way the run exits. A duplicate delivery of a run this instance already
+   * registered does not adopt the hold, so it cannot release the live run's hold. */
+  private async handleScriptRunWithAllowance(request: Request): Promise<Response> {
+    const peek = await request.clone().json<{ runId?: unknown; allowanceReservationId?: unknown; tenantId?: unknown;
+      context?: { trigger?: unknown; service_identity_id?: unknown } }>().catch(() => null);
+    const callerRole = request.headers.get("x-naelao-role") ?? undefined;
+    const planMetered = callerRole === "product_end_user" || BUILDER_CALLER_ROLES.has(callerRole ?? "");
+    const tenantId = typeof peek?.tenantId === "string" ? peek.tenantId : request.headers.get("x-naelao-tenant-id") ?? "";
+    const hold = scheduledRunAllowanceHoldFromRequest({
+      runId: peek?.runId, allowanceReservationId: peek?.allowanceReservationId,
+      trigger: peek?.context?.trigger, serviceIdentityId: peek?.context?.service_identity_id, planMetered, tenantId,
+    });
+    if (!hold || this.readDurableRun(hold.runId)) return this.handleScriptRun(request);
+    try {
+      return await this.handleScriptRun(request, undefined, hold);
+    } finally {
+      // Settlement marks the hold settled. An exit that never reached settlement made no billed
+      // model call that the run recorded, so the hold is released rather than left to block the plan.
+      if (!hold.settled) await this.releaseLlmTokenReservation(hold.tenantId, hold.runId);
+    }
+  }
+
   private async handleScriptRun(
     request: Request,
     continuation?: {
@@ -7915,6 +7939,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
        *  nothing to the session, and return the planned steps after normal billing settlement. */
       rehearsal?: boolean;
     },
+    /** D10.8.6 part 2: the scheduled run's plan hold the consumer reserved, adopted for this run. */
+    scheduledAllowance?: ScheduledRunAllowanceHold,
   ): Promise<Response> {
     const body = await request.json<{
       goal: string;
@@ -9334,6 +9360,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ...(typeof scheduledServiceContext?.service_identity_id === "string" && typeof scheduledServiceContext.authorization_revision === "string"
           ? { serviceIdentityId: scheduledServiceContext.service_identity_id,
             serviceAuthorizationRevision: scheduledServiceContext.authorization_revision } : {}),
+        ...(scheduledAllowance ? { scheduledAllowance } : {}),
         });
       };
 
@@ -12450,6 +12477,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     providerCostUsd?: number | undefined;
     /** OpenRouter generation identities used to reconcile a missing receipt after the run returns. */
     providerGenerationIds?: string[] | undefined;
+    /** D10.8.6 part 2: the scheduled run's adopted plan hold, settled here with the actual tokens. */
+    scheduledAllowance?: ScheduledRunAllowanceHold | undefined;
   }): Promise<void> {
     const { providerCostUsd } = params;
     const { spaceId, tenantId, projectId, userId, callerRole, hasSpendCap, tokensUsed, inputTokens, outputTokens, cachedInputTokens, model, modelPricing, notes, runId, tier, durationMs, sessionId, sessionCreditCeiling, projectSpendReserved, llmQuotaReserved, chargeInfraToProject, serviceIdentityId, serviceAuthorizationRevision } = params;
@@ -12508,6 +12537,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           idempotency_key: `run:${runId}:byok-llm`, ...serviceAttribution,
         });
       }
+      // The owner's own key paid for every call, so the plan hold is not charged.
+      if (params.scheduledAllowance) await this.releaseScheduledAllowance(params.scheduledAllowance);
       return;
     }
 
@@ -12515,6 +12546,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (projectSpendReserved && projectId && this.env.SPACES_WORKER) await this.settleProjectSpendReservation(spaceId, tenantId, projectId, runId, 0,
         { serviceIdentityId, serviceAuthorizationRevision });
       if (llmQuotaReserved) await this.settleLlmTokenReservation(tenantId, runId, 0, notes);
+      if (params.scheduledAllowance) await this.releaseScheduledAllowance(params.scheduledAllowance);
       return;
     }
     // Platform OpenRouter usage without a verified receipt stays uncharged until the deferred
@@ -12698,6 +12730,35 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         }
       }
     }
+    // D10.8.6 part 2 / D09.8.11: a scheduled run's adopted plan hold is settled here with the run's
+    // actual tokens, exactly once. A run that made no platform-paid model call releases it instead.
+    // Direct-script and person-metered runs never adopt a hold, so this only touches scheduled goal runs.
+    if (params.scheduledAllowance && !planMetered) {
+      if (scheduledRunAllowanceSettlement({ tokensUsed, openRouterPayer: params.openRouterPayer }) === "release") {
+        await this.releaseScheduledAllowance(params.scheduledAllowance);
+      } else {
+        params.scheduledAllowance.settled = true;
+        await this.settleLlmTokenReservation(tenantId, runId, tokensUsed, notes, {
+          model_id: model ?? DEFAULT_WORKING_MODEL,
+          ...planLlmReservationSettlement({ tokenCredits, ...(llmChargeMicros !== undefined ? { chargeMicros: llmChargeMicros } : {}), priceMissing }),
+          rate_card_version: runRateCard,
+          ...(billedFromProviderCost && providerCostUsd !== undefined ? { provider_cost_usd: providerCostUsd } : {}),
+          ...(model?.startsWith("openrouter/") && params.providerGenerationIds?.length ? { provider_generation_ids: params.providerGenerationIds } : {}),
+          ...tokenSplit, ...(priceMissing ? { price_missing: true } : {}),
+        });
+        if (priceMissing && model?.startsWith("openrouter/")) {
+          // Provider cost not yet known: the deferred reconciliation for a scheduled hold is an open item,
+          // so the usage goes to manual price review rather than being dropped.
+          await this.persistDeferredPriceReview({ tenantId, runId, model, inputTokens, outputTokens,
+            reason: !params.providerGenerationIds?.length ? "generation_id_missing" : "reservation_cap_missing" });
+        }
+      }
+    }
+  }
+
+  private async releaseScheduledAllowance(hold: ScheduledRunAllowanceHold): Promise<void> {
+    hold.settled = true;
+    await this.releaseLlmTokenReservation(hold.tenantId, hold.runId);
   }
 
   private async checkAndDebitProjectSpend(

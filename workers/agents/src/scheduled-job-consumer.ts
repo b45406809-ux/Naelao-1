@@ -271,6 +271,9 @@ export async function handleScheduledJobMessage(
     return;
   }
   const allowanceReservationId = allowance.reservationId;
+  // D10.8.6 part 2: once the AgentDO accepts a goal wake it owns the hold and settles it with the run's
+  // actual tokens. Until then (and for every direct-script job) this consumer owns it and releases it.
+  let runAcceptedByDo = false;
   const dispatchStarted = Date.now();
   let claimStatus: "completed" | "failed" | "skipped" | "outcome_unknown" = "failed";
   let directEffectMayHaveStarted = false;
@@ -327,6 +330,7 @@ export async function handleScheduledJobMessage(
           ...(row.agent_id ? { agentId: row.agent_id } : {}),
           ...(row.project_id ? { projectId: row.project_id } : {}),
           runId: serviceIdentity.runId,
+          allowanceReservationId,
           serviceIdentity: { id: serviceIdentity.serviceIdentityId, authorizationRevision: serviceIdentity.authorizationRevision },
           ...(row.max_run_credits > 0 ? { sessionCreditCeiling: row.max_run_credits } : {}),
           goal: [wakeBrief, row.goal].filter(Boolean).join("\n"),
@@ -343,6 +347,8 @@ export async function handleScheduledJobMessage(
           serviceIdentity: { id: serviceIdentity.serviceIdentityId, authorizationRevision: serviceIdentity.authorizationRevision },
           ...(wakePolicy.airGappedOnly ? { airGappedOnly: true } : {}),
         });
+    // A 2xx goal wake means the AgentDO took the run and its run-end settlement owns the hold.
+    runAcceptedByDo = Boolean(row.goal) && doResp.ok;
     if (!row.goal && !doResp.ok && doResp.status < 500) {
       // AgentDO returns 4xx for validation, authorization, and admission checks before
       // tools.run. Those establish that the direct operation did not start.
@@ -468,10 +474,12 @@ export async function handleScheduledJobMessage(
       claimStatus = "failed";
     }
   } finally {
-    // Every exit path (completed, failed, skipped, unknown outcome) releases the plan hold. The
-    // hold is released rather than settled here because the actual model usage is recorded by the
-    // AgentDO run, not by this consumer.
-    await releaseScheduledRunAllowance(env, { tenantId: row.tenant_id, reservationId: allowanceReservationId });
+    // Every exit path that did not hand the hold to the AgentDO releases it (dispatch failure, busy
+    // refusal, direct-script jobs). An accepted goal wake is settled by the AgentDO with the run's
+    // actual tokens, so releasing it here would under-charge the plan.
+    if (!runAcceptedByDo) {
+      await releaseScheduledRunAllowance(env, { tenantId: row.tenant_id, reservationId: allowanceReservationId });
+    }
     await releaseScheduledJobDispatch(env.PLATFORM_DB, {
       jobId: row.id, sweepKey, claimToken, status: claimStatus,
       ...(!row.goal ? { runId: serviceIdentity.runId } : {}),

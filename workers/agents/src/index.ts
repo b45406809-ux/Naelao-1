@@ -4016,6 +4016,8 @@ async function wakeAgentGoal(
   env: AgentsEnv,
   params: { spaceId: string; tenantId: string; agentId?: string; projectId?: string; userId?: string; runId?: string; goal: string; airGappedOnly?: boolean;
     sessionCreditCeiling?: number;
+    /** D10.8.6 part 2: the scheduled run's plan hold (`<runId>:allowance`) the AgentDO adopts and settles. */
+    allowanceReservationId?: string;
     serviceIdentity?: { id: string; authorizationRevision: string }; trigger?: "scheduled_job" | "blackboard_wake" },
   reqId?: string
 ): Promise<Response> {
@@ -4087,6 +4089,7 @@ async function wakeAgentGoal(
         tenantId: params.tenantId,
         ...(params.userId ? { userId: params.userId } : {}),
         ...(params.runId ? { runId: params.runId } : {}),
+        ...(params.allowanceReservationId ? { allowanceReservationId: params.allowanceReservationId } : {}),
         ...(params.sessionCreditCeiling && params.sessionCreditCeiling > 0 ? { sessionCreditCeiling: params.sessionCreditCeiling } : {}),
         sessionId: heartbeatSessionId,
         ...(params.projectId ? { projectId: params.projectId } : {}),

@@ -120,10 +120,10 @@ describe("D10.8.6 plan admission for scheduled runs", () => {
     expect(t.recorded).toEqual([expect.objectContaining({ ok: false, outcomeStatus: "failed", error: "billing_admission_unavailable" })]);
   });
 
-  it("(b) holds a reservation before dispatch, with the service identity, and releases it after the run", async () => {
+  it("(b) holds a reservation before dispatch, with the service identity, and hands it to the AgentDO, which settles it", async () => {
     const t = build({ reserveStatus: 201 });
     await t.run();
-    expect(t.order).toEqual(["billing:reserve", "dispatch", "billing:release"]);
+    expect(t.order).toEqual(["billing:reserve", "dispatch"]);
     const [reserve] = t.billing.reserves();
     expect(reserve!.body).toEqual(expect.objectContaining({
       reservation_id: ALLOWANCE_RESERVATION, run_id: RUN_ID, space_id: SPACE, payer_id: TENANT,
@@ -131,7 +131,8 @@ describe("D10.8.6 plan admission for scheduled runs", () => {
       expires_in_seconds: 7200,
     }));
     expect(Number(reserve!.body.estimated_tokens)).toBeGreaterThan(0);
-    expect(t.billing.releases()).toEqual([expect.objectContaining({ body: { reservation_id: ALLOWANCE_RESERVATION } })]);
+    // The accepted run is settled by the AgentDO; the consumer must not release the hold itself.
+    expect(t.billing.releases()).toEqual([]);
   });
 
   it("(b) releases the hold and records a failure when the dispatch throws (no leaked hold)", async () => {
@@ -152,6 +153,6 @@ describe("D10.8.6 plan admission for scheduled runs", () => {
     await t.run();
     expect(t.billing.reserves()).toHaveLength(1);
     expect(t.billing.reserves()[0]!.body.reservation_id).toBe(ALLOWANCE_RESERVATION);
-    expect(t.billing.releases()).toHaveLength(1);
+    expect(t.billing.releases()).toHaveLength(0);
   });
 });
