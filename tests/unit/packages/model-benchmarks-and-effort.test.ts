@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import {
   ALLOWED_MODELS,
@@ -43,7 +45,10 @@ describe("model-benchmarks — real data, no gaps", () => {
     const bench = benchmarkForModel(DEFAULT_WORKING_MODEL);
     expect(bench?.eval).toBeDefined();
     expect(bench!.eval!.dataset).toContain("tool-use-policy");
-    expect(bench!.eval!.usable).toBe("6/6");
+    // The number must equal the committed measurement file, so it can neither be invented nor go stale unnoticed.
+    const evidence = JSON.parse(readFileSync(join(__dirname, "../../../docs/quality/evidence/w1-glm-tool-use-policy-2026-12-21.json"), "utf8"));
+    expect(bench!.eval!.usable).toBe(evidence.usable);
+    expect(bench!.usdPerRun).toBe(evidence.total_cost_usd);
   });
 
   it("benchmarkForModel returns undefined for a model outside the curated list", () => {
@@ -218,10 +223,10 @@ describe("capability-matrix benchmark fields", () => {
   // It must only ever be present where genuinely measured — an invented figure here would drive
   // real model-selection decisions.
   it("only records a per-run cost where one was actually measured", () => {
-    const withCost = listModelBenchmarks().filter((b) => b.neuronsPerRun !== undefined);
+    const withCost = listModelBenchmarks().filter((b) => b.neuronsPerRun !== undefined || b.usdPerRun !== undefined);
     expect(withCost.length).toBeGreaterThan(0);
     for (const b of withCost) {
-      expect(b.neuronsPerRun).toBeGreaterThan(0);
+      expect((b.neuronsPerRun ?? b.usdPerRun)!).toBeGreaterThan(0);
       expect(b.costBasis, `${b.id} claims a measured per-run cost but its cost basis is an estimate`).toBe("measured");
     }
   });

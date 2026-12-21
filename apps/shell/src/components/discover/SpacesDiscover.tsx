@@ -1062,6 +1062,7 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
               {benchmark.costBasis === "estimated" && <Badge color="blue">Estimated cost</Badge>}
               {benchmark.eval && <Badge color={benchmark.eval.usable.startsWith("0") ? "amber" : "green"}>{benchmark.eval.usable} usable · {benchmark.eval.avgScore.toFixed(2)}/10</Badge>}
               {benchmark.neuronsPerRun !== undefined && <Badge color="blue">~{benchmark.neuronsPerRun} neurons/run</Badge>}
+              {benchmark.usdPerRun !== undefined && <Badge color="blue">~${benchmark.usdPerRun.toFixed(5)}/eval run</Badge>}
             </div>
             {benchmark.axes && Object.keys(benchmark.axes).length > 0 && (
               <div className="lpa-tags">

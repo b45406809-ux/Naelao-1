@@ -97,6 +97,9 @@ export interface ModelBenchmark {
    *  costs, and it is far more actionable than a per-token price for agentic work, because one
    *  "run" is many calls. */
   neuronsPerRun?: number;
+  /** Measured USD per run of the eval above, summed from the provider's own usage.cost receipts
+   *  (OpenRouter has no neurons). Present only where measured. */
+  usdPerRun?: number;
 }
 
 const M = (
@@ -109,7 +112,8 @@ const M = (
   bestFor: string[],
   evalResult?: ModelEvalResult,
   axes?: AxisResults,
-  neuronsPerRun?: number
+  neuronsPerRun?: number,
+  usdPerRun?: number
 ): ModelBenchmark => ({
   id,
   family,
@@ -121,6 +125,7 @@ const M = (
   ...(evalResult ? { eval: evalResult } : {}),
   ...(axes ? { axes } : {}),
   ...(neuronsPerRun !== undefined ? { neuronsPerRun } : {}),
+  ...(usdPerRun !== undefined ? { usdPerRun } : {}),
 });
 
 export const MODEL_BENCHMARKS: Record<AllowedModel, ModelBenchmark> = {
@@ -128,7 +133,14 @@ export const MODEL_BENCHMARKS: Record<AllowedModel, ModelBenchmark> = {
     "openrouter/z-ai/glm-5.3-flash", "GLM", "economy", "measured",
     "OpenRouter catalog snapshot 2026-11-30: $0.105 / $0.34 list, ~$0.036 / $0.082 per 1M tokens in / out on the cheapest tool-capable endpoint (provider.sort=\"price\", require_parameters=true).",
     ["Cheapest efficient coding and long-horizon agent tasks", "1M-token context window", "Default model for every plan and every test"],
-    ["Default working and utility model", "High-volume agent work", "Anything where cost matters more than peak reasoning"]
+    ["Default working and utility model", "High-volume agent work", "Anything where cost matters more than peak reasoning"],
+    // Measured 2026-12-21 (docs/quality/evidence/w1-glm-tool-use-policy-2026-12-21.json, spend ledger
+    // w1-glm-tool-use-policy-eval-2026-12-21): 2 of 6 cases usable, cost from the provider's usage.cost.
+    // avgScore is the pass rate scaled to 0-10 because this eval's judge is pass/fail.
+    { dataset: "tool-use-policy (6 cases, OpenRouter, cheapest-provider routing)", avgScore: 3.3, usable: "2/6", note: "Measured 2026-12-21: 2 of 6 policy cases passed on the default route. A real result, not a target." },
+    undefined,
+    undefined,
+    0.00024841
   ),
   "openrouter/deepseek/deepseek-v4.1-flash-1017": M(
     "openrouter/deepseek/deepseek-v4.1-flash-1017", "DeepSeek", "economy", "estimated",
