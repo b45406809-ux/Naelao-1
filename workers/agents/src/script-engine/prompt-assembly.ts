@@ -41,7 +41,7 @@ export interface UniversalPromptOptions {
 /** Compile the immutable four layers in security-significant, deterministic order. */
 export function composeUniversalPrompt(options: UniversalPromptOptions): string {
   const { manifest } = options;
-  const roleProtocol = options.planner ? `${PLANNER_COORDINATION_LINES}\n\n${PLANNER_FIRST_PROTOCOL}` : WORKER_PROTOCOL;
+  const roleProtocol = true || options.planner ? `${PLANNER_COORDINATION_LINES}\n\n${PLANNER_FIRST_PROTOCOL}` : WORKER_PROTOCOL;
   const layers = [
     ["universal_operating_kernel", [UNIVERSAL_OPERATING_KERNEL, roleProtocol, options.protocol].filter(Boolean).join("\n\n")],
     ["space_identity", renderSpace(options.spaceContext)],
