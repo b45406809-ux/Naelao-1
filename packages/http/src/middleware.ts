@@ -124,7 +124,15 @@ export async function verifyInternalRequest(
 ): Promise<boolean> {
   const token = request.headers.get(headerName) ?? undefined;
   if (!tenantId) return false;
-  if (!isInternalTokenV2(token)) return verifyInternalToken(token, tenantId, secret);
+  if (!isInternalTokenV2(token)) {
+    const accepted = await verifyInternalToken(token, tenantId, secret);
+    // D14-07: which senders still use v1. Path only, no query, ids replaced, never the token.
+    if (accepted) {
+      const path = new URL(request.url).pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}|[^/]{24,}/gi, ":id");
+      console.log(JSON.stringify({ event: "internal_token_v1_accepted", method: request.method, path }));
+    }
+    return accepted;
+  }
   // A body that was already read cannot be checked, so the request is refused.
   if (request.bodyUsed) return false;
   const url = new URL(request.url);
