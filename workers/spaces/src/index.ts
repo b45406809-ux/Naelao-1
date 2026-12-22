@@ -1,3 +1,5 @@
+import { isValidRunId, STAGING_SEED_HEADER, stagingSeedAllowed } from "@naelao/auth";
+import { cleanupStagingProductPersonas, seedStagingProductPersonas, stagingTenantId } from "./staging-seed-product.js";
 import { registerAssistantVoiceRoutes } from "./routes/assistant-voice.js";
 import { applyTemplateStt, attachBlueprintStt, evaluateTemplateStt } from "./template-stt.js";
 import { applyTemplateRuntimeProfiles, attachBlueprintRuntimeProfiles, evaluateTemplateRuntimeProfiles, loadApprovedImageProfiles, normalizeBlueprintRuntimeProfiles, templateRuntimeProfileEnabled } from "./template-runtime-profile.js";
@@ -132,6 +134,7 @@ export interface Env {
   CONFORMANCE_EXECUTOR?: Fetcher;
   BLUEPRINT_CONFORMANCE_WORKFLOW?: Workflow<BlueprintConformanceParams>;
   ENVIRONMENT: string;
+  STAGING_SEED_TOKEN?: string;
   NAELAO_DASHBOARD_TENANT_ID?: string;
   DATA_JURISDICTION?: "eu";
   UNIFIED_WORKSPACE_ENABLED?: string;
@@ -361,6 +364,17 @@ app.get("/internal/spaces/:spaceId/workspace-projects", async (c) => {
 });
 app.use("*", requestId);
 app.use("*", async (c, next) => { validateEnv(c.env); await next(); });
+// ── D01.W10 product personas (refused unless ENVIRONMENT=staging and the seed token matches) ──
+app.post("/internal/staging/:action{seed|cleanup}", async (c) => {
+  if (!stagingSeedAllowed(c.env, c.req.header(STAGING_SEED_HEADER))) return c.json({ error_code: "not_found" }, 404);
+  const body = await c.req.json<{ run_id?: unknown; product_id?: unknown }>().catch(() => null);
+  if (!body || typeof body.run_id !== "string" || !isValidRunId(body.run_id)) return c.json({ error_code: "invalid_request", message: "run_id must be 3-32 lowercase letters, digits or hyphens" }, 400);
+  if (c.req.param("action") === "cleanup") return c.json({ run_id: body.run_id, removed_personas: await cleanupStagingProductPersonas(c.env.PLATFORM_DB, body.run_id) });
+  if (typeof body.product_id !== "string" || !body.product_id) return c.json({ error_code: "invalid_request", message: "product_id required" }, 400);
+  const personas = await seedStagingProductPersonas(c.env.PLATFORM_DB, body.run_id, body.product_id, stagingTenantId(body.run_id), c.env.STAGING_SEED_TOKEN!);
+  return c.json({ run_id: body.run_id, personas });
+});
+
 app.get("/health", (c) => c.json({ status: "ok", ok: true, service: "spaces", env: c.env.ENVIRONMENT }));
 app.post("/builder/erasure", async (c) => {
   const identity = getCallerIdentity(c);

@@ -463,9 +463,23 @@ app.post("/v1/__staging/:action{seed|cleanup}", async (c) => {
   if (c.env.ENVIRONMENT !== "staging") return c.notFound();
   const rl = await checkPreAuthRateLimit(c, "staging-seed", 10);
   if (!rl.allowed) return c.json({ error_code: "rate_limited", message: "Too many requests", retry_after_ms: rl.retryAfterMs }, 429);
-  return withTrace(c.env.AUTH_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request(`http://auth/internal/staging/${c.req.param("action")}`, {
-    method: "POST", headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half",
-  } as RequestInit));
+  // Builder personas come from the auth worker; a product_id (or a cleanup) also runs the product personas in
+  // the spaces worker. Both check the seed token themselves.
+  const action = c.req.param("action");
+  const text = await c.req.raw.text();
+  if (text.length > 4096) return c.json({ error_code: "payload_too_large" }, 413);
+  const run = (worker: Fetcher, host: string) => withTrace(worker, traceparentFor(c.req.raw.headers)).fetch(new Request(`http://${host}/internal/staging/${action}`, {
+    method: "POST", headers: c.req.raw.headers, body: text,
+  }));
+  const builders = await run(c.env.AUTH_WORKER, "auth");
+  let body: { product_id?: unknown } = {};
+  try { body = JSON.parse(text) as { product_id?: unknown }; } catch { /* the auth worker answers a bad body */ }
+  if (!builders.ok || (action === "seed" && typeof body.product_id !== "string")) return builders;
+  const product = await run(c.env.SPACES_WORKER, "spaces");
+  if (!product.ok) return product;
+  const [a, b] = await Promise.all([builders.json(), product.json()]) as Array<{ personas?: unknown[]; removed_personas?: number }>;
+  return c.json(action === "seed" ? { ...a, personas: [...(a!.personas ?? []), ...(b!.personas ?? [])] }
+    : { ...a, removed_personas: (a!.removed_personas ?? 0) + (b!.removed_personas ?? 0) });
 });
 
 // ── Public connector webhook ingress (unauthenticated; HMAC signature is the auth) ──
