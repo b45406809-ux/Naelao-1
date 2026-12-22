@@ -18,7 +18,7 @@
  */
 
 import { WorkflowEntrypoint, WorkflowStep, WorkflowEvent } from "cloudflare:workers";
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import type { EventsQueueMessage } from "@naelao/types/contracts";
 import type { Env } from "../env";
 import {
@@ -241,21 +241,21 @@ export class DataErasureWorkflow extends WorkflowEntrypoint<Env, ErasureParams> 
 
         // Remove every tenant-owned searchable/session record, including parent summaries
         // that are not covered by the session table's cascade.
-        const productUserErasure = await this.env.SPACES_WORKER.fetch(new Request(
+        const productUserErasure = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
           `https://spaces.internal/internal/tenant/${encodeURIComponent(params.orgId)}/spaces/${encodeURIComponent(spaceId)}/product-users/erase`,
           { method: "DELETE", headers: {
             "x-naelao-tenant-id": params.orgId,
             "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, params.orgId),
           } },
-        ));
+        ), this.env.PLATFORM_SECRET));
         if (!productUserErasure.ok) throw new Error(`Product-user erasure failed with status ${productUserErasure.status}`);
-        const businessServiceErasure = await this.env.SPACES_WORKER.fetch(new Request(
+        const businessServiceErasure = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
           `https://spaces.internal/internal/tenant/${encodeURIComponent(params.orgId)}/spaces/${encodeURIComponent(spaceId)}/domains/erase`,
           { method: "DELETE", headers: {
             "x-naelao-tenant-id": params.orgId,
             "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, params.orgId),
           } },
-        ));
+        ), this.env.PLATFORM_SECRET));
         if (!businessServiceErasure.ok) throw new Error(`Space-domain erasure failed with status ${businessServiceErasure.status}`);
         await eraseSpaceD1Records(this.env.PLATFORM_DB, spaceId, this.env.SCRIPTS_R2, params.orgId);
 

@@ -1,5 +1,5 @@
 import { applyDurableObjectJurisdiction } from "@naelao/security";
-import { mintInternalToken, readBoundedResponseJson, verifyInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, verifyInternalRequest, signInternalRequest } from "@naelao/http";
 import { EntitlementsChecker } from "@naelao/entitlements";
 import { SandboxRuntimeBase, type ContainerRuntime } from "./SandboxRuntimeBase.js";
 import { assertProjectRuntimeCapabilities, eligibleProjectRuntimeImageProfiles, parseApprovedContainerImages, type ContainerInvocationScope,
@@ -109,7 +109,7 @@ export class DynamicSandboxDO extends SandboxRuntimeBase {
       return this.enqueueSerialized(() => this.privateStateOperation(body));
     }
     if (new URL(request.url).pathname === "/_internal/profile") {
-      const scope: { tenantId?: string; reset?: boolean } = await request.json<{ tenantId?: string; reset?: boolean }>().catch(() => ({}));
+      const scope: { tenantId?: string; reset?: boolean } = await request.clone().json<{ tenantId?: string; reset?: boolean }>().catch(() => ({}));
       if (!scope.tenantId || !this.bindings.PLATFORM_SECRET || !await verifyInternalRequest(request, scope.tenantId, this.bindings.PLATFORM_SECRET)) return new Response(null, { status: 403 });
       if (scope.reset === true) return this.enqueueSerialized(() => this.resetSnapshot());
       let retentionTrackingError: string | undefined;
@@ -481,12 +481,12 @@ export class DynamicSandboxDO extends SandboxRuntimeBase {
     const env = this.bindings;
     if (!env.CONCURRENCY_DO || !env.PLATFORM_SECRET) throw new Error("container_capacity_service_unavailable");
     const stub = env.CONCURRENCY_DO.get(env.CONCURRENCY_DO.idFromName("dynamic-container-capacity"));
-    const response = await stub.fetch(new Request("http://concurrency/compute-admission/" + action, { method: "POST", headers: {
-      "content-type": "application/json", "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, capacity.tenant),
+    const response = await stub.fetch(await signInternalRequest(new Request("http://concurrency/compute-admission/" + action, { method: "POST", headers: {
+      "content-type": "application/json", "x-naelao-tenant-id": capacity.tenant, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, capacity.tenant),
     }, body: JSON.stringify({ tenant_id: capacity.tenant, holder_id: capacity.holder,
       ...(action === "request" ? { global_limit: globalLimit, tenant_limit: tenantLimit, ttl_ms: Math.max(1000, capacity.expiresAt - Date.now()),
         space_id: capacity.spaceId, project_id: capacity.projectId, actor_id: capacity.actorId, execution_id: capacity.executionId } : {}),
-      ...(action === "release" && capacity.fencingToken ? { fencing_token: capacity.fencingToken } : {}) }), signal: AbortSignal.timeout(5000) }));
+      ...(action === "release" && capacity.fencingToken ? { fencing_token: capacity.fencingToken } : {}) }), signal: AbortSignal.timeout(5000) }), env.PLATFORM_SECRET));
     if (!response.ok) throw new Error("container_capacity_service_unavailable");
     const body = await readBoundedResponseJson<{ status?: string; fencing_token?: number; released?: boolean; cancelled?: boolean; active?: boolean }>(response, 8192);
     if (action === "request") {

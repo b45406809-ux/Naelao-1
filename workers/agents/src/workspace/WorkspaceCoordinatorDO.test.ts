@@ -1,4 +1,4 @@
-import { mintInternalToken, verifyInternalToken } from "@naelao/http";
+import { mintInternalToken, verifyInternalRequest } from "@naelao/http";
 import { describe, expect, it, vi } from "vitest";
 import { LiveRuntimeControlDO } from "./LiveRuntimeControlDO.js";
 import { WorkspaceCoordinatorDO } from "./WorkspaceCoordinatorDO.js";
@@ -258,7 +258,7 @@ describe("WorkspaceCoordinatorDO checked publication", () => {
     expect(objectName).toBe(await sha256Hex(new TextEncoder().encode("tenant/space/project/global")));
     expect(routedRequest?.url).toBe("https://live-runtime-control/internal/v1/checkpoint/ack");
     expect(routedRequest?.headers.get("x-naelao-tenant-id")).toBe(scope.tenantId);
-    expect(await verifyInternalToken(routedRequest?.headers.get("x-naelao-internal-token") ?? undefined, scope.tenantId, "secret")).toBe(true);
+    expect(await verifyInternalRequest(routedRequest!.clone() as Request, scope.tenantId, "secret")).toBe(true);
     expect(await routedRequest?.json()).toMatchObject({ scope, requestId: "ack-1" });
   });
 

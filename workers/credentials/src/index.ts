@@ -16,7 +16,7 @@ import { checkedAudioStream, isOpenRouterSpeechStream } from "./audio-stream.js"
 // CLAUDE.md's item on naelao-wide fallback billing).
 // See resolveCredential() below and infra/migrations/0040_space_credentials.sql +
 // infra/migrations/0069_credential_sharing_and_product_tier.sql.
-import { badRequest, errorResponse, forbidden, mintInternalToken, notFound, requestId, requireInternalHmac, readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
+import { badRequest, errorResponse, forbidden, mintInternalToken, notFound, requestId, requireInternalHmac, readBoundedRequestBytes, RequestBodyTooLargeError, signInternalRequest } from "@naelao/http";
 import { decryptAuthenticated, encryptAuthenticated, generateDek, unwrapDek, wrapDek, type EncryptedEnvelope } from "@naelao/crypto";
 import { Hono } from "hono";
 import { authorizeEgressRedirect, authorizeEgressUrl, isSpaceNetworkEgressDenied, readSpaceEgressPolicy, scanAndScrubEgress } from "@naelao/security";
@@ -88,7 +88,7 @@ async function fireCredentialFallbackEvent(
   if (!env.SPACES_WORKER) return;
   try {
     await env.SPACES_WORKER.fetch(
-      new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(params.spaceId)}/events/fire`, {
+      await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(params.spaceId)}/events/fire`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -100,7 +100,7 @@ async function fireCredentialFallbackEvent(
           space_id: params.spaceId,
           payload: { connector: params.name, requested_by: params.actingUserId, resolved_tier: params.tier },
         }),
-      })
+      }), env.PLATFORM_SECRET)
     );
   } catch {
     // Best-effort — the credential read itself already succeeded.
@@ -136,7 +136,7 @@ async function recordOutboundReceipt(
 ): Promise<{ replayed: boolean; outcome: string }> {
   if (!env.SPACES_WORKER) throw new Error("action_receipt_store_unavailable");
   const phaseKey = `${context.idempotencyKey}:${phase === "pending" ? "pending" : "final"}`;
-  const response = await env.SPACES_WORKER.fetch(new Request(
+  const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
     `http://spaces-worker/internal/spaces/${encodeURIComponent(context.spaceId)}/action-receipts`,
     {
       method: "POST",
@@ -165,7 +165,7 @@ async function recordOutboundReceipt(
         decision_summary: summary.slice(0, 512),
       }),
     },
-  ));
+  ), env.PLATFORM_SECRET));
   if (!response.ok) throw new Error("action_receipt_persistence_failed");
   const result = await response.json<{ receipt?: { outcome?: string }; replayed?: boolean }>()
     .catch((): { receipt?: { outcome?: string }; replayed?: boolean } => ({}));

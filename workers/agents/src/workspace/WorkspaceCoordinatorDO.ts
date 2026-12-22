@@ -1,6 +1,6 @@
 import { SANITY_SCAN_MAX_FILE_BYTES, SANITY_SCAN_MAX_TOTAL_BYTES, isSanityScanPath, sanityFinding } from "./publication-sanity.js";
 import { DurableObject } from "cloudflare:workers";
-import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, verifyInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, verifyInternalRequest, signInternalRequest } from "@naelao/http";
 import {
   inferWorkspaceContentType,
   isInlineTextContentType,
@@ -3214,7 +3214,7 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
     if (!this.env.LIVE_RUNTIME_CONTROL && !this.env.LIVE_RUNTIME_CONTROL_DO) return null;
     let response: Response;
     try {
-      const request = new Request(`https://live-runtime-control${path}`, {
+      const request = await signInternalRequest(new Request(`https://live-runtime-control${path}`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -3222,7 +3222,7 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
           "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, scope.tenantId),
         },
         body: JSON.stringify({ ...body, scope }),
-      });
+      }), this.env.PLATFORM_SECRET);
       const control = this.env.LIVE_RUNTIME_CONTROL ?? this.env.LIVE_RUNTIME_CONTROL_DO?.get(
         this.env.LIVE_RUNTIME_CONTROL_DO.idFromName(await sha256Hex(new TextEncoder().encode(keyScope(scope)))),
       );

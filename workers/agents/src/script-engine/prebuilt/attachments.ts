@@ -1,13 +1,13 @@
 /** Task-scoped attachment CLI operations. IDs are opaque handles, never storage locations. */
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import { workspacePrefix } from "../types.js";
 
 async function call(ctx: PrebuiltOpContext, path: string, args: Record<string, unknown> = {}): Promise<unknown> {
   if (!ctx.env.taskId) throw new Error(`attachment ${path.endsWith("/list") ? "list" : "read"} requires an active task run`);
   if (!ctx.env.agentsWorker) throw new Error("attachment tool unavailable: Agents Worker binding not configured");
   const endpoint = path.startsWith("/") ? path : `/internal/attachments/${path}`;
-  const response = await ctx.env.agentsWorker.fetch(new Request(`http://agents-worker${endpoint}`, {
+  const response = await ctx.env.agentsWorker.fetch(await signInternalRequest(new Request(`http://agents-worker${endpoint}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -15,7 +15,7 @@ async function call(ctx: PrebuiltOpContext, path: string, args: Record<string, u
       "x-naelao-internal-token": await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId),
     },
     body: JSON.stringify({ tenantId: ctx.env.tenantId, spaceId: ctx.env.spaceId, taskId: ctx.env.taskId, ...args }),
-  }));
+  }), ctx.env.platformSecret ?? ""));
   const result = await response.json<Record<string, unknown>>().catch(() => null);
   if (!response.ok || !result || result.error_code) throw new Error(`attachment ${path} failed: ${String(result?.error_code ?? response.status)}`);
   return result;

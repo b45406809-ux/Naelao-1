@@ -1,7 +1,7 @@
 // AgentPort's only email provider: Naelao Email, reached over the NAELAO_EMAIL service binding (MS-35, MR-EM-7).
 // AgentPort holds one Naelao Email API key per AgentPort tenant. It is created through the internal HMAC tenant
 // route on first use and kept only as AES-GCM ciphertext (sealSecret). It is never logged, returned or put in an error.
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import { openSealedSecret, sealSecret } from "./core/identity.js";
 
 export interface NaelaoEmailEnv {
@@ -61,11 +61,11 @@ async function tenantApiKey(env: NaelaoEmailEnv, tenantId: string): Promise<stri
   const existing = await read();
   if (existing) return existing;
   const nemailTenant = nemailTenantId(tenantId);
-  const created = await send(env, new Request(`${BASE}/internal/v1/tenants`, {
+  const created = await send(env, await signInternalRequest(new Request(`${BASE}/internal/v1/tenants`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": nemailTenant, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, nemailTenant) },
     body: JSON.stringify({ name: `AgentPort ${tenantId}`.slice(0, 120), scopes: KEY_SCOPES }),
-  }));
+  }), env.PLATFORM_SECRET));
   const apiKey = (created.body?.data as { api_key?: unknown } | undefined)?.api_key;
   if (created.status !== 201 || typeof apiKey !== "string" || !apiKey.startsWith("nem_")) {
     // 409: another request created the tenant first; its key is (or will shortly be) in our table. Anything else: unavailable.

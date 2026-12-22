@@ -73,10 +73,10 @@ async function projectErased(env: Env, tenantId: string, spaceId: string | undef
   if (row) return true;
   if (!env.AGENTS_WORKER) throw new Error("workspace_erasure_check_unavailable");
   const scope = { tenantId, spaceId, projectId, jurisdiction: env.DATA_JURISDICTION === "eu" ? "eu" : "global" };
-  const response = await env.AGENTS_WORKER.fetch(new Request("http://agents/internal/workspaces/erasure-check", {
+  const response = await env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/workspaces/erasure-check", {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) }, body: JSON.stringify({ scope }),
-  }));
+  }), env.PLATFORM_SECRET));
   if (!response.ok) throw new Error("workspace_erasure_check_unavailable");
   const result = await response.json<{ erased?: unknown }>().catch((): { erased?: unknown } => ({}));
   return result.erased === true;

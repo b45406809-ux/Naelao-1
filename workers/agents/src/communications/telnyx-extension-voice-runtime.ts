@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import { approvedAssistantVoice, validateVoiceExtensionStreamResponse } from "@naelao/agent-sdk";
 import type { AgentsEnv } from "../index.js";
 import { createVoiceAudioAdmission, type VoiceUsageJournal, type VoiceUsageRecord } from "../voice/audio-usage-admission.js";
@@ -93,7 +93,7 @@ export async function dispatchTelnyxExtensionStreamEvent(env: AgentsEnv, session
   const abort = () => controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
   try {
-  const response = await env.AGENTS_WORKER.fetch(new Request("http://agents/internal/phone-extension-dispatch", {
+  const response = await env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": session.tenantId,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, session.tenantId) }, signal: controller.signal,
     body: JSON.stringify({ spaceId: session.spaceId, bindingId: session.bindingId,
@@ -102,7 +102,7 @@ export async function dispatchTelnyxExtensionStreamEvent(env: AgentsEnv, session
       event: { schema_version: 1, id: await extensionEventId(session.bindingId, session.callControlId, type, sequence), type,
         payload: { call_ref: session.callRef, ...(sequence === undefined ? {} : { sequence }), ...(text === undefined ? {} : { text }) } },
     }),
-  }));
+  }), env.PLATFORM_SECRET));
   const result = await readBoundedResponseJson<{ response?: unknown; error_code?: string }>(response, 16_384);
   if (!response.ok || !Object.prototype.hasOwnProperty.call(result, "response")) throw new Error(result.error_code ?? "telnyx_extension_dispatch_rejected");
   return result.response;

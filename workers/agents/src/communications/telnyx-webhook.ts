@@ -1,5 +1,5 @@
 import type { Context, Hono } from "hono";
-import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
 import type { AgentsEnv } from "../index.js";
 import { authenticatedTelnyxEvent, ingestProviderEvent, providerEventModuleEnabled, telnyxProviderEventAdapter } from "./provider-events/index.js";
@@ -102,10 +102,10 @@ async function dispatchEvent(c: WebhookContext, binding: AssistantPhoneBinding, 
       await finishTelnyxIngress(c.env.PLATFORM_DB, id, event.eventId, "completed");
       return c.json({ accepted: true });
     }
-    const dispatched = await c.env.AGENTS_WORKER.fetch(new Request("http://agents/internal/phone-extension-dispatch", { method: "POST",
+    const dispatched = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", { method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenant_id,
         "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenant_id) },
-      body: JSON.stringify({ spaceId: identity.space_id, bindingId: id, event: { id: eventId, type: "message.received", payload: { caller: from, text: payload.text, media: [] } } }) }));
+      body: JSON.stringify({ spaceId: identity.space_id, bindingId: id, event: { id: eventId, type: "message.received", payload: { caller: from, text: payload.text, media: [] } } }) }), c.env.PLATFORM_SECRET));
     if (!dispatched.ok) throw new Error("extension_dispatch_unknown");
     const result = await readBoundedResponseJson<{ message?: unknown }>(dispatched, 8192);
     const reply = typeof result.message === "string" ? result.message.trim().slice(0, 1600) : "";

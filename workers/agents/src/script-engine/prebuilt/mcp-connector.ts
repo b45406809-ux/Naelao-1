@@ -24,7 +24,7 @@
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { getConnector } from "../../connectors/catalogue.js";
 import { botAppDecision, botAppRefusal, connectorActionKind, isAppOfferedToBot } from "../../connectors/bot-app-grants.js";
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 
 interface HubServer {
   id: string;
@@ -85,7 +85,7 @@ async function reportBlockedAction(ctx: PrebuiltOpContext, refusal: Error, appKe
   const spaces = ctx.env.spacesWorker;
   if (!spaces || !ctx.env.tenantId || !ctx.env.spaceId) return refusal;
   try {
-    await spaces.fetch(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/agent-activity`, {
+    await spaces.fetch(await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/agent-activity`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -99,7 +99,7 @@ async function reportBlockedAction(ctx: PrebuiltOpContext, refusal: Error, appKe
         event_type: "action_blocked",
         summary: `${appKey}.${tool}: ${String((refusal as unknown as Record<string, unknown>)["appGrant"] ?? "blocked")}`.slice(0, 200),
       }),
-    }));
+    }), ctx.env.platformSecret ?? ""));
   } catch { /* observability only */ }
   return refusal;
 }

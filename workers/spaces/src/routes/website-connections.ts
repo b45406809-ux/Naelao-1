@@ -1,7 +1,7 @@
 import type { Hono, Context } from "hono";
 import type { Env } from "../index.js";
 import { getDOName } from "@naelao/crypto";
-import { mintInternalToken, readBoundedRequestText, verifyInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestText, verifyInternalRequest, signInternalRequest } from "@naelao/http";
 import { checkSsrf } from "@naelao/security";
 import type { BrowserRuntimeScope } from "@naelao/agent-sdk";
 import { resolveEndUserSpaceRole } from "../space-auth.js";
@@ -117,7 +117,7 @@ async function browser(c: C, tenant: string, path: string, body: unknown) {
       status: 503,
     });
   const res = await c.env.BROWSER_WORKER.fetch(
-    new Request("http://browser/v1/" + path, {
+    await signInternalRequest(new Request("http://browser/v1/" + path, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -128,7 +128,7 @@ async function browser(c: C, tenant: string, path: string, body: unknown) {
         ),
       },
       body: JSON.stringify(body),
-    })
+    }), c.env.PLATFORM_SECRET)
   );
   return new Response(res.body, {
     status: res.status,
@@ -331,14 +331,14 @@ export function registerWebsiteConnectionRoutes(app: Hono<{ Bindings: Env }>) {
     )
       .bind(row.id, caller.tenant, row.space_id, caller.user)
       .run();
-    const knowledgeRevocation = await c.env.KNOWLEDGE_WORKER.fetch(new Request(
+    const knowledgeRevocation = await c.env.KNOWLEDGE_WORKER.fetch(await signInternalRequest(new Request(
       `http://knowledge-worker/internal/spaces/${encodeURIComponent(row.space_id)}/kb/sources/website/revoke`,
       { method: "POST", headers: {
         "content-type": "application/json",
         "x-naelao-tenant-id": caller.tenant,
         "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, caller.tenant),
       }, body: JSON.stringify({ connection_id: row.id }) },
-    )).catch(() => null);
+    ), c.env.PLATFORM_SECRET)).catch(() => null);
     const browserRevocation = await browser(c, caller.tenant, "website-profile/revoke", {
       tenantId: caller.tenant,
       spaceId: row.space_id,

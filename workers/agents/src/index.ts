@@ -1225,10 +1225,10 @@ async function forwardQaArtifactBatch(c: Context<{ Bindings: AgentsEnv }>, mode:
   if (!space) return c.json({ error_code: "not_found" }, 404);
   if (!c.env.ARTIFACT_WORKER) return c.json({ error_code: "qa_artifact_seed_unavailable" }, 503);
   const token = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
-  return c.env.ARTIFACT_WORKER.fetch(new Request(`https://artifact-worker/internal/qa/${mode}/artifacts`, {
+  return c.env.ARTIFACT_WORKER.fetch(await signInternalRequest(new Request(`https://artifact-worker/internal/qa/${mode}/artifacts`, {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": token, "x-naelao-qa-seed-secret": c.env.QA_SEED_SECRET ?? "" }, body: text,
-  }));
+  }), c.env.PLATFORM_SECRET));
 }
 app.post("/internal/qa/seed/artifacts", c => forwardQaArtifactBatch(c, "seed"));
 app.post("/internal/qa/unseed/artifacts", c => forwardQaArtifactBatch(c, "unseed"));
@@ -1246,9 +1246,9 @@ app.post("/internal/runtime/compute-admissions", async c => {
   if (!c.env.CONCURRENCY_DO) return c.json({ error_code: "compute_admission_unavailable" }, 503);
   const stub = c.env.CONCURRENCY_DO.get(c.env.CONCURRENCY_DO.idFromName("dynamic-container-capacity"));
   const action = body.action === "list" ? "list" : "cancel-execution";
-  const response = await stub.fetch(new Request("http://concurrency/compute-admission/" + action, { method: "POST",
-    headers: { "content-type": "application/json", "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
-    body: JSON.stringify({ tenant_id: tenantId, space_id: body.spaceId, project_id: body.projectId, ...(body.executionId ? { execution_id: body.executionId } : {}) }) }));
+  const response = await stub.fetch(await signInternalRequest(new Request("http://concurrency/compute-admission/" + action, { method: "POST",
+    headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+    body: JSON.stringify({ tenant_id: tenantId, space_id: body.spaceId, project_id: body.projectId, ...(body.executionId ? { execution_id: body.executionId } : {}) }) }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 });
 app.post("/internal/workspaces/live-capability/search-and-verify", async c => {
@@ -2863,11 +2863,11 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     // scripts.json, then revoke itself when NaelaoAgentDO heals that file during execution.
     const agentStub = await getAgentDO(c.env, tenantId, doKey, c.get("requestId"));
     const configToken = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
-    const prepareConfig = await agentStub.fetch(new Request("http://agent-do/internal/agent/config/prepare", {
+    const prepareConfig = await agentStub.fetch(await signInternalRequest(new Request("http://agent-do/internal/agent/config/prepare", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": configToken },
       body: JSON.stringify({ tenantId, spaceId, agentId, ...(verifiedProjectId ? { projectId: verifiedProjectId } : {}), airGappedOnly, callerRole }),
-    }));
+    }), c.env.PLATFORM_SECRET));
     if (!prepareConfig.ok) return c.json({ error_code: "agent_configuration_unavailable", message: "The assistant configuration could not be prepared for a durable run" }, 503);
 
     const taskId = crypto.randomUUID();
@@ -4143,10 +4143,10 @@ app.get("/internal/billing/deferred-price-reviews", async (c) => {
   const internalToken = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
   const limit = c.req.query("limit");
   const query = limit && /^\d{1,3}$/.test(limit) ? `?limit=${limit}` : "";
-  return stub.fetch(new Request(`http://agent/internal/billing/deferred-price-reviews${query}`, {
+  return stub.fetch(await signInternalRequest(new Request(`http://agent/internal/billing/deferred-price-reviews${query}`, {
     headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": internalToken,
     },
-  }));
+  }), c.env.PLATFORM_SECRET));
 });
 
 // ── POST /internal/scheduled-jobs/manual-runs — "Run from here" ─────────────
@@ -4674,9 +4674,9 @@ async function browserLiveCall(c: { env: AgentsEnv; req: { param(name: string): 
   if (!c.env.BROWSER_WORKER) return Response.json({ sessions: [], configured: false });
   // D19.8.4: carry the caller's trace into the browser worker (a fresh trace when none was sent).
   const incomingTrace = c.req.header("traceparent") ? new Headers({ traceparent: c.req.header("traceparent")! }) : new Headers();
-  return withTrace(c.env.BROWSER_WORKER, traceparentFor(incomingTrace)).fetch(new Request("http://browser/v1/live/" + path, { method: "POST",
+  return withTrace(c.env.BROWSER_WORKER, traceparentFor(incomingTrace)).fetch(await signInternalRequest(new Request("http://browser/v1/live/" + path, { method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
-    body: JSON.stringify({ space_id: spaceId, actor_id: userId, ...extra }) }));
+    body: JSON.stringify({ space_id: spaceId, actor_id: userId, ...extra }) }), c.env.PLATFORM_SECRET));
 }
 app.get("/spaces/:spaceId/sessions/:sessionId/agent/browser-live", async (c) => {
   const tenantId = await requireVerifiedTenant(c);
@@ -5515,7 +5515,7 @@ const TASK_STOP_AGENT_TIMEOUT_MS = 10_000;
 // owner/admin authority.
 app.post("/spaces/:spaceId/rehearsals", async (c) => {
   const spaceId = c.req.param("spaceId");
-  const body = await c.req.json<{ prompt?: unknown; project_id?: unknown; agent_id?: unknown; bot_name?: unknown }>()
+  const body = await c.req.raw.clone().json<{ prompt?: unknown; project_id?: unknown; agent_id?: unknown; bot_name?: unknown }>()
     .catch(() => ({} as Record<string, unknown>));
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
   const projectId = typeof body.project_id === "string" && body.project_id ? body.project_id : undefined;
@@ -5588,7 +5588,7 @@ app.post("/spaces/:spaceId/rehearsals", async (c) => {
 
 app.post("/spaces/:spaceId/projects/:projectId/task-stop", async c => {
   const { spaceId, projectId } = c.req.param();
-  const body = await c.req.json<{ task_id?: unknown }>().catch(() => null);
+  const body = await c.req.raw.clone().json<{ task_id?: unknown }>().catch(() => null);
   const taskId = body && typeof body.task_id === "string" ? body.task_id : "";
   if (!/^[A-Za-z0-9._:-]{1,128}$/.test(taskId)) return c.json({ error_code: "invalid_task_stop" }, 400);
   const { tenantId, userId } = await requireProjectAccessForManagedProfile(c, spaceId, projectId, false);
@@ -5651,7 +5651,7 @@ app.post("/spaces/:spaceId/projects/:projectId/goal-credit-ceiling", async c => 
   const notFoundResponse = () => c.json({ error_code: "not_found" }, 404);
   if (c.env.GOAL_CREDIT_CEILING_ENABLED !== "true") return notFoundResponse();
   const { spaceId, projectId } = c.req.param();
-  const body = await c.req.json<{ task_id?: unknown; credit_ceiling?: unknown }>().catch(() => null);
+  const body = await c.req.raw.clone().json<{ task_id?: unknown; credit_ceiling?: unknown }>().catch(() => null);
   const taskId = body && typeof body.task_id === "string" ? body.task_id : "";
   const ceiling = body?.credit_ceiling;
   let access: Awaited<ReturnType<typeof requireProjectAccessForManagedProfile>>;
@@ -6106,7 +6106,7 @@ app.post("/internal/assistant-background-notification",async c=>{
   if(!tenant||!await verifyInternalRequest(c.req.raw, tenant,c.env.PLATFORM_SECRET))return c.json({error_code:"forbidden"},403);
   const body=JSON.parse(await readBoundedRequestText(c.req.raw,8192)) as {spaceId:string;projectId?:string;event_id:string;message:string;urgency?:string};
   if(!await isActiveTenantSpace(c.env,body.spaceId,tenant))return c.json({error_code:"space_inactive"},403);
-  const owner=await c.env.SPACES_WORKER.fetch(new Request(`http://spaces/internal/spaces/${encodeURIComponent(body.spaceId)}/owner-contact`,{headers:{"x-naelao-tenant-id":tenant,"x-naelao-internal-token":await mintInternalToken(c.env.PLATFORM_SECRET,tenant)}}));
+  const owner=await c.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces/internal/spaces/${encodeURIComponent(body.spaceId)}/owner-contact`,{headers:{"x-naelao-tenant-id":tenant,"x-naelao-internal-token":await mintInternalToken(c.env.PLATFORM_SECRET,tenant)}}), c.env.PLATFORM_SECRET));
   const result=owner.ok?await readBoundedResponseJson<{user_id?:string}>(owner,4096):null;
   if(!result?.user_id)return c.json({error_code:"notification_recipient_unavailable"},409);
   const scope={tenantId:tenant,spaceId:body.spaceId,userId:result.user_id,role:"product_end_user",...body.projectId?{projectId:body.projectId}:{}};
@@ -6206,9 +6206,9 @@ app.get("/connectors/directory", async (c) => {
   let connected = false;
   if (spaceId && c.env.MCP_HUB) {
     try {
-      const resp = await c.env.MCP_HUB.fetch(new Request(`http://mcp-hub/v1/spaces/${encodeURIComponent(spaceId)}/mcp-servers`, {
+      const resp = await c.env.MCP_HUB.fetch(await signInternalRequest(new Request(`http://mcp-hub/v1/spaces/${encodeURIComponent(spaceId)}/mcp-servers`, {
         headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
-      }));
+      }), c.env.PLATFORM_SECRET));
       if (resp.ok) {
         const { data } = await resp.json<{ data?: Array<{ name: string; connector_provider?: string }> }>();
         const pins = new Map((data ?? []).map((row) => [row.name, row.connector_provider ?? "direct"]));
@@ -6241,12 +6241,12 @@ app.get("/connectors/status", async (c) => {
   if (c.env.MCP_HUB) {
     try {
       const resp = await c.env.MCP_HUB.fetch(
-        new Request(`http://mcp-hub/v1/spaces/${spaceId}/mcp-servers`, {
+        await signInternalRequest(new Request(`http://mcp-hub/v1/spaces/${spaceId}/mcp-servers`, {
           headers: {
             "x-naelao-tenant-id": tenantId,
             "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId),
           },
-        })
+        }), c.env.PLATFORM_SECRET)
       );
       if (resp.ok) {
         const { data } = await resp.json<{ data?: Array<{ name: string; connector_provider?: string }> }>();
@@ -6265,13 +6265,13 @@ app.get("/connectors/status", async (c) => {
   if (userScoped.length > 0 && userId && c.env.CREDENTIALS_WORKER) {
     try {
       const resp = await c.env.CREDENTIALS_WORKER.fetch(
-        new Request(`http://credentials/spaces/${spaceId}/credentials`, {
+        await signInternalRequest(new Request(`http://credentials/spaces/${spaceId}/credentials`, {
           headers: {
             "x-naelao-tenant-id": tenantId,
             "x-naelao-user-id": userId,
             "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId),
           },
-        })
+        }), c.env.PLATFORM_SECRET)
       );
       if (resp.ok) {
         const { data } = await resp.json<{ data?: Array<{ name: string; scope: string; user_id: string | null }> }>();
@@ -6322,7 +6322,7 @@ app.get("/spaces/:spaceId/connector-aliases", async (c) => {
 app.post("/spaces/:spaceId/connector-aliases", async (c) => {
   const spaceId = c.req.param("spaceId");
   if (!(await requireEndUserSpaceMembership(c, spaceId, "admin"))) throw forbidden("Space admin access required");
-  const body = await c.req.json<{ alias?: string; scope?: "space_shared" | "project_bound" | "user_personal"; project_id?: string; connector_name?: string; granted_scopes?: string[] }>();
+  const body = await c.req.raw.clone().json<{ alias?: string; scope?: "space_shared" | "project_bound" | "user_personal"; project_id?: string; connector_name?: string; granted_scopes?: string[] }>();
   if (!body.connector_name) throw badRequest("connector_name is required");
   const listed = await connectorAliasHubRequest(c, `/v1/spaces/${encodeURIComponent(spaceId)}/mcp-servers`);
   if (!listed.ok) return listed;
@@ -6367,7 +6367,7 @@ async function storeConnectorCredential(
   const scope = params.scope ?? "space";
   const internalToken = await mintInternalToken(env.PLATFORM_SECRET, params.tenantId);
   return env.CREDENTIALS_WORKER!.fetch(
-    new Request(`http://credentials/spaces/${params.spaceId}/credentials`, {
+    await signInternalRequest(new Request(`http://credentials/spaces/${params.spaceId}/credentials`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -6382,7 +6382,7 @@ async function storeConnectorCredential(
         scope,
         description: params.description,
       }),
-    })
+    }), env.PLATFORM_SECRET)
   );
 }
 
@@ -6488,14 +6488,14 @@ async function listByokCredentials(
 ): Promise<ByokCredentialRow[]> {
   if (!env.CREDENTIALS_WORKER) return [];
   const resp = await env.CREDENTIALS_WORKER.fetch(
-    new Request(`http://credentials/spaces/${spaceId}/credentials`, {
+    await signInternalRequest(new Request(`http://credentials/spaces/${spaceId}/credentials`, {
       headers: {
         "x-naelao-tenant-id": tenantId,
         "x-naelao-user-id": "byok-system",
         "x-naelao-role": "admin",
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
       },
-    }),
+    }), env.PLATFORM_SECRET),
   );
   if (!resp.ok) return [];
   const { credentials } = await resp.json<{ credentials?: ByokCredentialRow[] }>().catch(() => ({ credentials: [] as ByokCredentialRow[] }));
@@ -6628,7 +6628,7 @@ async function deleteByokCredential(
   spaceId: string,
   id: string,
 ): Promise<Response> {
-  return env.CREDENTIALS_WORKER!.fetch(new Request(`http://credentials/spaces/${spaceId}/credentials/${encodeURIComponent(id)}`, {
+  return env.CREDENTIALS_WORKER!.fetch(await signInternalRequest(new Request(`http://credentials/spaces/${spaceId}/credentials/${encodeURIComponent(id)}`, {
     method: "DELETE",
     headers: {
       "x-naelao-tenant-id": tenantId,
@@ -6636,7 +6636,7 @@ async function deleteByokCredential(
       "x-naelao-role": "admin",
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
     },
-  }));
+  }), env.PLATFORM_SECRET));
 }
 
 async function selectByokCredential(
@@ -7189,9 +7189,9 @@ app.post("/connectors/:platform/connect", async (c) => {
   // 2. Reuse an existing MCP server with this name, else register a new one.
   const mcpInternalToken = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
   const listResp = await c.env.MCP_HUB.fetch(
-    new Request(`http://mcp-hub/v1/spaces/${body.space_id}/mcp-servers`, {
+    await signInternalRequest(new Request(`http://mcp-hub/v1/spaces/${body.space_id}/mcp-servers`, {
       headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": mcpInternalToken },
-    })
+    }), c.env.PLATFORM_SECRET)
   );
   let serverId: string | null = null;
   if (listResp.ok) {
@@ -7201,7 +7201,7 @@ app.post("/connectors/:platform/connect", async (c) => {
 
   if (!serverId) {
     const regResp = await c.env.MCP_HUB.fetch(
-      new Request(`http://mcp-hub/v1/spaces/${body.space_id}/mcp-servers`, {
+      await signInternalRequest(new Request(`http://mcp-hub/v1/spaces/${body.space_id}/mcp-servers`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -7215,7 +7215,7 @@ app.post("/connectors/:platform/connect", async (c) => {
           auth_type: connector.auth.type,
           auth_secret_name: connector.auth.credential_name,
         }),
-      })
+      }), c.env.PLATFORM_SECRET)
     );
     if (!regResp.ok) {
       const msg = await regResp.text();
@@ -7378,8 +7378,8 @@ app.get("/spaces/:spaceId/projects/:projectId/runtime-installations/:installatio
   try {
     const target = await managedRuntimeProfileTarget(c.env, { tenantId, spaceId, projectId, installationId, containerId, actorId: userId, ...(branch ? { branch } : {}) });
     if (!target.stub) throw new Error("managed_runtime_profiles_unavailable");
-    return target.stub.fetch(new Request("http://sandbox/_internal/profile", { method: "POST", headers: { "content-type": "application/json",
-      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) }, body: JSON.stringify({ tenantId }) }));
+    return target.stub.fetch(await signInternalRequest(new Request("http://sandbox/_internal/profile", { method: "POST", headers: { "content-type": "application/json",
+      "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) }, body: JSON.stringify({ tenantId }) }), c.env.PLATFORM_SECRET));
   } catch (error) { return managedRuntimeProfileFailure(error, c); }
 });
 
@@ -7391,8 +7391,8 @@ app.post("/spaces/:spaceId/projects/:projectId/runtime-installations/:installati
   try {
     const target = await managedRuntimeProfileTarget(c.env, { tenantId, spaceId, projectId, installationId, containerId, actorId: userId, ...(body.branch ? { branch: body.branch } : {}) });
     if (!target.stub) throw new Error("managed_runtime_profiles_unavailable");
-    return target.stub.fetch(new Request("http://sandbox/_internal/profile", { method: "POST", headers: { "content-type": "application/json",
-      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) }, body: JSON.stringify({ tenantId, reset: true }) }));
+    return target.stub.fetch(await signInternalRequest(new Request("http://sandbox/_internal/profile", { method: "POST", headers: { "content-type": "application/json",
+      "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) }, body: JSON.stringify({ tenantId, reset: true }) }), c.env.PLATFORM_SECRET));
   } catch (error) { return managedRuntimeProfileFailure(error, c); }
 });
 
@@ -7415,11 +7415,11 @@ app.get("/spaces/:spaceId/projects/:projectId/runtime-installations/:installatio
     // is disabled as long as the deployment binding exists.
     const target = await managedRuntimeProfileTarget(c.env, { tenantId, spaceId, projectId, installationId, containerId, actorId: userId, ...(branch ? { branch } : {}) }, false);
     if (!target.stub) throw new Error("managed_runtime_profiles_unavailable");
-    return target.stub.fetch(new Request("http://sandbox/_internal/artifact-transfers", { headers: {
+    return target.stub.fetch(await signInternalRequest(new Request("http://sandbox/_internal/artifact-transfers", { headers: {
       "x-naelao-container-scope": JSON.stringify(target.scope),
       "x-naelao-runtime-object-name": sidecarKey(target.scope) + workspaceBranchScope(target.scope.workspaceBranch),
-      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId),
-    } }));
+      "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId),
+    } }), c.env.PLATFORM_SECRET));
   } catch (error) { return managedRuntimeProfileFailure(error, c); }
 });
 
@@ -7571,10 +7571,10 @@ async function invokeProjectMainPrivateState(c: Context<{ Bindings: AgentsEnv }>
   if (!c.env.DYNAMIC_SANDBOX)
     return c.json({ error_code: "managed_runtime_profiles_unavailable" }, 503);
   const stub = c.env.DYNAMIC_SANDBOX.get(c.env.DYNAMIC_SANDBOX.idFromName(`sandbox:${input.spaceId}:${input.projectId}`));
-  return stub.fetch(new Request("http://sandbox/_internal/private-state", { method: "POST",
-    headers: { "content-type": "application/json", "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, input.tenantId) },
+  return stub.fetch(await signInternalRequest(new Request("http://sandbox/_internal/private-state", { method: "POST",
+    headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, input.tenantId) },
     body: JSON.stringify({ tenantId: input.tenantId, scope: { tenantId: input.tenantId, spaceId: input.spaceId,
-      projectId: input.projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" : "global" }, ...input.body }) }));
+      projectId: input.projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" : "global" }, ...input.body }) }), c.env.PLATFORM_SECRET));
 }
 
 app.post("/spaces/:spaceId/projects/:projectId/main-runtime-private-state/backups", async c => {
@@ -8339,9 +8339,9 @@ app.get("/connectors/:platform/oauth/callback", async (c) => {
 
     const mcpInternalToken = await mintInternalToken(c.env.PLATFORM_SECRET, ticket.tenantId);
     const listResp = await c.env.MCP_HUB.fetch(
-      new Request(`http://mcp-hub/v1/spaces/${ticket.spaceId}/mcp-servers`, {
+      await signInternalRequest(new Request(`http://mcp-hub/v1/spaces/${ticket.spaceId}/mcp-servers`, {
         headers: { "x-naelao-tenant-id": ticket.tenantId, "x-naelao-internal-token": mcpInternalToken },
-      })
+      }), c.env.PLATFORM_SECRET)
     );
     let serverId: string | null = null;
     if (listResp.ok) {
@@ -8356,22 +8356,22 @@ app.get("/connectors/:platform/oauth/callback", async (c) => {
     };
     if (!serverId) {
       const regResp = await c.env.MCP_HUB.fetch(
-        new Request(`http://mcp-hub/v1/spaces/${ticket.spaceId}/mcp-servers`, {
+        await signInternalRequest(new Request(`http://mcp-hub/v1/spaces/${ticket.spaceId}/mcp-servers`, {
           method: "POST",
           headers: { "content-type": "application/json", "x-naelao-tenant-id": ticket.tenantId, "x-naelao-internal-token": mcpInternalToken },
           body: JSON.stringify(upsertBody),
-        })
+        }), c.env.PLATFORM_SECRET)
       );
       if (!regResp.ok) return failRedirect("register_failed");
     } else {
       // Reconnecting an existing (e.g. previously-manual-key) registration onto OAuth — patch it
       // to the oauth2 auth_type/credential rather than leaving a stale bearer registration.
       await c.env.MCP_HUB.fetch(
-        new Request(`http://mcp-hub/v1/spaces/${ticket.spaceId}/mcp-servers/${serverId}`, {
+        await signInternalRequest(new Request(`http://mcp-hub/v1/spaces/${ticket.spaceId}/mcp-servers/${serverId}`, {
           method: "PATCH",
           headers: { "content-type": "application/json", "x-naelao-tenant-id": ticket.tenantId, "x-naelao-internal-token": mcpInternalToken },
           body: JSON.stringify(upsertBody),
-        })
+        }), c.env.PLATFORM_SECRET)
       );
     }
 
@@ -8397,9 +8397,9 @@ async function upsertProviderMcpServer(
   if (!env.MCP_HUB) return { ok: false, reason: "connectors_unavailable" };
   const mcpInternalToken = await mintInternalToken(env.PLATFORM_SECRET, ticket.tenantId);
   const listResp = await env.MCP_HUB.fetch(
-    new Request(`http://mcp-hub/v1/spaces/${ticket.spaceId}/mcp-servers`, {
+    await signInternalRequest(new Request(`http://mcp-hub/v1/spaces/${ticket.spaceId}/mcp-servers`, {
       headers: { "x-naelao-tenant-id": ticket.tenantId, "x-naelao-internal-token": mcpInternalToken },
-    })
+    }), env.PLATFORM_SECRET)
   );
   let serverId: string | null = null;
   if (listResp.ok) {
@@ -8416,20 +8416,20 @@ async function upsertProviderMcpServer(
   };
   if (!serverId) {
     const regResp = await env.MCP_HUB.fetch(
-      new Request(`http://mcp-hub/v1/spaces/${ticket.spaceId}/mcp-servers`, {
+      await signInternalRequest(new Request(`http://mcp-hub/v1/spaces/${ticket.spaceId}/mcp-servers`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": ticket.tenantId, "x-naelao-internal-token": mcpInternalToken },
         body: JSON.stringify(upsertBody),
-      })
+      }), env.PLATFORM_SECRET)
     );
     if (!regResp.ok) return { ok: false, reason: "register_failed" };
   } else {
     await env.MCP_HUB.fetch(
-      new Request(`http://mcp-hub/v1/spaces/${ticket.spaceId}/mcp-servers/${serverId}`, {
+      await signInternalRequest(new Request(`http://mcp-hub/v1/spaces/${ticket.spaceId}/mcp-servers/${serverId}`, {
         method: "PATCH",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": ticket.tenantId, "x-naelao-internal-token": mcpInternalToken },
       body: JSON.stringify({ enabled: true }),
-      })
+      }), env.PLATFORM_SECRET)
     );
   }
   return { ok: true };
@@ -8523,9 +8523,9 @@ app.post("/connectors/:platform/provider-connect/start", async (c) => {
   // attempt to bridge its OAuth token between integration providers.
   if (c.env.MCP_HUB) {
     const token = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
-    const existingResp = await c.env.MCP_HUB.fetch(new Request(`http://mcp-hub/v1/spaces/${body.space_id}/mcp-servers`, {
+    const existingResp = await c.env.MCP_HUB.fetch(await signInternalRequest(new Request(`http://mcp-hub/v1/spaces/${body.space_id}/mcp-servers`, {
       headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token },
-    }));
+    }), c.env.PLATFORM_SECRET));
     if (existingResp.ok) {
       const existing = await existingResp.json<{ data?: Array<{ name: string; connector_provider?: string }> }>();
       const pinned = existing.data?.find((server) => server.name === connectorId)?.connector_provider;
@@ -10334,7 +10334,7 @@ app.post("/internal/attachments/transcribe", async (c) => {
       try { validateContainerScope(scope); } catch { return c.json({ error_code: "video_audio_scope_invalid" }, 400); }
       const runtimeName = sandboxInstanceName(body.spaceId, body.projectId);
       const sandbox = projectRuntimeNamespace.get(projectRuntimeNamespace.idFromName(runtimeName));
-      const response = await sandbox.fetch(new Request("http://project-main-runtime/media/extract-audio", {
+      const response = await sandbox.fetch(await signInternalRequest(new Request("http://project-main-runtime/media/extract-audio", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -10346,7 +10346,7 @@ app.post("/internal/attachments/transcribe", async (c) => {
           "x-naelao-timeout-ms": String(scope.timeoutMs),
         },
         body: JSON.stringify({ tenantId, spaceId: body.spaceId, projectId: body.projectId ?? null, taskId: body.taskId, videoBase64: bytesToBase64(video) }),
-      }));
+      }), c.env.PLATFORM_SECRET));
       // A valid response is limited to a 1 MiB audio payload plus JSON/base64 overhead.
       // Read under a hard cap before parsing so a faulty container cannot exhaust Worker memory.
       let extracted: { audioBase64?: string; mimeType?: string; error?: string; error_code?: string;
@@ -10513,7 +10513,7 @@ app.post("/internal/attachments/describe-video", async (c) => {
     if (preExtractionDispatchAuthority) return preExtractionDispatchAuthority;
     const runtimeName = sandboxInstanceName(body.spaceId, body.projectId);
     const sandbox = projectRuntimeNamespace.get(projectRuntimeNamespace.idFromName(runtimeName));
-    const response = await sandbox.fetch(new Request("http://project-main-runtime/media/extract-video-frames", {
+    const response = await sandbox.fetch(await signInternalRequest(new Request("http://project-main-runtime/media/extract-video-frames", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -10525,7 +10525,7 @@ app.post("/internal/attachments/describe-video", async (c) => {
         "x-naelao-timeout-ms": String(scope.timeoutMs),
       },
       body: JSON.stringify({ tenantId, spaceId: body.spaceId, projectId: body.projectId ?? null, taskId: body.taskId, videoBase64: bytesToBase64(videoBytes) }),
-    }));
+    }), c.env.PLATFORM_SECRET));
     let extracted: { frames?: Array<{ timestampSeconds?: number; jpegBase64?: string }>; error?: string; error_code?: string;
       missing_capabilities?: string[]; eligible_profiles?: string[] } = {};
     try { extracted = JSON.parse(await readBoundedResponseText(response, 5 * 1024 * 1024)); }
@@ -10834,7 +10834,7 @@ app.post("/internal/attachments/ocr", async (c) => {
       try { validateContainerScope(scope); } catch { return c.json({ error_code: "scanned_pdf_scope_invalid" }, 400); }
       const runtimeName = sandboxInstanceName(body.spaceId, projectId);
       const sandbox = projectRuntimeNamespace.get(projectRuntimeNamespace.idFromName(runtimeName));
-      const renderResponse = await sandbox.fetch(new Request("http://project-main-runtime/pdf/render", {
+      const renderResponse = await sandbox.fetch(await signInternalRequest(new Request("http://project-main-runtime/pdf/render", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -10846,7 +10846,7 @@ app.post("/internal/attachments/ocr", async (c) => {
           "x-naelao-timeout-ms": String(scope.timeoutMs),
         },
         body: JSON.stringify({ spaceId: body.spaceId, projectId: projectId ?? null, pdfBase64: bytesToBase64(inputBytes), firstPage: 1, lastPage: 5 }),
-      }));
+      }), c.env.PLATFORM_SECRET));
       // At most five 1 MiB PNGs can be returned (base64 plus JSON overhead). Bound the
       // sandbox response before parsing so a faulty container cannot force an unbounded
       // allocation in this Worker.
@@ -11801,7 +11801,7 @@ app.post("/spaces/:spaceId/assistant/channels", async (c) => {
     whatsapp_phone_number_id?: string;
     whatsapp_access_token?: string;
   };
-  const body = await c.req.json<ChannelActionBody>().catch(() => ({}) as ChannelActionBody);
+  const body = await c.req.raw.clone().json<ChannelActionBody>().catch(() => ({}) as ChannelActionBody);
 
   const channel = String(body.channel ?? "");
   if (!isChannelType(channel)) throw badRequest("channel must be one of: email, slack, discord, whatsapp, telegram");
@@ -12461,7 +12461,7 @@ app.post("/spaces/:spaceId/assistant/sub-agents/:workerId/workspace-conflicts/re
   const tenantId = await requireVerifiedTenant(c);
   const identity = getCallerIdentity(c);
   let body: { session_id?: unknown; agent_id?: unknown; project_id?: unknown; path?: unknown; expected_target_hash?: unknown; expected_source_hash?: unknown; content?: unknown; copy_from?: unknown; changes?: unknown; idempotency_key?: unknown; validation_command?: unknown };
-  try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 2 * 1024 * 1024)) as typeof body; }
+  try { body = JSON.parse(await readBoundedRequestText(c.req.raw.clone() as Request, 2 * 1024 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_workspace_manual_resolution" }, 400); }
   const sessionId = body.session_id;
   const agentId = body.agent_id;
@@ -12552,7 +12552,7 @@ app.get("/spaces/:spaceId/projects/:projectId/assistant/project-journal/decision
 
 app.post("/spaces/:spaceId/projects/:projectId/assistant/project-journal/decisions/:decisionId/review", async c => {
   const { spaceId, projectId, decisionId } = c.req.param();
-  const body = await c.req.json<{ expected_revision?: number; outcome?: string; review_note?: string; supersedes?: string }>().catch(() => null);
+  const body = await c.req.raw.clone().json<{ expected_revision?: number; outcome?: string; review_note?: string; supersedes?: string }>().catch(() => null);
   if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(decisionId) || !body || !Number.isSafeInteger(body.expected_revision) ||
       (body.outcome !== "approve" && body.outcome !== "reject") ||
       (body.review_note !== undefined && (typeof body.review_note !== "string" || body.review_note.length > 500)) ||
@@ -12651,9 +12651,9 @@ app.get("/spaces/:spaceId/assistant/artifacts", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   const query = new URL(c.req.url).search;
   const resp = await c.env.ARTIFACT_WORKER.fetch(
-    new Request(`http://artifact-worker/spaces/${spaceId}/artifacts${query}`, {
+    await signInternalRequest(new Request(`http://artifact-worker/spaces/${spaceId}/artifacts${query}`, {
       headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
-    })
+    }), c.env.PLATFORM_SECRET)
   );
   return new Response(resp.body, { status: resp.status, headers: { "content-type": "application/json" } });
 });
@@ -12674,9 +12674,9 @@ app.get("/spaces/:spaceId/assistant/artifacts/:artifactId", async (c) => {
   if (!c.env.ARTIFACT_WORKER) return c.json({ error_code: "unavailable", message: "Artifact storage not bound" }, 503);
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   const resp = await c.env.ARTIFACT_WORKER.fetch(
-    new Request(`http://artifact-worker/spaces/${spaceId}/artifacts/${encodeURIComponent(artifactId)}`, {
+    await signInternalRequest(new Request(`http://artifact-worker/spaces/${spaceId}/artifacts/${encodeURIComponent(artifactId)}`, {
       headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
-    })
+    }), c.env.PLATFORM_SECRET)
   );
   if (!resp.ok) {
     let body = "";
@@ -12713,10 +12713,10 @@ app.delete("/spaces/:spaceId/assistant/artifacts/:artifactId", async (c) => {
   if (!c.env.ARTIFACT_WORKER) return c.json({ error_code: "unavailable", message: "Artifact storage not bound" }, 503);
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   const resp = await c.env.ARTIFACT_WORKER.fetch(
-    new Request(`http://artifact-worker/spaces/${spaceId}/artifacts/${encodeURIComponent(artifactId)}`, {
+    await signInternalRequest(new Request(`http://artifact-worker/spaces/${spaceId}/artifacts/${encodeURIComponent(artifactId)}`, {
       method: "DELETE",
       headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
-    })
+    }), c.env.PLATFORM_SECRET)
   );
   return new Response(resp.body, { status: resp.status, headers: { "content-type": "application/json" } });
 });
@@ -12826,12 +12826,12 @@ async function checkedChatUploadPublish(
   change: { path: string; expectedHash: string | null; bytes: Uint8Array | null; contentType: string; idempotencyKey: string },
 ): Promise<{ status: "published" | "noop" | "conflicted"; revision: number }> {
   const token = await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId);
-  const request = new Request("http://agents-worker/internal/workspaces/checked-publish", {
+  const request = await signInternalRequest(new Request("http://agents-worker/internal/workspaces/checked-publish", {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId, "x-naelao-internal-token": token },
     body: JSON.stringify({ scope, branch: "main", actorId, path: change.path, expectedHash: change.expectedHash,
       contentBase64: change.bytes ? bytesToBase64(change.bytes) : null, contentType: change.contentType, idempotencyKey: change.idempotencyKey }),
-  });
+  }), env.PLATFORM_SECRET);
   const response = await handleWorkspaceCheckedPublish(request, env as unknown as ChatUploadWorkspaceBindings);
   const payload = await readBoundedResponseJson<{ error_code?: string; publication?: { status?: "published" | "noop" | "conflicted"; revision?: number } }>(response, 16 * 1024);
   if (!response.ok || !payload.publication || !Number.isSafeInteger(payload.publication.revision))
@@ -13916,11 +13916,11 @@ async function resumePendingWorkspaceErasures(env: AgentsEnv, ctx: ExecutionCont
     .bind(Math.min(25, Math.max(1, limit))).all<{ tenant_id: string; space_id: string; project_id: string; jurisdiction: "global" | "eu" }>();
   for (const row of results ?? []) {
     const scope = { tenantId: row.tenant_id, spaceId: row.space_id, projectId: row.project_id, jurisdiction: row.jurisdiction };
-    const response = await fetchAgentsRequest(new Request("https://agents.internal/internal/workspaces/delete-project", {
+    const response = await fetchAgentsRequest(await signInternalRequest(new Request("https://agents.internal/internal/workspaces/delete-project", {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": row.tenant_id,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, row.tenant_id) },
       body: JSON.stringify({ scope, confirm: true }),
-    }), env, ctx).catch(() => null);
+    }), env.PLATFORM_SECRET), env, ctx).catch(() => null);
     if (!response?.ok) console.warn("workspace_erasure_reconciliation_attention", { status: response?.status ?? 0 });
   }
 }

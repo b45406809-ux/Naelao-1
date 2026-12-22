@@ -10,7 +10,7 @@
 // stays due and continues on the next tick; a finished Space is not swept again for a day.
 
 import type { Context, Hono } from "hono";
-import { mintInternalToken, requireInternalHmac } from "@naelao/http";
+import { mintInternalToken, requireInternalHmac, signInternalRequest } from "@naelao/http";
 import { getDOName } from "@naelao/crypto";
 import type { Env } from "./index.js";
 import { resolveEndUserSpaceRole } from "./space-auth.js";
@@ -115,7 +115,7 @@ export async function sweepChatRetention(env: SweepEnv, now = new Date()): Promi
       .bind(nowIso, row.space_id, row.tenant_id).run();
     try {
       const stub = env.SPACE_DO.get(env.SPACE_DO.idFromName(await getDOName("space", row.space_id, row.tenant_id, env.PLATFORM_SECRET)));
-      const response = await stub.fetch(new Request("http://space/internal/chat-retention-sweep", {
+      const response = await stub.fetch(await signInternalRequest(new Request("http://space/internal/chat-retention-sweep", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -123,7 +123,7 @@ export async function sweepChatRetention(env: SweepEnv, now = new Date()): Promi
           "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, row.tenant_id),
         },
         body: JSON.stringify({ tenant_id: row.tenant_id, space_id: row.space_id, retention_days: days, limit: CHAT_RETENTION_MESSAGES_PER_BATCH }),
-      }));
+      }), env.PLATFORM_SECRET));
       if (!response.ok) { result.failed++; continue; }
       const outcome = await response.json<{ deleted?: number; more?: boolean }>();
       result.deleted += Number(outcome.deleted ?? 0);

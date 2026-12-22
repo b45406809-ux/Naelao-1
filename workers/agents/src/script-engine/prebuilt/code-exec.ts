@@ -43,7 +43,7 @@ import { checkSsrf, inspectMutation } from "@naelao/security";
 import { createShellEgress } from "../shell-egress.js";
 import { isDeclaredNativeCommand } from "../execution-ladder.js";
 import { assertWorkspaceFileAllowed, normalizeWorkspacePath } from "../workspace-paths.js";
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import type { MarkdownFetchResult } from "../virtual-cli.js";
 
 /** Validate and bound the internal Knowledge worker response before exposing it to the CLI. */
@@ -193,10 +193,10 @@ async function runLspCommand(argv: string[], ctx: PrebuiltOpContext): Promise<{ 
 
   const token = await mintInternalToken(ctx.env.platformSecret, ctx.env.tenantId);
   const path = `/spaces/${encodeURIComponent(ctx.env.spaceId)}/projects/${encodeURIComponent(ctx.env.projectId)}/daemons/tree-sitter/mcp`;
-  const response = await ctx.env.agentsWorker.fetch(new Request(`http://agents-worker${path}`, {
+  const response = await ctx.env.agentsWorker.fetch(await signInternalRequest(new Request(`http://agents-worker${path}`, {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": ctx.env.tenantId, "x-naelao-internal-token": token },
     body: JSON.stringify({ jsonrpc: "2.0", id: "lsp", method: tool === "index" ? "tools/call" : "tools/call", params: { name: `daemon_tree-sitter_${tool}`, arguments: toolArgs } }),
-  }));
+  }), ctx.env.platformSecret));
   const payload = await response.json() as { error?: { message?: string }; result?: { structuredContent?: unknown; content?: Array<{ text?: string }> } };
   if (!response.ok || payload.error) throw new Error(`lsp_${tool}_failed:${payload.error?.message ?? response.status}`);
   const data = payload.result?.structuredContent ?? payload.result?.content?.[0]?.text ?? null;
@@ -442,7 +442,7 @@ async function runBash(
           fetchMarkdown: async (url) => {
             if (!ctx.env.knowledgeWorker) throw new Error("fetch-md unavailable: knowledge worker is not configured");
             const token = await mintInternalToken(ctx.env.platformSecret!, ctx.env.tenantId);
-            const response = await ctx.env.knowledgeWorker.fetch(new Request("http://knowledge-worker/internal/web-search/fetch", {
+            const response = await ctx.env.knowledgeWorker.fetch(await signInternalRequest(new Request("http://knowledge-worker/internal/web-search/fetch", {
               method: "POST",
               headers: {
                 "content-type": "application/json",
@@ -451,7 +451,7 @@ async function runBash(
                 "x-naelao-internal-token": token,
               },
               body: JSON.stringify({ url, format: "markdown" }),
-            }));
+            }), ctx.env.platformSecret!));
             return readMarkdownFetchResponse(response, url);
           },
         })

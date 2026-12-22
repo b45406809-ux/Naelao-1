@@ -1,4 +1,4 @@
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import type { Env } from "./index.js";
 /** Purge encrypted profiles before removing the metadata needed to find their Durable Objects. */
 export async function eraseWebsiteConnections(
@@ -44,7 +44,7 @@ export async function eraseWebsiteConnections(
         .bind(row.id)
         .run();
       const response = await env.BROWSER_WORKER.fetch(
-        new Request("http://browser/v1/website-profile/revoke", {
+        await signInternalRequest(new Request("http://browser/v1/website-profile/revoke", {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -68,7 +68,7 @@ export async function eraseWebsiteConnections(
             authorizedOrigins: JSON.parse(row.origins_json),
             authorizedActions: [],
           }),
-        })
+        }), env.PLATFORM_SECRET)
       );
       if (!response.ok) throw new Error("Website profile erasure failed");
       await env.PLATFORM_DB.prepare(

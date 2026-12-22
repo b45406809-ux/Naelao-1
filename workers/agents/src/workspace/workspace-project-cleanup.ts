@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, verifyInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, verifyInternalRequest, signInternalRequest } from "@naelao/http";
 import { workspaceCoordinatorRequest, type WorkspaceCoordinatorBindings } from "./workspace-client.js";
 import { validateWorkspaceScope, type WorkspaceScope } from "./workspace-contract.js";
 import { advanceWorkspaceErasureCursor, beginProjectWorkspaceErasure, finalizeProjectSandboxDataErasure, restartCompletedWorkspaceErasure, workspaceErasureTombstone } from "./phase6-erasure.js";
@@ -59,11 +59,11 @@ async function notifyWorkspaceBrowserProfiles(env: CleanupEnv, scope: WorkspaceS
         // BrowserRuntimeScope validation rejects expired sessions. The profile owner key does
         // not include expiry, so refresh only this validation field while retaining its owner.
         const revokeScope = { ...profileScope, expiresAt: Date.now() + 60_000 };
-        const response = await env.BROWSER_WORKER.fetch(new Request("https://browser.internal/v1/website-profile/revoke", {
+        const response = await env.BROWSER_WORKER.fetch(await signInternalRequest(new Request("https://browser.internal/v1/website-profile/revoke", {
           method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId,
             "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId) },
           body: JSON.stringify(revokeScope), signal: AbortSignal.timeout(5000),
-        }));
+        }), env.PLATFORM_SECRET));
         const result = await readBoundedResponseJson<{ ok?: boolean }>(response, 8 * 1024).catch(() => null);
         if (response.ok && result?.ok === true) {
           await db.prepare(`UPDATE workspace_browser_profile_registry SET erasure_notified_at=?,erasure_attempts=erasure_attempts+1,last_erasure_error=NULL
@@ -109,11 +109,11 @@ async function notifyWorkspaceBrowserSessions(env: CleanupEnv, scope: WorkspaceS
     if (sessionScope && env.BROWSER_WORKER && env.PLATFORM_SECRET) {
       try {
         const eraseScope = { ...sessionScope, expiresAt: Date.now() + 60_000 };
-        const response = await env.BROWSER_WORKER.fetch(new Request("https://browser.internal/v1/workspace-erasure/browser-session", {
+        const response = await env.BROWSER_WORKER.fetch(await signInternalRequest(new Request("https://browser.internal/v1/workspace-erasure/browser-session", {
           method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId,
             "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId) },
           body: JSON.stringify(eraseScope), signal: AbortSignal.timeout(5000),
-        }));
+        }), env.PLATFORM_SECRET));
         const result = await readBoundedResponseJson<{ ok?: boolean; sessionClosed?: boolean }>(response, 8 * 1024).catch(() => null);
         if (response.ok && result?.ok === true && result.sessionClosed === true) {
           const at = new Date().toISOString();
@@ -166,10 +166,10 @@ async function notifyWorkspaceRuntimes(env: CleanupEnv, scope: WorkspaceScope): 
     let errorCode = "runtime_namespace_unavailable";
     if (namespace) {
       try {
-        const response = await namespace.get(namespace.idFromName(row.object_name)).fetch(new Request("http://runtime/_internal/workspace/erase", {
-          method: "POST", headers: { "content-type": "application/json", "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId) },
+        const response = await namespace.get(namespace.idFromName(row.object_name)).fetch(await signInternalRequest(new Request("http://runtime/_internal/workspace/erase", {
+          method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId) },
           body: JSON.stringify({ scope, confirm: true }), signal: AbortSignal.timeout(5000),
-        }));
+        }), env.PLATFORM_SECRET));
         const result = await readBoundedResponseJson<{ erased?: boolean; localStatePurged?: boolean }>(response, 8 * 1024).catch(() => null);
         if (response.ok && result?.erased === true && result.localStatePurged === true) {
           const statements = [db.prepare(`UPDATE workspace_runtime_registry SET erasure_notified_at=?,erasure_attempts=erasure_attempts+1,last_erasure_error=NULL

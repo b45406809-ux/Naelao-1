@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { projectCoordination } from "../../workers/agents/src/script-engine/prebuilt/project-coordination.js";
-import { verifyInternalToken } from "@naelao/http";
+import { verifyInternalRequest } from "@naelao/http";
 import type { ScriptEngineEnv, OrchestrationHooks } from "../../workers/agents/src/script-engine/types.js";
 
 // §A1.18 thread model: `agent.consult` (delegates to the host's orchestration.consultAgent hook —
@@ -18,6 +18,7 @@ function makeEnv(calls: Call[], responder?: (call: Call) => unknown, orchestrati
       const req = typeof reqInput === "string" ? new Request(reqInput, init) : reqInput;
       const headers: Record<string, string> = {};
       req.headers.forEach((v, k) => { headers[k] = v; });
+      Object.defineProperty(headers, "request", { value: req.clone() });
       const body = await req.clone().json().catch(() => null);
       const call: Call = { method: req.method, url: req.url, headers, body };
       calls.push(call);
@@ -152,7 +153,7 @@ describe("project-coordination prebuilt", () => {
       expect(calls[0]!.url).toContain("/spaces/space-1/threads?");
       expect(calls[0]!.url).toContain("project_id=proj-1");
       expect(calls[0]!.url).toContain("parent_thread_id=thread-parent");
-      expect(await verifyInternalToken(calls[0]!.headers["x-naelao-internal-token"], "tenant-1", PLATFORM_SECRET)).toBe(true);
+      expect(await verifyInternalRequest((calls[0]!.headers as unknown as { request: Request }).request.clone(), "tenant-1", PLATFORM_SECRET)).toBe(true);
     });
   });
 
@@ -208,6 +209,7 @@ describe("project-coordination prebuilt", () => {
         fetch: async (req: Request) => {
           const headers: Record<string, string> = {};
           req.headers.forEach((v, k) => { headers[k] = v; });
+          Object.defineProperty(headers, "request", { value: req.clone() });
           const body = await req.clone().json().catch(() => null);
           calls.push({ method: req.method, url: req.url, headers, body });
           return Response.json(threadPlusSessionResponder(calls)({ method: req.method, url: req.url, headers, body }));
@@ -279,7 +281,7 @@ describe("project-coordination prebuilt", () => {
       await projectCoordination.operations["thread.create"]!({ title: "x" }, { env, run: noopRun });
       expect(calls[0]!.headers["x-naelao-user-id"]).toBeUndefined();
       // still a verified internal caller either way
-      expect(await verifyInternalToken(calls[0]!.headers["x-naelao-internal-token"], "tenant-1", PLATFORM_SECRET)).toBe(true);
+      expect(await verifyInternalRequest((calls[0]!.headers as unknown as { request: Request }).request.clone(), "tenant-1", PLATFORM_SECRET)).toBe(true);
     });
   });
 

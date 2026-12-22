@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import type { AgentsEnv } from "../index.js";
 import { ensureAgentPortAssistantIdentity, type CommunicationScope } from "./core.js";
 import { ensureManagedServiceOwnerLink } from "./managed-service-ownership.js";
@@ -37,7 +37,7 @@ async function userPortAlias(env: AgentsEnv, scope: CommunicationScope, aliasId:
 
 async function discoverTools(env: AgentsEnv, scope: CommunicationScope, alias: UserPortAliasRow): Promise<DiscoveredTool[]> {
   if (!env.MCP_HUB) throw new Error("userport_connector_hub_unavailable");
-  const response = await env.MCP_HUB.fetch(new Request(
+  const response = await env.MCP_HUB.fetch(await signInternalRequest(new Request(
     `http://mcp-hub/v1/spaces/${encodeURIComponent(scope.spaceId)}/mcp-servers/${encodeURIComponent(alias.server_id)}/tools`,
     { headers: {
       "x-naelao-tenant-id": scope.tenantId,
@@ -46,7 +46,7 @@ async function discoverTools(env: AgentsEnv, scope: CommunicationScope, alias: U
       ...(scope.projectId ? { "x-naelao-project-id": scope.projectId } : {}),
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId),
     } },
-  ));
+  ), env.PLATFORM_SECRET));
   const payload = await readBoundedResponseJson<{ tools?: unknown[]; error_code?: unknown }>(response, 2 * 1024 * 1024);
   if (!response.ok) throw new Error(typeof payload.error_code === "string" ? `userport_connector_${payload.error_code}` : "userport_connector_discovery_failed");
   if (!Array.isArray(payload.tools) || payload.tools.length > MAX_DISCOVERED_TOOLS) throw new Error("userport_connector_tool_list_invalid");

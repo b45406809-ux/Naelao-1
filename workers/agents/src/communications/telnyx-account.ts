@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import type { AgentsEnv } from "../index.js";
 import { TelnyxTelephony, type TelnyxCredentials } from "../voice/telnyx-telephony.js";
 import { generatePhoneCredentialToken, isE164 } from "../voice/twilio-telephony.js";
@@ -67,14 +67,14 @@ export async function configureTelnyxAccount(env: AgentsEnv, scope: Communicatio
     throw new Error("telnyx_account_input_invalid");
   const credentials = { apiKey: body.api_key, publicKey: body.public_key };
   const number = await new TelnyxTelephony(credentials, fetcher).inspectPhoneNumber(body.number_id);
-  const response = await env.CREDENTIALS_WORKER.fetch(new Request(
+  const response = await env.CREDENTIALS_WORKER.fetch(await signInternalRequest(new Request(
     `http://credentials/spaces/${encodeURIComponent(scope.spaceId)}/credentials`, {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId,
         "x-naelao-user-id": scope.userId, "x-naelao-role": "admin",
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId) },
       body: JSON.stringify({ name: credentialName(identity), scope: "space", description: "Verified Telnyx assistant carrier candidate",
         value: JSON.stringify({ ...credentials, verifiedNumberId: number.id, verifiedPhoneNumber: number.phoneNumber, callControlId: number.callControlId }) }),
-    }));
+    }), env.PLATFORM_SECRET));
   if (!response.ok) throw new Error("credential_store_failed");
   return { configured: true, transport_active: false, voice_available: Boolean(number.callControlId), number_id: number.id, phone_number: number.phoneNumber };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mintInternalToken, verifyInternalToken } from "@naelao/http";
+import { mintInternalToken, verifyInternalRequest } from "@naelao/http";
 import worker from "./index.js";
 import { qaKnowledgeIdempotencyKey, qaKnowledgeTitle, qaSeedKnowledgeDocuments, qaUnseedKnowledgeDocuments } from "./qa-seed-documents.js";
 
@@ -36,7 +36,7 @@ function productRouter(db: ReturnType<typeof fakeDb>) {
   const byKey = new Map<string, string>();
   const dispatch = async (request: Request) => {
     const url = new URL(request.url);
-    const tokenOk = await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, "tenant-1", SECRET);
+    const tokenOk = await verifyInternalRequest(request.clone() as Request, "tenant-1", SECRET);
     const body = request.method === "POST" ? await request.json() as Record<string, unknown> : null;
     calls.push({ method: request.method, path: url.pathname, body, tokenOk });
     if (request.method === "POST") {

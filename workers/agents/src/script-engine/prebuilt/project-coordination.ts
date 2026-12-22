@@ -29,7 +29,7 @@
  */
 
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
-import { mintInternalToken, readBoundedResponseJson, readBoundedResponseText } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, readBoundedResponseText, signInternalRequest } from "@naelao/http";
 import {
   ALLOWED_MODELS,
   DEFAULT_WORKING_MODEL,
@@ -171,7 +171,7 @@ async function spacesCall(ctx: PrebuiltOpContext, method: string, path: string, 
   if (!ctx.env.spacesWorker) throw new Error("project-coordination unavailable: spaces worker binding not configured");
   const token = await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId);
   const resp = await ctx.env.spacesWorker.fetch(
-    new Request(`http://spaces-worker${path}`, {
+    await signInternalRequest(new Request(`http://spaces-worker${path}`, {
       method,
       headers: {
         "content-type": "application/json",
@@ -183,7 +183,7 @@ async function spacesCall(ctx: PrebuiltOpContext, method: string, path: string, 
         ...(ctx.env.userId ? { "x-naelao-user-id": ctx.env.userId } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
-    })
+    }), ctx.env.platformSecret ?? "")
   );
   if (!resp.ok) throw new Error(`project-coordination ${method} ${path} failed: ${resp.status} ${(await readBoundedResponseText(resp, 8 * 1024).catch(() => "")).slice(0, 300)}`);
   return readBoundedResponseJson(resp, 2 * 1024 * 1024);
@@ -204,10 +204,10 @@ async function repositoryCall(ctx: PrebuiltOpContext, operation: string, method:
   if (!ctx.env.artifactWorker || !ctx.env.projectId) throw new Error("project repository unavailable");
   const token = await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId);
   const query = method === "GET" ? `?${new URLSearchParams(Object.entries(payload).map(([key, value]): [string, string] => [key, String(value)]))}` : "";
-  const response = await ctx.env.artifactWorker.fetch(new Request(
+  const response = await ctx.env.artifactWorker.fetch(await signInternalRequest(new Request(
     `http://artifact-worker/spaces/${encodeURIComponent(ctx.env.spaceId)}/projects/${encodeURIComponent(ctx.env.projectId)}/repository/${operation}${query}`,
     { method, headers: { "content-type": "application/json", "x-naelao-tenant-id": ctx.env.tenantId, "x-naelao-internal-token": token }, ...(method === "POST" ? { body: JSON.stringify(payload) } : {}) },
-  ));
+  ), ctx.env.platformSecret ?? ""));
   if (!response.ok) throw new Error(`repository ${operation} failed: ${response.status} ${(await readBoundedResponseText(response, 8 * 1024).catch(() => "")).slice(0, 300)}`);
   return readBoundedResponseJson(response, 2 * 1024 * 1024);
 }

@@ -9,7 +9,7 @@
  * through the notifications worker service binding when configured.
  */
 
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 
 /**
@@ -32,9 +32,9 @@ async function resolveOwnerEmail(ctx: PrebuiltOpContext): Promise<string | undef
   try {
     const token = await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId);
     const resp = await ctx.env.spacesWorker.fetch(
-      new Request(`http://spaces-worker/internal/spaces/${ctx.env.spaceId}/owner-contact`, {
+      await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${ctx.env.spaceId}/owner-contact`, {
         headers: { "x-naelao-tenant-id": ctx.env.tenantId, "x-naelao-internal-token": token },
-      })
+      }), ctx.env.platformSecret ?? "")
     );
     if (!resp.ok) return undefined;
     const body = await resp.json<{ found?: boolean; email?: string }>();
@@ -91,7 +91,7 @@ export const notifications: PrebuiltScript = {
     "notify.owner":async(a,c)=>{
       if(!c.env.userId){
         if(!c.env.agentsWorker||c.env.airGappedOnly)throw new Error("notification_route_unavailable");
-        const response=await c.env.agentsWorker.fetch(new Request("http://agents/internal/assistant-background-notification",{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":c.env.tenantId,"x-naelao-internal-token":await mintInternalToken(c.env.platformSecret??"",c.env.tenantId)},body:JSON.stringify({spaceId:c.env.spaceId,projectId:c.env.projectId,event_id:a["event_id"],message:a["message"],urgency:a["urgency"]})}));
+        const response=await c.env.agentsWorker.fetch(await signInternalRequest(new Request("http://agents/internal/assistant-background-notification",{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":c.env.tenantId,"x-naelao-internal-token":await mintInternalToken(c.env.platformSecret??"",c.env.tenantId)},body:JSON.stringify({spaceId:c.env.spaceId,projectId:c.env.projectId,event_id:a["event_id"],message:a["message"],urgency:a["urgency"]})}), c.env.platformSecret??""));
         return response.json();
       }
       const {callAssistantCommunication}=await import("./assistant-mail.js");

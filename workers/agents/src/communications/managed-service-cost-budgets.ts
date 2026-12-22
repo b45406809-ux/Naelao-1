@@ -1,6 +1,6 @@
 import type { AgentsEnv } from "../index.js";
 import type { CommunicationScope } from "./core.js";
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 
 type Provenance = "operator_imported" | "provider_api_observed";
 type CostBudgetInput = {
@@ -278,10 +278,10 @@ export async function sweepManagedServiceCostBudgetAlertDeliveries(
       .bind(row.tenant_id,row.space_id,row.user_id,row.user_id,row.user_id).first<{ok:number}>();
     if(!stillAuthorized&&row.project_id&&env.SPACES_WORKER){
       try{
-        const response=await env.SPACES_WORKER.fetch(new Request(`http://spaces/spaces/${encodeURIComponent(row.space_id)}/projects/${encodeURIComponent(row.project_id)}/assistant-access?user_id=${encodeURIComponent(row.user_id)}`,{
+        const response=await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces/spaces/${encodeURIComponent(row.space_id)}/projects/${encodeURIComponent(row.project_id)}/assistant-access?user_id=${encodeURIComponent(row.user_id)}`,{
           headers:{"x-naelao-tenant-id":row.tenant_id,"x-naelao-user-id":row.user_id,"x-naelao-role":"product_end_user",
             "x-naelao-internal-token":await mintInternalToken(env.PLATFORM_SECRET,row.tenant_id)},
-        }));
+        }), env.PLATFORM_SECRET));
         const access=await response.json<{effective_role?:string}>().catch(()=>({} as {effective_role?:string}));
         stillAuthorized=response.ok&&access.effective_role==="owner";
       }catch{stillAuthorized=false;}
@@ -412,10 +412,10 @@ export async function sweepManagedServiceCostBudgetAlertEmailDeliveries(
       .bind(row.tenant_id, row.space_id, row.user_id, row.user_id, row.user_id).first<{ ok: number }>();
     if (!stillAuthorized && row.project_id && env.SPACES_WORKER) {
       try {
-        const response = await env.SPACES_WORKER.fetch(new Request(`http://spaces/spaces/${encodeURIComponent(row.space_id)}/projects/${encodeURIComponent(row.project_id)}/assistant-access?user_id=${encodeURIComponent(row.user_id)}`, {
+        const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces/spaces/${encodeURIComponent(row.space_id)}/projects/${encodeURIComponent(row.project_id)}/assistant-access?user_id=${encodeURIComponent(row.user_id)}`, {
           headers: { "x-naelao-tenant-id": row.tenant_id, "x-naelao-user-id": row.user_id, "x-naelao-role": "product_end_user",
             "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, row.tenant_id) },
-        }));
+        }), env.PLATFORM_SECRET));
         const access = await response.json<{ effective_role?: string }>().catch(() => ({} as { effective_role?: string }));
         stillAuthorized = response.ok && access.effective_role === "owner";
       } catch { stillAuthorized = false; }

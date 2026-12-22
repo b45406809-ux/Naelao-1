@@ -12,7 +12,7 @@ function selectedSubspace(ctx: PrebuiltOpContext, args: Record<string, unknown>)
 async function call(ctx: PrebuiltOpContext, subspaceId: string, method: "GET" | "POST", routeId: string, body?: Record<string, unknown>) {
   if (!/^[A-Za-z0-9._:-]{1,160}$/.test(routeId)) throw new Error("subspace_blackboard_route_id_invalid");
   const path = `http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/sub-spaces/${encodeURIComponent(subspaceId)}/blackboard`;
-  const response = await ctx.env.spacesWorker!.fetch(new Request(`${path}?route_id=${encodeURIComponent(routeId)}`, {
+  const response = await ctx.env.spacesWorker!.fetch(await signInternalRequest(new Request(`${path}?route_id=${encodeURIComponent(routeId)}`, {
     method,
     headers: {
       ...(body ? { "content-type": "application/json" } : {}),
@@ -21,7 +21,7 @@ async function call(ctx: PrebuiltOpContext, subspaceId: string, method: "GET" | 
       "x-naelao-internal-token": await mintInternalToken(ctx.env.platformSecret!, ctx.env.tenantId),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
-  }));
+  }), ctx.env.platformSecret!));
   if (!response.ok) throw new Error(`subspace_blackboard_request_failed_${response.status}`);
   return readBoundedResponseJson<Record<string, unknown>>(response, 256 * 1024);
 }

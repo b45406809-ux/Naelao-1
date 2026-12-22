@@ -17,7 +17,7 @@
  */
 
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 
 async function spacesCall(
   ctx: PrebuiltOpContext,
@@ -28,7 +28,7 @@ async function spacesCall(
   if (!ctx.env.spacesWorker) throw new Error("schedule unavailable: spaces worker binding not configured");
   const token = await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId);
   const resp = await ctx.env.spacesWorker.fetch(
-    new Request(`http://spaces-worker${path}`, {
+    await signInternalRequest(new Request(`http://spaces-worker${path}`, {
       method,
       headers: {
         "content-type": "application/json",
@@ -37,7 +37,7 @@ async function spacesCall(
         ...(ctx.env.userId ? { "x-naelao-user-id": ctx.env.userId } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
-    })
+    }), ctx.env.platformSecret ?? "")
   );
   const json = await readBoundedResponseJson(resp, 2 * 1024 * 1024).catch(() => ({}));
   return { ok: resp.ok, status: resp.status, json };

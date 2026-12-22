@@ -4,7 +4,7 @@ import {
   type WorkflowStep,
 } from "cloudflare:workers";
 import { type SpaceBlueprint, instantiateBlueprint } from "@naelao/agent-sdk";
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import {
   type StateDeltaConformanceReport,
   certifyStateDeltaArtifact,
@@ -80,7 +80,7 @@ export class BlueprintConformanceWorkflow extends WorkflowEntrypoint<
           if (!this.env.CONFORMANCE_EXECUTOR)
             throw new Error("conformance_executor_unavailable");
           const response = await this.env.CONFORMANCE_EXECUTOR.fetch(
-            new Request("http://spaces/internal/conformance/fixture", {
+            await signInternalRequest(new Request("http://spaces/internal/conformance/fixture", {
               method: "POST",
               headers: {
                 "content-type": "application/json",
@@ -91,7 +91,7 @@ export class BlueprintConformanceWorkflow extends WorkflowEntrypoint<
                 ),
               },
               body: JSON.stringify({ blueprint, fixture }),
-            })
+            }), this.env.PLATFORM_SECRET)
           );
           if (!response.ok)
             throw new Error(`conformance_executor_http_${response.status}`);

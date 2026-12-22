@@ -25,13 +25,13 @@
  */
 
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
-import { mintInternalToken, readBoundedResponseJson, readBoundedResponseText } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, readBoundedResponseText, signInternalRequest } from "@naelao/http";
 
 async function agentsCall(ctx: PrebuiltOpContext, path: string, method: "GET" | "PUT", body?: Record<string, unknown>): Promise<unknown> {
   if (!ctx.env.agentsWorker) throw new Error("approvals unavailable: agents worker binding not configured");
   const token = await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId);
   const resp = await ctx.env.agentsWorker.fetch(
-    new Request(`http://agents-worker${path}`, {
+    await signInternalRequest(new Request(`http://agents-worker${path}`, {
       method,
       headers: {
         "content-type": "application/json",
@@ -39,7 +39,7 @@ async function agentsCall(ctx: PrebuiltOpContext, path: string, method: "GET" | 
         "x-naelao-internal-token": token,
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
-    })
+    }), ctx.env.platformSecret ?? "")
   );
   if (!resp.ok) throw new Error(`approvals ${method} ${path} failed: ${resp.status} ${(await readBoundedResponseText(resp, 8 * 1024).catch(() => "")).slice(0, 300)}`);
   return readBoundedResponseJson(resp, 2 * 1024 * 1024);

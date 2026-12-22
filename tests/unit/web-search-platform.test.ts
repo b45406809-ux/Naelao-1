@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { webSearch } from "../../workers/agents/src/script-engine/prebuilt/web-search.js";
-import { verifyInternalToken } from "@naelao/http";
+import { verifyInternalRequest } from "@naelao/http";
 import type { ScriptEngineEnv } from "../../workers/agents/src/script-engine/types.js";
 
 // CLAUDE.md "universal tools" principle: web search is PLATFORM-PROVIDED — Naelao holds ONE
@@ -24,6 +24,7 @@ function makeEnv(capture: Capture, respond: (path: string, body: unknown) => unk
       capture.path = new URL(req.url).pathname;
       const headers: Record<string, string> = {};
       req.headers.forEach((v, k) => { headers[k] = v; });
+      Object.defineProperty(headers, "request", { value: req.clone() });
       capture.headers = headers;
       capture.body = await req.json().catch(() => ({}));
       return Response.json(respond(capture.path, capture.body));
@@ -55,8 +56,8 @@ describe("web-search prebuilt — universal, platform-provided (no BYO key)", ()
 
     const token = capture.headers?.["x-naelao-internal-token"];
     expect(token).toBeTruthy();
-    expect(await verifyInternalToken(token!, "tenant-1", PLATFORM_SECRET)).toBe(true);
-    expect(await verifyInternalToken(token!, "other-tenant", PLATFORM_SECRET)).toBe(false);
+    expect(await verifyInternalRequest((capture.headers as unknown as { request: Request }).request.clone(), "tenant-1", PLATFORM_SECRET)).toBe(true);
+    expect(await verifyInternalRequest((capture.headers as unknown as { request: Request }).request.clone(), "other-tenant", PLATFORM_SECRET)).toBe(false);
 
     expect(out).toMatchObject({ configured: true });
   });

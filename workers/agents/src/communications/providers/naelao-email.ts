@@ -7,7 +7,7 @@
 //   It is opened inside a call, sent only as the bearer header, and never returned, logged or placed in an error (MR-ADP-3).
 // - A create is sent once. An ambiguous outcome throws `outcome_unknown`; the caller reconciles with `lookup`, never a blind retry (MR-ADP-2).
 import { decryptAuthenticated, deriveKek, encryptAuthenticated, type EncryptedEnvelope } from "@naelao/crypto";
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import { resolveOfferingAdmission, type OfferingAdmissionDb } from "@naelao/billing-core";
 import { enrollNaelaoEmailInboxSubscription } from "../managed-email-billing.js";
 import {
@@ -92,11 +92,11 @@ export function createNaelaoEmailAdapter(env: NaelaoEmailAdapterEnv, now: () => 
     const existing = await read();
     if (existing) return existing;
     const tenant = nemailTenantId(tenantId);
-    const created = await raw(new Request(`${BASE}/internal/v1/tenants`, {
+    const created = await raw(await signInternalRequest(new Request(`${BASE}/internal/v1/tenants`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenant, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenant) },
       body: JSON.stringify({ org_id: tenantId, name: `Naelao ${tenantId}`.slice(0, 120), scopes: KEY_SCOPES }),
-    }));
+    }), env.PLATFORM_SECRET));
     const key = (created.body?.data as { api_key?: unknown } | undefined)?.api_key;
     if (created.status !== 201 || typeof key !== "string" || !key.startsWith("nem_")) {
       if (created.status === 409) { const again = await read(); if (again) return again; }
@@ -175,11 +175,11 @@ export function createNaelaoEmailAdapter(env: NaelaoEmailAdapterEnv, now: () => 
       enabled();
       const ref = refPath(req.provider_resource_ref);
       const tenant = nemailTenantId(req.tenantId);
-      const reply = await raw(new Request(`${BASE}/internal/v1/usage/period`, {
+      const reply = await raw(await signInternalRequest(new Request(`${BASE}/internal/v1/usage/period`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": tenant, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenant) },
         body: JSON.stringify({ inbox_id: decodeURIComponent(ref), start_ms: req.startMs, end_ms: req.endMs }),
-      }));
+      }), env.PLATFORM_SECRET));
       const count = (reply.body?.data as { sent_count?: unknown } | undefined)?.sent_count;
       if (reply.status !== 200 || typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) return refuse(reply);
       return { sentCount: count };
@@ -189,11 +189,11 @@ export function createNaelaoEmailAdapter(env: NaelaoEmailAdapterEnv, now: () => 
       enabled();
       const ref = refPath(req.provider_resource_ref);
       const tenant = nemailTenantId(req.tenantId);
-      const reply = await raw(new Request(`${BASE}/internal/v1/inboxes/sending`, {
+      const reply = await raw(await signInternalRequest(new Request(`${BASE}/internal/v1/inboxes/sending`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": tenant, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenant) },
         body: JSON.stringify({ inbox_id: decodeURIComponent(ref), paused: req.paused, ...(req.reason ? { reason: req.reason } : {}) }),
-      }));
+      }), env.PLATFORM_SECRET));
       const paused = (reply.body?.data as { sending_paused?: unknown } | undefined)?.sending_paused;
       if (reply.status !== 200 || typeof paused !== "boolean") return refuse(reply);
       return { sendingPaused: paused };
@@ -212,11 +212,11 @@ export function createNaelaoEmailAdapter(env: NaelaoEmailAdapterEnv, now: () => 
     async listUpstreamResources(cursor?: string): Promise<Page<ProviderResource>> {
       enabled();
       if (cursor !== undefined && !/^inb_[A-Za-z0-9_-]{1,80}$/.test(cursor)) throw new ProviderAdapterError("invalid_cursor");
-      const reply = await raw(new Request(`${BASE}/internal/v1/inventory/inboxes`, {
+      const reply = await raw(await signInternalRequest(new Request(`${BASE}/internal/v1/inventory/inboxes`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": INVENTORY_TENANT, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, INVENTORY_TENANT) },
         body: JSON.stringify({ tenant_prefix: NAELAO_EMAIL_INVENTORY_TENANT_PREFIX, limit: INVENTORY_PAGE_SIZE, ...(cursor ? { cursor } : {}) }),
-      }));
+      }), env.PLATFORM_SECRET));
       const data = reply.body?.data as { items?: unknown; next_cursor?: unknown } | undefined;
       if (reply.status !== 200 || !Array.isArray(data?.items)) return refuse(reply);
       const items: ProviderResource[] = [];

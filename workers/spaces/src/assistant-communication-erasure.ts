@@ -1,4 +1,4 @@
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import type { Env } from "./index.js";
 export async function eraseAssistantCommunications(
   env: Env,
@@ -18,7 +18,7 @@ export async function eraseAssistantCommunications(
     return;
   }
   const response = await env.AGENTS_WORKER.fetch(
-    new Request("http://agents/internal/assistant-communications/erase", {
+    await signInternalRequest(new Request("http://agents/internal/assistant-communications/erase", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -29,7 +29,7 @@ export async function eraseAssistantCommunications(
         ),
       },
       body: JSON.stringify({ spaceId, userId, includeChildren }),
-    })
+    }), env.PLATFORM_SECRET)
   );
   if (!response.ok) throw new Error("Assistant communication erasure failed");
 }

@@ -2,7 +2,7 @@ import type { AgentsEnv } from "../index.js";
 import { validatePhonePolicy, type AssistantPhoneBinding } from "./phones.js";
 import type { CommunicationIdentity, CommunicationScope } from "./core.js";
 import { channelPreferences, scopeAccess } from "./core.js";
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
 import { TelnyxTelephony } from "../voice/telnyx-telephony.js";
 import { resolveTelnyxAccount } from "./telnyx-account.js";
@@ -191,7 +191,7 @@ async function callExtension(env: AgentsEnv, binding: AssistantPhoneBinding, ide
   caller: string, callControlId: string, type: "call.received" | "call.digits", providerEventId: string, payload: Record<string, unknown>,
   pin: { installationId: string; handlerSha256: string; settingsRevision: number | null }) {
   if (!env.AGENTS_WORKER) throw new Error("phone_extension_dispatch_unavailable");
-  const response = await env.AGENTS_WORKER.fetch(new Request("http://agents/internal/phone-extension-dispatch", {
+  const response = await env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenant_id,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, identity.tenant_id) },
@@ -201,7 +201,7 @@ async function callExtension(env: AgentsEnv, binding: AssistantPhoneBinding, ide
       id: await extensionEventId(binding.id, callControlId, providerEventId), type,
       payload: { caller, voice_event: type, ...payload },
     } }),
-  }));
+  }), env.PLATFORM_SECRET));
   const result = await readBoundedResponseJson<{ response?: unknown }>(response, 8192);
   if (!response.ok) throw new Error("phone_extension_dispatch_rejected");
   return result.response;
@@ -210,13 +210,13 @@ async function callExtension(env: AgentsEnv, binding: AssistantPhoneBinding, ide
 async function pinExtensionCall(env: AgentsEnv, binding: AssistantPhoneBinding, identity: CommunicationIdentity,
   installationId: string, handlerSha256: string): Promise<number | null> {
   if (!env.AGENTS_WORKER) throw new Error("phone_extension_dispatch_unavailable");
-  const response = await env.AGENTS_WORKER.fetch(new Request("http://agents/internal/phone-extension-dispatch", {
+  const response = await env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenant_id,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, identity.tenant_id) },
     body: JSON.stringify({ spaceId: identity.space_id, bindingId: binding.id, pinCall: true,
       expectedInstallationId: installationId, expectedHandlerSha256: handlerSha256 }),
-  }));
+  }), env.PLATFORM_SECRET));
   const result = await readBoundedResponseJson<{ settings_revision?: unknown }>(response, 8_192).catch(() => null);
   if (!response.ok || !result || !(result.settings_revision === null
     || Number.isSafeInteger(result.settings_revision) && Number(result.settings_revision) >= 0))

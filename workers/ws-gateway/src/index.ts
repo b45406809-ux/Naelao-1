@@ -2,7 +2,7 @@
 // Dashboard clients connect to receive live session/agent events.
 import { verifyWsTicket } from "./ws-ticket.js";
 import { DurableObject } from "cloudflare:workers";
-import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError, verifyInternalTokenV2 } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError, verifyInternalTokenV2, signInternalRequest } from "@naelao/http";
 import { restoreWsSessionMeta, type WsSessionMeta } from "./session-meta";
 import { blocksNodeEdit } from "./node-lease-gate";
 import { parseBroadcastAudience, socketMayReceive } from "./audience";
@@ -153,11 +153,11 @@ export class WsHubDO extends DurableObject<Env> {
     const payload = event.payload && typeof event.payload === "object" && !Array.isArray(event.payload) ? event.payload : {};
     const nodeId = typeof (payload as Record<string, unknown>).nodeId === "string" ? String((payload as Record<string, unknown>).nodeId) : "";
     if (actionIsDocumentMutation(event.action) && nodeId && typeof event.projectId === "string") {
-      const leaseResponse = await this.env.AGENTS_WORKER.fetch(new Request("http://agents/internal/document-node-lease/status", {
+      const leaseResponse = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/document-node-lease/status", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": meta.tenantId, "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, meta.tenantId) },
         body: JSON.stringify({ tenant_id: meta.tenantId, space_id: meta.spaceId, project_id: event.projectId, node_id: nodeId, holder_id: meta.userId, holder_type: "HUMAN" }),
-      }));
+      }), this.env.PLATFORM_SECRET));
       if (!leaseResponse.ok) {
         sendResult("mcp.ui_action.failed", { error: "node_lease_check_unavailable" });
         return;
@@ -171,7 +171,7 @@ export class WsHubDO extends DurableObject<Env> {
     const escapedPayload = JSON.stringify(payload).replace(/[<&]/g, c => c === "<" ? "\\u003c" : "\\u0026");
     const action = event.action as string;
     const goal = `<ui_action_event user="${meta.userId!.replace(/[\"&<>]/g, "_")}" action="${action.replace(/[\"&<>]/g, "_")}" payload="${escapedPayload.replace(/"/g, "&quot;")}" />`;
-    const runResponse = await this.env.AGENTS_WORKER.fetch(new Request(`http://agents/agents/${encodeURIComponent(meta.agentId!)}/script/run`, {
+    const runResponse = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(`http://agents/agents/${encodeURIComponent(meta.agentId!)}/script/run`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -181,7 +181,7 @@ export class WsHubDO extends DurableObject<Env> {
         "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, meta.tenantId),
       },
       body: JSON.stringify({ goal, spaceId: meta.spaceId, projectId: event.projectId, sessionId: meta.sessionId, context: { immediate: true, source: "mcp_ui" } }),
-    }));
+    }), this.env.PLATFORM_SECRET));
     const body = await runResponse.json<unknown>().catch(() => null);
     if (!runResponse.ok) {
       sendResult("mcp.ui_action.failed", { status: runResponse.status, error: "agent_action_failed" });

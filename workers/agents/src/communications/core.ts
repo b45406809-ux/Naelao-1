@@ -5,7 +5,7 @@ import {
   getDOName,
   signHmac,
 } from "@naelao/crypto";
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import {
   createAgentEmailAddress,
   hashEmailAddress,
@@ -100,7 +100,7 @@ export async function scopeAccess(
     return false;
   if (scope.projectId) {
     const r = await env.SPACES_WORKER.fetch(
-      new Request(
+      await signInternalRequest(new Request(
         `http://spaces/spaces/${encodeURIComponent(scope.spaceId)}/projects/${encodeURIComponent(scope.projectId)}/assistant-access?user_id=${encodeURIComponent(scope.userId)}`,
         {
           headers: {
@@ -113,7 +113,7 @@ export async function scopeAccess(
             ),
           },
         }
-      )
+      ), env.PLATFORM_SECRET)
     );
     const access = r.ok ? await r.json<{ effective_role?: string }>() : {};
     if (!access.effective_role || (write && access.effective_role === "viewer"))
@@ -130,7 +130,7 @@ export async function channelPreferences(
     ...(scope.projectId ? { project_id: scope.projectId } : {}),
   });
   const r = await env.SPACES_WORKER.fetch(
-    new Request(
+    await signInternalRequest(new Request(
       `http://spaces/internal/spaces/${encodeURIComponent(scope.spaceId)}/assistant-channels?${q}`,
       {
         headers: {
@@ -141,7 +141,7 @@ export async function channelPreferences(
           ),
         },
       }
-    )
+    ), env.PLATFORM_SECRET)
   );
   if (!r.ok) throw new Error("assistant_channel_settings_unavailable");
   return (await r.json<{ preferences: AssistantChannelPreferences }>())
@@ -149,7 +149,7 @@ export async function channelPreferences(
 }
 export async function assistantEmailProvisioning(env:AgentsEnv,scope:CommunicationScope):Promise<AssistantEmailProvisioning>{
   const q=new URLSearchParams({actor_id:scope.userId,...(scope.projectId?{project_id:scope.projectId}:{})});
-  const response=await env.SPACES_WORKER.fetch(new Request(`http://spaces/internal/spaces/${encodeURIComponent(scope.spaceId)}/assistant-channels?${q}`,{headers:{"x-naelao-tenant-id":scope.tenantId,"x-naelao-internal-token":await mintInternalToken(env.PLATFORM_SECRET,scope.tenantId)}}));
+  const response=await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces/internal/spaces/${encodeURIComponent(scope.spaceId)}/assistant-channels?${q}`,{headers:{"x-naelao-tenant-id":scope.tenantId,"x-naelao-internal-token":await mintInternalToken(env.PLATFORM_SECRET,scope.tenantId)}}), env.PLATFORM_SECRET));
   if(!response.ok)throw new Error("assistant_channel_settings_unavailable");
   const payload=await response.json<{emailProvisioning?:AssistantEmailProvisioning}>();
   return payload.emailProvisioning??{provider:"agentmail",defaultMode:"none",provisionOnCreate:false};
@@ -178,7 +178,7 @@ export async function ensureIdentity(
     .first<CommunicationIdentity>();
   if (!existing && scope.projectId) {
     const response = await env.SPACES_WORKER.fetch(
-      new Request(
+      await signInternalRequest(new Request(
         `http://spaces/spaces/${encodeURIComponent(scope.spaceId)}/projects/${encodeURIComponent(scope.projectId)}/assistant-access?user_id=${encodeURIComponent(scope.userId)}`,
         {
           headers: {
@@ -191,7 +191,7 @@ export async function ensureIdentity(
             ),
           },
         }
-      )
+      ), env.PLATFORM_SECRET)
     );
     if (
       !response.ok ||

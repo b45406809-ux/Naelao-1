@@ -20,7 +20,7 @@
  */
 
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import { workspacePrefix } from "../types.js";
 import { publishWorkspaceBytesCas, readBytesWithHash } from "../r2-cas.js";
 import { resolveFileContentType } from "@naelao/types";
@@ -47,7 +47,7 @@ async function proxy(ctx: PrebuiltOpContext, path: string, body: unknown, maxRes
   }
   const token = await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId);
   const resp = await ctx.env.knowledgeWorker.fetch(
-    new Request(`http://knowledge-worker${path}`, {
+    await signInternalRequest(new Request(`http://knowledge-worker${path}`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -56,7 +56,7 @@ async function proxy(ctx: PrebuiltOpContext, path: string, body: unknown, maxRes
         "x-naelao-internal-token": token,
       },
       body: JSON.stringify(body),
-    })
+    }), ctx.env.platformSecret ?? "")
   );
   if (!resp.ok) throw new Error(`web-search ${path} failed: ${resp.status}`);
   return readBoundedResponseJson(resp, maxResponseBytes);

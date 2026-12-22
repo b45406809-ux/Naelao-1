@@ -1745,7 +1745,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   override async fetch(request: Request): Promise<Response> {
     if (request.body && request.headers.get("Upgrade") !== "websocket") {
       try {
-        const bytes = await readBoundedRequestBytes(request, 4 * 1024 * 1024);
+        const bytes = await readBoundedRequestBytes(request.clone() as Request, 4 * 1024 * 1024);
         request = new Request(request, { body: bytes });
       } catch (error) {
         if (error instanceof RequestBodyTooLargeError)
@@ -1776,7 +1776,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if(method==='GET'&&url.pathname==='/internal/goal-activity')return this.handleGoalActivity(request);
       if(method==='POST'&&url.pathname==='/internal/steer-worker')return this.handleSteerWorker(request);
       if(method==='POST'&&url.pathname==='/internal/steering'){
-        const text=await readBoundedRequestText(request,8192);
+        const text=await readBoundedRequestText(request.clone() as Request,8192);
         return this.ctx.storage.transaction(tx=>receiveSteering(new Request(request.url,{method:"POST",headers:request.headers,body:text}),this.env.PLATFORM_SECRET,tx));
       }
       if(method==='POST'&&url.pathname==='/phone-extension')return this.handlePhoneExtension(request);
@@ -1790,7 +1790,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // Finite-project terminal transition. Clearing the watchdog/schedule alarm is what lets
       // this Durable Object hibernate at zero compute until a subsequent human /script/run.
       if (method === "POST" && url.pathname === "/project/hibernate") {
-        const body = await request.json<{ projectId?: string }>().catch((): { projectId?: string } => ({}));
+        const body = await request.clone().json<{ projectId?: string }>().catch((): { projectId?: string } => ({}));
         if (!body.projectId) return Response.json({ error_code: "bad_request", message: "projectId is required" }, { status: 400 });
         await this.ctx.storage.deleteAlarm();
         return Response.json({ ok: true, projectId: body.projectId, hibernated: true });
@@ -2949,7 +2949,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       codeTools: () => env.codeTools?.() ?? [],
       resolveBrowserVerification: async (scope,id,actionId,kind) => {
         if(!this.env.AGENTS_WORKER||scope.tenantId!==tenantId||scope.spaceId!==spaceId||scope.actorId!==userId||scope.projectId!==projectId||!env.codeGrantIsActive||!await env.codeGrantIsActive({tenantId,spaceId,agentId,projectId,userId,runId:scope.runId}))throw new Error("browser_verification_scope_required");
-        const response=await this.env.AGENTS_WORKER.fetch(new Request("http://agents/internal/assistant-verification/consume",{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":tenantId,"x-naelao-role":env.callerRole??"product_end_user","x-naelao-internal-token":await mintInternalToken(this.env.PLATFORM_SECRET,tenantId)},body:JSON.stringify({scope,id,action_id:actionId,kind})}));
+        const response=await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/assistant-verification/consume",{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":tenantId,"x-naelao-role":env.callerRole??"product_end_user","x-naelao-internal-token":await mintInternalToken(this.env.PLATFORM_SECRET,tenantId)},body:JSON.stringify({scope,id,action_id:actionId,kind})}), this.env.PLATFORM_SECRET));
         if(!response.ok)throw new Error("browser_verification_not_ready");return(await response.json<{value:string}>()).value;
       },
       listWebsiteConnections: async () => {
@@ -3014,11 +3014,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ...(approved.schedulingPolicy === "durable_object" ? { dynamicImage: true } : {}), timeoutMs: 5000, deadline: Date.now() + 10000 };
       validateContainerScope(scope);
       const stub = namespace.get(namespace.idFromName(sidecarKey(scope) + workspaceBranchScope(scope.workspaceBranch)));
-      return stub.fetch(new Request(`http://sandbox${route}`, { method,
+      return stub.fetch(await signInternalRequest(new Request(`http://sandbox${route}`, { method,
         headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}), "x-naelao-container-scope": JSON.stringify(scope),
           ...(projectId ? { "x-naelao-runtime-object-name": sidecarKey(scope) + workspaceBranchScope(scope.workspaceBranch) } : {}),
-          "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }));
+          "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }), this.env.PLATFORM_SECRET));
     };
 
     env.transferContainerArtifact = async input => {
@@ -3537,13 +3537,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const stub = namespace.get(namespace.idFromName(sandboxInstanceName(input.spaceId, input.projectId, input.branch)));
       const token = await mintInternalToken(this.env.PLATFORM_SECRET, input.tenantId);
       this.ctx.waitUntil(
-        stub.fetch(new Request("http://sandbox/lifecycle", {
+        stub.fetch(await signInternalRequest(new Request("http://sandbox/lifecycle", {
           method: "POST",
           headers: { "content-type": "application/json", "x-naelao-container-scope": JSON.stringify(scope),
-            "x-naelao-internal-token": token },
+            "x-naelao-tenant-id": input.tenantId, "x-naelao-internal-token": token },
           body: JSON.stringify({ status: input.status, tenantId: input.tenantId, spaceId: input.spaceId,
             ...(input.projectId ? { projectId: input.projectId } : {}), ...(input.branch ? { workspaceBranch: input.branch } : {}) }),
-        })).then(() => undefined).catch(() => undefined)
+        }), this.env.PLATFORM_SECRET)).then(() => undefined).catch(() => undefined)
       );
     } catch { /* Lifecycle signals are best-effort; they never change a completed run result. */ }
   }
@@ -10626,7 +10626,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
       this.ctx.waitUntil((async () => {
         if (!await memberRouteStillCurrent()) return;
-        const saved=await this.env.SPACES_WORKER.fetch(new Request(`http://spaces/spaces/${spaceId}/sessions/${sessionId}/messages`,{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":tenantId,"x-naelao-user-id":verifiedChannelMemberId!,"x-naelao-role":"product_end_user","x-naelao-internal-token":await mintInternalToken(this.env.PLATFORM_SECRET,tenantId)},body:JSON.stringify({role:"user",content:norm.text.slice(0,8000),client_message_id:`${norm.channel}:${norm.external_id}`})}));
+        const saved=await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces/spaces/${spaceId}/sessions/${sessionId}/messages`,{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":tenantId,"x-naelao-user-id":verifiedChannelMemberId!,"x-naelao-role":"product_end_user","x-naelao-internal-token":await mintInternalToken(this.env.PLATFORM_SECRET,tenantId)},body:JSON.stringify({role:"user",content:norm.text.slice(0,8000),client_message_id:`${norm.channel}:${norm.external_id}`})}), this.env.PLATFORM_SECRET));
         if(!saved.ok)throw new Error("assistant_channel_transcript_unavailable");
         if (!await memberRouteStillCurrent()) return;
         const response = await this.env.AGENTS_WORKER!.fetch(await signInternalRequest(new Request(
@@ -15545,7 +15545,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       };
 
       const listCredentialNames = async (): Promise<string[]> => {
-        const resp = await this.env.CREDENTIALS_WORKER!.fetch(new Request(
+        const resp = await this.env.CREDENTIALS_WORKER!.fetch(await signInternalRequest(new Request(
           `http://credentials/spaces/${spaceId}/credentials`,
           {
             headers: {
@@ -15555,7 +15555,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId),
             },
           },
-        ));
+        ), this.env.PLATFORM_SECRET));
         if (!resp.ok) return [];
         const body = await readBoundedResponseJson<{ credentials?: Array<{ name?: string }> }>(resp, 2 * 1024 * 1024).catch(() => ({ credentials: [] as Array<{ name?: string }> }));
         return (body.credentials ?? []).flatMap((row) => typeof row.name === "string" ? [row.name] : []);

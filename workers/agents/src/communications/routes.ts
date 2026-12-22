@@ -1,6 +1,6 @@
 import type { Hono, Context } from "hono";
 import type { AgentsEnv } from "../index.js";
-import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, verifyInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, verifyInternalRequest, signInternalRequest } from "@naelao/http";
 import {
   hashEmailAddress,
   MAX_EMAIL_ATTACHMENT_BYTES,
@@ -54,7 +54,7 @@ export async function manageIdentity(
 ) {
   if (!scope.projectId) return identity.owner_user_id === scope.userId;
   const response = await env.SPACES_WORKER.fetch(
-    new Request(
+    await signInternalRequest(new Request(
       `http://spaces/spaces/${encodeURIComponent(scope.spaceId)}/projects/${encodeURIComponent(scope.projectId)}/assistant-access?user_id=${encodeURIComponent(scope.userId)}`,
       {
         headers: {
@@ -67,7 +67,7 @@ export async function manageIdentity(
           ),
         },
       }
-    )
+    ), env.PLATFORM_SECRET)
   );
   return (
     response.ok &&
@@ -233,7 +233,7 @@ async function handle(c: C, agent: boolean) {
     const targets=scope.projectId?[false]:[false,true];
     for(const projectDefaults of targets){
       const query=new URLSearchParams({...scope.projectId?{project_id:scope.projectId}:{},...projectDefaults?{project_defaults:"true"}:{}});
-      const response=await c.env.SPACES_WORKER.fetch(new Request(`http://spaces/spaces/${encodeURIComponent(space)}/assistant-channels?${query}`,{method:"PATCH",headers:{"content-type":"application/json","x-naelao-tenant-id":tenant,"x-naelao-user-id":user,"x-naelao-role":c.req.header("x-naelao-role")??"owner","x-naelao-internal-token":await mintInternalToken(c.env.PLATFORM_SECRET,tenant)},body:JSON.stringify({emailProvisioning})}));
+      const response=await c.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces/spaces/${encodeURIComponent(space)}/assistant-channels?${query}`,{method:"PATCH",headers:{"content-type":"application/json","x-naelao-tenant-id":tenant,"x-naelao-user-id":user,"x-naelao-role":c.req.header("x-naelao-role")??"owner","x-naelao-internal-token":await mintInternalToken(c.env.PLATFORM_SECRET,tenant)},body:JSON.stringify({emailProvisioning})}), c.env.PLATFORM_SECRET));
       if(!response.ok)return c.json({error_code:"assistant_email_override_save_failed"},503);
     }
   }

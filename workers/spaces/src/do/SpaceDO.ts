@@ -5566,11 +5566,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         }
         let knowledgeResponse: Response;
         try {
-          knowledgeResponse = await this.env.KNOWLEDGE_WORKER.fetch(new Request(
+          knowledgeResponse = await this.env.KNOWLEDGE_WORKER.fetch(await signInternalRequest(new Request(
             `http://knowledge-worker/internal/spaces/${encodeURIComponent(spaceId)}/kb/archive/export`, {
               method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
                 "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) }, body: "{}",
-            }));
+            }), this.env.PLATFORM_SECRET));
         } catch {
           return Response.json({ error_code: "archive_knowledge_export_unavailable" }, { status: 503 });
         }
@@ -5716,10 +5716,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
               const actor = gadgetActorId(this.env.MICRO_APP_DO, actorScope === "SPACE_SHARED"
                 ? { scope: actorScope, spaceId, appId }
                 : { scope: actorScope, spaceId, projectId: installation.project_id!, appId });
-              response = await this.env.MICRO_APP_DO.get(actor).fetch(new Request("http://micro-app/internal/archive/export", {
+              response = await this.env.MICRO_APP_DO.get(actor).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/export", {
                 method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
                   "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) }, body: JSON.stringify({ scope }),
-              }));
+              }), this.env.PLATFORM_SECRET));
             } catch {
               return Response.json({ error_code: "archive_micro_app_export_unavailable", installation_id: installation.instance_id, app_id: appId }, { status: 503 });
             }
@@ -6194,12 +6194,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         knowledgeRestoreId = await sha256Hex(`space-archive-knowledge-restore-v1\u0000${tenantId}\u0000${spaceId}\u0000${archiveId}`);
         let response: Response;
         try {
-          response = await this.env.KNOWLEDGE_WORKER.fetch(new Request(
+          response = await this.env.KNOWLEDGE_WORKER.fetch(await signInternalRequest(new Request(
             `http://knowledge-worker/internal/spaces/${encodeURIComponent(spaceId)}/kb/archive/preview`, {
               method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
                 "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
               body: JSON.stringify({ snapshot: knowledgeSnapshot, restoreId: knowledgeRestoreId }),
-            }));
+            }), this.env.PLATFORM_SECRET));
         } catch { return Response.json({ error_code: "archive_knowledge_preview_unavailable" }, { status: 503 }); }
         if (!response.ok) {
           const detail = await readBoundedResponseJson<{ error_code?: unknown }>(response, 8 * 1024).catch(() => null);
@@ -6330,10 +6330,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           const actor = gadgetActorId(this.env.MICRO_APP_DO, scope.gadgetScope === "SPACE_SHARED"
             ? { scope: scope.gadgetScope, spaceId, appId: scope.appId }
             : { scope: scope.gadgetScope, spaceId, projectId: scope.projectId!, appId: scope.appId });
-          response = await this.env.MICRO_APP_DO.get(actor).fetch(new Request("http://micro-app/internal/archive/preview", {
+          response = await this.env.MICRO_APP_DO.get(actor).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/preview", {
             method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
               "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) }, body: JSON.stringify({ snapshot }),
-          }));
+          }), this.env.PLATFORM_SECRET));
         } catch { return Response.json({ error_code: "archive_micro_app_preview_unavailable", app_id: scope.appId }, { status: 503 }); }
         if (!response.ok) {
           const detail = await readBoundedResponseJson<{ error_code?: unknown }>(response, 8 * 1024).catch(() => null);
@@ -6589,12 +6589,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         }
         let response: Response;
         try {
-          response = await this.env.KNOWLEDGE_WORKER.fetch(new Request(
+          response = await this.env.KNOWLEDGE_WORKER.fetch(await signInternalRequest(new Request(
             `http://knowledge-worker/internal/spaces/${encodeURIComponent(spaceId)}/kb/archive/restore`, {
               method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
                 "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
               body: JSON.stringify({ snapshot: knowledgeSnapshot, restoreId: knowledgeRestoreId }),
-            }));
+            }), this.env.PLATFORM_SECRET));
         } catch {
           const message = "archive_knowledge_restore_unavailable";
           execute(sql, "UPDATE space_archive_restores SET status='partial',restored_object_count=?,last_error=? WHERE id=? AND tenant_id=? AND space_id=?", verifiedObjectCount, message, previewId, tenantId, spaceId);
@@ -6713,11 +6713,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           const actor = gadgetActorId(this.env.MICRO_APP_DO, scope.gadgetScope === "SPACE_SHARED"
             ? { scope: scope.gadgetScope, spaceId, appId: scope.appId }
             : { scope: scope.gadgetScope, spaceId, projectId: scope.projectId!, appId: scope.appId });
-          response = await this.env.MICRO_APP_DO.get(actor).fetch(new Request("http://micro-app/internal/archive/restore", {
+          response = await this.env.MICRO_APP_DO.get(actor).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/restore", {
             method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
               "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
             body: JSON.stringify({ snapshot, restoreId, restoredBy: actorId }),
-          }));
+          }), this.env.PLATFORM_SECRET));
         } catch {
           const message = "archive_micro_app_restore_unavailable";
           execute(sql, "UPDATE space_archive_restores SET status='partial',last_error=? WHERE id=? AND tenant_id=? AND space_id=?", message, previewId, tenantId, spaceId);
@@ -6879,7 +6879,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (url.pathname === "/internal/chat-retention-sweep" && method === "POST") {
         const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
         if (!tenantId || !(await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
-        const body = await request.json<{ tenant_id?: unknown; space_id?: unknown; retention_days?: unknown; limit?: unknown }>().catch(() => null);
+        const body = await request.clone().json<{ tenant_id?: unknown; space_id?: unknown; retention_days?: unknown; limit?: unknown }>().catch(() => null);
         const days = Number(body?.retention_days);
         if (body?.tenant_id !== tenantId || typeof body.space_id !== "string" || ![30, 90, 365].includes(days)) return Response.json({ error_code: "bad_request" }, { status: 400 });
         return Response.json(sweepExpiredChatMessages(this.ctx.storage as never, { tenantId, spaceId: body.space_id, retentionDays: days, limit: Number(body.limit ?? 500) }));
@@ -7004,7 +7004,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (url.pathname === "/widget-event-subscribers" && method === "POST") {
         const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
         if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
-        const body = await request.json<{ event?: unknown; actorId?: string }>().catch(() => ({} as { event?: unknown; actorId?: string }));
+        const body = await request.clone().json<{ event?: unknown; actorId?: string }>().catch(() => ({} as { event?: unknown; actorId?: string }));
         let event: ReturnType<typeof validateWidgetHostEvent>;
         try { event = validateWidgetHostEvent(body.event); } catch { return Response.json({ error_code: "invalid_widget_event" }, { status: 400 }); }
         if (!body.actorId || body.actorId.length > 192) return Response.json({ error_code: "invalid_actor" }, { status: 400 });
@@ -7289,13 +7289,13 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const extensionMatch = url.pathname.match(/^\/extensions\/(ext_[a-z0-9_-]+)$/);
       if (extensionMatch?.[1] && method === "DELETE") return this.uninstallExtension(extensionMatch[1]);
       if (method === "POST" && url.pathname === "/ephemeral-grants/mint") {
-        const body = await request.json<{ tool_name?: string; params?: Record<string, unknown> }>().catch(() => ({} as { tool_name?: string; params?: Record<string, unknown> }));
+        const body = await request.clone().json<{ tool_name?: string; params?: Record<string, unknown> }>().catch(() => ({} as { tool_name?: string; params?: Record<string, unknown> }));
         if (!body.tool_name) return Response.json({ error: "tool_name is required" }, { status: 400 });
         const grant = await mintEphemeralActionGrant(body.tool_name, body.params ?? {}, this.env.PLATFORM_SECRET);
         return Response.json({ type: "mcp_v2_elicitation_card", action: body.tool_name, grant, expires_in_ms: 15_000 }, { status: 201 });
       }
       if (method === "POST" && url.pathname === "/ephemeral-grants/consume") {
-        const body = await request.json<{ grant?: EphemeralActionGrant; tool_name?: string; params?: Record<string, unknown> }>().catch(() => ({} as { grant?: EphemeralActionGrant; tool_name?: string; params?: Record<string, unknown> }));
+        const body = await request.clone().json<{ grant?: EphemeralActionGrant; tool_name?: string; params?: Record<string, unknown> }>().catch(() => ({} as { grant?: EphemeralActionGrant; tool_name?: string; params?: Record<string, unknown> }));
         if (!body.grant || !body.tool_name) return Response.json({ error: "grant and tool_name are required" }, { status: 400 });
         const consumed = await consumeEphemeralActionGrant(this.ctx.storage.sql, body.grant, body.tool_name, body.params ?? {}, this.env.PLATFORM_SECRET);
         return consumed ? Response.json({ consumed: true }) : Response.json({ error: "invalid_expired_or_replayed_grant" }, { status: 403 });
@@ -7318,7 +7318,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         if (!userId) return Response.json({error_code:"user_required"},{status:400});
         const key = projectId ? `channels:project:${projectId}` : url.searchParams.get("project_defaults") === "true" ? "channels:project-defaults" : `channels:user:${userId}`;
         if (method === "PATCH") {
-          const body = await request.json<{preferences?:unknown;emailProvisioning?:unknown;templateDefaults?:unknown}>();
+          const body = await request.clone().json<{preferences?:unknown;emailProvisioning?:unknown;templateDefaults?:unknown}>();
           try {
             const writes: Record<string,unknown> = {};
             if (body.preferences !== undefined) writes[key] = validateAssistantChannelPatch(body.preferences);
@@ -7340,7 +7340,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         return Response.json({preferences:resolveAssistantChannels(isProject?"project_assistant":"space_assistant",isProject?template.projectAssistants:template.spaceAssistant,projectTemplate,projectDefaults,overrides),overrides:overrides??{},emailProvisioning,emailProvisioningOverride:emailUserOverride??null,templateDefaults:template});
       }
       if (method === "POST" && url.pathname === "/blueprints/export") {
-        const body = await request.json<{ space_id?: string; project_id?: string; project_ids?: string[]; required_extensions?: string[]; required_extension_versions?: Record<string, string>; name?: string; description?: string; template_category?: string }>();
+        const body = await request.clone().json<{ space_id?: string; project_id?: string; project_ids?: string[]; required_extensions?: string[]; required_extension_versions?: Record<string, string>; name?: string; description?: string; template_category?: string }>();
         if (!body.space_id) return Response.json({ error: "space_id is required" }, { status: 400 });
         try {
           return Response.json(await this.exportBlueprint(body.space_id, {
@@ -7356,7 +7356,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         }
       }
       if (method === "POST" && url.pathname === "/blueprints/instantiate") {
-        const body = await request.json<{ blueprint?: SpaceBlueprint; target_space_id?: string; activation_key?: string; setup_values?: unknown; listing_id?: string | null; extension_requirements_review?: unknown }>();
+        const body = await request.clone().json<{ blueprint?: SpaceBlueprint; target_space_id?: string; activation_key?: string; setup_values?: unknown; listing_id?: string | null; extension_requirements_review?: unknown }>();
         if (!body.blueprint || !body.target_space_id) return Response.json({ error: "blueprint and target_space_id are required" }, { status: 400 });
         if (body.activation_key && body.activation_key !== body.blueprint.id) return Response.json({ error_code: "blueprint_activation_key_mismatch" }, { status: 400 });
         if (body.listing_id !== undefined && body.listing_id !== null && (typeof body.listing_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.listing_id)))
@@ -7400,7 +7400,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "POST" && url.pathname === "/artifact-validation/resume") return this.resumeArtifactValidation(request);
       if (method === "GET" && url.pathname === "/artifact-validation/diagnostic") return this.getArtifactDiagnostic(url);
       if (method === "POST" && url.pathname === "/project-templates/stamp") {
-        const body = await request.json<{ space_id?: string; template_id?: string; overrides?: { name?: string } }>();
+        const body = await request.clone().json<{ space_id?: string; template_id?: string; overrides?: { name?: string } }>();
         if (!body.space_id || !body.template_id) return Response.json({ error: "space_id and template_id are required" }, { status: 400 });
         return Response.json(await this.stampProjectTemplate(body.space_id, body.template_id, body.overrides, request.headers.get("x-naelao-tenant-id") ?? ""), { status: 201 });
       }
@@ -7533,13 +7533,13 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         return this.listCalendarReminders(url.searchParams);
       }
       if (method === "POST" && url.pathname === "/internal/calendar/reminders/outcome") {
-        return this.updateReminderOutcome(await request.json());
+        return this.updateReminderOutcome(await request.clone().json());
       }
       if (url.pathname === "/internal/primary-calendar/availability" && method === "GET") {
         return this.getCalendarAvailability(url.searchParams);
       }
       if (url.pathname === "/internal/primary-calendar/bookings" && method === "POST") {
-        return this.createCalendarBooking(await request.json());
+        return this.createCalendarBooking(await request.clone().json());
       }
       const calendarBookingMatch = url.pathname.match(/^\/internal\/primary-calendar\/bookings\/([^/]+)$/);
       if (calendarBookingMatch?.[1] && method === "DELETE") {
@@ -7914,7 +7914,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // routes); the reader's identity and the project's presence policy come from the caller's checked view.
       const boardMatch = url.pathname.match(/^\/projects\/([^/]+)\/session-activity$/);
       if (boardMatch?.[1] && method === "PUT") {
-        const parsed = parseSessionActivity(await request.json().catch(() => null));
+        const parsed = parseSessionActivity(await request.clone().json().catch(() => null));
         if (!parsed.ok) return Response.json({ error_code: "bad_request", message: parsed.error }, { status: 400 });
         return Response.json(upsertSessionActivity(this.ctx.storage.sql as never, boardMatch[1],
           { ...parsed.value, requiredRoleRank: boardRoleRank(url.searchParams.get("role_rank")) }, Date.now()));
@@ -8141,7 +8141,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         return this.updatePullRequestCardStatus(request, decodeURIComponent(url.pathname.split("/")[2] ?? ""));
       }
       if (method === "POST" && url.pathname === "/workspace-events") {
-        const body = await request.json<{ space_id?: string; project_id?: string; event?: { type?: string } }>().catch(() => ({} as { space_id?: string; project_id?: string; event?: { type?: string } }));
+        const body = await request.clone().json<{ space_id?: string; project_id?: string; event?: { type?: string } }>().catch(() => ({} as { space_id?: string; project_id?: string; event?: { type?: string } }));
         if (!body.space_id || !body.project_id || body.event?.type !== "workspace.merged")
           return Response.json({ error_code: "bad_request", message: "A workspace.merged event is required" }, { status: 400 });
         await broadcastSpaceEvent(this.env, request.headers.get("x-naelao-tenant-id") ?? "", body.space_id, "workspace.merged", { project_id: body.project_id, ...body.event });
@@ -19203,11 +19203,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     try {
       const actorId = gadgetActorId(this.env.MICRO_APP_DO, { scope: uninstall.gadget_scope as "USER_PRIVATE" | "SPACE_USER",
         spaceId, appId, userId });
-      eraseResponse = await this.env.MICRO_APP_DO.get(actorId).fetch(new Request("http://micro-app/internal/erase-user", {
+      eraseResponse = await this.env.MICRO_APP_DO.get(actorId).fetch(await signInternalRequest(new Request("http://micro-app/internal/erase-user", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
           "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
         body: JSON.stringify({ tenantId, spaceId, userId, appId, gadgetScope: uninstall.gadget_scope }),
-      }));
+      }), this.env.PLATFORM_SECRET));
     } catch { return Response.json({ error_code: "product_user_micro_app_uninstall_unavailable" }, { status: 503 }); }
     const erased = await readBoundedResponseJson<{ erased?: unknown }>(eraseResponse, 16 * 1024).catch(() => null);
     if (!eraseResponse.ok || erased?.erased !== true)
@@ -19387,12 +19387,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         const actorId = actorScope === "PROJECT_USER"
           ? gadgetActorId(this.env.MICRO_APP_DO!, { scope: actorScope, spaceId, projectId: actor.project_id, appId: actor.app_id, userId })
           : gadgetActorId(this.env.MICRO_APP_DO!, { scope: actorScope, spaceId, appId: actor.app_id, userId });
-        response = await this.env.MICRO_APP_DO!.get(actorId).fetch(new Request("http://micro-app/internal/erase-user", {
+        response = await this.env.MICRO_APP_DO!.get(actorId).fetch(await signInternalRequest(new Request("http://micro-app/internal/erase-user", {
           method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
             "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
           body: JSON.stringify({ tenantId, spaceId, userId, appId: actor.app_id, gadgetScope: actorScope,
             ...(actor.project_id ? { projectId: actor.project_id } : {}) }),
-        }));
+        }), this.env.PLATFORM_SECRET));
       } catch { return Response.json({ error_code: "micro_app_user_actor_erasure_unavailable" }, { status: 503 }); }
       const result = await readBoundedResponseJson<{ erased?: unknown }>(response, 16 * 1024).catch(() => null);
       if (!response.ok || result?.erased !== true)
@@ -19526,11 +19526,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           const actor = gadgetScope === "PROJECT_USER"
             ? gadgetActorId(this.env.MICRO_APP_DO, { scope: gadgetScope, spaceId, projectId: projectId!, appId, userId })
             : gadgetActorId(this.env.MICRO_APP_DO, { scope: gadgetScope, spaceId, appId, userId });
-          response = await this.env.MICRO_APP_DO.get(actor).fetch(new Request("http://micro-app/internal/archive/export", {
+          response = await this.env.MICRO_APP_DO.get(actor).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/export", {
             method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
               "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
             body: JSON.stringify({ scope }),
-          }));
+          }), this.env.PLATFORM_SECRET));
         } catch { return Response.json({ error_code: "micro_app_archive_export_unavailable" }, { status: 503 }); }
         if (!response.ok) return Response.json({ error_code: "micro_app_archive_export_failed", status: response.status },
           { status: [403, 409, 413].includes(response.status) ? response.status as 403 | 409 | 413 : 503 });
@@ -19740,11 +19740,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const resolved = await this.resolveProductUserMicroAppArchiveActor(snapshot, identity);
       if (resolved instanceof Response) return resolved;
       let response: Response;
-      try { response = await this.env.MICRO_APP_DO!.get(resolved.actor).fetch(new Request("http://micro-app/internal/archive/preview", {
+      try { response = await this.env.MICRO_APP_DO!.get(resolved.actor).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/preview", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
           "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, identity.tenantId) },
         body: JSON.stringify({ snapshot }),
-      })); } catch { return Response.json({ error_code: "product_user_micro_app_restore_preview_unavailable" }, { status: 503 }); }
+      }), this.env.PLATFORM_SECRET)); } catch { return Response.json({ error_code: "product_user_micro_app_restore_preview_unavailable" }, { status: 503 }); }
       if (!response.ok) return Response.json({ error_code: "product_user_micro_app_restore_preview_rejected", status: response.status },
         { status: [403, 409, 413, 422].includes(response.status) ? response.status as 403 | 409 | 413 | 422 : 503 });
       const preview = await readBoundedResponseJson<{ preview?: { inserted?: unknown; skipped?: unknown } }>(response, 32 * 1024).catch(() => null);
@@ -19796,11 +19796,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const restoreId = await sha256Hex(JSON.stringify(["product-user-micro-app-restore-v1", previewId, snapshotHash,
         snapshot.scope.installationId, snapshot.scope.projectId, snapshot.scope.appId]));
       let response: Response;
-      try { response = await this.env.MICRO_APP_DO!.get(resolved.actor).fetch(new Request("http://micro-app/internal/archive/restore", {
+      try { response = await this.env.MICRO_APP_DO!.get(resolved.actor).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/restore", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
           "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, identity.tenantId) },
         body: JSON.stringify({ snapshot, restoreId, restoredBy: identity.userId }),
-      })); } catch {
+      }), this.env.PLATFORM_SECRET)); } catch {
         this.ctx.storage.sql.exec("UPDATE product_user_micro_app_restore_previews SET status='partial' WHERE preview_id=?", previewId);
         return Response.json({ error_code: "product_user_micro_app_restore_unavailable" }, { status: 503 });
       }
@@ -21173,7 +21173,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       publisherId?: unknown; publisherKeyId?: unknown; authorityExpansion?: unknown; schemaMigrationsRetained?: unknown;
       dependencyExpansion?: unknown; dependencyClosure?: unknown;
       expiresAt?: unknown; requestId?: unknown };
-    const body = await request.json<{ tenantId?: unknown; spaceId?: unknown; actorId?: unknown; claims?: Claims; reviewToken?: unknown;
+    const body = await request.clone().json<{ tenantId?: unknown; spaceId?: unknown; actorId?: unknown; claims?: Claims; reviewToken?: unknown;
       confirmAuthorityExpansion?: unknown; confirmSchemaMigrationsRetained?: unknown; confirmDependencyExpansion?: unknown }>()
       .catch((): { tenantId?: unknown; spaceId?: unknown; actorId?: unknown; claims?: Claims; reviewToken?: unknown;
         confirmAuthorityExpansion?: unknown; confirmSchemaMigrationsRetained?: unknown; confirmDependencyExpansion?: unknown } => ({}));
@@ -21511,7 +21511,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   }
 
   private async updateSpaceSharedExtensionLifecycle(request: Request): Promise<Response> {
-    const body = await request.json<{ tenantId?: string; spaceId?: string; instanceId?: string; action?: string; drainTimeoutMs?: number }>()
+    const body = await request.clone().json<{ tenantId?: string; spaceId?: string; instanceId?: string; action?: string; drainTimeoutMs?: number }>()
       .catch((): { tenantId?: string; spaceId?: string; instanceId?: string; action?: string; drainTimeoutMs?: number } => ({}));
     if (!body.tenantId || !body.spaceId || !body.instanceId || !["disable", "enable"].includes(body.action ?? "")
       || body.drainTimeoutMs !== undefined && (!Number.isSafeInteger(body.drainTimeoutMs) || body.drainTimeoutMs < 0 || body.drainTimeoutMs > 10_000)
@@ -21541,7 +21541,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   }
 
   private async updateProjectExtensionLifecycle(request: Request): Promise<Response> {
-    const body = await request.json<{ tenantId?: string; spaceId?: string; projectId?: string; instanceId?: string; action?: string; drainTimeoutMs?: number }>()
+    const body = await request.clone().json<{ tenantId?: string; spaceId?: string; projectId?: string; instanceId?: string; action?: string; drainTimeoutMs?: number }>()
       .catch((): { tenantId?: string; spaceId?: string; projectId?: string; instanceId?: string; action?: string; drainTimeoutMs?: number } => ({}));
     if (!body.tenantId || !body.spaceId || !body.projectId || !body.instanceId || !["disable", "enable"].includes(body.action ?? "")
       || body.drainTimeoutMs !== undefined && (!Number.isSafeInteger(body.drainTimeoutMs) || body.drainTimeoutMs < 0 || body.drainTimeoutMs > 10_000)
@@ -21593,7 +21593,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   }
 
   private async extensionRuntimeWork(request: Request): Promise<Response> {
-    const body = await request.json<{ action?: unknown; tenantId?: unknown; spaceId?: unknown; projectId?: unknown;
+    const body = await request.clone().json<{ action?: unknown; tenantId?: unknown; spaceId?: unknown; projectId?: unknown;
       instanceId?: unknown; workId?: unknown; workKind?: unknown }>().catch(() => ({} as {
       action?: unknown; tenantId?: unknown; spaceId?: unknown; projectId?: unknown; instanceId?: unknown; workId?: unknown; workKind?: unknown;
     }));
@@ -21669,7 +21669,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   }
 
   private async updateSharedFilesystemGrants(request: Request): Promise<Response> {
-    const body = await request.json<{ tenantId?: string; spaceId?: string; instanceId?: string; approvedBy?: string; grants?: unknown }>()
+    const body = await request.clone().json<{ tenantId?: string; spaceId?: string; instanceId?: string; approvedBy?: string; grants?: unknown }>()
       .catch((): { tenantId?: string; spaceId?: string; instanceId?: string; approvedBy?: string; grants?: unknown } => ({}));
     if (!body.tenantId || !body.spaceId || !body.instanceId || !body.approvedBy
       || !await verifyInternalRequest(request, body.tenantId, this.env.PLATFORM_SECRET))
@@ -21790,7 +21790,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   private async setExtensionInstallationBudget(request: Request): Promise<Response> {
     let body: Record<string, unknown>;
-    try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(await readBoundedRequestBytes(request, 16 * 1024))) as Record<string, unknown>; }
+    try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(await readBoundedRequestBytes(request.clone() as Request, 16 * 1024))) as Record<string, unknown>; }
     catch { return Response.json({ error_code: "extension_resource_budget_request_invalid" }, { status: 400 }); }
     const tenantId = typeof body.tenantId === "string" ? body.tenantId : "", spaceId = typeof body.spaceId === "string" ? body.spaceId : "";
     const projectId = typeof body.projectId === "string" ? body.projectId : "", instanceId = typeof body.instanceId === "string" ? body.instanceId : "";
@@ -21854,7 +21854,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   private async mutateExtensionResourceGrant(request: Request, action: "approved" | "revoked"): Promise<Response> {
     let body: { tenantId?: unknown; spaceId?: unknown; projectId?: unknown; instanceId?: unknown; requirementId?: unknown;
       actorId?: unknown; expectedRevision?: unknown; operations?: unknown; tables?: unknown };
-    try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(await readBoundedRequestBytes(request, 32 * 1024))) as typeof body; }
+    try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(await readBoundedRequestBytes(request.clone() as Request, 32 * 1024))) as typeof body; }
     catch { return Response.json({ error_code: "extension_resource_grant_request_invalid" }, { status: 400 }); }
     const tenantId = typeof body.tenantId === "string" ? body.tenantId : "", spaceId = typeof body.spaceId === "string" ? body.spaceId : "";
     const projectId = typeof body.projectId === "string" ? body.projectId : "", instanceId = typeof body.instanceId === "string" ? body.instanceId : "";
@@ -21972,7 +21972,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   private async claimExtensionResourceOperation(request: Request): Promise<Response> {
     let body: Record<string, unknown>;
-    try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(await readBoundedRequestBytes(request, 16 * 1024))) as Record<string, unknown>; }
+    try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(await readBoundedRequestBytes(request.clone() as Request, 16 * 1024))) as Record<string, unknown>; }
     catch { return Response.json({ error_code: "extension_resource_operation_request_invalid" }, { status: 400 }); }
     const tenantId = typeof body.tenantId === "string" ? body.tenantId : "", spaceId = typeof body.spaceId === "string" ? body.spaceId : "";
     const projectId = typeof body.projectId === "string" ? body.projectId : "", instanceId = typeof body.instanceId === "string" ? body.instanceId : "";
@@ -22077,7 +22077,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   private async executeExtensionObjectOperation(request: Request): Promise<Response> {
     let body: Record<string, unknown>;
-    try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(await readBoundedRequestBytes(request, 256 * 1024))) as Record<string, unknown>; }
+    try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(await readBoundedRequestBytes(request.clone() as Request, 256 * 1024))) as Record<string, unknown>; }
     catch (error) { return Response.json({ error_code: error instanceof RequestBodyTooLargeError ? "extension_object_request_too_large" : "extension_object_request_invalid" },
       { status: error instanceof RequestBodyTooLargeError ? 413 : 400 }); }
     const tenantId = typeof body.tenantId === "string" ? body.tenantId : "", spaceId = typeof body.spaceId === "string" ? body.spaceId : "";
@@ -22245,7 +22245,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   private async releaseExtensionResourceOperation(request: Request): Promise<Response> {
     let body: { tenantId?: unknown; spaceId?: unknown; projectId?: unknown; instanceId?: unknown; leaseId?: unknown };
-    try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(await readBoundedRequestBytes(request, 8 * 1024))) as typeof body; }
+    try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(await readBoundedRequestBytes(request.clone() as Request, 8 * 1024))) as typeof body; }
     catch { return Response.json({ error_code: "extension_resource_operation_request_invalid" }, { status: 400 }); }
     const tenantId = typeof body.tenantId === "string" ? body.tenantId : "", spaceId = typeof body.spaceId === "string" ? body.spaceId : "";
     const projectId = typeof body.projectId === "string" ? body.projectId : "", instanceId = typeof body.instanceId === "string" ? body.instanceId : "";
@@ -22333,7 +22333,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   }
 
   private async updateExtensionProjectKnowledgeGrants(request: Request): Promise<Response> {
-    const body = await request.json<{ tenantId?: unknown; spaceId?: unknown; projectId?: unknown; instanceId?: unknown; actorId?: unknown; expectedRevision?: unknown; publicationIds?: unknown; publicationRevisions?: unknown }>()
+    const body = await request.clone().json<{ tenantId?: unknown; spaceId?: unknown; projectId?: unknown; instanceId?: unknown; actorId?: unknown; expectedRevision?: unknown; publicationIds?: unknown; publicationRevisions?: unknown }>()
       .catch(() => ({} as { tenantId?: unknown; spaceId?: unknown; projectId?: unknown; instanceId?: unknown; actorId?: unknown; expectedRevision?: unknown; publicationIds?: unknown; publicationRevisions?: unknown }));
     if (typeof body.tenantId !== "string" || !body.tenantId || typeof body.spaceId !== "string" || !body.spaceId
       || typeof body.projectId !== "string" || !body.projectId || typeof body.instanceId !== "string" || !body.instanceId
@@ -22858,7 +22858,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   /** Activate a staged, signed bundle only after its host runtime primitives initialize. */
   private async activateExtensionInstallation(request: Request): Promise<Response> {
-    const body = await request.json<{ installationId?: string; extensionId?: string; version?: string; artifactSha256?: string;
+    const body = await request.clone().json<{ installationId?: string; extensionId?: string; version?: string; artifactSha256?: string;
       tenantId?: string; spaceId?: string; scope?: string; projectId?: string; userId?: string; projectUpdateRequestId?: string }>().catch(() => ({} as { installationId?: string; extensionId?: string; version?: string; artifactSha256?: string;
         tenantId?: string; spaceId?: string; scope?: string; projectId?: string; userId?: string; projectUpdateRequestId?: string }));
     if (!body.installationId || !body.extensionId || !body.version || !/^[a-f0-9]{64}$/.test(body.artifactSha256 ?? "")
@@ -22944,7 +22944,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   }
 
   private async abortStagedExtensionInstallation(request: Request): Promise<Response> {
-    const body = await request.json<{ installationId?: string; tenantId?: string; spaceId?: string; scope?: string; projectId?: string; userId?: string;
+    const body = await request.clone().json<{ installationId?: string; tenantId?: string; spaceId?: string; scope?: string; projectId?: string; userId?: string;
       projectUpdateRequestId?: string }>()
       .catch(() => ({} as { installationId?: string; tenantId?: string; spaceId?: string; scope?: string; projectId?: string; userId?: string;
         projectUpdateRequestId?: string }));
@@ -23039,7 +23039,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   }
 
   private async revokeExtensionPublisher(request: Request): Promise<Response> {
-    const body = await request.json<{ tenantId?: unknown; spaceId?: unknown; keyId?: unknown; actorId?: unknown }>()
+    const body = await request.clone().json<{ tenantId?: unknown; spaceId?: unknown; keyId?: unknown; actorId?: unknown }>()
       .catch(() => ({} as { tenantId?: unknown; spaceId?: unknown; keyId?: unknown; actorId?: unknown }));
     if (typeof body.tenantId !== "string" || !body.tenantId
       || typeof body.spaceId !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(body.spaceId)
@@ -23228,7 +23228,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     type ImportBody = { tenantId?: unknown; spaceId?: unknown; importedBy?: unknown; extensionId?: unknown; version?: unknown;
       manifestJson?: unknown; artifactSha256?: unknown; publisherId?: unknown; publisherKeyId?: unknown; publisherSignature?: unknown;
       publisherPayloadSha256?: unknown };
-    const body: ImportBody = await request.json<ImportBody>().catch((): ImportBody => ({}));
+    const body: ImportBody = await request.clone().json<ImportBody>().catch((): ImportBody => ({}));
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
     if (!tenantId || body.tenantId !== tenantId || typeof body.spaceId !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(body.spaceId)
       || typeof body.importedBy !== "string" || !/^[A-Za-z0-9._:@-]{1,160}$/.test(body.importedBy)

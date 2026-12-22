@@ -1,4 +1,4 @@
-import { readBoundedRequestText, verifyInternalRequest } from "@naelao/http";
+import { readBoundedRequestText, verifyInternalRequest, signInternalRequest } from "@naelao/http";
 import { Agent } from "agents";
 import { withVoice } from "agents/voice";
 import type { AgentsEnv } from "../index.js";
@@ -126,11 +126,11 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
   private async loadPreferences(ticket: OwnerVoiceTicket): Promise<AssistantVoicePreferences | null> {
     const query = new URLSearchParams(ticket.projectId ? { project_id: ticket.projectId } : {});
     const url = `http://spaces/spaces/${encodeURIComponent(ticket.spaceId)}/assistant-voice${query.size ? `?${query}` : ""}`;
-    const response = await this.env.SPACES_WORKER.fetch(new Request(url, { headers: {
+    const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(url, { headers: {
       "x-naelao-tenant-id": ticket.tenantId, "x-naelao-user-id": ticket.userId,
       "x-naelao-role": ticket.callerRole,
       "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, ticket.tenantId),
-    } }));
+    } }), this.env.PLATFORM_SECRET));
     if (!response.ok) return null;
     const settings = await readBoundedResponseJson<AssistantVoiceSettings>(response, 64 * 1024);
     const preferences = settings.preferences;

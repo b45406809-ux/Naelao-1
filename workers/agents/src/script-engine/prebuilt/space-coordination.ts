@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson, readBoundedResponseText } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, readBoundedResponseText, signInternalRequest } from "@naelao/http";
 import type { ScriptEngineEnv } from "../types.js";
 import type { PrebuiltOpContext, PrebuiltScript } from "./index.js";
 
@@ -38,7 +38,7 @@ export async function readVisibleSpaceCoordinationFacts(
   const query = new URLSearchParams();
   if (cursor) query.set("after", cursor);
   const url = `/spaces/${encodeURIComponent(env.spaceId)}/coordination-registry/v2${cursor ? `?${query.toString()}` : ""}`;
-  const response = await env.spacesWorker.fetch(new Request(`http://spaces-worker${url}`, {
+  const response = await env.spacesWorker.fetch(await signInternalRequest(new Request(`http://spaces-worker${url}`, {
     headers: {
       "x-naelao-tenant-id": env.tenantId,
       "x-naelao-user-id": env.userId,
@@ -47,7 +47,7 @@ export async function readVisibleSpaceCoordinationFacts(
       "x-naelao-role": env.callerRole,
       "x-naelao-internal-token": await mintInternalToken(env.platformSecret, env.tenantId),
     },
-  }));
+  }), env.platformSecret));
   if (!response.ok) {
     await readBoundedResponseText(response, 2 * 1024).catch(() => "");
     throw new Error(`space_coordination_unavailable_${response.status}`);

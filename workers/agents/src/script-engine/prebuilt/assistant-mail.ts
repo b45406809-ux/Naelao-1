@@ -1,5 +1,5 @@
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 export async function callAssistantCommunication(
   ctx: PrebuiltOpContext,
   action: string,
@@ -8,7 +8,7 @@ export async function callAssistantCommunication(
   if (!ctx.env.userId || !ctx.env.agentsWorker || ctx.env.airGappedOnly)
     throw new Error("assistant_mail_authorized_actor_required");
   const response = await ctx.env.agentsWorker.fetch(
-    new Request("http://agents/internal/assistant-communications", {
+    await signInternalRequest(new Request("http://agents/internal/assistant-communications", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -26,7 +26,7 @@ export async function callAssistantCommunication(
         spaceId: ctx.env.spaceId,
         projectId: ctx.env.projectId ?? null,
       }),
-    })
+    }), ctx.env.platformSecret ?? "")
   );
   const result = await response.json<Record<string, unknown>>();
   if (!response.ok)

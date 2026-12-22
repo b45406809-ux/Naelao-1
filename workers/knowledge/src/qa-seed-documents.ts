@@ -2,7 +2,7 @@
 // `POST /spaces/:spaceId/kb/documents` handler (validation, sanitizing, idempotency claim, ingestion
 // dispatch), and cleanup goes through `DELETE /spaces/:spaceId/kb/documents/:docId` (the durable deletion
 // ledger). This module only admits the QA request, names the batch, and replays rows into those routes.
-import { isQaLabTenant, mintInternalToken, readBoundedRequestText, verifyQaSeedRequest } from "@naelao/http";
+import { isQaLabTenant, mintInternalToken, readBoundedRequestText, verifyQaSeedRequest, signInternalRequest } from "@naelao/http";
 
 export interface QaKnowledgeSeedEnv {
   ENVIRONMENT: string;
@@ -48,12 +48,12 @@ async function admit(request: Request, env: QaKnowledgeSeedEnv, spaceId: unknown
 }
 
 async function productRequest(env: QaKnowledgeSeedEnv, tenantId: string, method: string, path: string, body?: unknown) {
-  return new Request(`https://knowledge-worker${path}`, {
+  return await signInternalRequest(new Request(`https://knowledge-worker${path}`, {
     method,
     headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  }), env.PLATFORM_SECRET);
 }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });

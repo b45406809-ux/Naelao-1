@@ -1,6 +1,6 @@
 import { validateMarketplacePricing, type MarketplacePricingModel } from "@naelao/billing-core";
 import { executionProfileCreditsPerHour, isExecutionProfileName, minimumPlanForExecutionProfile } from "@naelao/entitlements";
-import { errorResponse, mintInternalToken, parseBoundedInteger, requestId, requireInternalHmac, readBoundedRequestText, RequestBodyTooLargeError } from "@naelao/http";
+import { errorResponse, mintInternalToken, parseBoundedInteger, requestId, requireInternalHmac, readBoundedRequestText, RequestBodyTooLargeError, signInternalRequest } from "@naelao/http";
 import { verifyArtifactCertificate, type ConformanceCertificate } from "@naelao/security";
 import { Hono } from "hono";
 import { buildListingSearch } from "./listing-search.js";
@@ -341,12 +341,12 @@ app.post("/v1/marketplace/:id/license-checkout", async c => {
   if (listing.price_cents <= 0) return c.json({ error_code: "license_not_required" }, 409);
   if (!await certifiedListing(c.env, listing)) return c.json({ error_code: "conformance_certificate_invalid" }, 422);
   if (listing.developer_user_id === userId) return c.json({ error_code: "self_purchase_not_allowed" }, 409);
-  const response = await c.env.BILLING_WORKER.fetch(new Request("http://billing/internal/marketplace/license-checkout", {
+  const response = await c.env.BILLING_WORKER.fetch(await signInternalRequest(new Request("http://billing/internal/marketplace/license-checkout", {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
     body: JSON.stringify({ listing_id: listing.id, buyer_tenant_id: tenantId,
       success_url: new URL(`/listing/${encodeURIComponent(listing.id)}?license=complete`, marketplaceOrigin).toString() }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": "application/json" } });
 });
 // Forks keep the certified source immutable. Activation creates tenant-local project state.

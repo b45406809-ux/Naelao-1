@@ -3,7 +3,7 @@
 // Project's existing `project_main_runtime_profiles` row through the Agents owner route (same plan, image-eligibility and
 // size checks and audit as the settings UI), and the existing allocation admission and meter bill whatever that row names.
 // Builders can name only an eligible approved image profile id; packages and setup scripts are rejected by the SDK validator.
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import { admitTemplateRuntimeSize, isExecutionProfileName, EXECUTION_PROFILE_NAMES, executionProfileCreditsPerHour, minimumPlanForExecutionProfile, type ExecutionProfileName } from "@naelao/entitlements";
 import { validateTemplateProjectRuntime, type SpaceBlueprint, type TemplateProjectRuntime } from "@naelao/agent-sdk";
 
@@ -111,12 +111,12 @@ export async function applyTemplateRuntimeProfiles(env: TemplateRuntimeEnv, call
     const result = { project_id: selection.projectId, project_label: selection.label, image_profile: selection.imageProfile, size_profile: selection.sizeProfile };
     if (!env.AGENTS_WORKER) { results.push({ ...result, status: "retry_required", error_code: "runtime_profile_unavailable" }); continue; }
     try {
-      const response = await env.AGENTS_WORKER.fetch(new Request(`http://agents/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(selection.projectId)}/main-runtime-profile`, {
+      const response = await env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(`http://agents/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(selection.projectId)}/main-runtime-profile`, {
         method: "PUT",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": caller.tenantId, "x-naelao-user-id": caller.userId, "x-naelao-role": caller.role,
           "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, caller.tenantId) },
         body: JSON.stringify({ profile: selection.sizeProfile, image_profile_id: selection.imageProfile, expected_version: 0 }),
-      }));
+      }), env.PLATFORM_SECRET));
       if (response.ok) { results.push({ ...result, status: "applied" }); continue; }
       const body = await response.json<{ error_code?: string }>().catch(() => ({} as { error_code?: string }));
       results.push({ ...result, status: "retry_required", error_code: body.error_code ?? `status_${response.status}` });

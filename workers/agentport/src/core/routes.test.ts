@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
-import { mintInternalToken, verifyInternalToken } from "@naelao/http";
+import { mintInternalToken, verifyInternalRequest } from "@naelao/http";
 import { verifyAgentCredentialLocal } from "./identity.js";
 import { agentPortRoutes } from "./routes.js";
 import { deliverEventNotifications, eventWebhookSignature } from "../notifications.js";
@@ -553,7 +553,7 @@ describe("AgentPort internal registry API", () => {
     // The tenant key was created once through the internal HMAC route; it is sealed in D1 and never appears in a response or plaintext column.
     expect(naelao.tenantCreates).toHaveLength(1);
     expect(naelao.tenantCreates[0]).toMatchObject({ tenant: "agentport-tenant-a", body: { scopes: ["inboxes:read", "inboxes:write", "messages:send", "webhooks:write"] } });
-    expect(await verifyInternalToken(naelao.tenantCreates[0]!.token, "agentport-tenant-a", secret)).toBe(true);
+    expect(await verifyInternalRequest(naelao.tenantCreates[0]!.request.clone(), "agentport-tenant-a", secret)).toBe(true);
     const sealedKey = db.prepare("SELECT * FROM agentport_naelao_email_tenants WHERE tenant_id='tenant-a'").get() as Record<string, string>;
     expect(sealedKey.key_ciphertext).toBeTruthy();
     expect(JSON.stringify(sealedKey)).not.toContain(naelao.apiKey);
@@ -654,18 +654,18 @@ function fakeNaelaoEmail() {
   type Scripted = { status: number; body: unknown } | undefined;
   const mode: { inbox?: Scripted; webhook?: Scripted; send?: Scripted } = {};
   const requests: Array<{ method: string; path: string; auth: string | null; idempotencyKey: string | null; body: unknown }> = [];
-  const tenantCreates: Array<{ tenant: string; token: string; body: { scopes: string[] } }> = [];
+  const tenantCreates: Array<{ tenant: string; request: Request; body: { scopes: string[] } }> = [];
   const inboxes: Array<{ id: string; address: string }> = [];
   const sends: Array<{ inboxId: string; body: unknown }> = [];
   const replay = new Map<string, { status: number; body: unknown }>();
   const res = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const binding = { fetch: async (input: Request) => {
-    const url = new URL(input.url); const raw = await input.text(); const body = raw ? JSON.parse(raw) : undefined;
+    const url = new URL(input.url); const original = input.clone() as Request; const raw = await input.text(); const body = raw ? JSON.parse(raw) : undefined;
     const auth = input.headers.get("authorization"); const idem = input.headers.get("idempotency-key");
     requests.push({ method: input.method, path: url.pathname, auth, idempotencyKey: idem, body });
     if (url.pathname === "/internal/v1/tenants") {
       if (tenantCreates.length) return res(409, { error_code: "tenant_exists" });
-      tenantCreates.push({ tenant: input.headers.get("x-naelao-tenant-id")!, token: input.headers.get("x-naelao-internal-token")!, body });
+      tenantCreates.push({ tenant: input.headers.get("x-naelao-tenant-id")!, request: original, body });
       return res(201, { data: { tenant_id: input.headers.get("x-naelao-tenant-id"), api_key: apiKey, scopes: body.scopes } });
     }
     if (auth !== `Bearer ${apiKey}`) return res(401, { error_code: "unauthorized" });

@@ -1,5 +1,5 @@
 import type { WorkflowStep } from "cloudflare:workers";
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import { TENANT_ERASURE_TABLES } from "./erasure-table-policy.js";
 
 const MAX_DOCUMENT_CHUNKS = 12_000;
@@ -439,10 +439,10 @@ export async function eraseNaelaoEmailForOrg(input: {
   }
   let objectsDeleted = 0;
   for (let round = 1; round <= (input.maxRounds ?? 200); round++) {
-    const response = await input.emailWorker.fetch(new Request("https://email.internal/internal/v1/erasure/org", {
+    const response = await input.emailWorker.fetch(await signInternalRequest(new Request("https://email.internal/internal/v1/erasure/org", {
       method: "POST", headers: { "x-naelao-tenant-id": input.orgId,
         "x-naelao-internal-token": await mintInternalToken(input.platformSecret, input.orgId) },
-    }));
+    }), input.platformSecret));
     if (!response.ok) throw new Error(`Naelao Email erasure failed with status ${response.status}`);
     const body = await readBoundedResponseJson<{ data?: { complete?: boolean; objectsDeleted?: number } }>(response, 4_096);
     objectsDeleted += body.data?.objectsDeleted ?? 0;
@@ -548,11 +548,11 @@ export async function eraseSpaceDurableState(input: {
     throw new Error("Invalid SpaceDO erasure scope");
   }
   const token = await mintInternalToken(input.platformSecret, input.tenantId);
-  const response = await input.spacesWorker.fetch(new Request(
+  const response = await input.spacesWorker.fetch(await signInternalRequest(new Request(
     `http://spaces/internal/tenant/${encodeURIComponent(input.tenantId)}/spaces/${encodeURIComponent(input.spaceId)}/data-erasure`,
     { method: "DELETE", headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId, "x-naelao-internal-token": token },
       body: JSON.stringify({ request_id: input.requestId }) },
-  ));
+  ), input.platformSecret));
   if (!response.ok) throw new Error(`SpaceDO erasure failed with status ${response.status}`);
   const result = await readBoundedResponseJson<{ erased?: unknown; tenant_id?: unknown; space_id?: unknown; request_id?: unknown; replayed?: unknown }>(response, 8 * 1024);
   if (result.erased !== true || result.tenant_id !== input.tenantId || result.space_id !== input.spaceId || result.request_id !== input.requestId) {
@@ -639,10 +639,10 @@ export async function invalidateSpaceKnowledgeCaches(input: {
   knowledgeWorker: Fetcher;
 }): Promise<{ cleanupPending: boolean; status: "not_started" | "pending" | "complete" }> {
   const token = await mintInternalToken(input.platformSecret, input.tenantId);
-  const response = await input.knowledgeWorker.fetch(new Request(
+  const response = await input.knowledgeWorker.fetch(await signInternalRequest(new Request(
     `http://knowledge-worker/internal/semantic-cache?spaceId=${encodeURIComponent(input.spaceId)}&requestId=${encodeURIComponent(input.requestId)}`,
     { method: "DELETE", headers: { "x-naelao-tenant-id": input.tenantId, "x-naelao-internal-token": token } },
-  ));
+  ), input.platformSecret));
   if (!response.ok) throw new Error(`Knowledge cache erasure failed with status ${response.status}`);
   const result = await readBoundedResponseJson<{ cleanup_pending?: unknown; cache_cleanup_status?: unknown }>(response, 8 * 1024);
   const status = result.cache_cleanup_status;

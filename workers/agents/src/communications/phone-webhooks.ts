@@ -10,11 +10,7 @@ import {
   liveCodeHash,
   type LiveCall,
 } from "./live-calls.js";
-import {
-  mintInternalToken,
-  readBoundedResponseJson,
-  readBoundedRequestText,
-} from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, readBoundedRequestText, signInternalRequest } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
 import type { AgentsEnv } from "../index.js";
 import {
@@ -411,7 +407,7 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
           if (!quota.meta.changes) return reject();
           let settingsRevision: number | null;
           try {
-            const pinned = await c.env.AGENTS_WORKER.fetch(new Request("http://agents/internal/phone-extension-dispatch", {
+            const pinned = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
               method: "POST",
               headers: {
                 "content-type": "application/json",
@@ -420,7 +416,7 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
               },
               body: JSON.stringify({ spaceId: identity.space_id, bindingId: binding.id, pinCall: true,
                 expectedInstallationId: configuredHandler!.installation_id, expectedHandlerSha256: configuredHandler!.handler_sha256 }),
-            }));
+            }), c.env.PLATFORM_SECRET));
             const result = await readBoundedResponseJson<{ settings_revision?: unknown }>(pinned, 8_192);
             if (!pinned.ok || !(result.settings_revision === null
               || Number.isSafeInteger(result.settings_revision) && Number(result.settings_revision) >= 0)) return reject();
@@ -453,7 +449,7 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
         const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(callbackToken));
         const eventHash = Array.from(new Uint8Array(digest).slice(0, 12), byte => byte.toString(16).padStart(2, "0")).join("");
         const dispatched = await c.env.AGENTS_WORKER.fetch(
-          new Request("http://agents/internal/phone-extension-dispatch", {
+          await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
             method: "POST",
             headers: {
               "content-type": "application/json",
@@ -475,7 +471,7 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
                 payload: { voice_event: voiceEvent, provider: "twilio", caller: from, ...(digits ? { digits } : {}), ...(speech ? { speech } : {}), ...(confidence !== undefined ? { confidence } : {}) },
               },
             }),
-          })
+          }), c.env.PLATFORM_SECRET)
         );
         if (!dispatched.ok) return reject();
         try {
@@ -580,14 +576,14 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
           .run();
       }
       if (binding.purpose === "extension") {
-        const dispatched = await c.env.AGENTS_WORKER.fetch(new Request("http://agents/internal/phone-extension-dispatch", {
+        const dispatched = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
           method: "POST", headers: {
             "content-type": "application/json", "x-naelao-tenant-id": identity.tenant_id,
             "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenant_id),
           },
           body: JSON.stringify({ spaceId: identity.space_id, bindingId: binding.id,
             event: { id: sid, type: "message.received", payload: { caller: from, text: incomingText, media } } }),
-        }));
+        }), c.env.PLATFORM_SECRET));
         if (!dispatched.ok) {
           await c.env.PLATFORM_DB.prepare("UPDATE assistant_phone_events SET status='extension_failed' WHERE id=? AND binding_id=?").bind(sid, binding.id).run();
           return response("");

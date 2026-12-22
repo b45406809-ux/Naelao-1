@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 export async function verifyHeartbeatSession(
   worker: Fetcher,
   secret: string,
@@ -13,14 +13,14 @@ export async function verifyHeartbeatSession(
   let session: { id: string; metadata?: string | Record<string, unknown> };
   try {
     const response = await worker.fetch(
-      new Request(
+      await signInternalRequest(new Request(
         `http://spaces/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}`,
         { headers: {
           "x-naelao-tenant-id": tenantId,
           ...(actorId ? { "x-naelao-user-id": actorId } : {}),
           "x-naelao-internal-token": await mintInternalToken(secret, tenantId),
         } }
-      )
+      ), secret)
     );
     if (!response.ok) throw new Error("heartbeat_session_unavailable");
     session = await readBoundedResponseJson(response, 16384);

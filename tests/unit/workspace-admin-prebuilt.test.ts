@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { workspaceAdmin } from "../../workers/agents/src/script-engine/prebuilt/workspace-admin.js";
-import { verifyInternalToken } from "@naelao/http";
+import { verifyInternalRequest } from "@naelao/http";
 import type { ScriptEngineEnv } from "../../workers/agents/src/script-engine/types.js";
 
 // Generic workspace administration lets the Space Assistant scaffold projects —
@@ -18,6 +18,7 @@ function makeEnv(calls: Call[], responder?: (call: Call) => unknown): ScriptEngi
       const req = typeof reqInput === "string" ? new Request(reqInput, init) : reqInput;
       const headers: Record<string, string> = {};
       req.headers.forEach((v, k) => { headers[k] = v; });
+      Object.defineProperty(headers, "request", { value: req.clone() });
       const body = await req.clone().json().catch(() => null);
       const call: Call = { method: req.method, url: req.url, headers, body };
       calls.push(call);
@@ -46,7 +47,7 @@ describe("workspace-admin prebuilt", () => {
     expect(calls[0]!.method).toBe("GET");
     expect(calls[0]!.url).toContain("/spaces/space-1/projects");
     const token = calls[0]!.headers["x-naelao-internal-token"];
-    expect(await verifyInternalToken(token, "tenant-1", PLATFORM_SECRET)).toBe(true);
+    expect(await verifyInternalRequest((calls[0]!.headers as unknown as { request: Request }).request.clone(), "tenant-1", PLATFORM_SECRET)).toBe(true);
     expect(result).toEqual({ data: [{ id: "proj-1", name: "Inbox" }] });
   });
 
@@ -85,7 +86,7 @@ describe("workspace-admin prebuilt", () => {
       expect(calls[0]!.method).toBe("POST");
       expect(calls[0]!.url).toContain("/spaces/space-1/projects");
       expect(calls[0]!.body).toEqual({ name: "Q3 Marketing", description: "campaign planning" });
-      expect(await verifyInternalToken(calls[0]!.headers["x-naelao-internal-token"], "tenant-1", PLATFORM_SECRET)).toBe(true);
+      expect(await verifyInternalRequest((calls[0]!.headers as unknown as { request: Request }).request.clone(), "tenant-1", PLATFORM_SECRET)).toBe(true);
     });
 
     it("requires a human owner and rejects legacy visibility options", async () => {

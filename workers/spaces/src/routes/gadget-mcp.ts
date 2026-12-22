@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import type { Env } from "../index.js";
 import { gadgetActorId } from "../do/MicroAppDO.js";
 import { getDOName } from "@naelao/crypto";
-import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, requireInternalHmac, resignForwardedRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, requireInternalHmac, resignForwardedRequest, signInternalRequest } from "@naelao/http";
 
 const MAX_GADGET_REQUEST_BYTES = 1024 * 1024;
 const MAX_CANVAS_GADGET_RESPONSE_BYTES = 512 * 1024;
@@ -48,10 +48,10 @@ export async function extensionRuntimeWork(env: Env, input: { action: "acquire" 
   if (!env.SPACE_DO) return { errorCode: "extension_runtime_work_unavailable" };
   try {
     const id = env.SPACE_DO.idFromName(await getDOName("space", input.spaceId, input.tenantId, env.PLATFORM_SECRET));
-    const response = await env.SPACE_DO.get(id).fetch(new Request("http://space-do/extension-runtime-work", {
-      method: "POST", headers: { "content-type": "application/json", "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId) },
+    const response = await env.SPACE_DO.get(id).fetch(await signInternalRequest(new Request("http://space-do/extension-runtime-work", {
+      method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId) },
       body: JSON.stringify({ ...input, instanceId: input.installationId }),
-    }));
+    }), env.PLATFORM_SECRET));
     const result = await readBoundedResponseJson<{ acquired?: unknown; error_code?: unknown }>(response, 8 * 1024)
       .catch(() => ({} as { acquired?: unknown; error_code?: unknown }));
     return { acquired: response.ok && result.acquired === true,
@@ -250,11 +250,11 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     if (!c.env.SPACE_DO || !c.env.AGENTS_WORKER) return c.json({ error_code: "phone_dashboard_unavailable" }, 503);
 
     try {
-      const phoneStatus = await c.env.AGENTS_WORKER.fetch(new Request(
+      const phoneStatus = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(
         `http://agents/spaces/${encodeURIComponent(spaceId)}/assistant-communications?action=phone-status`,
         { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-role": role,
           "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }
-      ));
+      ), c.env.PLATFORM_SECRET));
       if (!phoneStatus.ok) return c.json({ error_code: phoneStatus.status === 403 ? "phone_dashboard_forbidden" : "phone_dashboard_data_unavailable" }, phoneStatus.status === 403 ? 403 : 503);
       const status = await readBoundedResponseJson<{
         extension_lines?: Array<{ id?: unknown; provider?: unknown; phone_number?: unknown; installation_id?: unknown; status?: unknown; handler_status?: unknown; speech_input_allowed?: unknown }>;
@@ -309,14 +309,14 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
         const call = recentTwilioCalls.find(item => item.call_sid === requestedCallSid
           && item.installation_id === runtime.installationId && item.binding_id && item.handler_sha256);
         if (!call || call.call_sid === null || typeof call.handler_sha256 !== "string") return c.json({ error_code: "phone_call_not_found" }, 404);
-        const costResponse = await c.env.AGENTS_WORKER.fetch(new Request(
+        const costResponse = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(
           `http://agents/spaces/${encodeURIComponent(spaceId)}/assistant-communications?action=phone-twilio-cost`,
           { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
               "x-naelao-user-id": userId, "x-naelao-role": role,
               "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
             body: JSON.stringify({ id: call.call_sid, binding_id: call.binding_id, extension_call: true, confirm: true,
               extension_installation_id: runtime.installationId, handler_sha256: call.handler_sha256 }) }
-        ));
+        ), c.env.PLATFORM_SECRET));
         if (!costResponse.ok) return c.json({ error_code: costResponse.status === 403 ? "phone_dashboard_forbidden" : "phone_cost_unavailable" },
           costResponse.status === 403 ? 403 : 503);
         const cost = await readBoundedResponseJson<{ status?: unknown; amount?: unknown; currency?: unknown; provenance?: unknown }>(costResponse, 8 * 1024);
@@ -615,7 +615,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     const spaceDo = c.env.SPACE_DO.get(spaceDoId);
     const installationUrl = new URL("http://space-do/workflow-installation");
     installationUrl.search = new URLSearchParams({ instance_id: installationId, tenant_id: tenantId, space_id: spaceId }).toString();
-    const installedResponse = await spaceDo.fetch(new Request(installationUrl, { headers: { "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }));
+    const installedResponse = await spaceDo.fetch(await signInternalRequest(new Request(installationUrl, { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }), c.env.PLATFORM_SECRET));
     if (!installedResponse.ok) return c.json({ error_code: "extension_installation_unavailable" }, installedResponse.status === 404 ? 404 : 503);
     const installed = await installedResponse.json<{
       instance?: { instance_id?: string; tenant_id?: string; space_id?: string; project_id?: string | null; instance_key?: string | null; scope?: string; status?: string };

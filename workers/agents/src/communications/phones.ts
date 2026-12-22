@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
 import type { AgentsEnv } from "../index.js";
 import { verifyExtensionArtifactSet } from "../workflows/workflow-host.js";
@@ -1233,7 +1233,7 @@ export async function handlePhoneAction(
     // Verify credentials against a bounded harmless account resource before storing.
     await phoneProvider(credentials, "IncomingPhoneNumbers.json");
     const r = await env.CREDENTIALS_WORKER.fetch(
-      new Request(
+      await signInternalRequest(new Request(
         `http://credentials/spaces/${encodeURIComponent(scope.spaceId)}/credentials`,
         {
           method: "POST",
@@ -1254,7 +1254,7 @@ export async function handlePhoneAction(
             description: "Scoped assistant telephone provider credentials",
           }),
         }
-      )
+      ), env.PLATFORM_SECRET)
     );
     if (!r.ok) throw new Error("credential_store_failed");
     return { configured: true };
@@ -1719,7 +1719,7 @@ export async function handlePhoneAction(
       .run();
     try {
       const r = await env.AGENTS_WORKER.fetch(
-        new Request("http://agents/internal/phone-extension-dispatch", {
+        await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -1734,7 +1734,7 @@ export async function handlePhoneAction(
             spaceId: scope.spaceId,
             validateOnly: true,
           }),
-        })
+        }), env.PLATFORM_SECRET)
       );
       if (!r.ok || (await r.json<{ valid?: boolean }>()).valid !== true)
         throw new Error("phone_extension_validation_failed");
@@ -1797,7 +1797,7 @@ export async function handlePhoneAction(
       || eventType === "call.digits" && body.input !== undefined
       || (eventType === "call.speech" || eventType === "transcript.final") && body.digits !== undefined)
       throw new Error("phone_simulation_input_invalid");
-    const r = await env.AGENTS_WORKER.fetch(new Request("http://agents/internal/phone-extension-test", {
+    const r = await env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-test", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -1807,7 +1807,7 @@ export async function handlePhoneAction(
       body: JSON.stringify({ bindingId: binding.id, spaceId: scope.spaceId, eventType,
         ...(settingsSource === "draft" ? { settingsSource } : {}),
         ...(eventType === "call.speech" || eventType === "transcript.final" ? { input } : {}), ...(eventType === "call.digits" ? { digits } : {}) }),
-    }));
+    }), env.PLATFORM_SECRET));
     if (!r.ok) {
       const result = await r.json<{ error_code?: string }>().catch(() => ({} as { error_code?: string }));
       throw new Error(result.error_code ?? "phone_simulation_unavailable");
