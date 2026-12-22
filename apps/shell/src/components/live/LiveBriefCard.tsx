@@ -2,6 +2,7 @@
 
 import { HtmlPreviewFrame } from "@/components/HtmlPreviewFrame";
 import { Markdown } from "@/components/Markdown";
+import { WorkspaceTimeline } from "@/components/WorkspaceTimeline";
 import {
   type WorkspaceFile,
   type WorkspaceFileContent,
@@ -133,6 +134,7 @@ export function LiveBriefCard({
     null
   );
   const [readError, setReadError] = React.useState(false);
+  const [history, setHistory] = React.useState(false);
   const credsRef = React.useRef(creds);
   credsRef.current = creds;
 
@@ -251,6 +253,14 @@ export function LiveBriefCard({
           <button
             type="button"
             className="lpb-chip"
+            aria-expanded={history}
+            onClick={() => setHistory((open) => !open)}
+          >
+            History
+          </button>
+          <button
+            type="button"
+            className="lpb-chip"
             disabled={!shown?.content}
             onClick={() => shown && download(shown)}
           >
@@ -259,6 +269,15 @@ export function LiveBriefCard({
         </span>
       </div>
       <div className="lpb-body">
+        {history ? (
+          <WorkspaceTimeline
+            key={current.path}
+            spaceId={spaceId}
+            projectId={projectId}
+            path={current.path}
+            session={creds}
+          />
+        ) : null}
         {readError ? (
           <p className="lpb-note">
             Couldn’t open this file. It may have just changed; it will reload
