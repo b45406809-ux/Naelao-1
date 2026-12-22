@@ -1,4 +1,4 @@
-export type DlpRule = "credit_card" | "ssn" | "private_key" | "openrouter_key";
+export type DlpRule = "credit_card" | "ssn" | "private_key" | "openrouter_key" | "aws_key" | "jwt" | "iban";
 
 export interface DlpFinding {
   rule: DlpRule;
@@ -25,6 +25,9 @@ const SSN = /\b\d{3}-\d{2}-\d{4}\b/g;
 const PRIVATE_KEY =
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
 const OPENROUTER_KEY = /\bsk-or-(?:v\d+-)?[A-Za-z0-9_-]{32,}/g;
+const AWS_ACCESS_KEY = /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g;
+const JWT = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{8,}/g;
+const IBAN_CANDIDATE = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g;
 const PAN_CANDIDATE = /(?:\d[ -]?){13,19}/g;
 const MAX_EGRESS_SCAN_CHARS = 1_000_000;
 const MAX_EGRESS_SCAN_DEPTH = 64;
@@ -47,10 +50,22 @@ export function isLuhnValid(value: string): boolean {
   return sum % 10 === 0;
 }
 
+/** ISO 13616 check: letters become two digits and the rearranged number is 1 modulo 97. */
+export function isIbanValid(value: string): boolean {
+  const compact = value.replace(/ /g, "");
+  if (compact.length < 15 || compact.length > 34) return false;
+  let remainder = 0;
+  for (const char of compact.slice(4) + compact.slice(0, 4))
+    for (const digit of String(parseInt(char, 36))) remainder = (remainder * 10 + Number(digit)) % 97;
+  return remainder === 1;
+}
+
 /** Recursively scrubs an egress payload without ever retaining the matched values in findings. */
 export function scanAndScrubEgress<T>(
   payload: T,
-  policy: "redact" | "block" = "redact"
+  policy: "redact" | "block" = "redact",
+  /** `strict` adds AWS keys, JWTs and IBANs, for requests a model wrote; business payloads legitimately carry them. */
+  options: { strict?: boolean } = {}
 ): DlpResult<T> {
   const counts = new Map<DlpRule, number>();
   const active = new WeakSet<object>();
@@ -75,6 +90,21 @@ export function scanAndScrubEgress<T>(
         hit("ssn");
         return "[REDACTED_SSN]";
       });
+      if (options.strict) {
+        text = text.replace(AWS_ACCESS_KEY, () => {
+          hit("aws_key");
+          return "[REDACTED_AWS_KEY]";
+        });
+        text = text.replace(JWT, () => {
+          hit("jwt");
+          return "[REDACTED_JWT]";
+        });
+        text = text.replace(IBAN_CANDIDATE, (candidate) => {
+          if (!isIbanValid(candidate)) return candidate;
+          hit("iban");
+          return "[REDACTED_IBAN]";
+        });
+      }
       text = text.replace(PAN_CANDIDATE, (candidate) => {
         if (!isLuhnValid(candidate)) return candidate;
         hit("credit_card");

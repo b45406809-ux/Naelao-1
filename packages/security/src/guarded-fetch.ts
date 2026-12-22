@@ -131,7 +131,7 @@ async function runGuardedFetch(
 
   // DLP: the outbound URL and body are scanned, and a finding blocks the request before any socket opens.
   const bodyText = bodyBytes.byteLength ? new TextDecoder().decode(bodyBytes) : "";
-  scanAndScrubEgress({ url: request.url, body: bodyText }, "block");
+  scanAndScrubEgress({ url: request.url, body: bodyText }, "block", { strict: true });
 
   let current = new URL(request.url);
   let redirects = 0;
