@@ -10,7 +10,7 @@ import { dynamicSandboxNamespace } from "../script-engine/dynamic-containers.js"
 import { sandboxInstanceName, workspaceBranchScope } from "../script-engine/sandbox-routing.js";
 import { containerWorkerConcurrency, validateContainerScope, type ContainerInvocationScope } from "../script-engine/container-policy.js";
 import { createBoardRun, noticeSignature, readSessionBoard, type BoardWriteOptions } from "../script-engine/session-activity-client.js";
-import { composeNotifications } from "../script-engine/session-notifications.js";
+import { boardRowsForRun, composeNotifications } from "../script-engine/session-notifications.js";
 import { buildRunDigest } from "../script-engine/run-digest.js";
 import { childFanout, issueDelegationContract, verifyDelegationContract, type DelegationContract } from "../script-engine/delegation-contract.js";
 import { BASH_HARNESS } from "../script-engine/prebuilt/code-exec.js";
@@ -8596,6 +8596,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           roleRank: () => engineEnv.memoryRoleRank?.value ?? 0,
           ...(body.workspaceBranch ? { branch: body.workspaceBranch } : {}) }
       : null;
+    const boardForRun = boardOptions ? async () => {
+      const rows = await readSessionBoard(boardOptions);
+      return rows ? boardRowsForRun(rows, { sessionId, shared: !!verifiedGroupExecution }) : null;
+    } : null;
     let boardTrace: TraceStep[] | undefined;
     const boardRun = boardOptions ? createBoardRun(boardOptions) : null;
     if (boardRun) this.keepAlive(boardRun.start());
@@ -8636,7 +8640,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     engineEnv.workerTokenBudget = typeof requestedWorkerBudget === "number" && Number.isSafeInteger(requestedWorkerBudget) && requestedWorkerBudget > 0
       ? Math.min(requestedWorkerBudget, MAX_SUB_AGENT_BUDGET_TOKENS)
       : getPlanLimits("free").max_worker_tokens;
-    if (boardOptions) engineEnv.projectSessionsRead = () => readSessionBoard(boardOptions);
+    if (boardForRun) engineEnv.projectSessionsRead = boardForRun;
     engineEnv.runId = runId;
     const executionController = new AbortController();
     this.executionControllers.set(runId, executionController);
@@ -9394,7 +9398,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       let boardNotice: string | undefined;
       if (boardOptions && !continuation?.goalResume) {
         try {
-          const rows = await readSessionBoard(boardOptions);
+          const rows = await boardForRun!();
           const text = rows ? composeNotifications({ rows, ownSessionId: sessionId, now: Date.now() }) : null;
           if (text) {
             const seenKey = `board_notice:${sessionId}`;

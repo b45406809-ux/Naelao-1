@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NOTICE_MAX_CHARS, NOTICE_MAX_LINES, composeNotifications, type NoticeRow } from "./session-notifications.js";
+import { boardRowsForRun, NOTICE_MAX_CHARS, NOTICE_MAX_LINES, composeNotifications, type NoticeRow } from "./session-notifications.js";
 
 const NOW = 10_000_000;
 const row = (over: Partial<NoticeRow> = {}): NoticeRow => ({ session_id: "abcdef123456", kind: "heartbeat", state: "running", goal_line: "Daily check",
@@ -8,7 +8,9 @@ const row = (over: Partial<NoticeRow> = {}): NoticeRow => ({ session_id: "abcdef
 describe("D07.P15.d.1 notification block", () => {
   it("says nothing when no other session is on the board", () => {
     expect(composeNotifications({ rows: [], ownSessionId: "me", now: NOW })).toBeNull();
-    expect(composeNotifications({ rows: [row({ session_id: "me" }), row({ own: true })], ownSessionId: "me", now: NOW })).toBeNull();
+    expect(composeNotifications({ rows: [row({ session_id: "me" })], ownSessionId: "me", now: NOW })).toBeNull();
+    // The reader's OTHER sessions are the point of the notice (five chats with one bot).
+    expect(composeNotifications({ rows: [row({ own: true })], ownSessionId: "me", now: NOW })).toContain("is running");
   });
   it("describes another session as quoted data, with its files", () => {
     const text = composeNotifications({ rows: [row()], ownSessionId: "me", now: NOW })!;
@@ -38,5 +40,15 @@ describe("D07.P15.d.1 notification block", () => {
     expect(text.split("\n").length).toBeLessThanOrEqual(NOTICE_MAX_LINES);
     expect(text.length).toBeLessThanOrEqual(NOTICE_MAX_CHARS);
     expect(text).toMatch(/\+\d+ more$/);
+  });
+});
+
+describe("boardRowsForRun", () => {
+  const rows = [row({ session_id: "me", own: true }), row({ session_id: "mine-private", own: true, private: true }),
+    row({ session_id: "mine-project", own: true }), row({ session_id: "theirs", private: true })];
+  const ids = (shared: boolean) => boardRowsForRun(rows, { sessionId: "me", shared }).map((r) => r.session_id);
+  it("drops only the current session, and the sender's private chats from a shared conversation", () => {
+    expect(ids(false)).toEqual(["mine-private", "mine-project", "theirs"]);
+    expect(ids(true)).toEqual(["mine-project", "theirs"]);
   });
 });

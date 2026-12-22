@@ -40,11 +40,12 @@ describe("project_journal.ask_session", () => {
     expect(result.summaries).toEqual(["new", "old"]);
     expect(result.touched_paths).toEqual(["a.ts"]);
   });
-  it("shows a private chat's state only, and never your own or an unknown session", async () => {
+  it("shows a private chat's state only, and never an unknown session", async () => {
     const priv = await ask({ session_id: "s-other-1", question: "q" }, ctx(env([row({ private: true })], [fabric("s-other-1", "secret", 1)]))) as
       { ok: boolean; private?: boolean; summaries: string[] };
     expect(priv).toMatchObject({ ok: true, private: true, summaries: [] });
-    expect(await ask({ session_id: "s-other-1", question: "q" }, ctx(env([row({ own: true })])))).toEqual({ ok: false, reason: "session_not_visible" });
+    // Your own other chat is askable; the current session never reaches this list (boardRowsForRun).
+    expect(await ask({ session_id: "s-other-1", question: "q" }, ctx(env([row({ own: true })])))).toMatchObject({ ok: true });
     expect(await ask({ session_id: "s-missing", question: "q" }, ctx(env([row({})])))).toEqual({ ok: false, reason: "session_not_visible" });
   });
   it("accepts an 8+ character prefix only when it matches one session, and validates input", async () => {

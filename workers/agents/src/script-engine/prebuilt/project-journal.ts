@@ -239,7 +239,7 @@ export const projectJournal: PrebuiltScript = {
       if (!ctx.env.projectSessionsRead) return { ok: false, reason: "project_sessions_unavailable" };
       const rows = await ctx.env.projectSessionsRead();
       if (!rows) return { ok: false, reason: "project_sessions_unavailable" };
-      const matches = rows.filter(r => !r.own && (r.session_id === wanted || (wanted.length >= 8 && r.session_id.startsWith(wanted))));
+      const matches = rows.filter(r => r.session_id === wanted || (wanted.length >= 8 && r.session_id.startsWith(wanted)));
       if (matches.length !== 1) return { ok: false, reason: "session_not_visible" };
       const row = matches[0]!;
       const session = {

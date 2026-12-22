@@ -10,6 +10,14 @@ export interface NoticeRow {
   detail?: boolean;
 }
 
+/**
+ * The board as one run may use it: never its own session. `own` marks the reader's other sessions, which count.
+ * A reply in a shared (group) conversation is read by other people, so the sender's private chats stay out of it.
+ */
+export function boardRowsForRun(rows: NoticeRow[], run: { sessionId: string; shared: boolean }): NoticeRow[] {
+  return rows.filter((row) => row.session_id !== run.sessionId && !(run.shared && row.own && row.private));
+}
+
 export const NOTICE_MAX_LINES = 5;
 export const NOTICE_MAX_CHARS = 600;
 /** A finished session is worth mentioning for this long. */
@@ -33,7 +41,7 @@ function rowLine(row: NoticeRow, mine: Set<string>, now: number): string {
 export function composeNotifications(input: { rows: NoticeRow[]; ownSessionId: string; ownPaths?: string[]; now: number }): string | null {
   const mine = new Set(input.ownPaths ?? []);
   const others = input.rows
-    .filter((row) => row.session_id !== input.ownSessionId && !row.own
+    .filter((row) => row.session_id !== input.ownSessionId
       && (row.state !== "finished" || input.now - row.updated_at <= NOTICE_FINISHED_WINDOW_MS))
     // Overlap first (the early warning), then active before finished, then newest.
     .sort((a, b) => Number(b.touched_paths.some((p) => mine.has(p))) - Number(a.touched_paths.some((p) => mine.has(p)))
