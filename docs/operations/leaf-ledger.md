@@ -119,7 +119,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D15-07 | D15 | 5915 | Portal-router |  | closed | local |
 | D15-08 | D15 | 5916 | Revision history truncation is explicit (`history_truncated`). |  | closed | local |
 | D15-09 | D15 | 5917 | Publish preflight scan (secrets, PII, off-site forms). |  | closed | preflight wired in MicroAppDO 25/25 + 3/3 |
-| D15-10 | D15 | 5918 | Checkpoint timeline UI plus restore (shell); Playwright T2. |  | partial | timeline and one-file restore built through checked publication; restore answers 423 until the unified workspace is switched on; Playwright staging run waits on that |
+| D15-10 | D15 | 5918 | Checkpoint timeline UI plus restore (shell); Playwright T2. |  | partial | timeline and one-file restore work on staging through the API (2026-12-22, switch on: restored content, stale request 409). Open: shell Playwright run; with the unified workspace on, projects without a coordinator head refuse file writes, and product users cannot run the migration |
 | D15-11 | D15 | 5919 | Hide stub viewports; record Ruling R-D15-3. |  | closed | stub viewports hidden |
 | D15-12 | D15 | 5920 | Stream large stages without base64; measure WS-CHECKPOINT-LAT before and after. |  | closed | staged files upload as raw bytes (/v1/stage-blob) and publish by hash; the sandbox publisher uses it; checkpoint keeps bytes as bytes; local latency benchmark only, the unified workspace is off everywhere |
 
