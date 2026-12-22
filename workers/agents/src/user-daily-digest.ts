@@ -7,7 +7,7 @@
 //
 // Scheduling rides the hourly agent-tick cron: enqueueUserDailyDigests adds one queue message per
 // due user, and handleUserDailyDigest re-checks, claims the local day in D1, then records the item.
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import {
   alertKindForActivity,
   isDigestDue,
@@ -138,9 +138,9 @@ export async function handleUserDailyDigest(env: UserDigestEnv, msg: UserDigestM
     ...(msg.request_id ? { "x-request-id": msg.request_id } : {}),
   };
   const query = new URLSearchParams({ viewer_user_id: msg.userId, limit: "200" });
-  const listed = await env.SPACES_WORKER.fetch(new Request(
+  const listed = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
     `http://spaces-worker/internal/spaces/${encodeURIComponent(msg.spaceId)}/notifications?${query}`, { headers },
-  ));
+  ), env.PLATFORM_SECRET));
   // A failed read must not claim the day: the next hourly tick retries.
   if (!listed.ok) return "unavailable";
   const { data } = await readBoundedResponseJson<{ data?: DigestNotification[] }>(listed, 2 * 1024 * 1024);

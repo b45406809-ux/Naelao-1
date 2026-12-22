@@ -849,11 +849,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           || new TextEncoder().encode(params.content).byteLength > 131_072)) {
         return Response.json({ error_code: "workflow_group_effect_invalid" }, { status: 400 });
       }
-      const authority = await this.env.SPACES_WORKER?.fetch(new Request(
+      const authority = await this.env.SPACES_WORKER?.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/internal/spaces/${encodeURIComponent(identity.spaceId)}/groups/${encodeURIComponent(binding.threadId)}/extension-authority`,
         { method: "POST", headers: await this.internalHeaders(identity.tenantId, { "content-type": "application/json" }),
           body: JSON.stringify({ installation_id: identity.installationId, capability }) },
-      ));
+      ), this.env.PLATFORM_SECRET));
       if (!authority?.ok) return Response.json({ error_code: "workflow_group_authority_revoked" }, { status: 403 });
       const current = await readBoundedResponseJson<{ data?: { tenant_id?: string; space_id?: string; group_thread_id?: string; session_id?: string;
         bot_id?: string; installation_id?: string; extension_id?: string; installation_generation?: number; capability?: string } }>(authority, 32 * 1024);
@@ -863,12 +863,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         || resolved.extension_id !== grant.installation?.manifest.id || resolved.installation_generation !== binding.installationGeneration || resolved.capability !== capability) {
         return Response.json({ error_code: "workflow_group_authority_revoked" }, { status: 403 });
       }
-      return this.env.SPACES_WORKER!.fetch(new Request(
+      return this.env.SPACES_WORKER!.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/internal/spaces/${encodeURIComponent(identity.spaceId)}/groups/${encodeURIComponent(binding.threadId)}/extension-effect`,
         { method: "POST", headers: await this.internalHeaders(identity.tenantId, { "content-type": "application/json" }),
           body: JSON.stringify({ installation_id: identity.installationId, capability, operation: capability,
             ...(capability === "group.post" ? { content: params.content } : {}), idempotency_key: body.idempotencyKey }) },
-      ));
+      ), this.env.PLATFORM_SECRET));
     }
     if (body.operation.startsWith("document.") && !this.consumeWorkflowDocumentCall(identity.runId))
       return Response.json({ error_code: "document_workflow_call_limit" }, { status: 429 });
@@ -885,7 +885,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return Response.json({ error_code: "workflow_resource_assistant_access_denied" }, { status: 403 });
       const approvedGrant = await resolveApprovedStructuredDataGrant(grant.installation, requirementId, operationId, resolved.table);
       if (!approvedGrant) return Response.json({ error_code: "workflow_structured_data_owner_grant_required" }, { status: 403 });
-      const response = await this.env.SPACES_WORKER.fetch(new Request(
+      const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/spaces/${encodeURIComponent(identity.spaceId)}/internal/extensions/${encodeURIComponent(identity.installationId)}/gadgets/${encodeURIComponent(resolved.gadgetId)}/${resolved.gadgetOperation.slice("extension.gadget.".length)}`,
         { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
           "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, identity.tenantId) },
@@ -893,7 +893,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             resource_mode: "structured_data", resource_grant: { requirement_id: requirementId, operation_id: operationId, gadget_id: resolved.gadgetId,
               manifest_sha256: approvedGrant.manifest_sha256, resource_sha256: approvedGrant.resource_sha256,
               installation_generation: approvedGrant.installation_generation, grant_revision: approvedGrant.revision } }) },
-      ));
+      ), this.env.PLATFORM_SECRET));
       if (!response.ok) return new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json" } });
       const rpc = await readBoundedResponseJson<{ error?: unknown; result?: { structuredContent?: unknown } }>(response, 4 * 1024 * 1024).catch(() => null);
       if (!rpc || rpc.error || !rpc.result || !Object.hasOwn(rpc.result, "structuredContent"))
@@ -970,7 +970,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const approvedGrant = await resolveApprovedObjectGrant(grant.installation, requirementId, operationId);
       if (!approvedGrant) return Response.json({ error_code: "workflow_object_resource_owner_grant_required" }, { status: 403 });
       if (!this.env.SPACES_WORKER) return Response.json({ error_code: "workflow_object_resource_host_unavailable" }, { status: 503 });
-      const response = await this.env.SPACES_WORKER.fetch(new Request(
+      const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/spaces/${encodeURIComponent(identity.spaceId)}/internal/extensions/${encodeURIComponent(identity.installationId)}/objects`,
         { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
           "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, identity.tenantId) },
@@ -978,7 +978,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             operation_id: operationId, input: resolved.value, grant: { manifest_sha256: approvedGrant.manifest_sha256,
               resource_sha256: approvedGrant.resource_sha256, installation_generation: approvedGrant.installation_generation,
               grant_revision: approvedGrant.revision } }) },
-      ));
+      ), this.env.PLATFORM_SECRET));
       if (!response.ok) return new Response(response.body, { status: response.status,
         headers: { "content-type": response.headers.get("content-type") ?? "application/json" } });
       const output = await readBoundedResponseJson<Record<string, unknown>>(response, 128 * 1024).catch(() => null);
@@ -1033,12 +1033,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return Response.json({ error: "workflow_gadget_not_in_extension" }, { status: 403 });
       const args = { ...body.params };
       delete args.gadget_id;
-      const response = await this.env.SPACES_WORKER.fetch(new Request(
+      const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/spaces/${encodeURIComponent(identity.spaceId)}/internal/extensions/${encodeURIComponent(identity.installationId)}/gadgets/${encodeURIComponent(gadgetId)}/${operationName}`,
         { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
           "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, identity.tenantId) },
           body: JSON.stringify({ project_id: identity.projectId, workflow_id: identity.definitionId, arguments: args }) },
-      ));
+      ), this.env.PLATFORM_SECRET));
       return new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json" } });
     }
     const env = await this.buildScriptEngineEnv(identity.spaceId, identity.agentId, identity.tenantId, identity.actorId, identity.projectId,
@@ -1084,10 +1084,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     tenantId: string; spaceId: string; projectId?: string; userId: string; callerRole: string;
     hasSpendCap: boolean; runId: string;
   }): Promise<DocumentProcessingGateway> {
-    const policyResponse = await this.env.SPACES_WORKER.fetch(new Request(
+    const policyResponse = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
       `http://spaces-worker/internal/spaces/${encodeURIComponent(scope.spaceId)}/model-policy`,
       { headers: await this.internalHeaders(scope.tenantId) },
-    ));
+    ), this.env.PLATFORM_SECRET));
     if (!policyResponse.ok) throw new Error("document_processing_model_policy_unavailable");
     const policy = await readBoundedResponseJson<{ policy?: SpaceModelPolicy | null }>(policyResponse, 2 * 1024 * 1024);
     const process = async <K extends keyof DocumentProcessingGateway>(operation: K, input: Parameters<DocumentProcessingGateway[K]>[0]) => {
@@ -2358,7 +2358,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
     env.assistantChannelAllowed = async channel => {
       const query=new URLSearchParams({...userId?{actor_id:userId}:{},...projectId?{project_id:projectId}:{}});
-      const response=await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/assistant-channels?${query}`,{headers:{"x-naelao-tenant-id":tenantId,"x-naelao-internal-token":await mintInternalToken(this.env.PLATFORM_SECRET,tenantId)}}));
+      const response=await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/assistant-channels?${query}`,{headers:{"x-naelao-tenant-id":tenantId,"x-naelao-internal-token":await mintInternalToken(this.env.PLATFORM_SECRET,tenantId)}}), this.env.PLATFORM_SECRET));
       if(!response.ok) return false;
       const policy=await response.json<{preferences:import("@naelao/agent-sdk").AssistantChannelPreferences}>();
       return policy.preferences.enabled[channel]===true;
@@ -2388,7 +2388,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const path=`/workspace/${input.key.slice(prefix.length).replace(/^\/+/,"")}`;
       const state=env.artifactValidationState!;
       const token=await mintInternalToken(this.env.PLATFORM_SECRET,tenantId);
-      const post=(action:string,body:unknown)=>this.env.SPACES_WORKER!.fetch(new Request(`http://spaces-worker/internal/spaces/${spaceId}/artifact-validation/${action}`,{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":tenantId,"x-naelao-internal-token":token},body:JSON.stringify(body)}));
+      const post=async(action:string,body:unknown)=>this.env.SPACES_WORKER!.fetch(await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${spaceId}/artifact-validation/${action}`,{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":tenantId,"x-naelao-internal-token":token},body:JSON.stringify(body)}), this.env.PLATFORM_SECRET));
       const response=await post("check",{project_id:projectId,path,content:new TextDecoder().decode(input.bytes),work_key:commitContext?.taskId??state.workKey??input.runId??"unscoped",...(commitContext?.taskId?{task_id:commitContext.taskId}:{})});
       if(!response.ok) throw new Error("artifact_validation_unavailable");
       const result=await readBoundedResponseJson<{allowed:boolean;status:string;diagnosticId?:string;approvalId?:string;diagnostics?:unknown;correctionAttempts?:number}>(response, 2 * 1024 * 1024);
@@ -2750,9 +2750,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     env.codeGrantIsActive = async (scope) => {
       if (!scope.userId || scope.userId === "system" || !this.env.SPACES_WORKER) return false;
       const internal = await mintInternalToken(this.env.PLATFORM_SECRET, scope.tenantId);
-      const response = await this.env.SPACES_WORKER.fetch(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/members", {
+      const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/members", {
         headers: { "x-naelao-tenant-id": scope.tenantId, "x-naelao-internal-token": internal },
-      }));
+      }), this.env.PLATFORM_SECRET));
       if (!response.ok) return false;
       const members = await readBoundedResponseJson<{ data?: Array<{ user_id: string; role: string }> }>(response, 2 * 1024 * 1024);
       const member = members.data?.find((entry) => entry.user_id === scope.userId);
@@ -2761,9 +2761,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // anonymous space grant by attaching a fabricated installation/version to the invocation.
       if (scope.installationId || scope.grantVersion) return false;
       if (!scope.projectId) return true;
-      const projectResponse = await this.env.SPACES_WORKER.fetch(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/projects/" + encodeURIComponent(scope.projectId) + "/assistant-access?user_id=" + encodeURIComponent(scope.userId), {
+      const projectResponse = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/projects/" + encodeURIComponent(scope.projectId) + "/assistant-access?user_id=" + encodeURIComponent(scope.userId), {
         headers: { "x-naelao-tenant-id": scope.tenantId, "x-naelao-internal-token": internal, "x-naelao-user-id": scope.userId },
-      }));
+      }), this.env.PLATFORM_SECRET));
       if (!projectResponse.ok) return false;
       const projectAccess = await readBoundedResponseJson<{ effective_role?: string | null }>(projectResponse, 16 * 1024);
       return Boolean(projectAccess.effective_role && roleRankFor(projectAccess.effective_role) >= memoryRoleRank.value);
@@ -2815,9 +2815,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const nativeGrantActive = async (params: Parameters<typeof nativeGrantRevision>[0]): Promise<boolean> => Boolean(await nativeGrantRevision(params));
     const installedContainers = async (): Promise<InstalledContainer[]> => {
       if (!userId || !this.env.SPACES_WORKER) return [];
-      const response = await this.env.SPACES_WORKER.fetch(new Request("http://spaces-worker/spaces/" + encodeURIComponent(spaceId) + "/container-installations?" + new URLSearchParams(projectId ? { project_id: projectId } : {}), {
+      const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request("http://spaces-worker/spaces/" + encodeURIComponent(spaceId) + "/container-installations?" + new URLSearchParams(projectId ? { project_id: projectId } : {}), {
         headers: await this.internalHeaders(tenantId, { "x-naelao-user-id": userId }),
-      }));
+      }), this.env.PLATFORM_SECRET));
       if (!response.ok) throw new Error("container_installation_lookup_unavailable");
       const result = await readBoundedResponseJson<{ installations: Array<{ instance: { instance_id: string; tenant_id: string; space_id: string; project_id?: string; user_id?: string; scope: InstalledContainer["scope"]; status: string }; manifest: unknown; approved_shared_filesystem?: Array<{ path: string; access: "READ" | "READ_WRITE" }> }> }>(response, 2 * 1024 * 1024);
       const containers: InstalledContainer[] = [];
@@ -2954,10 +2954,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       },
       listWebsiteConnections: async () => {
         if (!userId || airGappedOnly) return [];
-        const response = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/website-connections`, { headers: {
+        const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/website-connections`, { headers: {
           "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId,
           "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId),
-        } }));
+        } }), this.env.PLATFORM_SECRET));
         if (!response.ok) throw new Error("browser_connection_authorization_unavailable");
         const body = await response.json<{data: Array<{id: string; name: string; start_url: string; origins: string[]; agent_ids: string[]; project_id: string|null}>}>();
         return body.data.filter(item=>(item.project_id??undefined)===projectId && (!item.agent_ids.length||item.agent_ids.includes(agentId)));
@@ -3635,11 +3635,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (this.env.SPACES_WORKER) {
       hooks.persistGoalTasks = async (tasks) => {
         await Promise.all(tasks.map(async (task) => {
-          const response = await this.env.SPACES_WORKER!.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/tasks`, {
+          const response = await this.env.SPACES_WORKER!.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/tasks`, {
             method: "POST",
             headers: await this.internalHeaders(tenantId, { "content-type": "application/json", ...(userId ? { "x-naelao-user-id": userId, "x-naelao-role": runtimeEnv?.effectiveRole ?? "viewer" } : {}) }),
             body: JSON.stringify({ ...task, space_id: spaceId, ...(projectId ? { project_id: projectId } : {}), ...(parentThreadId ? { thread_id: parentThreadId } : {}) }),
-          }));
+          }), this.env.PLATFORM_SECRET));
           if (!response.ok) throw new Error(`failed to persist goal task '${task.id}' (HTTP ${response.status})`);
         }));
       };
@@ -4975,10 +4975,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                       text: JSON.stringify({ output, truncated: serialized.length > output.length }) }, now: Date.now() });
                 }
               }
-              const response = await this.env.SPACES_WORKER!.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/tasks/${encodeURIComponent(taskId(task.id))}`, {
+              const response = await this.env.SPACES_WORKER!.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/tasks/${encodeURIComponent(taskId(task.id))}`, {
                 method: "PATCH", headers: await this.internalHeaders(tenantId, { "content-type": "application/json", ...(userId ? { "x-naelao-user-id": userId, "x-naelao-role": runtimeEnv?.effectiveRole ?? "viewer" } : {}) }),
                 body: JSON.stringify({ status: state.status === "running" || state.status === "cancelling" || state.status === "verifying" ? "in_progress" : state.status === "completed" ? "completed" : state.status === "pending" ? "pending" : state.status === "cancelled" ? "cancelled" : "blocked", verification_status: state.verification?.outcome ?? (state.status === "verifying" ? "verifying" : state.status === "needs_review" ? "review" : null), verification_reason: state.verification?.reason?.slice(0, 240) ?? null }),
-              }));
+              }), this.env.PLATFORM_SECRET));
               if (!response.ok) throw new Error(`goal status publication failed (${response.status})`);
             },
             launch: async (task, workerId, handoffs) => {
@@ -5166,9 +5166,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const base = await readBoundedResponseJson<{ commit_id: string | null }>(headResponse, 2 * 1024 * 1024);
         if (!base.commit_id) throw new Error("race_requires_committed_base");
         if (!this.env.SPACES_WORKER || !userId) throw new Error("race_member_authority_required");
-        const membership = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/members`, {
+        const membership = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/members`, {
           headers: await this.internalHeaders(tenantId, { "x-naelao-user-id": userId }),
-        }));
+        }), this.env.PLATFORM_SECRET));
         if (!membership.ok) throw new Error("race_member_lookup_unavailable");
         const members = await readBoundedResponseJson<{ data?: Array<{ user_id: string }> }>(membership, 2 * 1024 * 1024);
         if (!members.data?.some(member => member.user_id === userId)) throw new Error("race_actor_not_member");
@@ -5228,10 +5228,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             ...(multiUser ? { submitForReview: async (branch: string) => {
               const submitted = await callRepository("submit-pull-request", { baseBranch: "main", forkBranch: branch,
                 title: `Race: ${params.taskId}`, author: userId, reasoning: "Deterministic oracle passed; human review required for shared workspace." });
-              const response = await this.env.SPACES_WORKER!.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/pull-request-cards`, {
+              const response = await this.env.SPACES_WORKER!.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/pull-request-cards`, {
                 method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json", "x-naelao-user-id": userId }),
                 body: JSON.stringify({ space_id: spaceId, project_id: projectId, card: submitted["card"] }),
-              }));
+              }), this.env.PLATFORM_SECRET));
               if (!response.ok) throw new Error(`race_review_publication_failed:${response.status}`);
               const published = await readBoundedResponseJson<{ id: string; thread_id: string | null }>(response, 2 * 1024 * 1024);
               return { id: published.id, thread_id: published.thread_id, status: "review_required" };
@@ -8166,20 +8166,20 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
       }
       try {
-        const scopeResponse = await this.env.SPACES_WORKER!.fetch(new Request(
+        const scopeResponse = await this.env.SPACES_WORKER!.fetch(await signInternalRequest(new Request(
           `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/compact-scope`,
           { headers: await this.internalHeaders(tenantId, { "x-naelao-user-id": userId }) },
-        ));
+        ), this.env.PLATFORM_SECRET));
         if (!scopeResponse.ok) return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
         const scope = await readBoundedResponseJson<{ thread_id?: string | null; project_id?: string | null }>(scopeResponse, 64 * 1024);
         if (scope.thread_id !== grant.group_thread_id || scope.project_id !== grant.host_bot_id) {
           return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
         }
-        const authorityResponse = await this.env.SPACES_WORKER.fetch(new Request(
+        const authorityResponse = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
           `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(grant.group_thread_id)}/guest-authority`,
           { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
             body: JSON.stringify({ actor_user_id: userId, guest_bot_id: projectId }) },
-        ));
+        ), this.env.PLATFORM_SECRET));
         if (!authorityResponse.ok) return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
         const current = await readBoundedResponseJson<{ data?: typeof body.groupExecution }>(authorityResponse, 64 * 1024);
         if (!current.data || current.data.group_thread_id !== grant.group_thread_id ||
@@ -8215,11 +8215,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const expected = verifiedGroupExecution;
       if (!expected || !userId || !this.env.SPACES_WORKER) return false;
       try {
-        const response = await this.env.SPACES_WORKER.fetch(new Request(
+        const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
           `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(expected.group_thread_id)}/guest-authority`,
           { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
             body: JSON.stringify({ actor_user_id: userId, guest_bot_id: expected.guest_bot_id }) },
-        ));
+        ), this.env.PLATFORM_SECRET));
         if (!response.ok) return false;
         const current = await readBoundedResponseJson<{ data?: typeof verifiedGroupExecution }>(response, 64 * 1024);
         const data = current.data;
@@ -8242,12 +8242,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // request-id middleware. Mint a correlation id here so failures are still traceable.
         const authorityRequestId = incomingAuthorityRequestId && /^[A-Za-z0-9._:-]{1,128}$/.test(incomingAuthorityRequestId)
           ? incomingAuthorityRequestId : crypto.randomUUID();
-        const authorityResponse = await this.env.SPACES_WORKER.fetch(new Request(
+        const authorityResponse = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
           `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`,
           { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json",
             ...(authorityRequestId ? { "x-request-id": authorityRequestId } : {}) }),
             body: JSON.stringify({ ...(userId ? { actor_user_id: userId } : {}), bot_id: projectId }) },
-        ));
+        ), this.env.PLATFORM_SECRET));
         if (!authorityResponse.ok) {
           const downstreamError = await readBoundedResponseJson<{ error_code?: unknown }>(authorityResponse, 4096)
             .catch(() => ({} as { error_code?: unknown }));
@@ -8290,11 +8290,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const expected = verifiedGroupMemberInvocation;
       if (!expected || !userId || !this.env.SPACES_WORKER) return false;
       try {
-        const response = await this.env.SPACES_WORKER.fetch(new Request(
+        const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
           `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`,
           { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
             body: JSON.stringify({ actor_user_id: userId, bot_id: expected.bot_id }) },
-        ));
+        ), this.env.PLATFORM_SECRET));
         if (!response.ok) return false;
         const current = await readBoundedResponseJson<{ data?: {
           is_group?: boolean; authorized?: boolean; group_thread_id?: string; bot_id?: string;
@@ -8470,10 +8470,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (modelPolicy === undefined && this.env.SPACES_WORKER && tenantId) {
       try {
         const token = await mintInternalToken(this.env.PLATFORM_SECRET ?? "", tenantId);
-        const policyResponse = await this.env.SPACES_WORKER.fetch(new Request(
+        const policyResponse = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
           `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/model-policy`,
           { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token } },
-        ));
+        ), this.env.PLATFORM_SECRET));
         if (!policyResponse.ok) {
           return this.finishScriptFailure(runId, "model policy is unavailable; refusing to run", 503, "model_policy_unavailable");
         }
@@ -8536,11 +8536,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const sharedTaskId = typeof body.context?.["task_id"] === "string" ? String(body.context["task_id"]) : undefined;
     if (sharedTaskId && this.env.SPACES_WORKER) {
       const token = await mintInternalToken(this.env.PLATFORM_SECRET ?? "", tenantId);
-      const leaseResponse = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/tasks/${encodeURIComponent(sharedTaskId)}/lease`, {
+      const leaseResponse = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/tasks/${encodeURIComponent(sharedTaskId)}/lease`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token },
         body: JSON.stringify({ assistantId: agentId, ttlMinutes: 15 }),
-      }));
+      }), this.env.PLATFORM_SECRET));
       if (!leaseResponse.ok) {
         const failure = new Response(await readBoundedResponseText(leaseResponse, 8 * 1024).catch(() => ""), { status: leaseResponse.status, headers: { "content-type": "application/json" } });
         return this.finishScriptFailureResponse(runId, failure);
@@ -9038,7 +9038,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const processDocument = async <K extends keyof DocumentProcessingGateway>(operation: K, input: Parameters<DocumentProcessingGateway[K]>[0]) => {
         if (++documentCalls > 12) throw new Error("document_processing_run_limit");
         const model = DOCUMENT_MODELS[operation];
-        const policyResponse = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/model-policy`, { headers: await this.internalHeaders(tenantId) }));
+        const policyResponse = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/model-policy`, { headers: await this.internalHeaders(tenantId) }), this.env.PLATFORM_SECRET));
         if (!policyResponse.ok) throw new Error("document_processing_model_policy_unavailable");
         const policy = await readBoundedResponseJson<{ policy?: SpaceModelPolicy | null }>(policyResponse, 2 * 1024 * 1024);
         if (!validateModelForSpacePolicy(model, policy.policy).ok) throw new Error("document_processing_model_policy_denied");
@@ -9334,10 +9334,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         },
       } : {}),
       resolveCustomModel: async (modelId: string) => {
-        const response = await this.env.SPACES_WORKER.fetch(new Request(
+        const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
           `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/custom-models/${encodeURIComponent(modelId)}`,
           { headers: await this.internalHeaders(tenantId) }
-        ));
+        ), this.env.PLATFORM_SECRET));
         return response.ok ? readBoundedResponseJson<{ baseModel: string; loraAdapterId: string }>(response, 2 * 1024 * 1024) : null;
       },
     });
@@ -10342,11 +10342,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (!projectId) return true;
     if (!this.env.SPACES_WORKER) return false;
     try {
-      const response = await this.env.SPACES_WORKER.fetch(new Request(
+      const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/spaces/${encodeURIComponent(input.spaceId)}/projects/${encodeURIComponent(projectId)}/assistant-access?user_id=${encodeURIComponent(input.userId)}`,
         { headers: { "x-naelao-tenant-id": input.tenantId, "x-naelao-user-id": input.userId,
           "x-naelao-role": "product_end_user", "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, input.tenantId) } },
-      ));
+      ), this.env.PLATFORM_SECRET));
       if (!response.ok) return false;
       const access = await readBoundedResponseJson<{ effective_role?: string | null }>(response, 16 * 1024);
       return ["owner", "editor", "viewer"].includes(access.effective_role ?? "");
@@ -11139,10 +11139,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     projectId: string | null; instanceId: string; workId: string; workKind: "channel" | "phone_call" | "phone_simulation" }): Promise<{ acquired?: boolean; errorCode?: string }> {
     if (!this.env.SPACES_WORKER) return { errorCode: "extension_runtime_work_unavailable" };
     try {
-      const response = await this.env.SPACES_WORKER.fetch(new Request("http://spaces-worker/internal/extensions/runtime-work", {
+      const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request("http://spaces-worker/internal/extensions/runtime-work", {
         method: "POST", headers: await this.internalHeaders(input.tenantId, { "content-type": "application/json" }),
         body: JSON.stringify({ ...input, tenantId: input.tenantId }),
-      }));
+      }), this.env.PLATFORM_SECRET));
       const result = await readBoundedResponseJson<{ acquired?: unknown; error_code?: unknown }>(response, 8 * 1024)
         .catch(() => ({} as { acquired?: unknown; error_code?: unknown }));
       return { acquired: response.ok && result.acquired === true,
@@ -11509,11 +11509,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if (!groupExecution || !this.env.SPACES_WORKER || !groupExecution.group_thread_id ||
             groupExecution.space_id !== row["space_id"] || groupExecution.guest_bot_id !== row["project_id"] ||
             groupExecution.guest_owner_user_id.length === 0) throw new Error("invalid stored guest authority");
-        const response = await this.env.SPACES_WORKER.fetch(new Request(
+        const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
           `http://spaces-worker/internal/spaces/${encodeURIComponent(groupExecution.space_id)}/groups/${encodeURIComponent(groupExecution.group_thread_id)}/guest-authority`,
           { method: "POST", headers: await this.internalHeaders(row["tenant_id"] ?? "", { "content-type": "application/json" }),
             body: JSON.stringify({ actor_user_id: groupExecution.guest_owner_user_id, guest_bot_id: groupExecution.guest_bot_id }) },
-        ));
+        ), this.env.PLATFORM_SECRET));
         const current = response.ok
           ? await readBoundedResponseJson<{ data?: typeof groupExecution }>(response, 64 * 1024)
           : {};
@@ -11976,7 +11976,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   ): Promise<void> {
     if (!this.env.SPACES_WORKER || !tenantId) return;
     try {
-      await this.env.SPACES_WORKER.fetch(new Request(
+      await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/internal/spaces/${spaceId}/agent-activity`,
         {
           method: "POST",
@@ -12003,7 +12003,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             repeated_mutation_calls: opts.repeatedMutationCalls ?? 0,
           }),
         }
-      ));
+      ), this.env.PLATFORM_SECRET));
     } catch {
       /* best-effort — never fails the caller's own run/approval flow */
     }
@@ -12106,10 +12106,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private async isSharedChatSession(spaceId: string, sessionId: string, tenantId: string, userId?: string): Promise<boolean> {
     if (!this.env.SPACES_WORKER || !tenantId || !sessionId) return true;
     try {
-      const response = await this.env.SPACES_WORKER.fetch(new Request(
+      const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/threads?session_id=${encodeURIComponent(sessionId)}`,
         { headers: await this.internalHeaders(tenantId, userId ? { "x-naelao-user-id": userId, "x-naelao-role": "product_end_user" } : undefined) },
-      ));
+      ), this.env.PLATFORM_SECRET));
       if (!response.ok) return true;
       const body = await readBoundedResponseJson<{ data?: unknown[] }>(response, 2 * 1024 * 1024);
       if ((body.data?.length ?? 0) > 0) return true;
@@ -12123,10 +12123,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private async fetchConnectorAccountMode(spaceId: string, sessionId: string, tenantId: string, userId?: string): Promise<Record<string, "business" | "personal">> {
     if (!this.env.SPACES_WORKER || !tenantId) return {};
     try {
-      const resp = await this.env.SPACES_WORKER.fetch(new Request(
+      const resp = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/spaces/${spaceId}/sessions/${sessionId}/connector-mode`,
         { headers: await this.internalHeaders(tenantId, userId ? { "x-naelao-user-id": userId } : undefined) }
-      ));
+      ), this.env.PLATFORM_SECRET));
       if (!resp.ok) return {};
       const data = await readBoundedResponseJson<{ modes?: Record<string, string> }>(resp, 2 * 1024 * 1024);
       const out: Record<string, "business" | "personal"> = {};
@@ -12143,10 +12143,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private async isUserCurrentlyPresent(spaceId: string, tenantId: string, userId: string): Promise<boolean> {
     if (!this.env.SPACES_WORKER || !tenantId || !userId) return false;
     try {
-      const resp = await this.env.SPACES_WORKER.fetch(new Request(
+      const resp = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/spaces/${spaceId}/presence?user_id=${encodeURIComponent(userId)}`,
         { headers: await this.internalHeaders(tenantId) }
-      ));
+      ), this.env.PLATFORM_SECRET));
       if (!resp.ok) return false;
       const data = await readBoundedResponseJson<{ count?: number }>(resp, 2 * 1024 * 1024);
       return (data.count ?? 0) > 0;
@@ -12177,7 +12177,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   ): Promise<void> {
     if (!this.env.SPACES_WORKER || !tenantId) return;
     try {
-      await this.env.SPACES_WORKER.fetch(new Request(
+      await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/internal/spaces/${spaceId}/notifications`,
         {
           method: "POST",
@@ -12194,7 +12194,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             recipient_user_id: opts.recipientUserId ?? null,
           }),
         }
-      ));
+      ), this.env.PLATFORM_SECRET));
     } catch {
       /* best-effort — never fails the caller's own run/approval flow */
     }
@@ -12209,10 +12209,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const cached = this.projectRecordCache.get(key);
     if (cached && Date.now() - cached.at < 30_000) return cached.record;
     try {
-      const response = await this.env.SPACES_WORKER.fetch(new Request(
+      const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}`,
         { headers: await this.internalHeaders(tenantId) },
-      ));
+      ), this.env.PLATFORM_SECRET));
       if (!response.ok) return null;
       const record = await readBoundedResponseJson<{ default_agent_id?: string | null; allowed_agent_ids?: string[] | null; role?: string | null }>(response, 2 * 1024 * 1024);
       this.projectRecordCache.set(key, { at: Date.now(), record });
@@ -12231,9 +12231,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const cached = this.spaceBotIdCache.get(spaceId);
     if (cached) return cached;
     try {
-      const response = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/space-bot`, {
+      const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/space-bot`, {
         method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }), body: "{}",
-      }));
+      }), this.env.PLATFORM_SECRET));
       if (!response.ok) return null;
       const project = await readBoundedResponseJson<{ id?: string; role?: string | null; default_agent_id?: string | null; allowed_agent_ids?: string[] | null }>(response, 2 * 1024 * 1024);
       if (!project.id || project.role !== "space") return null;
@@ -12263,9 +12263,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private async resolveProjectLead(projectId: string, tenantId: string): Promise<string | null> {
     if (!this.env.SPACES_WORKER) return null;
     try {
-      const response = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/projects/${encodeURIComponent(projectId)}`, {
+      const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/projects/${encodeURIComponent(projectId)}`, {
         headers: await this.internalHeaders(tenantId),
-      }));
+      }), this.env.PLATFORM_SECRET));
       if (!response.ok) return null;
       const project = await readBoundedResponseJson<{ lead_user_id?: string | null; default_agent_id?: string | null }>(response, 2 * 1024 * 1024);
       return project.lead_user_id ?? project.default_agent_id ?? null;
@@ -12313,10 +12313,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private async fetchAgentPolicy(spaceId: string, agentId: string, tenantId: string): Promise<AssistantApprovalPolicySnapshot | null> {
     if (!this.env.SPACES_WORKER || !tenantId) return null;
     try {
-      const resp = await this.env.SPACES_WORKER.fetch(new Request(
+      const resp = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/agents/${encodeURIComponent(agentId)}/policy`,
         { headers: await this.internalHeaders(tenantId) },
-      ));
+      ), this.env.PLATFORM_SECRET));
       if (!resp.ok) return null;
       return await readBoundedResponseJson<AssistantApprovalPolicySnapshot>(resp, 2 * 1024 * 1024);
     } catch {
@@ -12333,9 +12333,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   ): Promise<AssistantApprovalPolicySnapshot | null | undefined> {
     if (!this.env.SPACES_WORKER) return null;
     try {
-      const resp = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${spaceId}/assistant-policy`, {
+      const resp = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${spaceId}/assistant-policy`, {
         headers: await this.internalHeaders(tenantId),
-      }));
+      }), this.env.PLATFORM_SECRET));
       if (!resp.ok) {
         // 5xx (and the network errors caught below) are transient — the server didn't answer, so
         // a policy we verified moments ago is better evidence than "unknown". A 4xx IS an answer
@@ -12379,10 +12379,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   ): Promise<{ status: "ok"; effectiveRole: AssistantEffectiveRole | null } | { status: "error" }> {
     if (!this.env.SPACES_WORKER || !tenantId) return { status: "error" };
     try {
-      const resp = await this.env.SPACES_WORKER.fetch(new Request(
+      const resp = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/spaces/${spaceId}/projects/${encodeURIComponent(projectId)}/assistant-access?user_id=${encodeURIComponent(userId)}`,
         { headers: await this.internalHeaders(tenantId) }
-      ));
+      ), this.env.PLATFORM_SECRET));
       if (!resp.ok) return { status: "error" };
       const { effective_role } = await readBoundedResponseJson<{ effective_role: AssistantEffectiveRole | null }>(resp, 2 * 1024 * 1024);
       return { status: "ok", effectiveRole: effective_role ?? null };
@@ -12439,7 +12439,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return { ok: false, response: Response.json({ error_code: "tenant_suspended" }, { status: 403 }) };
     }
     if (sessionId && this.env.SPACES_WORKER) {
-      const sessionResponse = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}`, { headers: await this.internalHeaders(tenantId, userId ? { "x-naelao-user-id": userId } : {}) }));
+      const sessionResponse = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}`, { headers: await this.internalHeaders(tenantId, userId ? { "x-naelao-user-id": userId } : {}) }), this.env.PLATFORM_SECRET));
       if (sessionResponse.ok && (await readBoundedResponseJson<{ private_scratchpad?: boolean }>(sessionResponse, 2 * 1024 * 1024)).private_scratchpad) return { ok: false, response: Response.json({ error_code: "private_scratchpad_client_only", error: "Private scratchpad keys stay in the browser; server-side agent execution is unavailable for this session." }, { status: 403 }) };
     }
     let hasSpendCap = false;
@@ -12616,10 +12616,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private async checkSessionBudget(
     spaceId: string, tenantId: string, sessionId: string, agentId: string, runId: string, ceiling: number
   ): Promise<{ ok: true } | { ok: false; response: Response }> {
-    const spendRes = await this.env.SPACES_WORKER!.fetch(new Request(
+    const spendRes = await this.env.SPACES_WORKER!.fetch(await signInternalRequest(new Request(
       `http://spaces-worker/internal/spaces/${spaceId}/session-spend/${sessionId}`,
       { headers: await this.internalHeaders(tenantId) }
-    ));
+    ), this.env.PLATFORM_SECRET));
     if (!spendRes.ok) return { ok: false, response: Response.json({ error_code: "session_budget_status_unavailable" }, { status: 503 }) };
     const spend = parseSessionSpendStatus(await readBoundedResponseJson<unknown>(spendRes, 2 * 1024 * 1024));
     if (!spend)
@@ -12629,11 +12629,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // Under ceiling — fire the 80% warning at most once per spending cycle.
       if (spend.credits_used >= ceiling * 0.8 && !spend.warned_80) {
         try {
-          await this.env.SPACES_WORKER!.fetch(new Request(
+          await this.env.SPACES_WORKER!.fetch(await signInternalRequest(new Request(
             `http://spaces-worker/internal/spaces/${spaceId}/session-spend/${sessionId}`,
             { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }), body: JSON.stringify({ action: "mark_warned" }) }
-          ));
-          await this.env.SPACES_WORKER!.fetch(new Request(
+          ), this.env.PLATFORM_SECRET));
+          await this.env.SPACES_WORKER!.fetch(await signInternalRequest(new Request(
             `http://spaces-worker/internal/spaces/${spaceId}/events/fire`,
             {
               method: "POST",
@@ -12643,7 +12643,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                 payload: { credits_used: spend.credits_used, ceiling },
               }),
             }
-          ));
+          ), this.env.PLATFORM_SECRET));
         } catch {
           /* best-effort — a missed warning must never block the run itself */
         }
@@ -12674,10 +12674,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // let this run proceed. The NEXT time the (same) ceiling is crossed, this branch won't
       // find an approved row anymore (a fresh one gets created below), so approval is required
       // again rather than permanently disabling the guard.
-      await this.env.SPACES_WORKER!.fetch(new Request(
+      await this.env.SPACES_WORKER!.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/internal/spaces/${spaceId}/session-spend/${sessionId}`,
         { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }), body: JSON.stringify({ action: "continue" }) }
-      ));
+      ), this.env.PLATFORM_SECRET));
       return { ok: true };
     }
     if (existing?.status === "pending") {
@@ -12888,14 +12888,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // never over-counts, and never fails an already-completed run.
     if (sessionId && typeof sessionCreditCeiling === "number" && sessionCreditCeiling > 0 && this.env.SPACES_WORKER) {
       try {
-        await this.env.SPACES_WORKER.fetch(new Request(
+        await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
           `http://spaces-worker/internal/spaces/${spaceId}/session-spend/${sessionId}`,
           {
             method: "POST",
             headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
             body: JSON.stringify({ action: "increment", credits: projectCredits, space_id: spaceId, project_id: projectId ?? null }),
           }
-        ));
+        ), this.env.PLATFORM_SECRET));
       } catch {
         /* best-effort — never fails an already-completed run over an observability side effect */
       }
@@ -13502,11 +13502,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     spaceId: string, tenantId: string, userId: string, credits: number
   ): Promise<{ ok: true; overLimit?: boolean } | { ok: false; response: Response }> {
     try {
-      const response = await this.env.SPACES_WORKER.fetch(new Request("http://spaces-worker/internal/user-budget/debit", {
+      const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request("http://spaces-worker/internal/user-budget/debit", {
         method: "POST",
         headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
         body: JSON.stringify({ space_id: spaceId, user_id: userId, credits }),
-      }));
+      }), this.env.PLATFORM_SECRET));
       if (response.status === 402) return { ok: false, response: Response.json(
         { error: "daily user budget exhausted", error_code: "daily_user_budget_exhausted" }, { status: 402 }) };
       if (!response.ok) return { ok: false, response: Response.json(
@@ -13547,9 +13547,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async fetchProjectConfig(spaceId: string, tenantId: string, projectId: string): Promise<ProjectConfigResult> {
     try {
-      const resp = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${spaceId}/projects/${projectId}`, {
+      const resp = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${spaceId}/projects/${projectId}`, {
         headers: await this.internalHeaders(tenantId),
-      }));
+      }), this.env.PLATFORM_SECRET));
       if (resp.status === 404) return { status: "not_found" };
       if (!resp.ok) return { status: "error" };
       const data = await readBoundedResponseJson<{ execution_ceiling: number; daily_spend_cap_credits: number; external_daily_message_cap?: number; bot_paused?: boolean | number }>(resp, 2 * 1024 * 1024);
@@ -13583,11 +13583,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   ): Promise<void> {
     if (!this.env.SPACES_WORKER || !tenantId) return;
     try {
-      await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${spaceId}/threads`, {
+      await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${spaceId}/threads`, {
         method: "POST",
         headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
         body: JSON.stringify(thread),
-      }));
+      }), this.env.PLATFORM_SECRET));
     } catch {
       /* best-effort mirror — sub_agents/channel_sessions remain the source of truth */
     }
@@ -14286,11 +14286,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     let knowledgeCollections = (declaration.knowledgeCollections ?? []).slice(0, 16);
     if (instance.scope === "SPACE_SHARED" && knowledgeCollections.length) {
       if (!input.projectId) return null;
-      const knowledgeResponse = await this.env.SPACES_WORKER.fetch(new Request(
+      const knowledgeResponse = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/internal/spaces/${encodeURIComponent(input.spaceId)}/projects/${encodeURIComponent(input.projectId)}`
           + `/space-shared-channel-knowledge/${encodeURIComponent(input.instanceId)}`,
         { headers: await this.internalHeaders(input.tenantId) },
-      ));
+      ), this.env.PLATFORM_SECRET));
       if (!knowledgeResponse.ok) return null;
       const selection = await readBoundedResponseJson<{
         instance_id?: unknown; extension_id?: unknown; configured?: unknown; granted_publication_ids?: unknown;
@@ -14637,11 +14637,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             [tenantId, spaceId, msg.project_id, msg.channel, msg.channel_user_id]);
           const legacySubjectHash = await opaqueExternalSubject(this.env.PLATFORM_SECRET,
             [tenantId, spaceId, msg.project_id, msg.channel_extension_instance_id, msg.channel, msg.channel_user_id]);
-          const quota = await this.env.SPACES_WORKER.fetch(new Request(
+          const quota = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
             `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(msg.project_id)}/external-message-usage`,
             { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
               body: JSON.stringify({ event_id: msg.id, installation_id: msg.channel_extension_instance_id, provider: msg.channel, subject_hash: subjectHash, legacy_subject_hash: legacySubjectHash }) },
-          ));
+          ), this.env.PLATFORM_SECRET));
           const quotaResult = quota.ok ? await readBoundedResponseJson<{ allowed?: boolean; daily_cap?: number; notifyOwner?: boolean }>(quota, 2 * 1024 * 1024) : null;
           if (quotaResult?.allowed !== true) {
             this.ctx.storage.sql.exec("UPDATE channel_extension_dispatches SET status='failed',error_code=? WHERE message_id=?",
@@ -14716,11 +14716,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               }
               let grant: { instanceId?: unknown; extensionId?: unknown; publications?: unknown } | undefined;
               if (handler.scope === "SPACE_SHARED") {
-                const grantResponse = await this.env.SPACES_WORKER.fetch(new Request(
+                const grantResponse = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
                   `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(msg.project_id)}`
                     + `/space-shared-channel-knowledge/${encodeURIComponent(msg.channel_extension_instance_id)}`,
                   { headers: await this.internalHeaders(tenantId) },
-                ));
+                ), this.env.PLATFORM_SECRET));
                 if (!grantResponse.ok) { knowledgeGrantDenied = true; break; }
                 const selection = await readBoundedResponseJson<{
                   instance_id?: unknown; extension_id?: unknown; granted_publications?: Array<{ id?: unknown; revision?: unknown }>;
@@ -14837,11 +14837,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               { headers: await this.internalHeaders(tenantId) },
             ));
             const grantRequest = handler.scope === "SPACE_SHARED"
-              ? this.env.SPACES_WORKER.fetch(new Request(
+              ? this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
                 `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(msg.project_id!)}`
                   + `/space-shared-channel-knowledge/${encodeURIComponent(msg.channel_extension_instance_id!)}`,
                 { headers: await this.internalHeaders(tenantId) },
-              ))
+              ), this.env.PLATFORM_SECRET))
               : Promise.resolve(null);
             const [publicationResponse, grantResponse] = await Promise.all([publicationRequest, grantRequest]);
             if (!publicationResponse.ok) authorityUnavailable = true;
@@ -15368,7 +15368,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     this.ensureInit();
     try {
       if (runId && this.ctx.storage.sql.exec("SELECT 1 FROM planner_answer_publications WHERE run_id=?", runId).toArray().length > 0) return true;
-      const response = await this.env.SPACES_WORKER.fetch(new Request(
+      const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/spaces/${spaceId}/sessions/${sessionId}/messages`,
         {
           method: "POST",
@@ -15379,7 +15379,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             ...(runId ? { client_message_id: `run:${runId}` } : {}),
           }),
         }
-      ));
+      ), this.env.PLATFORM_SECRET));
       if (!response.ok) {
         console.error(JSON.stringify({ event: "assistant_answer_persist_failed", runId, sessionId, spaceId, status: response.status }));
         return false;

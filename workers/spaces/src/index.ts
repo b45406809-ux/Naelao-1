@@ -22,7 +22,7 @@ import { persistBlackboardWakePolicy } from "./blackboard-wake-policy.js";
 import { createBlackboardRequestIfPublished, retireProjectCoordination, unpublishBlackboardProject } from "./project-coordination-retirement.js";
 import { Hono, type Context } from "hono";
 import { forwardSkillsDirectory } from "./skills-directory.js";
-import { errorResponse, requestId, notFound, requireInternalHmac, mintInternalToken, forbidden, mintLocalTunnelToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError, verifyQaSeedRequest, isQaLabTenant, verifyInternalRequest, signInternalRequest } from "@naelao/http";
+import { errorResponse, requestId, notFound, requireInternalHmac, mintInternalToken, forbidden, mintLocalTunnelToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError, verifyQaSeedRequest, isQaLabTenant, verifyInternalRequest, signInternalRequest, resignForwardedRequest } from "@naelao/http";
 import { readWorkspaceCompat } from "./workspace-compat.js";
 import { serveWorkspaceHistory } from "./workspace-versions.js";
 import { verifyWorkspaceDualRead } from "./workspace-dual-read.js";
@@ -4264,14 +4264,14 @@ app.all("/spaces/:spaceId/agent-definitions", async (c) => {
   const doPath = url.pathname.replace(`/spaces/${spaceId}`, "");
   const doUrl = new URL(doPath + url.search, "http://space-do");
 
-  return stub.fetch(
+  return stub.fetch(await resignForwardedRequest(
     new Request(doUrl.toString(), {
       method: c.req.method,
       headers: c.req.raw.headers,
       body: c.req.raw.body,
       ...(c.req.raw.body ? { duplex: "half" as const } : {}),
-    })
-  );
+    }), c.env.PLATFORM_SECRET
+  ));
 });
 
 // ── SpaceDO members proxy ────────────────────────────────────────────────────
@@ -4313,14 +4313,14 @@ const handleSpaceMembers = async (c: Context<{ Bindings: Env }>) => {
   const doPath = url.pathname.replace(`/spaces/${spaceId}`, "");
   const doUrl = new URL(`${doPath}?space_id=${spaceId}${url.search ? "&" + url.search.slice(1) : ""}`, "http://space-do");
 
-  return stub.fetch(
+  return stub.fetch(await resignForwardedRequest(
     new Request(doUrl.toString(), {
       method: c.req.method,
       headers: c.req.raw.headers,
       body: c.req.raw.body,
       ...(c.req.raw.body ? { duplex: "half" as const } : {}),
-    })
-  );
+    }), c.env.PLATFORM_SECRET
+  ));
 };
 // Register the collection and descendant routes explicitly. The `members*` suffix pattern can
 // fall through to 404 in this large Hono route table, so unauthenticated callers never reach the
@@ -5040,7 +5040,7 @@ const handleSpaceSessions = async (c: any) => {
     duplexInit = {};
   }
 
-  return stub.fetch(
+  return stub.fetch(await resignForwardedRequest(
     new Request(doUrl.toString(), {
       method: c.req.method,
       headers: c.req.raw.headers,
@@ -5050,8 +5050,8 @@ const handleSpaceSessions = async (c: any) => {
       // throws "duplex option is required" and was silently never hit before this Phase 6 pass
       // because this whole route was unreachable (see the routing-bug comment above).
       ...duplexInit,
-    })
-  );
+    }), c.env.PLATFORM_SECRET
+  ));
 };
 
 app.all("/spaces/:spaceId/sessions", handleSpaceSessions);
@@ -11628,8 +11628,8 @@ app.post("/spaces/:spaceId/pull-request-cards", async c => {
   if (!tenantId || !spaceId) return c.json({ error_code: "unauthorized" }, 401);
   const body = await c.req.json<Record<string, unknown>>();
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  return stub.fetch(new Request("http://space-do/pull-request-cards", { method: "POST", headers: c.req.raw.headers,
-    body: JSON.stringify({ ...body, space_id: spaceId }) }));
+  return stub.fetch(await resignForwardedRequest(new Request("http://space-do/pull-request-cards", { method: "POST", headers: c.req.raw.headers,
+    body: JSON.stringify({ ...body, space_id: spaceId }) }), c.env.PLATFORM_SECRET));
 });
 
 // Internal repository merge notifications emitted only after the agents worker has checked the

@@ -48,8 +48,8 @@ describe("NaelaoAgentDO run liveness", () => {
       .mockResolvedValueOnce(new Response("no", { status: 500 }))
       .mockRejectedValueOnce(new Error("boom"))
       .mockResolvedValueOnce(new Response("{}", { status: 201 }));
-    const { d } = makeDO({ SPACES_WORKER: { fetch } });
-    d.internalHeaders = async () => ({});
+    const { d } = makeDO({ SPACES_WORKER: { fetch }, PLATFORM_SECRET: "s" });
+    d.internalHeaders = async () => ({ "x-naelao-tenant-id": "t" });
     expect(await d.writeAgentAnswerToSession("s", "sp", "t", "a", "ag", undefined, "run9")).toBe(false);
     expect(await d.writeAgentAnswerToSession("s", "sp", "t", "a", "ag", undefined, "run9")).toBe(false);
     expect(await d.writeAgentAnswerToSession("s", "sp", "t", "a", "ag", undefined, "run9")).toBe(true);

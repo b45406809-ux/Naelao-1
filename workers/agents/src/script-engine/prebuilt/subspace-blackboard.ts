@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import type { PrebuiltOpContext, PrebuiltScript } from "./index.js";
 
 function selectedSubspace(ctx: PrebuiltOpContext, args: Record<string, unknown>): string {
@@ -48,13 +48,13 @@ async function broadcast(ctx: PrebuiltOpContext, subspaceId: string, args: Recor
       || new Set(routeIds).size !== routeIds.length || !["finding", "artifact", "question", "blocker", "risk", "completion", "verification"].includes(kind)
       || !text.trim() || text.length > 4000) throw new Error("subspace_blackboard_broadcast_invalid");
   const resourceRef = resourceRefArg(args, kind);
-  const response = await ctx.env.spacesWorker!.fetch(new Request(
+  const response = await ctx.env.spacesWorker!.fetch(await signInternalRequest(new Request(
     `http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/sub-spaces/${encodeURIComponent(subspaceId)}/blackboard/broadcast`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": ctx.env.tenantId,
         "x-naelao-agent-id": ctx.env.agentId, "x-naelao-internal-token": await mintInternalToken(ctx.env.platformSecret!, ctx.env.tenantId) },
       body: JSON.stringify({ id, route_ids: routeIds, kind, text, ...(resourceRef ? { resource_ref: resourceRef } : {}) }),
-    }));
+    }), ctx.env.platformSecret!));
   if (!response.ok) throw new Error(`subspace_blackboard_request_failed_${response.status}`);
   return readBoundedResponseJson<Record<string, unknown>>(response, 256 * 1024);
 }

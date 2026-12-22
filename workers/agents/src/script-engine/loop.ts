@@ -3,7 +3,7 @@ import { astCommandWords } from "./shell-ast-words.js";
 import {isReadSafeOperation} from "./assistant-access.js";
 import { unquotedShellText } from "./shell-quote.js";
 import { validProviderUsage } from "@naelao/agent-sdk";
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 /**
  * The script-first loop (spec §2) + escalation ladder (spec §5), implemented as the agent
  * behavior that runs inside NaelaoAgentDO.
@@ -1042,10 +1042,10 @@ export async function runScriptLoop(
       if (!["blackboard.request", "blackboard.respond"].includes(name) || alwaysGatedActions.has(name) || isGated(name,gatedActions,approvalMode)
         || !env.spacesWorker || !env.platformSecret || !env.userId || !env.projectId) return false;
       try {
-        const response = await env.spacesWorker.fetch(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(env.spaceId)}/blackboard/authorize`, {
+        const response = await env.spacesWorker.fetch(await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(env.spaceId)}/blackboard/authorize`, {
           method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":env.tenantId,"x-naelao-user-id":env.userId,"x-naelao-role":"product_end_user","x-naelao-internal-token":await mintInternalToken(env.platformSecret,env.tenantId)},
           body:JSON.stringify({project_id:env.projectId,action:name,params}),
-        }));
+        }), env.platformSecret));
         return response.ok && (await readBoundedResponseJson<{allowed?:boolean}>(response,4096)).allowed === true;
       } catch { return false; /* Missing policy or unavailable host requires human approval. */ }
     };

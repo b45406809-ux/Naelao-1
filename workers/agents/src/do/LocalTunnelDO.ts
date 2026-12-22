@@ -1,6 +1,6 @@
 /** One named, authenticated machine per DO; no most-recent-user-socket routing. */
 import { DurableObject } from "cloudflare:workers";
-import { mintInternalToken, readBoundedRequestText, RequestBodyTooLargeError, verifyInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestText, RequestBodyTooLargeError, verifyInternalRequest, signInternalRequest } from "@naelao/http";
 import { assertMachineIdentity, machineSocketKey, tunnelHash, type NamedMachine, type MachineGrant, type MachineProof } from "@naelao/agent-sdk";
 import { TunnelRequestJournal, type TunnelRequestRecord } from "../tunnels/request-journal.js";
 interface LocalTunnelEnv { PLATFORM_SECRET: string; SPACES_WORKER?: Fetcher; TUNNEL_OUTPUT?: R2Bucket }
@@ -48,10 +48,10 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
     assertMachineIdentity(identity);
     if (!this.env.SPACES_WORKER) throw new LocalTunnelError("tunnel_registry_unavailable");
     const token = await mintInternalToken(this.env.PLATFORM_SECRET, identity.tenantId);
-    const response = await this.env.SPACES_WORKER.fetch(new Request("http://spaces-worker/spaces/" + encodeURIComponent(identity.spaceId) + "/tunnel-authority", {
+    const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request("http://spaces-worker/spaces/" + encodeURIComponent(identity.spaceId) + "/tunnel-authority", {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId, "x-naelao-internal-token": token },
       body: JSON.stringify({ ...body, machineId: identity.machineId }),
-    }));
+    }), this.env.PLATFORM_SECRET));
     if (!response.ok) throw new LocalTunnelError("tunnel_machine_revoked_or_unauthorized");
     const { machine } = await response.json<{ machine: NamedMachine }>();
     if (machineSocketKey(machine) !== machineSocketKey(identity)) throw new LocalTunnelError("tunnel_registry_identity_mismatch");

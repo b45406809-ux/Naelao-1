@@ -160,6 +160,12 @@ export async function signInternalRequest(request: Request, secret: string): Pro
   return new Request(request, { headers });
 }
 
+/** D14-07: for a route that passes its caller's headers on. A v2 token is bound to the incoming method
+ *  and path, so the outgoing request is signed again. Call only after the incoming token was verified. */
+export async function resignForwardedRequest(request: Request, secret: string): Promise<Request> {
+  return isInternalTokenV2(request.headers.get("x-naelao-internal-token") ?? undefined) ? signInternalRequest(request, secret) : request;
+}
+
 // Rejects any request whose x-naelao-internal-token does not verify against its own
 // x-naelao-tenant-id header — the defense-in-depth backstop for B1 (workers must not be
 // directly reachable with forged identity headers even if a workers_dev misconfiguration or a

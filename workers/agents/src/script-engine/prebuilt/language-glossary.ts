@@ -1,4 +1,4 @@
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import type { PrebuiltOpContext, PrebuiltScript } from "./index.js";
 
 async function lookup(args: Record<string, unknown>, ctx: PrebuiltOpContext): Promise<unknown> {
@@ -8,7 +8,7 @@ async function lookup(args: Record<string, unknown>, ctx: PrebuiltOpContext): Pr
   }
   const worker = ctx.env.spacesWorker;
   if (!worker || !ctx.env.tenantId || !ctx.env.spaceId || !ctx.env.platformSecret) return { matches: [], available: false };
-  const response = await worker.fetch(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/domain-glossary/lookup`, {
+  const response = await worker.fetch(await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/domain-glossary/lookup`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -16,7 +16,7 @@ async function lookup(args: Record<string, unknown>, ctx: PrebuiltOpContext): Pr
       "x-naelao-internal-token": await mintInternalToken(ctx.env.platformSecret, ctx.env.tenantId),
     },
     body: JSON.stringify({ terms, ...(typeof args["locale"] === "string" ? { locale: args["locale"] } : {}) }),
-  }));
+  }), ctx.env.platformSecret));
   if (!response.ok) throw new Error("domain_glossary_lookup_failed");
   const result = await response.json<{ matches?: unknown[] }>();
   return {

@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import type { Env } from "../index.js";
 import { gadgetActorId } from "../do/MicroAppDO.js";
 import { getDOName } from "@naelao/crypto";
-import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, requireInternalHmac } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, requireInternalHmac, resignForwardedRequest } from "@naelao/http";
 
 const MAX_GADGET_REQUEST_BYTES = 1024 * 1024;
 const MAX_CANVAS_GADGET_RESPONSE_BYTES = 512 * 1024;
@@ -157,7 +157,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     const release = () => workId && runtime.installationId
       ? extensionRuntimeWork(c.env, { action: "release", tenantId, spaceId, projectId: null,
         installationId: runtime.installationId, workId, workKind: "gadget" }) : Promise.resolve();
-    try { return await releaseRuntimeWorkAfterResponse(await c.env.MICRO_APP_DO.get(id).fetch(request), release); }
+    try { return await releaseRuntimeWorkAfterResponse(await c.env.MICRO_APP_DO.get(id).fetch(await resignForwardedRequest(request, c.env.PLATFORM_SECRET)), release); }
     catch (error) { await release(); throw error; }
   };
   const forwardSettings = async (c: Context<{ Bindings: Env }>) => {
@@ -189,7 +189,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
       headers: c.req.raw.headers,
       ...(body ? { body } : {}),
     });
-    return c.env.SPACE_DO.get(id).fetch(request);
+    return c.env.SPACE_DO.get(id).fetch(await resignForwardedRequest(request, c.env.PLATFORM_SECRET));
   };
   const forwardAssistantVoice = async (c: Context<{ Bindings: Env }>) => {
     const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
@@ -215,9 +215,9 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     }
     const id = c.env.SPACE_DO.idFromName(await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET));
     const query = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, app_id: appId });
-    return c.env.SPACE_DO.get(id).fetch(new Request(`http://space-do/extension-assistant-voice?${query}`, {
+    return c.env.SPACE_DO.get(id).fetch(await resignForwardedRequest(new Request(`http://space-do/extension-assistant-voice?${query}`, {
       method: c.req.method, headers: c.req.raw.headers, ...(body ? { body } : {}),
-    }));
+    }), c.env.PLATFORM_SECRET));
   };
   const forwardPhoneDashboard = async (c: Context<{ Bindings: Env }>) => {
     const tenantId = c.req.header("x-naelao-tenant-id") ?? "", userId = c.req.header("x-naelao-user-id") ?? "";
@@ -444,9 +444,9 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     }
     const id = c.env.SPACE_DO.idFromName(await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET));
     const query = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, app_id: appId, blueprint_id: blueprintId, project_id: projectId });
-    return c.env.SPACE_DO.get(id).fetch(new Request(`http://space-do/extension-template-setup?${query}`, {
+    return c.env.SPACE_DO.get(id).fetch(await resignForwardedRequest(new Request(`http://space-do/extension-template-setup?${query}`, {
       method: c.req.method, headers: c.req.raw.headers, ...(body ? { body } : {}),
-    }));
+    }), c.env.PLATFORM_SECRET));
   };
   app.post("/spaces/:spaceId/apps/:appId/mcp", c => forward(c, "/mcp"));
   app.get("/spaces/:spaceId/apps/:appId/business-actions", c => forward(c, "/business-actions", "GET"));
@@ -553,7 +553,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     const release = () => workId && runtimeState.installationId
       ? extensionRuntimeWork(c.env, { action: "release", tenantId, spaceId, projectId,
         installationId: runtimeState.installationId, workId, workKind: "gadget" }) : Promise.resolve();
-    try { return await releaseRuntimeWorkAfterResponse(await c.env.MICRO_APP_DO.get(id).fetch(request), release); }
+    try { return await releaseRuntimeWorkAfterResponse(await c.env.MICRO_APP_DO.get(id).fetch(await resignForwardedRequest(request, c.env.PLATFORM_SECRET)), release); }
     catch (error) { await release(); throw error; }
   };
   app.post("/spaces/:spaceId/projects/:projectId/apps/:appId/initialize", async c => {
