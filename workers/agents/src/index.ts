@@ -11315,7 +11315,7 @@ app.patch("/spaces/:spaceId/assistant/attachment-ocr", async (c) => {
   const updated = await c.env.PLATFORM_DB.prepare(
     "UPDATE spaces SET config_json=json_set(COALESCE(config_json,'{}'),'$.productConfig.attachmentOcr.enabled',json(?)),updated_at=? WHERE id=? AND tenant_id=? AND status='active'",
   ).bind(JSON.stringify(body.enabled), new Date().toISOString(), spaceId, tenantId).run();
-  if ((updated.meta?.changes ?? 0) !== 1) throw notFound("Space");
+  if ((updated.meta?.changes ?? 0) < 1) throw notFound("Space");
   return c.json({ enabled: body.enabled });
 });
 
@@ -11347,7 +11347,7 @@ app.patch("/spaces/:spaceId/assistant/video-frame-analysis", async (c) => {
   const updated = await c.env.PLATFORM_DB.prepare(
     "UPDATE spaces SET config_json=json_set(COALESCE(config_json,'{}'),'$.productConfig.attachmentVideoFrameAnalysis.enabled',json(?)),updated_at=? WHERE id=? AND tenant_id=? AND status='active'",
   ).bind(JSON.stringify(body.enabled), new Date().toISOString(), spaceId, tenantId).run();
-  if ((updated.meta?.changes ?? 0) !== 1) throw notFound("Space");
+  if ((updated.meta?.changes ?? 0) < 1) throw notFound("Space");
   return c.json({ enabled: body.enabled });
 });
 

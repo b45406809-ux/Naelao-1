@@ -9,5 +9,5 @@ export async function activateSpaceForActiveTenant(
      WHERE id = ? AND tenant_id = ? AND status = 'provisioning'
        AND EXISTS (SELECT 1 FROM orgs o WHERE o.id = spaces.tenant_id AND o.status = 'active')`,
   ).bind(input.spaceId, input.tenantId).run();
-  return result.meta.changes === 1;
+  return (result.meta.changes ?? 0) >= 1;
 }

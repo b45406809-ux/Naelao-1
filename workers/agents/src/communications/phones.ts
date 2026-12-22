@@ -445,7 +445,7 @@ async function finishTelnyxNumberRelease(env: AgentsEnv, operation: TelnyxNumber
       AND provider='telnyx' AND payer='managed' AND provider_number_sid=? AND phone_number=? AND status IN ('disabling','indeterminate','released')`)
       .bind(at,operation.binding_id,operation.identity_id,operation.provider_number_id,operation.phone_number),
   ]);
-  if (result[0]?.meta.changes !== 1 || result[1]?.meta.changes !== 1) throw new Error("managed_telnyx_release_receipt_unconfirmed");
+  if ((result[0]?.meta.changes ?? 0) < 1 || (result[1]?.meta.changes ?? 0) < 1) throw new Error("managed_telnyx_release_receipt_unconfirmed");
   return { operation_id: operation.id, status: "released", released: true, carrier_number_released: true, current_month_rental_refundable: false };
 }
 async function deferTelnyxNumberRelease(env: AgentsEnv, operation: TelnyxNumberReleaseOperation, errorCode: string, now: Date) {
@@ -536,7 +536,7 @@ async function releaseManagedTelnyxNumber(env: AgentsEnv, identity: Communicatio
       WHERE id=? AND status IN ('submitting','uncertain') AND NOT EXISTS(SELECT 1 FROM assistant_phone_bindings WHERE id=? AND status IN ('disabling','indeterminate'))`)
       .bind(at,operationId,binding.id),
   ]);
-  if(statements[0]?.meta.changes!==1||statements[1]?.meta.changes!==1){
+  if((statements[0]?.meta.changes ?? 0) < 1||(statements[1]?.meta.changes ?? 0) < 1){
     const raced=await env.PLATFORM_DB.prepare(`SELECT * FROM assistant_telnyx_number_release_operations WHERE binding_id=? AND status IN ('submitting','uncertain','released') ORDER BY created_at DESC LIMIT 1`)
       .bind(binding.id).first<TelnyxNumberReleaseOperation>();
     if(raced)return {operation_id:raced.id,status:raced.status==="released"?"released":"uncertain",released:raced.status==="released",reconciliation_scheduled:raced.status!=="released",reason:raced.last_error??"release_reconciliation_pending"};
@@ -571,7 +571,7 @@ async function releaseManagedTelnyxNumber(env: AgentsEnv, identity: Communicatio
       AND provider='telnyx' AND payer='managed' AND provider_number_sid=? AND phone_number=? AND status='disabling'`)
       .bind(new Date().toISOString(),binding.id,identity.id,binding.provider_number_sid,binding.phone_number),
   ]);
-  if(completed[0]?.meta.changes!==1||completed[1]?.meta.changes!==1)throw new Error("managed_telnyx_release_receipt_unconfirmed");
+  if((completed[0]?.meta.changes ?? 0) < 1||(completed[1]?.meta.changes ?? 0) < 1)throw new Error("managed_telnyx_release_receipt_unconfirmed");
   return {operation_id:operationId,status:"released",released:true,carrier_number_released:true,current_month_rental_refundable:false};
 }
 
@@ -1105,7 +1105,7 @@ export async function handlePhoneAction(
         env.PLATFORM_DB.prepare("INSERT INTO assistant_telnyx_number_order_operations(id,identity_id,quote_id,binding_id,provider_account_ref,customer_reference,phone_number,country_code,upfront_cost_minor,monthly_cost_minor,currency,status) SELECT ?,?,?,?,?,?,?,?,?,?,'USD','prepared' WHERE EXISTS(SELECT 1 FROM assistant_phone_bindings WHERE id=? AND identity_id=? AND status='configuring') AND EXISTS(SELECT 1 FROM assistant_phone_quotes WHERE id=? AND identity_id=? AND status='processing') AND NOT EXISTS(SELECT 1 FROM assistant_telnyx_number_order_operations WHERE quote_id=?)")
           .bind(operationId, identity.id, quote.id, bindingId, String(account.verifiedNumberId), customerReference, quote.phone_number, quote.country_code, quote.upfront_cost_minor, quote.monthly_cost_minor, bindingId, identity.id, quote.id, identity.id, quote.id),
       ]);
-      if (inserted[0]?.meta.changes !== 1 || inserted[1]?.meta.changes !== 1 || inserted[2]?.meta.changes !== 1) throw new Error("phone_quote_already_used");
+      if ((inserted[0]?.meta.changes ?? 0) < 1 || (inserted[1]?.meta.changes ?? 0) < 1 || (inserted[2]?.meta.changes ?? 0) < 1) throw new Error("phone_quote_already_used");
       const operation = await env.PLATFORM_DB.prepare("SELECT * FROM assistant_telnyx_number_order_operations WHERE id=? AND identity_id=?")
         .bind(operationId, identity.id).first<TelnyxNumberOrderOperation>();
       if (!operation) throw new Error("telnyx_number_order_journal_unavailable");

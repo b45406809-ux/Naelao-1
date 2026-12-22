@@ -641,7 +641,7 @@ app.post("/spaces/:spaceId/leave", async (c) => {
     ).bind(crypto.randomUUID(), tenantId, actorId, `${spaceId}:${actorId}`,
       JSON.stringify({ space_id: spaceId, end_user_id: actorId, role: actorRole }), now),
   ]);
-  if ((removed?.meta.changes ?? 0) !== 1) return c.json({ error_code: "member_change_conflict" }, 409);
+  if ((removed?.meta.changes ?? 0) < 1) return c.json({ error_code: "member_change_conflict" }, 409);
   const projection = await forwardToSpaceDO(stub, `/members/${encodeURIComponent(actorId)}?space_id=${encodeURIComponent(spaceId)}`, "DELETE");
   return c.json({ left: true, space_id: spaceId, projection: projection.ok ? "applied" : "pending" });
 });

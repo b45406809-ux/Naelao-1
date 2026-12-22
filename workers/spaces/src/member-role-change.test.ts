@@ -33,7 +33,13 @@ describe("decideMemberRoleChange", () => {
   });
 });
 
-async function harness(members: Array<[string, string]>) {
+// D1 also counts rows written by triggers in meta.changes; node:sqlite does not.
+function countingTriggerWrites(platform: D1Database): D1Database {
+  return { ...platform, prepare: (sql: string) => platform.prepare(sql), batch: async (statements: D1PreparedStatement[]) =>
+    (await platform.batch(statements)).map((r) => ({ ...r, meta: { ...r.meta, changes: r.meta.changes ? r.meta.changes + 2 : 0 } })) } as D1Database;
+}
+
+async function harness(members: Array<[string, string]>, asD1 = false) {
   const { db, platform } = sqliteD1(PLATFORM_SCHEMA);
   db.exec("INSERT INTO spaces (id,tenant_id,status) VALUES ('s1','t1','active')");
   for (const [id, role] of members) {
@@ -42,7 +48,7 @@ async function harness(members: Array<[string, string]>) {
   const app = new Hono<{ Bindings: Env }>();
   registerMemberRoleRoutes(app);
   registerMemberRemovalRoutes(app);
-  const env = { PLATFORM_DB: platform, PLATFORM_SECRET: secret } as unknown as Env;
+  const env = { PLATFORM_DB: asD1 ? countingTriggerWrites(platform) : platform, PLATFORM_SECRET: secret } as unknown as Env;
   const patch = async (actor: string, target: string, role: unknown) => app.request(`/spaces/s1/memberships/${target}`, {
     method: "PATCH",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": "t1", "x-naelao-user-id": actor,
@@ -166,4 +172,12 @@ describe("DELETE and suspend /spaces/:spaceId/memberships/:endUserId", () => {
     expect((await h.act("DELETE", "owner", "owner")).status).toBe(403);
     expect(h.exists("owner")).toBe(true);
   });
+});
+
+it("reports success when D1 counts trigger writes in the changed rows", async () => {
+  const h = await harness([["o", "owner"], ["m", "member"]], true);
+  expect((await h.patch("o", "m", "admin")).status).toBe(200);
+  expect((await h.act("POST", "o", "m", "/suspend")).status).toBe(200);
+  expect((await h.act("DELETE", "o", "m")).status).toBe(200);
+  expect(h.exists("m")).toBe(false);
 });

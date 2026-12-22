@@ -128,5 +128,5 @@ export async function cancelPendingErasure(
          AND EXISTS (SELECT 1 FROM gdpr_requests WHERE id = ? AND tenant_id = ? AND status = 'cancelled')`,
     ).bind(requestId, tenantId, requestId, tenantId),
   ]);
-  return results[0]?.meta.changes === 1;
+  return (results[0]?.meta.changes ?? 0) >= 1;
 }

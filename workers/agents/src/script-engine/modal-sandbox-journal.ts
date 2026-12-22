@@ -109,7 +109,7 @@ export function createModalSandboxD1Hooks(
           VALUES(?,?,?,?,?,?,?,?,?,?,NULL,'pending',0,?,NULL,NULL,NULL,?,?)`)
           .bind(record.id, record.tenantId, record.spaceId, record.projectId ?? null, record.actorId, record.region, record.idempotencyKey,
             record.requestHash, request, JSON.stringify(record), record.reservedCredits, at, at).run();
-      if (result.meta.changes === 1) return true;
+      if ((result.meta.changes ?? 0) >= 1) return true;
       const prior = await this.load({ tenantId: record.tenantId, spaceId: record.spaceId, projectId: record.projectId }, record.idempotencyKey);
       if (!prior || prior.requestHash !== record.requestHash) throw new Error("modal_sandbox_idempotency_conflict");
       return false;

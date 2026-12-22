@@ -826,6 +826,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/memberships(?:\/[^/]+)?$/,
   // D02.W3: suspend one member; owner/admin and last-owner guards run at the Spaces Worker.
   /^\/spaces\/([^/]+)\/memberships\/[^/]+\/suspend$/,
+  // D02.W2: a member leaves a Space; the Spaces Worker keeps the last owner and owned bots.
+  /^\/spaces\/([^/]+)\/leave$/,
   // D02.W8: offer, accept and cancel a Space ownership transfer; the Spaces Worker requires the
   // current owner to offer and only the named offeree to accept.
   /^\/spaces\/([^/]+)\/ownership-transfers(?:\/[^/]+\/(?:accept|cancel))?$/,

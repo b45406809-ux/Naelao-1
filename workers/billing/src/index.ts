@@ -1421,8 +1421,8 @@ app.post("/internal/usage/llm-tokens/reservations/reprice", async (c) => {
   const result = await c.env.PLATFORM_DB.prepare(`UPDATE usage_events SET charge_micros=?,provider_cost_micros=?,price_status=?,metadata_json=json_set(json_set(COALESCE(metadata_json,'{}'),'$.price_reconciled',json('true')),'$.price_capped',json(?))
     WHERE id=? AND org_id=? AND run_id=? AND event_type IN ('llm_tokens','project_llm_tokens') AND price_status='missing' AND charge_micros IS NULL`)
     .bind(chargeMicros, providerCostMicros ?? null, body.price_status, body.price_capped === true ? "true" : "false", prior.id, orgId, body.run_id).run();
-  if (result.meta.changes === 1) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, prior.id);
-  return result.meta.changes === 1 ? c.json({ repriced: true, deduplicated: false, charge_micros: chargeMicros, price_status: body.price_status })
+  if ((result.meta.changes ?? 0) >= 1) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, prior.id);
+  return (result.meta.changes ?? 0) >= 1 ? c.json({ repriced: true, deduplicated: false, charge_micros: chargeMicros, price_status: body.price_status })
     : c.json({ error_code: "missing_price_row_not_found" }, 409);
 });
 

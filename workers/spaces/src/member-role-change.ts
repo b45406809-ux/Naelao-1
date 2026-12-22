@@ -105,7 +105,7 @@ export function registerMemberRoleRoutes(app: Hono<{ Bindings: Env }>, project?:
       ).bind(crypto.randomUUID(), tenantId, actorId, `${spaceId}:${targetId}`,
         JSON.stringify({ space_id: spaceId, end_user_id: targetId, from: targetRole, to: newRole }), now),
     ]);
-    if ((update?.meta.changes ?? 0) !== 1) return c.json({ error_code: "member_role_conflict" }, 409);
+    if ((update?.meta.changes ?? 0) < 1) return c.json({ error_code: "member_role_conflict" }, 409);
     if (!project) return c.json({ end_user_id: targetId, role: newRole, changed: true });
     const projected = await project(c, spaceId, tenantId, targetId, newRole);
     return c.json({ end_user_id: targetId, role: newRole, changed: true, projection: projected ? "applied" : "pending" });
@@ -182,7 +182,7 @@ async function handleMemberAction(c: Context<{ Bindings: Env }>, action: MemberA
     ).bind(crypto.randomUUID(), tenantId, actorId, eventType, `${spaceId}:${targetId}`,
       JSON.stringify({ space_id: spaceId, end_user_id: targetId, role: targetRole }), now),
   ]);
-  if ((result?.meta.changes ?? 0) !== 1) return c.json({ error_code: "member_change_conflict" }, 409);
+  if ((result?.meta.changes ?? 0) < 1) return c.json({ error_code: "member_change_conflict" }, 409);
   // Suspension and removal both leave the Space DO member list: the DO has no suspended state.
   const projected = project ? await project(c, spaceId, tenantId, targetId, null) : undefined;
   const projection = projected === undefined ? {} : { projection: projected ? "applied" : "pending" };
