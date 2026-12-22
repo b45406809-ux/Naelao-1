@@ -111,7 +111,7 @@ import { enqueueExtensionJob, readExtensionJobStatus, type ExtensionJobQueueMess
 import type { DurableWorkflowIdentity } from "@naelao/agent-sdk";
 import { appendUiBlocks, isAppToolSource, uiRendersFromSteps, validateAppTools } from "@naelao/agent-sdk";
 import { normalizePreferredLanguage } from "@naelao/types";
-import { mintInternalToken, broadcastSpaceEvent, readBoundedRequestText, readBoundedRequestBytes, readBoundedResponseJson, readBoundedResponseText, readResponsePrefixText, RequestBodyTooLargeError, verifyInternalRequest } from "@naelao/http";
+import { mintInternalToken, broadcastSpaceEvent, readBoundedRequestText, readBoundedRequestBytes, readBoundedResponseJson, readBoundedResponseText, readResponsePrefixText, RequestBodyTooLargeError, verifyInternalRequest, signInternalRequest } from "@naelao/http";
 import { getDOName } from "@naelao/crypto";
 import { ExecutionSessions } from "../tunnels/execution-sessions.js";
 import { createNamedTunnelGateway } from "../tunnels/host.js";
@@ -2447,12 +2447,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             const maxCredits = Math.max(1, Math.ceil(maxCostUsd * 10_000));
             if (!Number.isSafeInteger(maxCredits) || maxCredits < 1 || maxCredits > 10_000_000) throw new Error("system_one_price_bound_unavailable");
             if (projectId && this.env.SPACES_WORKER) {
-              const projectReservation = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`, {
+              const projectReservation = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`, {
                 method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
                 body: JSON.stringify({ action: "reserve", reservation_id: reservationId, run_id: runId, credits: maxCredits,
                   ...(scheduledServiceIdentity ? { service_identity_id: scheduledServiceIdentity.id,
                     service_authorization_revision: scheduledServiceIdentity.authorizationRevision } : {}) }),
-              }));
+              }), this.env.PLATFORM_SECRET));
               if (!projectReservation.ok) throw new Error("system_one_project_budget_exhausted");
             } else if (projectId) throw new Error("system_one_project_budget_unavailable");
             const response = await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/decisions/reservations/reserve", {
@@ -2461,10 +2461,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             }));
             if (!response.ok) {
               if (projectId && this.env.SPACES_WORKER) {
-                await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`, {
+                await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`, {
                   method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
                   body: JSON.stringify({ action: "release_reservation", reservation_id: reservationId, run_id: runId }),
-                }));
+                }), this.env.PLATFORM_SECRET));
               }
               throw new Error("system_one_decision_budget_exhausted");
             }
@@ -2488,7 +2488,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               const response = await this.env.BILLING_WORKER!.fetch(new Request("http://billing-worker/internal/decisions/reservations/settle", { method: "POST", headers: await this.internalHeaders(row.tenantId, { "content-type": "application/json" }), body: JSON.stringify({ reservation_id: reservationId, outcome: "uncertain", ...(generationId ? { generation_id: generationId, model_id: row.model } : {}) }) }));
               if (!response.ok) throw new Error("system_one_uncertain_persistence_unavailable");
               if (row.projectId && this.env.SPACES_WORKER) {
-                const projectResponse = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(row.spaceId)}/projects/${encodeURIComponent(row.projectId)}/spend`, { method: "POST", headers: await this.internalHeaders(row.tenantId, { "content-type": "application/json" }), body: JSON.stringify({ action: "mark_uncertain", reservation_id: reservationId }) }));
+                const projectResponse = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(row.spaceId)}/projects/${encodeURIComponent(row.projectId)}/spend`, { method: "POST", headers: await this.internalHeaders(row.tenantId, { "content-type": "application/json" }), body: JSON.stringify({ action: "mark_uncertain", reservation_id: reservationId }) }), this.env.PLATFORM_SECRET));
                 if (!projectResponse.ok) throw new Error("system_one_project_uncertain_persistence_unavailable");
               }
               return;
@@ -2512,15 +2512,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               const credits = settledBilling.cost_credits;
               if (!Number.isSafeInteger(credits) || credits! < 0 || credits! > row.maxCredits) throw new Error("system_one_settlement_receipt_invalid");
               if (row.projectId && this.env.SPACES_WORKER) {
-                const projectSettlement = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(row.spaceId)}/projects/${encodeURIComponent(row.projectId)}/spend`, { method: "POST", headers: await this.internalHeaders(row.tenantId, { "content-type": "application/json" }), body: JSON.stringify({ action: "settle_reservation", reservation_id: reservationId, credits,
+                const projectSettlement = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(row.spaceId)}/projects/${encodeURIComponent(row.projectId)}/spend`, { method: "POST", headers: await this.internalHeaders(row.tenantId, { "content-type": "application/json" }), body: JSON.stringify({ action: "settle_reservation", reservation_id: reservationId, credits,
                   ...(row.serviceIdentityId && row.serviceAuthorizationRevision ? { service_identity_id: row.serviceIdentityId,
-                    service_authorization_revision: row.serviceAuthorizationRevision } : {}) }) }));
+                    service_authorization_revision: row.serviceAuthorizationRevision } : {}) }) }), this.env.PLATFORM_SECRET));
                 if (!projectSettlement.ok) throw new Error("system_one_project_settlement_unavailable");
               }
               await this.ctx.storage.put(key, { ...reconcilingRow, status: "settled", credits, settledAt: Date.now(), nextReconcileAt: undefined });
               await this.rescheduleAgentAlarm();
             } catch (error) {
-              if (row.projectId && this.env.SPACES_WORKER) await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(row.spaceId)}/projects/${encodeURIComponent(row.projectId)}/spend`, { method: "POST", headers: await this.internalHeaders(row.tenantId, { "content-type": "application/json" }), body: JSON.stringify({ action: "mark_uncertain", reservation_id: reservationId }) })).catch(() => undefined);
+              if (row.projectId && this.env.SPACES_WORKER) await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(row.spaceId)}/projects/${encodeURIComponent(row.projectId)}/spend`, { method: "POST", headers: await this.internalHeaders(row.tenantId, { "content-type": "application/json" }), body: JSON.stringify({ action: "mark_uncertain", reservation_id: reservationId }) }), this.env.PLATFORM_SECRET)).catch(() => undefined);
               await this.ctx.storage.put(key, { ...reconcilingRow, status: "reconciling", reconcileAttempts: row.reconcileAttempts ?? 0, nextReconcileAt: Date.now() + 60_000, reconciliationFailure: "settlement_acknowledgement_uncertain" });
               await this.rescheduleAgentAlarm();
               throw error;
@@ -2563,10 +2563,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             const maxCredits = 1;
             if (projectId) {
               if (!this.env.SPACES_WORKER) throw new Error("system_one_project_budget_unavailable");
-              const projectReservation = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`, {
+              const projectReservation = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`, {
                 method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
                 body: JSON.stringify({ action: "reserve", reservation_id: reservationId, run_id: runId, credits: maxCredits }),
-              }));
+              }), this.env.PLATFORM_SECRET));
               if (!projectReservation.ok) throw new Error("system_one_project_budget_exhausted");
             }
             const response = await this.env.BILLING_WORKER!.fetch(new Request("http://billing-worker/internal/decisions/reservations/reserve", {
@@ -2574,10 +2574,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               body: JSON.stringify({ reservation_id: reservationId, run_id: runId, space_id: spaceId, project_id: projectId ?? null, payer_id: tenantId, ...(userId ? { originator_user_id: userId } : {}), model_id: model, request_bytes: requestBytes, idempotency_key: idempotencyKey, max_tokens: 256, max_credits: maxCredits }),
             }));
             if (!response.ok) {
-              if (projectId && this.env.SPACES_WORKER) await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`, {
+              if (projectId && this.env.SPACES_WORKER) await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`, {
                 method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
                 body: JSON.stringify({ action: "release_reservation", reservation_id: reservationId, run_id: runId }),
-              }));
+              }), this.env.PLATFORM_SECRET));
               throw new Error("system_one_decision_budget_exhausted");
             }
             await this.ctx.storage.put(reservationKey, { status: "reserved", model, reservationId, runId, spaceId, projectId: projectId ?? null, tenantId, maxCredits, maxTokens: 256, reservedAt: Date.now() });
@@ -2599,10 +2599,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             const credits = confirmed ? (await readBoundedResponseJson<{ cost_credits?: number }>(billingResponse, 16 * 1024)).cost_credits : undefined;
             if (confirmed && (!Number.isSafeInteger(credits) || credits! < 0 || credits! > row.maxCredits)) throw new Error("system_one_settlement_receipt_invalid");
             if (row.projectId && this.env.SPACES_WORKER) {
-              const projectSettlement = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(row.spaceId)}/projects/${encodeURIComponent(row.projectId)}/spend`, {
+              const projectSettlement = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(row.spaceId)}/projects/${encodeURIComponent(row.projectId)}/spend`, {
                 method: "POST", headers: await this.internalHeaders(row.tenantId, { "content-type": "application/json" }),
                 body: JSON.stringify(confirmed ? { action: "settle_reservation", reservation_id: reservationId, credits } : { action: "mark_uncertain", reservation_id: reservationId }),
-              }));
+              }), this.env.PLATFORM_SECRET));
               if (!projectSettlement.ok) throw new Error("system_one_project_settlement_unavailable");
             }
             await this.ctx.storage.put(key, { ...row, status: confirmed ? "settled" : "uncertain", ...(credits !== undefined ? { credits } : {}), ...(confirmed ? { providerGenerationId: outcome.generationId, settledAt: Date.now() } : { uncertainAt: Date.now() }) });
@@ -7906,14 +7906,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // event-triggered project scripts cannot race past a configured daily cap. Pure Tier 1 work
     // settles at zero; isolate/container work settles from its actual tier and duration below.
     if (hasSpendCap && body.projectId) {
-      const reserve = await this.env.SPACES_WORKER.fetch(new Request(
+      const reserve = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/spaces/${encodeURIComponent(body.spaceId)}/projects/${encodeURIComponent(body.projectId)}/spend`,
         { method: "POST", headers: await this.internalHeaders(body.tenantId ?? "", { "content-type": "application/json" }),
           body: JSON.stringify({ action: "reserve", reservation_id: `${runId}:execution`, run_id: runId, credits: 1,
             ...(body.context?.trigger === "scheduled_job" && typeof body.context.service_identity_id === "string"
               && typeof body.context.authorization_revision === "string" ? { service_identity_id: body.context.service_identity_id,
                 service_authorization_revision: body.context.authorization_revision } : {}) }) }
-      ));
+      ), this.env.PLATFORM_SECRET));
       if (reserve.status === 402) return Response.json({ error_code: "spend_capped" }, { status: 429 });
       if (!reserve.ok) return Response.json({ error_code: "project_spend_reservation_unavailable" }, { status: 503 });
       projectSpendReserved = true;
@@ -9012,11 +9012,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const releaseGroupPoolReservation = async (reservationId: string, projectId: string): Promise<boolean> => {
       if (!this.env.SPACES_WORKER) return false;
       try {
-        const response = await this.env.SPACES_WORKER.fetch(new Request(
+        const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
           `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`,
           { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
             body: JSON.stringify({ action: "release_reservation", reservation_id: reservationId }) },
-        ));
+        ), this.env.PLATFORM_SECRET));
         return response.ok;
       } catch {
         return false;
@@ -9205,11 +9205,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if (hostPoolEnabled && verifiedGroupExecution && this.env.SPACES_WORKER) {
           const hostProjectId = verifiedGroupExecution.host_bot_id;
           const reservationId = `${runId}:pool:${++reservationSequence}`;
-          await reserveGroupPoolForInference(true, async () => this.env.SPACES_WORKER!.fetch(new Request(
+          await reserveGroupPoolForInference(true, async () => this.env.SPACES_WORKER!.fetch(await signInternalRequest(new Request(
             `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(hostProjectId)}/spend`,
             { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
               body: JSON.stringify({ action: "reserve", reservation_id: reservationId, run_id: runId, credits: estimate.estimatedCredits }) },
-          )), () => {
+          ), this.env.PLATFORM_SECRET)), () => {
             hostPoolReservationId = reservationId;
             groupPoolReservations.set(reservationId, { projectId: hostProjectId, model: inference.model,
               ...(inferencePricing ? { pricing: inferencePricing } : {}) });
@@ -9271,13 +9271,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         let response: Response;
         try {
           if (!this.env.SPACES_WORKER) throw new Error("project_spend_reservation_unavailable");
-          response = await this.env.SPACES_WORKER.fetch(new Request(
+          response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
             `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId!)}/spend`,
             { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
               body: JSON.stringify({ action: "reserve", reservation_id: projectReservationId, run_id: runId, credits: estimate.estimatedCredits,
                 ...(scheduledServiceContext ? { service_identity_id: scheduledServiceContext.service_identity_id,
                   service_authorization_revision: scheduledServiceContext.authorization_revision } : {}) }) }
-          ));
+          ), this.env.PLATFORM_SECRET));
         } catch (error) {
           await Promise.all([releaseCurrentPlanReservation(), releaseGroupPoolReservation(projectReservationId, projectId!)]);
           throw error;
@@ -9317,11 +9317,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             ? tokensToCreditsAtPrice(Math.max(0, Math.trunc(usage.input_tokens)), Math.max(0, Math.trunc(usage.output_tokens)),
               poolReservation.pricing.inputUsdPerToken, poolReservation.pricing.outputUsdPerToken)
             : tokensToCredits(actual, 0, poolReservation.model);
-          const response = await this.env.SPACES_WORKER.fetch(new Request(
+          const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
             `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(poolReservation.projectId)}/spend`,
             { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
               body: JSON.stringify({ action: "settle_reservation", reservation_id: poolReservationId, credits }) },
-          )).catch(() => undefined);
+          ), this.env.PLATFORM_SECRET)).catch(() => undefined);
           if (response?.ok) forgetGroupPoolReservation(poolReservationId, groupPoolReservations, pendingGroupPoolReservationIds);
         }
       } } : {}),
@@ -13047,14 +13047,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     spaceId: string, tenantId: string, projectId: string, credits: number
   ): Promise<{ capped: boolean; spent_today: number }> {
     try {
-      const resp = await this.env.SPACES_WORKER.fetch(new Request(
+      const resp = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/spaces/${spaceId}/projects/${projectId}/spend`,
         {
           method: "POST",
           headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
           body: JSON.stringify({ credits }),
         }
-      ));
+      ), this.env.PLATFORM_SECRET));
       if (!resp.ok) return { capped: true, spent_today: Number.POSITIVE_INFINITY };
       const data = await readBoundedResponseJson<{ capped: boolean; spent_today: number }>(resp, 2 * 1024 * 1024);
       return data;
@@ -13066,7 +13066,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private async settleProjectSpendReservation(spaceId: string, tenantId: string, projectId: string, runId: string, credits: number,
     attribution?: { serviceIdentityId?: string | undefined; serviceAuthorizationRevision?: string | undefined }): Promise<void> {
     try {
-      await this.env.SPACES_WORKER.fetch(new Request(
+      await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`,
         { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
           body: JSON.stringify({ action: "settle_run", run_id: runId, credits,
@@ -13074,7 +13074,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               service_identity_id: attribution.serviceIdentityId,
               service_authorization_revision: attribution.serviceAuthorizationRevision,
             } : {}) }) }
-      ));
+      ), this.env.PLATFORM_SECRET));
     } catch { /* holds expire after 15 minutes; settlement accounting remains best effort */ }
   }
 
@@ -13106,7 +13106,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if (!response.ok) {
           const attempt = (row.reconcileAttempts ?? 0) + 1;
           if (row.status === "reserved" && row.reservedAt && Date.now() - row.reservedAt > 120_000 && row.projectId && this.env.SPACES_WORKER) {
-            await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(row.spaceId)}/projects/${encodeURIComponent(row.projectId)}/spend`, { method: "POST", headers: await this.internalHeaders(row.tenantId, { "content-type": "application/json" }), body: JSON.stringify({ action: "mark_uncertain", reservation_id: row.reservationId }) })).catch(() => undefined);
+            await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(row.spaceId)}/projects/${encodeURIComponent(row.projectId)}/spend`, { method: "POST", headers: await this.internalHeaders(row.tenantId, { "content-type": "application/json" }), body: JSON.stringify({ action: "mark_uncertain", reservation_id: row.reservationId }) }), this.env.PLATFORM_SECRET)).catch(() => undefined);
           }
           await this.ctx.storage.put(key, { ...row, status: row.status === "reserved" ? "reserved" : "uncertain", reconcileAttempts: attempt,
             ...(attempt >= 12 ? { manualReviewAt: Date.now() } : { nextReconcileAt: Date.now() + retryDelayMs(response.headers.get("retry-after"), attempt) }),
@@ -13116,9 +13116,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const remote = await readBoundedResponseJson<{ status?: string; generation_id?: string; model_id?: string; cost_credits?: number; cost_usd?: number; actual_tokens?: number; max_tokens?: number; max_credits?: number; created_at?: string }>(response, 16 * 1024);
         const settleProjectSpend = async (credits: number) => {
           if (!row.projectId || !this.env.SPACES_WORKER) return true;
-          const projectSettlement = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(row.spaceId)}/projects/${encodeURIComponent(row.projectId)}/spend`, { method: "POST", headers: await this.internalHeaders(row.tenantId, { "content-type": "application/json" }), body: JSON.stringify({ action: "settle_reservation", reservation_id: row.reservationId, credits,
+          const projectSettlement = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(row.spaceId)}/projects/${encodeURIComponent(row.projectId)}/spend`, { method: "POST", headers: await this.internalHeaders(row.tenantId, { "content-type": "application/json" }), body: JSON.stringify({ action: "settle_reservation", reservation_id: row.reservationId, credits,
             ...(row.serviceIdentityId && row.serviceAuthorizationRevision ? { service_identity_id: row.serviceIdentityId,
-              service_authorization_revision: row.serviceAuthorizationRevision } : {}) }) }));
+              service_authorization_revision: row.serviceAuthorizationRevision } : {}) }) }), this.env.PLATFORM_SECRET));
           return projectSettlement.ok;
         };
         if (remote.status === "settled") {
@@ -13138,7 +13138,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           const uncertain = await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/decisions/reservations/settle", { method: "POST", headers, body: JSON.stringify({ reservation_id: row.reservationId, outcome: "uncertain" }) }));
           if (!uncertain.ok) continue;
           if (row.projectId && this.env.SPACES_WORKER) {
-            const projectResponse = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(row.spaceId)}/projects/${encodeURIComponent(row.projectId)}/spend`, { method: "POST", headers: await this.internalHeaders(row.tenantId, { "content-type": "application/json" }), body: JSON.stringify({ action: "mark_uncertain", reservation_id: row.reservationId }) }));
+            const projectResponse = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(row.spaceId)}/projects/${encodeURIComponent(row.projectId)}/spend`, { method: "POST", headers: await this.internalHeaders(row.tenantId, { "content-type": "application/json" }), body: JSON.stringify({ action: "mark_uncertain", reservation_id: row.reservationId }) }), this.env.PLATFORM_SECRET));
             if (!projectResponse.ok) continue;
           }
           await this.ctx.storage.put(key, { ...row, status: "uncertain", uncertainAt: Date.now(), reconciliationFailure: "generation_id_unavailable" });
@@ -13347,14 +13347,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             failure: "project_spend_adjustment_unavailable" });
           continue;
         }
-        const adjusted = await this.env.SPACES_WORKER.fetch(new Request(
+        const adjusted = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
           `http://spaces-worker/spaces/${encodeURIComponent(job.spaceId)}/projects/${encodeURIComponent(job.projectId)}/spend`,
           { method: "POST", headers: await this.internalHeaders(job.tenantId, { "content-type": "application/json" }),
             body: JSON.stringify({ action: "adjust_settlement", run_id: job.runId, adjustment_id: `deferred-price:${job.runId}`,
               credits: Math.ceil(resolved.chargeMicros / 10_000),
               ...(job.serviceIdentityId && job.serviceAuthorizationRevision ? { service_identity_id: job.serviceIdentityId,
                 service_authorization_revision: job.serviceAuthorizationRevision } : {}) }) }
-        )).catch(() => new Response(null, { status: 503 }));
+        ), this.env.PLATFORM_SECRET)).catch(() => new Response(null, { status: 503 }));
         if (!adjusted.ok) {
           const attempt = job.attempts + 1;
           await this.ctx.storage.put(key, { ...job, status: attempt >= 12 ? "review" : "retry", attempts: attempt,
@@ -13472,13 +13472,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (args.projectId && args.hasSpendCap) {
       if (!this.env.SPACES_WORKER) throw new Error("spaces_worker_unavailable");
       const estimate = estimateRequestCostCredits(args.serializedRequestBytes, args.maxOutputTokens, args.model, args.modelPricing);
-      const response = await this.env.SPACES_WORKER.fetch(new Request(
+      const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/spaces/${encodeURIComponent(args.spaceId)}/projects/${encodeURIComponent(args.projectId)}/spend`,
         { method: "POST", headers: await this.internalHeaders(args.tenantId, { "content-type": "application/json" }),
           body: JSON.stringify({ action: "reserve", reservation_id: `${args.runId}:${args.sequence}`, run_id: args.runId, credits: estimate.estimatedCredits,
             ...(args.serviceIdentityId && args.serviceAuthorizationRevision ? { service_identity_id: args.serviceIdentityId,
               service_authorization_revision: args.serviceAuthorizationRevision } : {}) }) }
-      ));
+      ), this.env.PLATFORM_SECRET));
       if (response.status === 402) return false;
       if (!response.ok) throw new Error("project_spend_reservation_unavailable");
       const maxChargeMicros = estimate.estimatedCredits * 10_000;
@@ -13492,10 +13492,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async releaseRunSpendReservations(spaceId: string, tenantId: string, projectId: string | undefined, runId: string, projectReserved: boolean): Promise<void> {
     if (!projectReserved || !projectId || !this.env.SPACES_WORKER) return;
-    await this.env.SPACES_WORKER.fetch(new Request(
+    await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
       `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`,
       { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }), body: JSON.stringify({ action: "release_run", run_id: runId }) }
-    )).catch(() => undefined);
+    ), this.env.PLATFORM_SECRET)).catch(() => undefined);
   }
 
   private async debitUserDailyBudget(
@@ -14454,11 +14454,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         channelReservation.estimatedCredits += estimate.estimatedCredits;
         channelReservation.estimatedTokens += estimate.estimatedInputTokens + estimate.reservedOutputTokens;
         if (!channelReservation.enabled) return true;
-        const response = await this.env.SPACES_WORKER.fetch(new Request(
+        const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
           `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(channelReservation.projectId)}/spend`,
           { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
             body: JSON.stringify({ action: "reserve", reservation_id: `${channelReservation.runId}:${++channelReservation.sequence}`, run_id: channelReservation.runId, credits: estimate.estimatedCredits }) }
-        ));
+        ), this.env.PLATFORM_SECRET));
         if (response.status === 402) return false;
         if (!response.ok) throw new Error("project_spend_reservation_unavailable");
         channelReservation.reserved = true;

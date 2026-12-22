@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import type { AgentsEnv } from "../index.js";
 import type { CommunicationScope } from "./core.js";
 
@@ -63,9 +63,9 @@ export async function projectSpendComposedLimit(env: AgentsEnv, scope: Communica
   if (!env.SPACES_WORKER) throw new Error("managed_service_billing_limit_unavailable");
   let body: { day?: unknown; cap?: unknown; spent_plus_reserved?: unknown };
   try {
-    const response = await env.SPACES_WORKER.fetch(new Request(
+    const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
       `http://spaces-worker/spaces/${encodeURIComponent(scope.spaceId)}/projects/${encodeURIComponent(scope.projectId)}/spend`,
-      { method: "GET", headers: { "x-naelao-tenant-id": scope.tenantId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId) } }));
+      { method: "GET", headers: { "x-naelao-tenant-id": scope.tenantId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId) } }), env.PLATFORM_SECRET));
     if (!response.ok) throw new Error("spend_unreadable");
     body = await readBoundedResponseJson<typeof body>(response, 4096);
   } catch { throw new Error("managed_service_billing_limit_unavailable"); }
