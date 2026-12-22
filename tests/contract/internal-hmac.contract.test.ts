@@ -5,7 +5,7 @@ import { read, sourceFiles } from "./helpers/repo";
 
 // Inter-worker identity: every internal call carries `x-naelao-tenant-id` + `x-naelao-internal-token`
 // (`t=<ms>,v1=<hmac-sha256 hex of "internal:<tenant>:<ms>">`). The token is minted by
-// @naelao/http `mintInternalToken` in most workers, signed inline by the router's proxy, and verified
+// @naelao/http `mintInternalToken` in most workers, signed by the router's proxy through the shared v2 signer, and verified
 // by `verifyInternalToken` (packages/http) or a second hand-written verifier in modal-host.
 // A change to the signed string or header format on any one side silently turns every call into 403.
 
@@ -43,15 +43,15 @@ describe("every hand-rolled signer/verifier uses the same signed string and head
     expect(withScheme).toEqual([
       "packages/http/src/middleware.ts",
       "workers/modal-host/src/host.ts",
-      "workers/router/src/index.ts",
     ]);
   });
 
-  it("router proxy signs `internal:${claims.tid}:${ts}` and emits `t=${ts},v1=${sig}` next to x-naelao-tenant-id", () => {
+  it("router proxy signs with the shared v2 signer after setting x-naelao-tenant-id (D14-07)", () => {
     const router = read("workers/router/src/index.ts");
-    expect(router).toContain("signHmac(`internal:${claims.tid}:${ts}`, platformSecret)");
-    expect(router).toContain('headers.set("x-naelao-internal-token", `t=${ts},v1=${sig}`)');
     expect(router).toContain('headers.set("x-naelao-tenant-id", claims.tid)');
+    expect(router).toContain("return worker.fetch(await signInternalRequest(forwarded, platformSecret))");
+    // Only a body too large or unsized to buffer still gets a v1 token, from the shared minter.
+    expect(router).toContain('forwarded.headers.set("x-naelao-internal-token", await mintInternalToken(platformSecret, claims.tid))');
   });
 
   it("modal-host verifier parses the same `t=`/`v1=` fields and 60s window as packages/http", () => {

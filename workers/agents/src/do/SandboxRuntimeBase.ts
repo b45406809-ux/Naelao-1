@@ -1725,7 +1725,7 @@ export abstract class SandboxRuntimeBase extends DurableObject {
       let scope: ContainerInvocationScope;
       try { scope = await this.authenticatedScope(request); }
       catch { return Response.json({ ok: false, error: "container_scope_denied" }, { status: 403 }); }
-      const body = await request.json<{ status?: "active" | "blocked" | "completed" | "failed" | "cancelled" | "suspended" | "indeterminate"; tenantId?: string; spaceId?: string;
+      const body = await request.clone().json<{ status?: "active" | "blocked" | "completed" | "failed" | "cancelled" | "suspended" | "indeterminate"; tenantId?: string; spaceId?: string;
         projectId?: string; workspaceBranch?: string }>().catch((): { status?: "active" | "blocked" | "completed" | "failed" | "cancelled" | "suspended" | "indeterminate"; tenantId?: string;
           spaceId?: string; projectId?: string; workspaceBranch?: string } => ({}));
       if (body.tenantId !== scope.tenantId || body.spaceId !== scope.spaceId || body.projectId !== scope.projectId
@@ -1791,7 +1791,7 @@ export abstract class SandboxRuntimeBase extends DurableObject {
         expected_revision?: number;
         expected_hash?: string;
         patch?: Partial<StoredShellState>;
-      } = await request
+      } = await request.clone()
         .json<{
           expected_revision?: number;
           expected_hash?: string;

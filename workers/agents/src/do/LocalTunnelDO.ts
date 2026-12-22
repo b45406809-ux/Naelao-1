@@ -118,7 +118,7 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
           return Response.json({ error: "tunnel_request_invalid" }, { status: 400 });
         }
         request = new Request(request, { body: text });
-        const body = await request.json<{ proof: MachineProof; signature: string; hardware?: unknown; publicKey?: JsonWebKey }>();
+        const body = await request.clone().json<{ proof: MachineProof; signature: string; hardware?: unknown; publicKey?: JsonWebKey }>();
         const identity: Identity = { tenantId: body.proof.tenantId, spaceId: body.proof.spaceId, machineId: body.proof.machineId };
         const machine = await this.authority(identity, { ...body, action: "authenticate" });
         await this.bind(identity);

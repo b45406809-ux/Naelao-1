@@ -5076,7 +5076,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/ag-ui", async (c) => {
   const tenantId = await requireVerifiedTenant(c);
   const spaceId = c.req.param("spaceId");
   const sessionId = c.req.param("sessionId");
-  const input = await c.req.json<{ threadId?: string; runId?: string; messages?: Array<{ id?: string; role?: string; content?: unknown }>; forwardedProps?: Record<string, unknown> }>().catch(() => null);
+  const input = await c.req.raw.clone().json<{ threadId?: string; runId?: string; messages?: Array<{ id?: string; role?: string; content?: unknown }>; forwardedProps?: Record<string, unknown> }>().catch(() => null);
   if (!input || !Array.isArray(input.messages)) return c.json({ error_code: "ag_ui_input_invalid", message: "Send an AG-UI RunAgentInput with messages." }, 400);
   if (input.threadId && input.threadId !== sessionId) return c.json({ error_code: "ag_ui_thread_mismatch", message: "threadId must be this session's id." }, 400);
   const streamHeaders = new Headers(c.req.raw.headers);
@@ -5191,7 +5191,7 @@ async function submitAppToolResult(
 // result: { call_id, ok, output? | error? }. The paused run resumes with it as a completed step.
 app.post("/spaces/:spaceId/sessions/:sessionId/agent/app-tools/results", async (c) => {
   const { spaceId, sessionId } = c.req.param();
-  const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+  const body = await c.req.raw.clone().json<Record<string, unknown>>().catch(() => null);
   if (!body || typeof body["call_id"] !== "string") return c.json({ error_code: "app_tool_result_invalid", message: "Send {call_id, ok, output?, error?}." }, 400);
   const { call_id: callId, ...result } = body;
   const out = await submitAppToolResult(c, spaceId, sessionId, callId as string, result);

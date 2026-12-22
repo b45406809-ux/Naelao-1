@@ -1647,6 +1647,7 @@ api.use("*", async (c, next) => {
 });
 
 // G-I01: Sign inter-worker requests with HMAC so downstream workers can verify origin
+const V2_SIGNED_BODY_LIMIT = 8 * 1024 * 1024;
 async function proxyTo(
   worker: Fetcher,
   claims: NaelaoJwtClaims | undefined,
@@ -1673,7 +1674,6 @@ async function proxyTo(
   // router uses it only to locate and verify the matching session.
   // Never accept this private planner context from a caller. It is populated only after
   // authentication, from the product end user's own roster row, for the agent-run request.
-  const ts = Date.now().toString();
   if (claims) {
     headers.set("x-naelao-tenant-id", claims.tid);
     headers.set("x-naelao-user-id", claims.sub);
@@ -1683,19 +1683,24 @@ async function proxyTo(
       headers.set("x-naelao-end-user-id", claims.sub);
     }
     if (preferredLanguage) headers.set("x-naelao-preferred-language", preferredLanguage);
-    const sig = await signHmac(`internal:${claims.tid}:${ts}`, platformSecret);
-    headers.set("x-naelao-internal-token", `t=${ts},v1=${sig}`);
   }
   // Strip the /v1 mount prefix so downstream workers (which define routes WITHOUT
   // /v1, e.g. /spaces, /business) actually match. Mirrors the auth-route rewrite.
   const u = new URL(req.url);
   if (!preserveV1) u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  return worker.fetch(new Request(u.toString(), {
+  const forwarded = new Request(u.toString(), {
     method: req.method,
     headers,
     body: req.body,
     duplex: "half",
-  } as RequestInit));
+  } as RequestInit);
+  if (!claims) return worker.fetch(forwarded);
+  // D14-07: a v2 token covers the body, so signing buffers it. Large or unsized uploads keep v1 until
+  // the receivers can check a body digest without holding the whole body.
+  const length = req.body ? Number(req.headers.get("content-length") ?? NaN) : 0;
+  if (Number.isFinite(length) && length <= V2_SIGNED_BODY_LIMIT) return worker.fetch(await signInternalRequest(forwarded, platformSecret));
+  forwarded.headers.set("x-naelao-internal-token", await mintInternalToken(platformSecret, claims.tid));
+  return worker.fetch(forwarded);
 }
 
 for (const path of ["/marketplace", "/marketplace/*"]) api.all(path, async c => {
