@@ -82,7 +82,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D01.W7 | D01 | 920 | TOTP 2FA (builders first) |  | partial | builder TOTP, backup codes, lockout, sign-in step, settings screens and turn-off done; open: axe run and staging check; recovery blocked on outward mail |
 | D01.W8 | D01 | 921 | OIDC Google sign-in for product users (staging only until owner approves prod) |  | partial | Google OIDC library tested against mock; open: product callback routes in workers/spaces; Blocked: GOOGLE_OAUTH_CLIENT_ID/SECRET not in secret inventory |
 | D01.W9 | D01 | 923 | Unify hashers and reset/verify outbox into `packages/auth` |  | closed | one packages/auth hasher and one outbox module (envelope, recipient hash, lease, backoff) used by both workers; the two delivery state machines stay per table |
-| D01.W10 | D01 | 925 | Staging seed endpoint + personas (shared with D02–D04) |  | partial | staging seed/cleanup endpoints done; open: router /v1/__staging/seed forward; Blocked: STAGING_SEED_TOKEN secret not in inventory |
+| D01.W10 | D01 | 925 | Staging seed endpoint + personas (shared with D02–D04) |  | partial | seed/cleanup endpoints and the staging-only router forward done; no staging run: STAGING_SEED_TOKEN secret not in inventory |
 | D02.W1 | D02 | 1075 | `PATCH /spaces/ |  | closed | local |
 | D02.W2 | D02 | 1078 | `POST /spaces/ |  | closed | local |
 | D02.W3 | D02 | 1079 | Members page actions (shell) |  | partial | needs staging T2 |
@@ -98,7 +98,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D14-04 | D14 | 5695 | Route shell curl through `guardedFetch` with purpose `shell`; non-allowlisted hosts with a body → gate `Bash.n |  | closed | shell curl goes through guardedFetch; unlisted host with a body gates Bash.network; no staging run yet |
 | D14-05 | D14 | 5697 | Exfiltration taint check (D14.M3.3) |  | closed | taint check wired into the worker gate; no staging run yet |
 | D14-06 | D14 | 5698 | Static rule |  | closed | local/mock |
-| D14-07 | D14 | 5699 | Internal token v2 (bind user/role/method/path/body/nonce) with dual-accept for one deploy, then v1 removal |  | partial | primitive, no caller yet |
+| D14-07 | D14 | 5699 | Internal token v2 (bind user/role/method/path/body/nonce) with dual-accept for one deploy, then v1 removal |  | partial | v2 verified in the shared middleware and minted by the realtime broadcast; moving the other minters, v1 removal and nonce single-use open |
 | D14-08 | D14 | 5701 | HKDF key separation for repo, public-action, page-client and desk tokens. |  | closed | derived keys for repository, public-action and page-client tokens; desk tokens are random, not signed |
 | D14-09 | D14 | 5702 | Approval authority = bot owner; sessionId check; list privacy |  | closed | local/mock |
 | D14-10 | D14 | 5703 | Evidence map keyed by (name, input hash); code-point key ordering in `stableStringify`. |  | closed |  |

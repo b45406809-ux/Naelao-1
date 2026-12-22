@@ -1,3 +1,4 @@
+import { traceparentFor, withTrace } from "@naelao/tracing";
 import { Hono, type Context } from "hono";
 import { requestId, jwtAuth, errorResponse, unauthorized, mintInternalToken, readDeskSession, readBoundedResponseJson } from "@naelao/http";
 import { isInactiveBillingRouteAllowed } from "./inactive-billing-access.js";
@@ -455,6 +456,16 @@ app.all("/v1/auth/*", async (c) => {
     if (!await updateAccountLoginThrottle(loginThrottle, "success")) return c.json({ error_code: "auth_rate_limit_unavailable" }, 503);
   }
   return response;
+});
+
+// D01.W10: the staging persona seed for Playwright. Absent outside staging; the auth worker checks the seed token.
+app.post("/v1/__staging/:action{seed|cleanup}", async (c) => {
+  if (c.env.ENVIRONMENT !== "staging") return c.notFound();
+  const rl = await checkPreAuthRateLimit(c, "staging-seed", 10);
+  if (!rl.allowed) return c.json({ error_code: "rate_limited", message: "Too many requests", retry_after_ms: rl.retryAfterMs }, 429);
+  return withTrace(c.env.AUTH_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request(`http://auth/internal/staging/${c.req.param("action")}`, {
+    method: "POST", headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half",
+  } as RequestInit));
 });
 
 // ── Public connector webhook ingress (unauthenticated; HMAC signature is the auth) ──

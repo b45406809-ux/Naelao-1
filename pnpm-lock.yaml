@@ -1429,6 +1429,9 @@ importers:
       '@naelao/http':
         specifier: workspace:*
         version: link:../../packages/http
+      '@naelao/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@naelao/types':
         specifier: workspace:*
         version: link:../../packages/types
