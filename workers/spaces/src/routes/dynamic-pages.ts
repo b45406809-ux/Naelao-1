@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import type { Env } from "../index.js";
 import { gadgetActorId } from "../do/MicroAppDO.js";
 import { signHmac } from "@naelao/crypto";
-import { readBoundedRequestBytes, requireInternalHmac } from "@naelao/http";
+import { readBoundedRequestBytes, requireInternalHmac, deriveSubkey } from "@naelao/http";
 import { extensionRuntimeWork, releaseRuntimeWorkAfterResponse, sharedExtensionRuntimeError } from "./gadget-mcp.js";
 
 function identity(c: Context<{ Bindings: Env }>) {
@@ -170,7 +170,7 @@ export function registerDynamicPageRoutes(app: Hono<{ Bindings: Env }>): void {
     catch { return c.json({ error_code: "payload_too_large" }, 413); }
     const clientAddress = c.req.header("cf-connecting-ip")?.trim();
     if (!clientAddress || clientAddress.length > 128) return c.json({ error_code: "action_rate_limit_identity_unavailable" }, 503);
-    const clientKey = await signHmac(JSON.stringify(["public-page-action-client-v1", clientAddress]), c.env.PLATFORM_SECRET);
+    const clientKey = await signHmac(JSON.stringify(["public-page-action-client-v1", clientAddress]), await deriveSubkey(c.env.PLATFORM_SECRET, "page_client"));
     const lease = await acquirePageRuntime(c.env, tenant, spaceId, appId);
     if (lease.error) return c.notFound();
     const actor = gadgetActorId(c.env.MICRO_APP_DO, { scope: "SPACE_SHARED", spaceId, appId });

@@ -1,3 +1,4 @@
+import { deriveSubkey } from "@naelao/http";
 import type { RepositoryScope } from "./repository.js";
 
 export interface RepositoryTokenClaims extends RepositoryScope {
@@ -5,6 +6,7 @@ export interface RepositoryTokenClaims extends RepositoryScope {
   exp: number;
 }
 
+const TOKEN_TYPE = "repo-mount";
 const encoder = new TextEncoder();
 const base64url = (bytes: Uint8Array): string => {
   let value = "";
@@ -23,9 +25,10 @@ const decodeBase64url = (value: string): Uint8Array => {
 };
 
 async function hmac(secret: string, payload: string): Promise<Uint8Array> {
+  // D15.M3.2: repository mounts have their own derived key, never the platform secret itself.
   const key = await crypto.subtle.importKey(
     "raw",
-    encoder.encode(secret),
+    encoder.encode(await deriveSubkey(secret, "repository")),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"]
@@ -40,7 +43,7 @@ export async function createRepositoryToken(
   secret: string,
   claims: RepositoryTokenClaims
 ): Promise<string> {
-  const payload = base64url(encoder.encode(JSON.stringify(claims)));
+  const payload = base64url(encoder.encode(JSON.stringify({ typ: TOKEN_TYPE, ...claims })));
   return `${payload}.${base64url(await hmac(secret, payload))}`;
 }
 
@@ -60,10 +63,11 @@ export async function verifyRepositoryToken(
     difference |= (expected[index] ?? 0) ^ (supplied[index] ?? 0);
   if (difference !== 0) return null;
   try {
-    const claims = JSON.parse(
+    const { typ, ...claims } = JSON.parse(
       new TextDecoder().decode(decodeBase64url(payload))
-    ) as RepositoryTokenClaims;
+    ) as RepositoryTokenClaims & { typ?: unknown };
     if (
+      typ !== TOKEN_TYPE ||
       claims.repoId !== repoId ||
       claims.projectId !== repoId ||
       claims.exp <= now

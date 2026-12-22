@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { GadgetActorScope, GadgetScope, GadgetTier } from "@naelao/agent-sdk";
 import { signHmac, verifyHmac } from "@naelao/crypto";
-import { parseBoundedInteger, readBoundedRequestBytes, RequestBodyTooLargeError, verifyInternalToken } from "@naelao/http";
+import { parseBoundedInteger, readBoundedRequestBytes, RequestBodyTooLargeError, verifyInternalToken, deriveSubkey } from "@naelao/http";
 import { digestExtensionManifest, validateExtensionManifest, RECEIVE_STOCK_INPUT_SCHEMA, RECEIVE_STOCK_OUTPUT_SCHEMA,
   validateBusinessActionInput, validateBusinessActionOutput, validateExtensionBusinessAction,
   type ExtensionBusinessAction, type ListLowStockInput, type ReceiveStockInput, type AdjustStockInput } from "@naelao/agent-sdk";
@@ -1401,7 +1401,7 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
     for (const [name, action] of Object.entries(actions)) {
       const unsigned: PublicPageClaims = { spaceId: url.searchParams.get("spaceId") ?? "", appId: this.appId(), slug, action: name, key: action.key, fields: action.fields, nonce: crypto.randomUUID(), exp: Date.now() + PUBLIC_ACTION_TTL_MS };
       const payload = encodeToken(JSON.stringify(unsigned));
-      const token = `${payload}.${await signHmac(payload, this.env.PLATFORM_SECRET)}`;
+      const token = `${payload}.${await signHmac(payload, await deriveSubkey(this.env.PLATFORM_SECRET, "public_action"))}`;
       html = html.replaceAll(`{{NAELAO_ACTION_TOKEN:${name}}}`, token);
     }
     return new Response(html, { headers: {
@@ -1419,7 +1419,7 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
     const body = await request.json<{ token?: string; payload?: Record<string, unknown> }>();
     if (typeof body.token !== "string" || !body.payload || typeof body.payload !== "object" || Array.isArray(body.payload)) return Response.json({ error: "invalid_action_request" }, { status: 400 });
     const [payload, signature, extra] = body.token.split(".");
-    if (!payload || !signature || extra !== undefined || !await verifyHmac(payload, signature, this.env.PLATFORM_SECRET)) return Response.json({ error: "invalid_public_action_token" }, { status: 403 });
+    if (!payload || !signature || extra !== undefined || !await verifyHmac(payload, signature, await deriveSubkey(this.env.PLATFORM_SECRET, "public_action"))) return Response.json({ error: "invalid_public_action_token" }, { status: 403 });
     let claims: PublicPageClaims;
     try { claims = JSON.parse(decodeToken(payload)) as PublicPageClaims; }
     catch { return Response.json({ error: "invalid_public_action_token" }, { status: 403 }); }

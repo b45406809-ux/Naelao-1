@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
-import { errorResponse, mintInternalToken } from "@naelao/http";
+import { deriveSubkey, errorResponse, mintInternalToken } from "@naelao/http";
 import { signHmac } from "@naelao/crypto";
 import { registerDynamicPageRoutes } from "./dynamic-pages.js";
 
@@ -115,7 +115,7 @@ describe("dynamic page isolation boundary", () => {
     const allowed = await h.app.request(path, { method: "POST", headers: { origin: "https://tenant-a.preview.test", "cf-connecting-ip": "203.0.113.4" }, body: "{}" }, h.env);
     expect(await allowed.json()).toEqual({ path: "/page/action", method: "POST" });
     const forwarded = h.fetch.mock.calls[0]?.[0];
-    expect(forwarded?.headers.get("x-naelao-page-client")).toBe(await signHmac(JSON.stringify(["public-page-action-client-v1", "203.0.113.4"]), "test-secret"));
+    expect(forwarded?.headers.get("x-naelao-page-client")).toBe(await signHmac(JSON.stringify(["public-page-action-client-v1", "203.0.113.4"]), await deriveSubkey("test-secret", "page_client")));
     const missingIdentity = await h.app.request(path, { method: "POST", headers: { origin: "https://tenant-a.preview.test" }, body: "{}" }, h.env);
     expect(missingIdentity.status).toBe(503);
     expect(h.fetch).toHaveBeenCalledOnce();
