@@ -753,7 +753,9 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
       return result === "erased" ? fail("workspace_erased", 410) : result === "gc_busy" || result === "migration_barrier" ? fail(result === "gc_busy" ? "workspace_gc_in_progress" : "workspace_migration_barrier_active", 423) : fail("workspace_head_exists", 409);
     }
     if (result !== "created") await this.ctx.storage.delete(uploadIntentKey);
-    if (result === "created") await this.ctx.storage.setAlarm(Date.now() + 1_000);
+    // Content GC blocks writes while it runs, and a head with no files has nothing to collect yet: a new
+    // project must take its first upload straight away, so its first pass waits for the maintenance cycle.
+    if (result === "created") await this.ctx.storage.setAlarm(Date.now() + (entries.length ? 1_000 : WORKSPACE_MAINTENANCE_INTERVAL_MS));
     return json({ head: result === "created" ? head : await this.ctx.storage.get<WorkspaceHead>(headKey(branch)), created: result === "created" });
   }
 

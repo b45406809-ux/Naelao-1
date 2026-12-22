@@ -2259,3 +2259,12 @@ describe("WorkspaceCoordinatorDO worker-branch retention (D9)", () => {
     expect(await (await call(instance, "/v1/read?branch=main")).json()).toMatchObject({ entries: [{ path: "shared.txt" }] });
   });
 });
+
+describe("a new empty project (D15-10)", () => {
+  it("leaves content GC to the maintenance cycle so the first write is not locked out", async () => {
+    const { instance, storage } = setup();
+    const before = Date.now();
+    expect((await call(instance, "/v1/initialize", { scope, branch: "main", entries: [] })).ok).toBe(true);
+    expect(await storage.getAlarm()).toBeGreaterThanOrEqual(before + 23 * 60 * 60 * 1000);
+  });
+});
