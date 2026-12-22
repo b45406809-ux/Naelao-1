@@ -1,5 +1,6 @@
 // API client for Naelao router worker
 // Team authentication, Space management, and platform APIs.
+import { COOKIE_HEADER, isCookieSession } from "./cookie-session";
 import { getStoredToken } from "./auth";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8787";
@@ -105,7 +106,7 @@ export function getApiBase(): string {
 
 export function getAuthHeader(): string | null {
   const token = getToken();
-  return token ? `Bearer ${token}` : null;
+  return token && !isCookieSession(token) ? `Bearer ${token}` : null;
 }
 
 export async function getMyPreferences(): Promise<{ preferred_language: string | null }> {
@@ -175,14 +176,17 @@ export async function apiFetch<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  if (token) {
+  const viaCookie = isCookieSession(token);
+  if (viaCookie) {
+    headers.set(COOKIE_HEADER, "1");
+  } else if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
 
   // The router serves every public route under /v1. Older call sites pass bare paths
   // ("/auth/login", "/spaces/..."), which 404 with "Route not found" — normalise here.
   const versioned = path.startsWith("/v1/") || path === "/v1" ? path : `/v1${path}`;
-  const res = await fetch(`${API_URL}${versioned}`, {
+  const res = await fetch(`${viaCookie ? "/api/naelao" : API_URL}${versioned}`, {
     ...options,
     headers,
   });

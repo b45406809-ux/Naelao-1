@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { NaelaoJwtClaims } from "@naelao/types";
+import { adoptCookieSession, COOKIE_HEADER, isCookieSession } from "./cookie-session";
 import { getApiBase, getBillingSubscription, login as apiLogin, loginSecondFactor as apiSecondFactor, secondFactor, register as apiRegister, type AuthResponse } from "./api";
 import {
   storeToken,
@@ -56,12 +57,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     if (stored) {
       const decoded = decodeTokenClaims(stored);
       if (decoded && !isTokenExpired(decoded)) {
-        setToken(stored);
-        setClaims(decoded);
-      } else {
-        // Token expired — clear it
-        clearToken();
+        // A token saved before cookie mode moves into the cookie before the console uses it.
+        void adoptCookieSession(stored).catch(() => stored).then((held) => {
+          storeToken(held);
+          setToken(held);
+          setClaims(decoded);
+          setIsHydrated(true);
+        });
+        return;
       }
+      // Token expired — clear it
+      clearToken();
     }
     setIsHydrated(true);
   }, []);
@@ -117,19 +123,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
   const login = useCallback(async (email: string, password: string): Promise<{ challenge: string } | void> => {
     const res = await apiLogin(email, password);
     if ("two_factor_required" in res) return { challenge: res.challenge };
-    adoptSession(res);
+    await adoptSession(res);
     return undefined;
   }, []);
 
   const completeLogin = useCallback(async (challenge: string, code: string) => {
-    adoptSession(await apiSecondFactor(challenge, secondFactor(code)));
+    await adoptSession(await apiSecondFactor(challenge, secondFactor(code)));
   }, []);
 
-  function adoptSession(res: AuthResponse): void {
+  async function adoptSession(res: AuthResponse): Promise<void> {
     const decoded = decodeTokenClaims(res.token);
     if (!decoded || isTokenExpired(decoded)) throw new Error("Authentication service returned an invalid token");
-    storeToken(res.token);
-    setToken(res.token);
+    const held = await adoptCookieSession(res.token);
+    storeToken(held);
+    setToken(held);
     setClaims(decoded);
     setPlanTier(res.user.plan_tier);
   }
@@ -144,10 +151,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
   const logout = useCallback(async () => {
     const currentToken = token;
     if (currentToken) {
-      const response = await fetch(`${getApiBase()}/v1/auth/revoke`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${currentToken}` },
-      });
+      const response = isCookieSession(currentToken)
+        ? await fetch("/api/session", { method: "DELETE", headers: { [COOKIE_HEADER]: "1" } })
+        : await fetch(`${getApiBase()}/v1/auth/revoke`, { method: "POST", headers: { authorization: `Bearer ${currentToken}` } });
       if (!response.ok && response.status !== 401) {
         throw new Error(`Could not revoke this account session (${response.status}). Try signing out again.`);
       }

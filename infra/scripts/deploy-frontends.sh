@@ -21,6 +21,6 @@ else echo "environment must be staging or production" >&2; exit 2; fi
 (cd apps/shell && env NEXT_PUBLIC_API_URL=$API NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG=naelao NEXT_PUBLIC_DASHBOARD_URL=$DASH_URL ${COOKIES:+NEXT_PUBLIC_COOKIE_SESSIONS=$COOKIES} \
   NEXT_PUBLIC_PRODUCT_SHELL_URL=$SHELL_URL ${WS:+NEXT_PUBLIC_WS_GATEWAY_URL=$WS} npx next-on-pages \
   && npx wrangler pages deploy .vercel/output/static --project-name=$SP --branch=main)
-(cd apps/dashboard && env NEXT_PUBLIC_API_URL=$API NEXT_PUBLIC_DASHBOARD_URL=$DASH_URL NEXT_PUBLIC_PRODUCT_SHELL_URL=$SHELL_URL \
+(cd apps/dashboard && env NEXT_PUBLIC_API_URL=$API NEXT_PUBLIC_DASHBOARD_URL=$DASH_URL ${COOKIES:+NEXT_PUBLIC_COOKIE_SESSIONS=$COOKIES} NEXT_PUBLIC_PRODUCT_SHELL_URL=$SHELL_URL \
   ${WS:+NEXT_PUBLIC_WS_GATEWAY_URL=$WS} npx next-on-pages \
   && npx wrangler pages deploy .vercel/output/static --project-name=$DP --branch=main)
