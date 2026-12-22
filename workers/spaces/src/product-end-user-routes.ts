@@ -15,7 +15,7 @@ import { hashPassword, outboxCipher, verifyPassword } from "@naelao/auth";
 import type { HashedPassword } from "@naelao/crypto";
 import { getDOName, signHmac, verifyHmac } from "@naelao/crypto";
 import { requireInternalHmac } from "@naelao/http";
-import { isSpaceNetworkEgressDenied } from "@naelao/security";
+import { airGappedOnlyFromConfig, isSpaceNetworkEgressDenied } from "@naelao/security";
 import { dispatchProductAuthEmailOutboxEntry, encryptProductAuthEmailPayload, type ProductAuthEmailDispatcherEnv } from "./product-auth-email-outbox.js";
 import type { SpaceTypeProductConfig } from "./do/SpaceTypeRegistryDO.js";
 import { buildGoogleAuthorizationRequest, decideAccountLink, exchangeGoogleCode, fetchGoogleSigningKeys, verifyGoogleIdToken } from "./oidc-google.js";
@@ -53,7 +53,17 @@ export async function isProductGoogleLoginAvailable(
 ): Promise<boolean> {
   if (authProvider !== "naelao-native" || env.ENVIRONMENT !== "staging") return false;
   if (!env.GOOGLE_OAUTH_CLIENT_ID || !env.GOOGLE_OAUTH_CLIENT_SECRET || !env.GOOGLE_OAUTH_REDIRECT_URI) return false;
-  return !(await isSpaceNetworkEgressDenied(env.PLATFORM_DB, productId));
+  // A product need not have a root Space row, so its own policy applies when there is none.
+  try {
+    const row = await env.PLATFORM_DB.prepare(
+      `SELECT p.config_json AS product_config, s.config_json AS space_config FROM products p
+         LEFT JOIN spaces s ON s.id = p.id AND s.tenant_id = p.tenant_id AND s.status != 'deleted'
+        WHERE p.id = ? AND p.status = 'active'`
+    ).bind(productId).first<{ product_config: string | null; space_config: string | null }>();
+    return Boolean(row) && !airGappedOnlyFromConfig(row!.product_config) && !airGappedOnlyFromConfig(row!.space_config);
+  } catch {
+    return false;
+  }
 }
 
 async function sha256Hex(input: string): Promise<string> {

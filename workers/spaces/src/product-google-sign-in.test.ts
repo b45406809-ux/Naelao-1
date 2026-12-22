@@ -73,6 +73,14 @@ describe("Google sign-in for product users (D01.W8)", () => {
     await expect(isProductGoogleLoginAvailable({ ...env, GOOGLE_OAUTH_CLIENT_SECRET: undefined }, "product", "naelao-native")).resolves.toBe(false);
   });
 
+  it("works for a product without a root Space row, and stays off for an air-gapped one", async () => {
+    const h = harness();
+    h.db.db.exec("DELETE FROM spaces");
+    await expect(isProductGoogleLoginAvailable(h.env, "product", "naelao-native")).resolves.toBe(true);
+    h.db.db.exec(`UPDATE products SET config_json='{"productConfig":{"compliance":{"airGappedOnly":true}}}'`);
+    await expect(isProductGoogleLoginAvailable(h.env, "product", "naelao-native")).resolves.toBe(false);
+  });
+
   it("creates a verified account with no password", async () => {
     const h = harness();
     const response = await signIn(h);

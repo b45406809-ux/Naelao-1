@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { completeGoogleSignIn } from "@/lib/productAccount";
-import { AuthFrame } from "@/components/live/AuthFrame";
+import "@/app/live-auth.css";
 
 /** The one redirect address registered with Google; the product to return to is remembered in this tab. */
 export default function GoogleCallbackPage() {
@@ -28,9 +28,16 @@ export default function GoogleCallbackPage() {
       .catch((err) => setError(err instanceof Error ? err.message : "Google sign-in failed"));
   }, []);
 
+  // No product is known on this address, so the product sign-in frame cannot be used here.
   return (
-    <AuthFrame title="Signing you in" sub="Finishing your Google sign-in." foot={<Link href="/">Back to the start</Link>}>
-      {error ? <p className="lau-error" role="alert">{error}</p> : <p className="lau-note" role="status">One moment…</p>}
-    </AuthFrame>
+    <main className="lau">
+      <div className="lau-main">
+        <div className="lau-form">
+          <h1>Signing you in</h1>
+          {error ? <p className="lau-error" role="alert">{error}</p> : <p className="lau-sub" role="status">Finishing your Google sign-in…</p>}
+          <div className="lau-foot"><Link href="/">Back to the start</Link></div>
+        </div>
+      </div>
+    </main>
   );
 }
