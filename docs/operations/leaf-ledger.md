@@ -9,7 +9,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
-| W2 | 49 | 19 | 21 | 1 | 0 | 8 | 39% |
+| W2 | 49 | 30 | 17 | 2 | 0 | 0 | 61% |
 | W3 | 32 | 4 | 6 | 0 | 0 | 22 | 12% |
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
@@ -17,7 +17,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 97 | 86 | 6 | 0 | 129 | 31% |
+| **All** | 318 | 108 | 82 | 7 | 0 | 121 | 34% |
 
 ## W1
 
@@ -79,48 +79,48 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D01.W4 | D01 | 917 | Add tests for `builder-password-reset-outbox.ts` and auth routes (zero named tests today). |  | closed | local; Router throttle; outbox tests; fragment contract |
 | D01.W5 | D01 | 918 | Magic link token moved to URL fragment; shell login reads fragment |  | closed | local; Router throttle; outbox tests; fragment contract |
 | D01.W6 | D01 | 919 | Cookie session default for shell via `/api/naelao`; CSP on shell/dash/portal |  | partial | shell CSP middleware + portal CSP builder done; open: portal wiring, dashboard CSP, cookie-session default, nonce for inline scripts |
-| D01.W7 | D01 | 920 | TOTP 2FA (builders first) |  | partial | builder TOTP + backup codes + lockout done (migration 0347); open: router must forward /v1/auth/2fa/*; recovery Blocked on outward mail (Part 1.2) |
+| D01.W7 | D01 | 920 | TOTP 2FA (builders first) |  | partial | builder TOTP, backup codes, lockout, router forward and rate limit done; screens open; recovery blocked on outward mail |
 | D01.W8 | D01 | 921 | OIDC Google sign-in for product users (staging only until owner approves prod) |  | partial | Google OIDC library tested against mock; open: product callback routes in workers/spaces; Blocked: GOOGLE_OAUTH_CLIENT_ID/SECRET not in secret inventory |
-| D01.W9 | D01 | 923 | Unify hashers and reset/verify outbox into `packages/auth` |  | partial | builder worker uses packages/auth hasher; open: product hasher import in workers/spaces, outbox unification |
+| D01.W9 | D01 | 923 | Unify hashers and reset/verify outbox into `packages/auth` |  | partial | both workers use the packages/auth hasher; importer and outbox unification open |
 | D01.W10 | D01 | 925 | Staging seed endpoint + personas (shared with D02–D04) |  | partial | staging seed/cleanup endpoints done; open: router /v1/__staging/seed forward; Blocked: STAGING_SEED_TOKEN secret not in inventory |
 | D02.W1 | D02 | 1075 | `PATCH /spaces/ |  | closed | local |
 | D02.W2 | D02 | 1078 | `POST /spaces/ |  | closed | local |
 | D02.W3 | D02 | 1079 | Members page actions (shell) |  | partial | needs staging T2 |
 | D02.W4 | D02 | 1080 | Restrict sub-space role assignment (`owner` only by root owner) |  | closed | local |
 | D02.W5 | D02 | 1081 | Oversight projection (D02.M3.1) + route probe suite |  | partial | needs staging T2 |
-| D02.W6 | D02 | 1083 | Fix D-045 with an abortable, Space-keyed fetch helper used by all shell effects |  | partial | needs staging T2 |
+| D02.W6 | D02 | 1083 | Fix D-045 with an abortable, Space-keyed fetch helper used by all shell effects |  | closed | space-keyed fetch; J2.3 checked on the deployed staging shell with a mocked second Space |
 | D02.W7 | D02 | 1084 | Unify role vocabulary in `packages/types` (`SpaceRole`, `BotRole`) and import in `roles.ts` |  | closed | local |
 | D02.W8 | D02 | 1086 | Space ownership transfer (offer/accept) |  | partial | needs staging T2 |
 | D02.W9 | D02 | 1087 | Move misfiled D02 rows in the catalog (lead). |  | closed | local |
 | D14-01 | D14 | 5689 | Fix the ws-gateway trust |  | closed | local/mock |
 | D14-02 | D14 | 5692 | Router strips all `x-naelao-*` request headers |  | closed | local/mock |
-| D14-03 | D14 | 5693 | Unified egress `guardedFetch` in `packages/security` (compose `authorizeEgressUrl`, `fetchPinned`, DLP, redire |  | partial | primitive, no caller yet |
-| D14-04 | D14 | 5695 | Route shell curl through `guardedFetch` with purpose `shell`; non-allowlisted hosts with a body → gate `Bash.n |  | partial | primitive, no caller yet |
-| D14-05 | D14 | 5697 | Exfiltration taint check (D14.M3.3) |  | partial | package level, not yet wired into callers (curl-network, worker gate) |
+| D14-03 | D14 | 5693 | Unified egress `guardedFetch` in `packages/security` (compose `authorizeEgressUrl`, `fetchPinned`, DLP, redire |  | closed | guardedFetch with strict DLP, called by the shell egress |
+| D14-04 | D14 | 5695 | Route shell curl through `guardedFetch` with purpose `shell`; non-allowlisted hosts with a body → gate `Bash.n |  | closed | shell curl goes through guardedFetch; unlisted host with a body gates Bash.network; no staging run yet |
+| D14-05 | D14 | 5697 | Exfiltration taint check (D14.M3.3) |  | closed | taint check wired into the worker gate; no staging run yet |
 | D14-06 | D14 | 5698 | Static rule |  | closed | local/mock |
 | D14-07 | D14 | 5699 | Internal token v2 (bind user/role/method/path/body/nonce) with dual-accept for one deploy, then v1 removal |  | partial | primitive, no caller yet |
-| D14-08 | D14 | 5701 | HKDF key separation for repo, public-action, page-client and desk tokens. |  | partial | primitive, no caller yet |
+| D14-08 | D14 | 5701 | HKDF key separation for repo, public-action, page-client and desk tokens. |  | closed | derived keys for repository, public-action and page-client tokens; desk tokens are random, not signed |
 | D14-09 | D14 | 5702 | Approval authority = bot owner; sessionId check; list privacy |  | closed | local/mock |
 | D14-10 | D14 | 5703 | Evidence map keyed by (name, input hash); code-point key ordering in `stableStringify`. |  | closed |  |
-| D14-11 | D14 | 5704 | `shellCommandWords` bypass corpus (60 shapes) plus a property test; then switch to the just-bash AST. |  | partial | corpus+property; AST switch open |
-| D14-12 | D14 | 5705 | Envelope label fix; injection classifier behind a flag; SEC-CLASSIFIER suite. |  | open |  |
-| D14-13 | D14 | 5706 | Split output moderation from injection regexes; benign reply corpus. |  | open |  |
+| D14-11 | D14 | 5704 | `shellCommandWords` bypass corpus (60 shapes) plus a property test; then switch to the just-bash AST. |  | closed | gate also reads command names from the just-bash parse tree; corpus and property tests |
+| D14-12 | D14 | 5705 | Envelope label fix; injection classifier behind a flag; SEC-CLASSIFIER suite. |  | partial | envelope label and disguised-text pre-filter done; model classifier and SEC-CLASSIFIER suite not built |
+| D14-13 | D14 | 5706 | Split output moderation from injection regexes; benign reply corpus. |  | closed | outbound moderation split from injection patterns; benign and violating corpora |
 | D14-14 | D14 | 5707 | Structured limits evaluator plus revision linkage (owner decision 6). |  | partial | primitive, no caller yet |
-| D14-15 | D14 | 5708 | RiskGuardDO |  | open |  |
-| D14-16 | D14 | 5710 | Tenant-predicate static check plus the SEC-TENANT staging suite. |  | open |  |
-| D14-17 | D14 | 5711 | Delete or wire dead primitives (`signGatekeeperToken`, `inspectAutomationCircuit`, `security-gateway`) |  | open |  |
+| D14-15 | D14 | 5708 | RiskGuardDO |  | closed | trading behind a flag; immutable decisions; freeze/unfreeze |
+| D14-16 | D14 | 5710 | Tenant-predicate static check plus the SEC-TENANT staging suite. |  | partial | static ratchet (601 statements); SEC-TENANT staging suite and review open |
+| D14-17 | D14 | 5711 | Delete or wire dead primitives (`signGatekeeperToken`, `inspectAutomationCircuit`, `security-gateway`) |  | blocked | owner ruling needed before deleting the dead primitives |
 | D14-18 | D14 | 5713 | Remove the account-wide CF token from the workflows staging worker |  | blocked | owner-scoped Cloudflare token |
 | D15-01 | D15 | 5909 | Checkpoint cleanup on every early return (delete content keys and intent) |  | closed | local |
-| D15-02 | D15 | 5910 | Reference model test (fast-check) for stage/checkpoint/merge/erase/GC interleavings. |  | partial | seeded model; merge ops not modelled |
+| D15-02 | D15 | 5910 | Reference model test (fast-check) for stage/checkpoint/merge/erase/GC interleavings. |  | closed | seeded models for checkpoint/GC/erase and branch merge |
 | D15-03 | D15 | 5911 | Public action append-only storage plus a submissions list |  | partial | needs staging T2 |
-| D15-04 | D15 | 5912 | Desk Drop |  | partial | policy module, not wired |
-| D15-05 | D15 | 5913 | Typed, HKDF-derived repository mount tokens (depends on D14-08). | D14-08 | open | waiting on D14-08 |
+| D15-04 | D15 | 5912 | Desk Drop |  | partial | YES confirmation, bounded body, Lax cookie, 10/min/IP; per-product limit and two-browser staging test open |
+| D15-05 | D15 | 5913 | Typed, HKDF-derived repository mount tokens (depends on D14-08). | D14-08 | closed | typed tokens under a derived repository key |
 | D15-06 | D15 | 5914 | Artifact worker |  | closed | local |
 | D15-07 | D15 | 5915 | Portal-router |  | closed | local |
 | D15-08 | D15 | 5916 | Revision history truncation is explicit (`history_truncated`). |  | closed | local |
 | D15-09 | D15 | 5917 | Publish preflight scan (secrets, PII, off-site forms). |  | closed | preflight wired in MicroAppDO 25/25 + 3/3 |
-| D15-10 | D15 | 5918 | Checkpoint timeline UI plus restore (shell); Playwright T2. |  | open |  |
-| D15-11 | D15 | 5919 | Hide stub viewports; record Ruling R-D15-3. |  | open |  |
+| D15-10 | D15 | 5918 | Checkpoint timeline UI plus restore (shell); Playwright T2. |  | partial | timeline UI and tests; restore not wired |
+| D15-11 | D15 | 5919 | Hide stub viewports; record Ruling R-D15-3. |  | closed | stub viewports hidden |
 | D15-12 | D15 | 5920 | Stream large stages without base64; measure WS-CHECKPOINT-LAT before and after. |  | partial | stage hash done; client upload binary route open |
 
 ## W3
