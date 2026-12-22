@@ -9,7 +9,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
-| W2 | 49 | 39 | 7 | 3 | 0 | 0 | 80% |
+| W2 | 49 | 40 | 6 | 3 | 0 | 0 | 82% |
 | W3 | 32 | 4 | 6 | 0 | 0 | 22 | 12% |
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
@@ -17,7 +17,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 117 | 72 | 8 | 0 | 121 | 37% |
+| **All** | 318 | 118 | 71 | 8 | 0 | 121 | 37% |
 
 ## W1
 
@@ -80,7 +80,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D01.W5 | D01 | 918 | Magic link token moved to URL fragment; shell login reads fragment |  | closed | local; Router throttle; outbox tests; fragment contract |
 | D01.W6 | D01 | 919 | Cookie session default for shell via `/api/naelao`; CSP on shell/dash/portal |  | partial | shell CSP middleware + portal CSP builder done; open: portal wiring, dashboard CSP, cookie-session default, nonce for inline scripts |
 | D01.W7 | D01 | 920 | TOTP 2FA (builders first) |  | partial | builder TOTP, backup codes, lockout, sign-in step and settings screens; staging API run and local axe run passed (2026-12-22); account recovery by email still open |
-| D01.W8 | D01 | 921 | OIDC Google sign-in for product users (staging only until owner approves prod) |  | partial | Google sign-in built and deployed to staging 2026-12-22 (button, sealed PKCE state, unproven passwords removed before linking). Waiting: redirect URI registered on the Google client and one real sign-in by the owner |
+| D01.W8 | D01 | 921 | OIDC Google sign-in for product users (staging only until owner approves prod) |  | closed | Google sign-in on staging: button, sealed PKCE state, unproven passwords removed before linking; owner signed in for real and reported it working (2026-12-22). Production stays owner-gated |
 | D01.W9 | D01 | 923 | Unify hashers and reset/verify outbox into `packages/auth` |  | closed | one packages/auth hasher and one outbox module (envelope, recipient hash, lease, backoff) used by both workers; the two delivery state machines stay per table |
 | D01.W10 | D01 | 925 | Staging seed endpoint + personas (shared with D02–D04) |  | closed | builder and product personas seed and clean up on staging, rerun-safe; production answers 404 (tests); the seed token is set on the staging auth and spaces workers |
 | D02.W1 | D02 | 1075 | `PATCH /spaces/ |  | closed | local |
