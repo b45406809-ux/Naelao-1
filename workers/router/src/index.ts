@@ -743,8 +743,10 @@ app.get("/v1/spaces/:spaceId/shell/manifest", async (c) => {
   // A product's own manifest is public (its sign-in page needs it). A business Space's is for its members.
   const spaceId = c.req.param("spaceId");
   let access = await businessSpaceAccess(c.env, spaceId, "", "");
-  const token = /^Bearer\s+(nps_\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
-  const endUserId = c.req.header("x-naelao-end-user-id");
+  // The credential is the bearer header, or the HttpOnly session cookie when there is no header.
+  const desk = c.req.header("authorization") ? null : readDeskSession(c.req.header("cookie"));
+  const token = desk?.token ?? /^Bearer\s+(nps_\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
+  const endUserId = desk?.userId ?? c.req.header("x-naelao-end-user-id");
   if (access === "denied" && token && endUserId) {
     const admitted = await admitProductEndUserSession(c.env, spaceId, endUserId, token);
     if (admitted.status === "unavailable") return c.json({ error_code: "product_user_status_unavailable" }, 503);

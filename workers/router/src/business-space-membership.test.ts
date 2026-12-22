@@ -55,4 +55,13 @@ describe("D14-16 a business Space is for its members", () => {
     expect((await call(h.bindings, "/v1/spaces/prod/shell/manifest")).status).toBe(200);
     expect((await call(h.bindings, "/v1/spaces/shop/member-invitations/i1/redeem", "bob", "POST")).status).toBe(200);
   });
+  it("accepts the session cookie for a member's manifest, and only for a member", async () => {
+    const h = env();
+    const cookie = (userId: string) => `__Host-naelao-desk=${btoa(JSON.stringify({ token: "nps_session", userId, productId: "prod", spaceId: "prod", expiresAt: new Date(Date.now() + 60_000).toISOString() }))}`;
+    const ask = (userId: string) => app.fetch(new Request("http://router/v1/spaces/shop/shell/manifest", { headers: { cookie: cookie(userId) } }),
+      h.bindings as never, { waitUntil: () => {}, passThroughOnException: () => {} } as never);
+    expect((await ask("bob")).status).toBe(404);
+    const own = await ask("olive");
+    expect(own.status, await own.clone().text()).toBe(200);
+  });
 });
