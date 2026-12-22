@@ -6,7 +6,7 @@ import { sha256Hex } from "./workspace-contract.js";
 // D15-02 (master spec D15.M1.3, line 5910): reference-model test for stage, checkpoint,
 // head reads, content GC and erase interleavings. fast-check is not a dependency of the
 // workspace packages, so the interleavings come from a seeded PRNG. A failure names its seed
-// and step so it can be replayed. Merge and branch operations are not in this model yet.
+// and step so it can be replayed. Branch and merge are covered by the second test.
 
 const scope = { tenantId: "tenant", spaceId: "space", projectId: "project", jurisdiction: "global" as const };
 const scopePrefix = `workspace-v1/${scope.tenantId}/${scope.spaceId}/${scope.projectId}/${scope.jurisdiction}`;
@@ -288,5 +288,81 @@ async function runSeed(seed: number): Promise<void> {
 describe("WorkspaceCoordinatorDO interleaving reference model (D15-02)", () => {
   it("1,000 seeded interleavings of two writers match the reference model with no lost update", async () => {
     for (const seed of SEEDS) await runSeed(seed);
+  }, 900_000);
+});
+
+// Merge model: a worker branch and main are edited independently, then merged. A path the branch
+// changed applies when main left it alone or made the same change; otherwise the whole merge is
+// refused and main stays as it was. `.bin` paths keep automatic text merging out of the model.
+const MERGE_PATHS = ["a.bin", "b.bin", "c.bin", "d.bin"];
+
+async function runMergeSeed(seed: number): Promise<"applied" | "conflicted"> {
+  const random = prng(seed);
+  const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)]!;
+  const ctx = setup();
+  const baseHash = await hashOf("base");
+  const baseKey = `${scopePrefix}/content/${baseHash}`;
+  ctx.objects.set(baseKey, bytesOf("base"));
+  const entries = MERGE_PATHS.slice(0, 2).map(path => ({ path, sha256: baseHash, size: 4, executable: false, objectKey: baseKey }));
+  expect((await call(ctx.instance, "/v1/initialize", { scope, branch: "main", entries })).status).toBe(200);
+  const base = new Map(entries.map(entry => [entry.path, entry.sha256]));
+  expect((await call(ctx.instance, "/v1/branch", { scope, sourceBranch: "main", branch: "runs/worker" })).status).toBe(200);
+  const open = async (branch: string, actorId: string) => {
+    const response = await call(ctx.instance, "/v1/open", { scope, branch, actorId, runtimeId: "runtime", allocationGeneration: 1 });
+    expect(response.status, `seed ${seed} open ${branch}`).toBe(200);
+    return (await response.json() as { session: { id: string } }).session.id;
+  };
+  const writers = [
+    { session: await open("main", "owner"), model: { revision: 1, files: new Map(base) } as Model },
+    { session: await open("runs/worker", "worker"), model: { revision: 1, files: new Map(base) } as Model },
+  ];
+  for (let step = 0, steps = 1 + Math.floor(random() * 8); step < steps; step += 1) {
+    const writer = pick(writers);
+    const path = pick(MERGE_PATHS);
+    const content = random() < 0.2 ? null : pick(CONTENTS);
+    const changes = [{ path, expectedHash: writer.model.files.get(path) ?? null, content }];
+    const baseRevision = writer.model.revision;
+    await modelCheckpoint(writer.model, changes, baseRevision);
+    const response = await call(ctx.instance, "/v1/checkpoint", {
+      sessionId: writer.session, allocationGeneration: 1, fence: 0, baseRevision, idempotencyKey: `m-${seed}-${step}`,
+      changes: changes.map(change => ({ path, expectedHash: change.expectedHash, contentBase64: content === null ? null : btoa(content) })),
+    });
+    expect(response.status, `seed ${seed} step ${step}`).toBe(200);
+  }
+  const [main, worker] = writers.map(writer => writer.model.files) as [Map<string, string>, Map<string, string>];
+  const expected = new Map(main);
+  const conflicts: string[] = [];
+  for (const path of MERGE_PATHS) {
+    const [before, ours, theirs] = [base.get(path), main.get(path), worker.get(path)];
+    if (theirs === before) continue;
+    if (ours !== before && ours !== theirs) conflicts.push(path);
+    else if (theirs === undefined) expected.delete(path);
+    else expected.set(path, theirs);
+  }
+  const request = { sessionId: writers[1]!.session, targetBranch: "main", allocationGeneration: 1, fence: 0, idempotencyKey: `merge-${seed}` };
+  const merged = await call(ctx.instance, "/v1/merge", request);
+  const body = await merged.json() as { publication?: { status: string; conflicts?: Array<{ path: string }> } };
+  if (conflicts.length) {
+    expect(body.publication?.status, `seed ${seed} merge`).toBe("conflicted");
+    expect(body.publication?.conflicts?.map(item => item.path).sort(), `seed ${seed} conflicts`).toEqual(conflicts);
+    expect(await readFiles(ctx.instance), `seed ${seed} main unchanged`).toEqual(main);
+  } else {
+    expect(merged.status, `seed ${seed} merge ${JSON.stringify(body)}`).toBe(200);
+    expect(await readFiles(ctx.instance), `seed ${seed} merged main`).toEqual(expected);
+  }
+  // A retried merge returns the recorded outcome and changes nothing more.
+  const head = await readHead(ctx.instance);
+  const replay = await call(ctx.instance, "/v1/merge", request);
+  expect((await replay.json() as { publication?: { status: string } }).publication?.status, `seed ${seed} replay`).toBe(body.publication?.status);
+  expect(await readHead(ctx.instance), `seed ${seed} replay head`).toEqual(head);
+  return conflicts.length ? "conflicted" : "applied";
+}
+
+describe("WorkspaceCoordinatorDO branch merge reference model (D15-02)", () => {
+  it("500 seeded branch merges apply or refuse as the model says", async () => {
+    const outcomes = { applied: 0, conflicted: 0 };
+    for (let seed = 1; seed <= 500; seed += 1) outcomes[await runMergeSeed(seed)] += 1;
+    expect(outcomes.applied).toBeGreaterThan(50);
+    expect(outcomes.conflicted).toBeGreaterThan(50);
   }, 900_000);
 });

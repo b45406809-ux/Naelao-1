@@ -4254,4 +4254,5 @@ Prepared an isolated branch `codex/w2-d01-review` from exact fetched base `3e773
 - D14-11 (2026-12-22): the command gate now adds the command names from just-bash's own parse tree (`Bash.transform`) to its text scan, so parser differences can only add a question (`script-engine/shell-ast-words.ts`). Not done: the spec's property test over 10k mutated ledger scripts.
 - D14-12 (2026-12-22), partial: tool results are also checked after removing invisible characters, joining spaced-out letters and decoding base64 (`detectDisguisedInjection`). The model-judge classifier and the TPR/FPR benchmark are not built.
 - D01.W9 (2026-12-22), partial: product sign-in now uses the shared hasher in `@naelao/auth` (same record format; it also verifies older untagged records). The importer/outbox unification is not done.
+- D15-02 (2026-12-22): the reference model now covers branch and merge (500 seeded merges; applies or refuses as the model says, retries are idempotent). Text auto-merge stays with its own unit tests.
 
