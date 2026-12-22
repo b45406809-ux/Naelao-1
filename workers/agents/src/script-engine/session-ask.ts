@@ -46,7 +46,10 @@ export function createSessionAsker(deps: SessionAskDeps): (input: { sessionId: s
   let asks = 0;
   return async ({ sessionId, question }) => {
     if (asks >= SESSION_ASK_MAX_PER_RUN) return { reason: "session_ask_run_limit" };
-    const messages = await deps.loadMessages(sessionId);
+    let messages: readonly SessionAskMessage[] | undefined;
+    // A refused read names its status, so "nothing stored" and "not allowed to read it" are not confused.
+    try { messages = await deps.loadMessages(sessionId); }
+    catch (error) { return { reason: `session_ask_transcript_unavailable:${error instanceof Error ? error.message.slice(0, 60) : "error"}` }; }
     const prompt = messages ? buildSessionAskPrompt(messages, question) : null;
     if (!prompt) return { reason: "session_ask_no_messages" };
     asks++;

@@ -215,7 +215,7 @@ import {
   type ConversationMessage,
 } from "../script-engine/conversation-context.js";
 import { loadTranscriptPages, TRANSCRIPT_PAGE_SIZE } from "../script-engine/transcript-loader.js";
-import { createSessionAsker } from "../script-engine/session-ask.js";
+import { createSessionAsker, type SessionAskMessage } from "../script-engine/session-ask.js";
 import { isChannelType, getAdapter, toNormalizedInboundMessage, type NormalizedInbound } from "../launchpad/channels.js";
 import type { SpaceContext } from "../launchpad/space-context.js";
 import type { TemplateMode, UniversalAgentManifest, UniversalAgentRole } from "@naelao/agent-sdk";
@@ -9100,7 +9100,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       let sequence = 0, planReserved = false, projectReserved = false;
       const byok = openRouterRoute?.payer === "byok";
       engineEnv.summarizeOtherSession = createSessionAsker({
-        loadMessages: (other) => this.fetchSessionMessages(spaceId, projectId ?? "", other, tenantId, false),
+        loadMessages: async (other) => {
+          const url = new URL(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(other)}/messages`);
+          for (const [key, value] of Object.entries({ limit: "200", scope_space_id: spaceId, scope_project_id: projectId ?? "", scope_thread_id: other }))
+            url.searchParams.set(key, value);
+          const response = await withTrace(this.env.SPACES_WORKER, { traceId: generateTraceId() })
+            .fetch(new Request(url, { headers: await this.internalHeaders(tenantId) }));
+          if (!response.ok) throw new Error(`http_${response.status}`);
+          return (await readBoundedResponseJson<{ data?: SessionAskMessage[] }>(response, 2 * 1024 * 1024)).data ?? [];
+        },
         reserve: async (estimate) => {
           planReserved = false; projectReserved = false; sequence++;
           if (byok) return true;

@@ -47,6 +47,12 @@ describe("session ask (D07.P15.e)", () => {
     expect(failed.settle).not.toHaveBeenCalled();
   });
 
+  it("says why the transcript could not be read, without spending", async () => {
+    const d = deps({ loadMessages: vi.fn(async () => { throw new Error("http_404"); }) });
+    expect(await createSessionAsker(d)(ask)).toEqual({ reason: "session_ask_transcript_unavailable:http_404" });
+    expect(d.reserve).not.toHaveBeenCalled();
+  });
+
   it("is capped per run and needs stored messages", async () => {
     const d = deps();
     const asker = createSessionAsker(d);
