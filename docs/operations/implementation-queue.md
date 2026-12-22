@@ -4262,3 +4262,10 @@ Prepared an isolated branch `codex/w2-d01-review` from exact fetched base `3e773
 - D01.W6 (2026-12-22), partial: the portal router now sets the portal policy on HTML pages and the dashboard sends its own policy. Open: cookie-session default and nonces for inline scripts.
 - D01.W7 (2026-12-22), partial: the team console asks for the second factor at sign-in and its settings turn 2FA on (backup codes shown once) and off (needs a current code or backup code). Portal sign-in tells 2FA accounts to use the console. Checked in a local build with a faked API, not on staging.
 
+### W2 remaining and resume conditions (2026-12-22)
+
+- Blocked: D02.W3, D02.W5, D02.W8, D14-16 (SEC-TENANT staging suite), D01.W10 — need a second verified staging account. Resume with `STAGING_SEED_TOKEN` set on staging, or two staging accounts with verified email.
+- Blocked: D01.W1 and 2FA recovery (outward mail); D01.W8 (Google OAuth client ID and secret); D14-18 (owner CF token); D14-17 (owner ruling: delete `inspectAutomationCircuit` and `workers/security-gateway`, keep the gatekeeper token — recommended).
+- Next buildable: D14-14 (limit storage, owner confirmation, gate wiring, UI), D14-12 (model classifier behind a flag; its benchmark spends model budget), D15-10 (restore into staging first), D15-12 (binary upload, measured), D01.W9 (importer/outbox), D01.W6 (cookie sessions, script nonces).
+- Staging checks still open: D15-03, D15-04 (two browsers), D01.W7, D14-04/05.
+
