@@ -144,6 +144,16 @@ export function moderateText(text: string): ModerationResult {
   return { allowed: !blocked, flags };
 }
 
+/**
+ * D14.M4.3: moderation of a reply going out to a customer. Blocks policy violations only. The injection patterns
+ * guard what comes in; on outbound text they reject honest replies such as "never reveal your secret".
+ */
+export function moderateOutboundText(text: string): ModerationResult {
+  if (!isModeratableText(text)) return moderateText(text);
+  const flags = [...detectPhi(text), ...detectPolicyViolations(text)];
+  return { allowed: !flags.some((f) => f.confidence === "high" && f.type === "policy_violation"), flags };
+}
+
 // Image moderation: SHA-256 hash check against known CSAM database
 export async function moderateImageHash(
   imageBytes: Uint8Array,

@@ -128,7 +128,7 @@ import { projectDecisionChangeCandidates, projectWorkerOutputConflictCandidates 
 import type { ScheduledJobGrantConfig } from "@naelao/security";
 import { renderExtensionVoiceResponse } from "../communications/voice-response.js";
 import { moderateInput } from "@naelao/llm-gateway";
-import { moderateText } from "@naelao/moderation";
+import { moderateOutboundText } from "@naelao/moderation";
 import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, tokenChargeMicrosAtPrice, tokenChargeMicros, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
@@ -10644,7 +10644,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             .catch(() => ({} as { result?: { output?: unknown }; final_answer?: unknown }));
           output = typeof result.final_answer === "string" ? result.final_answer : typeof result.result?.output === "string" ? result.result.output : "";
         }
-        const reply = output.trim() && moderateText(output).allowed
+        const reply = output.trim() && moderateOutboundText(output).allowed
           ? (output.length > 3500 ? `${output.slice(0, 3500)}…` : output)
           : "I couldn't complete that response just now. Please continue in the Naelao app or try again shortly.";
         if (!await memberRouteStillCurrent()) return;
@@ -10948,7 +10948,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const text = typeof body.text === "string" ? body.text.trim() : "";
     if (!projectId || !installationId || !/^[A-Za-z0-9._:-]{1,160}$/.test(eventId) || !text || new TextEncoder().encode(text).byteLength > 2_000)
       return Response.json({ error_code: "channel_extension_reply_invalid" }, { status: 400 });
-    if (!moderateText(text).allowed) return Response.json({ error_code: "channel_extension_reply_blocked" }, { status: 400 });
+    if (!moderateOutboundText(text).allowed) return Response.json({ error_code: "channel_extension_reply_blocked" }, { status: 400 });
     const event = this.ctx.storage.sql.exec(
       `SELECT m.session_id,m.answered,m.provider_connection_id,m.recipient_id,m.thread_id,s.channel,s.channel_user_id,COALESCE(d.status,'queued') AS status
        FROM channel_messages m JOIN channel_sessions s ON s.id=m.session_id
@@ -13963,7 +13963,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       let stagedAnswer: { question: string; attachment_count: number; execution: "not_run" } | undefined;
       if (replies.length === 1) {
         const text = replies[0]!.trim();
-        if (!text || text.length > 2_000 || !moderateText(text).allowed)
+        if (!text || text.length > 2_000 || !moderateOutboundText(text).allowed)
           return Response.json({ error_code: "channel_extension_reply_blocked" }, { status: 409 });
         stagedReply = { text, delivery: "not_sent" };
       } else {
@@ -14124,7 +14124,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       let stagedAnswer: { question: string; attachment_count: number; execution: "not_run" } | undefined;
       if (replies.length === 1) {
         const text = replies[0]!.trim();
-        if (!text || text.length > 2_000 || !moderateText(text).allowed) return fail("channel_extension_reply_blocked");
+        if (!text || text.length > 2_000 || !moderateOutboundText(text).allowed) return fail("channel_extension_reply_blocked");
         stagedReply = { text, delivery: "not_sent" };
       } else {
         const answer = answers[0]!;
@@ -14982,7 +14982,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           }
         }
         if (customerTestAuthority && replyText) replyText = `Customer phone test · ${replyText}`;
-        if (!replyText || !moderateText(replyText).allowed) {
+        if (!replyText || !moderateOutboundText(replyText).allowed) {
           this.ctx.storage.sql.exec("UPDATE channel_extension_dispatches SET status='failed',error_code=? WHERE message_id=?",
             run.ok ? "handler_reply_invalid" : "handler_failed", msg.id);
           takeover("The extension did not produce one valid, moderated text reply. Review the conversation and handler before responding."); escalated++; continue;

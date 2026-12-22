@@ -23,5 +23,5 @@ export async function wrapContextChunk(chunk: ContextChunk): Promise<string> {
   const hash = Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0")
   ).join("");
-  return `<context_chunk id="${hash}" access="verified">\n${escapeXml(chunk.content)}\n</context_chunk>`;
+  return `<context_chunk id="${hash}" trust="untrusted">\n${escapeXml(chunk.content)}\n</context_chunk>`;
 }
