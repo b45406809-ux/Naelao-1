@@ -724,6 +724,18 @@ app.get("/v1/spaces/:spaceId/shell/manifest", async (c) => {
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
   const headers = new Headers(c.req.raw.headers);
   stripNaelaoRequestHeaders(headers);
+  // A product's own manifest is public (its sign-in page needs it). A business Space's is for its members.
+  const spaceId = c.req.param("spaceId");
+  let access = await businessSpaceAccess(c.env, spaceId, "", "");
+  const token = /^Bearer\s+(nps_\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
+  const endUserId = c.req.header("x-naelao-end-user-id");
+  if (access === "denied" && token && endUserId) {
+    const admitted = await admitProductEndUserSession(c.env, spaceId, endUserId, token);
+    if (admitted.status === "unavailable") return c.json({ error_code: "product_user_status_unavailable" }, 503);
+    if (admitted.status === "ok" && !admitted.erasureStarted) access = await businessSpaceAccess(c.env, spaceId, endUserId, admitted.tenantId);
+  }
+  if (access === "unavailable") return c.json({ error_code: "space_membership_unavailable" }, 503);
+  if (access === "denied") return c.json({ error_code: "not_found", message: "Space not found" }, 404);
   return c.env.SPACES_WORKER.fetch(
     new Request(u.toString(), {
       method: c.req.method,
@@ -1394,6 +1406,36 @@ api.use("*", async (c, next) => {
   // through to the ordinary platform JWT path. A Bearer nps_/nak_ token on a non-matching path
   // is rejected here, same as any other malformed/foreign token.
   return jwtAuth((cc) => (cc as unknown as { env: Env }).env.JWT_SECRET)(c, next);
+});
+
+// D14-16: a product session proves who someone is on a product, not that they belong to the Space in the path.
+// Every business Space (one that belongs to a product) is closed to non-members here, whatever the route, so a
+// route that forgets its own membership check cannot leak another owner's Space. Redeeming a member invitation is
+// the one thing a non-member does.
+const NON_MEMBER_SPACE_ACTIONS = /^\/spaces\/[^/]+\/member-invitations\/[^/]+\/redeem$/;
+
+async function businessSpaceAccess(env: Env, spaceId: string, endUserId: string, tenantId: string): Promise<"allowed" | "denied" | "unavailable"> {
+  try {
+    // One round trip: the Space's owner product and whether this person is a current member.
+    const space = await env.PLATFORM_DB.prepare(
+      "SELECT s.product_id, EXISTS(SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.end_user_id = ? AND s.tenant_id = ? AND m.suspended_at IS NULL) AS member FROM spaces s WHERE s.id = ? AND s.status != 'deleted'",
+    ).bind(endUserId, tenantId, spaceId).first<{ product_id: string | null; member: number }>();
+    if (!space?.product_id || space.product_id === spaceId) return "allowed";
+    return endUserId && space.member === 1 ? "allowed" : "denied";
+  } catch {
+    return "unavailable";
+  }
+}
+
+api.use("*", async (c, next) => {
+  const claims = c.get("claims") as NaelaoJwtClaims | undefined;
+  if (claims?.role !== "product_end_user") return next();
+  const spaceId = matchProductEndUserPath(c.req.path);
+  if (!spaceId || NON_MEMBER_SPACE_ACTIONS.test(c.req.path.replace(/^\/v1(?=\/|$)/, ""))) return next();
+  const access = await businessSpaceAccess(c.env, spaceId, claims.sub, claims.tid);
+  if (access === "unavailable") return c.json({ error_code: "space_membership_unavailable" }, 503);
+  if (access === "denied") return c.json({ error_code: "forbidden", message: "Not a member of this Space" }, 403);
+  return next();
 });
 
 // Tenant suspension is the organization-wide emergency gate. Resolve it after every public
