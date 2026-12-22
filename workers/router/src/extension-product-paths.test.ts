@@ -420,5 +420,8 @@ describe("workspace history", () => {
     expect(reachable("/spaces/s/projects/p/workspace/history")).toBe(true);
     expect(reachable("/spaces/s/projects/p/workspace/history/restore")).toBe(true);
     expect(reachable("/spaces/s/projects/p/workspace/restore")).toBe(false);
+    expect(reachable("/spaces/s/projects/p/workspace/migrate")).toBe(true);
+    expect(reachable("/spaces/s/projects/p/workspace/cutover")).toBe(true);
+    expect(reachable("/spaces/s/projects/p/workspace/cleanup-alias")).toBe(false);
   });
 });

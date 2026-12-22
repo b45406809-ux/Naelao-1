@@ -17,7 +17,13 @@ describe("ordinary Product-session Bot creation", () => {
     applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
     storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('space-a','owner-a','member')");
     const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "create-route-test" } as never);
+    const heads: unknown[] = [];
     const env = {
+      UNIFIED_WORKSPACE_ENABLED: "true",
+      AGENTS_WORKER: { fetch: async (request: Request) => {
+        if (new URL(request.url).pathname === "/internal/workspaces/initialize") heads.push(await request.json());
+        return Response.json({ status: "created" });
+      } },
       PLATFORM_DB: platform,
       PLATFORM_SECRET: "create-route-test",
       SPACE_DO: { idFromName: vi.fn(() => "space-do-id"), get: vi.fn(() => ({ fetch: (request: Request) => space.fetch(request) })) },
@@ -52,6 +58,8 @@ describe("ordinary Product-session Bot creation", () => {
     expect(isOrigamiDropKey(result.avatar_key)).toBe(true);
     const duplicate = await (await execute()).json();
     expect(duplicate).toMatchObject({ id: result.id, avatar_key: result.avatar_key, created: false });
+    // D15-10: one empty canonical head for the new project, none for the duplicate.
+    expect(heads).toEqual([{ scope: { tenantId: "tenant-a", spaceId: "space-a", projectId: result.id, jurisdiction: "global" }, entries: [] }]);
     expect(storage.sql.exec("SELECT id,created_by,kind,avatar_key FROM projects WHERE space_id='space-a'").toArray()).toEqual([
       { id: result.id, created_by: "owner-a", kind: "DualPane", avatar_key: result.avatar_key },
     ]);

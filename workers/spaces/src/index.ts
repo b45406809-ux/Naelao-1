@@ -7704,6 +7704,21 @@ app.post("/spaces/:spaceId/projects", async (c) => {
     stub, "/projects", "POST",
     JSON.stringify({ ...createInput, space_id: spaceId, tenant_id: tenantId, created_by: identity.userId || undefined, system_caller: !identity.userId, assign_default_avatar: identity.role === "product_end_user" })
   );
+  // D15-10: a new project has no files, so give it an empty canonical head now. Without one, every file
+  // write is refused once the unified workspace is on. A failure leaves the project usable; the
+  // owner-run workspace migration creates the head later.
+  if (res.ok && c.env.UNIFIED_WORKSPACE_ENABLED === "true" && c.env.AGENTS_WORKER) {
+    const project = await res.clone().json<{ id: string; created?: boolean }>();
+    if (project.created !== false) {
+      const scope = { tenantId, spaceId, projectId: project.id, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" as const : "global" as const };
+      const initialized = await withTrace(c.env.AGENTS_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request("http://agents-worker/internal/workspaces/initialize", {
+        method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
+          "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+        body: JSON.stringify({ scope, entries: [] }),
+      })).catch(() => null);
+      if (!initialized?.ok) console.warn(JSON.stringify({ event: "workspace_head_not_initialized", status: initialized?.status ?? 0 }));
+    }
+  }
   if(res.ok&&identity.userId&&c.env.AGENTS_WORKER){
     const created=await res.clone().json<{id:string}>();
     c.executionCtx.waitUntil(c.env.AGENTS_WORKER.fetch(new Request(`http://agents/spaces/${encodeURIComponent(spaceId)}/assistant-communications?project_id=${encodeURIComponent(created.id)}`,{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":tenantId,"x-naelao-user-id":identity.userId,"x-naelao-role":identity.role,"x-naelao-internal-token":await mintInternalToken(c.env.PLATFORM_SECRET,tenantId)},body:JSON.stringify({action:"identity"})})).then(response=>{if(!response.ok)console.warn(`Project assistant identity or template inbox setup deferred: ${response.status}`);}).catch(()=>{console.warn("Project assistant identity or template inbox setup deferred");}));
