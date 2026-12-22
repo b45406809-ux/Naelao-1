@@ -2703,7 +2703,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       env.compactMemory = async () => {
         const maintenance = await this.runMemoryMaintenanceForSpace(spaceId, tenantId, memoryScope);
         const conversation = !airGappedOnly && !env.localModelMachine && commitContext?.threadId && env.documentProcessor
-          ? await this.compactConversationForSession(spaceId, projectId ?? "", commitContext.threadId, tenantId, env.documentProcessor)
+          ? await this.compactConversationForSession(spaceId, projectId ?? "", commitContext.threadId, tenantId, env.documentProcessor, undefined, undefined, userId)
           : undefined;
         return { ...maintenance, ...(conversation ? { conversation } : {}) };
       };
@@ -9105,11 +9105,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           for (const [key, value] of Object.entries({ limit: "200", scope_space_id: spaceId, scope_project_id: projectId ?? "", scope_thread_id: other }))
             url.searchParams.set(key, value);
           const response = await withTrace(this.env.SPACES_WORKER, { traceId: generateTraceId() })
-            .fetch(new Request(url, { headers: await this.internalHeaders(tenantId) }));
-          if (!response.ok) {
-            const refusal = await readBoundedResponseJson<{ message?: string }>(response, 4096).catch(() => ({ message: "" }));
-            throw new Error(`http_${response.status} p=${(projectId ?? "").slice(0, 8)} s=${spaceId.slice(0, 4)} ${refusal.message ?? ""}`);
-          }
+            .fetch(new Request(url, { headers: await this.internalHeaders(tenantId, userId ? { "x-naelao-user-id": userId } : undefined) }));
+          if (!response.ok) throw new Error(`http_${response.status}`);
           return (await readBoundedResponseJson<{ data?: SessionAskMessage[] }>(response, 2 * 1024 * 1024)).data ?? [];
         },
         reserve: async (estimate) => {
@@ -9389,7 +9386,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const rehearsalRecorder: RehearsalRecorder | undefined = continuation?.rehearsal ? { steps: [] } : undefined;
       const conversation = isDecoupledScheduledRun || isSubAgent || rehearsalRecorder
         ? { recent: [], summary: "", compacted: false, totalMessages: 0, omittedMessages: 0 }
-        : await this.loadConversationContext(spaceId, projectId ?? "", sessionId, tenantId, engineEnv.specialistCompactionEnabled ? engineEnv.documentProcessor : undefined, contextWindowForModel(requestedModel));
+        : await this.loadConversationContext(spaceId, projectId ?? "", sessionId, tenantId, engineEnv.specialistCompactionEnabled ? engineEnv.documentProcessor : undefined, contextWindowForModel(requestedModel), userId);
       // Recall once at ingress so every planner decision sees the same bounded, relevance-gated
       // project/space context. A failed memory read must never block the actual run.
       let memoryContext: string | undefined;
@@ -10118,7 +10115,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // Provider or model policy may be unavailable. The existing deterministic local summary
       // remains available; missing specialist configuration never blocks compaction.
     }
-    const conversation = await this.compactConversationForSession(spaceId, body.projectId ?? "", body.sessionId, tenantId, documentProcessor);
+    const conversation = await this.compactConversationForSession(spaceId, body.projectId ?? "", body.sessionId, tenantId, documentProcessor, undefined, undefined, body.userId);
     return Response.json({ ...result, ...(conversation ? { conversation } : {}) });
   }
 
@@ -10135,11 +10132,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     documentProcessor?: DocumentProcessingGateway,
     sourceMessages?: ConversationMessage[],
     limits: ConversationLimits = conversationLimitsForWindow(MODEL_CONTEXT_LIMIT_TOKENS),
+    actorUserId?: string,
   ): Promise<ConversationCompactionResult | undefined> {
     // Wait for a background auto pass on the same session first: both advance one anchor row.
     const running = this.conversationCompactions.get(sessionId);
     if (running) await running.catch(() => undefined);
-    const pass = this.compactConversationUnlocked(spaceId, projectId, sessionId, tenantId, documentProcessor, sourceMessages, limits);
+    const pass = this.compactConversationUnlocked(spaceId, projectId, sessionId, tenantId, documentProcessor, sourceMessages, limits, actorUserId);
     const tracked = pass.finally(() => {
       if (this.conversationCompactions.get(sessionId) === tracked) this.conversationCompactions.delete(sessionId);
     });
@@ -10155,9 +10153,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     documentProcessor: DocumentProcessingGateway | undefined,
     sourceMessages: ConversationMessage[] | undefined,
     limits: ConversationLimits,
+    actorUserId?: string,
   ): Promise<ConversationCompactionResult | undefined> {
     try {
-      const messages = sourceMessages ?? await this.fetchSessionMessages(spaceId, projectId, sessionId, tenantId);
+      const messages = sourceMessages ?? await this.fetchSessionMessages(spaceId, projectId, sessionId, tenantId, true, actorUserId);
       if (!messages || messages.length === 0) return undefined;
 
       // Exactly the messages that no longer fit the window the model sees (same limits as
@@ -15082,11 +15081,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     projectId: string,
     sessionId: string,
     tenantId: string,
-    fullHistory = true
+    fullHistory = true,
+    actorUserId?: string
   ): Promise<ConversationMessage[] | undefined> {
     if (!sessionId || !this.env.SPACES_WORKER) return undefined;
     try {
-      const headers = await this.internalHeaders(tenantId);
+      // A private chat serves reads only to its creator, so the read names the person the run acts for.
+      const headers = await this.internalHeaders(tenantId, actorUserId ? { "x-naelao-user-id": actorUserId } : undefined);
       if (!fullHistory) {
         const url = new URL(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/messages`);
         url.searchParams.set("limit", "500");
@@ -15126,11 +15127,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     tenantId: string,
     documentProcessor: DocumentProcessingGateway | undefined,
     limits: ConversationLimits,
+    actorUserId?: string,
   ): Promise<unknown> {
     const running = this.conversationCompactions.get(sessionId);
     if (running) return running;
     const pass = (async () => {
-      const fullTranscript = await this.fetchSessionMessages(spaceId, projectId, sessionId, tenantId);
+      const fullTranscript = await this.fetchSessionMessages(spaceId, projectId, sessionId, tenantId, true, actorUserId);
       if (!fullTranscript || fullTranscript.length === 0) {
         this.compactionScanIncomplete.add(workingKey);
         return undefined;
@@ -15152,6 +15154,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     tenantId: string,
     documentProcessor?: DocumentProcessingGateway,
     modelContextTokens = MODEL_CONTEXT_LIMIT_TOKENS,
+    actorUserId?: string,
   ): Promise<ConversationContext | undefined> {
     if (!sessionId || !this.env.SPACES_WORKER) return undefined;
     const workingKey = `${spaceId}\0${projectId}\0${sessionId}`;
@@ -15159,7 +15162,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // Most turns need only the newest page. Fetching 10,000 rows every time made thread cost
       // grow linearly with its lifetime. Load the complete transcript only when the recent page
       // shows that compaction is due.
-      const messages = await this.fetchSessionMessages(spaceId, projectId, sessionId, tenantId, false);
+      const messages = await this.fetchSessionMessages(spaceId, projectId, sessionId, tenantId, false, actorUserId);
       if (!messages || messages.length === 0) {
         this.workingContexts.delete(workingKey);
         return undefined;
@@ -15172,7 +15175,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // summarize them in the background. This turn answers from the stored summary plus the
       // recent window; it never waits for up to 20 summary calls before the model can start.
       if (planConversationCompaction(messages, limits).due) {
-        this.scheduleAutoCompaction(workingKey, spaceId, projectId, sessionId, tenantId, documentProcessor, limits);
+        this.scheduleAutoCompaction(workingKey, spaceId, projectId, sessionId, tenantId, documentProcessor, limits, actorUserId);
       }
       // A history beyond the safe materialization ceiling must not erase the recent thread from
       // the planner context. Keep the bounded newest page and disclose the gap.

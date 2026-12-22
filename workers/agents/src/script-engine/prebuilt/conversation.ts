@@ -86,6 +86,11 @@ const SEARCH_PAGE_SIZE = 500;
 const SEARCH_MAX_MESSAGES = 10_000;
 const SEARCH_MAX_BYTES = 16 * 1024 * 1024;
 
+/** A private chat serves reads only to its creator, so a read names the person the run acts for. */
+function readHeaders(ctx: PrebuiltOpContext, token: string): Record<string, string> {
+  return { "x-naelao-tenant-id": ctx.env.tenantId, "x-naelao-internal-token": token, ...(ctx.env.userId ? { "x-naelao-user-id": ctx.env.userId } : {}) };
+}
+
 async function loadMessages(ctx: PrebuiltOpContext, sessionId: string, startBeforeId?: string, maxMessages = SEARCH_MAX_MESSAGES): Promise<{ messages: StoredMessage[]; incomplete: boolean; unavailable: boolean; error?: string; nextCursor?: string }> {
   // Channel transcripts are stored by the owning Agent DO. The host callback is closed over
   // the active session and deliberately accepts no model-selected session identifier.
@@ -132,7 +137,7 @@ async function loadMessages(ctx: PrebuiltOpContext, sessionId: string, startBefo
       url.searchParams.set("scope_thread_id", sessionId);
       if (beforeId) url.searchParams.set("before_id", beforeId);
       const resp = await ctx.env.spacesWorker.fetch(
-        new Request(url, { headers: { "x-naelao-tenant-id": ctx.env.tenantId, "x-naelao-internal-token": token } })
+        new Request(url, { headers: readHeaders(ctx, token) })
       );
       if (!resp.ok) return { messages, incomplete: true, unavailable: messages.length === 0, error: `Transcript service returned ${resp.status}.`, ...(messages[0]?.id ? { nextCursor: messages[0].id } : {}) };
       const body = await readBoundedResponseJson<{ data?: StoredMessage[]; messages?: StoredMessage[]; cursor_applied?: boolean; has_more?: boolean }>(resp, 2 * 1024 * 1024);
@@ -182,7 +187,7 @@ async function loadMessages(ctx: PrebuiltOpContext, sessionId: string, startBefo
         probeUrl.searchParams.set("scope_space_id", ctx.env.spaceId);
         probeUrl.searchParams.set("scope_project_id", ctx.env.projectId ?? "");
         probeUrl.searchParams.set("scope_thread_id", sessionId);
-        const probe = await ctx.env.spacesWorker.fetch(new Request(probeUrl, { headers: { "x-naelao-tenant-id": ctx.env.tenantId, "x-naelao-internal-token": token } }));
+        const probe = await ctx.env.spacesWorker.fetch(new Request(probeUrl, { headers: readHeaders(ctx, token) }));
         if (!probe.ok) { incomplete = true; break; }
         const probeBody = await readBoundedResponseJson<{ data?: StoredMessage[]; messages?: StoredMessage[]; cursor_applied?: boolean }>(probe, 2 * 1024 * 1024);
         if (probeBody.cursor_applied === false) {
