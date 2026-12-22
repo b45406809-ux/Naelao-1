@@ -50,6 +50,10 @@ describe("upgradeInternalRequest", () => {
     const upgraded = await upgradeInternalRequest(await request("t", "t"), "s");
     expect(upgraded.headers.get("x-naelao-internal-token")).toMatch(/v2=/);
     expect(await verifyInternalRequest(upgraded, "t", "s")).toBe(true);
+    const port = await upgradeInternalRequest(new Request("https://w/p", { headers: { "x-agentport-tenant-id": "t",
+      "x-agentport-internal-token": await mintInternalToken("s", "t") } }), "s");
+    expect(await verifyInternalRequest(port, "t", "s", "x-agentport-internal-token")).toBe(true);
+    expect(port.headers.get("x-agentport-internal-token")).toMatch(/v2=/);
     const other = await request("t", "space-x");
     expect(await upgradeInternalRequest(other, "s")).toBe(other);
   });

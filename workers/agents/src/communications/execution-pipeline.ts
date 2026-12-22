@@ -11,7 +11,7 @@
 // payload, in model output or in external content can mark an approval granted: the pipeline reads only the stored row.
 import type { AgentsEnv } from "../index.js";
 import { AgentPortServiceClient } from "@agentport/sdk";
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 import type { AuthorizedExecution, ExecutionResult, OperationCtx, ProviderAdapterV1 } from "./providers/contract.js";
 
 export const executionPipelineEnabled = (env: { MANAGED_EXECUTION_PIPELINE_ENABLED?: string }) => env.MANAGED_EXECUTION_PIPELINE_ENABLED === "true";
@@ -103,7 +103,7 @@ export function agentPortCaller(env: AgentsEnv, tenantId: string): AgentPortCall
     const client = new AgentPortServiceClient({ baseUrl: "https://agentport.internal/internal/agentport",
       headers: { "content-type": "application/json", "x-agentport-tenant-id": tenantId, "x-agentport-actor-role": "client_system", "x-agentport-actor-id": tenantId,
         "x-agentport-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
-      fetch: (input, init) => env.AGENTPORT_WORKER.fetch(new Request(input, init)) });
+      fetch: async (input, init) => env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request(input, init), env.PLATFORM_SECRET)) });
     const response = await client.request(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     const result = await readBoundedResponseJson<Record<string, unknown>>(response, 64 * 1024);
     if (!response.ok && response.status !== 409) throw new Error(`agentport_${String(result.error_code ?? "request_failed")}`);

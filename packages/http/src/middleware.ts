@@ -152,12 +152,18 @@ export async function verifyInternalRequest(
 
 /** D14-07: returns the request carrying a v2 token bound to its own method, path, identity headers and body.
  *  The request needs x-naelao-tenant-id, and must not be changed or forwarded elsewhere after signing. */
-export async function signInternalRequest(request: Request, secret: string): Promise<Request> {
-  const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
+/** AgentPort carries its own token and tenant headers; both are signed the same way. */
+const TENANT_HEADER_FOR: Record<string, string> = {
+  "x-naelao-internal-token": "x-naelao-tenant-id",
+  "x-agentport-internal-token": "x-agentport-tenant-id",
+};
+
+export async function signInternalRequest(request: Request, secret: string, headerName = "x-naelao-internal-token"): Promise<Request> {
+  const tenantId = request.headers.get(TENANT_HEADER_FOR[headerName] ?? "x-naelao-tenant-id") ?? "";
   if (!tenantId) throw new Error("internal_request_tenant_required");
   const url = new URL(request.url);
   const headers = new Headers(request.headers);
-  headers.set("x-naelao-internal-token", await mintInternalTokenV2(secret, {
+  headers.set(headerName, await mintInternalTokenV2(secret, {
     tenantId,
     userId: request.headers.get("x-naelao-user-id") ?? "",
     role: request.headers.get("x-naelao-role") ?? "",
@@ -177,10 +183,15 @@ export async function resignForwardedRequest(request: Request, secret: string): 
 /** D14-07: for a sender that builds its headers away from the call. Signs v2 only when the request carries a
  *  v1 token that is valid for its own tenant header; anything else is returned unchanged. */
 export async function upgradeInternalRequest(request: Request, secret: string | undefined): Promise<Request> {
-  const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-  const token = request.headers.get("x-naelao-internal-token") ?? undefined;
-  if (!secret || !tenantId || !token || isInternalTokenV2(token) || !(await verifyInternalToken(token, tenantId, secret))) return request;
-  return signInternalRequest(request, secret);
+  if (!secret) return request;
+  let signed = request;
+  for (const [headerName, tenantHeader] of Object.entries(TENANT_HEADER_FOR)) {
+    const tenantId = signed.headers.get(tenantHeader) ?? "";
+    const token = signed.headers.get(headerName) ?? undefined;
+    if (!tenantId || !token || isInternalTokenV2(token) || !(await verifyInternalToken(token, tenantId, secret))) continue;
+    signed = await signInternalRequest(signed, secret, headerName);
+  }
+  return signed;
 }
 
 /** The same for a `fetch(url, init)` call: returns init with the signed headers. Stream bodies are left as is. */
@@ -189,12 +200,11 @@ export async function upgradeInternalInit<T extends RequestInit>(url: string | U
   const probe = new Request(url, { method: init.method ?? "GET", ...(init.headers ? { headers: init.headers } : {}), ...(init.body ? { body: init.body } : {}) });
   const signed = await upgradeInternalRequest(probe, secret);
   if (signed === probe) return init;
-  const token = signed.headers.get("x-naelao-internal-token")!;
-  // A plain header object keeps its shape and key spelling; only the token value changes.
+  // A plain header object keeps its shape and key spelling; only the token values change.
   if (init.headers && !Array.isArray(init.headers) && !(init.headers instanceof Headers)) {
-    const headers = init.headers as Record<string, string>;
-    const key = Object.keys(headers).find((name) => name.toLowerCase() === "x-naelao-internal-token")!;
-    return { ...init, headers: { ...headers, [key]: token } };
+    const headers = { ...(init.headers as Record<string, string>) };
+    for (const key of Object.keys(headers)) if (key.toLowerCase() in TENANT_HEADER_FOR) headers[key] = signed.headers.get(key)!;
+    return { ...init, headers };
   }
   return { ...init, headers: signed.headers };
 }

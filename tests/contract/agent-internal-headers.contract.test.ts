@@ -100,21 +100,29 @@ describe("real producer -> real verifier across the agents/agentport boundary", 
     await agentPortCaller(env as never, "tenant-1")("/services", "POST", { bogus: true });
     expect(captured).toBeDefined();
     expect(captured?.headers.get("x-agentport-tenant-id")).toBe("tenant-1");
-    expect(captured?.headers.get("x-agentport-internal-token")).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/);
+    expect(captured?.headers.get("x-agentport-internal-token")).toMatch(/^t=\d+,n=[^,]+,v2=[0-9a-f]{64}$/);
 
-    const target = new URL(captured!.url);
-    const send = (headers: Record<string, string>) => agentportWorker.fetch(new Request(`https://agentport.internal${target.pathname}`, {
-      method: "POST", headers: { "content-type": "application/json", ...headers }, body: "{}",
-    }), { PLATFORM_SECRET: SECRET, PLATFORM_DB: {}, AGENTPORT_JWT_SECRET: "j", ENVIRONMENT: "test" } as never, { waitUntil() {}, passThroughOnException() {} } as never);
+    // v2 covers the method, path and body, so the produced request itself is what gets sent.
+    const call = (request: Request) => agentportWorker.fetch(request,
+      { PLATFORM_SECRET: SECRET, PLATFORM_DB: {}, AGENTPORT_JWT_SECRET: "j", ENVIRONMENT: "test" } as never, { waitUntil() {}, passThroughOnException() {} } as never);
+    const changed = (edit: (headers: Headers) => void) => {
+      const request = new Request(captured!.clone());
+      edit(request.headers);
+      return call(request);
+    };
 
-    const produced = Object.fromEntries(captured!.headers.entries());
-    const accepted = await send({ "x-agentport-tenant-id": produced["x-agentport-tenant-id"]!, "x-agentport-internal-token": produced["x-agentport-internal-token"]! });
+    const accepted = await call(captured!.clone() as Request);
     expect(accepted.status).toBe(400); // past the gate: invalid_service_manifest
     expect(await accepted.json()).toMatchObject({ error_code: "invalid_service_manifest" });
 
-    const wrongFamily = await send({ "x-naelao-tenant-id": "tenant-1", "x-naelao-internal-token": produced["x-agentport-internal-token"]! });
+    const wrongFamily = await changed((headers) => {
+      headers.set("x-naelao-tenant-id", "tenant-1");
+      headers.set("x-naelao-internal-token", headers.get("x-agentport-internal-token")!);
+      headers.delete("x-agentport-tenant-id");
+      headers.delete("x-agentport-internal-token");
+    });
     expect(wrongFamily.status).toBe(403);
-    const wrongTenant = await send({ "x-agentport-tenant-id": "tenant-2", "x-agentport-internal-token": produced["x-agentport-internal-token"]! });
+    const wrongTenant = await changed((headers) => headers.set("x-agentport-tenant-id", "tenant-2"));
     expect(wrongTenant.status).toBe(403);
   });
 

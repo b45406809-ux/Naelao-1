@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { errorResponse, mintInternalToken, requestId, verifyInternalRequest } from "@naelao/http";
+import { errorResponse, mintInternalToken, requestId, verifyInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { signJwt, verifyJwt } from "@naelao/auth";
 import { agentPortRoutes } from "./core/routes.js";
 import { deleteNaelaoEmailMailbox } from "./naelao-email.js";
@@ -537,7 +537,7 @@ async function forward(c: Context<{ Bindings: Env; Variables: { auth: AuthContex
       body = await c.req.raw.arrayBuffer();
     }
   }
-  return agentPortRoutes.fetch(new Request(destination, { method: c.req.method, headers, ...(body === undefined ? {} : { body }) }), c.env);
+  return agentPortRoutes.fetch(await upgradeInternalRequest(new Request(destination, { method: c.req.method, headers, ...(body === undefined ? {} : { body }) }), c.env.PLATFORM_SECRET), c.env);
 }
 app.all("/v1/*", c => forward(c, new URL(c.req.url).pathname.replace(/^\/v1/, "")));
 
