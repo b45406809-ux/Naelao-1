@@ -48,7 +48,7 @@ UNIFIED_WORKSPACE_ENABLED = "false"
 WORKSPACE_DUAL_READ_ENABLED = "false"
 
 [env.staging]
-vars = { ENVIRONMENT = "staging", QA_SEED_ENABLED = "true", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false" }
+vars = { ENVIRONMENT = "staging", QA_SEED_ENABLED = "true", UNIFIED_WORKSPACE_ENABLED = "true", WORKSPACE_DUAL_READ_ENABLED = "false" }
 
 [[d1_databases]]
 binding = "PLATFORM_DB"
