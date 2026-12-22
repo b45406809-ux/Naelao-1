@@ -1,67 +1,16 @@
+import { OUTBOX_LEASE_SECONDS as LEASE_SECONDS, OUTBOX_MAX_ATTEMPTS as MAX_ATTEMPTS, outboxCipher, outboxRetryDelaySeconds, sha256Hex } from "@naelao/auth";
+
 type ResetEmailPayload = { token: string; recipient: string };
 type Db = Pick<D1Database, "prepare" | "batch">;
 
-const MAX_ATTEMPTS = 12;
-const LEASE_SECONDS = 60;
+const cipher = outboxCipher("naelao-builder-password-reset-v1");
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
+async function encryptPayload(platformSecret: string, payload: ResetEmailPayload): Promise<string> {
+  return cipher.seal(platformSecret, payload);
 }
 
-function base64ToBytes(value: string): Uint8Array {
-  return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
-}
-
-async function resetEmailKey(platformSecret: string): Promise<CryptoKey> {
-  const material = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(platformSecret),
-    "HKDF",
-    false,
-    ["deriveKey"]
-  );
-  return crypto.subtle.deriveKey(
-    {
-      name: "HKDF",
-      hash: "SHA-256",
-      salt: new TextEncoder().encode("naelao-builder-password-reset-v1"),
-      info: new TextEncoder().encode("encrypted-outbox-payload"),
-    },
-    material,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"]
-  );
-}
-
-async function encryptPayload(
-  platformSecret: string,
-  payload: ResetEmailPayload
-): Promise<string> {
-  const nonce = crypto.getRandomValues(new Uint8Array(12));
-  const encrypted = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv: nonce },
-    await resetEmailKey(platformSecret),
-    new TextEncoder().encode(JSON.stringify(payload))
-  );
-  return `v1.${bytesToBase64(nonce)}.${bytesToBase64(new Uint8Array(encrypted))}`;
-}
-
-async function decryptPayload(
-  platformSecret: string,
-  envelope: string
-): Promise<ResetEmailPayload> {
-  const [version, noncePart, ciphertextPart, extra] = envelope.split(".");
-  if (version !== "v1" || !noncePart || !ciphertextPart || extra !== undefined)
-    throw new Error("invalid_encrypted_payload");
-  const plaintext = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: base64ToBytes(noncePart) },
-    await resetEmailKey(platformSecret),
-    base64ToBytes(ciphertextPart)
-  );
-  const payload: unknown = JSON.parse(new TextDecoder().decode(plaintext));
+async function decryptPayload(platformSecret: string, envelope: string): Promise<ResetEmailPayload> {
+  const payload = await cipher.open(platformSecret, envelope);
   if (
     !payload ||
     typeof payload !== "object" ||
@@ -70,16 +19,6 @@ async function decryptPayload(
   )
     throw new Error("invalid_email_payload");
   return payload as ResetEmailPayload;
-}
-
-async function sha256Hex(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(value)
-  );
-  return [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
 }
 
 export interface BuilderResetEmailEnv {
@@ -149,10 +88,6 @@ interface OutboxRow {
   attempt_count: number;
 }
 
-function retryDelaySeconds(attemptCount: number): number {
-  return Math.min(21_600, 30 * 2 ** Math.min(Math.max(0, attemptCount - 1), 9));
-}
-
 async function finishAttempt(
   db: Db,
   row: OutboxRow,
@@ -164,7 +99,7 @@ async function finishAttempt(
 ): Promise<void> {
   const status = outcome === "retry" ? "pending" : outcome;
   const terminal = status !== "pending";
-  const retrySeconds = retryDelaySeconds(row.attempt_count);
+  const retrySeconds = outboxRetryDelaySeconds(row.attempt_count);
   await db
     .prepare(
       `UPDATE builder_password_reset_email_outbox

@@ -1,10 +1,12 @@
 type ProductAuthEmailPayload = { token: string; recipient: string; verify_url?: string; reset_url?: string };
 type Db = Pick<D1Database, "prepare">;
 
-export const MAX_ATTEMPTS = 12;
+import { OUTBOX_LEASE_SECONDS as LEASE_SECONDS, OUTBOX_MAX_ATTEMPTS, outboxCipher, outboxRetryDelaySeconds, sha256Hex } from "@naelao/auth";
+
+const cipher = outboxCipher("naelao-product-auth-email-v1");
+export const MAX_ATTEMPTS = OUTBOX_MAX_ATTEMPTS;
 /** Operator signal: an unfinished row at or past this many attempts is logged on every sweep. */
 export const HIGH_ATTEMPT_ALERT_THRESHOLD = 6;
-const LEASE_SECONDS = 60;
 /**
  * Errors that a retry cannot fix. A notify 409 is the stored-outcome replay for this stable
  * `notification_id` (earlier attempt was not_sent/ambiguous/rejected): it will answer 409 forever,
@@ -14,58 +16,18 @@ export const NON_RETRYABLE_ERROR_CODES: ReadonlySet<string> = new Set([
   "notification_http_409", "recipient_integrity_failed", "invalid_encrypted_payload", "invalid_email_payload",
 ]);
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
-
-function base64ToBytes(value: string): Uint8Array {
-  return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
-}
-
-async function productAuthEmailKey(platformSecret: string): Promise<CryptoKey> {
-  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(platformSecret), "HKDF", false, ["deriveKey"]);
-  return crypto.subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt: new TextEncoder().encode("naelao-product-auth-email-v1"), info: new TextEncoder().encode("encrypted-outbox-payload") },
-    material,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"],
-  );
-}
-
 /** Encrypt both the single-use token and recipient before either enters durable D1 storage. */
 export async function encryptProductAuthEmailPayload(platformSecret: string, payload: ProductAuthEmailPayload): Promise<string> {
-  const nonce = crypto.getRandomValues(new Uint8Array(12));
-  const key = await productAuthEmailKey(platformSecret);
-  const encrypted = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv: nonce },
-    key,
-    new TextEncoder().encode(JSON.stringify(payload)),
-  );
-  return `v1.${bytesToBase64(nonce)}.${bytesToBase64(new Uint8Array(encrypted))}`;
+  return cipher.seal(platformSecret, payload);
 }
 
 export async function decryptProductAuthEmailPayload(platformSecret: string, envelope: string): Promise<ProductAuthEmailPayload> {
-  const [version, noncePart, ciphertextPart, extra] = envelope.split(".");
-  if (version !== "v1" || !noncePart || !ciphertextPart || extra !== undefined) throw new Error("invalid_encrypted_payload");
-  const plaintext = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: base64ToBytes(noncePart) },
-    await productAuthEmailKey(platformSecret),
-    base64ToBytes(ciphertextPart),
-  );
-  const payload: unknown = JSON.parse(new TextDecoder().decode(plaintext));
+  const payload = await cipher.open(platformSecret, envelope);
   if (!payload || typeof payload !== "object" || typeof (payload as ProductAuthEmailPayload).token !== "string" ||
       typeof (payload as ProductAuthEmailPayload).recipient !== "string" ||
       ((payload as ProductAuthEmailPayload).verify_url !== undefined && typeof (payload as ProductAuthEmailPayload).verify_url !== "string") ||
       ((payload as ProductAuthEmailPayload).reset_url !== undefined && typeof (payload as ProductAuthEmailPayload).reset_url !== "string")) throw new Error("invalid_email_payload");
   return payload as ProductAuthEmailPayload;
-}
-
-async function sha256Hex(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 interface OutboxRow {
@@ -167,7 +129,7 @@ async function dispatchOne(db: Db, env: ProductAuthEmailDispatcherEnv, operation
     operation_id: row.operation_id, tenant_id: row.tenant_id, attempt_count: row.attempt_count,
     error_code: errorCode, non_retryable: nonRetryable,
   }));
-  const retrySeconds = Math.min(21_600, 30 * 2 ** Math.min(row.attempt_count - 1, 9));
+  const retrySeconds = outboxRetryDelaySeconds(row.attempt_count);
   await db.prepare(
     `UPDATE product_auth_email_outbox
         SET status = ?, next_attempt_at = datetime('now', ?), updated_at = datetime('now'),

@@ -9,7 +9,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
-| W2 | 49 | 31 | 16 | 2 | 0 | 0 | 63% |
+| W2 | 49 | 32 | 15 | 2 | 0 | 0 | 65% |
 | W3 | 32 | 4 | 6 | 0 | 0 | 22 | 12% |
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
@@ -17,7 +17,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 109 | 81 | 7 | 0 | 121 | 34% |
+| **All** | 318 | 110 | 80 | 7 | 0 | 121 | 35% |
 
 ## W1
 
@@ -81,7 +81,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D01.W6 | D01 | 919 | Cookie session default for shell via `/api/naelao`; CSP on shell/dash/portal |  | partial | shell CSP middleware + portal CSP builder done; open: portal wiring, dashboard CSP, cookie-session default, nonce for inline scripts |
 | D01.W7 | D01 | 920 | TOTP 2FA (builders first) |  | partial | builder TOTP, backup codes, lockout, sign-in step, settings screens and turn-off done; open: axe run and staging check; recovery blocked on outward mail |
 | D01.W8 | D01 | 921 | OIDC Google sign-in for product users (staging only until owner approves prod) |  | partial | Google OIDC library tested against mock; open: product callback routes in workers/spaces; Blocked: GOOGLE_OAUTH_CLIENT_ID/SECRET not in secret inventory |
-| D01.W9 | D01 | 923 | Unify hashers and reset/verify outbox into `packages/auth` |  | partial | both workers use the packages/auth hasher; importer and outbox unification open |
+| D01.W9 | D01 | 923 | Unify hashers and reset/verify outbox into `packages/auth` |  | closed | one packages/auth hasher and one outbox module (envelope, recipient hash, lease, backoff) used by both workers; the two delivery state machines stay per table |
 | D01.W10 | D01 | 925 | Staging seed endpoint + personas (shared with D02–D04) |  | partial | staging seed/cleanup endpoints done; open: router /v1/__staging/seed forward; Blocked: STAGING_SEED_TOKEN secret not in inventory |
 | D02.W1 | D02 | 1075 | `PATCH /spaces/ |  | closed | local |
 | D02.W2 | D02 | 1078 | `POST /spaces/ |  | closed | local |
