@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { cors, requestId, errorResponse, badRequest, unauthorized, HttpError, readBoundedRequestText, RequestBodyTooLargeError, mintInternalToken, verifyInternalRequest } from "@naelao/http";
+import { cors, requestId, errorResponse, badRequest, unauthorized, HttpError, readBoundedRequestText, RequestBodyTooLargeError, mintInternalToken, verifyInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { signJwt, verifyJwt, AuthError, hashPassword as hashPasswordHash, verifyPassword } from "@naelao/auth";
 import { dispatchBuilderPasswordResetEmail, dispatchPendingBuilderPasswordResetEmails, enqueueBuilderPasswordResetEmail } from "./builder-password-reset-outbox.js";
 import { generateBackupCodes, generateTotpSecret, hashBackupCode, otpauthUri, verifyTotp } from "./totp.js";
@@ -464,7 +464,7 @@ app.post("/register", async (c) => {
   // may later link an independently owned AgentPort organization through OAuth.
   if (c.env.AGENTPORT_WORKER) {
     try {
-      const response = await c.env.AGENTPORT_WORKER.fetch(new Request("https://agentport.internal/internal/agentport/principals", {
+      const response = await c.env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request("https://agentport.internal/internal/agentport/principals", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -474,7 +474,7 @@ app.post("/register", async (c) => {
           "x-agentport-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, orgId),
         },
         body: JSON.stringify({ id: `prn-user:${orgId}:${userId}`, externalId: userId, organizationName: orgName }),
-      }));
+      }), c.env.PLATFORM_SECRET));
       if (!response.ok) return c.json(BUILDER_REGISTER_ACCEPTED, 202);
     } catch {
       return c.json(BUILDER_REGISTER_ACCEPTED, 202);

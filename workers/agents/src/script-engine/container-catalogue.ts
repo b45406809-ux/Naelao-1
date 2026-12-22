@@ -1,4 +1,4 @@
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, upgradeInternalRequest } from "@naelao/http";
 /**
  * Container Marketplace catalogue (spec §33b "Container System", gap G-1; §A1.17 Phase L).
  * Naelao-authored DATA, same "Whop first, everything else coming_soon" precedent as
@@ -181,9 +181,9 @@ export async function deployedDynamicImages(namespace: { idFromName(name: string
   if (!namespace || !secret) return [];
   try {
     const stub = namespace.get(namespace.idFromName("deployment-images"));
-    const response = await stub.fetch(new Request("http://sandbox/_internal/images", { headers: {
+    const response = await stub.fetch(await upgradeInternalRequest(new Request("http://sandbox/_internal/images", { headers: {
       "x-naelao-internal-token": await mintInternalToken(secret, "naelao-container-catalogue"),
-    }, signal: AbortSignal.timeout(5000) }));
+    }, signal: AbortSignal.timeout(5000) }), secret));
     if (!response.ok) return [];
     const body = await response.json() as { enabled?: boolean; images?: unknown };
     return body.enabled === true && Array.isArray(body.images) && body.images.length <= 100

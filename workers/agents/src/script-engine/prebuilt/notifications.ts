@@ -9,7 +9,7 @@
  * through the notifications worker service binding when configured.
  */
 
-import { mintInternalToken, signInternalRequest } from "@naelao/http";
+import { mintInternalToken, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 
 /**
@@ -56,12 +56,12 @@ async function dispatch(
   }
   const notificationId = await stableNotificationId(ctx, operation, payload);
   const resp = await ctx.env.notificationsWorker.fetch(
-    new Request("http://notifications-worker/internal/notify", {
+    await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": ctx.env.tenantId },
       body: JSON.stringify({ channel, space_id: ctx.env.spaceId, ...payload,
         ...(notificationId ? { notification_id: notificationId } : {}) }),
-    })
+    }), ctx.env.platformSecret)
   );
   const result: Record<string, unknown> = await resp.json<Record<string, unknown>>().catch((): Record<string, unknown> => ({}));
   if (!resp.ok) return { ...result, delivered: false, channel, status: resp.status };

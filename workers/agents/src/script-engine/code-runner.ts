@@ -4,7 +4,7 @@ import { workspaceBranchScope, sandboxInstanceName } from "./sandbox-routing.js"
  * for authorized native execution. Only explicit scoped RPC capabilities cross into guests.
  */
 
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, upgradeInternalRequest } from "@naelao/http";
 import { assertBrowserUrl, browserEngineFor, validateBrowserScope, type BrowserActionKind, type BrowserObservation, type BrowserRuntimeScope } from "@naelao/agent-sdk";
 import { browserPerceptionReceipt, chooseBrowserReflex, readBoundedBrowserScreenshot, type BrowserActionCandidate } from "./browser-perception.js";
 import type {
@@ -427,7 +427,7 @@ async function runContainerRequest(
     });
     let resp: Response;
     for (let attempt = 0; ; attempt++) {
-      resp = await stub.fetch(new Request(`http://sandbox${computerEndpoint}`, {
+      resp = await stub.fetch(await upgradeInternalRequest(new Request(`http://sandbox${computerEndpoint}`, {
         method: "POST",
         headers: {
           ...headers,
@@ -435,7 +435,7 @@ async function runContainerRequest(
         },
         body: requestBody,
         signal: controller.signal,
-      }));
+      }), opts.platformSecret));
       if (resp.status !== 429 || controller.signal.aborted) break;
       const admission: { status?: unknown } = await resp.clone().json<{ status?: unknown }>().catch((): { status?: unknown } => ({}));
       if (admission.status !== "waiting_for_capacity") break;

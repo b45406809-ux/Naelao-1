@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 
 export const AGENT37_AGENTPORT_CAPABILITIES = [
   "agent37.computer.start",
@@ -34,7 +34,7 @@ function validId(value: string): boolean { return /^[A-Za-z0-9][A-Za-z0-9._:-]{0
 
 async function agentPort(env: Agent37AgentPortEnv, tenantId: string, path: string, method = "GET", body?: unknown, allowNotFound = false) {
   if (!env.AGENTPORT_WORKER) throw new Error("agentport_worker_unavailable");
-  const response = await env.AGENTPORT_WORKER.fetch(new Request(`https://agentport.internal/internal/agentport${path}`, {
+  const response = await env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request(`https://agentport.internal/internal/agentport${path}`, {
     method,
     headers: {
       "content-type": "application/json",
@@ -44,7 +44,7 @@ async function agentPort(env: Agent37AgentPortEnv, tenantId: string, path: strin
       "x-agentport-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  }));
+  }), env.PLATFORM_SECRET));
   const result = await readBoundedResponseJson<Record<string, unknown>>(response, 64 * 1024);
   if (!response.ok && !(allowNotFound && response.status === 404))
     throw new Error(`agentport_${String(result.error_code ?? "request_failed")}`);

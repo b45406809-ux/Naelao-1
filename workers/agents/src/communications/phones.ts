@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
 import type { AgentsEnv } from "../index.js";
 import { verifyExtensionArtifactSet } from "../workflows/workflow-host.js";
@@ -192,7 +192,7 @@ async function listPhoneHandlerCandidates(env: AgentsEnv, scope: CommunicationSc
     const query = new URLSearchParams(scope.projectId ? { project_id: scope.projectId } : {});
     const queryString = query.toString();
     const route = `http://spaces-worker/spaces/${encodeURIComponent(scope.spaceId)}/internal/channel-installations${queryString ? `?${queryString}` : ""}`;
-    const listed = await env.SPACES_WORKER.fetch(new Request(route, { headers }));
+    const listed = await env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request(route, { headers }), env.PLATFORM_SECRET));
     if (!listed.ok) return [];
     const result = await readBoundedResponseJson<{ installations?: Array<{
       instance_id?: string; extension_id?: string; name?: string; status?: string; scope?: string;
@@ -203,10 +203,10 @@ async function listPhoneHandlerCandidates(env: AgentsEnv, scope: CommunicationSc
       && item.channels?.some(channel => channel.provider === "phone")).slice(0, 20);
     const output: PhoneHandlerCandidate[] = [];
     for (const candidate of candidates) {
-      const detailResponse = await env.SPACES_WORKER.fetch(new Request(
+      const detailResponse = await env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request(
         `http://spaces-worker/spaces/${encodeURIComponent(scope.spaceId)}/workflow-installations/${encodeURIComponent(candidate.instance_id!)}`,
         { headers },
-      ));
+      ), env.PLATFORM_SECRET));
       if (!detailResponse.ok) continue;
       const detail = await readBoundedResponseJson<{
         instance?: { instance_id?: string; tenant_id?: string; space_id?: string; project_id?: string | null; scope?: string; status?: string };

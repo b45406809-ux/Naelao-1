@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mintInternalTokenV2 } from "./internal-token-v2.js";
-import { mintInternalToken, signInternalRequest, verifyInternalRequest } from "./middleware.js";
+import { mintInternalToken, signInternalRequest, verifyInternalRequest, upgradeInternalRequest } from "./middleware.js";
 
 
 describe("verifyInternalRequest (D14-07 dual accept)", () => {
@@ -40,5 +40,17 @@ describe("signInternalRequest (D14-07)", () => {
     const edited = new Request(signed.url, { method: "POST", headers: signed.headers, body: '{"a":1}' });
     expect(await verifyInternalRequest(edited, "t1", "secret")).toBe(false);
     expect(await signed.text()).toBe("{}");
+  });
+});
+
+describe("upgradeInternalRequest", () => {
+  const request = async (tenant: string, tokenTenant: string) => new Request("https://w/p", { method: "POST", body: "b",
+    headers: { "x-naelao-tenant-id": tenant, "x-naelao-internal-token": await mintInternalToken("s", tokenTenant) } });
+  it("signs a valid v1 request again and leaves a token for another tenant alone", async () => {
+    const upgraded = await upgradeInternalRequest(await request("t", "t"), "s");
+    expect(upgraded.headers.get("x-naelao-internal-token")).toMatch(/v2=/);
+    expect(await verifyInternalRequest(upgraded, "t", "s")).toBe(true);
+    const other = await request("t", "space-x");
+    expect(await upgradeInternalRequest(other, "s")).toBe(other);
   });
 });

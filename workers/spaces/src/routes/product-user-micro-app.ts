@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
 import { digestExtensionManifest, validateExtensionManifest, type ExtensionManifest } from "@naelao/agent-sdk";
 import { getDOName, signHmac } from "@naelao/crypto";
-import { mintInternalToken, readBoundedRequestBytes, readBoundedResponseJson, requireInternalHmac, signInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, readBoundedResponseJson, requireInternalHmac, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import type { Env } from "../index.js";
 import { gadgetActorId } from "../do/MicroAppDO.js";
 import { resolveEndUserSpaceRole } from "../space-auth.js";
@@ -239,11 +239,11 @@ async function activateUserGadget(env: Env, tenantId: string, spaceId: string, u
   const releaseProof = { extensionId: value.row.extension_id, version: value.row.release_version!, manifestJson: release.manifest_json,
     artifactSha256: release.artifact_sha256, hostSignature, canvasPath: artifact.canvas.component, canvasSha256,
     bindingSignature: await signHmac(bindingPayload, env.PLATFORM_SECRET) };
-  const initResponse = await stub.fetch(new Request("http://space-do/extensions", { method: "POST", headers: { "content-type": "application/json" },
+  const initResponse = await stub.fetch(await upgradeInternalRequest(new Request("http://space-do/extensions", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ manifest: value.manifest, installedBy: userId, gatekeeperCapabilities: value.manifest.capabilityRequirements,
       tenantId, spaceId, scope: "SPACE_USER", userId, instanceKey: value.row.instance_key,
       artifactSha256: release.artifact_sha256, publisherId: release.publisher!.id, publisherKeyId: release.publisher!.key_id,
-      publisherSignature: release.publisher!.signature, publisherPayloadSha256: release.publisher!.payload_sha256, deferActivation: true }) }));
+      publisherSignature: release.publisher!.signature, publisherPayloadSha256: release.publisher!.payload_sha256, deferActivation: true }) }), env.PLATFORM_SECRET));
   if (!initResponse.ok) return Response.json({ error_code: "micro_app_user_installation_rejected" }, { status: 409 });
   const installed = await readBoundedResponseJson<{ installationId?: string; release?: { version?: string; artifactSha256?: string; hostSignature?: string } }>(initResponse, 64 * 1024).catch(() => null);
   if (!installed?.installationId || installed.release?.version !== value.row.release_version
@@ -262,10 +262,10 @@ async function activateUserGadget(env: Env, tenantId: string, spaceId: string, u
   }
 
   const actorId = gadgetActorId(env.MICRO_APP_DO, { scope: value.gadget.scope, spaceId, appId: value.appId, userId });
-  const initialized = await env.MICRO_APP_DO.get(actorId).fetch(new Request("http://micro-app/initialize", { method: "POST",
+  const initialized = await env.MICRO_APP_DO.get(actorId).fetch(await upgradeInternalRequest(new Request("http://micro-app/initialize", { method: "POST",
     headers: { "content-type": "application/json" }, body: JSON.stringify({ appId: value.appId, scope: value.gadget.scope,
       gadgetTier: 1, tenantId, spaceId, userId, defaultSchemaSql: value.gadget.schema, migrations: value.gadget.migrations,
-      extensionInstallationId: installed.installationId, sourceGadgetId: value.gadget.id, html: artifact.html, releaseProof }) }));
+      extensionInstallationId: installed.installationId, sourceGadgetId: value.gadget.id, html: artifact.html, releaseProof }) }), env.PLATFORM_SECRET));
   const abort = async () => stub.fetch(await signInternalRequest(new Request("http://space-do/extension-installation/abort", { method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
@@ -342,9 +342,9 @@ async function forwardUserApp(c: Context<{ Bindings: Env }>, path: "/app" | "/ap
   forwardedHeaders.set("x-naelao-active-release-version", actor.releaseVersion);
   const target = path === "/api/data" && method !== "POST" ? `${path}${new URL(c.req.url).search}` : path;
   try {
-    const response = await c.env.MICRO_APP_DO.get(actor.actor).fetch(new Request(`http://micro-app${target}`, {
+    const response = await c.env.MICRO_APP_DO.get(actor.actor).fetch(await upgradeInternalRequest(new Request(`http://micro-app${target}`, {
       method, headers: forwardedHeaders, ...(body ? { body: body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) as ArrayBuffer } : {}),
-    }));
+    }), c.env.PLATFORM_SECRET));
     return await releaseRuntimeWorkAfterResponse(new Response(response.body, { status: response.status, headers: response.headers }), actor.release);
   } catch (error) { await actor.release(); throw error; }
 }

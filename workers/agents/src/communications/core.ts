@@ -5,7 +5,7 @@ import {
   getDOName,
   signHmac,
 } from "@naelao/crypto";
-import { mintInternalToken, signInternalRequest } from "@naelao/http";
+import { mintInternalToken, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import {
   createAgentEmailAddress,
   hashEmailAddress,
@@ -42,7 +42,7 @@ export async function ensureAgentPortAssistantIdentity(env: AgentsEnv, scope: Co
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", material));
   const hex = [...digest].map(byte => byte.toString(16).padStart(2, "0")).join("");
   const agentId = `naelao_${hex}`;
-  const response = await env.AGENTPORT_WORKER.fetch(new Request("https://agentport.internal/internal/agentport/agents", {
+  const response = await env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request("https://agentport.internal/internal/agentport/agents", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -53,7 +53,7 @@ export async function ensureAgentPortAssistantIdentity(env: AgentsEnv, scope: Co
     },
     body: JSON.stringify({ id: agentId, principalId: scope.tenantId, principalType: "organization", createdBy: scope.tenantId,
       hostPlatform: "naelao", hostResourceId: resource, runtime: "naelao-agents-worker" }),
-  }));
+  }), env.PLATFORM_SECRET));
   if (!response.ok) throw new Error("agentport_identity_provisioning_failed");
   return agentId;
 }

@@ -18,7 +18,7 @@
  * contract does not change.
  */
 
-import { mintInternalToken, parseBoundedInteger, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, parseBoundedInteger, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 
 interface StoredMessage {
@@ -137,7 +137,7 @@ async function loadMessages(ctx: PrebuiltOpContext, sessionId: string, startBefo
       url.searchParams.set("scope_thread_id", sessionId);
       if (beforeId) url.searchParams.set("before_id", beforeId);
       const resp = await ctx.env.spacesWorker.fetch(
-        new Request(url, { headers: readHeaders(ctx, token) })
+        await upgradeInternalRequest(new Request(url, { headers: readHeaders(ctx, token) }), ctx.env.platformSecret ?? "")
       );
       if (!resp.ok) return { messages, incomplete: true, unavailable: messages.length === 0, error: `Transcript service returned ${resp.status}.`, ...(messages[0]?.id ? { nextCursor: messages[0].id } : {}) };
       const body = await readBoundedResponseJson<{ data?: StoredMessage[]; messages?: StoredMessage[]; cursor_applied?: boolean; has_more?: boolean }>(resp, 2 * 1024 * 1024);
@@ -187,7 +187,7 @@ async function loadMessages(ctx: PrebuiltOpContext, sessionId: string, startBefo
         probeUrl.searchParams.set("scope_space_id", ctx.env.spaceId);
         probeUrl.searchParams.set("scope_project_id", ctx.env.projectId ?? "");
         probeUrl.searchParams.set("scope_thread_id", sessionId);
-        const probe = await ctx.env.spacesWorker.fetch(new Request(probeUrl, { headers: readHeaders(ctx, token) }));
+        const probe = await ctx.env.spacesWorker.fetch(await upgradeInternalRequest(new Request(probeUrl, { headers: readHeaders(ctx, token) }), ctx.env.platformSecret ?? ""));
         if (!probe.ok) { incomplete = true; break; }
         const probeBody = await readBoundedResponseJson<{ data?: StoredMessage[]; messages?: StoredMessage[]; cursor_applied?: boolean }>(probe, 2 * 1024 * 1024);
         if (probeBody.cursor_applied === false) {

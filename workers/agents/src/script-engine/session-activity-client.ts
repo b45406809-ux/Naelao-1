@@ -1,3 +1,4 @@
+import { upgradeInternalRequest } from "@naelao/http";
 // D07.P15.d.1: the agent side of the project activity board. Writes this session's row through the Spaces
 // worker's internal route. Best-effort: the board is an aid, so a failed write never fails or delays a run.
 import { generateTraceId, withTrace } from "@naelao/tracing";
@@ -57,10 +58,10 @@ export async function writeSessionActivity(opts: BoardWriteOptions, state: Board
   if (!body) return false;
   try {
     const token = await opts.mintInternalToken(opts.platformSecret, opts.tenantId);
-    const response = await withTrace(opts.spacesWorker, { traceId: generateTraceId() }).fetch(new Request(
+    const response = await withTrace(opts.spacesWorker, { traceId: generateTraceId() }).fetch(await upgradeInternalRequest(new Request(
       `http://spaces-worker/spaces/${encodeURIComponent(opts.spaceId)}/projects/${encodeURIComponent(opts.boardKey)}/session-activity?role_rank=${opts.roleRank?.() ?? 0}`,
       { method: "PUT", headers: { "content-type": "application/json", "x-naelao-tenant-id": opts.tenantId, "x-naelao-internal-token": token },
-        body: JSON.stringify(body) }));
+        body: JSON.stringify(body) }), opts.platformSecret));
     await response.body?.cancel().catch(() => undefined);
     return response.ok;
   } catch { return false; }
@@ -111,9 +112,9 @@ export async function readSessionBoard(opts: BoardWriteOptions): Promise<NoticeR
   if (!opts.userId) return null;
   try {
     const token = await opts.mintInternalToken(opts.platformSecret, opts.tenantId);
-    const response = await withTrace(opts.spacesWorker, { traceId: generateTraceId() }).fetch(new Request(
+    const response = await withTrace(opts.spacesWorker, { traceId: generateTraceId() }).fetch(await upgradeInternalRequest(new Request(
       `http://spaces-worker/spaces/${encodeURIComponent(opts.spaceId)}/projects/${encodeURIComponent(opts.boardKey)}/session-activity?viewer_id=${encodeURIComponent(opts.userId)}&role_rank=${opts.roleRank?.() ?? 0}`,
-      { method: "GET", headers: { "x-naelao-tenant-id": opts.tenantId, "x-naelao-internal-token": token } }));
+      { method: "GET", headers: { "x-naelao-tenant-id": opts.tenantId, "x-naelao-internal-token": token } }), opts.platformSecret));
     if (!response.ok) { await response.body?.cancel().catch(() => undefined); return null; }
     const body = await response.json<{ rows?: NoticeRow[] }>().catch(() => null);
     return Array.isArray(body?.rows) ? body!.rows!.slice(0, 100) : null;

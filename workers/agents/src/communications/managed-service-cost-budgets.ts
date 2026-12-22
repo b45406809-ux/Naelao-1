@@ -1,6 +1,6 @@
 import type { AgentsEnv } from "../index.js";
 import type { CommunicationScope } from "./core.js";
-import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 
 type Provenance = "operator_imported" | "provider_api_observed";
 type CostBudgetInput = {
@@ -296,13 +296,13 @@ export async function sweepManagedServiceCostBudgetAlertDeliveries(
       result.deferred++;continue;
     }
     try{
-      const response=await env.NOTIFICATIONS_WORKER.fetch(new Request("http://notifications-worker/internal/notify",{
+      const response=await env.NOTIFICATIONS_WORKER.fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify",{
         method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":row.tenant_id},
         body:JSON.stringify({channel:"web_push",space_id:row.space_id,user_id:row.user_id,
           subject:"Managed service cost threshold reached",
           message:`${row.provider} ${row.service_id} recorded ${formatCostMicros(row.observed_provider_cost_micros)} ${row.currency} over 30 days, reaching the configured ${formatCostMicros(row.limit_provider_cost_micros)} ${row.currency} threshold.`,
           notification_id:`managed-cost-alert:${row.id}`}),
-      }));
+      }), env.PLATFORM_SECRET));
       const body=await readBoundedResponseJson<{delivered?:unknown;reason?:unknown;outcome?:unknown}>(response,8_192)
         .catch(()=>({} as {delivered?:unknown;reason?:unknown;outcome?:unknown}));
       if(response.ok&&body.delivered===true){
@@ -462,12 +462,12 @@ export async function sweepManagedServiceCostBudgetAlertEmailDeliveries(
     const threshold = `${formatCostMicros(row.limit_provider_cost_micros)} ${row.currency}`;
     const message = `${row.provider} ${row.service_id} recorded ${amount} in provider-cost evidence over the last 30 days, reaching the configured ${threshold} warning threshold. This informational alert does not stop provider activity or verify an invoice.`;
     try {
-      const response = await env.NOTIFICATIONS_WORKER.fetch(new Request("http://notifications-worker/internal/notify", {
+      const response = await env.NOTIFICATIONS_WORKER.fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": row.tenant_id },
         body: JSON.stringify({ channel: "email", space_id: row.space_id, to: recipient,
           subject: "Managed service cost warning", body: `<p>${escapeCostAlertHtml(message)}</p><p>You opted in to this warning in Managed Services settings.</p>`,
           notification_id: `managed-cost-alert-email:${row.id}` }),
-      }));
+      }), env.PLATFORM_SECRET));
       const body = await readBoundedResponseJson<{ delivered?: unknown; reason?: unknown; outcome?: unknown }>(response, 8_192)
         .catch(() => ({} as { delivered?: unknown; reason?: unknown; outcome?: unknown }));
       if (response.ok && body.delivered === true) {

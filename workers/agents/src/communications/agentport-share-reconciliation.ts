@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 import type { AgentsEnv } from "../index.js";
 
 type RevocationRow = {
@@ -20,7 +20,7 @@ function retryDelaySeconds(attempt: number) {
 
 async function agentPortRevoke(env: AgentsEnv, tenantId: string, accountId: string) {
   if (!env.AGENTPORT_WORKER) throw new Error("agentport_worker_unavailable");
-  const response = await env.AGENTPORT_WORKER.fetch(new Request(
+  const response = await env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request(
     `https://agentport.internal/internal/agentport/accounts/${encodeURIComponent(accountId)}/revoke`, {
       method: "POST",
       headers: {
@@ -32,7 +32,7 @@ async function agentPortRevoke(env: AgentsEnv, tenantId: string, accountId: stri
       },
       body: "{}",
     },
-  ));
+  ), env.PLATFORM_SECRET));
   const result = await readBoundedResponseJson<Record<string, unknown>>(response, 64 * 1024);
   if (!response.ok || result.revoked !== true) throw new Error(
     typeof result.error_code === "string" ? `agentport_${result.error_code}` : "agentport_revoke_unconfirmed",

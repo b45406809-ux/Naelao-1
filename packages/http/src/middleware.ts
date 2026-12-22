@@ -174,6 +174,31 @@ export async function resignForwardedRequest(request: Request, secret: string): 
   return isInternalTokenV2(request.headers.get("x-naelao-internal-token") ?? undefined) ? signInternalRequest(request, secret) : request;
 }
 
+/** D14-07: for a sender that builds its headers away from the call. Signs v2 only when the request carries a
+ *  v1 token that is valid for its own tenant header; anything else is returned unchanged. */
+export async function upgradeInternalRequest(request: Request, secret: string | undefined): Promise<Request> {
+  const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
+  const token = request.headers.get("x-naelao-internal-token") ?? undefined;
+  if (!secret || !tenantId || !token || isInternalTokenV2(token) || !(await verifyInternalToken(token, tenantId, secret))) return request;
+  return signInternalRequest(request, secret);
+}
+
+/** The same for a `fetch(url, init)` call: returns init with the signed headers. Stream bodies are left as is. */
+export async function upgradeInternalInit<T extends RequestInit>(url: string | URL, init: T, secret: string | undefined): Promise<T> {
+  if (init.body instanceof ReadableStream) return init;
+  const probe = new Request(url, { method: init.method ?? "GET", ...(init.headers ? { headers: init.headers } : {}), ...(init.body ? { body: init.body } : {}) });
+  const signed = await upgradeInternalRequest(probe, secret);
+  if (signed === probe) return init;
+  const token = signed.headers.get("x-naelao-internal-token")!;
+  // A plain header object keeps its shape and key spelling; only the token value changes.
+  if (init.headers && !Array.isArray(init.headers) && !(init.headers instanceof Headers)) {
+    const headers = init.headers as Record<string, string>;
+    const key = Object.keys(headers).find((name) => name.toLowerCase() === "x-naelao-internal-token")!;
+    return { ...init, headers: { ...headers, [key]: token } };
+  }
+  return { ...init, headers: signed.headers };
+}
+
 // Rejects any request whose x-naelao-internal-token does not verify against its own
 // x-naelao-tenant-id header — the defense-in-depth backstop for B1 (workers must not be
 // directly reachable with forged identity headers even if a workers_dev misconfiguration or a

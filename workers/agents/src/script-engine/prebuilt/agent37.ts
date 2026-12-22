@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 import type { PrebuiltOpContext, PrebuiltScript } from "./index.js";
 import { tunnelHash } from "@naelao/agent-sdk";
 import { authorizeEnvironmentCommand } from "./code-exec.js";
@@ -37,9 +37,9 @@ async function call(ctx: PrebuiltOpContext, path: string, method = "GET", body?:
   });
   if (body !== undefined) headers.set("content-type", "application/json");
   if (key) headers.set("idempotency-key", key);
-  const response = await ctx.env.sandboxesWorker!.fetch(new Request(`http://sandboxes${path}`, {
+  const response = await ctx.env.sandboxesWorker!.fetch(await upgradeInternalRequest(new Request(`http://sandboxes${path}`, {
     method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  }));
+  }), ctx.env.platformSecret!));
   const result = await readBoundedResponseJson<Record<string, unknown>>(response, 1024 * 1024);
   if (!response.ok) throw new Error(typeof result.error_code === "string" ? result.error_code : "agent37_request_failed");
   return result;

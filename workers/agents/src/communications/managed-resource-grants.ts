@@ -1,7 +1,7 @@
 // MS-44 (V-spec MR-OS-4/5): an owner-approved AgentPort grant on a reused Managed resource, behind MANAGED_RESOURCES_PANEL_ENABLED.
 // Authorization (owner/admin, not-found shape) is the route's job. A template never reaches this module on its own: the Spaces
 // approval route calls it once per approved role, with agents the approver named. No provider credential ever leaves this module.
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, upgradeInternalRequest } from "@naelao/http";
 import type { AgentsEnv } from "../index.js";
 import type { CommunicationScope } from "./core.js";
 
@@ -37,7 +37,7 @@ export async function grantManagedResourceToAgent(
     throw new ResourceGrantError("agent_not_found", 404);
   let response: Response;
   try {
-    response = await env.AGENTPORT_WORKER.fetch(new Request(
+    response = await env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request(
       `https://agentport.internal/internal/agentport/accounts/${encodeURIComponent(resource.agentport_account_id)}/grants`,
       {
         method: "POST",
@@ -54,7 +54,7 @@ export async function grantManagedResourceToAgent(
         },
         body: JSON.stringify({ agentId: input.agentId, grantedBy: scope.userId, permissions: actions }),
       },
-    ));
+    ), env.PLATFORM_SECRET));
   } catch { throw new ResourceGrantError("grant_failed", 502); }
   if (!response.ok) throw new ResourceGrantError("grant_failed", 502);
   return { resourceId: input.resourceId, agentId: input.agentId, actions };

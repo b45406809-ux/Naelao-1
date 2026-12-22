@@ -1,5 +1,5 @@
 import type { WorkflowStep } from "cloudflare:workers";
-import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { TENANT_ERASURE_TABLES } from "./erasure-table-policy.js";
 
 const MAX_DOCUMENT_CHUNKS = 12_000;
@@ -73,7 +73,7 @@ export async function eraseWorkspaceCoordinatorsForSpace(input: {
   const headers = { "x-naelao-tenant-id": input.tenantId, "x-naelao-internal-token": token };
   const query = new URLSearchParams({ limit: "100" });
   if (input.after) query.set("after", input.after);
-  const listed = await input.spacesWorker.fetch(new Request(`http://spaces/internal/spaces/${encodeURIComponent(input.spaceId)}/workspace-projects?${query}`, { headers }));
+  const listed = await input.spacesWorker.fetch(await upgradeInternalRequest(new Request(`http://spaces/internal/spaces/${encodeURIComponent(input.spaceId)}/workspace-projects?${query}`, { headers }), input.platformSecret));
   if (!listed.ok) throw new Error(`Workspace project enumeration failed (${listed.status})`);
   const listBody = await listed.json<{ projectIds?: unknown; nextCursor?: unknown; hasMore?: unknown }>().catch(() => ({} as { projectIds?: unknown; nextCursor?: unknown; hasMore?: unknown }));
   if (!Array.isArray(listBody.projectIds) || listBody.projectIds.length > 100 || typeof listBody.hasMore !== "boolean" ||
@@ -87,10 +87,10 @@ export async function eraseWorkspaceCoordinatorsForSpace(input: {
     let cursor: string | undefined;
     let cleanupPage = 0;
     do {
-      const erased = await input.agentsWorker.fetch(new Request("http://agents/internal/workspaces/delete-project", {
+      const erased = await input.agentsWorker.fetch(await upgradeInternalRequest(new Request("http://agents/internal/workspaces/delete-project", {
         method: "POST", headers: { ...headers, "content-type": "application/json" },
         body: JSON.stringify({ scope, confirm: true, ...(cursor ? { cursor } : {}) }),
-      }));
+      }), input.platformSecret));
       if (!erased.ok) throw new Error(`Workspace project cleanup failed for ${projectId} (${erased.status})`);
       const cleanup = await erased.json<{ hasMore?: unknown; nextCursor?: unknown }>().catch(() => ({} as { hasMore?: unknown; nextCursor?: unknown }));
       if (typeof cleanup.hasMore !== "boolean" || (cleanup.hasMore && (typeof cleanup.nextCursor !== "string" || cleanup.nextCursor === cursor))) {

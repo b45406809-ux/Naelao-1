@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 import type { OwnerVoiceTicket } from "./voice-ticket.js";
 export interface VoiceTurnJournal {
   get<T>(key: string): Promise<T | undefined>;
@@ -143,7 +143,7 @@ export class DurableVoiceTurns {
         await this.journal.put("voice:pending", pending);
         if (this.spacesWorker) {
           const saved = await this.spacesWorker.fetch(
-            new Request(
+            await upgradeInternalRequest(new Request(
               `http://spaces/spaces/${encodeURIComponent(ticket.spaceId)}/sessions/${encodeURIComponent(ticket.sessionId)}/messages`,
               {
                 method: "POST",
@@ -155,13 +155,13 @@ export class DurableVoiceTurns {
                   client_message_id: "voice-" + crypto.randomUUID(),
                 }),
               }
-            )
+            ), this.secret)
           );
           if (!saved.ok) throw new Error("voice_transcript_save_unconfirmed");
         }
         // Deliberately do not abort dispatch when the caller interrupts: it may have committed.
         const launched = await this.worker.fetch(
-          new Request(base + "/run", {
+          await upgradeInternalRequest(new Request(base + "/run", {
             method: "POST",
             headers: {
               ...headers,
@@ -173,7 +173,7 @@ export class DurableVoiceTurns {
               goal: text,
               ...(ticket.projectId ? { project_id: ticket.projectId } : {}),
             }),
-          })
+          }), this.secret)
         );
         if (!launched.ok)
           throw new Error(`voice_dispatch_held_${launched.status}`);
@@ -198,7 +198,7 @@ export class DurableVoiceTurns {
         };
         if (pending.approvalId) {
           const response = await this.worker.fetch(
-            new Request(
+            await upgradeInternalRequest(new Request(
               base.replace(/\/agent$/, "/approvals/") +
                 encodeURIComponent(pending.approvalId),
               {
@@ -207,7 +207,7 @@ export class DurableVoiceTurns {
                   ? AbortSignal.any([signal, AbortSignal.timeout(5000)])
                   : AbortSignal.timeout(5000),
               }
-            )
+            ), this.secret)
           );
           if (!response.ok)
             throw new Error("voice_approval_status_unavailable");
@@ -231,12 +231,12 @@ export class DurableVoiceTurns {
           run = approval.resumed_run;
         } else {
           const response = await this.worker.fetch(
-            new Request(base + "/runs/" + encodeURIComponent(pending.runId!), {
+            await upgradeInternalRequest(new Request(base + "/runs/" + encodeURIComponent(pending.runId!), {
               headers,
               signal: signal
                 ? AbortSignal.any([signal, AbortSignal.timeout(5000)])
                 : AbortSignal.timeout(5000),
-            })
+            }), this.secret)
           );
           if (!response.ok)
             throw new Error(`voice_task_status_unavailable_${response.status}`);

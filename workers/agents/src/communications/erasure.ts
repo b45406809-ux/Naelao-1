@@ -1,5 +1,5 @@
 import type { AgentsEnv } from "../index.js";
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 
 type ErasedAgentMailAccount = { id: string; agentport_account_id: string | null };
 
@@ -10,12 +10,12 @@ async function revokeAgentMailAccounts(env: AgentsEnv, tenantId: string, account
       throw new Error("agentmail_erasure_agentport_revoke_unavailable");
     let response: Response;
     try {
-      response = await env.AGENTPORT_WORKER.fetch(new Request(
+      response = await env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request(
         `https://agentport.internal/internal/agentport/accounts/${encodeURIComponent(accountId)}/revoke`,
         { method: "POST", headers: { "content-type": "application/json", "x-agentport-tenant-id": tenantId,
           "x-agentport-actor-role": "client_system", "x-agentport-actor-id": tenantId,
           "x-agentport-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) }, body: "{}" },
-      ));
+      ), env.PLATFORM_SECRET));
     } catch { throw new Error("agentmail_erasure_agentport_revoke_unconfirmed"); }
     const result = await readBoundedResponseJson<{ revoked?: unknown }>(response, 64 * 1024)
       .catch(() => ({} as { revoked?: unknown }));

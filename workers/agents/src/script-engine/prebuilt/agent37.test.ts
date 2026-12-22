@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { mintInternalToken, verifyInternalToken } from "@naelao/http";
+import { mintInternalToken, verifyInternalRequest } from "@naelao/http";
 import type { Fetcher } from "@cloudflare/workers-types";
 import type { PrebuiltOpContext } from "./index.js";
 import { agent37 } from "./agent37.js";
@@ -64,7 +64,7 @@ describe("Agent37 project assistant caller", () => {
     expect(f.requests.at(-1)?.url).toBe("http://sandboxes/computers/computer-a/artifacts");
     const token=f.requests.at(-1)?.headers.get("x-naelao-internal-token");
     expect(token).toBeTruthy();
-    expect(await verifyInternalToken(token,"tenant-a","platform-secret")).toBe(true);
+    expect(await verifyInternalRequest(f.requests.at(-1)!.clone() as Request,"tenant-a","platform-secret")).toBe(true);
 
     const denied = fixture();
     (denied.ctx.env as { nativeExecutionAllowed?: boolean }).nativeExecutionAllowed = false;

@@ -1,3 +1,4 @@
+import { upgradeInternalRequest } from "@naelao/http";
 /**
  * §A1.17 Phase U — Memory OS project-shared layers.
  *
@@ -139,14 +140,14 @@ async function callSpacesWorker(
   body?: unknown
 ): Promise<Response> {
   const token = await opts.mintInternalToken(opts.platformSecret, opts.tenantId);
-  return opts.spacesWorker.fetch(new Request(
+  return opts.spacesWorker.fetch(await upgradeInternalRequest(new Request(
     `http://spaces-worker/spaces/${opts.spaceId}/projects/${opts.projectId}${path}`,
     {
       method,
       headers: { "content-type": "application/json", "x-naelao-tenant-id": opts.tenantId, "x-naelao-internal-token": token },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     }
-  ));
+  ), opts.platformSecret));
 }
 
 /** The project-scoped remote store — facts (L3) + fabric (L4) + wiki (L6) only. remember/recall/

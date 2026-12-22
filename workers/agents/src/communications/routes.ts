@@ -1,6 +1,6 @@
 import type { Hono, Context } from "hono";
 import type { AgentsEnv } from "../index.js";
-import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, verifyInternalRequest, signInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, verifyInternalRequest, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import {
   hashEmailAddress,
   MAX_EMAIL_ATTACHMENT_BYTES,
@@ -112,7 +112,7 @@ export async function dispatchCommunicationCommand(
   };
   try {
     const response = await env.AGENTS_WORKER.fetch(
-      new Request("http://agents/agents/naelao-agent/script/run", {
+      await upgradeInternalRequest(new Request("http://agents/agents/naelao-agent/script/run", {
         method: "POST",
         headers,
         body: JSON.stringify({
@@ -125,7 +125,7 @@ export async function dispatchCommunicationCommand(
             source_message_id: row.message_id,
           },
         }),
-      })
+      }), env.PLATFORM_SECRET)
     );
     if (!response.ok) throw new Error("command_dispatch_failed");
     const result = await readBoundedResponseJson<Record<string, unknown>>(

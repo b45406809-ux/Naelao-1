@@ -1,7 +1,7 @@
 // G-I17: MCP Tool Server Registry — registers MCP servers per Space and proxies tool calls
 import { disclosureForTools } from "./tool-search.js";
 import { Hono } from "hono";
-import { errorResponse, requestId, requireInternalHmac, mintInternalToken, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError, signInternalRequest, resignForwardedRequest } from "@naelao/http";
+import { errorResponse, requestId, requireInternalHmac, mintInternalToken, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError, signInternalRequest, resignForwardedRequest, upgradeInternalRequest } from "@naelao/http";
 import { checkSsrf, isSpaceNetworkEgressDenied, scanAndScrubEgress } from "@naelao/security";
 import { missingToolScopes } from "./connector-policy";
 import type { ConnectorScope } from "./connector-policy";
@@ -330,7 +330,7 @@ export async function buildAuthHeaders(
   }
   const token = await generateCredentialToken(env.PLATFORM_SECRET, server.tenant_id, server.space_id, agentId, actingUserId, projectId || undefined);
   const resp = await env.CREDENTIALS_WORKER.fetch(
-    new Request(
+    await upgradeInternalRequest(new Request(
       `http://credentials/v1/internal/spaces/${server.space_id}/credentials/${encodeURIComponent(server.auth_secret_name)}/plaintext`,
       {
         method: "POST",
@@ -346,7 +346,7 @@ export async function buildAuthHeaders(
           ...(server.url ? { target_url: server.url } : {}),
         }),
       }
-    )
+    ), env.PLATFORM_SECRET)
   );
   if (resp.status === 404) {
     const body = await readBoundedResponseJson<{ error_code?: string }>(resp, 8 * 1024).catch(() => ({} as { error_code?: string }));

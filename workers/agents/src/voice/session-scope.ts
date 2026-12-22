@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 import type { CommunicationScope } from "../communications/core.js";
 /** Voice must not attach a Project tool scope to another Project's conversation. */
 export async function verifyVoiceSession(
@@ -15,9 +15,9 @@ export async function verifyVoiceSession(
   };
   const base = `http://spaces/spaces/${encodeURIComponent(scope.spaceId)}`;
   const response = await worker.fetch(
-    new Request(base + "/sessions/" + encodeURIComponent(sessionId), {
+    await upgradeInternalRequest(new Request(base + "/sessions/" + encodeURIComponent(sessionId), {
       headers,
-    })
+    }), secret)
   );
   if (!response.ok) throw new Error("voice_session_unavailable");
   const session = await readBoundedResponseJson<{
@@ -45,9 +45,9 @@ export async function verifyVoiceSession(
   let project = session.project_id ?? null;
   if (session.thread_id) {
     const response = await worker.fetch(
-      new Request(base + "/threads/" + encodeURIComponent(session.thread_id), {
+      await upgradeInternalRequest(new Request(base + "/threads/" + encodeURIComponent(session.thread_id), {
         headers,
-      })
+      }), secret)
     );
     if (!response.ok) throw new Error("voice_session_unavailable");
     const thread = await readBoundedResponseJson<{

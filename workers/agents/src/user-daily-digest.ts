@@ -7,7 +7,7 @@
 //
 // Scheduling rides the hourly agent-tick cron: enqueueUserDailyDigests adds one queue message per
 // due user, and handleUserDailyDigest re-checks, claims the local day in D1, then records the item.
-import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import {
   alertKindForActivity,
   isDigestDue,
@@ -155,7 +155,7 @@ export async function handleUserDailyDigest(env: UserDigestEnv, msg: UserDigestM
   if (!claim.meta.changes) return "claimed_elsewhere";
   if (!digest) return "nothing_to_report";
 
-  const created = await env.SPACES_WORKER.fetch(new Request(
+  const created = await env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request(
     `http://spaces-worker/internal/spaces/${encodeURIComponent(msg.spaceId)}/notifications`,
     {
       method: "POST",
@@ -165,7 +165,7 @@ export async function handleUserDailyDigest(env: UserDigestEnv, msg: UserDigestM
         severity: "info", recipient_user_id: msg.userId,
       }),
     },
-  )).catch(() => null);
+  ), env.PLATFORM_SECRET)).catch(() => null);
   if (!created?.ok) {
     // Release the claim so the next hourly tick can retry today's digest.
     await env.PLATFORM_DB.prepare(

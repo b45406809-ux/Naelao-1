@@ -1,4 +1,4 @@
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, upgradeInternalRequest } from "@naelao/http";
 
 export type CalendarTool = "calendar.get_availability" | "calendar.create_booking" | "calendar.cancel_booking";
 export interface CalendarConnectorContext {
@@ -22,17 +22,17 @@ export class PrimaryCalendarConnector {
       ...(context.userId ? { "x-naelao-user-id": context.userId } : {}),
     };
     const aliasUrl = `http://spaces-worker/internal/connector-aliases/primary_calendar?space_id=${encodeURIComponent(context.spaceId)}${context.projectId ? `&project_id=${encodeURIComponent(context.projectId)}` : ""}`;
-    const resolution = await this.services.spacesWorker.fetch(new Request(aliasUrl, { headers }));
+    const resolution = await this.services.spacesWorker.fetch(await upgradeInternalRequest(new Request(aliasUrl, { headers }), this.services.platformSecret));
     const binding = resolution.ok
       ? await resolution.json<{ connector_id: string; scope: string }>()
       : { connector_id: "edge_sqlite", scope: "space_shared" };
     if (binding.scope !== "space_shared") throw new Error("primary_calendar must be space_shared");
     if (binding.connector_id !== "edge_sqlite") {
-      const response = await this.services.mcpHubWorker.fetch(new Request(
+      const response = await this.services.mcpHubWorker.fetch(await upgradeInternalRequest(new Request(
         `http://mcp-hub/v1/spaces/${encodeURIComponent(context.spaceId)}/connector-aliases/primary_calendar/tools/call`,
         // Per-bot app permissions: availability is a read; bookings change the calendar.
         { method: "POST", headers: { ...headers, "x-naelao-connector-action-kind": tool === "calendar.get_availability" ? "read" : "write" },
-          body: JSON.stringify({ tool_name: tool, input }) }));
+          body: JSON.stringify({ tool_name: tool, input }) }), this.services.platformSecret));
       const result = await response.json<unknown>();
       if (!response.ok) throw new Error(`primary_calendar provider failed: ${response.status}`);
       return result;

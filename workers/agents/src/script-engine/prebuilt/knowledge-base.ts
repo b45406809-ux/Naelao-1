@@ -8,7 +8,7 @@
  */
 
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
-import { mintInternalToken, readBoundedResponseJson, readBoundedResponseText } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, readBoundedResponseText, upgradeInternalRequest } from "@naelao/http";
 import { wrapContextChunk } from "@naelao/rag";
 
 const MAX_KNOWLEDGE_QUERY_CHARS = 1_000;
@@ -187,11 +187,11 @@ export const knowledgeBase: PrebuiltScript = {
       const sourceSpaceId = String(args["source_space_id"] ?? "").trim();
       const documentId = String(args["document_id"] ?? "").trim();
       if (!sourceSpaceId || sourceSpaceId.length > 160 || !documentId || documentId.length > 160) throw new Error("source_space_id and document_id are required");
-      const response = await ctx.env.spacesWorker.fetch(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/foundry/shared-document`, {
+      const response = await ctx.env.spacesWorker.fetch(await upgradeInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/foundry/shared-document`, {
         method: "POST",
         headers: await internalHeaders(ctx, { "content-type": "application/json", "x-naelao-agent-id": ctx.env.agentId, "x-naelao-run-id": ctx.env.runId }),
         body: JSON.stringify({ source_space_id: sourceSpaceId, document_id: documentId }),
-      }));
+      }), ctx.env.platformSecret));
       if (!response.ok) throw new Error(`knowledge.shared_document failed: HTTP ${response.status}`);
       const result = await readBoundedResponseJson<{ document?: { id: string; title: string; source_url: string | null; content: string; chunk_count: number } }>(response, 2 * 1024 * 1024);
       if (!result.document || typeof result.document.content !== "string")

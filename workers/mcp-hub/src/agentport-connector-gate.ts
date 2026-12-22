@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 
 export type AgentPortConnectorGateEnv = {
   PLATFORM_SECRET: string;
@@ -129,14 +129,14 @@ export async function authorizeUserPortConnectorTool(input: {
     input.runId || crypto.randomUUID(), selected.action, requestHash]));
   let response: Response;
   try {
-    response = await env.AGENTPORT_WORKER.fetch(new Request(
+    response = await env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request(
       `https://agentport.internal/internal/agentport/accounts/${encodeURIComponent(binding.account_id)}/actions/authorize`,
       { method: "POST", headers: { "content-type": "application/json", "x-agentport-tenant-id": input.tenantId,
         "x-agentport-actor-role": "client_system", "x-agentport-actor-id": input.tenantId,
         "x-agentport-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId) },
         body: JSON.stringify({ agentId: binding.agent_id, action: selected.action, resourceRef: binding.alias_id,
           idempotencyKey: `upc_${authorizationRef.slice(0, 48)}` }) },
-    ));
+    ), env.PLATFORM_SECRET));
   } catch { return { required: true, allowed: false, status: 503, errorCode: "agentport_authorization_unavailable" }; }
   const result = await readBoundedResponseJson<{ decision?: unknown; error_code?: unknown }>(response, 64 * 1024)
     .catch(() => ({} as { decision?: unknown; error_code?: unknown }));

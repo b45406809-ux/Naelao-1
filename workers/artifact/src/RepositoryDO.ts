@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError, upgradeInternalRequest } from "@naelao/http";
 import { getDOName } from "@naelao/crypto";
 import { applyDurableObjectJurisdiction } from "@naelao/security";
 import {
@@ -309,10 +309,10 @@ export class RepositoryDO extends DurableObject<Env> {
       "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, scope.tenantId),
     });
     if (body !== undefined) headers.set("content-type", "application/json");
-    return stub.fetch(new Request(`https://workspace-coordinator${path}`, {
+    return stub.fetch(await upgradeInternalRequest(new Request(`https://workspace-coordinator${path}`, {
       method: body === undefined ? "GET" : "POST", headers,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    }));
+    }), this.env.PLATFORM_SECRET));
   }
 
   private async workspacePolicyError(scope: RepositoryScope): Promise<Response | null> {

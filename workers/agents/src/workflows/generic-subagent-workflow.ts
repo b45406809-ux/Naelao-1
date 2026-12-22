@@ -1,6 +1,6 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import type { NoCodeSubagentManifest } from "@naelao/agent-sdk";
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, upgradeInternalInit } from "@naelao/http";
 import type { Env } from "../env.js";
 import { readBoundedResponseText } from "../shared/bounded-response-text.js";
 
@@ -27,7 +27,7 @@ export interface GenericSubagentResult {
 /** Executes one ephemeral verb. It cannot create threads, delegate, or exceed its context. */
 export async function executeGenericSubagent(env: Pick<Env, "AGENTS_WORKER" | "PLATFORM_SECRET">, params: GenericSubagentParams): Promise<GenericSubagentResult> {
   const token = await mintInternalToken(env.PLATFORM_SECRET, params.tenantId);
-  const response = await env.AGENTS_WORKER.fetch("https://agents-worker/internal/subagents/execute", {
+  const response = await env.AGENTS_WORKER.fetch("https://agents-worker/internal/subagents/execute", await upgradeInternalInit("https://agents-worker/internal/subagents/execute", {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": params.tenantId, "x-naelao-internal-token": token },
     body: JSON.stringify({
@@ -43,7 +43,7 @@ export async function executeGenericSubagent(env: Pick<Env, "AGENTS_WORKER" | "P
       knowledgeBaseIds: params.manifest.knowledgeBaseIds,
       maxContextTokens: NO_CODE_SUBAGENT_CONTEXT_CEILING,
     }),
-  });
+  }, env.PLATFORM_SECRET));
   if (!response.ok) {
     let detail = "";
     try { detail = (await readBoundedResponseText(response, MAX_SUBAGENT_ERROR_BYTES)).slice(0, 300); } catch { detail = "response_body_unavailable"; }

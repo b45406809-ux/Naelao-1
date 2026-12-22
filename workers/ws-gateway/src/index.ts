@@ -2,7 +2,7 @@
 // Dashboard clients connect to receive live session/agent events.
 import { verifyWsTicket } from "./ws-ticket.js";
 import { DurableObject } from "cloudflare:workers";
-import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError, verifyInternalTokenV2, signInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError, verifyInternalTokenV2, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { restoreWsSessionMeta, type WsSessionMeta } from "./session-meta";
 import { blocksNodeEdit } from "./node-lease-gate";
 import { parseBroadcastAudience, socketMayReceive } from "./audience";
@@ -412,6 +412,6 @@ export default {
     const stub = env.WS_HUB.get(doId);
 
     // Forward the request to the DO, preserving all headers and body
-    return stub.fetch(request);
+    return stub.fetch(await upgradeInternalRequest(request, env.PLATFORM_SECRET));
   },
 } satisfies ExportedHandler<Env>;

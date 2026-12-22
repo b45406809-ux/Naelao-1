@@ -1,5 +1,5 @@
 import { getDOName } from "@naelao/crypto";
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, upgradeInternalRequest } from "@naelao/http";
 import type { WorkspaceScope } from "./workspace-contract.js";
 import { restoreWorkspaceErasureTombstone } from "./phase6-erasure.js";
 
@@ -46,12 +46,12 @@ export async function workspaceCoordinatorRequest(
   });
   if (options.body !== undefined) headers.set("content-type", "application/json");
   if (options.bytes) headers.set("content-type", "application/octet-stream");
-  const response = await stub.fetch(new Request(`https://workspace-coordinator${path}`, {
+  const response = await stub.fetch(await upgradeInternalRequest(new Request(`https://workspace-coordinator${path}`, {
     method: options.method ?? (options.body === undefined && !options.bytes ? "GET" : "POST"),
     headers,
     ...(options.signal ? { signal: options.signal } : {}),
     ...(options.bytes ? { body: options.bytes } : options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
-  }));
+  }), bindings.PLATFORM_SECRET));
   // Close the race where erasure commits while an authorized workspace read or write is in
   // flight. The coordinator tombstone fences writes; this second check also withholds a late
   // read response after the durable erasure ledger has advanced.

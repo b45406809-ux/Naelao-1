@@ -6,7 +6,7 @@
 // - Registration is best effort after the provider call: the provider resource already exists and is billed, so a failure here is
 //   reported to the caller as "not linked" (grants stay deferred) and never turns a created resource into a failed provision.
 // - No grant is made here. Only the owner-approved MS-44 `resource-grant` path grants an agent anything.
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 import type { AgentsEnv } from "../index.js";
 import { ensureAgentPortAssistantIdentity, type CommunicationScope } from "./core.js";
 import { ensureManagedServiceOwnerLink } from "./managed-service-ownership.js";
@@ -19,14 +19,14 @@ async function sha256Hex(value: string) {
 }
 
 async function agentPort(env: AgentsEnv, tenantId: string, path: string, method = "GET", body?: unknown) {
-  const response = await env.AGENTPORT_WORKER.fetch(new Request(`https://agentport.internal/internal/agentport${path}`, {
+  const response = await env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request(`https://agentport.internal/internal/agentport${path}`, {
     method,
     headers: {
       "content-type": "application/json", "x-agentport-tenant-id": tenantId, "x-agentport-actor-role": "client_system",
       "x-agentport-actor-id": tenantId, "x-agentport-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  }));
+  }), env.PLATFORM_SECRET));
   const result = await readBoundedResponseJson<Record<string, unknown>>(response, 64 * 1024).catch(() => ({} as Record<string, unknown>));
   // 409 is a replay of a registration that already exists.
   if (!response.ok && response.status !== 409) throw new Error(`agentport_${String(result.error_code ?? "request_failed")}`);

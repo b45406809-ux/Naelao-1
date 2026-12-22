@@ -4,7 +4,7 @@ import { parseChannels } from "./preferences.js";
 import { checkDispatchGate } from "./dispatch-gate.js";
 import { CHANNEL_MAX_LENGTH, splitForChannel, type OutboundChannel } from "./channel-format.js";
 import { reconcileDeliveryAttempts, type DeliveryReconcileReport } from "./delivery-reconciler.js";
-import { badRequest, errorResponse, mintInternalToken, requestId, requireInternalHmac, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError, signInternalRequest } from "@naelao/http";
+import { badRequest, errorResponse, mintInternalToken, requestId, requireInternalHmac, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { Hono, type Context } from "hono";
 import { checkSsrf, isSpaceNetworkEgressDenied } from "@naelao/security";
 import { buildCloudflareEmail, selectEmailProvider, sendViaCloudflareEmail, type CloudflareEmailBinding } from "./email-provider.js";
@@ -170,7 +170,7 @@ async function resolveChannelCredential(
   if (!env.CREDENTIALS_WORKER || !env.PLATFORM_SECRET || !spaceId) return null;
   try {
     const token = await generateCredentialToken(env.PLATFORM_SECRET, tenantId, spaceId);
-    const resp = await env.CREDENTIALS_WORKER.fetch(new Request(
+    const resp = await env.CREDENTIALS_WORKER.fetch(await upgradeInternalRequest(new Request(
       `http://credentials-worker/v1/internal/spaces/${spaceId}/credentials/${encodeURIComponent(name)}/plaintext`,
       {
         method: "POST",
@@ -181,7 +181,7 @@ async function resolveChannelCredential(
         },
         body: "{}",
       }
-    ));
+    ), env.PLATFORM_SECRET));
     if (!resp.ok) return null;
     const { value } = await readBoundedResponseJson<{ value?: unknown }>(resp, 16 * 1024);
     return typeof value === "string" && value.length > 0 ? value : null;

@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { digestExtensionManifest, resolveExtensionObjectResourceRequest, validateExtensionManifest } from "@naelao/agent-sdk";
 import { getDOName } from "@naelao/crypto";
-import { mintInternalToken, readBoundedRequestBytes, readBoundedResponseText, RequestBodyTooLargeError, verifyInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, readBoundedResponseText, RequestBodyTooLargeError, verifyInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import type { Env } from "../index.js";
 import { extensionRuntimeWork } from "./gadget-mcp.js";
 
@@ -36,9 +36,9 @@ export function registerExtensionObjectResourceRoutes(app: Hono<{ Bindings: Env 
     if (!spaceRow) return c.json({ error_code: "space_not_found" }, 404);
     const name = await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET);
     const stub = c.env.SPACE_DO.get(c.env.SPACE_DO.idFromName(name));
-    const installed = await stub.fetch(new Request("http://space-do/workflow-installation?" + new URLSearchParams({
+    const installed = await stub.fetch(await upgradeInternalRequest(new Request("http://space-do/workflow-installation?" + new URLSearchParams({
       instance_id: installationId, tenant_id: tenantId, space_id: spaceId,
-    })));
+    })), c.env.PLATFORM_SECRET));
     if (!installed.ok) return c.json({ error_code: "extension_installation_unavailable" }, installed.status === 404 ? 404 : 503);
     const current = await installed.json<{ instance?: { instance_id?: string; tenant_id?: string; space_id?: string; project_id?: string | null;
       generation?: number; status?: string; scope?: string }; manifest?: unknown; resource_grants?: Array<Record<string, unknown>>;
@@ -87,10 +87,10 @@ export function registerExtensionObjectResourceRoutes(app: Hono<{ Bindings: Env 
       await extensionRuntimeWork(c.env, { action: "release", tenantId, spaceId, projectId, installationId, workId, workKind: "gadget" });
     };
     try {
-      const claim = await stub.fetch(new Request("http://space-do/extension-resource-operation", { method: "POST", headers: internalHeaders,
+      const claim = await stub.fetch(await upgradeInternalRequest(new Request("http://space-do/extension-resource-operation", { method: "POST", headers: internalHeaders,
         body: JSON.stringify({ tenantId, spaceId, projectId, instanceId: installationId, requirementId, operationId, resourceKind: "objects",
           gadgetId: "objects", table: "objects", manifestSha256, resourceSha256: exactResourceSha256,
-          installationGeneration: instance.generation, grantRevision: proof.grant_revision }) }));
+          installationGeneration: instance.generation, grantRevision: proof.grant_revision }) }), c.env.PLATFORM_SECRET));
       if (!claim.ok) {
         const text = await readBoundedResponseText(claim, 16 * 1024).catch(() => "{\"error_code\":\"extension_object_operation_claim_failed\"}");
         return new Response(text, { status: claim.status, headers: { "content-type": "application/json", "cache-control": "private, no-store" } });
@@ -98,10 +98,10 @@ export function registerExtensionObjectResourceRoutes(app: Hono<{ Bindings: Env 
       const claimed = await claim.json<{ lease_id?: unknown }>().catch(() => null);
       if (typeof claimed?.lease_id !== "string") return c.json({ error_code: "extension_object_operation_claim_invalid" }, 503);
       leaseId = claimed.lease_id;
-      const response = await stub.fetch(new Request("http://space-do/extension-object-operation", { method: "POST", headers: internalHeaders,
+      const response = await stub.fetch(await upgradeInternalRequest(new Request("http://space-do/extension-object-operation", { method: "POST", headers: internalHeaders,
         body: JSON.stringify({ tenantId, spaceId, projectId, instanceId: installationId, requirementId, operationId, leaseId,
           manifestSha256, resourceSha256: exactResourceSha256, installationGeneration: instance.generation,
-          grantRevision: proof.grant_revision, input: resolved.value }) }));
+          grantRevision: proof.grant_revision, input: resolved.value }) }), c.env.PLATFORM_SECRET));
       const text = await readBoundedResponseText(response, 128 * 1024).catch(() => "{\"error_code\":\"extension_object_result_invalid\"}");
       return new Response(text, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json",
         "cache-control": "private, no-store" } });

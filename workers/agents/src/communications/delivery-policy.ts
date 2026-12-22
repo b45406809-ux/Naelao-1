@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 import type { AgentsEnv } from "../index.js";
 import {
   scopeAccess,
@@ -224,10 +224,10 @@ export async function deliverAssistantEvent(
   }> = [];
   if (policy.channels.some((c) => c === "whatsapp" || c === "telegram")) {
     const response = await env.SPACES_WORKER.fetch(
-      new Request(
+      await upgradeInternalRequest(new Request(
         `http://spaces/internal/spaces/${scope.spaceId}/executive/contacts`,
         { headers }
-      )
+      ), env.PLATFORM_SECRET)
     );
     if (response.ok)
       contacts =
@@ -340,7 +340,7 @@ export async function deliverAssistantEvent(
     if (!env.NOTIFICATIONS_WORKER) continue;
     try {
       const response = await env.NOTIFICATIONS_WORKER.fetch(
-        new Request("http://notifications/internal/notify", {
+        await upgradeInternalRequest(new Request("http://notifications/internal/notify", {
           method: "POST",
           headers,
           body: JSON.stringify({
@@ -352,7 +352,7 @@ export async function deliverAssistantEvent(
             body: input.message,
             notification_id: `assistant-event:${input.event_id}`,
           }),
-        })
+        }), env.PLATFORM_SECRET)
       );
       const result = await readBoundedResponseJson<{ delivered?: boolean }>(
         response,

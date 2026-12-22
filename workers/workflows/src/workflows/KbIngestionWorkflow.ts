@@ -16,7 +16,7 @@
  */
 
 import { WorkflowEntrypoint, WorkflowStep, WorkflowEvent } from "cloudflare:workers";
-import { mintInternalToken, readBoundedResponseText } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseText, upgradeInternalInit } from "@naelao/http";
 import { chunkSourceCoordinates, type StructuralChunk, type TextChunkWithOffsets } from "@naelao/rag";
 import { chunkKnowledgeText, type IngestionChunk } from "./kb-ingestion-chunking.js";
 import type { Env } from "../env";
@@ -108,11 +108,11 @@ export class KbIngestionWorkflow extends WorkflowEntrypoint<Env, IngestionParams
       await step.do("update-status-processing", networkRetry, async () => {
         const resp = await this.env.KNOWLEDGE_WORKER.fetch(
           `https://knowledge-worker${documentPath}/status`,
-          {
+          await upgradeInternalInit(`https://knowledge-worker${documentPath}/status`, {
             method: "PUT",
             headers: { "Content-Type": "application/json", ...(await internalHeaders()) },
           body: JSON.stringify({ status: "processing", project_id: params.projectId }),
-          },
+          }, this.env.PLATFORM_SECRET),
         );
 
         if (!resp.ok) {
@@ -147,11 +147,11 @@ export class KbIngestionWorkflow extends WorkflowEntrypoint<Env, IngestionParams
       });
 
       await step.do("set-total-chunks", networkRetry, async () => {
-        const resp = await this.env.KNOWLEDGE_WORKER.fetch(`https://knowledge-worker${documentPath}/status`, {
+        const resp = await this.env.KNOWLEDGE_WORKER.fetch(`https://knowledge-worker${documentPath}/status`, await upgradeInternalInit(`https://knowledge-worker${documentPath}/status`, {
           method: "PUT",
           headers: { "Content-Type": "application/json", ...(await internalHeaders()) },
           body: JSON.stringify({ status: "processing", chunk_count: chunkCount, project_id: params.projectId }),
-        });
+        }, this.env.PLATFORM_SECRET));
         if (!resp.ok) throw new Error(`Failed to set chunk count for doc ${params.docId}: (${resp.status})`);
         return { chunkCount };
       });
@@ -167,7 +167,7 @@ export class KbIngestionWorkflow extends WorkflowEntrypoint<Env, IngestionParams
           if (chunks.length !== chunkCount) throw new Error("Staged document chunk count changed between workflow steps");
           const batch = chunks.slice(offset, offset + 50);
           const coordinates = chunkSourceCoordinates(content, batch);
-          const resp = await this.env.KNOWLEDGE_WORKER.fetch(`https://knowledge-worker${documentPath}/ingest-chunks`, {
+          const resp = await this.env.KNOWLEDGE_WORKER.fetch(`https://knowledge-worker${documentPath}/ingest-chunks`, await upgradeInternalInit(`https://knowledge-worker${documentPath}/ingest-chunks`, {
             method: "POST",
             headers: { "Content-Type": "application/json", ...(await internalHeaders()) },
             body: JSON.stringify({
@@ -176,7 +176,7 @@ export class KbIngestionWorkflow extends WorkflowEntrypoint<Env, IngestionParams
               byteOffset: coordinates[0]?.byteStart ?? 0, lineOffset: coordinates[0]?.lineStart ?? 1,
               requiredRoleRank: params.requiredRoleRank ?? 0, allowedUserIds: params.allowedUserIds ?? [],
             }),
-          });
+          }, this.env.PLATFORM_SECRET));
           if (!resp.ok) {
             let text = "";
             try { text = (await readBoundedResponseText(resp, 8 * 1024)).slice(0, 300); } catch { text = "response_body_unavailable"; }
@@ -190,11 +190,11 @@ export class KbIngestionWorkflow extends WorkflowEntrypoint<Env, IngestionParams
       await step.do("update-status-indexed", networkRetry, async () => {
         const resp = await this.env.KNOWLEDGE_WORKER.fetch(
           `https://knowledge-worker${documentPath}/status`,
-          {
+          await upgradeInternalInit(`https://knowledge-worker${documentPath}/status`, {
             method: "PUT",
             headers: { "Content-Type": "application/json", ...(await internalHeaders()) },
             body: JSON.stringify({ status: "indexed", chunk_count: chunkCount, project_id: params.projectId }),
-          },
+          }, this.env.PLATFORM_SECRET),
         );
 
         if (!resp.ok) {
@@ -227,11 +227,11 @@ export class KbIngestionWorkflow extends WorkflowEntrypoint<Env, IngestionParams
       try {
         await this.env.KNOWLEDGE_WORKER.fetch(
           `https://knowledge-worker${documentPath}/status`,
-          {
+          await upgradeInternalInit(`https://knowledge-worker${documentPath}/status`, {
             method: "PUT",
             headers: { "Content-Type": "application/json", ...(await internalHeaders()) },
             body: JSON.stringify({ status: "failed", error: message, project_id: params.projectId }),
-          },
+          }, this.env.PLATFORM_SECRET),
         );
       } catch (statusErr) {
         // Best-effort — don't mask the original error

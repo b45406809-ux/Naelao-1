@@ -2,7 +2,7 @@
 // Activation only LISTS options and stores pending proposals. Nothing is provisioned, spent or granted until an owner/admin approves
 // one proposal; approval goes through the agents worker's MS-43 quote and provision actions (an internal HMAC call) and, for a reused
 // resource, an AgentPort grant to agents the approver names. A template can never name the agent or create spend on its own.
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, upgradeInternalRequest } from "@naelao/http";
 import type { BlueprintResourceRequirementV1, SpaceBlueprint } from "@naelao/agent-sdk";
 
 export interface TemplateResourceEnv {
@@ -42,9 +42,9 @@ async function agentsCall(env: TemplateResourceEnv, caller: TemplateResourceCall
   try {
     if (method === "GET") {
       const query = new URLSearchParams(Object.entries(body).flatMap(([key, value]): Array<[string, string]> => typeof value === "string" ? [[key, value]] : []));
-      return await env.AGENTS_WORKER.fetch(new Request(`${base}?${query}`, { headers }));
+      return await env.AGENTS_WORKER.fetch(await upgradeInternalRequest(new Request(`${base}?${query}`, { headers }), env.PLATFORM_SECRET));
     }
-    return await env.AGENTS_WORKER.fetch(new Request(base, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) }));
+    return await env.AGENTS_WORKER.fetch(await upgradeInternalRequest(new Request(base, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) }), env.PLATFORM_SECRET));
   } catch { return null; }
 }
 

@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import type { Env } from "../index.js";
 import { gadgetActorId } from "../do/MicroAppDO.js";
 import { getDOName } from "@naelao/crypto";
-import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, requireInternalHmac, resignForwardedRequest, signInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, requireInternalHmac, resignForwardedRequest, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 
 const MAX_GADGET_REQUEST_BYTES = 1024 * 1024;
 const MAX_CANVAS_GADGET_RESPONSE_BYTES = 512 * 1024;
@@ -375,7 +375,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     try {
       const actor = c.env.SPACE_DO.idFromName(await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET));
       const query = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, app_id: appId });
-      const runtimeResponse = await c.env.SPACE_DO.get(actor).fetch(new Request(`http://space-do/space-shared-extension-runtime?${query}`));
+      const runtimeResponse = await c.env.SPACE_DO.get(actor).fetch(await upgradeInternalRequest(new Request(`http://space-do/space-shared-extension-runtime?${query}`), c.env.PLATFORM_SECRET));
       if (!runtimeResponse.ok) return c.json({ error_code: "phone_simulation_unavailable" }, 503);
       const runtime = await readBoundedResponseJson<{ managed?: unknown; active?: unknown; releaseValid?: unknown;
         installationId?: unknown; phoneChannel?: unknown; phoneDashboardAllowed?: unknown; phoneSimulationAllowed?: unknown }>(runtimeResponse, 16 * 1024);
@@ -384,8 +384,8 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
         || typeof runtime.installationId !== "string") return c.json({ error_code: "phone_simulation_not_declared" }, 404);
       const headers = { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-role": role,
         "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) };
-      const phoneStatus = await c.env.AGENTS_WORKER.fetch(new Request(
-        `http://agents/spaces/${encodeURIComponent(spaceId)}/assistant-communications?action=phone-status`, { headers }));
+      const phoneStatus = await c.env.AGENTS_WORKER.fetch(await upgradeInternalRequest(new Request(
+        `http://agents/spaces/${encodeURIComponent(spaceId)}/assistant-communications?action=phone-status`, { headers }), c.env.PLATFORM_SECRET));
       if (!phoneStatus.ok) return c.json({ error_code: phoneStatus.status === 403 ? "phone_simulation_forbidden" : "phone_simulation_data_unavailable" }, phoneStatus.status === 403 ? 403 : 503);
       const status = await readBoundedResponseJson<{ extension_lines?: Array<{ id?: unknown; provider?: unknown; installation_id?: unknown; status?: unknown; handler_status?: unknown; speech_input_allowed?: unknown }> }>(phoneStatus, 512 * 1024);
       const matchingLines = (Array.isArray(status.extension_lines) ? status.extension_lines : [])
@@ -398,14 +398,14 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
       const selectedLine = selectedLines[0]!;
       if (body.event_type === "call.speech" && selectedLine.provider !== "twilio") return c.json({ error_code: "phone_simulation_speech_unsupported_for_provider" }, 409);
       if (body.event_type === "call.speech" && selectedLine.speech_input_allowed !== true) return c.json({ error_code: "phone_simulation_speech_disabled" }, 409);
-      const simulation = await c.env.AGENTS_WORKER.fetch(new Request(
+      const simulation = await c.env.AGENTS_WORKER.fetch(await upgradeInternalRequest(new Request(
         `http://agents/spaces/${encodeURIComponent(spaceId)}/assistant-communications?action=phone-handler-test`,
         { method: "POST", headers: { ...headers, "content-type": "application/json" },
           body: JSON.stringify({ action: "phone-handler-test", binding_id: selectedLine.id, event_type: body.event_type,
             ...(body.settings_source === "draft" ? { settings_source: "draft" } : {}),
             ...(body.event_type === "call.speech" ? { input: (body.input as string).trim() } : {}),
             ...(body.event_type === "call.digits" ? { digits: body.digits } : {}) }) }
-      ));
+      ), c.env.PLATFORM_SECRET));
       if (!simulation.ok) return c.json({ error_code: simulation.status === 403 ? "phone_simulation_forbidden" : "phone_simulation_failed" }, simulation.status === 403 ? 403 : 409);
       const result = await readBoundedResponseJson<{ simulation?: unknown; settings_source?: unknown; response?: unknown }>(simulation, 32 * 1024);
       if (result.simulation !== true || !result.response) return c.json({ error_code: "phone_simulation_response_invalid" }, 503);
@@ -511,7 +511,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     const { spaceId = "", projectId = "", appId = "" } = c.req.param();
     if (!appId || !/^[a-z][a-z0-9_-]{1,63}$/.test(appId)) return c.json({ error_code: "bad_request" }, 400);
     const spaceDoId = c.env.SPACE_DO.idFromName(await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET));
-    const runtime = await c.env.SPACE_DO.get(spaceDoId).fetch(new Request(`http://space-do/project-extension-runtime?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, project_id: projectId, app_id: appId })}`));
+    const runtime = await c.env.SPACE_DO.get(spaceDoId).fetch(await upgradeInternalRequest(new Request(`http://space-do/project-extension-runtime?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, project_id: projectId, app_id: appId })}`), c.env.PLATFORM_SECRET));
     if (!runtime.ok) return c.json({ error_code: "extension_runtime_status_unavailable" }, 503);
     const runtimeState = await runtime.json<{ managed?: boolean; active?: boolean; releaseValid?: boolean; publisherKeyId?: string; installationId?: string; releaseVersion?: string }>()
       .catch((): { managed?: boolean; active?: boolean; releaseValid?: boolean; publisherKeyId?: string; installationId?: string; releaseVersion?: string } => ({}));
@@ -659,10 +659,10 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     }
     const actor = gadgetActorId(c.env.MICRO_APP_DO, { scope: "PROJECT_BOUND", spaceId, projectId, appId });
     try {
-      const response = await c.env.MICRO_APP_DO.get(actor).fetch(new Request("http://micro-app/mcp", {
+      const response = await c.env.MICRO_APP_DO.get(actor).fetch(await upgradeInternalRequest(new Request("http://micro-app/mcp", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-user-id": c.req.header("x-naelao-user-id") ?? "canvas" },
         body: JSON.stringify({ jsonrpc: "2.0", id: crypto.randomUUID(), method: "tools/call", params: { name: `app_${appId}_${operation}`, arguments: args } }),
-      }));
+      }), c.env.PLATFORM_SECRET));
       if (!response.body) return response;
       const reader = response.body.getReader(), chunks: Uint8Array[] = [];
       let size = 0;

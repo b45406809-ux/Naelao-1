@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 import type { AgentsEnv } from "../index.js";
 import { ensureIdentity, type CommunicationScope } from "./core.js";
 import { coordinationHash } from "./approval-decisions.js";
@@ -53,7 +53,7 @@ export async function assistantConversation(
     const thread = scope.projectId ? "assistant-thread-" + key : undefined;
     if (thread) {
       const r = await env.SPACES_WORKER.fetch(
-        new Request(`http://spaces/spaces/${scope.spaceId}/threads`, {
+        await upgradeInternalRequest(new Request(`http://spaces/spaces/${scope.spaceId}/threads`, {
           method: "POST",
           headers,
           body: JSON.stringify({
@@ -64,16 +64,16 @@ export async function assistantConversation(
             thread_kind: "primary",
             thread_tier: "tier_2_task",
           }),
-        })
+        }), env.PLATFORM_SECRET)
       );
       if (!r.ok) throw new Error("assistant_conversation_unavailable");
     }
     const created = await env.SPACES_WORKER.fetch(
-      new Request(`http://spaces/spaces/${scope.spaceId}/sessions`, {
+      await upgradeInternalRequest(new Request(`http://spaces/spaces/${scope.spaceId}/sessions`, {
         method: "POST",
         headers,
         body: JSON.stringify({ id, ...(thread ? { thread_id: thread } : {}) }),
-      })
+      }), env.PLATFORM_SECRET)
     );
     if (
       !created.ok ||

@@ -11,7 +11,7 @@
  */
 
 import { WorkflowEntrypoint, WorkflowStep, WorkflowEvent } from "cloudflare:workers";
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, upgradeInternalInit } from "@naelao/http";
 import type { Env } from "../env.js";
 import { reportWorkflowStepInfraUsage } from "./report-infra-usage.js";
 import type { SpaceContext } from "../launchpad/space-context.js";
@@ -218,7 +218,7 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
         const internalToken = await mintInternalToken(this.env.PLATFORM_SECRET, p.tenantId);
         const resp = await this.env.AGENTS_WORKER.fetch(
           `https://agents-worker/internal/tasks/${p.taskId}/run`,
-          {
+          await upgradeInternalInit(`https://agents-worker/internal/tasks/${p.taskId}/run`, {
             method: "POST",
             headers: agentTaskDispatchHeaders(p, internalToken),
             body: JSON.stringify({
@@ -245,7 +245,7 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
               progressiveToolDisclosure: p.progressiveToolDisclosure,
               ...(p.appTools?.length ? { appTools: p.appTools, appToolSource: p.appToolSource } : {}),
             }),
-          }
+          }, this.env.PLATFORM_SECRET)
         );
 
         // §A1.26: this step's own async-dispatch orchestration overhead (distinct from the run's
@@ -419,7 +419,7 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
     // Completion delivery is a separate idempotent step, never a replay of the agent/tools.
     if(p.userId&&outcome!=="waiting"&&Date.now()-event.timestamp.getTime()>=30000){
       await step.do("notify-result",retry,async()=>{
-        const response=await this.env.AGENTS_WORKER.fetch("http://agents/internal/assistant-communications",{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":p.tenantId,"x-naelao-user-id":p.userId!,"x-naelao-role":p.callerRole??"product_end_user","x-naelao-internal-token":await mintInternalToken(this.env.PLATFORM_SECRET,p.tenantId)},body:JSON.stringify({action:"notify-owner",spaceId:p.spaceId,projectId:p.projectId,event_id:`task:${p.taskId}:completed`,message:outcome==="failed"?"Your assistant task stopped and needs attention. Its saved progress is available in Naelao.":(runResult.final_answer??"Your assistant task completed. Its result is available in Naelao.").slice(0,4000)})});
+        const response=await this.env.AGENTS_WORKER.fetch("http://agents/internal/assistant-communications",await upgradeInternalInit("http://agents/internal/assistant-communications", {method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":p.tenantId,"x-naelao-user-id":p.userId!,"x-naelao-role":p.callerRole??"product_end_user","x-naelao-internal-token":await mintInternalToken(this.env.PLATFORM_SECRET,p.tenantId)},body:JSON.stringify({action:"notify-owner",spaceId:p.spaceId,projectId:p.projectId,event_id:`task:${p.taskId}:completed`,message:outcome==="failed"?"Your assistant task stopped and needs attention. Its saved progress is available in Naelao.":(runResult.final_answer??"Your assistant task completed. Its result is available in Naelao.").slice(0,4000)})}, this.env.PLATFORM_SECRET));
         return {accepted:response.ok};
       });
     }

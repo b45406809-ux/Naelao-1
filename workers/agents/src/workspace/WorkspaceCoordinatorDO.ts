@@ -1,6 +1,6 @@
 import { SANITY_SCAN_MAX_FILE_BYTES, SANITY_SCAN_MAX_TOTAL_BYTES, isSanityScanPath, sanityFinding } from "./publication-sanity.js";
 import { DurableObject } from "cloudflare:workers";
-import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, verifyInternalRequest, signInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, verifyInternalRequest, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import {
   inferWorkspaceContentType,
   isInlineTextContentType,
@@ -3227,7 +3227,7 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
         this.env.LIVE_RUNTIME_CONTROL_DO.idFromName(await sha256Hex(new TextEncoder().encode(keyScope(scope)))),
       );
       if (!control) return null;
-      response = await control.fetch(request);
+      response = await control.fetch(await upgradeInternalRequest(request, this.env.PLATFORM_SECRET));
     } catch {
       return null;
     }

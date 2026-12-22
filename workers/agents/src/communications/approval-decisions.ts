@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest, upgradeInternalInit } from "@naelao/http";
 import type { AgentsEnv } from "../index.js";
 export async function coordinationHash(value: string): Promise<string> {
   return Array.from(
@@ -139,7 +139,7 @@ export async function applyApprovalDecision(
     .first();
   if (!active) return { handled: true, applied: false };
   const verified = await env.SPACES_WORKER.fetch(
-    new Request(
+    await upgradeInternalRequest(new Request(
       `http://spaces/internal/spaces/${encodeURIComponent(input.spaceId)}/executive/verify`,
       {
         method: "POST",
@@ -150,7 +150,7 @@ export async function applyApprovalDecision(
           contact_id: input.contact,
         }),
       }
-    )
+    ), env.PLATFORM_SECRET)
   );
   const member = verified.ok
     ? await readBoundedResponseJson<{
@@ -181,11 +181,11 @@ export async function applyApprovalDecision(
   try {
     const result = await stub.fetch(
       `http://hitl/requests/${row.approval_id}/${row.decision}`,
-      {
+      await upgradeInternalInit(`http://hitl/requests/${row.approval_id}/${row.decision}`, {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ reason: "Decision by verified approver" }),
-      }
+      }, env.PLATFORM_SECRET)
     );
     if (!result.ok) throw new Error("approval_decision_rejected");
     await env.PLATFORM_DB.prepare(
@@ -199,11 +199,11 @@ export async function applyApprovalDecision(
           env.NAELAO_AGENT_DO.idFromString(approval.resume_do_id)
         )
           .fetch(
-            new Request("http://agent/script/resume", {
+            await upgradeInternalRequest(new Request("http://agent/script/resume", {
               method: "POST",
               headers: { "content-type": "application/json" },
               body: JSON.stringify({ approvalId: row.approval_id, background: true }),
-            })
+            }), env.PLATFORM_SECRET)
           )
           .then(() => undefined)
       );

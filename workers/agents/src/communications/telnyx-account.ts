@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import type { AgentsEnv } from "../index.js";
 import { TelnyxTelephony, type TelnyxCredentials } from "../voice/telnyx-telephony.js";
 import { generatePhoneCredentialToken, isE164 } from "../voice/twilio-telephony.js";
@@ -18,11 +18,11 @@ export async function resolveTelnyxAccount(env: AgentsEnv, identity: Communicati
     return account;
   }
   if (!env.CREDENTIALS_WORKER) throw new Error("credential_vault_unavailable");
-  const response = await env.CREDENTIALS_WORKER.fetch(new Request(
+  const response = await env.CREDENTIALS_WORKER.fetch(await upgradeInternalRequest(new Request(
     `http://credentials/v1/internal/spaces/${encodeURIComponent(identity.space_id)}/credentials/${encodeURIComponent(credentialName(identity))}/plaintext`,
     { method: "POST", headers: { "x-naelao-tenant-id": identity.tenant_id,
       "x-naelao-credential-token": await generatePhoneCredentialToken(env.PLATFORM_SECRET, identity.tenant_id, identity.space_id) } },
-  ));
+  ), env.PLATFORM_SECRET));
   if (response.status === 404) return null;
   if (!response.ok) throw new Error("telnyx_account_status_unavailable");
   const saved = await readBoundedResponseJson<{ value?: string }>(response, 16384);
@@ -40,12 +40,12 @@ export async function removeTelnyxAccount(env: AgentsEnv, scope: CommunicationSc
   const headers = { "x-naelao-tenant-id": scope.tenantId, "x-naelao-user-id": scope.userId, "x-naelao-role": "admin",
     "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId) };
   const root = `http://credentials/spaces/${encodeURIComponent(scope.spaceId)}/credentials`;
-  const response = await env.CREDENTIALS_WORKER.fetch(new Request(root, { headers }));
+  const response = await env.CREDENTIALS_WORKER.fetch(await upgradeInternalRequest(new Request(root, { headers }), env.PLATFORM_SECRET));
   if (!response.ok) throw new Error("telnyx_account_status_unavailable");
   const list = await readBoundedResponseJson<{ credentials?: Array<{ id: string; name: string; scope: string; project_id: string | null }> }>(response, 256 * 1024);
   const candidates = list.credentials?.filter(row => row.name === credentialName(identity) && row.scope === "space" && !row.project_id) ?? [];
   for (const row of candidates) {
-    const deleted = await env.CREDENTIALS_WORKER.fetch(new Request(`${root}/${encodeURIComponent(row.id)}`, { method: "DELETE", headers }));
+    const deleted = await env.CREDENTIALS_WORKER.fetch(await upgradeInternalRequest(new Request(`${root}/${encodeURIComponent(row.id)}`, { method: "DELETE", headers }), env.PLATFORM_SECRET));
     if (!deleted.ok && deleted.status !== 404) throw new Error("telnyx_account_removal_failed");
   }
   return { configured: false, transport_active: false };

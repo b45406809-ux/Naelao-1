@@ -22,7 +22,7 @@ import { persistBlackboardWakePolicy } from "./blackboard-wake-policy.js";
 import { createBlackboardRequestIfPublished, retireProjectCoordination, unpublishBlackboardProject } from "./project-coordination-retirement.js";
 import { Hono, type Context } from "hono";
 import { forwardSkillsDirectory } from "./skills-directory.js";
-import { errorResponse, requestId, notFound, requireInternalHmac, mintInternalToken, forbidden, mintLocalTunnelToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError, verifyQaSeedRequest, isQaLabTenant, verifyInternalRequest, signInternalRequest, resignForwardedRequest } from "@naelao/http";
+import { errorResponse, requestId, notFound, requireInternalHmac, mintInternalToken, forbidden, mintLocalTunnelToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError, verifyQaSeedRequest, isQaLabTenant, verifyInternalRequest, signInternalRequest, resignForwardedRequest, upgradeInternalRequest } from "@naelao/http";
 import { readWorkspaceCompat } from "./workspace-compat.js";
 import { serveWorkspaceHistory } from "./workspace-versions.js";
 import { verifyWorkspaceDualRead } from "./workspace-dual-read.js";
@@ -1091,13 +1091,13 @@ app.post("/spaces/:spaceId/export-template", async (c) => {
   if (exportOptions.requiredExtensions !== undefined && (!Array.isArray(exportOptions.requiredExtensions) || exportOptions.requiredExtensions.length > 128 || exportOptions.requiredExtensions.some(id => typeof id !== "string" || !/^ext_[a-z0-9_-]{2,62}$/.test(id)))) return c.json({ error_code: "invalid_required_extensions" }, 400);
   if (exportOptions.requiredExtensionVersions !== undefined && (!exportOptions.requiredExtensionVersions || typeof exportOptions.requiredExtensionVersions !== "object" || Array.isArray(exportOptions.requiredExtensionVersions) || Object.keys(exportOptions.requiredExtensionVersions).length > 128 || Object.entries(exportOptions.requiredExtensionVersions).some(([id, version]) => !/^ext_[a-z0-9_-]{2,62}$/.test(id) || typeof version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)))) return c.json({ error_code: "invalid_required_extension_versions" }, 400);
   const sourceId = c.env.SPACE_DO.idFromName(await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET));
-  const rawResponse = await c.env.SPACE_DO.get(sourceId).fetch(new Request("http://space-do/blueprints/export", {
+  const rawResponse = await c.env.SPACE_DO.get(sourceId).fetch(await upgradeInternalRequest(new Request("http://space-do/blueprints/export", {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ space_id: spaceId,
       ...(exportOptions.projectId ? { project_id: exportOptions.projectId } : {}), ...(exportOptions.projectIds ? { project_ids: exportOptions.projectIds } : {}), ...(exportOptions.requiredExtensions ? { required_extensions: exportOptions.requiredExtensions } : {}),
       ...(exportOptions.requiredExtensionVersions ? { required_extension_versions: exportOptions.requiredExtensionVersions } : {}),
       ...(exportOptions.name ? { name: exportOptions.name } : {}), ...(exportOptions.description ? { description: exportOptions.description } : {}),
       ...(exportOptions.templateCategory ? { template_category: exportOptions.templateCategory } : {}) }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   if (!rawResponse.ok) return new Response(rawResponse.body, { status: rawResponse.status });
   let rawBlueprint = await rawResponse.json<SpaceBlueprint>();
   const publisherTrust = await blueprintPublisherTrust(c.env, c.env.SPACE_DO.get(sourceId), tenantId, spaceId, rawBlueprint);
@@ -1770,14 +1770,14 @@ app.get("/spaces/:spaceId/blueprints/:blueprintId/activation-preview", async c =
   const runtimeCatalogue = hasRuntimeRequirements ? await getPlanAwareRuntimeCatalogue(c.env, tenantId) : null;
   const runtimeReadiness = runtimeCatalogue ? blueprintRuntimeInstallability(blueprint, runtimeCatalogue.images, runtimeCatalogue.plan) : undefined;
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  const result = await stub.fetch(new Request(`http://space-do/extension-installations?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, extension_id: "__all__" })}`));
+  const result = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-installations?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, extension_id: "__all__" })}`), c.env.PLATFORM_SECRET));
   if (!result.ok) return c.json({ error_code: "extension_readiness_unavailable" }, 503);
   const rows = await result.json<{ installations: Array<{ instance_id?: string; extension_id?: string; scope?: string; status?: string; release_version?: string | null; manifest_sha256?: string | null; publisher_key_id?: string | null; activation_summary?: ExtensionActivationSummary }> }>();
   const trustedInstallations = await trustedExtensionInstallations(c.env, tenantId, spaceId, rows.installations ?? []);
   const preview = previewBlueprintActivation(blueprint, installedSpaceExtensionPins(trustedInstallations), await installableSpaceExtensionPins(), runtimeReadiness);
   let coordinationPolicyCurrent: { configured: boolean; member_facts_enabled: boolean; revision: number; active_member_facts: number } | null = null;
   if (preview.coordination_defaults?.memberFactsEnabled !== undefined) {
-    const coordinationPolicyResponse = await stub.fetch(new Request(`http://space-do/space-coordination-policy?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId })}`));
+    const coordinationPolicyResponse = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/space-coordination-policy?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId })}`), c.env.PLATFORM_SECRET));
     if (!coordinationPolicyResponse.ok) return c.json({ error_code: "coordination_policy_unavailable" }, 503);
     const current = await coordinationPolicyResponse.json<{ configured: boolean; member_facts_enabled: boolean; revision: number; active_member_facts: number }>();
     coordinationPolicyCurrent = {
@@ -1789,7 +1789,7 @@ app.get("/spaces/:spaceId/blueprints/:blueprintId/activation-preview", async c =
   }
   let coordinationSingletonPolicyCurrent: { configured: boolean; singleton_capability_keys: string[]; revision: number } | null = null;
   if (preview.coordination_defaults?.singletonCapabilityKeys) {
-    const singletonResponse = await stub.fetch(new Request(`http://space-do/space-coordination-singletons?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId })}`));
+    const singletonResponse = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/space-coordination-singletons?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId })}`), c.env.PLATFORM_SECRET));
     if (!singletonResponse.ok) return c.json({ error_code: "coordination_singleton_policy_unavailable" }, 503);
     const current = await singletonResponse.json<{ configured?: unknown; singleton_capability_keys?: unknown; revision?: unknown }>();
     const keys = validateSpaceCoordinationSingletonKeys(current.singleton_capability_keys);
@@ -1822,7 +1822,7 @@ app.get("/spaces/:spaceId/blueprints/:blueprintId/activation-preview", async c =
   // Mapping options are only the child subspaces the caller can manage right now; nothing is created here.
   let subspaceMappingOptions: Array<{ id: string; name: string }> = [];
   if (preview.subspace_roles.length) {
-    const optionsResponse = await stub.fetch(new Request(`http://space-do/subspace-role-bindings/options?${new URLSearchParams({ root_space_id: spaceId, actor_id: identity.userId })}`));
+    const optionsResponse = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/subspace-role-bindings/options?${new URLSearchParams({ root_space_id: spaceId, actor_id: identity.userId })}`), c.env.PLATFORM_SECRET));
     if (!optionsResponse.ok) return c.json({ error_code: "subspace_mapping_unavailable" }, 503);
     const options = await optionsResponse.json<{ subspaces?: Array<{ id?: unknown; name?: unknown }> }>().catch(() => ({} as { subspaces?: Array<{ id?: unknown; name?: unknown }> }));
     subspaceMappingOptions = (options.subspaces ?? []).flatMap(item => typeof item.id === "string" && typeof item.name === "string" ? [{ id: item.id, name: item.name }] : []);
@@ -2047,7 +2047,7 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
   const runtimeCatalogue = hasRuntimeRequirements ? await getPlanAwareRuntimeCatalogue(c.env, tenantId) : null;
   const runtimeReadiness = runtimeCatalogue ? blueprintRuntimeInstallability(blueprint, runtimeCatalogue.images, runtimeCatalogue.plan) : undefined;
   const targetId = c.env.SPACE_DO.idFromName(await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET));
-  const dependenciesResponse = await c.env.SPACE_DO.get(targetId).fetch(new Request(`http://space-do/extension-installations?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, extension_id: "__all__" })}`));
+  const dependenciesResponse = await c.env.SPACE_DO.get(targetId).fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-installations?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, extension_id: "__all__" })}`), c.env.PLATFORM_SECRET));
   if (!dependenciesResponse.ok) return c.json({ error_code: "extension_readiness_unavailable" }, 503);
   const dependencies = await dependenciesResponse.json<{ installations: Array<{ instance_id?: string; extension_id?: string; scope?: string; status?: string; release_version?: string | null; manifest_sha256?: string | null; publisher_key_id?: string | null; activation_summary?: ExtensionActivationSummary }> }>();
   const trustedDependencies = await trustedExtensionInstallations(c.env, tenantId, spaceId, dependencies.installations ?? []);
@@ -2135,20 +2135,20 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
           if (!deployedProfile || contract.resources.memoryMb > deployedProfile.resources.memoryMb || contract.resources.cpuCores > deployedProfile.resources.cpuCores)
             return c.json({ error_code: "runtime_image_not_approved", project_id: projectId, runtime_id: requirement.id }, 422);
         }
-        const projectResponse = await c.env.SPACE_DO.get(targetId).fetch(new Request(`http://space-do/projects/${encodeURIComponent(projectId)}`));
+        const projectResponse = await c.env.SPACE_DO.get(targetId).fetch(await upgradeInternalRequest(new Request(`http://space-do/projects/${encodeURIComponent(projectId)}`), c.env.PLATFORM_SECRET));
         if (!projectResponse.ok) return c.json({ error_code: "runtime_project_lookup_failed", project_id: projectId }, 503);
         const details = await projectResponse.json<{ execution_ceiling?: number }>();
         if ((details.execution_ceiling ?? 5) < 6) return c.json({ error_code: "container_execution_ceiling_exceeded", project_id: projectId }, 422);
-        const installResponse = await c.env.SPACE_DO.get(targetId).fetch(new Request("http://space-do/extensions", {
+        const installResponse = await c.env.SPACE_DO.get(targetId).fetch(await upgradeInternalRequest(new Request("http://space-do/extensions", {
           method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ manifest, installedBy: identity.userId, tenantId, spaceId,
             scope: "PROJECT_SHARED", projectId, gatekeeperCapabilities: ["native-execution"] }),
-        }));
+        }), c.env.PLATFORM_SECRET));
         if (!installResponse.ok) return c.json({ error_code: "required_runtime_install_failed", project_id: projectId, runtime_id: requirement.id }, 503);
       }
     }
   }
   for (const [extensionId, grants] of approvedFilesystem) {
-    const latest = await c.env.SPACE_DO.get(targetId).fetch(new Request(`http://space-do/extension-installations?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, extension_id: extensionId })}`));
+    const latest = await c.env.SPACE_DO.get(targetId).fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-installations?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, extension_id: extensionId })}`), c.env.PLATFORM_SECRET));
     if (!latest.ok) return c.json({ error_code: "shared_filesystem_approval_failed", extension_id: extensionId }, 503);
     const installations = await latest.json<{ installations: Array<{ instance_id?: string; scope?: string; status?: string }> }>();
     const active = installations.installations?.find(item => item.scope === "SPACE_SHARED" && item.status === "active" && item.instance_id);
@@ -2181,11 +2181,11 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
     if (actorRole !== "owner" && actorRole !== "admin") coordinationPolicyApplication = { status: "retry_in_settings" };
     else {
       const policyQuery = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId });
-      const policyResponse = await c.env.SPACE_DO.get(targetId).fetch(new Request(`http://space-do/space-coordination-policy?${policyQuery}`, {
+      const policyResponse = await c.env.SPACE_DO.get(targetId).fetch(await upgradeInternalRequest(new Request(`http://space-do/space-coordination-policy?${policyQuery}`, {
         method: "PUT", headers: { "content-type": "application/json" },
         body: JSON.stringify({ member_facts_enabled: blueprint.coordinationDefaults.memberFactsEnabled, expected_revision: 0,
           actor_id: identity.userId, actor_role: actorRole, confirmed: true }),
-      }));
+      }), c.env.PLATFORM_SECRET));
       if (policyResponse.ok) {
         const saved: { member_facts_enabled?: boolean; revision?: number } = await policyResponse.json<{ member_facts_enabled?: boolean; revision?: number }>()
           .catch(() => ({} as { member_facts_enabled?: boolean; revision?: number }));
@@ -2194,7 +2194,7 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
       } else if (policyResponse.status === 409) {
         const failure: { error_code?: string } = await policyResponse.json<{ error_code?: string }>()
           .catch(() => ({} as { error_code?: string }));
-        const current = await c.env.SPACE_DO.get(targetId).fetch(new Request(`http://space-do/space-coordination-policy?${policyQuery}`));
+        const current = await c.env.SPACE_DO.get(targetId).fetch(await upgradeInternalRequest(new Request(`http://space-do/space-coordination-policy?${policyQuery}`), c.env.PLATFORM_SECRET));
         const state: { member_facts_enabled?: boolean; revision?: number } = current.ok
           ? await current.json<{ member_facts_enabled?: boolean; revision?: number }>().catch(() => ({} as { member_facts_enabled?: boolean; revision?: number }))
           : {};
@@ -2213,11 +2213,11 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
     if (actorRole !== "owner" && actorRole !== "admin") coordinationSingletonPolicyApplication = { status: "retry_in_settings" };
     else {
       const singletonQuery = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId });
-      const policyResponse = await c.env.SPACE_DO.get(targetId).fetch(new Request(`http://space-do/space-coordination-singletons?${singletonQuery}`, {
+      const policyResponse = await c.env.SPACE_DO.get(targetId).fetch(await upgradeInternalRequest(new Request(`http://space-do/space-coordination-singletons?${singletonQuery}`, {
         method: "PUT", headers: { "content-type": "application/json" },
         body: JSON.stringify({ singleton_capability_keys: blueprint.coordinationDefaults.singletonCapabilityKeys, expected_revision: 0,
           actor_id: identity.userId, actor_role: actorRole, confirmed: true }),
-      }));
+      }), c.env.PLATFORM_SECRET));
       if (policyResponse.ok) {
         const saved = await policyResponse.json<{ singleton_capability_keys?: unknown; revision?: unknown }>().catch(() => ({} as { singleton_capability_keys?: unknown; revision?: unknown }));
         const keys = validateSpaceCoordinationSingletonKeys(saved.singleton_capability_keys);
@@ -2230,7 +2230,7 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
         if (failure.error_code === "coordination_singleton_active_duplicates") {
           coordinationSingletonPolicyApplication = { status: "active_duplicates" };
         } else {
-          const current = await c.env.SPACE_DO.get(targetId).fetch(new Request(`http://space-do/space-coordination-singletons?${singletonQuery}`));
+          const current = await c.env.SPACE_DO.get(targetId).fetch(await upgradeInternalRequest(new Request(`http://space-do/space-coordination-singletons?${singletonQuery}`), c.env.PLATFORM_SECRET));
           const state = current.ok
             ? await current.json<{ singleton_capability_keys?: unknown; revision?: unknown }>().catch(() => ({} as { singleton_capability_keys?: unknown; revision?: unknown }))
             : {};
@@ -2254,8 +2254,8 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
     }
     if (ready.length) {
       try {
-        const stored = await c.env.SPACE_DO.get(targetId).fetch(new Request(`http://space-do/subspace-route-proposals/store?${new URLSearchParams({ root_space_id: spaceId, actor_id: identity.userId })}`, {
-          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ blueprint_id: blueprint.id, proposals: ready }) }));
+        const stored = await c.env.SPACE_DO.get(targetId).fetch(await upgradeInternalRequest(new Request(`http://space-do/subspace-route-proposals/store?${new URLSearchParams({ root_space_id: spaceId, actor_id: identity.userId })}`, {
+          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ blueprint_id: blueprint.id, proposals: ready }) }), c.env.PLATFORM_SECRET));
         const result = stored.ok ? await stored.json<{ created?: number; existing?: number }>().catch(() => ({} as { created?: number; existing?: number })) : null;
         if (result) { subspaceRouteProposals.created = result.created ?? 0; subspaceRouteProposals.existing = result.existing ?? 0; subspaceRouteProposals.status = "stored"; }
         else subspaceRouteProposals.status = "retry_required";
@@ -2267,8 +2267,8 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
   if (templateResourceRequirementsEnabled(c.env) && blueprint.resourceRequirements?.length) {
     resourceProposals = { created: 0, existing: 0, status: "retry_required" };
     try {
-      const stored = await c.env.SPACE_DO.get(targetId).fetch(new Request(`http://space-do/template-resource-proposals/store?${new URLSearchParams({ actor_id: identity.userId })}`, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ blueprint_id: blueprint.id, proposals: proposalsFromRequirements(blueprint.resourceRequirements) }) }));
+      const stored = await c.env.SPACE_DO.get(targetId).fetch(await upgradeInternalRequest(new Request(`http://space-do/template-resource-proposals/store?${new URLSearchParams({ actor_id: identity.userId })}`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ blueprint_id: blueprint.id, proposals: proposalsFromRequirements(blueprint.resourceRequirements) }) }), c.env.PLATFORM_SECRET));
       const result = stored.ok ? await stored.json<{ created?: number; existing?: number }>().catch(() => null) : null;
       if (result) resourceProposals = { created: result.created ?? 0, existing: result.existing ?? 0, status: "stored" };
     } catch { /* stays retry_required */ }
@@ -2317,9 +2317,9 @@ async function installFirstPartySpaceExtension(env: Env, tenantId: string, space
     try {
       for (const gadget of manifest.gadgets.filter(item => item.scope === "SPACE_SHARED" && item.gadgetTier === 3)) {
         const actor = gadgetActorId(env.MICRO_APP_DO, { scope: "SPACE_SHARED", spaceId, appId: gadget.id });
-        const response = await env.MICRO_APP_DO.get(actor).fetch(new Request("http://micro-app/initialize", { method: "POST", headers: { "content-type": "application/json" },
+        const response = await env.MICRO_APP_DO.get(actor).fetch(await upgradeInternalRequest(new Request("http://micro-app/initialize", { method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ appId: gadget.id, scope: "SPACE_SHARED", gadgetTier: 3, defaultSchemaSql: gadget.defaultSchemaSql,
-            migrations: gadget.migrations ?? [], html }) }));
+            migrations: gadget.migrations ?? [], html }) }), env.PLATFORM_SECRET));
         if (!response.ok) { initialized = false; break; }
       }
     } catch { initialized = false; }
@@ -2560,7 +2560,7 @@ async function installSignedSpaceExtension(env: Env, tenantId: string, spaceId: 
     || !/^[a-z][a-z0-9_-]{1,31}$/.test(instanceKey)) return { ok: false, error: "extension_package_identity_invalid" };
   if (!env.SCRIPTS_R2) return { ok: false, error: "extension_artifact_storage_unavailable" };
   const spaceStub = await spaceDoStub(env, spaceId, tenantId);
-  const releaseResponse = await spaceStub.fetch(new Request(`http://space-do/extension-package-release?${new URLSearchParams({ extension_id: extensionId, version })}`));
+  const releaseResponse = await spaceStub.fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-package-release?${new URLSearchParams({ extension_id: extensionId, version })}`), env.PLATFORM_SECRET));
   if (releaseResponse.status === 404) return { ok: false, error: "extension_package_release_unavailable" };
   if (!releaseResponse.ok) return { ok: false, error: "extension_package_release_untrusted" };
   const payload = await readBoundedResponseJson<{ release?: { extension_id: string; version: string; manifest: unknown;
@@ -2647,8 +2647,8 @@ async function installSignedSpaceExtension(env: Env, tenantId: string, spaceId: 
     .map(byte => byte.toString(16).padStart(2, "0")).join("");
   if (artifactDigest !== release.artifact_sha256) return { ok: false, error: "extension_package_artifact_digest_mismatch" };
 
-  const collisions = await spaceStub.fetch(new Request(`http://space-do/extension-installations?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId,
-    extension_id: "__all__", include_manifest: "1" })}`));
+  const collisions = await spaceStub.fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-installations?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId,
+    extension_id: "__all__", include_manifest: "1" })}`), env.PLATFORM_SECRET));
   if (!collisions.ok) return { ok: false, error: "extension_installation_lookup_unavailable" };
   const installed = await readBoundedResponseJson<{ installations?: Array<{ instance_id?: string; extension_id: string; instance_key?: string; scope: string;
     status: string; project_id: string | null; publisher_key_id?: string | null; publisher_attestation_valid?: boolean;
@@ -2695,12 +2695,12 @@ async function installSignedSpaceExtension(env: Env, tenantId: string, spaceId: 
     return { ok: false, error: "extension_shared_canvas_id_conflict" };
 
   const manifestJson = release.manifest_json;
-  const installedResponse = await spaceStub.fetch(new Request("http://space-do/extensions", { method: "POST", headers: { "content-type": "application/json" },
+  const installedResponse = await spaceStub.fetch(await upgradeInternalRequest(new Request("http://space-do/extensions", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ manifest, installedBy, tenantId, spaceId, scope: "SPACE_SHARED", instanceKey,
       approvedSharedFilesystem: approvedGrants, gatekeeperCapabilities: manifest.capabilityRequirements, artifactSha256: artifactDigest,
       publisherId: release.publisher.id, publisherKeyId: release.publisher.key_id,
       publisherSignature: release.publisher.signature, publisherPayloadSha256: release.publisher.payload_sha256, deferActivation: true,
-    }) }));
+    }) }), env.PLATFORM_SECRET));
   if (!installedResponse.ok) return { ok: false, error: "extension_installation_rejected" };
   const installedResult = await readBoundedResponseJson<{ installationId?: string; release?: { version?: string; artifactSha256?: string; hostSignature?: string } }>(installedResponse.clone(), 64 * 1024);
   const abort = async () => {
@@ -2725,9 +2725,9 @@ async function installSignedSpaceExtension(env: Env, tenantId: string, spaceId: 
     const releaseProof = { extensionId, version, manifestJson, artifactSha256: artifactDigest, hostSignature,
       canvasPath: canvas.component, canvasSha256, bindingSignature: await signHmac(bindingPayload, env.PLATFORM_SECRET) };
     const actor = gadgetActorId(env.MICRO_APP_DO, { scope: "SPACE_SHARED", spaceId, appId: appId(canvas.id) });
-    const initialized = await env.MICRO_APP_DO.get(actor).fetch(new Request("http://micro-app/initialize", { method: "POST",
+    const initialized = await env.MICRO_APP_DO.get(actor).fetch(await upgradeInternalRequest(new Request("http://micro-app/initialize", { method: "POST",
       headers: { "content-type": "application/json" }, body: JSON.stringify({ appId: appId(canvas.id), scope: "SPACE_SHARED", gadgetTier: 3,
-        extensionInstallationId: installedResult.installationId, html, releaseProof }) }));
+        extensionInstallationId: installedResult.installationId, html, releaseProof }) }), env.PLATFORM_SECRET));
     if (!initialized.ok) return fail("extension_package_canvas_initialization_failed");
   }
   for (const gadget of gadgets.filter(gadget => gadget.scope === "SPACE_SHARED")) {
@@ -2740,10 +2740,10 @@ async function installSignedSpaceExtension(env: Env, tenantId: string, spaceId: 
     const releaseProof = { extensionId, version, manifestJson, artifactSha256: artifactDigest, hostSignature, canvasPath,
       canvasSha256: sha256, bindingSignature: await signHmac(bindingPayload, env.PLATFORM_SECRET) };
     const actor = gadgetActorId(env.MICRO_APP_DO, { scope: "SPACE_SHARED", spaceId, appId: appId(gadget.id) });
-    const initialized = await env.MICRO_APP_DO.get(actor).fetch(new Request("http://micro-app/initialize", { method: "POST",
+    const initialized = await env.MICRO_APP_DO.get(actor).fetch(await upgradeInternalRequest(new Request("http://micro-app/initialize", { method: "POST",
       headers: { "content-type": "application/json" }, body: JSON.stringify({ appId: appId(gadget.id), scope: "SPACE_SHARED", gadgetTier: 3,
         defaultSchemaSql: gadget.schemaSql ?? "", migrations: gadget.migrations ?? [], extensionInstallationId: installedResult.installationId,
-        sourceGadgetId: gadget.id, businessActions: gadget.businessActions ?? [], html, releaseProof }) }));
+        sourceGadgetId: gadget.id, businessActions: gadget.businessActions ?? [], html, releaseProof }) }), env.PLATFORM_SECRET));
     if (!initialized.ok) return fail("extension_package_gadget_initialization_failed");
   }
   for (const gadget of legacyGadgets) {
@@ -2756,10 +2756,10 @@ async function installSignedSpaceExtension(env: Env, tenantId: string, spaceId: 
     const releaseProof = { extensionId, version, manifestJson, artifactSha256: artifactDigest, hostSignature,
       canvasPath, canvasSha256, bindingSignature: await signHmac(bindingPayload, env.PLATFORM_SECRET) };
     const actor = gadgetActorId(env.MICRO_APP_DO, { scope: "SPACE_SHARED", spaceId, appId: appId(gadget.id) });
-    const initialized = await env.MICRO_APP_DO.get(actor).fetch(new Request("http://micro-app/initialize", { method: "POST",
+    const initialized = await env.MICRO_APP_DO.get(actor).fetch(await upgradeInternalRequest(new Request("http://micro-app/initialize", { method: "POST",
       headers: { "content-type": "application/json" }, body: JSON.stringify({ appId: appId(gadget.id), scope: "SPACE_SHARED", gadgetTier: 3,
         defaultSchemaSql: gadget.defaultSchemaSql ?? "", migrations: gadget.migrations ?? [], extensionInstallationId: installedResult.installationId,
-        sourceGadgetId: gadget.id, businessActions: gadget.businessActions ?? [], html, releaseProof }) }));
+        sourceGadgetId: gadget.id, businessActions: gadget.businessActions ?? [], html, releaseProof }) }), env.PLATFORM_SECRET));
     if (!initialized.ok) return fail("extension_package_gadget_initialization_failed");
   }
   const activePublisher = await env.PLATFORM_DB.prepare(`SELECT 1 AS active FROM extension_publisher_keys
@@ -3518,9 +3518,9 @@ app.post(sharedExtensionUpdateReviewPath, async c => {
     || body.expected_current_version === body.candidate_version) return c.json({ error_code: "extension_update_review_request_invalid" }, 400);
 
   const stub = await spaceDoStub(c.env, spaceId, owned.tenantId);
-  const installationsResponse = await stub.fetch(new Request(`http://space-do/extension-installations?${new URLSearchParams({
+  const installationsResponse = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-installations?${new URLSearchParams({
     tenant_id: owned.tenantId, space_id: spaceId, extension_id: "__all__", include_manifest: "1",
-  })}`));
+  })}`), c.env.PLATFORM_SECRET));
   if (!installationsResponse.ok) return c.json({ error_code: "extension_update_review_installation_lookup_unavailable" }, 503);
   const installations = await readBoundedResponseJson<{ installations?: Array<{ instance_id: string; extension_id: string; project_id: string | null;
     scope: string; instance_key?: string; status: string; release_version?: string | null; publisher_id?: string | null; publisher_key_id?: string | null;
@@ -3541,9 +3541,9 @@ app.post(sharedExtensionUpdateReviewPath, async c => {
   if (installed.manifest_sha256 && installed.manifest_sha256 !== sourceManifestSha256)
     return c.json({ error_code: "extension_update_review_current_manifest_digest_mismatch" }, 409);
 
-  const candidateResponse = await stub.fetch(new Request(`http://space-do/extension-package-release?${new URLSearchParams({
+  const candidateResponse = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-package-release?${new URLSearchParams({
     extension_id: installed.extension_id, version: body.candidate_version,
-  })}`));
+  })}`), c.env.PLATFORM_SECRET));
   if (!candidateResponse.ok) return c.json({ error_code: candidateResponse.status === 404 ? "extension_update_review_candidate_not_found" : "extension_update_review_candidate_untrusted" }, candidateResponse.status === 404 ? 404 : 409);
   const release = await readBoundedResponseJson<{ release?: { extension_id: string; version: string; manifest: unknown; manifest_json: string;
     artifact_sha256: string; publisher?: { id?: string; key_id?: string; signature?: string; payload_sha256?: string } } }>(candidateResponse, 2 * 1024 * 1024);
@@ -3553,9 +3553,9 @@ app.post(sharedExtensionUpdateReviewPath, async c => {
     || typeof candidate.publisher.signature !== "string" || typeof candidate.publisher.payload_sha256 !== "string"
     || !/^[a-f0-9]{64}$/.test(candidate.publisher.key_id) || !/^[a-f0-9]{64}$/.test(candidate.artifact_sha256))
     return c.json({ error_code: "extension_update_review_candidate_invalid" }, 409);
-  const sourceReleaseResponse = await stub.fetch(new Request(`http://space-do/extension-package-release?${new URLSearchParams({
+  const sourceReleaseResponse = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-package-release?${new URLSearchParams({
     extension_id: installed.extension_id, version: body.expected_current_version,
-  })}`));
+  })}`), c.env.PLATFORM_SECRET));
   if (!sourceReleaseResponse.ok) return c.json({ error_code: "extension_update_review_source_untrusted" }, 409);
   const sourceReleaseData = await readBoundedResponseJson<{ release?: { extension_id: string; version: string; manifest_json: string;
     artifact_sha256: string; publisher?: { id?: string; key_id?: string } } }>(sourceReleaseResponse, 2 * 1024 * 1024);
@@ -3825,9 +3825,9 @@ app.post(sharedExtensionUpdatePath, async c => {
     || candidateNow.package.publisherId !== claims.publisherId || candidateNow.package.publisherKeyId !== claims.publisherKeyId)
     return c.json({ error_code: candidateNow.ok ? "extension_update_candidate_changed" : `extension_${candidateNow.error}` }, 409);
 
-  const installationsResponse = await stub.fetch(new Request(`http://space-do/extension-installations?${new URLSearchParams({
+  const installationsResponse = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-installations?${new URLSearchParams({
     tenant_id: owned.tenantId, space_id: spaceId, extension_id: "__all__", include_manifest: "1",
-  })}`));
+  })}`), c.env.PLATFORM_SECRET));
   if (!installationsResponse.ok) return c.json({ error_code: "extension_update_installation_lookup_unavailable" }, 503);
   const installations = await readBoundedResponseJson<{ installations?: Array<{ instance_id: string; extension_id: string; project_id: string | null;
     scope: string; instance_key?: string; status: string; release_version?: string | null; publisher_id?: string | null;
@@ -3846,9 +3846,9 @@ app.post(sharedExtensionUpdatePath, async c => {
     || sourceManifestSha256 !== claims.sourceManifestSha256
     || installed.manifest_sha256 && installed.manifest_sha256 !== claims.sourceManifestSha256)
     return c.json({ error_code: "extension_update_source_manifest_changed" }, 409);
-  const sourceReleaseResponse = await stub.fetch(new Request(`http://space-do/extension-package-release?${new URLSearchParams({
+  const sourceReleaseResponse = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-package-release?${new URLSearchParams({
     extension_id: claims.extensionId, version: claims.fromVersion,
-  })}`));
+  })}`), c.env.PLATFORM_SECRET));
   if (!sourceReleaseResponse.ok) return c.json({ error_code: "extension_update_source_release_untrusted" }, 409);
   const sourceReleaseData = await readBoundedResponseJson<{ release?: { extension_id: string; version: string; manifest_json: string;
     artifact_sha256: string; publisher?: { id?: string; key_id?: string } } }>(sourceReleaseResponse, 2 * 1024 * 1024);
@@ -3902,9 +3902,9 @@ app.post(sharedExtensionUpdatePath, async c => {
       const operationKey = await spacePackageReviewDigest(JSON.stringify(unsignedClaims));
       const migrationClaims = { ...unsignedClaims, operationKey };
       const actor = gadgetActorId(c.env.MICRO_APP_DO, { scope: "SPACE_SHARED", spaceId, appId });
-      const migrated = await c.env.MICRO_APP_DO.get(actor).fetch(new Request("http://micro-app/extension-schema-update", { method: "POST",
+      const migrated = await c.env.MICRO_APP_DO.get(actor).fetch(await upgradeInternalRequest(new Request("http://micro-app/extension-schema-update", { method: "POST",
         headers: { "content-type": "application/json" }, body: JSON.stringify({ claims: migrationClaims,
-          signature: await signHmac(JSON.stringify(migrationClaims), c.env.PLATFORM_SECRET), migrations: gadget.migrations }) }));
+          signature: await signHmac(JSON.stringify(migrationClaims), c.env.PLATFORM_SECRET), migrations: gadget.migrations }) }), c.env.PLATFORM_SECRET));
       if (!migrated.ok) {
         const detail = await readBoundedResponseJson<{ error_code?: string }>(migrated, 16 * 1024)
           .catch((): { error_code?: string } => ({}));
@@ -3984,8 +3984,8 @@ app.post("/internal/extensions/runtime-work", async c => {
   if (body.tenantId !== tenantId || typeof body.spaceId !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(body.spaceId))
     return c.json({ error_code: "extension_runtime_work_request_invalid" }, 400);
   const stub = await spaceDoStub(c.env, body.spaceId, tenantId);
-  return stub.fetch(new Request("http://space-do/extension-runtime-work", { method: "POST",
-    headers: { "content-type": "application/json", "x-naelao-internal-token": c.req.header("x-naelao-internal-token") ?? "" }, body: bytes }));
+  return stub.fetch(await upgradeInternalRequest(new Request("http://space-do/extension-runtime-work", { method: "POST",
+    headers: { "content-type": "application/json", "x-naelao-internal-token": c.req.header("x-naelao-internal-token") ?? "" }, body: bytes }), c.env.PLATFORM_SECRET));
 });
 
 app.use("/spaces/:spaceId/shared-extension-installations/:instanceId", requireInternalHmac(c => c.env.PLATFORM_SECRET ?? ""));
@@ -4106,7 +4106,7 @@ app.get("/spaces/:spaceId/me/export", async (c) => {
   const stub = c.env.SPACE_DO.get(doId);
 
   const doRes = await stub.fetch(
-    new Request(`http://space-do/me/messages?user_id=${encodeURIComponent(endUserId)}`, { method: "GET" })
+    await upgradeInternalRequest(new Request(`http://space-do/me/messages?user_id=${encodeURIComponent(endUserId)}`, { method: "GET" }), c.env.PLATFORM_SECRET)
   );
   if (!doRes.ok) {
     return new Response(doRes.body, { status: doRes.status, headers: { "content-type": "application/json" } });
@@ -4205,11 +4205,11 @@ app.post("/spaces/:spaceId/me/injection", async (c) => {
   const stub = c.env.SPACE_DO.get(doId);
 
   const doRes = await stub.fetch(
-    new Request("http://space-do/me/injection", {
+    await upgradeInternalRequest(new Request("http://space-do/me/injection", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: c.req.raw.body,
-    })
+    }), c.env.PLATFORM_SECRET)
   );
   const result = await doRes.json<unknown>();
   return c.json(result, doRes.status as 200 | 400);
@@ -5205,7 +5205,7 @@ app.get("/spaces/:spaceId/workflow-installations/:instanceId", async (c) => {
     || settingsRevision !== "none" && (!/^(0|[1-9]\d{0,15})$/.test(settingsRevision) || !Number.isSafeInteger(Number(settingsRevision)))))
     return c.json({ error_code: "phone_extension_settings_revision_invalid" }, 400, { "cache-control": "private, no-store" });
   const stub = await spaceDoStub(c.env, c.req.param("spaceId"), tenantId);
-  const response = await stub.fetch(new Request("http://space-do/workflow-installation?" + new URLSearchParams({ instance_id: c.req.param("instanceId"), tenant_id: tenantId, space_id: c.req.param("spaceId"), ...(c.req.query("include_disabled") === "1" ? { include_disabled: "1" } : {}) })));
+  const response = await stub.fetch(await upgradeInternalRequest(new Request("http://space-do/workflow-installation?" + new URLSearchParams({ instance_id: c.req.param("instanceId"), tenant_id: tenantId, space_id: c.req.param("spaceId"), ...(c.req.query("include_disabled") === "1" ? { include_disabled: "1" } : {}) })), c.env.PLATFORM_SECRET));
   if (!response.ok) return response;
   const result = await response.json<Record<string, unknown>>();
   const release = result.release as { version?: unknown; artifactSha256?: unknown; signatureValid?: unknown; publisher?: { keyId?: unknown } } | null | undefined;
@@ -5541,9 +5541,9 @@ app.get("/custom-models/:modelId", async (c) => {
   const owned = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first();
   if (!owned) return c.json({ error_code: "not_found", message: "Space not found" }, 404);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  return stub.fetch(new Request(`http://space/custom-models/${encodeURIComponent(c.req.param("modelId"))}/lifecycle?space_id=${encodeURIComponent(spaceId)}`, {
+  return stub.fetch(await upgradeInternalRequest(new Request(`http://space/custom-models/${encodeURIComponent(c.req.param("modelId"))}/lifecycle?space_id=${encodeURIComponent(spaceId)}`, {
     headers: await spaceModelInternalHeaders(c.env.PLATFORM_SECRET, tenantId),
-  }));
+  }), c.env.PLATFORM_SECRET));
 });
 app.put("/custom-models/:modelId", async (c) => {
   return c.json({ error_code: "lifecycle_required", message: "Import adapters through /spaces/:spaceId/custom-models/:modelId/lifecycle after recording data consent and provenance" }, 410);
@@ -5555,9 +5555,9 @@ app.get("/internal/spaces/:spaceId/custom-models/:modelId", async (c) => {
   const owned = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first();
   if (!owned) return c.json({ error_code: "not_found", message: "Space not found" }, 404);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  return stub.fetch(new Request(`http://space/custom-models/${encodeURIComponent(c.req.param("modelId"))}?space_id=${encodeURIComponent(spaceId)}`, {
+  return stub.fetch(await upgradeInternalRequest(new Request(`http://space/custom-models/${encodeURIComponent(c.req.param("modelId"))}?space_id=${encodeURIComponent(spaceId)}`, {
     headers: await spaceModelInternalHeaders(c.env.PLATFORM_SECRET, tenantId),
-  }));
+  }), c.env.PLATFORM_SECRET));
 });
 app.get("/spaces/:spaceId/custom-models/:modelId/lifecycle", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
@@ -5576,7 +5576,7 @@ app.get("/spaces/:spaceId/custom-models/:modelId/test-sets", async c => {
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const target = new URL(`http://space/custom-models/${encodeURIComponent(c.req.param("modelId"))}/test-sets?space_id=${encodeURIComponent(spaceId)}`);
   const id = c.req.query("test_set_id"); if (id) target.searchParams.set("test_set_id", id);
-  return stub.fetch(new Request(target, { headers: await spaceModelInternalHeaders(c.env.PLATFORM_SECRET, tenantId) }));
+  return stub.fetch(await upgradeInternalRequest(new Request(target, { headers: await spaceModelInternalHeaders(c.env.PLATFORM_SECRET, tenantId) }), c.env.PLATFORM_SECRET));
 });
 app.post("/spaces/:spaceId/custom-models/:modelId/test-sets", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "", spaceId = c.req.param("spaceId"), actorId = c.req.header("x-naelao-user-id") ?? "";
@@ -5585,9 +5585,9 @@ app.post("/spaces/:spaceId/custom-models/:modelId/test-sets", async c => {
   if (!owned) return c.json({ error_code: "not_found" }, 404);
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  return stub.fetch(new Request(`http://space/custom-models/${encodeURIComponent(c.req.param("modelId"))}/test-sets?space_id=${encodeURIComponent(spaceId)}`, {
+  return stub.fetch(await upgradeInternalRequest(new Request(`http://space/custom-models/${encodeURIComponent(c.req.param("modelId"))}/test-sets?space_id=${encodeURIComponent(spaceId)}`, {
     method: "POST", headers: await spaceModelInternalHeaders(c.env.PLATFORM_SECRET, tenantId, { "content-type": "application/json" }), body: JSON.stringify({ ...body, actorId }),
-  }));
+  }), c.env.PLATFORM_SECRET));
 });
 
 // Space data lifecycle controls are owner/admin-only. The identity used for audit is derived
@@ -5599,7 +5599,7 @@ app.get("/spaces/:spaceId/data-ops", async c => {
   const owned = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id=? AND tenant_id=? AND status!='deleted'").bind(spaceId, tenantId).first();
   if (!owned) throw notFound("Space");
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  return stub.fetch(new Request(`http://space/data-ops?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, actor_id: userId })}`, { headers: await spaceModelInternalHeaders(c.env.PLATFORM_SECRET, tenantId) }));
+  return stub.fetch(await upgradeInternalRequest(new Request(`http://space/data-ops?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, actor_id: userId })}`, { headers: await spaceModelInternalHeaders(c.env.PLATFORM_SECRET, tenantId) }), c.env.PLATFORM_SECRET));
 });
 app.post("/spaces/:spaceId/data-ops", async c => {
   const { tenantId, userId } = getCallerIdentity(c), spaceId = c.req.param("spaceId");
@@ -5609,7 +5609,7 @@ app.post("/spaces/:spaceId/data-ops", async c => {
   const body = await c.req.json<Record<string, unknown>>().catch(() => null);
   if (!body || typeof body.action !== "string") return c.json({ error_code: "bad_request" }, 400);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  return stub.fetch(new Request("http://space/data-ops", { method: "POST", headers: await spaceModelInternalHeaders(c.env.PLATFORM_SECRET, tenantId, { "content-type": "application/json" }), body: JSON.stringify({ ...body, tenant_id: tenantId, space_id: spaceId, actor_id: userId }) }));
+  return stub.fetch(await upgradeInternalRequest(new Request("http://space/data-ops", { method: "POST", headers: await spaceModelInternalHeaders(c.env.PLATFORM_SECRET, tenantId, { "content-type": "application/json" }), body: JSON.stringify({ ...body, tenant_id: tenantId, space_id: spaceId, actor_id: userId }) }), c.env.PLATFORM_SECRET));
 });
 app.post("/spaces/:spaceId/custom-models/:modelId/lifecycle", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
@@ -5622,9 +5622,9 @@ app.post("/spaces/:spaceId/custom-models/:modelId/lifecycle", async (c) => {
   const cloudAdapterAction = ["import_adapter", "approve_activation", "submit_training"].includes(String(body["action"]));
   if (cloudAdapterAction && airGappedOnlyFromConfig(space.config_json)) return c.json({ error_code: "compliance_violation", message: "Cloud Workers AI adapters are blocked by this Space's air-gap policy" }, 403);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  return stub.fetch(new Request(`http://space/custom-models/${encodeURIComponent(c.req.param("modelId"))}/lifecycle?space_id=${encodeURIComponent(spaceId)}`, {
+  return stub.fetch(await upgradeInternalRequest(new Request(`http://space/custom-models/${encodeURIComponent(c.req.param("modelId"))}/lifecycle?space_id=${encodeURIComponent(spaceId)}`, {
     method: "POST", headers: await spaceModelInternalHeaders(c.env.PLATFORM_SECRET, tenantId, { "content-type": "application/json" }), body: JSON.stringify({ ...body, actorId }),
-  }));
+  }), c.env.PLATFORM_SECRET));
 });
 
 /** Get the BuilderAccountDO stub for a builder (== tenant), HMAC-named like every other DO. */
@@ -6235,7 +6235,7 @@ const installChannelExtension = async (c: Context<{Bindings:Env}>) => {
   const dependencyClosure = await resolveSpaceExtensionDependencies(c.env, identity.tenantId, spaceId, manifest, scope, projectId);
   if (!dependencyClosure.resolved) return c.json({ error_code: `extension_${dependencyClosure.error}` }, dependencyClosure.error === "dependency_registry_unavailable" ? 503 : 409);
   if (body.upgrade === true) {
-    const current = await stub.fetch(new Request(`http://space-do/extension-installations?${new URLSearchParams({ tenant_id: identity.tenantId, space_id: spaceId, extension_id: manifest.id })}`));
+    const current = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-installations?${new URLSearchParams({ tenant_id: identity.tenantId, space_id: spaceId, extension_id: manifest.id })}`), c.env.PLATFORM_SECRET));
     if (!current.ok) return c.json({ error_code: "extension_upgrade_preflight_unavailable" }, 503);
     const installs = await readBoundedResponseJson<{ installations?: Array<{ instance_id: string; project_id: string | null; scope: string; instance_key?: string; status: string; permissions?: string[]; capabilities?: string[] }> }>(current, 2 * 1024 * 1024);
     const currentInstall = installs.installations?.find(item => item.project_id === projectId && item.scope === scope && (item.instance_key ?? "default") === instanceKey
@@ -6301,11 +6301,11 @@ const installChannelExtension = async (c: Context<{Bindings:Env}>) => {
   const artifactPayload = JSON.stringify(sourceEntries.sort(([a], [b]) => a.localeCompare(b)));
   const artifactDigestBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(artifactPayload));
   const artifactSha256 = [...new Uint8Array(artifactDigestBytes)].map(byte => byte.toString(16).padStart(2, "0")).join("");
-  const response = await stub.fetch(new Request("http://space-do/extensions", {
+  const response = await stub.fetch(await upgradeInternalRequest(new Request("http://space-do/extensions", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ manifest, installedBy: identity.userId, tenantId: identity.tenantId, spaceId, projectId, scope,
       gatekeeperCapabilities: ["channel.invoke"], artifactSha256, instanceKey, ...(body.upgrade === true ? { upgrade: true } : {}) }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json" } });
 };
 app.post("/spaces/:spaceId/projects/:projectId/channel-extensions", installChannelExtension);
@@ -6551,9 +6551,9 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
   if (body.upgrade === true) {
     if (typeof body.updateReviewToken !== "string" || body.updateReviewToken.length > 16_384)
       return c.json({ error_code: "extension_update_review_token_required" }, 409);
-    const current = await stub.fetch(new Request(`http://space-do/extension-installations?${new URLSearchParams({
+    const current = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-installations?${new URLSearchParams({
       tenant_id: identity.tenantId, space_id: spaceId, extension_id: bundle.id, include_manifest: "1",
-    })}`));
+    })}`), c.env.PLATFORM_SECRET));
     if (!current.ok) return c.json({ error_code: "extension_upgrade_preflight_unavailable" }, 503);
     const currentInstalls = await readBoundedResponseJson<{ installations?: Array<{ instance_id: string; extension_id: string; project_id: string | null;
       scope: string; instance_key?: string; status: string; generation?: number; release_version?: string | null;
@@ -6624,9 +6624,9 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
         manifestSha256: updateClaims.sourceManifestSha256 };
       projectUpdateReviewClaims = updateClaims;
       projectUpdateReviewSignature = decodedReview.signature;
-      const sourceReleaseResponse = await stub.fetch(new Request(`http://space-do/extension-package-release?${new URLSearchParams({
+      const sourceReleaseResponse = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-package-release?${new URLSearchParams({
         extension_id: bundle.id, version: updateClaims.fromVersion,
-      })}`));
+      })}`), c.env.PLATFORM_SECRET));
       if (!sourceReleaseResponse.ok) return c.json({ error_code: "extension_update_source_release_unavailable" }, 503);
       const sourceReleaseData = await readBoundedResponseJson<{ release?: { manifest_json?: string; artifact_sha256?: string;
         publisher?: { id?: string; key_id?: string } } }>(sourceReleaseResponse, 2 * 1024 * 1024);
@@ -6687,14 +6687,14 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
   }
   const requiresRuntimeActivation = canvases.length > 0 || gadgets.length > 0;
   const mustRemainStaged = requiresRuntimeActivation || requiresResourceApproval;
-  const installed = await stub.fetch(new Request("http://space-do/extensions", { method: "POST", headers: { "content-type": "application/json" },
+  const installed = await stub.fetch(await upgradeInternalRequest(new Request("http://space-do/extensions", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ manifest, installedBy: identity.userId, tenantId: identity.tenantId, spaceId, projectId, scope: "PROJECT_BOUND", gatekeeperCapabilities: [...requiredCapabilities], artifactSha256: digest, instanceKey,
       publisherId: trustedPublisher.publisher_id, publisherKeyId, publisherSignature, publisherPayloadSha256,
       ...(mustRemainStaged ? { deferActivation: true } : {}), ...(body.upgrade ? { upgrade: true,
         expectedCurrentGeneration: expectedUpgradePin?.generation, expectedCurrentVersion: expectedUpgradePin?.version,
         expectedCurrentManifestSha256: expectedUpgradePin?.manifestSha256,
         projectUpdateReview: { claims: projectUpdateReviewClaims, signature: projectUpdateReviewSignature },
-        ...(resumeStagedProjectUpdate ? { projectUpdateRecoveryRequestId: projectUpdateReviewClaims?.requestId } : {}) } : {}) }) }));
+        ...(resumeStagedProjectUpdate ? { projectUpdateRecoveryRequestId: projectUpdateReviewClaims?.requestId } : {}) } : {}) }) }), c.env.PLATFORM_SECRET));
   if (!installed.ok) return new Response(installed.body, { status: installed.status, headers: { "content-type": installed.headers.get("content-type") ?? "application/json" } });
   const installedResult = await readBoundedResponseJson<{ installationId?: string; installationGeneration?: number;
     release?: { version?: string; artifactSha256?: string; hostSignature?: string; publisher?: { keyId?: string } } }>(installed.clone(), 64 * 1024);
@@ -6747,11 +6747,11 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
         const operationKey = await spacePackageReviewDigest(JSON.stringify(unsignedClaims));
         const migrationClaims = { ...unsignedClaims, operationKey };
         const actor = gadgetActorId(c.env.MICRO_APP_DO, { scope: "PROJECT_BOUND", spaceId, projectId, appId });
-        const migrated = await c.env.MICRO_APP_DO.get(actor).fetch(new Request("http://micro-app/extension-schema-update", {
+        const migrated = await c.env.MICRO_APP_DO.get(actor).fetch(await upgradeInternalRequest(new Request("http://micro-app/extension-schema-update", {
           method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ claims: migrationClaims, signature: await signHmac(JSON.stringify(migrationClaims), c.env.PLATFORM_SECRET),
             migrations: gadget.migrations }),
-        }));
+        }), c.env.PLATFORM_SECRET));
         if (!migrated.ok) {
           const detail = await readBoundedResponseJson<{ error_code?: string }>(migrated, 16 * 1024)
             .catch((): { error_code?: string } => ({}));
@@ -6773,9 +6773,9 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
     const releaseProof = { extensionId: bundle.id, version: bundle.version, manifestJson, artifactSha256: digest,
       hostSignature, canvasPath: canvas.component, canvasSha256, bindingSignature: await signHmac(bindingPayload, c.env.PLATFORM_SECRET) };
     const actor = gadgetActorId(c.env.MICRO_APP_DO, { scope: "PROJECT_BOUND", spaceId, projectId, appId });
-    const init = await c.env.MICRO_APP_DO.get(actor).fetch(new Request("http://micro-app/initialize", { method: "POST", headers: { "content-type": "application/json" },
+    const init = await c.env.MICRO_APP_DO.get(actor).fetch(await upgradeInternalRequest(new Request("http://micro-app/initialize", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ appId, scope: "PROJECT_BOUND", gadgetTier: 3, tenantId: identity.tenantId, spaceId, projectId,
-        extensionInstallationId: installedResult.installationId, installationGeneration: installedResult.installationGeneration, html: canvasHtml, releaseProof }) }));
+        extensionInstallationId: installedResult.installationId, installationGeneration: installedResult.installationGeneration, html: canvasHtml, releaseProof }) }), c.env.PLATFORM_SECRET));
     if (!init.ok) return stagedFailure("extension_canvas_initialize_failed", 500, await readBoundedResponseText(init, 8 * 1024).catch(() => ""));
   }
   for (const gadget of gadgets) {
@@ -6788,10 +6788,10 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
     const releaseProof = { extensionId: bundle.id, version: bundle.version, manifestJson, artifactSha256: digest, hostSignature,
       canvasPath, canvasSha256, bindingSignature: await signHmac(bindingPayload, c.env.PLATFORM_SECRET) };
     const actor = gadgetActorId(c.env.MICRO_APP_DO, { scope: "PROJECT_BOUND", spaceId, projectId, appId });
-    const init = await c.env.MICRO_APP_DO.get(actor).fetch(new Request("http://micro-app/initialize", { method: "POST", headers: { "content-type": "application/json" },
+    const init = await c.env.MICRO_APP_DO.get(actor).fetch(await upgradeInternalRequest(new Request("http://micro-app/initialize", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ appId, scope: "PROJECT_BOUND", gadgetTier: 2, defaultSchemaSql: gadget.schemaSql ?? "", migrations: gadget.migrations ?? [],
         tenantId: identity.tenantId, spaceId, projectId, installationGeneration: installedResult.installationGeneration,
-        extensionInstallationId: installedResult.installationId, sourceGadgetId: gadget.id, businessActions: gadget.businessActions ?? [], html, releaseProof }) }));
+        extensionInstallationId: installedResult.installationId, sourceGadgetId: gadget.id, businessActions: gadget.businessActions ?? [], html, releaseProof }) }), c.env.PLATFORM_SECRET));
     if (!init.ok) return stagedFailure("extension_gadget_initialize_failed", 500, await readBoundedResponseText(init, 8 * 1024).catch(() => ""));
   }
   if (requiresRuntimeActivation && !requiresResourceApproval) {
@@ -6812,8 +6812,8 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
     if (!activation.ok) return stagedFailure("extension_runtime_activation_failed", 503, await readBoundedResponseText(activation, 8 * 1024).catch(() => ""));
   }
   if (canvases[0] && !requiresResourceApproval) {
-    const update = await stub.fetch(new Request(`http://space-do/projects/${encodeURIComponent(projectId)}?tenant_id=${encodeURIComponent(identity.tenantId)}`, { method: "PATCH", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ viewport_config: { component: "CanvasMount", resourceId: runtimeAppId(canvases[0].id) } }) }));
+    const update = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/projects/${encodeURIComponent(projectId)}?tenant_id=${encodeURIComponent(identity.tenantId)}`, { method: "PATCH", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ viewport_config: { component: "CanvasMount", resourceId: runtimeAppId(canvases[0].id) } }) }), c.env.PLATFORM_SECRET));
     if (!update.ok) return c.json({ installed: true, ...installedResult, canvas_mount_warning: "The extension is installed and active, but this Canvas could not be selected as the project default. Select it from the project Canvas menu." }, 201);
   }
   if (requiresResourceApproval) return c.json({ ...installedResult, installed: true, status: "staging", resource_approval_required: true }, installed.status as 200 | 201,
@@ -6891,9 +6891,9 @@ app.post("/spaces/:spaceId/projects/:projectId/extension-installations/:instance
     || typeof body.expected_current_version !== "string" || typeof body.expected_manifest_sha256 !== "string"
     || !/^[a-f0-9]{64}$/.test(body.expected_manifest_sha256)) return c.json({ error_code: "extension_update_review_request_invalid" }, 400);
   const stub = await spaceDoStub(c.env, spaceId, identity.tenantId);
-  const installedResponse = await stub.fetch(new Request(`http://space-do/extension-installations?${new URLSearchParams({
+  const installedResponse = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-installations?${new URLSearchParams({
     tenant_id: identity.tenantId, space_id: spaceId, extension_id: "__all__", include_manifest: "1",
-  })}`));
+  })}`), c.env.PLATFORM_SECRET));
   if (!installedResponse.ok) return c.json({ error_code: "extension_installation_lookup_unavailable" }, 503);
   const installedData = await readBoundedResponseJson<{ installations?: Array<{ instance_id: string; extension_id: string; project_id: string | null;
     scope: string; status: string; generation: number; release_version: string | null; manifest_sha256: string | null;
@@ -6912,7 +6912,7 @@ app.post("/spaces/:spaceId/projects/:projectId/extension-installations/:instance
     || currentManifest.bundle?.version !== rawInstall.release_version)
     return c.json({ error_code: "extension_installation_pin_changed", current_version: rawInstall.release_version,
       current_generation: rawInstall.generation, current_manifest_sha256: rawInstall.manifest_sha256 }, 409);
-  const releasesResponse = await stub.fetch(new Request(`http://space-do/extension-releases?extension_id=${encodeURIComponent(rawInstall.extension_id)}`));
+  const releasesResponse = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-releases?extension_id=${encodeURIComponent(rawInstall.extension_id)}`), c.env.PLATFORM_SECRET));
   if (!releasesResponse.ok) return c.json({ error_code: "extension_release_lookup_unavailable" }, 503);
   const releaseData = await readBoundedResponseJson<{ releases?: Array<PublisherTaggedRelease & { version?: string; manifest?: unknown;
     artifactSha256?: string; publisher?: { id?: string; keyId?: string; revoked?: boolean } }> }>(releasesResponse, 2 * 1024 * 1024).catch(() => null);
@@ -7009,9 +7009,9 @@ app.delete("/spaces/:spaceId/projects/:projectId/channel-extensions/:instanceId"
     body: JSON.stringify({ tenantId, spaceId, projectId, instanceId, action: "disable", drainTimeoutMs: 10_000 }) }), c.env.PLATFORM_SECRET));
   if (!pause.ok) {
     if (pause.status === 404) {
-      const persisted = await stub.fetch(new Request(`http://space-do/workflow-installation?${new URLSearchParams({
+      const persisted = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/workflow-installation?${new URLSearchParams({
         instance_id: instanceId, tenant_id: tenantId, space_id: spaceId, include_removed: "1",
-      })}`));
+      })}`), c.env.PLATFORM_SECRET));
       const result = persisted.ok ? await readBoundedResponseJson<{ instance?: { project_id?: string | null; status?: string } }>(persisted, 2 * 1024 * 1024).catch(() => null) : null;
       if (result?.instance?.project_id === projectId && result.instance.status === "removed") return c.json({ removed: true, already_removed: true });
     }
@@ -7028,9 +7028,9 @@ app.delete("/spaces/:spaceId/projects/:projectId/channel-extensions/:instanceId"
     body: JSON.stringify({ spaceId, projectId, installationId: instanceId, requestedBy: identity.userId, action: "uninstall" }),
   }), c.env.PLATFORM_SECRET));
   if (!cleanup.ok) return new Response(cleanup.body, { status: cleanup.status, headers: { "content-type": "application/json" } });
-  const removed = await stub.fetch(new Request("http://space-do/extension-installation?" + new URLSearchParams({
+  const removed = await stub.fetch(await upgradeInternalRequest(new Request("http://space-do/extension-installation?" + new URLSearchParams({
     instance_id: instanceId, tenant_id: tenantId, space_id: spaceId, project_id: projectId,
-  }), { method: "DELETE" }));
+  }), { method: "DELETE" }), c.env.PLATFORM_SECRET));
   return new Response(removed.body, { status: removed.status, headers: { "content-type": "application/json" } });
 });
 
@@ -7142,9 +7142,9 @@ app.post(projectExtensionUpdateRecoveryPath, async c => {
     || typeof receipt.extension_id !== "string" || typeof receipt.to_version !== "string"
     || typeof receipt.publisher_id !== "string" || typeof receipt.publisher_key_id !== "string")
     return c.json({ error_code: "project_extension_update_recovery_not_available" }, 409);
-  const installationsResponse = await stub.fetch(new Request(`http://space-do/extension-installations?${new URLSearchParams({
+  const installationsResponse = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-installations?${new URLSearchParams({
     tenant_id: identity.tenantId, space_id: spaceId, extension_id: receipt.extension_id, include_manifest: "1",
-  })}`));
+  })}`), c.env.PLATFORM_SECRET));
   if (!installationsResponse.ok) return c.json({ error_code: "extension_installation_lookup_unavailable" }, 503);
   const installations = await readBoundedResponseJson<{ installations?: Array<{ instance_id: string; project_id: string | null;
     scope: string; status: string; generation: number; release_version: string | null; instance_key?: string; manifest_sha256: string | null;
@@ -7204,9 +7204,9 @@ app.post(projectExtensionUpdateRecoveryPath, async c => {
   const entries = Object.entries(compiledArtifacts).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
   if (await spacePackageReviewDigest(JSON.stringify(entries)) !== receipt.artifact_sha256)
     return c.json({ error_code: "project_extension_update_recovery_artifact_pin_conflict" }, 409);
-  const releaseResponse = await stub.fetch(new Request(`http://space-do/extension-package-release?${new URLSearchParams({
+  const releaseResponse = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-package-release?${new URLSearchParams({
     extension_id: String(receipt.extension_id), version: String(receipt.to_version),
-  })}`));
+  })}`), c.env.PLATFORM_SECRET));
   if (!releaseResponse.ok) return c.json({ error_code: "project_extension_update_recovery_release_unavailable" }, 409);
   const releaseData = await readBoundedResponseJson<{ release?: { manifest_json?: string; artifact_sha256?: string;
     publisher?: { id?: string; key_id?: string; signature?: string; payload_sha256?: string } } }>(releaseResponse, 2 * 1024 * 1024);
@@ -7215,9 +7215,9 @@ app.post(projectExtensionUpdateRecoveryPath, async c => {
     || release.publisher?.id !== receipt.publisher_id || release.publisher.key_id !== publisherKeyId
     || release.publisher.payload_sha256 !== await spacePackageReviewDigest(extensionPublisherSigningPayload(release.manifest_json, publisherArtifacts)))
     return c.json({ error_code: "project_extension_update_recovery_release_pin_conflict" }, 409);
-  const sourceReleaseResponse = await stub.fetch(new Request(`http://space-do/extension-package-release?${new URLSearchParams({
+  const sourceReleaseResponse = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/extension-package-release?${new URLSearchParams({
     extension_id: String(receipt.extension_id), version: String(receipt.from_version),
-  })}`));
+  })}`), c.env.PLATFORM_SECRET));
   if (!sourceReleaseResponse.ok) return c.json({ error_code: "project_extension_update_recovery_source_unavailable" }, 409);
   const sourceReleaseData = await readBoundedResponseJson<{ release?: { manifest_json?: string; artifact_sha256?: string;
     publisher?: { id?: string; key_id?: string } } }>(sourceReleaseResponse, 2 * 1024 * 1024);
@@ -8822,7 +8822,7 @@ app.post("/spaces/:spaceId/tunnel-authority", async c => {
   const body = await c.req.json<Record<string, unknown>>();
   if (!["enroll", "authenticate", "lookup", "heartbeat"].includes(String(body.action))) return c.json({ error_code: "forbidden" }, 403);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  return stub.fetch(new Request("http://space-do/machine-authority", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, tenantId, spaceId }) }));
+  return stub.fetch(await upgradeInternalRequest(new Request("http://space-do/machine-authority", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, tenantId, spaceId }) }), c.env.PLATFORM_SECRET));
 });
 
 // ── Per-business connector connect (BYO Whop account, no Naelao Platforms invite needed) ──────
@@ -10528,9 +10528,9 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
   if (isCustomModel) {
     if (airGappedOnlyFromConfig(owned.configJson)) return c.json({ error_code: "compliance_violation", message: "Air-gapped spaces cannot select Workers AI adapters" }, 403);
     const stub = await spaceDoStub(c.env, spaceId, owned.tenantId);
-    const lifecycleResponse = await stub.fetch(new Request(`http://space/custom-models/${encodeURIComponent(body.model!)}/lifecycle?space_id=${encodeURIComponent(spaceId)}`, {
+    const lifecycleResponse = await stub.fetch(await upgradeInternalRequest(new Request(`http://space/custom-models/${encodeURIComponent(body.model!)}/lifecycle?space_id=${encodeURIComponent(spaceId)}`, {
       headers: await spaceModelInternalHeaders(c.env.PLATFORM_SECRET, owned.tenantId),
-    }));
+    }), c.env.PLATFORM_SECRET));
 
     if (!lifecycleResponse.ok) return c.json({ error_code: "adapter_lifecycle_unavailable" }, 503);
     const lifecycle = await lifecycleResponse.json<{ status?: string }>();
@@ -10811,9 +10811,9 @@ app.all("/spaces/:spaceId/push-notifications", async (c) => {
       return c.json({ error_code: "invalid_request_body" }, 400);
     }
   }
-  const response = await c.env.NOTIFICATIONS_WORKER.fetch(new Request(`http://notifications-worker${path}`, {
+  const response = await c.env.NOTIFICATIONS_WORKER.fetch(await upgradeInternalRequest(new Request(`http://notifications-worker${path}`, {
     method: c.req.method, headers, ...(body ? { body } : {}),
-  }));
+  }), c.env.PLATFORM_SECRET));
   // Push not configured upstream (no VAPID key) is reported as a normal 200 for the config probe.
   if (c.req.method === "GET" && response.status === 503) return c.json({ enabled: false, configured: false });
   return new Response(response.body, { status: response.status, headers: { "content-type": "application/json" } });
@@ -11021,9 +11021,9 @@ app.post("/internal/builder-api-keys/verify", async c => {
     .bind(keyHash).first<{ tenant_id: string }>();
   if (!row) return c.json({ valid: false });
   const stub = await builderAccountDoStub(c.env, row.tenant_id);
-  const response = await stub.fetch(new Request("http://builder-account/api-keys/verify", {
+  const response = await stub.fetch(await upgradeInternalRequest(new Request("http://builder-account/api-keys/verify", {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: body.key }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   const verified = await response.json<{ valid?: boolean; scopes?: string[] }>().catch((): { valid?: boolean; scopes?: string[] } => ({}));
   return verified.valid === true ? c.json({ valid: true, tenant_id: row.tenant_id, scopes: verified.scopes ?? [] }) : c.json({ valid: false });
 });
@@ -12525,7 +12525,7 @@ app.get("/spaces/:spaceId/product-users/me/export", async (c) => {
   if (!isProductUserBillingStatusExport(billingStatus)) return c.json({ error_code: "billing_status_export_invalid" }, 502);
   if (billingStatus.purchase_history.has_more) return c.json({ error_code: "billing_purchase_history_limit_exceeded" }, 413);
   const stub = await productUserDoStub(c.env, root.id, userId, root.tenant_id);
-  const response = await stub.fetch(new Request("http://do/export"));
+  const response = await stub.fetch(await upgradeInternalRequest(new Request("http://do/export"), c.env.PLATFORM_SECRET));
   if (!response.ok) return c.json({ error_code: "data_export_unavailable" }, 502);
   const exportSpaces = await productUserMicroAppErasureSpaces(c.env, tenantId, root.id, spaceId);
   if (!exportSpaces) return c.json({ error_code: "micro_app_data_export_scope_unavailable" }, 502);
@@ -12720,7 +12720,7 @@ async function eraseProductUserSpaceDataAcrossProduct(env: Env, tenantId: string
     // G-AO31 is an existing idempotent SpaceDO operation. Run it even when actor cleanup is
     // pending so the account-level retry can make progress on every independent store.
     try {
-      const response = await stub.fetch(new Request(`http://space-do/me/data?user_id=${encodeURIComponent(userId)}`, { method: "DELETE" }));
+      const response = await stub.fetch(await upgradeInternalRequest(new Request(`http://space-do/me/data?user_id=${encodeURIComponent(userId)}`, { method: "DELETE" }), env.PLATFORM_SECRET));
       const result = await readBoundedResponseJson<{ erased?: unknown }>(response, 16 * 1024).catch(() => null);
       if (!response.ok || result?.erased !== true) {
         spacePending = true;
