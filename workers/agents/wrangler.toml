@@ -465,7 +465,7 @@ MANAGED_EXECUTION_PIPELINE_ENABLED = "false"
 PROVIDER_EVENT_MODULE_ENABLED = "false"
 WORKER_BRANCH_RETENTION_ENABLED = "false"
 RUN_LOG_RETENTION_ENABLED = "false"
-UNIFIED_WORKSPACE_ENABLED = "true"
+UNIFIED_WORKSPACE_ENABLED = "false"
 # Owner-approved 2026-12-11 for the D08.8 item 9 / NPR6 staging proof only: $0.05 and 12 requests per
 # run, day and campaign; GLM 5.3 Flash only; Part 14.3 planning price limits. Switched back to "false"
 # on 2026-12-14 after NPR6 passed, as that approval asked. Staging spend is tracked in the QA spend ledger.
