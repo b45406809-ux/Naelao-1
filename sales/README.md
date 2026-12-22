@@ -19,3 +19,14 @@ Agents research and draft only. A human approves and sends every message.
   `public/pack.js`); nothing about the prospect is stored in the repo or on the server.
 - `node sales/restaurant-demo/tools/links.mjs <pack.json>... [--opts opts.json]` prints the same
   links locally. Live answers keep the Worker's caps in `worker/wrangler.toml`.
+
+## Law firm intake demo (`lawfirm-demo/`)
+
+- A scripted, fictional after-hours intake demo for a family law firm (2026-12-22), deployed by
+  `.github/workflows/lawfirm-demo-pages.yml` to the Pages project `naelao-lawfirm-demo`
+  (naelao-lawfirm-demo.pages.dev). No Worker, no model calls.
+- "Play the night" runs three enquiries (urgent custody, an out-of-scope tenancy question that is
+  referred, a time-sensitive will) onto the team's intake board. Visitors can also type questions;
+  answers come from keyword matching and never give legal advice.
+- Personalise with `?firm=&short=&lawyer=&fee=`, for example
+  `?firm=Smith%20Family%20Law&lawyer=Jane%20Smith&fee=%24200`.
