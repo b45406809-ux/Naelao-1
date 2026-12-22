@@ -85,6 +85,9 @@ describe("Desk-Drop atomic desktop broker", () => {
     expect((await h.redeem(undefined, cookie)).status).toBe(410);
     const huge = await h.app.request("/desk-drop/challenge", { method: "POST", body: JSON.stringify({ productId: "x".repeat(2000) }) }, h.env);
     expect(huge.status).toBe(413);
+    const start = () => h.app.request("/desk-drop/challenge", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ productId: "space" }) }, h.env);
+    for (let i = 0; i < 120; i += 1) await start();
+    expect((await start()).status).toBe(429);
     h.db.db.close();
   });
 });

@@ -4257,4 +4257,6 @@ Prepared an isolated branch `codex/w2-d01-review` from exact fetched base `3e773
 - D15-02 (2026-12-22): the reference model now covers branch and merge (500 seeded merges; applies or refuses as the model says, retries are idempotent). Text auto-merge stays with its own unit tests.
 - D02.W6 (2026-12-22): closed; J2.3 passed on the deployed staging shell with a browser-mocked second Space (the QA account cannot create one: unverified email). The sidebar approvals badge counts all Spaces by design.
 - Leaf ledger synced: W2 30 closed, 17 partial, 2 blocked (D14-17 owner ruling, D14-18 owner CF token), 0 open.
+- D15-04 (2026-12-22): per-product cap added (120 new sign-ins per minute). Ruling: 120, not the spec's proposed 10 — one product serves every user of that shell, so 10 would let one caller block sign-in for all — more waiting rows under attack.
+- Ruling: D15-10 restore stays unwired — the coordinator's revision restore rewrites `main`, while restores must target staging; wiring a button needs a staging-targeted restore first — users cannot restore from the timeline yet.
 

@@ -27,6 +27,8 @@ async function insertTicket(env: Env, tokenHash: string, tenantId: string, body:
   await env.PLATFORM_DB.prepare("INSERT INTO desk_drop_tickets (token_hash, tenant_id, space_id, user_id, project_id, expires_at, destination) VALUES (?, ?, ?, ?, ?, ?, ?)")
     .bind(tokenHash, tenantId, body.spaceId, userId, body.projectId ?? null, expiresAt, body.destination === "approvals" ? "approvals" : "dashboard").run();
 }
+/** D15.M5.1 per-product cap: bounds waiting sign-ins without letting one caller's limit stop everyone. */
+const CHALLENGES_PER_PRODUCT_PER_MINUTE = 120;
 export function registerDeskDropRoutes<T extends Env>(app: Hono<{ Bindings: T }>, broker: Broker) {
   const challengeCookie = "__Host-naelao-desk-challenge";
   const readChallengeProof = (cookie: string | undefined) => cookie?.split(";").map(v => v.trim()).find(v => v.startsWith(`${challengeCookie}=`))?.slice(challengeCookie.length + 1);
@@ -40,6 +42,10 @@ export function registerDeskDropRoutes<T extends Env>(app: Hono<{ Bindings: T }>
     const id = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
     const proof = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, "0")).join("");
     await c.env.PLATFORM_DB.prepare("DELETE FROM desk_drop_challenges WHERE expires_at <= ?").bind(Date.now()).run();
+    // A challenge lives 90s, so more than 30s left means it was created in the last minute.
+    const recent = await c.env.PLATFORM_DB.prepare("SELECT COUNT(*) AS count FROM desk_drop_challenges WHERE product_id = ? AND expires_at > ?")
+      .bind(productId, Date.now() + 30_000).first<{ count: number }>();
+    if ((recent?.count ?? 0) >= CHALLENGES_PER_PRODUCT_PER_MINUTE) return c.json({ error_code: "rate_limited" }, 429);
     await c.env.PLATFORM_DB.prepare("INSERT INTO desk_drop_challenges (id, proof_hash, product_id, expires_at, requester_label) VALUES (?, ?, ?, ?, ?)")
       .bind(id, await digest(proof), productId, Date.now() + 90_000, requesterLabel(c.req.header("user-agent") ?? "", c.req.header("cf-ipcountry") ?? "")).run();
     c.header("Set-Cookie", `${challengeCookie}=${proof}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=90`);
