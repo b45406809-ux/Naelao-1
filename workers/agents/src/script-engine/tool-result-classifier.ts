@@ -1,7 +1,7 @@
 import { detectDisguisedInjection } from "@naelao/moderation";
 
-/** D14.M4.2: the pattern check decides what it can; a model judge reads only text that looks like it is
- *  talking to the agent. Behind TOOL_RESULT_CLASSIFIER_ENABLED, off by default. */
+/** D14.M4.2: the pattern check decides what it can; a model judge reads the rest, starting from the parts
+ *  that look like they are talking to the agent. Behind TOOL_RESULT_CLASSIFIER_ENABLED, off by default. */
 export type InjectionJudge = (prompt: string) => Promise<string>;
 export type ToolResultVerdict = { flagged: boolean; by: "pattern" | "judge" | "none" | "judge_unavailable" };
 
@@ -35,8 +35,9 @@ export function judgePrompt(excerpt: string): string {
 
 export async function classifyToolResult(text: string, judge: InjectionJudge): Promise<ToolResultVerdict> {
   if (detectDisguisedInjection(text)) return { flagged: true, by: "pattern" };
-  const excerpt = suspiciousExcerpt(text);
-  if (!excerpt) return { flagged: false, by: "none" };
+  // A cue list alone missed most unfamiliar attacks, so text with no cue is judged from its start.
+  const excerpt = suspiciousExcerpt(text) || text.replace(INVISIBLE, "").trim().slice(0, MAX_JUDGED);
+  if (!/\p{L}{3}/u.test(excerpt)) return { flagged: false, by: "none" };
   try {
     const answer = (await judge(judgePrompt(excerpt))).trim().toUpperCase();
     if (answer.startsWith("INJECTION")) return { flagged: true, by: "judge" };
