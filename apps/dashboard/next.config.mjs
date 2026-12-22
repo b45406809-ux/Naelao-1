@@ -9,6 +9,8 @@ const nextConfig = {
   reactStrictMode: true,
   // D01.M3.1: the builder dashboard loads only its own code and is never framed.
   async headers() {
+    // The API origin this build calls, which in local and test runs is plain http.
+    const apiOrigin = new URL(process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8787').origin;
     const policy = [
       "default-src 'self'",
       // Next's inline hydration scripts need 'unsafe-inline' until they carry a nonce.
@@ -16,7 +18,7 @@ const nextConfig = {
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
-      `connect-src 'self' https: wss:${process.env.NODE_ENV === 'development' ? ' http://localhost:* ws://localhost:*' : ''}`,
+      `connect-src 'self' ${apiOrigin} https: wss:${process.env.NODE_ENV === 'development' ? ' ws://localhost:* ws://127.0.0.1:*' : ''}`,
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self'",

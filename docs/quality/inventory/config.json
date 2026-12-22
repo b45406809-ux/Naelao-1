@@ -442,7 +442,7 @@
     {"worker":"ws-gateway","scope":"top-level","kind":"var","name":"PLATFORM_APEX","class":"public","value":"naelao.com"}
   ],
   "frontend_build_vars": [
-    {"app":"dashboard","name":"NEXT_PUBLIC_API_URL","first_seen":"apps/dashboard/src/app/dashboard/page.tsx"},
+    {"app":"dashboard","name":"NEXT_PUBLIC_API_URL","first_seen":"apps/dashboard/next.config.mjs"},
     {"app":"dashboard","name":"NEXT_PUBLIC_SHELL_URL","first_seen":"apps/dashboard/src/lib/product-url.ts"},
     {"app":"marketplace-web","name":"NEXT_PUBLIC_API_URL","first_seen":"apps/marketplace-web/src/app/login/page.tsx"},
     {"app":"marketplace-web","name":"NEXT_PUBLIC_DASHBOARD_URL","first_seen":"apps/marketplace-web/src/app/layout.tsx"},
