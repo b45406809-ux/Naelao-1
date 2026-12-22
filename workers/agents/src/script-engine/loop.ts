@@ -1,3 +1,4 @@
+import { commandCarriesPrivateText, literalHosts } from "./egress-gate.js";
 import {isReadSafeOperation} from "./assistant-access.js";
 import { unquotedShellText } from "./shell-quote.js";
 import { validProviderUsage } from "@naelao/agent-sdk";
@@ -57,6 +58,8 @@ export const BASH_PLATFORM_COMMANDS_SUBJECT = "Bash.platform_commands";
 /** A shell curl that sends a body or uploads a file (D14-04). Gated like platform commands. */
 export const BASH_NETWORK_SUBJECT = "Bash.network";
 const CURL_BODY_FLAG = /(?:^|[\s;&|(])curl(?=\s)[^\n]*?(?:\s-[a-zA-Z]*[dFTX](?=[\s=]|$)|\s--(?:data|form|upload-file|json|request)\b)/;
+/** A curl that carries a credential needs the same answer as one that carries a body. */
+const CURL_CREDENTIAL_FLAG = /(?:^|[\s;&|(])curl(?=\s)[^\n]*?(?:\s-[a-zA-Z]*u(?=[\s=]|$)|\s--user\b|(?:\s-H|\s--header)[\s=]*["']?(?:authorization|cookie|x-api-key|api-key)\s*:)/i;
 /** Platform words that only read (or fetch public pages); everything else can act outside the sandbox. */
 const READ_ONLY_PLATFORM_WORDS = new Set(["fetch-md", "skill", "tool", "see", "lsp", "knowledge", "document", "attachment"]);
 
@@ -122,7 +125,7 @@ export function approvalSubjectForAction(
   // backslashes removed so that `ma''il` is read as `mail`.
   const words = commandWords ?? command.replace(/["'\\]/g, "").split(/[^A-Za-z0-9_.:-]+/).filter(Boolean);
   for (const word of words) if (gatedWord(word)) return { name: BASH_PLATFORM_COMMANDS_SUBJECT, params };
-  if (CURL_BODY_FLAG.test(command)) return { name: BASH_NETWORK_SUBJECT, params };
+  if (CURL_BODY_FLAG.test(command) || CURL_CREDENTIAL_FLAG.test(command)) return { name: BASH_NETWORK_SUBJECT, params };
   // A script whose words cannot be read may expand a variable into a command, or run a file it names
   // (`source x.sh`, `. ./x.sh`): nothing in the text shows what runs, so it is gated.
   if (commandWords === undefined && (/\$['"{A-Za-z_]/.test(command) || /(?:^|[;&|(\n]\s*)(?:source|\.)\s/.test(command))) {
@@ -960,12 +963,28 @@ export async function runScriptLoop(
     try { return await tools.run(name, params); }
     finally { if (previous) env.onToolOutput = previous; else delete env.onToolOutput; }
   };
+  /** `approvalSubjectForAction`, plus D14-05: a shell address carrying private text always asks. */
+  const subjectFor = async (name: string, params: Record<string, unknown>, steps: ReadonlyArray<{ output?: unknown }>) => {
+    const subject = approvalSubjectForAction(name, params, shellOperationNames);
+    const command = subject.params.commands ?? subject.params.command ?? subject.params.cmd;
+    if (subject.name !== "Bash" || typeof command !== "string") return subject;
+    const text = (value: unknown) => typeof value === "string" ? value : JSON.stringify(value) ?? "";
+    const sources = [
+      { label: "memory", text: opts.memoryContext ?? "" },
+      { label: "chat", text: [opts.conversation?.summary ?? "", ...(opts.conversation?.recent ?? []).map((m) => m.content), opts.goal].join("\n") },
+      ...steps.map((step) => ({ label: "tool result", text: text(step.output) })),
+    ];
+    const allowed = (await env.loadEgressPolicy?.())?.allowedHosts ?? [];
+    return commandCarriesPrivateText(command, sources, allowed) ? { name: BASH_NETWORK_SUBJECT, params: subject.params } : subject;
+  };
+
   const gateCurrentPolicy = async (name: string, params: Record<string, unknown>): Promise<GateOutcome> => {
     // A grant is scoped to one approved invocation and cannot survive the next gate.
     delete env.authorizeBlackboardPublication;
     delete env.authorizeBlackboardAction;
     delete env.consumeGroupGuestOwnerApproval;
     delete env.consumeAppGrantApproval;
+    delete env.approvedEgressHosts;
     if (opts.refreshApprovalPolicy) {
       try {
         const latest = await opts.refreshApprovalPolicy();
@@ -1011,6 +1030,11 @@ export async function runScriptLoop(
     if (!appGrantApproval && tools.isPlannerReadOnlyOperation?.(name) && !alwaysGatedActions.has(name)) return { verdict: "proceed" };
     const standingAllowed = appGrantApproval ? false : await checkStanding();
     const outcome: GateOutcome = standingAllowed ? { verdict:"proceed" } : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval);
+    // D14-04: the answer to a `Bash.network` request covers the hosts written in that command, this once.
+    if (name === BASH_NETWORK_SUBJECT && outcome.verdict === "proceed") {
+      const command = params.commands ?? params.command ?? params.cmd;
+      if (typeof command === "string") env.approvedEgressHosts = literalHosts(command);
+    }
     if (appGrantApproval && outcome.verdict === "proceed") {
       // One-use evidence for exactly this connector call; mcp-connector consumes it and only then
       // tells the hub the asks_first action was approved.
@@ -1256,7 +1280,7 @@ export async function runScriptLoop(
     case "L1": {
       const params = paramsFor(top!, opts.goal);
       // HITL gate before execution
-      const subject = approvalSubjectForAction(top!.name, params, shellOperationNames);
+      const subject = await subjectFor(top!.name, params, []);
       const gate = await gateCurrentPolicy(subject.name, subject.params);
       if (gate.verdict === "pending") return suspend(level, gate, subject.name, subject.params, opts.resumeSteps ?? []);
       if (gate.verdict === "denied") {
@@ -1312,7 +1336,7 @@ export async function runScriptLoop(
         if (await groupAuthorityRevoked()) return groupAuthorityRevokedResult();
         await tools.update(decision.name, { code: decision.code }, decision.reason);
         const params = paramsFor(top!, opts.goal);
-        const subject = approvalSubjectForAction(decision.name, params, shellOperationNames);
+        const subject = await subjectFor(decision.name, params, []);
         const gate = await gateCurrentPolicy(subject.name, subject.params);
         if (gate.verdict === "pending") return suspend(level, gate, subject.name, subject.params, opts.resumeSteps ?? []);
         if (gate.verdict === "denied") {
@@ -1433,7 +1457,7 @@ export async function runScriptLoop(
         }
         if (gate.verdict !== "proceed") continue;
         // A gated shell script is approved under its platform-commands subject but runs as Bash.
-        const result = await runOnce(evidence.actionName === BASH_PLATFORM_COMMANDS_SUBJECT ? "Bash" : evidence.actionName, actionParams);
+        const result = await runOnce(evidence.actionName === BASH_PLATFORM_COMMANDS_SUBJECT || evidence.actionName === BASH_NETWORK_SUBJECT ? "Bash" : evidence.actionName, actionParams);
         const outcome = { ok: result.ok, ...(result.output !== undefined ? { output: result.output } : {}), ...(result.error !== undefined ? { error: result.error } : {}) };
         attemptedCalls.set(`${evidence.actionName}:${stableStringify(actionParams)}`, outcome);
         priorSteps.push({ name: evidence.actionName, params: actionParams, ...outcome });
@@ -1866,7 +1890,7 @@ export async function runScriptLoop(
           }
 
           // HITL gate before execution
-          const subject = approvalSubjectForAction(decision.name, decision.params, shellOperationNames);
+          const subject = await subjectFor(decision.name, decision.params, priorSteps);
           const gate = await gateCurrentPolicy(subject.name, subject.params);
           if (gate.verdict === "pending") {
             // Park it and CARRY ON. Blocking the whole run here is what made an agent useless the

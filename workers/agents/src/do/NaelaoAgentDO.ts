@@ -177,7 +177,7 @@ import {
 } from "../script-engine/index.js";
 import { createTracer, generateTraceId, withTrace } from "@naelao/tracing";
 import { emitWorkflowReceiptCard, resolveOperatingMode, SystemOneDecisionClient, verifyCapabilityGrant, validateExtensionManifest, validateWidgetHostEvent, validateExtensionWidgetView, type WidgetHostEvent, type ExtensionWidgetView } from "@naelao/agent-sdk";
-import { applyDurableObjectJurisdiction, issueDelegationClaim, verifyDelegationClaim } from "@naelao/security";
+import { applyDurableObjectJurisdiction, issueDelegationClaim, verifyDelegationClaim, readSpaceEgressPolicy } from "@naelao/security";
 import { routeMentionsWithSentry } from "../script-engine/mention-router.js";
 import { GatewayReasoner, OpenRouterEmbedder } from "../script-engine/reasoner.js";
 import { readVisibleSpaceCoordinationFacts, renderSpaceCoordinationContext } from "../script-engine/prebuilt/space-coordination.js";
@@ -2227,6 +2227,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       justBashEnabled: (this.env as { JUST_BASH_ENABLED?: string }).JUST_BASH_ENABLED === "true",
       ...(this.env.SHELL_SQLITE ? { shellSqlite: this.env.SHELL_SQLITE } : {}),
       egressConnector: connect as unknown as import("@naelao/security").SocketConnector,
+      loadEgressPolicy: (() => {
+        let policy: ReturnType<typeof readSpaceEgressPolicy> | undefined;
+        const db = this.env.PLATFORM_DB;
+        return () => (policy ??= db ? readSpaceEgressPolicy(db, spaceId) : Promise.resolve({ allowedHosts: [] }));
+      })(),
       ...(templateMode ? { templateMode: resolveOperatingMode({ templateMode }).templateMode } : {}),
       platformSecret: this.env.PLATFORM_SECRET,
       ...(userId ? { userId } : {}),

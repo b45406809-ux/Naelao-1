@@ -1016,6 +1016,10 @@ export interface PlanState {
 export interface ScriptEngineEnv {
   /** Pinned socket factory for shell curl (D14-04). Absent means shell curl fails closed. */
   egressConnector?: import("@naelao/security").SocketConnector;
+  /** The Space's owner-written egress grants (D14.M3.2). Read once per run, on first use. */
+  loadEgressPolicy?: () => Promise<import("@naelao/security").SpaceEgressPolicy>;
+  /** Hosts covered by the `Bash.network` answer for the invocation that is about to run; cleared at every gate. */
+  approvedEgressHosts?: string[];
   /** `JUST_BASH_ENABLED === "true"`, resolved by the host. Tier 1 `Bash` then runs in the real just-bash interpreter
    * (heredocs, `mkdir -p`, full redirection, coreutils); anything it cannot run still escalates as before. */
   justBashEnabled?: boolean;

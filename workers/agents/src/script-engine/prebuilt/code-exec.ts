@@ -534,7 +534,13 @@ async function runBash(
         } } : {}),
         isPlatformCommand: (name) => ctx.commands?.has(name) ?? false,
         guard: async (path) => { assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path); },
-        ...(ctx.env.airGappedOnly ? {} : { egress: ctx.env.egressConnector ? createShellEgress({ connector: ctx.env.egressConnector }) : shellEgress }),
+        ...(ctx.env.airGappedOnly ? {} : { egress: ctx.env.egressConnector ? async (request: Request) => {
+          const space = await ctx.env.loadEgressPolicy?.();
+          return createShellEgress({ connector: ctx.env.egressConnector!, policy: {
+            allowedHosts: [...(space?.allowedHosts ?? []), ...(ctx.env.approvedEgressHosts ?? [])],
+            ...(space?.allowHttp ? { allowHttp: true } : {}),
+          } })(request);
+        } : shellEgress }),
         extensions: shellExtensions(ctx, fileCallbacks.write),
         onFallback: (reason) => console.warn(`[shell] just-bash fallback reason=${reason} runner=${Boolean(ctx.env.codeRunner)} scope=${ctx.env.workspaceFileScope !== undefined} sqlite=${Boolean(ctx.env.shellSqlite)}`),
       });

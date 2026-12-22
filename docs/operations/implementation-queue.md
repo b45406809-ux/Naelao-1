@@ -4239,3 +4239,9 @@ Prepared an isolated branch `codex/w2-d01-review` from exact fetched base `3e773
 - Still open: whether production has the private-chat history defect was not checked; a production deploy of the fix is the owner's call.
 - Outside changes seen: `f0f42a5bd` (law firm intake sales demo and its Pages deploy workflow, 2026-12-22); unrelated to the active plan, left alone.
 - Owner decision 2026-12-22: the private-chat history fix stays on staging; no production deploy.
+
+## W2 finishing pass (owner goal 2026-12-22: "figure it out finish w2")
+- D14-04/D14-05 wired (2026-12-22). Found: an approved `Bash.network` call was still refused (the shell's allowlist was always empty and the Space's `security.egress` grants were never read), and resume would have run a tool named `Bash.network`. Now: the run reads the Space grants, an approved request reaches the hosts written in that command once, bodies and credentials (`-u`, `-H Authorization|Cookie|X-Api-Key`) are gated, and a shell address carrying 24+ characters of private text, or built at run time, asks (`script-engine/egress-gate.ts`). Local tests only; the spec's T3 n=30 injection run and a staging check are not done.
+- Ruling: the taint check indexes the newest 400,000 characters of memory, chat and tool results, and skips a URL that already stands whole in them — the model did not build it — cost if wrong: text older than the bound is not matched.
+- Ruling: D14-05 gates shell commands only; browser navigation already asks by default — cost if wrong: a Space that trusts `browser.navigate` gets no taint check on it.
+
