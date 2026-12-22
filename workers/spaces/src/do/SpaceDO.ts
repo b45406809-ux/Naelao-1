@@ -29,7 +29,7 @@ import type {
   TriggerCondition,
   TriggerRule,
 } from "@naelao/events";
-import { broadcastSpaceEvent, mintInternalToken, parseBoundedInteger, verifyInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError, verifyInternalRequest } from "@naelao/http";
+import { broadcastSpaceEvent, mintInternalToken, parseBoundedInteger, verifyInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError, verifyInternalRequest, signInternalRequest } from "@naelao/http";
 import { verifyHmac } from "@naelao/crypto";
 import type { MessageRole } from "@naelao/types";
 import { DOGFOOD_EXTENSION_CATALOG, DOGFOOD_EXTENSIONS, decodeExtensionObjectBase64, digestExtensionManifest, EXTENSION_OBJECT_MAX_BYTES,
@@ -5603,11 +5603,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           if (!this.env.AGENTS_WORKER) return Response.json({ error_code: "archive_workspace_coordinator_unavailable", project_id: project.id }, { status: 503 });
           let response: Response;
           try {
-            response = await this.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workspaces/archive/export", {
-              method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
-                "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
+            response = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/archive/export", {
+              method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
               body: JSON.stringify({ scope: { tenantId, spaceId, projectId: project.id, jurisdiction } }),
-            }));
+            }), this.env.PLATFORM_SECRET));
           } catch {
             return Response.json({ error_code: "archive_workspace_coordinator_unavailable", project_id: project.id }, { status: 503 });
           }
@@ -5640,11 +5639,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
           let settingsResponse: Response;
           try {
-            settingsResponse = await this.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workspaces/archive/project-settings/export", {
-              method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
-                "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
+            settingsResponse = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/archive/project-settings/export", {
+              method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
               body: JSON.stringify({ scope: { tenantId, spaceId, projectId: project.id } }),
-            }));
+            }), this.env.PLATFORM_SECRET));
           } catch {
             return Response.json({ error_code: "archive_project_runtime_settings_unavailable", project_id: project.id }, { status: 503 });
           }
@@ -6264,11 +6262,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         for (const snapshot of projectRuntimeSettings) {
           let response: Response;
           try {
-            response = await this.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workspaces/archive/project-settings/restore", {
-              method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
-                "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
+            response = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/archive/project-settings/restore", {
+              method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
               body: JSON.stringify({ mode: "preview", scope: snapshot.scope, snapshot, actorId }),
-            }));
+            }), this.env.PLATFORM_SECRET));
           } catch { return Response.json({ error_code: "archive_project_runtime_settings_preview_unavailable", project_id: snapshot.scope.projectId }, { status: 503 }); }
           if (!response.ok) return Response.json({ error_code: "archive_project_runtime_settings_preview_failed", project_id: snapshot.scope.projectId, status: response.status }, { status: 503 });
           const result = await readBoundedResponseJson<{ preview?: { mainRuntimeProfile?: unknown; restartRecipes?: unknown } }>(response, 8 * 1024).catch(() => null);
@@ -6632,12 +6629,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         const restoreId = await sha256Hex(`space-archive-workspace-restore-v1\u0000${archiveId}\u0000${workspaceSnapshot.projectId}`);
         let response: Response;
         try {
-          response = await this.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workspaces/archive/restore", {
-            method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
-              "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
+          response = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/archive/restore", {
+            method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
             body: JSON.stringify({ spaceId, projectId: workspaceSnapshot.projectId, jurisdiction: workspaceSnapshot.jurisdiction,
               snapshot: workspaceSnapshot, restoreId }),
-          }));
+          }), this.env.PLATFORM_SECRET));
         } catch {
           const message = "archive_workspace_coordinator_unavailable";
           execute(sql, "UPDATE space_archive_restores SET status='partial',restored_object_count=?,last_error=? WHERE id=? AND tenant_id=? AND space_id=?", verifiedObjectCount, message, previewId, tenantId, spaceId);
@@ -6670,11 +6666,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         }
         let response: Response;
         try {
-          response = await this.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workspaces/archive/project-settings/restore", {
-            method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
-              "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
+          response = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/archive/project-settings/restore", {
+            method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
             body: JSON.stringify({ mode: "restore", scope: snapshot.scope, snapshot, actorId }),
-          }));
+          }), this.env.PLATFORM_SECRET));
         } catch {
           const message = "archive_project_runtime_settings_restore_unavailable";
           execute(sql, "UPDATE space_archive_restores SET status='partial',restored_object_count=?,last_error=? WHERE id=? AND tenant_id=? AND space_id=?", verifiedObjectCount, message, previewId, tenantId, spaceId);
@@ -8960,11 +8955,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
             entries.push({ path: file.path, sha256: file.contentHash, size: file.sizeBytes, executable: false, objectKey, contentType: file.contentType });
           }
           initializationAttemptedScopes.push(scope);
-          const response = await this.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workspaces/initialize", {
-            method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
-              "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
+          const response = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/initialize", {
+            method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
             body: JSON.stringify({ scope, entries }),
-          }));
+          }), this.env.PLATFORM_SECRET));
           if (!response.ok) throw new Error(`workspace_seed_initialize_failed:${response.status}`);
         }
       } else for (const file of preparedFiles) {
@@ -9033,11 +9027,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         if (this.env.SCRIPTS_R2 && stagedKeys.length) await Promise.allSettled(stagedKeys.map((key) => this.env.SCRIPTS_R2!.delete(key)));
         if (initializationAttemptedScopes.length && this.env.AGENTS_WORKER) {
           const rollbackPrefixes = initializationAttemptedScopes.map((scope) => `workspace-v1/${scope.tenantId}/${scope.spaceId}/${scope.projectId}/${scope.jurisdiction}/`);
-          const rollbackResults = await Promise.allSettled(initializationAttemptedScopes.map(async (scope) => this.env.AGENTS_WORKER!.fetch(new Request("http://agents-worker/internal/workspaces/erase", {
-            method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId,
-              "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, scope.tenantId) },
+          const rollbackResults = await Promise.allSettled(initializationAttemptedScopes.map(async (scope) => this.env.AGENTS_WORKER!.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/erase", {
+            method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId },
             body: JSON.stringify({ scope }),
-          }))));
+          }), this.env.PLATFORM_SECRET))));
           if (rollbackResults.some((result) => result.status === "rejected" || !result.value.ok)) console.error("workspace_seed_rollback_pending", {
             tenantId, spaceId: targetSpaceId, projectIds: initializationAttemptedScopes.map((scope) => scope.projectId),
           });

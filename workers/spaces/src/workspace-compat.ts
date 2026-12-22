@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 
 export type WorkspaceCompatEntry = {
   path: string;
@@ -50,12 +50,11 @@ export async function readWorkspaceCompat(input: {
 }): Promise<WorkspaceCompatRead> {
   if (!input.enabled && !input.verificationOnly && !input.enforcePolicy) return { kind: "legacy" };
   if (!input.agentsWorker) return input.enabled || input.verificationOnly || input.enforcePolicy ? { kind: "error", response: Response.json({ error_code: "workspace_coordinator_unavailable" }, { status: 503 }) } : { kind: "legacy" };
-  const response = await input.agentsWorker.fetch(new Request("http://agents-worker/internal/workspaces/compat-read", {
+  const response = await input.agentsWorker.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/compat-read", {
     method: "POST",
     headers: {
       "content-type": "application/json",
       "x-naelao-tenant-id": input.tenantId,
-      "x-naelao-internal-token": await mintInternalToken(input.platformSecret, input.tenantId),
     },
     body: JSON.stringify({
       scope: { tenantId: input.tenantId, spaceId: input.spaceId, projectId: input.projectId, jurisdiction: input.jurisdiction },
@@ -63,7 +62,7 @@ export async function readWorkspaceCompat(input: {
       branch: "main",
       ...(input.verificationOnly ? { verificationOnly: true } : {}),
     }),
-  }));
+  }), input.platformSecret));
   if (!response.ok) return { kind: "error", response };
   let body: { canonical?: boolean; head?: WorkspaceCompatHead; entries?: WorkspaceCompatEntry[] };
   try { body = await readBoundedResponseJson(response, 8 * 1024 * 1024) as typeof body; }

@@ -4,7 +4,7 @@ import type { NaelaoJwtClaims } from "@naelao/types";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { forbidden, unauthorized } from "./errors.js";
-import { isInternalTokenV2, verifyInternalTokenV2 } from "./internal-token-v2.js";
+import { isInternalTokenV2, mintInternalTokenV2, verifyInternalTokenV2 } from "./internal-token-v2.js";
 
 // Keep Context import used for module augmentation below
 type _CtxRef = Context;
@@ -140,6 +140,24 @@ export async function verifyInternalRequest(
     },
     secret
   );
+}
+
+/** D14-07: returns the request carrying a v2 token bound to its own method, path, identity headers and body.
+ *  The request needs x-naelao-tenant-id, and must not be changed or forwarded elsewhere after signing. */
+export async function signInternalRequest(request: Request, secret: string): Promise<Request> {
+  const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
+  if (!tenantId) throw new Error("internal_request_tenant_required");
+  const url = new URL(request.url);
+  const headers = new Headers(request.headers);
+  headers.set("x-naelao-internal-token", await mintInternalTokenV2(secret, {
+    tenantId,
+    userId: request.headers.get("x-naelao-user-id") ?? "",
+    role: request.headers.get("x-naelao-role") ?? "",
+    method: request.method,
+    path: url.pathname + url.search,
+    body: await request.clone().arrayBuffer(),
+  }));
+  return new Request(request, { headers });
 }
 
 // Rejects any request whose x-naelao-internal-token does not verify against its own

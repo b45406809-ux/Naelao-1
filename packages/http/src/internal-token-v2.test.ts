@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mintInternalTokenV2 } from "./internal-token-v2.js";
-import { mintInternalToken, verifyInternalRequest } from "./middleware.js";
+import { mintInternalToken, signInternalRequest, verifyInternalRequest } from "./middleware.js";
 
 
 describe("verifyInternalRequest (D14-07 dual accept)", () => {
@@ -26,5 +26,19 @@ describe("verifyInternalRequest (D14-07 dual accept)", () => {
     const old = new Request(url, { method: "POST", headers: await headers(await mintInternalToken("secret", "t1")) });
     expect(await verifyInternalRequest(old, "t1", "secret")).toBe(true);
     expect(await verifyInternalRequest(old, "t2", "secret")).toBe(false);
+  });
+});
+
+describe("signInternalRequest (D14-07)", () => {
+  it("binds identity and body, so a swapped role or body is refused", async () => {
+    const signed = await signInternalRequest(new Request("http://service/v1/things?x=1", {
+      method: "POST", headers: { "x-naelao-tenant-id": "t1", "x-naelao-role": "member" }, body: "{}",
+    }), "secret");
+    expect(await verifyInternalRequest(signed.clone(), "t1", "secret")).toBe(true);
+    const swapped = new Request(signed.clone(), { headers: { ...Object.fromEntries(signed.headers), "x-naelao-role": "owner" } });
+    expect(await verifyInternalRequest(swapped, "t1", "secret")).toBe(false);
+    const edited = new Request(signed.url, { method: "POST", headers: signed.headers, body: '{"a":1}' });
+    expect(await verifyInternalRequest(edited, "t1", "secret")).toBe(false);
+    expect(await signed.text()).toBe("{}");
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { verifyInternalToken } from "@naelao/http";
+import { verifyInternalRequest } from "@naelao/http";
 import { readWorkspaceCompat } from "./workspace-compat.js";
 
 const input = {
@@ -33,7 +33,8 @@ describe("unified workspace compatibility reads", () => {
     const fetch = vi.fn(async (request: Request) => {
       expect(new URL(request.url).pathname).toBe("/internal/workspaces/compat-read");
       expect(request.headers.get("x-naelao-tenant-id")).toBe("tenant");
-      expect(await verifyInternalToken(request.headers.get("x-naelao-internal-token"), "tenant", "test-secret")).toBe(true);
+      expect(request.headers.get("x-naelao-internal-token")).toMatch(/,v2=/);
+      expect(await verifyInternalRequest(request, "tenant", "test-secret")).toBe(true);
       expect(await request.json()).toMatchObject({ scope: { tenantId: "tenant", spaceId: "space", projectId: "project", jurisdiction: "global" }, branch: "main", path: "report.pdf" });
       return Response.json({ canonical: true, head: { branch: "main", revision: 4, updatedAt: "2026-11-08T00:00:00.000Z" }, entries: [
         { path: "report.pdf", sha256: "a".repeat(64), size: 4, executable: false, objectKey: `workspace-v1/tenant/space/project/global/content/${"a".repeat(64)}` },

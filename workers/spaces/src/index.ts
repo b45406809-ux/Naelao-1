@@ -22,7 +22,7 @@ import { persistBlackboardWakePolicy } from "./blackboard-wake-policy.js";
 import { createBlackboardRequestIfPublished, retireProjectCoordination, unpublishBlackboardProject } from "./project-coordination-retirement.js";
 import { Hono, type Context } from "hono";
 import { forwardSkillsDirectory } from "./skills-directory.js";
-import { errorResponse, requestId, notFound, requireInternalHmac, mintInternalToken, forbidden, mintLocalTunnelToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError, verifyQaSeedRequest, isQaLabTenant, verifyInternalRequest } from "@naelao/http";
+import { errorResponse, requestId, notFound, requireInternalHmac, mintInternalToken, forbidden, mintLocalTunnelToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError, verifyQaSeedRequest, isQaLabTenant, verifyInternalRequest, signInternalRequest } from "@naelao/http";
 import { readWorkspaceCompat } from "./workspace-compat.js";
 import { serveWorkspaceHistory } from "./workspace-versions.js";
 import { verifyWorkspaceDualRead } from "./workspace-dual-read.js";
@@ -7711,11 +7711,10 @@ app.post("/spaces/:spaceId/projects", async (c) => {
     const project = await res.clone().json<{ id: string; created?: boolean }>();
     if (project.created !== false) {
       const scope = { tenantId, spaceId, projectId: project.id, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" as const : "global" as const };
-      const initialized = await withTrace(c.env.AGENTS_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request("http://agents-worker/internal/workspaces/initialize", {
-        method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
-          "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+      const initialized = await withTrace(c.env.AGENTS_WORKER, traceparentFor(c.req.raw.headers)).fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/initialize", {
+        method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
         body: JSON.stringify({ scope, entries: [] }),
-      })).catch(() => null);
+      }), c.env.PLATFORM_SECRET)).catch(() => null);
       if (!initialized?.ok) console.warn(JSON.stringify({ event: "workspace_head_not_initialized", status: initialized?.status ?? 0 }));
     }
   }
@@ -7885,11 +7884,11 @@ app.get("/spaces/:spaceId/projects/:projectId/workspace/history", async (c) => {
   const scope = { tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" as const : "global" as const };
   return serveWorkspaceHistory(new URL(c.req.url).searchParams, {
     enabled: c.env.WORKSPACE_VERSIONS_ENABLED === "true",
-    fetchHistory: async (query) => c.env.AGENTS_WORKER!.fetch(new Request("http://agents-worker/internal/workspaces/history", {
+    fetchHistory: async (query) => c.env.AGENTS_WORKER!.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/history", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
       body: JSON.stringify({ scope, ...query }),
-    })),
+    }), c.env.PLATFORM_SECRET)),
   });
 });
 // D15.M1.6: restore one file to how it was at an earlier revision. Admins only, and only through checked publication.
@@ -7905,12 +7904,11 @@ app.post("/spaces/:spaceId/projects/:projectId/workspace/history/restore", async
   if (body?.confirm !== true || typeof body.restoreId !== "string") return c.json({ error_code: "invalid_workspace_restore_request" }, 400);
   const access = await forwardToSpaceDO(await spaceDoStub(c.env, spaceId, identity.tenantId), `/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
   if (!access.ok) return c.json({ error_code: access.status === 404 ? "project_not_found" : "project_forbidden" }, access.status === 404 ? 404 : 403);
-  const response = await withTrace(c.env.AGENTS_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request("http://agents-worker/internal/workspaces/file-restore", {
-    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
-      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
+  const response = await withTrace(c.env.AGENTS_WORKER, traceparentFor(c.req.raw.headers)).fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/file-restore", {
+    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId },
     body: JSON.stringify({ scope: { tenantId: identity.tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" : "global" },
       actorId: identity.userId, path: body.path, revision: body.revision, expectedHash: body.expectedHash, idempotencyKey: body.restoreId }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 });
 app.use("/spaces/:spaceId/projects/:projectId/workspace/files", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
@@ -8025,10 +8023,9 @@ app.get("/spaces/:spaceId/projects/:projectId/workspace/migrate", async c => {
   const scope = { tenantId: identity.tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" as const : "global" as const };
   const access = await forwardToSpaceDO(await spaceDoStub(c.env, spaceId, identity.tenantId), `/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
   if (!access.ok) return c.json({ error_code: access.status === 404 ? "project_not_found" : "project_forbidden" }, access.status === 404 ? 404 : 403);
-  const response = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workspaces/migration-status", {
-    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
-      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) }, body: JSON.stringify({ scope }),
-  }));
+  const response = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/migration-status", {
+    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId }, body: JSON.stringify({ scope }),
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 });
 app.post("/spaces/:spaceId/projects/:projectId/workspace/migrate", async (c) => {
@@ -8050,11 +8047,10 @@ app.post("/spaces/:spaceId/projects/:projectId/workspace/migrate", async (c) => 
   const scope = { tenantId: identity.tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" as const : "global" as const };
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(scope)));
   const migrationId = `project-migration-${[...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, "0")).join("").slice(0, 40)}`;
-  const response = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workspaces/migrate-existing-project", {
-    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
-      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
+  const response = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/migrate-existing-project", {
+    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId },
     body: JSON.stringify({ scope, migrationId, ...(migrationRequest.branchNames !== undefined ? { branchNames: migrationRequest.branchNames } : {}) }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 });
 
@@ -8072,11 +8068,10 @@ app.post("/spaces/:spaceId/projects/:projectId/workspace/repair", async c => {
   const access = await forwardToSpaceDO(await spaceDoStub(c.env, spaceId, identity.tenantId), `/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
   if (!access.ok) return c.json({ error_code: access.status === 404 ? "project_not_found" : "project_forbidden" }, access.status === 404 ? 404 : 403);
   const scope = { tenantId: identity.tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" as const : "global" as const };
-  const response = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workspaces/migration-repair", {
-    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
-      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
+  const response = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/migration-repair", {
+    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId },
     body: JSON.stringify({ scope, migrationId: request.migrationId }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 });
 
@@ -8095,11 +8090,10 @@ app.post("/spaces/:spaceId/projects/:projectId/workspace/cutover", async c => {
   const access = await forwardToSpaceDO(await spaceDoStub(c.env, spaceId, identity.tenantId), `/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
   if (!access.ok) return c.json({ error_code: access.status === 404 ? "project_not_found" : "project_forbidden" }, access.status === 404 ? 404 : 403);
   const scope = { tenantId: identity.tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" as const : "global" as const };
-  const response = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workspaces/migration-cutover", {
-    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
-      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
+  const response = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/migration-cutover", {
+    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId },
     body: JSON.stringify({ scope, migrationId: request.migrationId, rollbackWindowMs: request.rollbackWindowMs }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 });
 
@@ -8117,10 +8111,9 @@ app.post("/spaces/:spaceId/projects/:projectId/workspace/cleanup-alias", async c
   const access = await forwardToSpaceDO(await spaceDoStub(c.env, spaceId, identity.tenantId), `/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
   if (!access.ok) return c.json({ error_code: access.status === 404 ? "project_not_found" : "project_forbidden" }, access.status === 404 ? 404 : 403);
   const scope = { tenantId: identity.tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" as const : "global" as const };
-  const response = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workspaces/retire-alias", {
-    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
-      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) }, body: JSON.stringify({ scope, migrationId: request.migrationId }),
-  }));
+  const response = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/retire-alias", {
+    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId }, body: JSON.stringify({ scope, migrationId: request.migrationId }),
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 });
 
@@ -8140,12 +8133,11 @@ app.post("/spaces/:spaceId/projects/:projectId/workspace/restore", async c => {
   const access = await forwardToSpaceDO(await spaceDoStub(c.env, spaceId, identity.tenantId), `/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
   if (!access.ok) return c.json({ error_code: access.status === 404 ? "project_not_found" : "project_forbidden" }, access.status === 404 ? 404 : 403);
   const scope = { tenantId: identity.tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" as const : "global" as const };
-  const response = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workspaces/migration-restore", {
-    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
-      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
+  const response = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/migration-restore", {
+    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId },
     body: JSON.stringify({ scope, confirm: true, restoreId: restoreRequest.restoreId,
       ...(restoreRequest.expectedHeads !== undefined ? { expectedHeads: restoreRequest.expectedHeads } : {}) }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 });
 
@@ -8195,13 +8187,12 @@ app.post("/spaces/:spaceId/projects/:projectId/workflows/plan", async c => {
     for (let offset = 0; offset < sourceBytes.length; offset += 0x8000) binary += String.fromCharCode(...sourceBytes.subarray(offset, offset + 0x8000));
     const suppliedKey = c.req.header("idempotency-key") ?? "";
     const idempotencyKey = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(suppliedKey) ? suppliedKey : crypto.randomUUID();
-    const published = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workspaces/checked-publish", {
-      method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
-        "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
+    const published = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/checked-publish", {
+      method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId },
       body: JSON.stringify({ scope: { tenantId: identity.tenantId, spaceId, projectId,
         jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" : "global" }, actorId: identity.userId, path: relative,
         expectedHash: null, contentBase64: btoa(binary), idempotencyKey }),
-    }));
+    }), c.env.PLATFORM_SECRET));
     if (!published.ok) return new Response(published.body, { status: published.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
     const publication = await published.json<{ publication?: { revision?: number; status?: string } }>();
     return c.json({ saved: true, path: relative, digest: compiled.digest, bytes: compiled.bytes,
@@ -8211,12 +8202,11 @@ app.post("/spaces/:spaceId/projects/:projectId/workflows/plan", async c => {
   let binary = "";
   for (let offset = 0; offset < sourceBytes.length; offset += 0x8000) binary += String.fromCharCode(...sourceBytes.subarray(offset, offset + 0x8000));
   const legacyScope = { tenantId: identity.tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" as const : "global" as const };
-  const legacySaved = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workspaces/legacy-write", {
-    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
-      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
+  const legacySaved = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/legacy-write", {
+    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId },
     body: JSON.stringify({ scope: legacyScope, actorId: identity.userId, path: relative, expectedHash: null, contentBase64: btoa(binary),
       contentType: "text/typescript; charset=utf-8", idempotencyKey: `workflow:${projectId}:${compiled.digest}` }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   if (legacySaved.status === 409) return c.json({ error_code: "workflow_plan_draft_exists", message: "Choose a new workflow name to preserve the existing draft." }, 409);
   if (!legacySaved.ok) return new Response(legacySaved.body, { status: legacySaved.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
   return c.json({ saved: true, path: relative, digest: compiled.digest, bytes: compiled.bytes });
@@ -8418,11 +8408,10 @@ app.delete("/spaces/:spaceId/projects/:projectId", async c => {
   }
   if (!c.env.AGENTS_WORKER) return c.json({ error_code: "project_workspace_cleanup_unavailable", archived: true }, 503);
   const scope = { tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" as const : "global" as const };
-  const cleanup = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workspaces/delete-project", {
-    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
-      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+  const cleanup = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/delete-project", {
+    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
     body: JSON.stringify({ scope, confirm: true, ...(typeof body.cursor === "string" ? { cursor: body.cursor } : {}) }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   const result = await cleanup.json().catch(() => ({ error_code: "project_workspace_cleanup_unavailable" }));
   return Response.json({ ...(result && typeof result === "object" ? result as Record<string, unknown> : { error_code: "project_workspace_cleanup_unavailable" }), archived: true }, {
     status: cleanup.status, headers: { "cache-control": "no-store" },
