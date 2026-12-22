@@ -80,7 +80,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return <div className="min-h-screen flex items-center justify-center p-6">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold text-gray-900">Naelao team access required</h1>
-        <p className="text-sm text-gray-500 mt-2">This dashboard is reserved for the Naelao team.</p>
+        <p className="text-sm text-gray-600 mt-2">This dashboard is reserved for the Naelao team.</p>
         <button type="button" disabled={loggingOut} onClick={() => void handleLogout()} className="mt-5 px-4 py-2 rounded-lg border border-gray-200 text-sm disabled:opacity-50">{loggingOut ? "Logging out…" : "Log out"}</button>
         {logoutError && <p role="alert" className="mt-3 text-sm text-red-700">{logoutError}</p>}
       </div>

@@ -132,7 +132,7 @@ export default function SettingsPage() {
     <div className="max-w-3xl mx-auto space-y-6">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
-        <p className="text-gray-500 mt-1">
+        <p className="text-gray-600 mt-1">
           Manage your account preferences and API access
         </p>
       </div>
@@ -190,7 +190,7 @@ export default function SettingsPage() {
             <h3 className="text-sm font-semibold text-gray-900">Recent billing notice attempts</h3>
             <p className="text-xs text-gray-500 mt-1">This shows provider request outcomes. Provider acceptance does not confirm inbox delivery.</p>
             {dunningAttemptsLoading ? <p className="text-sm text-gray-500 mt-2">Loading recent attempts…</p> : <ul className="mt-2 space-y-2">
-              {dunningAttemptsError && <li role="status" className="text-sm text-gray-600">Attempt status is unavailable right now.</li>}
+              {dunningAttemptsError && <li className="text-sm text-gray-600"><span role="status">Attempt status is unavailable right now.</span></li>}
               {dunningAttempts.map((attempt) => <li key={attempt.notification_id} className="rounded-lg border border-gray-200 p-3 text-sm">
                 <p className="font-medium text-gray-900">
                   {attempt.accepted_at ? `Provider acceptance recorded ${new Date(attempt.accepted_at).toLocaleString()}` : attempt.provider_outcome === "provider_accepted" ? "Provider accepted request" : attempt.provider_outcome === "provider_rejected" ? `Provider rejected request${attempt.last_http_status ? ` (HTTP ${attempt.last_http_status})` : ""}` : "Provider request outcome is uncertain"}
@@ -204,7 +204,7 @@ export default function SettingsPage() {
             <h3 className="text-sm font-semibold text-gray-900">Recent notification outcomes</h3>
             <p className="text-xs text-gray-500 mt-1">Provider acceptance does not confirm delivery to a recipient. In-app acceptance means the notification was saved. Dead-lettered items exhausted the queue&apos;s configured retries. Ambiguous sends are held without automatic resend.</p>
             {notificationDeliveriesLoading ? <p className="text-sm text-gray-500 mt-2">Loading recent outcomes…</p> : <ul className="mt-2 space-y-2">
-              {notificationDeliveriesError && <li role="status" className="text-sm text-gray-600">Notification outcome status is unavailable right now.</li>}
+              {notificationDeliveriesError && <li className="text-sm text-gray-600"><span role="status">Notification outcome status is unavailable right now.</span></li>}
               {notificationDeliveries.map((item) => <li key={`${item.notification_id}:${item.channel}:${item.provider}`} className="rounded-lg border border-gray-200 p-3 text-sm">
                 <p className="font-medium text-gray-900">{item.channel.replace(/_/g, " ")} · {item.outcome === "persisted" ? "saved in app" : item.outcome.replace(/_/g, " ")}{item.last_http_status ? ` (HTTP ${item.last_http_status})` : ""}</p>
                 <p className="text-xs text-gray-500 mt-1">{item.provider} · {item.attempt_count} recorded attempt{item.attempt_count === 1 ? "" : "s"} · queue attempt {item.queue_attempts} · last attempted {new Date(item.last_attempt_at).toLocaleString()}</p>
