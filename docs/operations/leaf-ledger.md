@@ -9,7 +9,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
-| W2 | 49 | 33 | 15 | 1 | 0 | 0 | 67% |
+| W2 | 49 | 34 | 14 | 1 | 0 | 0 | 69% |
 | W3 | 32 | 4 | 6 | 0 | 0 | 22 | 12% |
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
@@ -17,7 +17,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 111 | 80 | 6 | 0 | 121 | 35% |
+| **All** | 318 | 112 | 79 | 6 | 0 | 121 | 35% |
 
 ## W1
 
@@ -107,7 +107,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D14-13 | D14 | 5706 | Split output moderation from injection regexes; benign reply corpus. |  | closed | outbound moderation split from injection patterns; benign and violating corpora |
 | D14-14 | D14 | 5707 | Structured limits evaluator plus revision linkage (owner decision 6). |  | closed | Space limits checked at the action gate before approval; owner-confirmed loosening with revisions; settings panel. Not covered: shell curl to payment APIs, channel replies; no staging run yet |
 | D14-15 | D14 | 5708 | RiskGuardDO |  | closed | trading behind a flag; immutable decisions; freeze/unfreeze |
-| D14-16 | D14 | 5710 | Tenant-predicate static check plus the SEC-TENANT staging suite. |  | partial | static ratchet (601 statements); SEC-TENANT staging suite and review open |
+| D14-16 | D14 | 5710 | Tenant-predicate static check plus the SEC-TENANT staging suite. |  | closed | static ratchet plus infra/scripts/sec-tenant-sweep.mjs; staging run 2026-12-22 found D-087, clean after the fix (82 reads, 612 writes) |
 | D14-17 | D14 | 5711 | Delete or wire dead primitives (`signGatekeeperToken`, `inspectAutomationCircuit`, `security-gateway`) |  | closed | owner ruling 2026-12-22: security-gateway and inspectAutomationCircuit deleted, signGatekeeperToken kept |
 | D14-18 | D14 | 5713 | Remove the account-wide CF token from the workflows staging worker |  | blocked | owner ruling 2026-12-22: keep the current account-wide token on staging while the waves close; make scoped tokens at the end |
 | D15-01 | D15 | 5909 | Checkpoint cleanup on every early return (delete content keys and intent) |  | closed | local |
