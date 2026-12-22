@@ -9,7 +9,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
-| W2 | 49 | 42 | 4 | 3 | 0 | 0 | 86% |
+| W2 | 49 | 43 | 3 | 3 | 0 | 0 | 88% |
 | W3 | 32 | 4 | 6 | 0 | 0 | 22 | 12% |
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
@@ -17,7 +17,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 120 | 69 | 8 | 0 | 121 | 38% |
+| **All** | 318 | 121 | 68 | 8 | 0 | 121 | 38% |
 
 ## W1
 
@@ -78,7 +78,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D01.W3 | D01 | 916 | Per-account login throttle (D1 counter or DO) for both populations |  | closed | local; Router throttle; outbox tests; fragment contract |
 | D01.W4 | D01 | 917 | Add tests for `builder-password-reset-outbox.ts` and auth routes (zero named tests today). |  | closed | local; Router throttle; outbox tests; fragment contract |
 | D01.W5 | D01 | 918 | Magic link token moved to URL fragment; shell login reads fragment |  | closed | local; Router throttle; outbox tests; fragment contract |
-| D01.W6 | D01 | 919 | Cookie session default for shell via `/api/naelao`; CSP on shell/dash/portal |  | partial | staging shell keeps product sessions in an HttpOnly cookie (browser check 2026-12-22: sign-in, six pages, sign-out); shell, dashboard and portal send a CSP. Open: dashboard and portal sessions still in browser storage; their inline scripts have no nonce; a live chat run under the cookie is unchecked; production owner-gated |
+| D01.W6 | D01 | 919 | Cookie session default for shell via `/api/naelao`; CSP on shell/dash/portal |  | closed | shell and team console keep sessions in HttpOnly cookies on staging (browser checks 2026-12-22: sign-in, pages, one chat reply, sign-out); shell, console and portal send a CSP. Exceptions: portal keeps browser storage (frozen, ruling R7); console and portal inline scripts have no nonce; cookie mode in production is owner-gated |
 | D01.W7 | D01 | 920 | TOTP 2FA (builders first) |  | closed | builder TOTP with backup codes as the recovery path (sign in or turn off with one), lockout, sign-in step, settings; staging API run and local axe run passed (2026-12-22); no email bypass by ruling |
 | D01.W8 | D01 | 921 | OIDC Google sign-in for product users (staging only until owner approves prod) |  | closed | Google sign-in on staging: button, sealed PKCE state, unproven passwords removed before linking; owner signed in for real and reported it working (2026-12-22). Production stays owner-gated |
 | D01.W9 | D01 | 923 | Unify hashers and reset/verify outbox into `packages/auth` |  | closed | one packages/auth hasher and one outbox module (envelope, recipient hash, lease, backoff) used by both workers; the two delivery state machines stay per table |
