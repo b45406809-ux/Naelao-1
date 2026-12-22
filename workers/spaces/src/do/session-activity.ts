@@ -42,6 +42,8 @@ export const PATH_MAX = 200;
 export const STALLED_AFTER_MS = 10 * 60_000;
 /** A finished row is kept this long. */
 export const FINISHED_RETENTION_MS = 24 * 60 * 60_000;
+/** An unfinished row untouched this long is dropped: its run crashed, or its approval (24 h) has long expired. */
+export const ABANDONED_RETENTION_MS = 2 * FINISHED_RETENTION_MS;
 export const BOARD_MAX_ROWS = 100;
 
 const SECRET_SHAPES = /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9]{36,}|\bxox[baprs]-[A-Za-z0-9-]{10,}|\bsk-(?:or-v1-|ant-)?[A-Za-z0-9_-]{32,}|\bnps_[A-Za-z0-9]{24,}/g;
@@ -156,11 +158,11 @@ export function clearSessionActivityBoard(sql: SqlStorage, boardKey: string): nu
   return n;
 }
 
-/** Drop finished rows past retention. Returns the number removed; bumps the revision once if any went. */
+/** Drop finished rows past retention, and abandoned unfinished ones. Returns the number removed; bumps the revision once if any went. */
 export function pruneSessionActivity(sql: SqlStorage, boardKey: string, now: number): number {
-  const stale = queryAll<{ session_id: string }>(sql, "SELECT session_id FROM session_activity WHERE board_key = ? AND state = 'finished' AND updated_at < ?", boardKey, now - FINISHED_RETENTION_MS);
+  const stale = queryAll<{ session_id: string }>(sql, "SELECT session_id FROM session_activity WHERE board_key = ? AND ((state = 'finished' AND updated_at < ?) OR updated_at < ?)", boardKey, now - FINISHED_RETENTION_MS, now - ABANDONED_RETENTION_MS);
   if (!stale.length) return 0;
-  execute(sql, "DELETE FROM session_activity WHERE board_key = ? AND state = 'finished' AND updated_at < ?", boardKey, now - FINISHED_RETENTION_MS);
+  execute(sql, "DELETE FROM session_activity WHERE board_key = ? AND ((state = 'finished' AND updated_at < ?) OR updated_at < ?)", boardKey, now - FINISHED_RETENTION_MS, now - ABANDONED_RETENTION_MS);
   bumpRevision(sql, boardKey);
   return stale.length;
 }

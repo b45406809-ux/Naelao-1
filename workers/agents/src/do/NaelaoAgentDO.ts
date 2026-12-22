@@ -8592,7 +8592,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // D07.P15.d.1: this session's row on the project (or bot) activity board. Best-effort, never awaited by the run.
     const boardOptions: BoardWriteOptions | null = !continuation && !isSubAgent && sessionId && this.env.SPACES_WORKER && tenantId
       ? { spacesWorker: this.env.SPACES_WORKER, platformSecret: this.env.PLATFORM_SECRET, mintInternalToken, spaceId, tenantId,
-          boardKey: projectId || agentId, sessionId, userId, trigger: body.context?.["trigger"], goal: body.goal,
+          boardKey: projectId || agentId, sessionId, userId, trigger: body.context?.["trigger"], goal: userGoal,
           roleRank: () => engineEnv.memoryRoleRank?.value ?? 0,
           ...(body.workspaceBranch ? { branch: body.workspaceBranch } : {}) }
       : null;
@@ -8602,7 +8602,6 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     } : null;
     let boardTrace: TraceStep[] | undefined;
     const boardRun = boardOptions ? createBoardRun(boardOptions) : null;
-    if (boardRun) this.keepAlive(boardRun.start());
     // D07.P14: this run supersedes any earlier run in the same chat session, so worker requests
     // an earlier run left parked can no longer resume into it and close now.
     if (!continuation && !isSubAgent && sessionId && this.env.HITL_APPROVAL_DO) {
@@ -9329,6 +9328,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     });
 
     let containerLifecycleTerminal: "blocked" | "completed" = "completed";
+    // Only a run that is actually executing gets a row; its `finally` below always closes it.
+    if (boardRun) this.keepAlive(boardRun.start());
     try {
       const maxStepsFromContext = body.context?.["max_steps"];
       const maxTokensFromContext = body.context?.["max_tokens"];

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
-import { FINISHED_RETENTION_MS, SESSION_ACTIVITY_MIGRATION_SQL, SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQL, STALLED_AFTER_MS, SESSION_ENDED_STATUSES, boardText, clearSessionActivityBoard, deleteSessionActivity, deleteSessionActivityEverywhere,
+import { ABANDONED_RETENTION_MS, FINISHED_RETENTION_MS, SESSION_ACTIVITY_MIGRATION_SQL, SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQL, STALLED_AFTER_MS, SESSION_ENDED_STATUSES, boardText, clearSessionActivityBoard, deleteSessionActivity, deleteSessionActivityEverywhere,
   deleteSessionActivityForOwner, listVisibleSessionActivity,
   parseSessionActivity, upsertSessionActivity } from "./session-activity.js";
 
@@ -39,6 +39,14 @@ describe("D07.P15.d.1 session activity board", () => {
     const sql = fresh();
     upsertSessionActivity(sql, "p1", write({ session_id: "hb", kind: "heartbeat", owner_user_id: null, goal_line: "Daily check" }), 1000);
     expect(listVisibleSessionActivity(sql, "p1", bob, 1000).rows[0]).toMatchObject({ kind: "heartbeat", goal_line: "Daily check" });
+  });
+
+  it("drops a crashed or long-expired parked row, later than finished ones", () => {
+    const sql = fresh();
+    upsertSessionActivity(sql, "p1", write({ session_id: "crashed", state: "running" }), 1000);
+    upsertSessionActivity(sql, "p1", write({ session_id: "waiting", state: "parked" }), 1000);
+    expect(listVisibleSessionActivity(sql, "p1", alice, 1000 + ABANDONED_RETENTION_MS).rows).toHaveLength(2);
+    expect(listVisibleSessionActivity(sql, "p1", alice, 1001 + ABANDONED_RETENTION_MS).rows).toEqual([]);
   });
 
   it("marks a silent running row as stalled and drops finished rows after retention", () => {
