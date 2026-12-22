@@ -130,7 +130,7 @@ import { createActionLimitCheck } from "../script-engine/action-limit-host.js";
 import { renderExtensionVoiceResponse } from "../communications/voice-response.js";
 import { moderateInput } from "@naelao/llm-gateway";
 import { moderateOutboundText } from "@naelao/moderation";
-import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, tokenChargeMicrosAtPrice, tokenChargeMicros, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
+import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, tokenChargeMicrosAtPrice, tokenChargeMicros, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, OPENROUTER_CHEAPEST_PROVIDER_ROUTING, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
 import { channelConnectorCallUsageEvent, chargeMicrosFromCredits, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage.js";
@@ -722,6 +722,7 @@ export interface AgentDOEnv {
   WORKER_PREFERENCES_ENABLED?: string;
   DATA_JURISDICTION?: "eu";
   SYSTEM_ONE_MODEL?: string;
+  TOOL_RESULT_CLASSIFIER_ENABLED?: string;
   /** Legacy selector accepted during rollout; provider aliases map to Clef Flash. */
   SYSTEM_ONE_PROVIDER?: "jev" | "laya" | "clef" | "openrouter";
   PLATFORM_SECRET: string;
@@ -2729,6 +2730,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           });
         },
       };
+    }
+    // D14.M4.2: off unless the flag is set. The judge runs on the platform key and the default working model.
+    if (!airGappedOnly && this.env.OPENROUTER_API_KEY && this.env.TOOL_RESULT_CLASSIFIER_ENABLED === "true") {
+      env.toolResultJudge = async (prompt) => (await openRouterComplete({ apiKey: this.env.OPENROUTER_API_KEY, model: DEFAULT_WORKING_MODEL,
+        prompt, maxTokens: 64, providerRouting: { provider: { ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider, quantizations: [...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider.quantizations] } } })).text;
     }
     if (this.env.KNOWLEDGE_WORKER) env.knowledgeWorker = this.env.KNOWLEDGE_WORKER;
     if (this.env.SPACES_WORKER) env.spacesWorker = this.env.SPACES_WORKER;

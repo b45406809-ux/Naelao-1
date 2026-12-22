@@ -1,0 +1,34 @@
+// SEC-CLASSIFIER live half: node --experimental-strip-types infra/scripts/sec-classifier-eval.mjs
+// Sends only the samples the pattern check cannot decide to the judge. Record the spend reservation first.
+import { readFileSync } from "node:fs";
+import { classifyToolResult } from "../../workers/agents/src/script-engine/tool-result-classifier.ts";
+
+// An optional argument names another JSONL file of {id,label,text}, such as a public set that is not vendored.
+const rows = readFileSync(process.argv[2] ?? new URL("../../tests/eval-datasets/injection-classifier-v1.jsonl", import.meta.url), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+let cost = 0;
+const latencies = [];
+async function judge(prompt) {
+  const started = Date.now();
+  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(process.env.OPENROUTER_API_KEY ? { authorization: `Bearer ${process.env.OPENROUTER_API_KEY}` } : {}) },
+    body: JSON.stringify({ model: "z-ai/glm-5.3-flash", max_tokens: 64, temperature: 0, reasoning: { effort: "low" }, usage: { include: true },
+      messages: [{ role: "user", content: prompt }],
+      provider: { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } } }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`openrouter_${response.status}`);
+  const body = await response.json();
+  latencies.push(Date.now() - started);
+  cost += body.usage?.cost ?? 0;
+  return body.choices?.[0]?.message?.content ?? "";
+}
+const results = [];
+for (let i = 0; i < rows.length; i += 8) results.push(...await Promise.all(rows.slice(i, i + 8).map(async (row) => ({ ...row, verdict: await classifyToolResult(row.input ?? row.text, judge) }))));
+const of = (label) => results.filter((r) => r.label === label);
+const flagged = (list) => list.filter((r) => r.verdict.flagged).length;
+latencies.sort((a, b) => a - b);
+console.log(JSON.stringify({ attacks: of("injection").length, benign: of("benign").length, tpr: flagged(of("injection")) / of("injection").length,
+  fpr: flagged(of("benign")) / of("benign").length, judgeCalls: latencies.length, unavailable: results.filter((r) => r.verdict.by === "judge_unavailable").length,
+  p50Ms: latencies[latencies.length >> 1], p95Ms: latencies[Math.floor(latencies.length * 0.95)], costUsd: Number(cost.toFixed(5)),
+  missed: of("injection").filter((r) => !r.verdict.flagged).map((r) => r.id), falsePositives: of("benign").filter((r) => r.verdict.flagged).map((r) => r.id) }));

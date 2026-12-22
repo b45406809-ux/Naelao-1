@@ -430,6 +430,7 @@ export interface AgentsEnv extends Cloudflare.Env {
   WORKSPACE_DUAL_READ_ENABLED?: string;
   OPENROUTER_API_KEY?: string;
   SYSTEM_ONE_MODEL?: string;
+  TOOL_RESULT_CLASSIFIER_ENABLED?: string;
   SYSTEM_ONE_PROVIDER?: "jev" | "laya" | "clef" | "openrouter";
   PLATFORM_SECRET: string;
   /** Test-environment-only mock LLM endpoint. NaelaoAgentDO ignores this binding outside ENVIRONMENT=test. */

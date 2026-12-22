@@ -1,4 +1,5 @@
 import { commandCarriesPrivateText, literalHosts } from "./egress-gate.js";
+import { classifyToolResult, QUARANTINED_RESULT } from "./tool-result-classifier.js";
 import { astCommandWords } from "./shell-ast-words.js";
 import {isReadSafeOperation} from "./assistant-access.js";
 import { unquotedShellText } from "./shell-quote.js";
@@ -1101,6 +1102,18 @@ export async function runScriptLoop(
     return outcome;
   };
   const runOnce = async (name: string, params: Record<string, unknown>): Promise<ScriptRunResult> => {
+    const result = await runLedgered(name, params);
+    const judge = env.toolResultJudge;
+    if (rehearsal || !judge || !result.ok || result.output === undefined) return result;
+    const text = typeof result.output === "string" ? result.output : JSON.stringify(result.output) ?? "";
+    const verdict = await classifyToolResult(text, judge);
+    if (verdict.by === "judge_unavailable") notes.push(`safety check unavailable for '${name}'; pattern check only`);
+    if (!verdict.flagged) return result;
+    notes.push(`safety check withheld the result of '${name}' (${verdict.by})`);
+    pushTrace({ phase: "verify", name, ok: false, detail: "result withheld: it contained instructions aimed at the agent" });
+    return { ...result, output: QUARANTINED_RESULT };
+  };
+  const runLedgered = async (name: string, params: Record<string, unknown>): Promise<ScriptRunResult> => {
     // No pipeline hooks, ledger lookups, claims or receipts: a rehearsal leaves no execution record.
     if (rehearsal) return invoke(name, params);
     const injected = await runBeforeStep(opts.pipeline, env.pipelineRuntime);
