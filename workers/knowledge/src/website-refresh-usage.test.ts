@@ -1,3 +1,4 @@
+import { verifyInternalRequest } from "@naelao/http";
 import { describe, expect, it, vi } from "vitest";
 import { flushWebsiteRefreshUsageOutbox } from "./website-refresh-usage.js";
 
@@ -31,7 +32,7 @@ describe("scheduled website refresh usage receipts", () => {
     const request = f.requests[0]!;
     expect(request.url).toBe("http://billing-worker/billing/usage");
     expect(request.headers.get("x-naelao-tenant-id")).toBe("tenant-a");
-    expect(request.headers.get("x-naelao-internal-token")).toMatch(/^t=\d+,v1=[a-f0-9]{64}$/);
+    expect(await verifyInternalRequest(request.clone(), "tenant-a", "usage-receipt-test-secret")).toBe(true);
     await expect(request.json()).resolves.toEqual({ schema_version: 2, event_type: "knowledge_website_refresh_invocation",
       quantity: 1, unit: "invocations", space_id: "space-a", project_id: "project-a", run_id: receipt.run_id,
       idempotency_key: receipt.idempotency_key });

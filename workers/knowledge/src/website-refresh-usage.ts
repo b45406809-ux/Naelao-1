@@ -1,4 +1,4 @@
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import { recordWebsiteRefreshUsageReceiptMetric } from "./retrieval-telemetry.js";
 
 interface UsageReceiptEnvironment {
@@ -31,7 +31,7 @@ export async function flushWebsiteRefreshUsageOutbox(env: UsageReceiptEnvironmen
     let errorCode: "billing_usage_unavailable" | "billing_usage_rejected" | null = null;
     try {
       const token = await mintInternalToken(env.PLATFORM_SECRET, receipt.tenant_id);
-      const response = await env.BILLING_WORKER.fetch(new Request("http://billing-worker/billing/usage", {
+      const response = await env.BILLING_WORKER.fetch(await signInternalRequest(new Request("http://billing-worker/billing/usage", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": receipt.tenant_id,
           "x-naelao-internal-token": token },
@@ -40,7 +40,7 @@ export async function flushWebsiteRefreshUsageOutbox(env: UsageReceiptEnvironmen
         body: JSON.stringify({ schema_version: 2, event_type: "knowledge_website_refresh_invocation", quantity: 1,
           unit: "invocations", space_id: receipt.space_id, project_id: receipt.project_id,
           run_id: receipt.run_id, idempotency_key: receipt.idempotency_key }),
-      }));
+      }), env.PLATFORM_SECRET));
       if (!response.ok) errorCode = "billing_usage_rejected";
     } catch {
       errorCode = "billing_usage_unavailable";

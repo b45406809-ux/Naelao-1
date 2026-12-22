@@ -1,4 +1,4 @@
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 
 export interface KnowledgeStorageUsageEnv {
   PLATFORM_SECRET: string;
@@ -19,7 +19,7 @@ export async function reportKnowledgeStorageWrite(
     || typeof operationId !== "string" || !operationId || operationId.length > 160) return;
   try {
     const token = await mintInternalToken(env.PLATFORM_SECRET, tenantId);
-    await env.BILLING_WORKER.fetch(new Request("http://billing-worker/billing/usage", {
+    await env.BILLING_WORKER.fetch(await signInternalRequest(new Request("http://billing-worker/billing/usage", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token },
       body: JSON.stringify({
@@ -28,7 +28,7 @@ export async function reportKnowledgeStorageWrite(
         idempotency_key: `knowledge-storage:${operationId}`, payer_kind: "unknown",
         decision: succeeded ? "allowed" : "failed",
       }),
-    }));
+    }), env.PLATFORM_SECRET));
   } catch {
     /* storage accounting is best effort and never fails an already written Knowledge document */
   }

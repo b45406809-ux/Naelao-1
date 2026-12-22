@@ -6,7 +6,7 @@
  * different Env shape), so this is a small standalone equivalent rather than a DO method.
  * Best-effort throughout — a reporting failure never fails the workflow step it's timing.
  */
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import { infraTimeToCredits, BILLING_CORE_RATE_CARD_VERSION, priceExtensionResourceUnits } from "@naelao/billing-core";
 import type { Env } from "../env.js";
 
@@ -41,14 +41,14 @@ export async function reportWorkflowResourceUsage(
     : meteringUnit === "job" ? "extension_resource_jobs" : "extension_resource_bytes";
   const unit = meteringUnit === "request" ? "invocations" : meteringUnit === "job" ? "units" : "bytes";
   const token = await mintInternalToken(env.PLATFORM_SECRET, tenantId);
-  const response = await env.BILLING_WORKER.fetch(new Request("http://billing-worker/billing/usage", {
+  const response = await env.BILLING_WORKER.fetch(await signInternalRequest(new Request("http://billing-worker/billing/usage", {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token },
     body: JSON.stringify({ event_type: eventType, quantity: meteredUnits, unit, schema_version: 2,
       space_id: spaceId, project_id: dimensions.projectId, installation_id: dimensions.installationId, run_id: dimensions.runId,
       ...(pricedInSettlement ? { rate_card_version: pricedInSettlement.priceVersion, priced_in_settlement: true, price_version: pricedInSettlement.priceVersion } : {}),
       idempotency_key: idempotencyKey }),
-  }));
+  }), env.PLATFORM_SECRET));
   if (!response.ok) throw new Error("workflow_resource_meter_failed:" + response.status);
 }
 
@@ -67,7 +67,7 @@ export async function reportWorkflowStepInfraUsage(
   if (!recordUsage) return credits;
   try {
     const token = await mintInternalToken(env.PLATFORM_SECRET, tenantId);
-    await env.BILLING_WORKER.fetch(new Request("http://billing-worker/billing/usage", {
+    await env.BILLING_WORKER.fetch(await signInternalRequest(new Request("http://billing-worker/billing/usage", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token },
       body: JSON.stringify({ event_type: "infra_credits", quantity: credits, unit: "credits", schema_version: 2,
@@ -78,7 +78,7 @@ export async function reportWorkflowStepInfraUsage(
         ...(dimensions.runId ? { run_id: dimensions.runId } : {}),
         ...(dimensions.originatorUserId ? { originator_user_id: dimensions.originatorUserId } : {}),
         payer_kind: "plan_quota", decision: "charged", idempotency_key: idempotencyKey }),
-    }));
+    }), env.PLATFORM_SECRET));
   } catch {
     /* best-effort — never fails the workflow step */
   }
@@ -98,7 +98,7 @@ export async function reserveWorkflowBudget(
   if (!credits || credits <= 0) return null;
   if (!env.BILLING_WORKER) throw new Error("workflow_budget_service_unavailable");
   const token = await mintInternalToken(env.PLATFORM_SECRET, tenantId);
-  const response = await env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/workflows/budget/reserve", {
+  const response = await env.BILLING_WORKER.fetch(await signInternalRequest(new Request("http://billing-worker/internal/workflows/budget/reserve", {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token },
     body: JSON.stringify({ reservation_id: workflowId, workflow_id: workflowId, space_id: spaceId, budget_key: budgetKey ?? `workflow:${workflowId}`, credits: Math.ceil(credits),
@@ -109,7 +109,7 @@ export async function reserveWorkflowBudget(
       ...(dimensions.runtimeTier ? { runtime_tier: dimensions.runtimeTier } : {}),
       ...(dimensions.originatorUserId ? { originator_user_id: dimensions.originatorUserId } : {}),
       ...(expiresAt ? { expires_at: new Date(expiresAt).toISOString() } : {}) }),
-  }));
+  }), env.PLATFORM_SECRET));
   if (!response.ok) throw new Error(`workflow budget reservation failed (${response.status})`);
   const body = await readBoundedResponseJson<{ reservation_id?: string }>(response, 64 * 1024);
   return body.reservation_id ?? workflowId;
@@ -124,11 +124,11 @@ export async function finalizeWorkflowBudget(
 ): Promise<void> {
   if (!env.BILLING_WORKER || !reservationId) return;
   const token = await mintInternalToken(env.PLATFORM_SECRET, tenantId);
-  const response = await env.BILLING_WORKER.fetch(new Request(`http://billing-worker/internal/workflows/budget/${action}`, {
+  const response = await env.BILLING_WORKER.fetch(await signInternalRequest(new Request(`http://billing-worker/internal/workflows/budget/${action}`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token },
     body: JSON.stringify({ reservation_id: reservationId, ...(action === "settle" && typeof usedCredits === "number" ? { quantity: Math.max(0, Math.ceil(usedCredits)) } : {}) }),
-  }));
+  }), env.PLATFORM_SECRET));
   if (!response.ok) throw new Error("workflow budget " + action + " failed (" + response.status + ")");
 }
 

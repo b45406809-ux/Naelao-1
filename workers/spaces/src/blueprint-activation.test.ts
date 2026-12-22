@@ -1,7 +1,7 @@
 import { validateBlueprintSetupSchema, type SpaceBlueprint } from "@naelao/agent-sdk";
 import { describe, expect, it } from "vitest";
 import worker, { blueprintRuntimeInstallability } from "./index.js";
-import { mintInternalToken, verifyInternalToken } from "@naelao/http";
+import { mintInternalToken, verifyInternalToken, verifyInternalRequest } from "@naelao/http";
 import { previewBlueprintActivation } from "./blueprint-activation.js";
 import { certifyStateDeltaArtifact } from "@naelao/security";
 
@@ -153,7 +153,7 @@ describe("Space Template activation preview", () => {
       expect(url.pathname).toBe("/blueprint-installations");
       expect(url.searchParams.get("tenant_id")).toBe("tenant-status");
       expect(url.searchParams.get("space_id")).toBe("space-status");
-      expect(await verifyInternalToken(request.headers.get("x-naelao-internal-token"), "tenant-status", secret)).toBe(true);
+      expect(await verifyInternalRequest(request, "tenant-status", secret)).toBe(true);
       return Response.json({ installations: [{ blueprint_id: "tpl-status", artifact_sha256: "a".repeat(64), listing_id: "listing-status",
         setup_schema_version: 2, setup_revision: 3, required_extension_ids: ["ext_support"], project_ids: ["project-a"], status: "installed",
         error_code: null, created_at: "2026-11-13T00:00:00.000Z", updated_at: "2026-11-13T00:01:00.000Z" }] });

@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
 import { digestExtensionManifest, validateExtensionManifest, type ExtensionManifest } from "@naelao/agent-sdk";
 import { getDOName, signHmac } from "@naelao/crypto";
-import { mintInternalToken, readBoundedRequestBytes, readBoundedResponseJson, requireInternalHmac } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, readBoundedResponseJson, requireInternalHmac, signInternalRequest } from "@naelao/http";
 import type { Env } from "../index.js";
 import { gadgetActorId } from "../do/MicroAppDO.js";
 import { resolveEndUserSpaceRole } from "../space-auth.js";
@@ -65,9 +65,9 @@ async function spaceStub(env: Env, tenantId: string, spaceId: string) {
 async function userErasureState(env: Env, tenantId: string, spaceId: string, userId: string): Promise<string | Response> {
   try {
     const query = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId });
-    const response = await (await spaceStub(env, tenantId, spaceId)).fetch(new Request(`http://space-do/product-user-micro-app-erasure?${query}`,
+    const response = await (await spaceStub(env, tenantId, spaceId)).fetch(await signInternalRequest(new Request(`http://space-do/product-user-micro-app-erasure?${query}`,
       { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId,
-        "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) } }));
+        "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) } }), env.PLATFORM_SECRET));
     const result = await readBoundedResponseJson<{ status?: unknown }>(response, 16 * 1024).catch(() => null);
     if (!response.ok || !result || !["none", "pending", "complete"].includes(String(result.status)))
       return Response.json({ error_code: "micro_app_erasure_status_unavailable" }, { status: 503 });
@@ -78,11 +78,11 @@ async function userErasureState(env: Env, tenantId: string, spaceId: string, use
 async function registerUserActor(env: Env, tenantId: string, spaceId: string, userId: string, ownerInstallationId: string,
   userInstallationId: string, extensionId: string, appId: string, gadgetScope: "USER_PRIVATE" | "SPACE_USER"): Promise<Response | null> {
   try {
-    const response = await (await spaceStub(env, tenantId, spaceId)).fetch(new Request("http://space-do/product-user-micro-app-actors/register", {
+    const response = await (await spaceStub(env, tenantId, spaceId)).fetch(await signInternalRequest(new Request("http://space-do/product-user-micro-app-actors/register", {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
       body: JSON.stringify({ spaceId, userId, ownerInstallationId, userInstallationId, extensionId, appId, gadgetScope }),
-    }));
+    }), env.PLATFORM_SECRET));
     return response.ok ? null : response;
   } catch { return Response.json({ error_code: "micro_app_actor_registry_unavailable" }, { status: 503 }); }
 }
@@ -102,11 +102,11 @@ async function userAppUninstallStatus(env: Env, tenantId: string, spaceId: strin
   try {
     const query = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId,
       owner_installation_id: ownerInstallationId, app_id: appId });
-    const response = await (await spaceStub(env, tenantId, spaceId)).fetch(new Request(
+    const response = await (await spaceStub(env, tenantId, spaceId)).fetch(await signInternalRequest(new Request(
       `http://space-do/product-user-micro-app-uninstall-status?${query}`, { headers: {
         "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
-      } }));
+      } }), env.PLATFORM_SECRET));
     const result = await readBoundedResponseJson<{ status?: unknown }>(response, 16 * 1024).catch(() => null);
     if (!response.ok || !result || !["none", "pending", "complete"].includes(String(result.status)))
       return Response.json({ error_code: "product_user_micro_app_uninstall_status_unavailable" }, { status: 503 });
@@ -253,10 +253,10 @@ async function activateUserGadget(env: Env, tenantId: string, spaceId: string, u
   const registered = await registerUserActor(env, tenantId, spaceId, userId, value.row.instance_id,
     installed.installationId, value.row.extension_id, value.appId, value.gadget.scope);
   if (registered) {
-    await stub.fetch(new Request("http://space-do/extension-installation/abort", { method: "POST",
+    await stub.fetch(await signInternalRequest(new Request("http://space-do/extension-installation/abort", { method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
-      body: JSON.stringify({ installationId: installed.installationId, tenantId, spaceId, scope: "SPACE_USER", userId }) })).catch(() => undefined);
+      body: JSON.stringify({ installationId: installed.installationId, tenantId, spaceId, scope: "SPACE_USER", userId }) }), env.PLATFORM_SECRET)).catch(() => undefined);
     return Response.json({ error_code: "micro_app_actor_registry_unavailable", status: registered.status },
       { status: registered.status === 410 ? 410 : 503 });
   }
@@ -266,10 +266,10 @@ async function activateUserGadget(env: Env, tenantId: string, spaceId: string, u
     headers: { "content-type": "application/json" }, body: JSON.stringify({ appId: value.appId, scope: value.gadget.scope,
       gadgetTier: 1, tenantId, spaceId, userId, defaultSchemaSql: value.gadget.schema, migrations: value.gadget.migrations,
       extensionInstallationId: installed.installationId, sourceGadgetId: value.gadget.id, html: artifact.html, releaseProof }) }));
-  const abort = async () => stub.fetch(new Request("http://space-do/extension-installation/abort", { method: "POST",
+  const abort = async () => stub.fetch(await signInternalRequest(new Request("http://space-do/extension-installation/abort", { method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
-    body: JSON.stringify({ installationId: installed.installationId, tenantId, spaceId, scope: "SPACE_USER", userId }) })).catch(() => undefined);
+    body: JSON.stringify({ installationId: installed.installationId, tenantId, spaceId, scope: "SPACE_USER", userId }) }), env.PLATFORM_SECRET)).catch(() => undefined);
   if (!initialized.ok) { await abort(); return Response.json({ error_code: "micro_app_user_actor_initialization_failed" }, { status: 503 }); }
   if (!await resolveEndUserSpaceRole(env.PLATFORM_DB, spaceId, userId, tenantId)) {
     await abort();
@@ -280,12 +280,12 @@ async function activateUserGadget(env: Env, tenantId: string, spaceId: string, u
     await abort();
     return Response.json({ error_code: "micro_app_owner_installation_changed" }, { status: 409 });
   }
-  const activated = await stub.fetch(new Request("http://space-do/extension-installation/activate", { method: "POST",
+  const activated = await stub.fetch(await signInternalRequest(new Request("http://space-do/extension-installation/activate", { method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
     body: JSON.stringify({ installationId: installed.installationId, extensionId: value.row.extension_id,
       version: value.row.release_version, artifactSha256: release.artifact_sha256, tenantId, spaceId,
-      scope: "SPACE_USER", userId }) }));
+      scope: "SPACE_USER", userId }) }), env.PLATFORM_SECRET));
   if (!activated.ok) { await abort(); return Response.json({ error_code: "micro_app_user_installation_activation_failed" }, { status: 503 }); }
   return Response.json({ installation_id: value.row.instance_id, user_installation_id: installed.installationId,
     app_id: value.appId, gadget_scope: value.gadget.scope, status: "active", already_active: false },
@@ -404,10 +404,10 @@ export function registerProductUserMicroAppRoutes(app: Hono<{ Bindings: Env }>):
     const stub = await spaceStub(c.env, identity.tenantId, identity.spaceId);
     let response: Response;
     try {
-      response = await stub.fetch(new Request("http://space-do/product-user-micro-app-uninstall", { method: "POST",
+      response = await stub.fetch(await signInternalRequest(new Request("http://space-do/product-user-micro-app-uninstall", { method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
           "x-naelao-user-id": identity.userId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
-        body: JSON.stringify({ spaceId: identity.spaceId, userId: identity.userId, ownerInstallationId, appId }) }));
+        body: JSON.stringify({ spaceId: identity.spaceId, userId: identity.userId, ownerInstallationId, appId }) }), c.env.PLATFORM_SECRET));
     } catch { return c.json({ error_code: "product_user_micro_app_uninstall_unavailable" }, 503); }
     const result = await readBoundedResponseJson<{ uninstalled?: unknown; status?: unknown; replayed?: unknown; reason?: unknown }>(response, 16 * 1024)
       .catch(() => null);

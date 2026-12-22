@@ -27,7 +27,7 @@ async function postCredits(
 ) {
   if (!env.BILLING_WORKER) throw new Error("managed_service_billing_unavailable");
   const response = await env.BILLING_WORKER.fetch(
-    new Request(`http://billing-worker/internal/managed-services/credits/${action}`, {
+    await signInternalRequest(new Request(`http://billing-worker/internal/managed-services/credits/${action}`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -38,7 +38,7 @@ async function postCredits(
         ),
       },
       body: JSON.stringify(body),
-    }),
+    }), env.PLATFORM_SECRET),
   );
   const result = await readBoundedResponseJson<Record<string, unknown>>(
     response,

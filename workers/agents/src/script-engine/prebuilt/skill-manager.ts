@@ -32,7 +32,7 @@ import { SkillLibrary } from "../skill-library.js";
 import { assessSkillHealth } from "../skill-health.js";
 import { isPromotable } from "../federation.js";
 import { removeScriptEmbedding } from "../script-find.js";
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import { distillSkillFromTrace } from "../distill.js";
 import { distillSkillFromVideo } from "../video-distill.js";
 import { workspacePrefix } from "../types.js";
@@ -197,7 +197,7 @@ async function promote(a: Record<string, unknown>, ctx: PrebuiltOpContext): Prom
   }
 
   const resp = await ctx.env.agentsWorker.fetch(
-    new Request("http://agents-worker/skills/promote", {
+    await signInternalRequest(new Request("http://agents-worker/skills/promote", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -205,7 +205,7 @@ async function promote(a: Record<string, unknown>, ctx: PrebuiltOpContext): Prom
         "x-naelao-internal-token": await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId),
       },
       body: JSON.stringify({ space_id: ctx.env.spaceId, name }),
-    })
+    }), ctx.env.platformSecret ?? "")
   );
   const body = await resp.json<Record<string, unknown>>().catch(() => null);
   if (!resp.ok) {

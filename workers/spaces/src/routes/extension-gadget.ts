@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import type { Env } from "../index.js";
 import { getDOName } from "@naelao/crypto";
-import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError, verifyInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError, verifyInternalRequest, signInternalRequest } from "@naelao/http";
 import { gadgetActorId } from "../do/MicroAppDO.js";
 import { extensionRuntimeWork, releaseRuntimeWorkAfterResponse } from "./gadget-mcp.js";
 
@@ -78,13 +78,13 @@ export function registerExtensionGadgetRoutes(app: Hono<{ Bindings: Env }>): voi
     const release = () => extensionRuntimeWork(c.env, { action: "release", tenantId, spaceId, projectId, installationId, workId, workKind: "gadget" });
     if (resourceGrant) {
       const requirementId = String(resourceGrant.requirement_id), resourceOperationId = String(resourceGrant.operation_id), resourceGadgetId = String(resourceGrant.gadget_id);
-      const claim = await stub.fetch(new Request("http://space-do/extension-resource-operation", { method: "POST",
+      const claim = await stub.fetch(await signInternalRequest(new Request("http://space-do/extension-resource-operation", { method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
           "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
         body: JSON.stringify({ tenantId, spaceId, projectId, instanceId: installationId, requirementId,
           operationId: resourceOperationId, gadgetId: resourceGadgetId, table,
           manifestSha256: resourceGrant.manifest_sha256, resourceSha256: resourceGrant.resource_sha256,
-          installationGeneration: resourceGrant.installation_generation, grantRevision: resourceGrant.grant_revision }) }));
+          installationGeneration: resourceGrant.installation_generation, grantRevision: resourceGrant.grant_revision }) }), c.env.PLATFORM_SECRET));
       if (!claim.ok) {
         await release();
         return new Response(claim.body, { status: claim.status, headers: { "content-type": claim.headers.get("content-type") ?? "application/json" } });
@@ -98,10 +98,10 @@ export function registerExtensionGadgetRoutes(app: Hono<{ Bindings: Env }>): voi
     }
     const releaseAll = async () => {
       await release();
-      if (resourceLeaseId) await stub.fetch(new Request("http://space-do/extension-resource-operation/release", { method: "POST",
+      if (resourceLeaseId) await stub.fetch(await signInternalRequest(new Request("http://space-do/extension-resource-operation/release", { method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
           "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
-        body: JSON.stringify({ tenantId, spaceId, projectId, instanceId: installationId, leaseId: resourceLeaseId }) })).catch(() => undefined);
+        body: JSON.stringify({ tenantId, spaceId, projectId, instanceId: installationId, leaseId: resourceLeaseId }) }), c.env.PLATFORM_SECRET)).catch(() => undefined);
     };
     try {
       const response = await c.env.MICRO_APP_DO.get(actor).fetch(new Request("http://micro-app/mcp", {

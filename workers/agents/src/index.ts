@@ -5546,7 +5546,7 @@ app.post("/spaces/:spaceId/rehearsals", async (c) => {
   const rehearsalId = crypto.randomUUID();
   // A fresh instance per rehearsal: its run bookkeeping never touches the bot's live DO state.
   const stub = await getAgentDO(c.env, tenantId, `rehearsal:${rehearsalId}`, c.get("requestId"));
-  const response = await stub.fetch(new Request("http://agent-do/script/rehearse", {
+  const response = await stub.fetch(await signInternalRequest(new Request("http://agent-do/script/rehearse", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -5564,7 +5564,7 @@ app.post("/spaces/:spaceId/rehearsals", async (c) => {
       ...(wake.spaceContext ? { spaceContext: wake.spaceContext } : {}),
       ...(wake.airGappedOnly ? { airGappedOnly: true } : {}),
     }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   const payload = await response.json<{ rehearsal?: boolean; steps?: RehearsalStep[]; answer?: string | null; error?: string;
     tokens_used?: number; error_code?: string; message?: string }>().catch(() => null);
   if (!response.ok || !payload?.rehearsal || !Array.isArray(payload.steps)) {
@@ -12245,12 +12245,12 @@ app.post("/spaces/:spaceId/assistant/channels", async (c) => {
       return c.json({ error_code: "channel_extension_not_active" }, 409);
     }
     const stub = await getAgentDOForSpace(c.env, tenantId, spaceId, "naelao-agent", c.get("requestId"));
-    return stub.fetch(new Request("http://agent-do/channel-extension-simulation", {
+    return stub.fetch(await signInternalRequest(new Request("http://agent-do/channel-extension-simulation", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
         "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
       body: JSON.stringify({ spaceId, projectId, channel, instanceId, message }),
-    }));
+    }), c.env.PLATFORM_SECRET));
   }
 
   if (action === "replay_extension") {
@@ -12274,13 +12274,13 @@ app.post("/spaces/:spaceId/assistant/channels", async (c) => {
     if (!installation || !installation.manifest.channels?.some(item => item.kind === "channel" && item.provider === "whatsapp"))
       return c.json({ error_code: "channel_extension_not_active" }, 409);
     const stub = await getAgentDOForSpace(c.env, tenantId, spaceId, "naelao-agent", c.get("requestId"));
-    return stub.fetch(new Request("http://agent-do/channel-extension-replay", {
+    return stub.fetch(await signInternalRequest(new Request("http://agent-do/channel-extension-replay", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
         "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
       body: JSON.stringify({ spaceId, projectId, channel, instanceId, eventId,
         ...(replayText === undefined ? {} : { replayText }), startingState, actorId: userId }),
-    }));
+    }), c.env.PLATFORM_SECRET));
   }
 
   // The default path: hand back a link (and something to scan) for Naelao's OWN app on that
@@ -12484,7 +12484,7 @@ app.post("/spaces/:spaceId/assistant/sub-agents/:workerId/workspace-conflicts/re
   catch { return c.json({ error_code: "forbidden" }, 403); }
   const doKey = agentId ? `${sessionId}:${agentId}` : sessionId;
   const stub = await getAgentDO(c.env, tenantId, doKey, c.get("requestId"));
-  return stub.fetch(new Request("http://agent-do/internal/sub-agents/resolve-conflict", {
+  return stub.fetch(await signInternalRequest(new Request("http://agent-do/internal/sub-agents/resolve-conflict", {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
     body: JSON.stringify({ scope: { tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" : "global" },
@@ -12493,7 +12493,7 @@ app.post("/spaces/:spaceId/assistant/sub-agents/:workerId/workspace-conflicts/re
       content: body.content, ...(body.copy_from !== undefined ? { copyFrom: body.copy_from } : {}),
       ...(body.changes !== undefined ? { changes: body.changes } : {}),
       idempotencyKey: body.idempotency_key, validationCommand: body.validation_command }),
-  }));
+  }), c.env.PLATFORM_SECRET));
 });
 
 app.get("/spaces/:spaceId/assistant/sub-agents/:workerId/workspace-conflicts/preview", async c => {
@@ -12513,12 +12513,12 @@ app.get("/spaces/:spaceId/assistant/sub-agents/:workerId/workspace-conflicts/pre
   catch { return c.json({ error_code: "forbidden" }, 403); }
   const doKey = agentId ? `${sessionId}:${agentId}` : sessionId;
   const stub = await getAgentDO(c.env, tenantId, doKey, c.get("requestId"));
-  return stub.fetch(new Request("http://agent-do/internal/sub-agents/conflict-preview", {
+  return stub.fetch(await signInternalRequest(new Request("http://agent-do/internal/sub-agents/conflict-preview", {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
     body: JSON.stringify({ scope: { tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" : "global" },
       actorId: actor.userId, callerRole: identity.role, workerId, path, ...(pairedPath ? { pairedPath } : {}) }),
-  }));
+  }), c.env.PLATFORM_SECRET));
 });
 
 app.get("/spaces/:spaceId/assistant/goal-activity", async (c) => {
@@ -12530,8 +12530,8 @@ app.get("/spaces/:spaceId/assistant/goal-activity", async (c) => {
   if (!(await requireSpaceMembershipOrSessionAccess(c, spaceId, sessionId))) throw forbidden("You don't have access to this conversation");
   const stub = sessionId ? await getAgentDO(c.env, tenantId, agentId ? `${sessionId}:${agentId}` : sessionId, c.get("requestId")) : await getAgentDOForSpace(c.env, tenantId, spaceId, "naelao-agent", c.get("requestId"));
   const query = new URLSearchParams({ space_id: spaceId, ...(runId ? { run_id: runId } : {}), ...(history ? { history: "true" } : {}) });
-  return stub.fetch(new Request(`http://agent-do/internal/goal-activity?${query}`, { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": actorId,
-    "x-naelao-role": getCallerIdentity(c).role, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }));
+  return stub.fetch(await signInternalRequest(new Request(`http://agent-do/internal/goal-activity?${query}`, { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": actorId,
+    "x-naelao-role": getCallerIdentity(c).role, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }), c.env.PLATFORM_SECRET));
 });
 
 app.get("/spaces/:spaceId/projects/:projectId/assistant/project-journal/decisions", async c => {

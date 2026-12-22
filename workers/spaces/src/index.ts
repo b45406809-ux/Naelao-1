@@ -1317,9 +1317,9 @@ app.get("/spaces/:spaceId/blueprints/installations", async c => {
   if (!owned) throw notFound("Space");
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const query = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId });
-  const response = await stub.fetch(new Request(`http://space-do/blueprint-installations?${query}`, {
+  const response = await stub.fetch(await signInternalRequest(new Request(`http://space-do/blueprint-installations?${query}`, {
     headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
-  }));
+  }), c.env.PLATFORM_SECRET));
   if (!response.ok) return new Response(response.body, { status: response.status, headers: { "content-type": "application/json" } });
   const status = await response.json() as { installations?: unknown };
   const installations = Array.isArray(status.installations) ? status.installations as Array<{
@@ -2093,12 +2093,12 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
     }
     newlyInstalledDependencies.push({ extensionId, instanceId: installed.installationId });
   }
-  const response = await c.env.SPACE_DO.get(targetId).fetch(new Request("http://space-do/blueprints/instantiate", {
+  const response = await c.env.SPACE_DO.get(targetId).fetch(await signInternalRequest(new Request("http://space-do/blueprints/instantiate", {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) }, body: JSON.stringify({ blueprint, target_space_id: spaceId, activation_key: blueprint.id, listing_id: listingId, setup_values: setupValues,
         ...(hasExtensionRequirements ? { extension_requirements_review: { reviewed_by: identity.userId, reviewed_at: new Date().toISOString(),
           project_knowledge_selections: projectKnowledgeSelections } } : {}) }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   if (!response.ok) {
     const rollbackFailures = await rollbackNewDependencies();
     if (rollbackFailures.length) return c.json({ error_code: "template_activation_rollback_failed", rollback_failures: rollbackFailures }, 503);
@@ -2705,9 +2705,9 @@ async function installSignedSpaceExtension(env: Env, tenantId: string, spaceId: 
   const installedResult = await readBoundedResponseJson<{ installationId?: string; release?: { version?: string; artifactSha256?: string; hostSignature?: string } }>(installedResponse.clone(), 64 * 1024);
   const abort = async () => {
     if (!installedResult.installationId) return;
-    await spaceStub.fetch(new Request("http://space-do/extension-installation/abort", { method: "POST",
+    await spaceStub.fetch(await signInternalRequest(new Request("http://space-do/extension-installation/abort", { method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
-      body: JSON.stringify({ installationId: installedResult.installationId, tenantId, spaceId, scope: "SPACE_SHARED" }) })).catch(() => undefined);
+      body: JSON.stringify({ installationId: installedResult.installationId, tenantId, spaceId, scope: "SPACE_SHARED" }) }), env.PLATFORM_SECRET)).catch(() => undefined);
   };
   if (!installedResult.installationId || installedResult.release?.version !== version
     || installedResult.release.artifactSha256 !== artifactDigest || !/^[a-f0-9]{64}$/.test(installedResult.release.hostSignature ?? "")) {
@@ -2766,11 +2766,11 @@ async function installSignedSpaceExtension(env: Env, tenantId: string, spaceId: 
     WHERE tenant_id=? AND space_id=? AND key_id=? AND publisher_id=? AND status='active'`)
     .bind(tenantId, spaceId, release.publisher.key_id, release.publisher.id).first();
   if (!activePublisher) return fail("extension_publisher_key_untrusted_or_revoked");
-  const activation = await spaceStub.fetch(new Request("http://space-do/extension-installation/activate", { method: "POST",
+  const activation = await spaceStub.fetch(await signInternalRequest(new Request("http://space-do/extension-installation/activate", { method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
       body: JSON.stringify({ installationId: installedResult.installationId, extensionId, version, artifactSha256: artifactDigest,
-      tenantId, spaceId, scope: "SPACE_SHARED" }) }));
+      tenantId, spaceId, scope: "SPACE_SHARED" }) }), env.PLATFORM_SECRET));
   if (!activation.ok) return fail("extension_runtime_activation_failed");
   return { ok: true, installationId: installedResult.installationId };
 }
@@ -2901,13 +2901,13 @@ async function copyVerifiedSpacePackageRelease(env: Env, tenantId: string, sourc
 async function persistImportedSpacePackageRelease(env: Env, tenantId: string, destinationSpaceId: string, importedBy: string,
   pkg: VerifiedSpacePackageRelease): Promise<{ ok: true; imported: boolean } | { ok: false; error: string }> {
   const stub = await spaceDoStub(env, destinationSpaceId, tenantId);
-  const response = await stub.fetch(new Request("http://space-do/extension-package-release/import", { method: "POST",
+  const response = await stub.fetch(await signInternalRequest(new Request("http://space-do/extension-package-release/import", { method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
     body: JSON.stringify({ tenantId, spaceId: destinationSpaceId, importedBy, extensionId: pkg.manifest.id,
       version: pkg.manifest.bundle?.version, manifestJson: pkg.manifestJson, artifactSha256: pkg.artifactSha256,
       publisherId: pkg.publisherId, publisherKeyId: pkg.publisherKeyId, publisherSignature: pkg.publisherSignature,
-      publisherPayloadSha256: pkg.publisherPayloadSha256 }) }));
+      publisherPayloadSha256: pkg.publisherPayloadSha256 }) }), env.PLATFORM_SECRET));
   const result = await readBoundedResponseJson<{ imported?: boolean; error_code?: string }>(response, 16 * 1024).catch(() => null);
   return response.ok && typeof result?.imported === "boolean" ? { ok: true, imported: result.imported }
     : { ok: false, error: result?.error_code ?? "destination_release_persist_failed" };
@@ -3915,13 +3915,13 @@ app.post(sharedExtensionUpdatePath, async c => {
       if (result.applied !== true) return c.json({ error_code: "extension_gadget_schema_update_receipt_unavailable", gadget_id: gadget.id }, 503);
     }
   }
-  const response = await stub.fetch(new Request("http://space-do/space-shared-extension-update", { method: "POST",
+  const response = await stub.fetch(await signInternalRequest(new Request("http://space-do/space-shared-extension-update", { method: "POST",
     headers: { "content-type": "application/json", "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, owned.tenantId),
       "x-naelao-tenant-id": owned.tenantId },
     body: JSON.stringify({ tenantId: owned.tenantId, spaceId, actorId: identity.userId, claims, reviewToken: body.review_token,
       confirmAuthorityExpansion: body.confirm_authority_expansion,
       confirmDependencyExpansion: body.confirm_dependency_expansion,
-      confirmSchemaMigrationsRetained: body.confirm_schema_migrations_retained }) }));
+      confirmSchemaMigrationsRetained: body.confirm_schema_migrations_retained }) }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status,
     headers: { "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "private, no-store" } });
 });
@@ -4688,9 +4688,9 @@ app.post("/spaces/:spaceId/member-invitations/:invitationId/redeem", async (c) =
 async function loadActiveBusinessRoleBlueprint(c: Context<{ Bindings: Env }>, spaceId: string, blueprintId: string) {
   const { tenantId } = getCallerIdentity(c);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  const installationsResponse = await stub.fetch(new Request(`http://space-do/blueprint-installations?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId })}`, {
+  const installationsResponse = await stub.fetch(await signInternalRequest(new Request(`http://space-do/blueprint-installations?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId })}`, {
     headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
-  }));
+  }), c.env.PLATFORM_SECRET));
   if (!installationsResponse.ok) return { error: c.json({ error_code: "blueprint_installations_unavailable" }, 503) };
   const installations = await installationsResponse.json<{ installations?: Array<{ blueprint_id: string; artifact_sha256: string; status: string; lifecycle_state: string; listing_id: string | null }> }>();
   const installed = installations.installations?.find(item => item.blueprint_id === blueprintId);
@@ -4730,10 +4730,10 @@ app.get("/spaces/:spaceId/business-role-options", async c => {
   const spaceId = c.req.param("spaceId"), scope = await memberInviteSpace(c, spaceId);
   if (!scope) return c.json({ error_code: "owner_or_admin_required" }, 403);
   const stub = await spaceDoStub(c.env, spaceId, scope.identity.tenantId);
-  const response = await stub.fetch(new Request(`http://space-do/blueprint-installations?${new URLSearchParams({
+  const response = await stub.fetch(await signInternalRequest(new Request(`http://space-do/blueprint-installations?${new URLSearchParams({
     tenant_id: scope.identity.tenantId, space_id: spaceId,
   })}`, { headers: { "x-naelao-tenant-id": scope.identity.tenantId,
-    "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, scope.identity.tenantId) } }));
+    "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, scope.identity.tenantId) } }), c.env.PLATFORM_SECRET));
   if (!response.ok) return c.json({ error_code: "blueprint_installations_unavailable" }, 503);
   const result = await response.json<{ installations?: Array<{ blueprint_id: string; status: string; lifecycle_state: string }> }>();
   const active = (result.installations ?? []).filter(item => item.status === "installed" && item.lifecycle_state === "active"
@@ -6703,11 +6703,11 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
     // receipts. Keep that exact installation staged and retryable; never terminally abort it on an
     // ambiguous actor/activation failure.
     if (!mustRemainStaged || projectUpdateReviewClaims || typeof installedResult.installationId !== "string") return;
-    await stub.fetch(new Request("http://space-do/extension-installation/abort", {
+    await stub.fetch(await signInternalRequest(new Request("http://space-do/extension-installation/abort", {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
         "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
       body: JSON.stringify({ installationId: installedResult.installationId, tenantId: identity.tenantId, spaceId, projectId, scope: "PROJECT_BOUND" }),
-    })).catch(() => undefined);
+    }), c.env.PLATFORM_SECRET)).catch(() => undefined);
   };
   const stagedFailure = async (errorCode: string, status: 400 | 409 | 500 | 503, message: string) => {
     await abortStagedInstall();
@@ -6801,14 +6801,14 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
         WHERE tenant_id=? AND space_id=? AND key_id=? AND status='active'`).bind(identity.tenantId, spaceId, publisherKeyId).first();
       if (!activePublisher) return stagedFailure("extension_publisher_key_untrusted_or_revoked", 409, "The publisher key was revoked before this installation could activate.");
     }
-    const activation = await stub.fetch(new Request("http://space-do/extension-installation/activate", {
+    const activation = await stub.fetch(await signInternalRequest(new Request("http://space-do/extension-installation/activate", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
         "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
       body: JSON.stringify({ installationId: (await readBoundedResponseJson<{ installationId?: string }>(installed.clone(), 64 * 1024)).installationId,
         extensionId: bundle.id, version: bundle.version, artifactSha256: digest, tenantId: identity.tenantId, spaceId, projectId, scope: "PROJECT_BOUND",
         ...(projectUpdateReviewClaims ? { projectUpdateRequestId: projectUpdateReviewClaims.requestId } : {}) }),
-    }));
+    }), c.env.PLATFORM_SECRET));
     if (!activation.ok) return stagedFailure("extension_runtime_activation_failed", 503, await readBoundedResponseText(activation, 8 * 1024).catch(() => ""));
   }
   if (canvases[0] && !requiresResourceApproval) {
@@ -7262,9 +7262,9 @@ async function forwardProjectExtensionResourceGrants(c: any) {
   if (denied) return denied;
   const stub = await spaceDoStub(c.env, spaceId, identity.tenantId);
   const query = new URLSearchParams({ tenant_id: identity.tenantId, space_id: spaceId, project_id: projectId, instance_id: instanceId });
-  if (c.req.method === "GET") return stub.fetch(new Request(`http://space-do/extension-resource-grants?${query}`, {
+  if (c.req.method === "GET") return stub.fetch(await signInternalRequest(new Request(`http://space-do/extension-resource-grants?${query}`, {
     headers: { "x-naelao-tenant-id": identity.tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
-  }));
+  }), c.env.PLATFORM_SECRET));
   let body: { requirement_id?: unknown; expected_revision?: unknown; operations?: unknown; tables?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 32 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "extension_resource_grant_request_invalid" }, 400); }
@@ -7420,12 +7420,12 @@ app.put(projectExtensionResourceBudgetPath, async c => {
     || !Number.isSafeInteger(body.monthly_credits) || (body.monthly_credits ?? 0) < 1 || (body.monthly_credits ?? 0) > 10_000_000
     || (body.max_run_credits ?? 0) > (body.monthly_credits ?? 0)) return c.json({ error_code: "extension_resource_budget_invalid" }, 400);
   const stub = await spaceDoStub(c.env, spaceId, identity.tenantId);
-  return stub.fetch(new Request("http://space-do/extension-resource-budget", { method: "POST",
+  return stub.fetch(await signInternalRequest(new Request("http://space-do/extension-resource-budget", { method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
     body: JSON.stringify({ tenantId: identity.tenantId, spaceId, projectId, instanceId, actorId: identity.userId,
       expectedRevision: body.expected_revision, maxRunCredits: body.max_run_credits, monthlyCredits: body.monthly_credits }),
-  }));
+  }), c.env.PLATFORM_SECRET));
 });
 
 const projectExtensionSettingsPath = "/spaces/:spaceId/projects/:projectId/extension-installations/:instanceId/settings";
@@ -7736,11 +7736,11 @@ app.post("/spaces/:spaceId/project-templates/:templateId/stamp", async (c) => {
   if (!tenantId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
   const body = await c.req.json<{ overrides?: { name?: string } }>().catch((): { overrides?: { name?: string } } => ({}));
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  const res = await stub.fetch(new Request("http://space-do/project-templates/stamp", { method: "POST",
+  const res = await stub.fetch(await signInternalRequest(new Request("http://space-do/project-templates/stamp", { method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
     body: JSON.stringify({ space_id: spaceId, template_id: templateId, overrides: body.overrides ?? {} }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 
@@ -12627,11 +12627,11 @@ const forwardProductUserMicroAppArchiveAction = async (c: Context<{ Bindings: En
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   let response: Response;
   try {
-    response = await stub.fetch(new Request(`http://space-do/product-user-micro-app-archives/${action}?${new URLSearchParams({
+    response = await stub.fetch(await signInternalRequest(new Request(`http://space-do/product-user-micro-app-archives/${action}?${new URLSearchParams({
       tenant_id: tenantId, space_id: spaceId,
     })}`, { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-user-id": userId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
-    body: body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) as ArrayBuffer }));
+    body: body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) as ArrayBuffer }), c.env.PLATFORM_SECRET));
   } catch { return c.json({ error_code: `micro_app_restore_${action}_unavailable` }, 502); }
   const result = await readBoundedResponseJson<Record<string, unknown>>(response, 64 * 1024).catch(() => null);
   if (!result || !response.ok && typeof result.error_code !== "string")
