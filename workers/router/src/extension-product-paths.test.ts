@@ -406,3 +406,10 @@ describe("B3 space usage path", () => {
     expect(PRODUCT_END_USER_PATH_PATTERNS.some(p => p.test("/spaces/s/usage/other"))).toBe(false);
   });
 });
+
+describe("Space action limits", () => {
+  it("is reachable with a product session on the exact path only", () => {
+    expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test("/spaces/s/action-limits"))).toBe(true);
+    expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test("/spaces/s/action-limits/other"))).toBe(false);
+  });
+});

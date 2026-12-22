@@ -24,6 +24,7 @@ import { LiveIcon } from "@/components/live/icons";
 import Link from "next/link";
 import { ALLOWED_MODELS, effortOptionsForModel } from "@naelao/billing-core";
 import { MediaModelsPanel } from "@/components/MediaModelsPanel";
+import { ActionLimitsPanel } from "@/components/ActionLimitsPanel";
 import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
 import { useProductAuth } from "@/lib/auth-provider";
@@ -315,6 +316,7 @@ export default function SettingsPage() {
               <h2 className="lst-card-title">Autonomy defaults</h2>
               <p className="lst-card-sub">How much your bots may do before they ask you. Each bot can tighten this in its own settings.</p>
               <AiTab part="safety" spaceId={activeSpaceId} creds={creds} policy={policy} canManage={canManage} isChildSpace={isChildSpace} mediaModels={manifest} onChanged={(p) => setPolicy(p)} />
+              {creds && <ActionLimitsPanel spaceId={activeSpaceId} session={creds} canManage={canManage} />}
               <div className="lpa-set-group">
                 <div className="lpa-set-row">
                   <div>

@@ -126,6 +126,7 @@ import { decodeWorkerCheckpoint, encodeWorkerCheckpoint } from "./worker-checkpo
 import { projectGoalWorkspaceLineage } from "./goal-workspace-lineage.js";
 import { projectDecisionChangeCandidates, projectWorkerOutputConflictCandidates } from "./goal-decision-change-candidates.js";
 import type { ScheduledJobGrantConfig } from "@naelao/security";
+import { createActionLimitCheck } from "../script-engine/action-limit-host.js";
 import { renderExtensionVoiceResponse } from "../communications/voice-response.js";
 import { moderateInput } from "@naelao/llm-gateway";
 import { moderateOutboundText } from "@naelao/moderation";
@@ -2227,6 +2228,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       justBashEnabled: (this.env as { JUST_BASH_ENABLED?: string }).JUST_BASH_ENABLED === "true",
       ...(this.env.SHELL_SQLITE ? { shellSqlite: this.env.SHELL_SQLITE } : {}),
       egressConnector: connect as unknown as import("@naelao/security").SocketConnector,
+      checkActionLimits: createActionLimitCheck({ db: this.env.PLATFORM_DB, tenantId, spaceId, runKey: () => commitContext?.taskId ?? this.ctx.id.toString() }),
       loadEgressPolicy: (() => {
         let policy: ReturnType<typeof readSpaceEgressPolicy> | undefined;
         const db = this.env.PLATFORM_DB;

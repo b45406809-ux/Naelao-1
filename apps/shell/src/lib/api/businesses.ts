@@ -637,3 +637,22 @@ export async function updateNamedTunnel(spaceId: string, machineId: string, acti
   const result = await apiFetch<{ machine: NamedTunnel }>(`/v1/spaces/${encodeURIComponent(spaceId)}/tunnels/${encodeURIComponent(machineId)}/${action}`, { method: "POST", body: JSON.stringify(body), session });
   return result.machine;
 }
+
+export interface ActionLimits {
+  maxAmountMinor?: number;
+  currency?: string;
+  maxMessagesPerDay?: number;
+  recipientAllowlist?: string[];
+  domainsAllowlist?: string[];
+  quietHours?: { start: string; end: string; timeZone?: string };
+}
+export async function getActionLimits(spaceId: string, session: SessionCredentials): Promise<ActionLimits> {
+  const result = await apiFetch<{ limits: ActionLimits }>(`/v1/spaces/${encodeURIComponent(spaceId)}/action-limits`, { session, cache: "no-store" });
+  return result.limits;
+}
+export async function saveActionLimits(spaceId: string, session: SessionCredentials, limits: ActionLimits, confirmLoosening: boolean): Promise<ActionLimits> {
+  const result = await apiFetch<{ limits: ActionLimits }>(`/v1/spaces/${encodeURIComponent(spaceId)}/action-limits`, {
+    method: "PUT", session, body: JSON.stringify({ limits, confirm_loosening: confirmLoosening }),
+  });
+  return result.limits;
+}

@@ -1016,6 +1016,8 @@ export interface PlanState {
 export interface ScriptEngineEnv {
   /** Pinned socket factory for shell curl (D14-04). Absent means shell curl fails closed. */
   egressConnector?: import("@naelao/security").SocketConnector;
+  /** D14.M1.4: the Space's typed spending and messaging limits, checked before approval. */
+  checkActionLimits?: (request: import("./action-limit-host.js").ActionLimitRequest) => Promise<import("./action-limit-host.js").ActionLimitVerdict>;
   /** The Space's owner-written egress grants (D14.M3.2). Read once per run, on first use. */
   loadEgressPolicy?: () => Promise<import("@naelao/security").SpaceEgressPolicy>;
   /** Hosts covered by the `Bash.network` answer for the invocation that is about to run; cleared at every gate. */

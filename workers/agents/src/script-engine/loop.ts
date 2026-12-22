@@ -1021,6 +1021,17 @@ export async function runScriptLoop(
         return { verdict: "denied", reason: decision.reason ?? "action_denied" };
       }
     }
+    // D14.M1.4: typed limits are a ceiling. They are checked before anyone is asked, so no approval lifts them.
+    if (env.checkActionLimits) {
+      const command = params.commands ?? params.command ?? params.cmd;
+      const shellWords = name === "Bash.platform_commands" && typeof command === "string"
+        ? shellCommandWords(command) ?? command.split(/[^A-Za-z0-9_-]+/).filter(Boolean) : undefined;
+      const limit = await env.checkActionLimits({ name, params, record: !rehearsal, ...(shellWords ? { shellWords } : {}) });
+      if (!limit.allowed) {
+        notes.push(`Action ${name} is over this Space's limits (${limit.code}); the owner can change them in Settings`);
+        return { verdict: "denied", reason: `space_limit_${limit.code}` };
+      }
+    }
     if (rehearsal) {
       // Same decision the real gate would make, without asking anyone or reading standing grants
       // (blackboard sharing is reported as asking, the conservative answer).

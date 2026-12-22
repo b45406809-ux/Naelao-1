@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0358_desk_drop_confirmation",
+  "requiredSchemaVersion": "0359_space_action_limits",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1435,6 +1435,10 @@
     {
       "filename": "0358_desk_drop_confirmation.sql",
       "sha256": "c88d1e1923c3ca8164844bf5ea572db32be95e7abb5be1386357eae0c78c8b2a"
+    },
+    {
+      "filename": "0359_space_action_limits.sql",
+      "sha256": "8dde896b4999afc1da4c57b13b4ff43ba3d6e797847dbef0be146f484a79413a"
     }
   ]
 }

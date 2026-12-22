@@ -97,5 +97,5 @@ export const ERASURE_TABLE_POLICY: Readonly<Record<string, ErasureTablePolicy>> 
 export const TENANT_ERASURE_TABLES = [
   "billing_dunning_outbox", "builder_password_reset_email_outbox", "dunning_notification_attempts",
   "notification_delivery_attempts", "product_account_security_outbox", "product_auth_email_outbox",
-  "sandbox_allocation_reconciliation_receipts", "notification_kind_preferences", "public_api_key_usage", "public_api_keys",
+  "sandbox_allocation_reconciliation_receipts", "space_action_limits", "space_action_limit_revisions", "notification_kind_preferences", "public_api_key_usage", "public_api_keys",
 ] as const;

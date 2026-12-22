@@ -43,6 +43,7 @@ export const SPACE_ERASURE_TABLES = [
   "project_main_private_state_manifests", "project_main_restart_recipe_sets", "project_main_runtime_profiles",
   "sidecar_runtime_execution_profiles", "space_chat_retention", "space_department_leads",
   "space_member_invitation_email_outbox", "space_member_invitations",
+  "space_action_limits", "space_action_limit_revisions", "space_message_counts",
   // Blackboard content and delivery state is Space-owned operational data, not retained audit
   // history. Remove dependent rows before events so deletion also works where FK cascades are off.
   "space_blackboard_event_receipts", "space_blackboard_delivery", "space_blackboard_wakes",

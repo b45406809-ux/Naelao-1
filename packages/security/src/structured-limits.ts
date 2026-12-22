@@ -14,6 +14,16 @@ export interface StructuredLimits {
   recipientAllowlist?: string[];
   /** Messages allowed in one run. Undefined means no cap. */
   maxMessagesPerRun?: number;
+  /** D14.M1.4 Space limits. Largest single payment, in the currency's minor units. */
+  maxAmountMinor?: number;
+  /** ISO 4217 code the amount cap is stated in; a payment in another currency is denied. */
+  currency?: string;
+  /** Messages allowed per UTC day. */
+  maxMessagesPerDay?: number;
+  /** Email domains that may be written to, besides the listed recipients. */
+  domainsAllowlist?: string[];
+  /** No messages from `start` to `end` ("HH:MM", may cross midnight) in `timeZone` (default UTC). */
+  quietHours?: { start: string; end: string; timeZone?: string };
 }
 
 export interface LimitAction {
@@ -38,7 +48,8 @@ const isCap = (value: unknown): boolean => value === undefined || (typeof value 
 const isList = (value: unknown): boolean => value === undefined || (Array.isArray(value) && value.every((item) => typeof item === "string"));
 
 export function evaluateStructuredLimits(limits: StructuredLimits, action: LimitAction): LimitDecision {
-  if (!isCap(limits.maxSpendPerRunMicros) || !isCap(limits.maxMessagesPerRun)
+  if (!isCap(limits.maxAmountMinor) || !isCap(limits.maxMessagesPerDay) || !isList(limits.domainsAllowlist)
+      || !isCap(limits.maxSpendPerRunMicros) || !isCap(limits.maxMessagesPerRun)
       || !isList(limits.allowedActions) || !isList(limits.deniedActions) || !isList(limits.recipientAllowlist)) {
     return { allowed: false, code: "limit_invalid" };
   }
@@ -99,6 +110,15 @@ export function compareStructuredLimits(oldLimits: StructuredLimits, newLimits: 
     allowChange(oldLimits.allowedActions, newLimits.allowedActions),
     denyChange(oldLimits.deniedActions, newLimits.deniedActions),
     allowChange(oldLimits.recipientAllowlist, newLimits.recipientAllowlist),
+    capChange(oldLimits.maxAmountMinor, newLimits.maxAmountMinor),
+    capChange(oldLimits.maxMessagesPerDay, newLimits.maxMessagesPerDay),
+    // Recipients and domains are alternatives: adding either list where the other exists widens what is allowed.
+    oldLimits.domainsAllowlist === undefined && newLimits.domainsAllowlist !== undefined && oldLimits.recipientAllowlist !== undefined
+      ? (newLimits.domainsAllowlist.length ? "loosen" : "none")
+      : allowChange(oldLimits.domainsAllowlist, newLimits.domainsAllowlist),
+    // A changed currency or quiet window cannot be ranked, so it asks like a loosening.
+    oldLimits.currency === newLimits.currency ? "none" : oldLimits.currency === undefined ? "tighten" : "both",
+    JSON.stringify(oldLimits.quietHours) === JSON.stringify(newLimits.quietHours) ? "none" : oldLimits.quietHours === undefined ? "tighten" : "both",
   ];
   const tighten = changes.some((c) => c === "tighten" || c === "both");
   const loosen = changes.some((c) => c === "loosen" || c === "both");

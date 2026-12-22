@@ -1025,6 +1025,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // reachable too (a business-admin end user genuinely IS the owner of their own business, see
   // that route's own comment) — requireSpaceMembership's admin floor does the real gating.
   /^\/spaces\/([^/]+)\/assistant-policy$/,
+  // D14.M1.4 spending and messaging limits: member read, admin tighten, owner loosen (enforced on the spaces worker).
+  /^\/spaces\/([^/]+)\/action-limits$/,
   // Which model this business's assistant/agents run on — admin-gated by requireSpaceMembership
   // on the spaces worker, same identity-here-authorization-there split as every route above.
   /^\/spaces\/([^/]+)\/model-config$/,

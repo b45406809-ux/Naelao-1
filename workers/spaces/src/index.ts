@@ -47,6 +47,7 @@ import { dispatchPendingProductAuthEmails } from "./product-auth-email-outbox.js
 import { dispatchPendingSpaceMemberInvitationEmails, dispatchSpaceMemberInvitationEmail, encryptSpaceMemberInvitationEmailPayload } from "./space-member-invitation-email-outbox.js";
 import type { ProvisionMessage } from "./create-space.js";
 import { requireSpaceMembership, resolveEndUserSpaceRole } from "./space-auth.js";
+import { registerActionLimitRoutes } from "./routes/action-limits.js";
 import { canAssignSubspaceMemberRole } from "./subspace-member-role.js";
 import { ALLOWED_MODELS, isAllowedModel, evaluatePlanModelAccess, isValidEffortLevel, priceExtensionResourceUnits, isKnownSttModel, isSttModelAllowedForPlan, MEDIA_MODEL_FIELDS, isValidMediaModel } from "@naelao/billing-core";
 import { registerProjectMcpRoutes } from "./routes/mcp.js";
@@ -511,6 +512,7 @@ registerMarketplaceRoutes(app);
 registerSpacePlanRoutes(app);
 registerPlanClassRoutes(app);
 registerNotificationPreferenceRoutes(app);
+registerActionLimitRoutes(app);
 registerDeskDropRoutes(app, {
   async verifyContact(rawEnv, spaceId, tenantId, channel, contact) {
     const env = rawEnv as Env;

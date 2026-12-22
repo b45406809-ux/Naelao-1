@@ -52,3 +52,4 @@ export {
   type StateDeltaConformanceReport,
 } from "./marketplace-conformance.js";
 export * from "./structured-limits.js";
+export * from "./action-limits.js";
