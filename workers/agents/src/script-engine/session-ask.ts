@@ -49,7 +49,7 @@ export function createSessionAsker(deps: SessionAskDeps): (input: { sessionId: s
     let messages: readonly SessionAskMessage[] | undefined;
     // A refused read names its status, so "nothing stored" and "not allowed to read it" are not confused.
     try { messages = await deps.loadMessages(sessionId); }
-    catch (error) { return { reason: `session_ask_transcript_unavailable:${error instanceof Error ? error.message.slice(0, 60) : "error"}` }; }
+    catch (error) { return { reason: `session_ask_transcript_unavailable:${error instanceof Error ? error.message.slice(0, 120) : "error"}` }; }
     const prompt = messages ? buildSessionAskPrompt(messages, question) : null;
     if (!prompt) return { reason: "session_ask_no_messages" };
     asks++;

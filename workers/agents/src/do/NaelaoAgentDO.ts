@@ -9106,7 +9106,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             url.searchParams.set(key, value);
           const response = await withTrace(this.env.SPACES_WORKER, { traceId: generateTraceId() })
             .fetch(new Request(url, { headers: await this.internalHeaders(tenantId) }));
-          if (!response.ok) throw new Error(`http_${response.status}`);
+          if (!response.ok) {
+            const refusal = await readBoundedResponseJson<{ message?: string }>(response, 4096).catch(() => ({ message: "" }));
+            throw new Error(`http_${response.status} p=${(projectId ?? "").slice(0, 8)} s=${spaceId.slice(0, 4)} ${refusal.message ?? ""}`);
+          }
           return (await readBoundedResponseJson<{ data?: SessionAskMessage[] }>(response, 2 * 1024 * 1024)).data ?? [];
         },
         reserve: async (estimate) => {
