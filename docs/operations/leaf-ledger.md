@@ -9,7 +9,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
-| W2 | 49 | 37 | 11 | 1 | 0 | 0 | 76% |
+| W2 | 49 | 38 | 8 | 3 | 0 | 0 | 78% |
 | W3 | 32 | 4 | 6 | 0 | 0 | 22 | 12% |
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
@@ -17,7 +17,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 115 | 76 | 6 | 0 | 121 | 36% |
+| **All** | 318 | 116 | 73 | 8 | 0 | 121 | 36% |
 
 ## W1
 
@@ -112,8 +112,8 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D14-18 | D14 | 5713 | Remove the account-wide CF token from the workflows staging worker |  | blocked | owner ruling 2026-12-22: keep the current account-wide token on staging while the waves close; make scoped tokens at the end |
 | D15-01 | D15 | 5909 | Checkpoint cleanup on every early return (delete content keys and intent) |  | closed | local |
 | D15-02 | D15 | 5910 | Reference model test (fast-check) for stage/checkpoint/merge/erase/GC interleavings. |  | closed | seeded models for checkpoint/GC/erase and branch merge |
-| D15-03 | D15 | 5911 | Public action append-only storage plus a submissions list |  | partial | needs staging T2 |
-| D15-04 | D15 | 5912 | Desk Drop |  | partial | YES confirmation, bounded body, Lax cookie, 10/min/IP; per-product limit and two-browser staging test open |
+| D15-03 | D15 | 5911 | Public action append-only storage plus a submissions list |  | blocked | append-only rows and list route done and tested locally; staging run blocked: public pages need a separately owned preview domain (a purchase, owner) |
+| D15-04 | D15 | 5912 | Desk Drop |  | blocked | bounded body, Lax cookie, YES confirmation, per-address and per-product limits done; two-browser staging run blocked: needs a connected phone channel |
 | D15-05 | D15 | 5913 | Typed, HKDF-derived repository mount tokens (depends on D14-08). | D14-08 | closed | typed tokens under a derived repository key |
 | D15-06 | D15 | 5914 | Artifact worker |  | closed | local |
 | D15-07 | D15 | 5915 | Portal-router |  | closed | local |
@@ -121,7 +121,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D15-09 | D15 | 5917 | Publish preflight scan (secrets, PII, off-site forms). |  | closed | preflight wired in MicroAppDO 25/25 + 3/3 |
 | D15-10 | D15 | 5918 | Checkpoint timeline UI plus restore (shell); Playwright T2. |  | partial | timeline and one-file restore built through checked publication; restore answers 423 until the unified workspace is switched on; Playwright staging run waits on that |
 | D15-11 | D15 | 5919 | Hide stub viewports; record Ruling R-D15-3. |  | closed | stub viewports hidden |
-| D15-12 | D15 | 5920 | Stream large stages without base64; measure WS-CHECKPOINT-LAT before and after. |  | partial | stage hash done; client upload binary route open |
+| D15-12 | D15 | 5920 | Stream large stages without base64; measure WS-CHECKPOINT-LAT before and after. |  | closed | staged files upload as raw bytes (/v1/stage-blob) and publish by hash; the sandbox publisher uses it; checkpoint keeps bytes as bytes; local latency benchmark only, the unified workspace is off everywhere |
 
 ## W3
 

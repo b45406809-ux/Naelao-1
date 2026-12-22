@@ -120,11 +120,15 @@ describe("sandbox workspace snapshot bridge", () => {
     expect(blockedSnapshot.status).toBe(503);
     const contentHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("ok")))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
     const coordinatorCalls: string[] = [];
+    let coordinatorStage: { changes?: Array<{ contentType?: string; stagedSha256?: string }> } | null = null;
+    let uploadedBytes = 0;
     let coordinatorCheckpoint: { changes?: Array<{ contentType?: string }> } | null = null;
     const coordinatorEnv = { ...unifiedEnv, WORKSPACE_COORDINATOR: { idFromName: (name: string) => name, get: () => ({ async fetch(request: Request) {
       const url = new URL(request.url); coordinatorCalls.push(url.pathname);
       if (url.pathname === "/v1/read") return Response.json({ head: { revision: 7, branch: "main" }, entries: [{ path: "src/main.ts", sha256: contentHash, size: 2, executable: false, contentType: "text/plain", objectKey: `workspace-v1/tenant-1/space-1/project-1/global/content/${contentHash}` }] });
       if (url.pathname === "/v1/open") return Response.json({ session: { id: `ws_${"a".repeat(8)}-${"b".repeat(4)}-${"c".repeat(4)}-${"d".repeat(4)}-${"e".repeat(12)}`, fence: 0 }, head: { revision: 7 } });
+      if (url.pathname === "/v1/stage") { coordinatorStage = await request.json() as { changes?: Array<{ contentType?: string; stagedSha256?: string }> }; return Response.json({ status: "staged" }); }
+      if (url.pathname === "/v1/stage-blob") { uploadedBytes = (await request.arrayBuffer()).byteLength; return Response.json({ sha256: contentHash, size: uploadedBytes }); }
       if (url.pathname === "/v1/checkpoint") { coordinatorCheckpoint = await request.json() as { changes?: Array<{ contentType?: string }> }; return Response.json({ publication: { status: "published", revision: 8, appliedPaths: ["src/main.ts"], conflicts: [] } }); }
       return Response.json({ ok: true });
     } }) } };
@@ -158,7 +162,11 @@ describe("sandbox workspace snapshot bridge", () => {
       body: JSON.stringify({ filesystemId: "fs-1", computerId: "computer-1", snapshotId: manifestSnapshotBody.snapshot.id, idempotencyKey: "unified-publish-1", changes: [{ path: "src/main.ts", expectedHash: contentHash, blobId: unifiedStagedBody.blobId }] }) }), coordinatorEnv);
     expect(unifiedPublished.status).toBe(200);
     expect(await unifiedPublished.json()).toMatchObject({ publication: { revision: 8, status: "published" } });
-    expect(coordinatorCheckpoint).toMatchObject({ changes: [{ contentType: "application/pdf" }] });
+    // The file goes up as raw bytes, the stage names it by hash and the checkpoint names the stage.
+    expect(uploadedBytes).toBe(2);
+    expect(coordinatorStage).toMatchObject({ changes: [{ contentType: "application/pdf", stagedSha256: contentHash }] });
+    expect(coordinatorCheckpoint).toMatchObject({ stageId: expect.any(String) });
+    expect(coordinatorCheckpoint).not.toHaveProperty("changes");
     expect(coordinatorCalls).toContain("/v1/checkpoint");
 
     const largeBytes = new Uint8Array(20 * 1024 * 1024).fill(65);

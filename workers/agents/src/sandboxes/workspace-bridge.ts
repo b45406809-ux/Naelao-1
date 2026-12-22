@@ -24,7 +24,7 @@ type BridgeEnv = Pick<AgentsEnv, "PLATFORM_DB" | "PLATFORM_SECRET" | "UNIFIED_WO
   WORKSPACE_COORDINATOR?: DurableObjectNamespace<WorkspaceCoordinatorDO> | undefined;
   CONCURRENCY_DO?: DurableObjectNamespace;
 };
-const coordinatorRequest = (env: BridgeEnv, scope: WorkspaceScope, path: string, options: { method?: "GET" | "POST"; body?: unknown }) =>
+const coordinatorRequest = (env: BridgeEnv, scope: WorkspaceScope, path: string, options: { method?: "GET" | "POST"; body?: unknown; bytes?: Uint8Array }) =>
   workspaceCoordinatorRequest(env as unknown as WorkspaceCoordinatorBindings, scope, path, options);
 interface FilesystemRow {
   id: string;
@@ -371,19 +371,13 @@ async function publish(request: Request, env: BridgeEnv, actor: { tenantId: stri
   if (unified) {
     if (!fs.project_id || !fs.space_id || !env.WORKSPACE_COORDINATOR) return fail("workspace_publication_unavailable", 503);
     const scope: WorkspaceScope = { tenantId: actor.tenantId, spaceId: fs.space_id, projectId: fs.project_id, jurisdiction: env.DATA_JURISDICTION === "eu" ? "eu" : "global" };
-    const coordinatorChanges: Array<{ path: string; expectedHash: string | null; contentBase64: string | null; executable?: boolean; contentType?: string }> = [];
-    let encodedBytes = 0;
+    const uploads: Array<{ change: (typeof changes)[number]; staged: { object_key: string; sha256: string; executable: number } | null }> = [];
     for (const change of changes) {
-      if (!change.blobId) { coordinatorChanges.push({ path: change.path, expectedHash: change.expectedHash, contentBase64: null }); continue; }
+      if (!change.blobId) { uploads.push({ change, staged: null }); continue; }
       const staged = await env.PLATFORM_DB.prepare("SELECT object_key,sha256,executable FROM sandbox_workspace_blobs WHERE id=? AND tenant_id=? AND filesystem_id=? AND snapshot_id=?")
         .bind(change.blobId, actor.tenantId, fs.id, input.snapshotId).first<{ object_key: string; sha256: string; executable: number }>();
       if (!staged) return fail("blob_not_found", 404);
-      const content = await readBytesWithHash(env.SCRIPTS_R2, staged.object_key, MAX_FILE_BYTES);
-      if (!content || content.hash !== staged.sha256) return fail("blob_integrity_failed", 409);
-      encodedBytes += Math.ceil(content.bytes.byteLength * 4 / 3);
-      if (encodedBytes > MAX_STAGE_REQUEST_BYTES) return fail("workspace_publication_limit", 413);
-      coordinatorChanges.push({ path: change.path, expectedHash: change.expectedHash, contentBase64: b64(content.bytes), executable: change.executable ?? modes.get(change.path) ?? staged.executable === 1,
-        contentType: content.contentType ?? inferWorkspaceContentType(change.path) });
+      uploads.push({ change, staged });
     }
     const opened = await coordinatorRequest(env, scope, "/v1/open", { body: { scope, branch: fs.branch, actorId: actor.userId, runtimeId: "sandbox-workspace-bridge", allocationGeneration: 1, mode: "checked_handoff" } });
     if (!opened.ok) return new Response(opened.body, { status: opened.status, headers: { "content-type": "application/json" } });
@@ -392,7 +386,23 @@ async function publish(request: Request, env: BridgeEnv, actor: { tenantId: stri
     const fence = session.session?.fence;
     try {
       if (!sessionId || !Number.isSafeInteger(fence) || session.head?.revision !== pinnedRevision) return fail("workspace_head_changed", 409);
-      const committed = await coordinatorRequest(env, scope, "/v1/checkpoint", { body: { sessionId, runtimeId: "sandbox-workspace-bridge", baseRevision: pinnedRevision, allocationGeneration: 1, fence, idempotencyKey: `sandbox-${id.replace(/[^A-Za-z0-9._:-]/g, "-")}`, changes: coordinatorChanges } });
+      // Files go up one at a time as raw bytes; the stage then names them by hash.
+      const stageId = `sandbox-${id.replace(/[^A-Za-z0-9._:-]/g, "-")}`;
+      const session_ = { sessionId, runtimeId: "sandbox-workspace-bridge", allocationGeneration: 1, fence: fence as number };
+      const stagedChanges: Array<{ path: string; expectedHash: string | null; contentBase64?: null; stagedSha256?: string; executable?: boolean; contentType?: string }> = [];
+      for (const { change, staged } of uploads) {
+        if (!staged) { stagedChanges.push({ path: change.path, expectedHash: change.expectedHash, contentBase64: null }); continue; }
+        const content = await readBytesWithHash(env.SCRIPTS_R2!, staged.object_key, MAX_FILE_BYTES);
+        if (!content || content.hash !== staged.sha256) return fail("blob_integrity_failed", 409);
+        const query = new URLSearchParams({ ...session_, allocationGeneration: "1", fence: String(fence), stageId });
+        const uploaded = await coordinatorRequest(env, scope, `/v1/stage-blob?${query}`, { bytes: content.bytes });
+        if (!uploaded.ok) return new Response(uploaded.body, { status: uploaded.status, headers: { "content-type": "application/json" } });
+        stagedChanges.push({ path: change.path, expectedHash: change.expectedHash, stagedSha256: content.hash, executable: change.executable ?? modes.get(change.path) ?? staged.executable === 1,
+          contentType: content.contentType ?? inferWorkspaceContentType(change.path) });
+      }
+      const staging = await coordinatorRequest(env, scope, "/v1/stage", { body: { ...session_, stageId, changes: stagedChanges } });
+      if (!staging.ok) return new Response(staging.body, { status: staging.status, headers: { "content-type": "application/json" } });
+      const committed = await coordinatorRequest(env, scope, "/v1/checkpoint", { body: { ...session_, baseRevision: pinnedRevision, idempotencyKey: stageId, stageId } });
       const payload = await parseJson(committed, {} as { publication?: { status?: string; revision?: number; appliedPaths?: string[]; conflicts?: Array<{ path: string; expectedHash: string | null; actualHash: string | null }> } });
       if (!committed.ok && committed.status !== 409) return new Response(JSON.stringify(payload), { status: committed.status, headers: { "content-type": "application/json" } });
       const conflicts = payload.publication?.conflicts ?? [];

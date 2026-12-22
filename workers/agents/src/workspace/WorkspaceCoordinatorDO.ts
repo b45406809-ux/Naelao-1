@@ -1,6 +1,6 @@
 import { SANITY_SCAN_MAX_FILE_BYTES, SANITY_SCAN_MAX_TOTAL_BYTES, isSanityScanPath, sanityFinding } from "./publication-sanity.js";
 import { DurableObject } from "cloudflare:workers";
-import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, verifyInternalToken } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, verifyInternalToken } from "@naelao/http";
 import {
   inferWorkspaceContentType,
   isInlineTextContentType,
@@ -48,7 +48,7 @@ type WorkspaceOpsMetricCategory = "" | "published" | "noop" | "conflicted" | "re
   "delete_edit" | "rename_edit" | "case_collision" | "file_directory_collision" | "metadata" |
   "review_required" | "size_limit" | "invalid_encoding" | "binary_content" | "line_limit" | "overlap" | "other";
 type WorkspaceOpsMetricSignal = "checkpoint_lag_ms" | "stale_lease_fence" | "merge_attempt" | "merge_conflict" | "merge_result";
-interface Change { path: string; expectedHash: string | null; contentBase64: string | null; executable?: boolean; contentType?: string; }
+interface Change { path: string; expectedHash: string | null; contentBase64: string | null; executable?: boolean; contentType?: string; stagedSha256?: string; }
 interface StagedChange { path: string; expectedHash: string | null; sha256: string | null; size: number; executable?: boolean; contentType?: string; objectKey?: string; }
 interface StageRecord { sessionId: string; stageId: string; changeSetHash: string; changes: StagedChange[]; createdAt: string; status?: "active" | "consumed"; consumedAt?: string; }
 interface RevisionEvent { branch: string; revision: number; publicationId: string | null; changedPaths: string[]; updatedAt: string; }
@@ -423,7 +423,9 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
     if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET)) return fail("forbidden", 403);
     if (!this.env.SCRIPTS_R2) return fail("workspace_storage_unavailable", 503);
     const url = new URL(request.url);
-    const body = request.method === "POST" ? await readJson(request) : null;
+    // A staged file arrives as raw bytes; every other POST is JSON.
+    const rawUpload = request.method === "POST" && url.pathname === "/v1/stage-blob";
+    const body = rawUpload ? {} : request.method === "POST" ? await readJson(request) : null;
     if (request.method === "POST" && !body) return fail("invalid_request", 413);
     const erasureControl = request.method === "POST" && ["/v1/erase", "/v1/erase/admission"].includes(url.pathname);
     if (request.method !== "POST" && await this.ctx.storage.get<boolean>("erased")) return fail("workspace_erased", 410);
@@ -470,7 +472,7 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
     if (request.method === "POST" && url.pathname === "/v1/branch/retire") return this.retireWorkerBranch(body!, tenantId);
     if (request.method === "POST" && url.pathname === "/v1/archive/export") return this.exportArchiveSnapshot(body!, tenantId);
     if (request.method === "POST" && url.pathname === "/v1/archive/restore") return this.restoreArchiveSnapshot(body!, tenantId);
-    if (request.method === "POST" && ["/v1/initialize", "/v1/open", "/v1/renew", "/v1/branch", "/v1/merge", "/v1/checkpoint", "/v1/stage", "/v1/handoff", "/v1/close", "/v1/revoke", "/v1/subscriptions/ack", "/v1/live-checkpoint/request"].includes(url.pathname)) {
+    if (request.method === "POST" && ["/v1/initialize", "/v1/open", "/v1/renew", "/v1/branch", "/v1/merge", "/v1/checkpoint", "/v1/stage", "/v1/stage-blob", "/v1/handoff", "/v1/close", "/v1/revoke", "/v1/subscriptions/ack", "/v1/live-checkpoint/request"].includes(url.pathname)) {
       const policy = await this.getReadPolicy();
       const canInitialize = url.pathname === "/v1/initialize" && policy.mode === "legacy" &&
         !(await this.ctx.storage.get<WorkspaceMigration>("project_migration")) &&
@@ -495,6 +497,7 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
       return result;
     }
     if (request.method === "POST" && url.pathname === "/v1/stage") return this.stage(body!);
+    if (rawUpload) return this.stageBlob(url, request);
     if (request.method === "GET" && url.pathname === "/v1/session-snapshot") return this.sessionSnapshot(url);
     if (request.method === "GET" && url.pathname === "/v1/session-content") return this.sessionContent(url);
     if (request.method === "GET" && url.pathname === "/v1/receipt") return this.receipt(url);
@@ -2429,10 +2432,8 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
     return json({ publication: committed.receipt }, status === "conflicted" ? 409 : 200);
   }
 
-  private async stage(body: Record<string, unknown>): Promise<Response> {
-    const { sessionId, stageId } = body;
-    if (typeof sessionId !== "string" || !/^ws_[0-9a-f-]{36}$/.test(sessionId) || typeof stageId !== "string" || !ID.test(stageId) ||
-        !Number.isSafeInteger(body.allocationGeneration) || !Number.isSafeInteger(body.fence) || !Array.isArray(body.changes) || body.changes.length > MAX_CHANGES) return fail("invalid_stage");
+  /** The session a stage or a staged upload may write to, or the refusal. */
+  private async stagingSession(sessionId: string, body: Record<string, unknown>): Promise<Session | Response> {
     const session = await this.ctx.storage.get<Session>(sessionKey(sessionId));
     if (!session || session.status !== "active") return fail("workspace_session_not_found", 404);
     if (typeof body.runtimeId === "string" && session.runtimeId !== body.runtimeId) return fail("workspace_session_scope_mismatch", 403);
@@ -2443,6 +2444,34 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
       const lease = await this.ctx.storage.get<{ sessionId: string; fence: number; expiresAt: number }>(`writer:${session.branch}`);
       if (!lease || lease.sessionId !== sessionId || lease.fence !== session.fence || lease.expiresAt <= Date.now()) return fail("writer_lease_expired", 409);
     }
+    return session;
+  }
+
+  /** Stores one file's raw bytes for a later stage, so large files are never carried as base64. */
+  private async stageBlob(url: URL, request: Request): Promise<Response> {
+    const sessionId = url.searchParams.get("sessionId") ?? "";
+    const stageId = url.searchParams.get("stageId") ?? "";
+    const allocationGeneration = Number(url.searchParams.get("allocationGeneration"));
+    const fence = Number(url.searchParams.get("fence"));
+    if (!/^ws_[0-9a-f-]{36}$/.test(sessionId) || !ID.test(stageId) || !Number.isSafeInteger(allocationGeneration) || !Number.isSafeInteger(fence)) return fail("invalid_stage");
+    const session = await this.stagingSession(sessionId, { allocationGeneration, fence, runtimeId: url.searchParams.get("runtimeId") ?? "" });
+    if (session instanceof Response) return session;
+    const branchHead = await this.ctx.storage.get<WorkspaceHead>(headKey(session.branch));
+    if (!branchHead) return fail("workspace_branch_not_found", 404);
+    let bytes: Uint8Array;
+    try { bytes = await readBoundedRequestBytes(request, MAX_FILE_BYTES); } catch { return fail("workspace_file_limit_exceeded", 413); }
+    const hash = await sha256Hex(bytes);
+    const objectKey = `${stagingPrefix(branchHead.scope)}${sessionId}/${stageId}/blob-${hash}`;
+    await this.env.SCRIPTS_R2!.put(objectKey, bytes, { onlyIf: { etagDoesNotMatch: "*" }, customMetadata: { sha256: hash, size: String(bytes.byteLength) } });
+    return json({ sha256: hash, size: bytes.byteLength });
+  }
+
+  private async stage(body: Record<string, unknown>): Promise<Response> {
+    const { sessionId, stageId } = body;
+    if (typeof sessionId !== "string" || !/^ws_[0-9a-f-]{36}$/.test(sessionId) || typeof stageId !== "string" || !ID.test(stageId) ||
+        !Number.isSafeInteger(body.allocationGeneration) || !Number.isSafeInteger(body.fence) || !Array.isArray(body.changes) || body.changes.length > MAX_CHANGES) return fail("invalid_stage");
+    const session = await this.stagingSession(sessionId, body);
+    if (session instanceof Response) return session;
     const branchHead = await this.ctx.storage.get<WorkspaceHead>(headKey(session.branch));
     if (!branchHead) return fail("workspace_branch_not_found", 404);
     const changes = body.changes as Change[];
@@ -2452,10 +2481,19 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
     let totalBytes = 0;
     for (const change of changes) {
       if (!change || !validateWorkspacePath(change.path) || paths.has(change.path) || !(change.expectedHash === null || typeof change.expectedHash === "string" && HASH.test(change.expectedHash)) ||
-          !(change.contentBase64 === null || typeof change.contentBase64 === "string") || (change.executable !== undefined && typeof change.executable !== "boolean") ||
+          !(change.stagedSha256 !== undefined ? change.contentBase64 === undefined && HASH.test(String(change.stagedSha256)) : change.contentBase64 === null || typeof change.contentBase64 === "string") ||
+          (change.executable !== undefined && typeof change.executable !== "boolean") ||
           (change.contentType !== undefined && !validateWorkspaceContentType(change.contentType))) return fail("invalid_stage");
       paths.add(change.path);
-      if (change.contentBase64 === null) {
+      if (change.stagedSha256 !== undefined) {
+        const objectKey = `${stagingPrefix(branchHead.scope)}${sessionId}/${stageId}/blob-${change.stagedSha256}`;
+        const uploaded = await this.env.SCRIPTS_R2!.head(objectKey);
+        if (!uploaded) return fail("workspace_stage_blob_missing", 409);
+        if ((totalBytes += uploaded.size) > MAX_WORKSPACE_BYTES) return fail("workspace_limit_exceeded", 413);
+        stagedChanges.push({ path: change.path, expectedHash: change.expectedHash, sha256: change.stagedSha256, size: uploaded.size, ...(change.executable === undefined ? {} : { executable: change.executable }), contentType: change.contentType ?? inferWorkspaceContentType(change.path), objectKey });
+        continue;
+      }
+      if (change.contentBase64 === null || change.contentBase64 === undefined) {
         stagedChanges.push({ path: change.path, expectedHash: change.expectedHash, sha256: null, size: 0, ...(change.executable === undefined ? {} : { executable: change.executable }), contentType: change.contentType ?? inferWorkspaceContentType(change.path) });
         continue;
       }

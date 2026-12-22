@@ -32,7 +32,7 @@ export async function workspaceCoordinatorRequest(
   bindings: WorkspaceCoordinatorBindings,
   scope: WorkspaceScope,
   path: string,
-  options: { method?: "GET" | "POST"; body?: unknown; signal?: AbortSignal },
+  options: { method?: "GET" | "POST"; body?: unknown; bytes?: Uint8Array; signal?: AbortSignal },
 ): Promise<Response> {
   if (!bindings.WORKSPACE_COORDINATOR || !bindings.PLATFORM_SECRET) throw new Error("workspace_coordinator_unavailable");
   const isErasureControl = ["/v1/erase", "/v1/erase/admission"].includes(path.split("?", 1)[0]!);
@@ -45,11 +45,12 @@ export async function workspaceCoordinatorRequest(
     "x-naelao-internal-token": await mintInternalToken(bindings.PLATFORM_SECRET, scope.tenantId),
   });
   if (options.body !== undefined) headers.set("content-type", "application/json");
+  if (options.bytes) headers.set("content-type", "application/octet-stream");
   const response = await stub.fetch(new Request(`https://workspace-coordinator${path}`, {
-    method: options.method ?? (options.body === undefined ? "GET" : "POST"),
+    method: options.method ?? (options.body === undefined && !options.bytes ? "GET" : "POST"),
     headers,
     ...(options.signal ? { signal: options.signal } : {}),
-    ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+    ...(options.bytes ? { body: options.bytes } : options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
   }));
   // Close the race where erasure commits while an authorized workspace read or write is in
   // flight. The coordinator tombstone fences writes; this second check also withholds a late

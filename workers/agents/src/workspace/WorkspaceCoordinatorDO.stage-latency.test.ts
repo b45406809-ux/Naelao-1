@@ -202,3 +202,39 @@ describe("stage then checkpoint latency and equivalence (D15-12)", () => {
     expect(rows).toHaveLength(COUNTS.length);
   }, 120_000);
 });
+
+describe("raw staged uploads (D15-12)", () => {
+  async function upload(instance: WorkspaceCoordinatorDO, query: Record<string, string>, bytes: Uint8Array) {
+    const headers = new Headers({ "x-naelao-tenant-id": "tenant", "x-naelao-internal-token": await mintInternalToken("secret", "tenant"), "content-type": "application/octet-stream" });
+    return instance.fetch(new Request(`https://workspace/v1/stage-blob?${new URLSearchParams(query)}`, { method: "POST", headers, body: bytes }));
+  }
+
+  it("publishes an uploaded file by its hash", async () => {
+    const { instance, objects } = setup();
+    await initialize(instance, objects);
+    const sessionId = await openSession(instance);
+    const bytes = fileBytes(4);
+    const stageId = "st-raw";
+    const uploaded = await upload(instance, { sessionId, stageId, runtimeId: "runtime", allocationGeneration: "1", fence: "0" }, bytes);
+    expect(uploaded.status, await uploaded.clone().text()).toBe(200);
+    const { sha256 } = await uploaded.json() as { sha256: string };
+    expect(sha256).toBe(await sha256Hex(bytes));
+    const change = { path: "raw.bin", expectedHash: null, stagedSha256: sha256 };
+    expect((await call(instance, "/v1/stage", { sessionId, stageId, allocationGeneration: 1, fence: 0, changes: [change] })).status).toBe(200);
+    const done = await call(instance, "/v1/checkpoint", { sessionId, stageId, allocationGeneration: 1, fence: 0, baseRevision: 1, idempotencyKey: "raw-1" });
+    expect(await done.json()).toMatchObject({ publication: { status: "published", appliedPaths: ["raw.bin"] } });
+    expect([...objects].some(([key, value]) => key.endsWith(`/content/${sha256}`) && value.byteLength === bytes.byteLength)).toBe(true);
+  });
+
+  it("refuses a stale writer and a hash that was never uploaded", async () => {
+    const { instance, objects } = setup();
+    await initialize(instance, objects);
+    const sessionId = await openSession(instance);
+    const stale = await upload(instance, { sessionId, stageId: "st-x", runtimeId: "runtime", allocationGeneration: "1", fence: "7" }, fileBytes(1));
+    expect(await stale.json()).toEqual({ error_code: "stale_fence" });
+    const other = await upload(instance, { sessionId, stageId: "st-x", runtimeId: "someone-else", allocationGeneration: "1", fence: "0" }, fileBytes(1));
+    expect(other.status).toBe(403);
+    const missing = await call(instance, "/v1/stage", { sessionId, stageId: "st-x", allocationGeneration: 1, fence: 0, changes: [{ path: "a.bin", expectedHash: null, stagedSha256: "a".repeat(64) }] });
+    expect(await missing.json()).toEqual({ error_code: "workspace_stage_blob_missing" });
+  });
+});
