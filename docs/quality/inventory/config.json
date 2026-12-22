@@ -439,7 +439,7 @@
     {"app":"marketplace-web","name":"NEXT_PUBLIC_DASHBOARD_URL","first_seen":"apps/marketplace-web/src/app/layout.tsx"},
     {"app":"portal","name":"NEXT_PUBLIC_API_URL","first_seen":"apps/portal/src/lib/account.ts"},
     {"app":"portal","name":"NEXT_PUBLIC_PRODUCT_SHELL_URL","first_seen":"apps/portal/src/app/catalog/page.tsx"},
-    {"app":"shell","name":"NEXT_PUBLIC_API_URL","first_seen":"apps/shell/src/app/api/naelao/[...path]/route.ts"},
+    {"app":"shell","name":"NEXT_PUBLIC_API_URL","first_seen":"apps/shell/src/app/api/naelao/[...naelaoRoute]/route.ts"},
     {"app":"shell","name":"NEXT_PUBLIC_COOKIE_SESSIONS","first_seen":"apps/shell/src/lib/productAccount.ts"},
     {"app":"shell","name":"NEXT_PUBLIC_DASHBOARD_URL","first_seen":"apps/shell/wrangler.toml"},
     {"app":"shell","name":"NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG","first_seen":"apps/shell/src/app/p/[slug]/(shell)/layout.tsx"},

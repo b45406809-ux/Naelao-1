@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DELETE, POST } from "../app/api/session/route";
-import { GET, POST as PROXY_POST } from "../app/api/naelao/[...path]/route";
+import { GET, POST as PROXY_POST } from "../app/api/naelao/[...naelaoRoute]/route";
 import { adoptCookieSession, isCookieSession } from "./cookie-session";
 
 const claims = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url");
@@ -9,7 +9,7 @@ const request = (path: string, method: string, headers: Record<string, string> =
   method, headers: { "x-naelao-cookie-session": "1", origin: "https://console.test", ...headers }, ...(body ? { body: JSON.stringify(body) } : {}),
 });
 const cookie = { cookie: `__Host-naelao-team=${token}` };
-const context = (path: string) => ({ params: { path: path.split("/") } });
+const context = (path: string) => ({ params: { naelaoRoute: path.split("/") } });
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
@@ -48,5 +48,14 @@ describe("console cookie session (D01.W6)", () => {
     const held = await adoptCookieSession(token);
     expect(held).toBe(`aGVhZA.${claims}.`);
     expect(isCookieSession(held)).toBe(true);
+  });
+});
+
+describe("forwarded query", () => {
+  it("keeps the caller's own path parameter and drops the route parameter the host adds", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: URL) => { calls.push(String(input)); return Response.json({}); }));
+    await GET(request("/api/naelao/v1/x?path=a%2Fb.txt&naelaoRoute=v1&naelaoRoute=x", "GET", cookie), context("v1/x"));
+    expect(new URL(calls[0]!).search).toBe("?path=a%2Fb.txt");
   });
 });
