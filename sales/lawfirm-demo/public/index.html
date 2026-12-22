@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Law firm intake · live demo · Naelao</title>
+<meta name="description" content="A simulated demo of an after-hours intake assistant for a law firm: it answers new enquiries at night, screens them by practice area and books consultations for the morning.">
+<style>
+:root{--bg:#0A0A0A;--panel:#141414;--line:#232323;--text:#F2F2F2;--muted:#A8A8A8;--soft:#CFCFCF;--chip:#2C2C2C;--accent:#E9C46A;--good:#7BD389;--warn:#F4A261;--bad:#E76F51}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:1.5}
+button,input{font:inherit}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px 20px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:baseline;gap:10px}
+.brand strong{font-size:18px;letter-spacing:-.02em}
+.brand span{color:var(--soft)}
+.chip{display:inline-flex;align-items:center;min-height:22px;padding:0 9px;border-radius:999px;font-size:11px;background:var(--chip);color:var(--soft)}
+.clock{margin-left:auto;color:var(--soft)}
+.btn{min-height:36px;padding:0 16px;border-radius:999px;border:0;background:var(--text);color:#121212;font-weight:600;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--text);border:1px solid #3A3A3A}
+.btn:disabled{opacity:.5;cursor:default}
+.hero{padding:22px 20px 6px;max-width:1280px;margin:0 auto}
+.hero h1{margin:0 0 6px;font-size:clamp(22px,3vw,30px);letter-spacing:-.02em;font-weight:700}
+.hero p{margin:0;color:var(--muted);max-width:760px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;max-width:1280px;margin:16px auto 0;padding:0 20px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.stat b{display:block;font-size:22px}
+.stat span{color:var(--muted);font-size:12px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:14px;max-width:1280px;margin:14px auto 24px;padding:0 20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;min-height:540px}
+.card h2{margin:0;font-size:14px;font-weight:600}
+.card .top{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.card .top .chip{margin-left:auto}
+.chat{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;max-height:560px}
+.msg{max-width:85%;padding:8px 12px;border-radius:14px;white-space:pre-wrap;word-wrap:break-word}
+.msg.bot{background:#1F1F1F;align-self:flex-start;border-bottom-left-radius:4px}
+.msg.you{background:#E9EEF7;color:#121212;align-self:flex-end;border-bottom-right-radius:4px}
+.msg.sys{align-self:center;background:transparent;color:var(--muted);font-size:12px}
+.msg .who{display:block;font-size:11px;color:var(--muted);margin-bottom:2px}
+.msg.you .who{color:#555}
+.quick{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 10px}
+.quick button{min-height:30px;padding:0 12px;border-radius:999px;border:1px solid #3A3A3A;background:transparent;color:var(--soft);cursor:pointer;font-size:12px}
+.form{display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--line)}
+.form input{flex:1;min-height:40px;padding:0 12px;border-radius:10px;border:1px solid #3A3A3A;background:#0F0F0F;color:var(--text)}
+.note{padding:0 14px 12px;color:var(--muted);font-size:11px}
+.list{flex:1;overflow-y:auto;padding:10px 14px;display:flex;flex-direction:column;gap:10px;max-height:620px}
+.empty{color:var(--muted);text-align:center;margin:auto;padding:40px 10px}
+.lead{border:1px solid var(--line);border-radius:12px;padding:12px;background:#101010}
+.lead .row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.lead .name{font-weight:600}
+.lead .time{margin-left:auto;color:var(--muted);font-size:12px}
+.tag{display:inline-flex;align-items:center;min-height:20px;padding:0 8px;border-radius:999px;font-size:11px;background:var(--chip);color:var(--soft)}
+.tag.urgent{background:rgba(231,111,81,.18);color:#F4A28C}
+.tag.booked{background:rgba(123,211,137,.16);color:var(--good)}
+.tag.referred{background:rgba(244,162,97,.16);color:var(--warn)}
+.tag.check{background:rgba(233,196,106,.16);color:var(--accent)}
+.lead p{margin:8px 0 0;color:var(--soft)}
+.lead dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:8px 0 0;font-size:12px}
+.lead dt{color:var(--muted)}
+.lead dd{margin:0}
+.lead .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.lead .acts button{min-height:30px;padding:0 12px;border-radius:999px;border:1px solid #3A3A3A;background:transparent;color:var(--text);cursor:pointer;font-size:12px}
+.lead .acts button.primary{background:var(--text);color:#121212;border-color:var(--text);font-weight:600}
+.lead .done{margin-top:8px;color:var(--good);font-size:12px}
+.foot{max-width:1280px;margin:0 auto 30px;padding:0 20px;color:var(--muted);font-size:12px}
+.foot a{color:var(--soft)}
+@media(max-width:900px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.card{min-height:0}.chat{max-height:60vh;min-height:320px}.list{max-height:none}.clock{margin-left:0}}
+</style>
+</head>
+<body>
+<header class="head">
+  <span class="brand"><strong>naelao</strong><span id="firmName">Harper &amp; Lowe Family Law</span></span>
+  <span class="chip">Simulated demo · fictional firm · no AI calls</span>
+  <span class="clock" id="clock" aria-live="polite">Tuesday · 6:05 PM · office closed</span>
+  <button class="btn" id="play" type="button">Play the night</button>
+  <button class="btn ghost" id="reset" type="button">Reset</button>
+</header>
+
+<section class="hero">
+  <h1>People look for a lawyer at night. Your office opens at 9.</h1>
+  <p id="heroLine">Most new clients pick the first firm that answers. Press <b>Play the night</b> to watch an intake assistant answer three after-hours enquiries for <span class="firmRef">Harper &amp; Lowe</span>, screen them, and book consultations for the morning. Or type your own question on the left as if you were a new client.</p>
+</section>
+
+<section class="stats" aria-label="Tonight so far">
+  <div class="stat"><b id="sAnswered">0</b><span>enquiries answered after hours</span></div>
+  <div class="stat"><b id="sBooked">0</b><span>consultations booked</span></div>
+  <div class="stat"><b id="sReply">–</b><span>average first reply</span></div>
+  <div class="stat"><b id="sValue">$0</b><span>new matters in the pipeline</span></div>
+</section>
+
+<main class="grid">
+  <section class="card" aria-label="Website chat, what a new client sees">
+    <div class="top"><h2>Your website chat</h2><span class="chip">What a new client sees</span></div>
+    <div class="chat" id="chat" aria-live="polite"></div>
+    <div class="quick" id="quick">
+      <button type="button" data-q="My ex won't return our kids after the holidays. What can I do?">Kids not returned</button>
+      <button type="button" data-q="How much does a first consultation cost?">Consultation fee</button>
+      <button type="button" data-q="I want to start a divorce. Can I book a call?">Start a divorce</button>
+      <button type="button" data-q="Do you help with landlord problems?">Landlord problem</button>
+    </div>
+    <form class="form" id="form" autocomplete="off">
+      <label for="inp" style="position:absolute;left:-9999px">Type a question</label>
+      <input id="inp" maxlength="400" placeholder="Type as a new client, e.g. I need help with custody">
+      <button class="btn" type="submit">Send</button>
+    </form>
+    <div class="note">The assistant gives general information only, never legal advice, and says so. Anything urgent or outside the firm's practice areas is flagged for a lawyer.</div>
+  </section>
+
+  <section class="card" aria-label="The firm's intake board">
+    <div class="top"><h2>Intake board for the team</h2><span class="chip" id="boardChip">Waiting for enquiries</span></div>
+    <div class="list" id="board"><div class="empty" id="empty">New enquiries land here with the practice area, urgency, conflict check names and any booked consultation. Press Play the night, or send a message on the left.</div></div>
+  </section>
+</main>
+
+<p class="foot">Built by Naelao. Everything here is simulated: the firm, the people and the calendar are made up, and nothing is sent anywhere. A real version connects to your website, email and calendar, and a lawyer approves anything that goes out. Want this for your firm or your clients? <a href="https://naelao-restaurant-demo.pages.dev/">See the restaurant demo too</a>.</p>
+
+<script>
+(function(){
+  "use strict";
+  var params = new URLSearchParams(location.search);
+  function clean(v, max){ return (v || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, max); }
+  var FIRM = clean(params.get("firm"), 60) || "Harper & Lowe Family Law";
+  var SHORT = clean(params.get("short"), 40) || FIRM.replace(/\s+(Family Law|Law Firm|Law|LLP|Solicitors|Attorneys)$/i, "") || FIRM;
+  var LAWYER = clean(params.get("lawyer"), 40) || "Sarah Harper";
+  var FEE = clean(params.get("fee"), 12) || "$150";
+  var AREAS = ["divorce", "child custody", "child support", "prenups", "wills and estates"];
+
+  document.getElementById("firmName").textContent = FIRM;
+  Array.prototype.forEach.call(document.querySelectorAll(".firmRef"), function(el){ el.textContent = SHORT; });
+  document.title = FIRM + " · intake demo · Naelao";
+
+  var chat = document.getElementById("chat");
+  var board = document.getElementById("board");
+  var empty = document.getElementById("empty");
+  var clockEl = document.getElementById("clock");
+  var playBtn = document.getElementById("play");
+  var boardChip = document.getElementById("boardChip");
+  var state, timers = [];
+
+  function freshState(){ return {answered:0, booked:0, replies:[], value:0, leads:0, slot:1, playing:false}; }
+  var SLOTS = ["Wednesday 9:00 AM", "Wednesday 9:45 AM", "Wednesday 11:00 AM", "Wednesday 2:30 PM", "Thursday 10:00 AM", "Thursday 3:00 PM"];
+  function nextSlot(){ var s = SLOTS[state.slot % SLOTS.length]; state.slot++; return s; }
+
+  function el(tag, cls, text){ var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function say(who, text){
+    var m = el("div", "msg " + who);
+    if (who !== "sys") m.appendChild(el("span", "who", who === "bot" ? SHORT + " assistant" : "Visitor"));
+    m.appendChild(document.createTextNode(text));
+    chat.appendChild(m); chat.scrollTop = chat.scrollHeight;
+  }
+  function stats(){
+    document.getElementById("sAnswered").textContent = state.answered;
+    document.getElementById("sBooked").textContent = state.booked;
+    var r = state.replies; document.getElementById("sReply").textContent = r.length ? Math.round(r.reduce(function(a,b){return a+b;},0)/r.length) + " sec" : "–";
+    document.getElementById("sValue").textContent = "$" + state.value.toLocaleString("en-US");
+    boardChip.textContent = state.leads ? state.leads + (state.leads === 1 ? " enquiry tonight" : " enquiries tonight") : "Waiting for enquiries";
+  }
+  function setClock(t){ clockEl.textContent = "Tuesday · " + t + " · office closed"; }
+
+  function addLead(o){
+    if (empty && empty.parentNode) empty.parentNode.removeChild(empty);
+    state.leads++;
+    var card = el("article", "lead");
+    var row = el("div", "row");
+    row.appendChild(el("span", "name", o.name));
+    o.tags.forEach(function(t){ row.appendChild(el("span", "tag " + (t[1] || ""), t[0])); });
+    row.appendChild(el("span", "time", o.time));
+    card.appendChild(row);
+    card.appendChild(el("p", null, o.summary));
+    var dl = el("dl");
+    o.facts.forEach(function(f){ dl.appendChild(el("dt", null, f[0])); dl.appendChild(el("dd", null, f[1])); });
+    card.appendChild(dl);
+    if (o.actions){
+      var acts = el("div", "acts");
+      o.actions.forEach(function(a, i){
+        var b = el("button", i === 0 ? "primary" : null, a.label); b.type = "button";
+        b.addEventListener("click", function(){ acts.parentNode.replaceChild(el("div", "done", a.done), acts); });
+        acts.appendChild(b);
+      });
+      card.appendChild(acts);
+    }
+    board.insertBefore(card, board.firstChild);
+    stats();
+    return card;
+  }
+
+  // ---------- The scripted night ----------
+  var NIGHT = [
+    {t:"8:42 PM", sys:"A visitor opens the website chat", you:"Hi, my ex was meant to bring our two kids back on the 26th after Christmas and now says she's keeping them until New Year. Is that allowed?", bot:"I'm sorry, that sounds really stressful. I can't give legal advice, but I can get you in front of " + LAWYER + " quickly. Do you have a custody order or a written parenting plan? And what's the best number and email to reach you?", reply:7},
+    {you:"Yes there's a court order from 2024. Dan Mercer, 555-0142, dan.mercer@example.com", bot:"Thank you, Dan. Because a court order may not be being followed, I've marked this urgent for the team. The first consultation slot is Wednesday 9:00 AM with " + LAWYER + " (" + FEE + ", 30 minutes). Shall I book it? Please have the order to hand.", reply:6},
+    {you:"Yes please book it", bot:"Booked: Wednesday 9:00 AM. You'll get a confirmation email now and a reminder in the morning. If the children are ever in danger, call 911 straight away.", reply:5, lead:function(){ var slot = "Wednesday 9:00 AM"; return {name:"Dan Mercer", time:"8:44 PM", tags:[["Child custody"],["Urgent: order not followed","urgent"],["Consultation booked","booked"]], summary:"Ex-partner holding two children past the date in a 2024 custody order. Wants to know his options before the New Year.", facts:[["Booked", slot + " with " + LAWYER],["Contact","555-0142 · dan.mercer@example.com"],["Conflict check","Run against: Dan Mercer, Jenna Mercer (other parent)"],["Bring","Copy of the 2024 custody order"]], actions:[{label:"Run conflict check", done:"Conflict check clear. No match for either name."},{label:"Call him first thing", done:"Added to " + LAWYER + "'s 9:00 AM call list."}], value:3500, booked:true}; }},
+    {t:"10:17 PM", sys:"A second visitor, 1 hour 35 minutes later", you:"Do you deal with landlord disputes? My deposit wasn't returned.", bot:"Thanks for asking. " + SHORT + " focuses on family law (divorce, custody, support, prenups, wills), so we're not the right firm for a deposit dispute. Your local tenants' advice service or a small claims guide is a good place to start. I'm sorry I can't help more with this one.", reply:6, lead:function(){ return {name:"Anonymous visitor", time:"10:17 PM", tags:[["Tenancy deposit"],["Outside practice areas","referred"]], summary:"Asked about an unreturned rental deposit. Politely told the firm doesn't handle tenancy and pointed to free tenant advice. No lawyer time used.", facts:[["Handled","Answered and referred, nothing for the team to do"]], value:0, booked:false}; }},
+    {t:"11:52 PM", sys:"A third visitor, just before midnight", you:"My dad just went into hospice and doesn't have a will. Can someone help us quickly?", bot:"I'm so sorry about your dad. I can't give legal advice, but " + SHORT + " handles wills and estates and can move fast when time matters. Can you tell me your name, the best way to reach you, and whether your dad can still sign documents?", reply:8},
+    {you:"Priya Nair, priya.nair@example.com. Yes he's alert and can sign.", bot:"Thank you, Priya. I've marked this as time-sensitive and booked Thursday 10:00 AM, the first wills slot, and asked the team to see if they can call you earlier. They may offer a visit to the hospice for signing. I'll email you what to gather in the meantime.", reply:7, lead:function(){ var slot = "Thursday 10:00 AM"; return {name:"Priya Nair", time:"11:54 PM", tags:[["Wills and estates"],["Time-sensitive","urgent"],["Consultation booked","booked"],["Check capacity","check"]], summary:"Father in hospice with no will, alert and able to sign. Family wants a will done quickly, possibly with a hospice visit.", facts:[["Booked", slot + " (team asked to call earlier)"],["Contact","priya.nair@example.com"],["Conflict check","Run against: Priya Nair, her father (name to confirm)"],["Sent","Checklist: assets, property, beneficiaries, executor"]], actions:[{label:"Offer an earlier call", done:"Draft ready for " + LAWYER + " to send at 8:30 AM. Nothing sent yet."},{label:"Plan a hospice visit", done:"Noted for the team. A lawyer confirms the visit."}], value:1800, booked:true}; }},
+    {t:"7:30 AM", sys:"Next morning, before the office opens", summary:true}
+  ];
+
+  function runStep(i){
+    if (!state.playing) return;
+    if (i >= NIGHT.length){ state.playing = false; playBtn.disabled = false; playBtn.textContent = "Play again"; return; }
+    var s = NIGHT[i];
+    if (s.t) setClock(s.t);
+    if (s.summary){
+      setClock("7:30 AM");
+      clockEl.textContent = "Wednesday · 7:30 AM · office opens at 9";
+      say("sys", "Morning summary for the team: 3 after-hours enquiries answered, 2 consultations booked, 1 politely referred. Nothing was sent without a lawyer's approval except confirmations and reminders.");
+      later(function(){ runStep(i + 1); }, 1200);
+      return;
+    }
+    if (s.sys) say("sys", s.sys + " · " + s.t);
+    later(function(){
+      say("you", s.you);
+      later(function(){
+        var text = s.bot;
+        say("bot", text);
+        state.replies.push(s.reply);
+        if (s.sys) state.answered++;
+        if (s.lead){
+          var o = s.lead();
+          state.value += o.value; if (o.booked) state.booked++;
+          addLead(o);
+        } else { stats(); }
+        later(function(){ runStep(i + 1); }, 1500);
+      }, 1300);
+    }, s.sys ? 900 : 700);
+  }
+  function later(fn, ms){ timers.push(setTimeout(fn, ms)); }
+
+  playBtn.addEventListener("click", function(){
+    if (state.playing) return;
+    resetAll();
+    state.playing = true; playBtn.disabled = true; playBtn.textContent = "Playing…";
+    runStep(0);
+  });
+  document.getElementById("reset").addEventListener("click", resetAll);
+
+  function resetAll(){
+    timers.forEach(clearTimeout); timers = [];
+    state = freshState();
+    convo = {area:null, step:0, name:null, contact:null, urgent:false};
+    chat.innerHTML = ""; board.innerHTML = ""; board.appendChild(empty);
+    playBtn.disabled = false; playBtn.textContent = "Play the night";
+    clockEl.textContent = "Tuesday · 6:05 PM · office closed";
+    say("bot", "Hi, you've reached " + FIRM + ". The office is closed right now, but I can answer questions about our services and book you a consultation. What's going on?");
+    stats();
+  }
+
+  // ---------- Typed questions (scripted matching, no AI calls) ----------
+  var convo = {area:null, step:0, name:null, contact:null, urgent:false};
+  function has(t, words){ return words.some(function(w){ return t.indexOf(w) !== -1; }); }
+  function detectArea(t){
+    if (has(t, ["custody","kids","children","child","son","daughter","visitation","parenting"])) return "child custody";
+    if (has(t, ["support","maintenance","alimony"])) return "child support";
+    if (has(t, ["divorce","separat","split","marriage","husband","wife","spouse"])) return "divorce";
+    if (has(t, ["prenup","pre-nup","prenuptial"])) return "prenups";
+    if (has(t, ["will","estate","inherit","probate","dying","hospice","passed away"])) return "wills and estates";
+    return null;
+  }
+  function outside(t){ return has(t, ["landlord","tenant","deposit","rent","immigration","visa","criminal","arrest","dui","car accident","injury","employment","fired","business contract","patent"]); }
+  function answer(raw){
+    var t = raw.toLowerCase();
+    if (convo.step === 0 && has(t, ["won't return","not returned","keeping","took the kids","emergency","urgent","asap","court order","hospice"])) convo.urgent = true;
+    if (has(t, ["danger","hurt me","threat","abuse","violence","unsafe","kill"])) {
+      convo.urgent = true;
+      return "If you or anyone else is in danger right now, please call 911 first. Once you're safe, I can get a lawyer to call you as a priority. What's your name and the best number to reach you?";
+    }
+    if (has(t, ["cost","fee","price","how much","charge","afford"])) return "A first consultation with " + LAWYER + " is " + FEE + " for 30 minutes. After that, the lawyer will explain the fees for your matter before any work starts. Would you like me to book one?";
+    if (has(t, ["hour","open","when are you","weekend"])) return "The office is open Monday to Friday, 9 AM to 5:30 PM, but I'm here around the clock to answer questions and book consultations. Can I help you book one?";
+    if (has(t, ["advice","should i","what can i do","is that allowed","legal","can she","can he","rights"]) && convo.step === 0){
+      var a = detectArea(t); if (a) convo.area = a;
+      convo.step = 1;
+      return "I can't give legal advice, but I can tell you how " + SHORT + " can help and get you a consultation quickly." + (convo.area ? " This sounds like a " + convo.area + " matter, which the firm handles." : "") + " What's your name and the best phone number or email to reach you?";
+    }
+    if (outside(t) && !detectArea(t)) return SHORT + " focuses on family law: " + AREAS.join(", ") + ". This doesn't sound like something the firm handles, so a local legal aid service or a lawyer in that area would be a better fit. I'm sorry I can't help more with this one.";
+    var area = detectArea(t);
+    if (area && convo.step === 0){
+      convo.area = area; convo.step = 1;
+      return "Thanks for telling me. " + SHORT + " handles " + area + " matters" + (convo.urgent ? ", and I'll mark this as urgent for the team" : "") + ". I can't give legal advice here, but I can book you a consultation with " + LAWYER + ". What's your name and the best phone number or email to reach you?";
+    }
+    if (convo.step === 1){
+      var email = (raw.match(/[^\s@,]+@[^\s@,]+\.[^\s@,]+/) || [null])[0];
+      var phone = (raw.match(/\+?\d[\d\s().-]{6,}\d/) || [null])[0];
+      if (!email && !phone) return "Could you share a phone number or email so the team can reach you? Your details are only used to arrange your consultation.";
+      var nm = raw.replace(email || "", "").replace(phone || "", "").replace(/[,.;:]+/g, " ").replace(/\b(my name is|i'm|i am|it's|its|name|and|email|phone|number)\b/gi, " ").replace(/\s+/g, " ").trim();
+      convo.name = nm ? nm.split(" ").slice(0, 3).join(" ") : "New client";
+      convo.contact = [phone, email].filter(Boolean).join(" · ");
+      convo.step = 2;
+      convo.slot = nextSlot();
+      return "Thank you" + (nm ? ", " + convo.name.split(" ")[0] : "") + ". The first slot is " + convo.slot + " with " + LAWYER + " (" + FEE + ", 30 minutes). Shall I book it?";
+    }
+    if (convo.step === 2 && has(t, ["yes","book","ok","sure","please","great","fine"])){
+      convo.step = 3;
+      state.booked++; state.value += convo.area === "wills and estates" ? 1800 : 3500;
+      var tags = [[convo.area ? cap(convo.area) : "Family law"]];
+      if (convo.urgent) tags.push(["Urgent","urgent"]);
+      tags.push(["Consultation booked","booked"]);
+      addLead({name:convo.name, time:clockText(), tags:tags, summary:"New enquiry from the website chat. Wants help with " + (convo.area || "a family law matter") + ".", facts:[["Booked", convo.slot + " with " + LAWYER],["Contact", convo.contact],["Conflict check","Run against: " + convo.name + " and the other party (name to confirm)"]], actions:[{label:"Run conflict check", done:"Conflict check clear."},{label:"Send a welcome note", done:"Draft ready for the lawyer to approve. Nothing sent yet."}]});
+      return "Booked: " + convo.slot + ". You'll get a confirmation email shortly. If anything changes before then, just message here.";
+    }
+    if (convo.step === 2) return "No problem. I can also offer " + SLOTS[(state.slot) % SLOTS.length] + ", or the team can call you to find a time. Which would you prefer?";
+    if (convo.step >= 3) return "You're all set for " + convo.slot + ". Is there anything else I can help with, like what documents to bring?";
+    if (has(t, ["hi","hello","hey"])) return "Hi! I can answer questions about " + SHORT + " and book you a consultation. What would you like help with?";
+    return "I can help with questions about " + AREAS.join(", ") + ", and book you a consultation with " + LAWYER + ". Could you tell me a little about your situation?";
+  }
+  function cap(s){ return s.charAt(0).toUpperCase() + s.slice(1); }
+  function clockText(){ var m = clockEl.textContent.match(/\d{1,2}:\d{2} [AP]M/); return m ? m[0] : "Now"; }
+
+  function userSend(text){
+    text = clean(text, 400); if (!text) return;
+    if (state.playing) return;
+    say("you", text);
+    var isNew = convo.step === 0;
+    later(function(){
+      say("bot", answer(text));
+      state.replies.push(6 + Math.floor(Math.random() * 4));
+      if (isNew) state.answered++;
+      stats();
+    }, 900);
+  }
+  document.getElementById("form").addEventListener("submit", function(e){ e.preventDefault(); var i = document.getElementById("inp"); userSend(i.value); i.value = ""; });
+  Array.prototype.forEach.call(document.querySelectorAll("#quick button"), function(b){ b.addEventListener("click", function(){ userSend(b.getAttribute("data-q")); }); });
+
+  resetAll();
+})();
+</script>
+</body>
+</html>

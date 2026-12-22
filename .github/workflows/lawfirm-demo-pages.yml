@@ -1,0 +1,41 @@
+name: Law firm demo (Pages)
+
+# Publishes the static law firm intake sales demo in sales/lawfirm-demo to its own Cloudflare Pages
+# project, next to the restaurant demo (owner request 2026-12-22). Fully scripted: no Worker, no
+# model calls, no secrets beyond the Cloudflare deploy token. Fictional firm, labelled simulated.
+# Personalise with ?firm=&short=&lawyer=&fee= query parameters.
+
+on:
+  push:
+    branches: [Mcbt5s-Backup-2]
+    paths:
+      - "sales/lawfirm-demo/**"
+      - ".github/workflows/lawfirm-demo-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lawfirm-demo-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy law firm demo
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+      PAGES_PROJECT: naelao-lawfirm-demo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Create the Pages project if it doesn't exist yet
+        run: npx --yes wrangler@4 pages project create "$PAGES_PROJECT" --production-branch=main || echo "Project already exists"
+      - name: Deploy the static site
+        working-directory: sales/lawfirm-demo
+        run: npx --yes wrangler@4 pages deploy public --project-name="$PAGES_PROJECT" --branch=main --commit-dirty=true
