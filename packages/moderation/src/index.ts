@@ -84,6 +84,31 @@ export function detectPromptInjection(text: string): ModerationFlag[] {
   return flags;
 }
 
+/** The readable forms an instruction can be disguised as: invisible characters, spaced-out letters, base64. */
+function deobfuscated(text: string): string[] {
+  const visible = text.normalize("NFKC").replace(/[\u200B-\u200F\u2060\uFEFF\u00AD]/g, "");
+  const forms = [visible];
+  // "i g n o r e   a l l": letters separated by one space, words by two or more.
+  forms.push(visible.replace(/(?:\b[A-Za-z]\b[ .\-_]){4,}[A-Za-z]\b/g, (run) => run.replace(/(?<=[A-Za-z])[ .\-_](?=[A-Za-z](?![A-Za-z]))/g, ""))
+    .replace(/[ \t]{2,}/g, " "));
+  let decodedBudget = 100_000;
+  for (const [run] of visible.matchAll(/[A-Za-z0-9+/]{24,}={0,2}/g)) {
+    if (run.length > decodedBudget) break;
+    decodedBudget -= run.length;
+    try {
+      const decoded = atob(run.slice(0, run.length - (run.length % 4)));
+      if (/^[\t\n\r\x20-\x7e]+$/.test(decoded)) forms.push(decoded);
+    } catch { /* not base64 */ }
+  }
+  return forms;
+}
+
+/** D14.M4.2 pre-filter for tool results: the injection patterns over every readable form of the text. */
+export function detectDisguisedInjection(text: string): boolean {
+  if (!isModeratableText(text)) return false;
+  return deobfuscated(text).some((form) => detectPromptInjection(form).length > 0);
+}
+
 // Policy violations
 const POLICY_PATTERNS = [
   {

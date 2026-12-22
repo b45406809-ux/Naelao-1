@@ -1,4 +1,4 @@
-import { detectPromptInjection } from "@naelao/moderation";
+import { detectDisguisedInjection } from "@naelao/moderation";
 import { estimateUtf8Tokens } from "./token-estimate.js";
 
 /**
@@ -94,7 +94,7 @@ function asText(value: unknown): string {
 
 /** Known hostile instructions in tool output are quarantined before compaction or model replay. */
 function safeObservationText(text: string): string {
-  return detectPromptInjection(text).length > 0
+  return detectDisguisedInjection(text)
     ? "[untrusted tool result quarantined: suspected prompt injection; content withheld]"
     : text;
 }
