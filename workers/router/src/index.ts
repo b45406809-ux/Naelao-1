@@ -377,6 +377,8 @@ const AUTH_ROUTE_LIMITS: Record<string, [routeKey: string, limit: number]> = {
   "reset-password": ["builder-reset-confirm", 10],
   verify: ["builder-token-verify", 30],
   revoke: ["builder-token-revoke", 10],
+  // D01.W7: the second sign-in step (/login/2fa); the auth worker also locks the account after 5 wrong codes.
+  "2fa": ["builder-2fa", 10],
 };
 
 async function accountLoginEmail(request: Request): Promise<string | null> {
