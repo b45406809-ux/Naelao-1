@@ -1,4 +1,4 @@
-import { mintInternalToken, verifyInternalToken } from "@naelao/http";
+import { mintInternalToken, verifyInternalRequest } from "@naelao/http";
 import { describe, expect, it } from "vitest";
 import app from "./index.js";
 
@@ -627,7 +627,7 @@ describe("sandbox control plane boundary", () => {
     expect(calls[0]?.url).toBe("http://agents-worker/internal/sandbox-workspaces/blobs/blob%2Fid");
     expect(calls[0]?.headers.get("x-naelao-tenant-id")).toBe("tenant_1");
     expect(calls[0]?.headers.get("x-naelao-user-id")).toBe("user_1");
-    expect(await verifyInternalToken(calls[0]?.headers.get("x-naelao-internal-token") ?? undefined, "tenant_1", secret)).toBe(true);
+    expect(await verifyInternalRequest(calls[0]!, "tenant_1", secret)).toBe(true);
 
     const unavailable = await send(true, false);
     expect(unavailable.status).toBe(503);

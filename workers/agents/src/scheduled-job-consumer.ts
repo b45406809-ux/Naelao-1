@@ -5,7 +5,7 @@
  * passed in through `deps` and `Date.now()` for the sweep instant routed through `deps.now`.
  */
 import { isCronDue } from "@naelao/events";
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import {
   evaluateScheduledJobGate,
   MAX_SCHEDULED_JOB_RUN_CREDITS,
@@ -123,7 +123,7 @@ export async function reserveScheduledRunAllowance(
   const tenantId = input.row.tenant_id;
   const estimatedInputTokens = new TextEncoder().encode(input.row.goal ?? input.row.script_name).byteLength;
   try {
-    const response = await withTrace(env.BILLING_WORKER, { traceId: generateTraceId() }).fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reserve", {
+    const response = await withTrace(env.BILLING_WORKER, { traceId: generateTraceId() }).fetch(await signInternalRequest(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reserve", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
@@ -135,7 +135,7 @@ export async function reserveScheduledRunAllowance(
         service_identity_id: input.serviceIdentityId, service_authorization_revision: input.row.updated_at,
         ...(input.requestedBy ? { originator_user_id: input.requestedBy } : {}),
       }),
-    }));
+    }), env.PLATFORM_SECRET));
     if (response.status === 402) {
       const body = await response.json().catch(() => null) as { error_code?: unknown } | null;
       return { ok: false, refused: true, errorCode: typeof body?.error_code === "string" ? body.error_code : "quota_exceeded" };
@@ -155,12 +155,12 @@ export async function releaseScheduledRunAllowance(
 ): Promise<void> {
   if (!env.BILLING_WORKER) return;
   try {
-    await withTrace(env.BILLING_WORKER, { traceId: generateTraceId() }).fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/release", {
+    await withTrace(env.BILLING_WORKER, { traceId: generateTraceId() }).fetch(await signInternalRequest(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/release", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId) },
       body: JSON.stringify({ reservation_id: input.reservationId }),
-    }));
+    }), env.PLATFORM_SECRET));
   } catch (error) {
     console.error(`[scheduled-jobs] plan hold release failed reservation=${input.reservationId}:`, (error as Error).message);
   }

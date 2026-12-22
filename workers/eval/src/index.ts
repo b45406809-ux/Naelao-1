@@ -13,7 +13,7 @@
 // (research finding: ~20% of "solved" SWE-bench entries are reward-hacked; a validation gate that
 // only pattern-matches text is not a real gate).
 import { Hono } from "hono";
-import { errorResponse, requestId, mintInternalToken, readBoundedRequestText, readBoundedResponseText, RequestBodyTooLargeError, requireInternalHmac } from "@naelao/http";
+import { errorResponse, requestId, mintInternalToken, readBoundedRequestText, readBoundedResponseText, RequestBodyTooLargeError, requireInternalHmac, signInternalRequest } from "@naelao/http";
 import { callLlm } from "@naelao/llm-gateway";
 import { evaluateReleaseGate, type GateRun } from "./release-gate.js";
 import { DEFAULT_WORKING_MODEL } from "@naelao/billing-core";
@@ -82,10 +82,10 @@ async function fetchRunTrace(
   try {
     const token = await mintInternalToken(env.PLATFORM_SECRET, tenantId);
     const resp = await env.AGENTS_WORKER.fetch(
-      new Request(
+      await signInternalRequest(new Request(
         `http://agents-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/agent/runs/${encodeURIComponent(runId)}/trace`,
         { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token }, signal: AbortSignal.timeout(10_000) }
-      )
+      ), env.PLATFORM_SECRET)
     );
     if (!resp.ok) return { trace: [], error: `trace HTTP ${resp.status}` };
     const raw = await readBoundedResponseText(resp, 2 * 1024 * 1024);
@@ -316,7 +316,7 @@ async function runAgentForCase(
   // with no results at all, which reads as "the harness is broken" rather than "this model is slow".
   try {
     const resp = await env.AGENTS_WORKER.fetch(
-      new Request(`http://agents-worker/spaces/${spaceId}/sessions/${sessionId}/agent/run`, {
+      await signInternalRequest(new Request(`http://agents-worker/spaces/${spaceId}/sessions/${sessionId}/agent/run`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -333,7 +333,7 @@ async function runAgentForCase(
           ...(model ? { model } : {}),
         }),
         signal: AbortSignal.timeout(AGENT_RUN_TIMEOUT_MS),
-      })
+      }), env.PLATFORM_SECRET)
     );
 
     if (!resp.ok) {

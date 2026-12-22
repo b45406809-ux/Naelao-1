@@ -1,4 +1,4 @@
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import { inferWorkspaceContentType } from "@naelao/types";
 import { assertWorkspacePath, type ComputerConfig } from "@naelao/sandboxes-core";
 import type { Agent37Provider, Agent37WorkspaceHandoff } from "./agent37.js";
@@ -22,7 +22,7 @@ export function agent37WorkspaceHandoff(env: Agent37WorkspaceClientEnv, computer
   const tenantId = computer.scope.tenantId;
   const userId = computer.scope.ownerId;
   const branch = computer.scope.branch ?? "main";
-  const request = async (body: Record<string, unknown>): Promise<Response> => env.AGENTS_WORKER!.fetch(new Request("http://agents-worker/internal/sandbox-agent37-workspaces", {
+  const request = async (body: Record<string, unknown>): Promise<Response> => env.AGENTS_WORKER!.fetch(await signInternalRequest(new Request("http://agents-worker/internal/sandbox-agent37-workspaces", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -31,7 +31,7 @@ export function agent37WorkspaceHandoff(env: Agent37WorkspaceClientEnv, computer
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
     },
     body: JSON.stringify({ computerId: computer.id, runtimeId: computer.id, ...body }),
-  }));
+  }), env.PLATFORM_SECRET));
   const json = async <T>(response: Response): Promise<T> => {
     if (!response.ok) throw new Error(`workspace_coordinator_http_${response.status}`);
     return await response.json() as T;

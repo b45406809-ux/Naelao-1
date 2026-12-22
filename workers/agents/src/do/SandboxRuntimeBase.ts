@@ -437,7 +437,7 @@ export abstract class SandboxRuntimeBase extends DurableObject {
     const bindings = this.env as SandboxBindings;
     let body: { scope?: unknown; confirm?: unknown };
     try {
-      const bytes = await readBoundedRequestBytes(request, 8 * 1024);
+      const bytes = await readBoundedRequestBytes(request.clone() as Request, 8 * 1024);
       body = JSON.parse(new TextDecoder().decode(bytes)) as typeof body;
     } catch { return Response.json({ error_code: "invalid_runtime_erasure_request" }, { status: 400 }); }
     if (!body.scope || !validateWorkspaceScope(body.scope) || body.confirm !== true || !bindings.PLATFORM_SECRET ||

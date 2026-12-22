@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import type { AgentsEnv } from "../index.js";
 import type { CommunicationScope } from "./core.js";
 import type { CommunicationIdentity } from "./core.js";
@@ -84,10 +84,10 @@ export function managedTelnyxCallCharge(binding: AssistantPhoneBinding) {
 }
 async function postBudget(env: AgentsEnv, scope: CommunicationScope, path: "reserve" | "settle" | "release", body: Record<string, unknown>) {
   if (!env.BILLING_WORKER) throw new Error("managed_carrier_billing_unavailable");
-  const response = await env.BILLING_WORKER.fetch(new Request(`http://billing-worker/internal/workflows/budget/${path}`, {
+  const response = await env.BILLING_WORKER.fetch(await signInternalRequest(new Request(`http://billing-worker/internal/workflows/budget/${path}`, {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId) }, body: JSON.stringify(body),
-  }));
+  }), env.PLATFORM_SECRET));
   const result = await readBoundedResponseJson<Record<string, unknown>>(response, 16_384);
   if (!response.ok || result.reserved === false || result.settled === false) throw new Error(`managed_carrier_${path}_rejected`);
   return result;

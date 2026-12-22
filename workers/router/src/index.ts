@@ -1,6 +1,6 @@
 import { traceparentFor, withTrace } from "@naelao/tracing";
 import { Hono, type Context } from "hono";
-import { requestId, jwtAuth, errorResponse, unauthorized, mintInternalToken, readDeskSession, readBoundedResponseJson } from "@naelao/http";
+import { requestId, jwtAuth, errorResponse, unauthorized, mintInternalToken, readDeskSession, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import { isInactiveBillingRouteAllowed } from "./inactive-billing-access.js";
 import { signHmac } from "@naelao/crypto";
 import type { NaelaoJwtClaims } from "@naelao/types";
@@ -1524,11 +1524,11 @@ api.use("*", async (c, next) => {
   const internalToken = await mintInternalToken(c.env.PLATFORM_SECRET, claims.tid);
   const approvalIdHeader = c.req.header("x-naelao-approval-id");
   if (approvalIdHeader) {
-    const consumeRes = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/agent-approvals/consume", {
+    const consumeRes = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/agent-approvals/consume", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": claims.tid, "x-naelao-internal-token": internalToken },
       body: JSON.stringify({ spaceId, approvalId: approvalIdHeader, agentId: claims.sub, actionKey }),
-    }));
+    }), c.env.PLATFORM_SECRET));
     if (consumeRes.ok) {
       const { consumed } = await consumeRes.json<{ consumed: boolean }>();
       if (consumed) return next();
@@ -1536,14 +1536,14 @@ api.use("*", async (c, next) => {
     return c.json({ error_code: "approval_not_ready", message: "Approval is not approved (or already used) for this exact action" }, 409);
   }
 
-  const createRes = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/agent-approvals", {
+  const createRes = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/agent-approvals", {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": claims.tid, "x-naelao-internal-token": internalToken },
     body: JSON.stringify({
       spaceId, tenantId: claims.tid, agentId: claims.sub, actionKey,
       description: `Agent '${claims.sub}' wants to ${c.req.method} ${c.req.path}`,
     }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   if (!createRes.ok) {
     return c.json({ error_code: "approval_unavailable", message: "Could not create an approval request" }, 503);
   }

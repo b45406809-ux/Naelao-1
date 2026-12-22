@@ -1,4 +1,4 @@
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 
 export interface ExtensionStorageUsageEnv {
   PLATFORM_SECRET: string;
@@ -13,7 +13,7 @@ export async function reportExtensionArtifactWrite(
   if (!env.BILLING_WORKER || !Number.isSafeInteger(input.bytes) || input.bytes <= 0) return;
   try {
     const idempotencyKey = `extension-artifact:${input.spaceId}:${input.bundleId}:${input.version}:${input.path}`;
-    await env.BILLING_WORKER.fetch(new Request("http://billing-worker/billing/usage", {
+    await env.BILLING_WORKER.fetch(await signInternalRequest(new Request("http://billing-worker/billing/usage", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -32,7 +32,7 @@ export async function reportExtensionArtifactWrite(
         payer_kind: "unknown",
         decision: "allowed",
       }),
-    }));
+    }), env.PLATFORM_SECRET));
   } catch {
     // Metering is best effort here; artifact installation must not be rolled back after an R2 put.
   }

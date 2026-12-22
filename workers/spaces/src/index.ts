@@ -3111,11 +3111,11 @@ app.get(projectComputeAdmissionsPath, async c => {
   const access = await forwardToSpaceDO(await spaceDoStub(c.env, spaceId, owned.tenantId),
     `/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
   if (!access.ok) return c.json({ error_code: access.status === 404 ? "project_not_found" : "project_forbidden" }, access.status === 404 ? 404 : 403);
-  const response = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/runtime/compute-admissions", {
+  const response = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/runtime/compute-admissions", {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": owned.tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, owned.tenantId) },
     body: JSON.stringify({ action: "list", spaceId, projectId }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 });
 app.post(projectComputeAdmissionsPath, async c => {
@@ -3135,11 +3135,11 @@ app.post(projectComputeAdmissionsPath, async c => {
   const access = await forwardToSpaceDO(await spaceDoStub(c.env, spaceId, owned.tenantId),
     `/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
   if (!access.ok) return c.json({ error_code: access.status === 404 ? "project_not_found" : "project_forbidden" }, access.status === 404 ? 404 : 403);
-  const response = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/runtime/compute-admissions", {
+  const response = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/runtime/compute-admissions", {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": owned.tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, owned.tenantId) },
     body: JSON.stringify({ action: "cancel", spaceId, projectId, executionId: body.execution_id }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 });
 
@@ -6271,12 +6271,12 @@ const installChannelExtension = async (c: Context<{Bindings:Env}>) => {
     if (!c.env.AGENTS_WORKER) return c.json({ error_code: "channel_handler_validator_unavailable" }, 503);
     const bundle = manifest.bundle!;
     for (const [path, code] of sourceEntries) {
-      const validation = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/channel-extensions/validate-handler", {
+      const validation = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/channel-extensions/validate-handler", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
           "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
         body: JSON.stringify({ source: code, language: path.endsWith(".js") ? "javascript" : "typescript" }),
-      }));
+      }), c.env.PLATFORM_SECRET));
       if (!validation.ok) return c.json({ error_code: "channel_handler_source_invalid", message: (await readBoundedResponseText(validation, 8 * 1024).catch(() => "")).slice(0, 300) }, 400);
       const filename = path.slice(2);
       const key = `spaces/${spaceId}/extensions/${bundle.id}/${bundle.version}/${filename}`;
@@ -6491,10 +6491,10 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
     if (!size || size > (isHandler ? 262_144 : 512_000) || total > 2_000_000) return c.json({ error_code: "extension_artifact_size_limit" }, 413);
     publisherArtifacts[path] = source;
     if (workflowPaths.has(path)) {
-      const validation = await c.env.AGENTS_WORKER!.fetch(new Request("http://agents-worker/internal/workflow-extensions/compile", {
+      const validation = await c.env.AGENTS_WORKER!.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workflow-extensions/compile", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
           "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) }, body: JSON.stringify({ source }),
-      }));
+      }), c.env.PLATFORM_SECRET));
       const compiled = await validation.json<{ source?: string; message?: string }>().catch(() => ({} as { source?: string; message?: string }));
       const compiledSource = compiled.source;
       if (!validation.ok || typeof compiledSource !== "string") return c.json({ error_code: "extension_workflow_artifact_invalid", message: compiled.message?.slice(0, 300) }, 400);
@@ -6502,11 +6502,11 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
       if (!size || size > 512_000 || total + size > 2_000_000) return c.json({ error_code: "extension_workflow_artifact_size_limit" }, 413);
       total += size;
     } else if (channels.some(channel => channel.handlerScript === path) || widgetPaths.has(path)) {
-      const validation = await c.env.AGENTS_WORKER!.fetch(new Request("http://agents-worker/internal/channel-extensions/validate-handler", {
+      const validation = await c.env.AGENTS_WORKER!.fetch(await signInternalRequest(new Request("http://agents-worker/internal/channel-extensions/validate-handler", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
           "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
         body: JSON.stringify({ source, language: path.endsWith(".js") ? "javascript" : "typescript" }),
-      }));
+      }), c.env.PLATFORM_SECRET));
       if (!validation.ok) return c.json({ error_code: "extension_channel_artifact_invalid", message: (await readBoundedResponseText(validation, 8 * 1024).catch(() => "")).slice(0, 300) }, 400);
     }
     if (typeof source !== "string") return c.json({ error_code: "extension_artifact_invalid" }, 400);
@@ -6985,11 +6985,11 @@ app.on(["GET", "DELETE"], "/spaces/:spaceId/projects/:projectId/channel-extensio
   const identity = getCallerIdentity(c);
   const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
   if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
-  const response = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/channel-extensions/session-state", {
+  const response = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/channel-extensions/session-state", {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
     body: JSON.stringify({ spaceId, projectId, installationId: instanceId, action: c.req.method === "DELETE" ? "clear" : "summary" }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json" } });
 });
 
@@ -7022,11 +7022,11 @@ app.delete("/spaces/:spaceId/projects/:projectId/channel-extensions/:instanceId"
   if (drain.drained !== true) return c.json({ error_code: "extension_runtime_work_not_drained",
     active_work_count: Number.isSafeInteger(drain.active_work_count) ? drain.active_work_count : null,
     message: "The installation is paused. Wait for admitted work to finish, then retry removal." }, 409);
-  const cleanup = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/channel-extensions/session-state", {
+  const cleanup = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/channel-extensions/session-state", {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
     body: JSON.stringify({ spaceId, projectId, installationId: instanceId, requestedBy: identity.userId, action: "uninstall" }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   if (!cleanup.ok) return new Response(cleanup.body, { status: cleanup.status, headers: { "content-type": "application/json" } });
   const removed = await stub.fetch(new Request("http://space-do/extension-installation?" + new URLSearchParams({
     instance_id: instanceId, tenant_id: tenantId, space_id: spaceId, project_id: projectId,
@@ -7047,12 +7047,12 @@ app.on(["GET", "POST"], "/spaces/:spaceId/projects/:projectId/extension-provider
     ? await c.req.json<{ operation_id?: string }>().catch(() => ({} as { operation_id?: string }))
     : {};
   if (c.req.method === "POST" && !body.operation_id) return c.json({ error_code: "provider_cleanup_scope_invalid" }, 400);
-  const response = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/channel-extensions/provider-revocations", {
+  const response = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/channel-extensions/provider-revocations", {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
     body: JSON.stringify({ spaceId, projectId, action: c.req.method === "POST" ? "retry" : "list",
       ...(body.operation_id ? { operationId: body.operation_id } : {}) }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "private, no-store" } });
 });
 
@@ -7184,10 +7184,10 @@ app.post(projectExtensionUpdateRecoveryPath, async c => {
       let compiledSource = originalSource;
       if (workflowPaths.has(path)) {
         if (!c.env.AGENTS_WORKER) throw new Error("workflow_compiler_unavailable");
-        const validation = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workflow-extensions/compile", {
+        const validation = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workflow-extensions/compile", {
           method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
             "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) }, body: JSON.stringify({ source: originalSource }),
-        }));
+        }), c.env.PLATFORM_SECRET));
         const result = await validation.json<{ source?: string }>().catch((): { source?: string } => ({}));
         if (!validation.ok || typeof result.source !== "string") throw new Error("workflow_compiler_revalidation_failed");
         compiledSource = result.source;
@@ -7607,9 +7607,9 @@ app.get("/spaces/:spaceId/usage", async (c) => {
   if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
   const query = new URLSearchParams({ tenant_id: tenantId, space_id: c.req.param("spaceId") });
   for (const key of ["from", "to"]) { const v = c.req.query(key); if (v) query.set(key, v); }
-  const response = await c.env.BILLING_WORKER.fetch(new Request(`http://billing-worker/internal/usage/summary?${query}`, {
+  const response = await c.env.BILLING_WORKER.fetch(await signInternalRequest(new Request(`http://billing-worker/internal/usage/summary?${query}`, {
     headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "private, no-store" } });
 });
 
@@ -7624,9 +7624,9 @@ app.get("/spaces/:spaceId/projects/:projectId/usage", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
   if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
   const query = new URLSearchParams({ space_id: spaceId, project_id: projectId, days: c.req.query("days") ?? "30" });
-  const response = await c.env.BILLING_WORKER.fetch(new Request(`http://billing-worker/internal/usage/project-summary?${query}`, {
+  const response = await c.env.BILLING_WORKER.fetch(await signInternalRequest(new Request(`http://billing-worker/internal/usage/project-summary?${query}`, {
     headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json" } });
 });
 
@@ -8172,10 +8172,10 @@ app.post("/spaces/:spaceId/projects/:projectId/workflows/plan", async c => {
   if (!project.ok) return c.json({ error_code: project.status === 404 ? "project_not_found" : "project_forbidden" }, project.status === 404 ? 404 : 403);
   const key = workspaceKeyPrefix(spaceId, projectId) + relative;
   if (c.env.UNIFIED_WORKSPACE_ENABLED !== "true" && await c.env.SCRIPTS_R2.head(key)) return c.json({ error_code: "workflow_plan_draft_exists", message: "Choose a new workflow name to preserve the existing draft." }, 409);
-  const compilation = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workflow-extensions/compile", {
+  const compilation = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workflow-extensions/compile", {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) }, body: JSON.stringify({ source }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   if (!compilation.ok) {
     const detail = await compilation.json<{ error_code?: string; message?: string }>().catch((): { error_code?: string; message?: string } => ({}));
     return c.json({ error_code: detail.error_code ?? "workflow_plan_compile_failed", message: detail.message }, 400);
@@ -10287,12 +10287,12 @@ app.post(scheduledJobManualRunsPath, async (c) => {
     : await requireReadableAutomationProject(c, spaceId, job.project_id);
   if (denied) return denied;
   if (!c.env.AGENTS_WORKER) return c.json({ error_code: "scheduled_job_run_unavailable" }, 503);
-  const response = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/scheduled-jobs/manual-runs", {
+  const response = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/scheduled-jobs/manual-runs", {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": owned.tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, owned.tenantId) },
     body: JSON.stringify({ space_id: spaceId, job_id: job.id, client_request_id: body.client_request_id, requested_by: identity.userId }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status,
     headers: { "content-type": "application/json", "cache-control": "private, no-store" } });
 });
@@ -11875,9 +11875,9 @@ app.get("/spaces/:spaceId/agent-analytics", async (c) => {
   if (c.env.AGENTS_WORKER) {
     try {
       const window = new URL(c.req.url).searchParams.get("window") ?? "7d";
-      const statsRes = await c.env.AGENTS_WORKER.fetch(new Request(
+      const statsRes = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(
         `http://agents-worker/internal/spaces/${encodeURIComponent(spaceId)}/approval-decision-stats?window=${encodeURIComponent(window)}`,
-        { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }));
+        { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }), c.env.PLATFORM_SECRET));
       if (statsRes.ok) decisions = await readBoundedResponseJson(statsRes, 4096);
     } catch { decisions = null; }
   }

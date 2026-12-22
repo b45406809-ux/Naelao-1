@@ -9364,11 +9364,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       let attachmentContext = "";
       if (!isDecoupledScheduledRun && this.env.AGENTS_WORKER && engineEnv.taskId && engineEnv.fastDecision) {
         try {
-          const response = await this.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/attachments/list", {
+          const response = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/attachments/list", {
             method: "POST",
             headers: { "content-type": "application/json", ...(await this.internalHeaders(tenantId)) },
             body: JSON.stringify({ tenantId, spaceId, taskId: engineEnv.taskId }),
-          }));
+          }), this.env.PLATFORM_SECRET));
           if (response.ok) {
             const result = await readBoundedResponseJson<{ attachments?: Array<{ id: string; filename: string; mime_type: string; size_bytes: number }> }>(response, 2 * 1024 * 1024);
             const descriptors = (result.attachments ?? []).slice(0, 10).map(row => ({ id: row.id, filename: row.filename, mimeType: row.mime_type, sizeBytes: row.size_bytes }));
@@ -10629,7 +10629,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const saved=await this.env.SPACES_WORKER.fetch(new Request(`http://spaces/spaces/${spaceId}/sessions/${sessionId}/messages`,{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":tenantId,"x-naelao-user-id":verifiedChannelMemberId!,"x-naelao-role":"product_end_user","x-naelao-internal-token":await mintInternalToken(this.env.PLATFORM_SECRET,tenantId)},body:JSON.stringify({role:"user",content:norm.text.slice(0,8000),client_message_id:`${norm.channel}:${norm.external_id}`})}));
         if(!saved.ok)throw new Error("assistant_channel_transcript_unavailable");
         if (!await memberRouteStillCurrent()) return;
-        const response = await this.env.AGENTS_WORKER!.fetch(new Request(
+        const response = await this.env.AGENTS_WORKER!.fetch(await signInternalRequest(new Request(
           `http://agents-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/agent/run`,
           { method: "POST", headers: {
               "content-type": "application/json", prefer: "respond-sync",
@@ -10639,7 +10639,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             body: JSON.stringify({ goal: `A message arrived on your connected ${norm.channel} channel: ${norm.text.slice(0, 8_000)}. Reply to the sender directly.`,
               ...(projectId ? { project_id: projectId } : {}), ...(body.model ? { model: body.model } : {}) }),
           },
-        ));
+        ), this.env.PLATFORM_SECRET));
         let output = "";
         if (response.ok) {
           const result = await readBoundedResponseJson<{ result?: { output?: unknown }; final_answer?: unknown }>(response, 2 * 1024 * 1024)
@@ -14178,11 +14178,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     spaceId: string; tenantId: string; projectId?: string; channel: string; messageId: string; inboundEvent?: string; instanceId: string; scriptSha256: string; providerConnectionId?: string | null; settingsSource?: "active" | "draft"; settingsRevision?: number | null; includeSettingsSnapshot?: boolean;
   }): Promise<{ name: string; extensionId: string; version: string; scope: "SPACE_SHARED" | "PROJECT_BOUND"; code: string; maxConcurrency: number; knowledgeCollections: string[]; attachmentAccess?: { mode: "read_text" | "read_image"; maxFiles: number; maxTotalBytes: number }; settings?: { schemaVersion: 1 | 2; revision: number; values: Record<string, string | number | boolean> }; session?: { maxBytes: number; ttlDays: number }; limits: { cpuMs: number; wallMs: number; inputBytes: number; outputBytes: number } } | null> {
     if (!this.env.SPACES_WORKER || !this.env.AGENTS_WORKER || !this.env.SCRIPTS_R2 || !/^[a-f0-9]{64}$/.test(input.scriptSha256)) return null;
-    const verifyBinding = await this.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/channel-extension-binding/verify", {
+    const verifyBinding = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/channel-extension-binding/verify", {
       method: "POST", headers: await this.internalHeaders(input.tenantId, { "content-type": "application/json" }),
       body: JSON.stringify({ spaceId: input.spaceId, projectId: input.projectId, channel: input.channel,
         instanceId: input.instanceId, scriptSha256: input.scriptSha256, providerConnectionId: input.providerConnectionId ?? undefined }),
-    }));
+    }), this.env.PLATFORM_SECRET));
     if (!verifyBinding.ok || !(await readBoundedResponseJson<{ valid?: boolean }>(verifyBinding, 2 * 1024 * 1024).catch(() => ({} as { valid?: boolean }))).valid) return null;
     const installationUrl = new URL(
       `http://spaces-worker/spaces/${encodeURIComponent(input.spaceId)}/workflow-installations/${encodeURIComponent(input.instanceId)}`,
@@ -14768,13 +14768,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         let channelAttachments: Array<{ id: string; filename: string; mimeType: string; sizeBytes: number; expiresAt: string; image_base64?: string }> = [];
         if (handler.attachmentAccess && msg.task_id && msg.channel_extension_instance_id && this.env.AGENTS_WORKER) {
           try {
-            const listing = await this.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/attachments/channel-list", {
+            const listing = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/attachments/channel-list", {
               method: "POST", headers: { "content-type": "application/json", ...(await this.internalHeaders(tenantId)) },
               body: JSON.stringify({ tenantId, spaceId, taskId: msg.task_id, channel: msg.channel,
                 projectId: msg.project_id, installationId: msg.channel_extension_instance_id,
                 providerConnectionId: msg.provider_connection_id, mode: handler.attachmentAccess.mode, maxFiles: handler.attachmentAccess.maxFiles,
                 maxTotalBytes: handler.attachmentAccess.maxTotalBytes }),
-            }));
+            }), this.env.PLATFORM_SECRET));
             if (listing.ok) {
               const result = await readBoundedResponseJson<{ attachments?: Array<{ id?: string; filename?: string; mime_type?: string; size_bytes?: number; expires_at?: string }> }>(listing, 32 * 1024);
               let totalBytes = 0;
@@ -14794,12 +14794,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           for (let index = 0; index < channelAttachments.length; index++) {
             const metadata = channelAttachments[index]!;
             try {
-              const response = await this.env.AGENTS_WORKER!.fetch(new Request("http://agents-worker/internal/attachments/read-image", {
+              const response = await this.env.AGENTS_WORKER!.fetch(await signInternalRequest(new Request("http://agents-worker/internal/attachments/read-image", {
                 method: "POST", headers: { "content-type": "application/json", ...(await this.internalHeaders(tenantId)) },
                 body: JSON.stringify({ tenantId, spaceId, taskId: msg.task_id, id: metadata.id,
                   extensionScope: { channel: msg.channel, projectId: msg.project_id,
                     installationId: msg.channel_extension_instance_id, providerConnectionId: msg.provider_connection_id } }),
-              }));
+              }), this.env.PLATFORM_SECRET));
               if (!response.ok) { attachmentReadFailed = true; break; }
               const image = await readBoundedResponseJson<{ attachment_id?: string; mime_type?: string; size_bytes?: number; image_base64?: string }>(response, 768 * 1024);
               if (image.attachment_id !== metadata.id || image.mime_type !== metadata.mimeType || image.size_bytes !== metadata.sizeBytes
@@ -14912,12 +14912,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             for (const id of answerRequest.attachmentIds) {
               const metadata = available.get(id)!;
               try {
-                const response = await this.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/attachments/read-text", {
+                const response = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/attachments/read-text", {
                   method: "POST", headers: { "content-type": "application/json", ...(await this.internalHeaders(tenantId)) },
                   body: JSON.stringify({ tenantId, spaceId, taskId: msg.task_id, id,
                     extensionScope: { channel: msg.channel, projectId: msg.project_id,
                       installationId: msg.channel_extension_instance_id, providerConnectionId: msg.provider_connection_id } }),
-                }));
+                }), this.env.PLATFORM_SECRET));
                 if (!response.ok) { attachmentReadFailed = true; break; }
                 const extracted = await readBoundedResponseJson<{ text?: string; mime_type?: string }>(response, 128 * 1024);
                 if (typeof extracted.text !== "string" || !extracted.text.trim() || extracted.text.length > 96 * 1024) { attachmentReadFailed = true; break; }

@@ -662,7 +662,7 @@ export class ConcurrencyDO extends DurableObject<ConcurrencyDOEnv> {
 
   /** Atomic global and tenant capacity admission. The queue stores no request payload or secret. */
   private async computeAdmission(request: Request, action: string): Promise<Response> {
-    const body = await request.json().catch(() => undefined) as { tenant_id?: unknown; holder_id?: unknown; global_limit?: unknown;
+    const body = await request.clone().json().catch(() => undefined) as { tenant_id?: unknown; holder_id?: unknown; global_limit?: unknown;
       tenant_limit?: unknown; ttl_ms?: unknown; fencing_token?: unknown; space_id?: unknown; project_id?: unknown; actor_id?: unknown;
       execution_id?: unknown } | undefined;
     if (!body || typeof body.tenant_id !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(body.tenant_id)

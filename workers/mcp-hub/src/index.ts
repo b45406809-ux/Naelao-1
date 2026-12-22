@@ -1,7 +1,7 @@
 // G-I17: MCP Tool Server Registry — registers MCP servers per Space and proxies tool calls
 import { disclosureForTools } from "./tool-search.js";
 import { Hono } from "hono";
-import { errorResponse, requestId, requireInternalHmac, mintInternalToken, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError } from "@naelao/http";
+import { errorResponse, requestId, requireInternalHmac, mintInternalToken, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError, signInternalRequest } from "@naelao/http";
 import { checkSsrf, isSpaceNetworkEgressDenied, scanAndScrubEgress } from "@naelao/security";
 import { missingToolScopes } from "./connector-policy";
 import type { ConnectorScope } from "./connector-policy";
@@ -74,7 +74,7 @@ export async function reservePlatformKeyUsage(env: Env, tenantId: string, spaceI
   if (!env.BILLING_WORKER) return unavailable;
   try {
     const response = await env.BILLING_WORKER.fetch(
-      new Request("http://billing-worker/billing/usage", {
+      await signInternalRequest(new Request("http://billing-worker/billing/usage", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -84,7 +84,7 @@ export async function reservePlatformKeyUsage(env: Env, tenantId: string, spaceI
         body: JSON.stringify({ schema_version: 2, space_id: spaceId, event_type: "platform_connector_key", quantity: 1,
           unit: "invocations", connector_provider: connectorProvider, payer_kind: "unknown", decision: "allowed",
           idempotency_key: `platform-connector-key:${crypto.randomUUID()}` }),
-      })
+      }), env.PLATFORM_SECRET)
     );
     await response.body?.cancel().catch(() => undefined);
     return response.ok ? { ok: true } : unavailable;
@@ -412,11 +412,11 @@ async function refreshOAuthAccessToken(server: McpServer, env: Env, tokens: OAut
   try {
     const token = await mintInternalToken(env.PLATFORM_SECRET, server.tenant_id);
     resp = await env.AGENTS_WORKER.fetch(
-      new Request("http://agents-worker/internal/connectors/oauth/refresh", {
+      await signInternalRequest(new Request("http://agents-worker/internal/connectors/oauth/refresh", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": server.tenant_id, "x-naelao-internal-token": token },
         body: JSON.stringify({ space_id: server.space_id, platform: server.name, refresh_token: tokens.refresh_token }),
-      })
+      }), env.PLATFORM_SECRET)
     );
   } catch {
     throw reauth("the token refresh could not be reached");

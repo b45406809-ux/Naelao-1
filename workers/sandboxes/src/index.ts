@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedRequestText, RequestBodyTooLargeError, verifyInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestText, RequestBodyTooLargeError, verifyInternalRequest, signInternalRequest } from "@naelao/http";
 import {
   type ComputerConfig,
   type ComputerScope,
@@ -949,7 +949,7 @@ app.post("/computers/:id/sync", async (c) => {
     ...(operation === "stageBlob" ? { snapshotId: input.snapshotId, sha256: input.sha256, contentBase64: input.contentBase64 } : {}),
     ...(operation === "publish" ? { snapshotId: input.snapshotId, changes: input.changes, idempotencyKey: input.idempotencyKey } : {}),
   };
-  const responseFromAgents = await c.env.AGENTS_WORKER.fetch(new Request(`http://agents-worker/internal/sandbox-workspaces/${route}`, {
+  const responseFromAgents = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(`http://agents-worker/internal/sandbox-workspaces/${route}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -958,18 +958,18 @@ app.post("/computers/:id/sync", async (c) => {
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, c.get("tenantId")),
     },
     body: JSON.stringify(body),
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(responseFromAgents.body, { status: responseFromAgents.status, headers: { "content-type": responseFromAgents.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
 });
 app.get("/sandbox-workspace-blobs/:blobId", async (c) => {
   if (!c.env.AGENTS_WORKER) return fail("filesystem_bridge_unavailable", 503);
-  const responseFromAgents = await c.env.AGENTS_WORKER.fetch(new Request(`http://agents-worker/internal/sandbox-workspaces/blobs/${encodeURIComponent(c.req.param("blobId"))}`, {
+  const responseFromAgents = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(`http://agents-worker/internal/sandbox-workspaces/blobs/${encodeURIComponent(c.req.param("blobId"))}`, {
     headers: {
       "x-naelao-tenant-id": c.get("tenantId"),
       "x-naelao-user-id": c.get("userId"),
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, c.get("tenantId")),
     },
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(responseFromAgents.body, { status: responseFromAgents.status, headers: {
     "content-type": responseFromAgents.headers.get("content-type") ?? "application/json",
     ...(responseFromAgents.headers.get("x-content-sha256") ? { "x-content-sha256": responseFromAgents.headers.get("x-content-sha256")! } : {}),

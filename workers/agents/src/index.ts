@@ -4251,7 +4251,7 @@ app.post("/internal/agent-ticks/run", async (c) => {
 // serialize through this worker's ConcurrencyDO namespace. The HMAC scope is the space id, so a
 // service binding cannot acquire a lock for another tenant by changing the request body alone.
 app.post("/internal/agent-config-lock/:operation", async (c) => {
-  const body = (await c.req.json<{ space_id?: string; key?: string; holderId?: string; ttlMs?: number; fencingToken?: number }>().catch(() => null)) ?? {};
+  const body = (await c.req.raw.clone().json<{ space_id?: string; key?: string; holderId?: string; ttlMs?: number; fencingToken?: number }>().catch(() => null)) ?? {};
   const spaceId = String(body.space_id ?? "");
   if (!spaceId || !(await verifyInternalRequest(c.req.raw, spaceId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden", message: "internal only" }, 403);
@@ -4285,7 +4285,7 @@ app.get("/internal/agent-config-lock/status", async (c) => {
 // raw Durable Object name. The signed service caller supplies the tenant and project scope; the
 // node key itself is always derived here from those validated fields.
 app.post("/internal/document-node-lease/:operation", async (c) => {
-  const body = await c.req.json<{ tenant_id?: string; space_id?: string; project_id?: string; node_id?: string; holder_id?: string; holder_type?: "HUMAN" | "AGENT" }>().catch(() => null);
+  const body = await c.req.raw.clone().json<{ tenant_id?: string; space_id?: string; project_id?: string; node_id?: string; holder_id?: string; holder_type?: "HUMAN" | "AGENT" }>().catch(() => null);
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   const spaceId = String(body?.space_id ?? "");
   const projectId = String(body?.project_id ?? "");
@@ -5286,10 +5286,10 @@ app.get("/spaces/:spaceId/sessions/:sessionId/context-usage", async (c) => {
   let usage: { daily: { used: number; limit: number }; weekly: { used: number; limit: number }; monthly: { used: number; limit: number } } | null = null;
   if (c.env.BILLING_WORKER) {
     try {
-      const resp = await c.env.BILLING_WORKER.fetch(new Request(
+      const resp = await c.env.BILLING_WORKER.fetch(await signInternalRequest(new Request(
         "http://billing-worker/internal/usage/llm-tokens/summary",
         { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }
-      ));
+      ), c.env.PLATFORM_SECRET));
       if (resp.ok) usage = await resp.json();
     } catch {
       // Billing service unreachable — the context-size half of the response is still useful.
@@ -6738,7 +6738,7 @@ app.get("/spaces/:spaceId/voice/stt-models", async (c) => {
   let usage: unknown = null;
   if (c.env.BILLING_WORKER) {
     try {
-      const resp = await c.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/stt/summary", { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }));
+      const resp = await c.env.BILLING_WORKER.fetch(await signInternalRequest(new Request("http://billing-worker/internal/usage/stt/summary", { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }), c.env.PLATFORM_SECRET));
       if (resp.ok) usage = await resp.json();
     } catch { usage = null; }
   }
@@ -12434,10 +12434,10 @@ app.get("/spaces/:spaceId/projects/:projectId/assistant/worker-usage", async (c)
     return c.json({ error_code: "bad_request" }, 400);
   const query = new URLSearchParams({ space_id: spaceId, project_id: projectId });
   for (const id of [...new Set(workerIds)]) query.append("worker_id", id);
-  return c.env.BILLING_WORKER.fetch(new Request(`http://billing-worker/internal/usage/worker-summary?${query}`, {
+  return c.env.BILLING_WORKER.fetch(await signInternalRequest(new Request(`http://billing-worker/internal/usage/worker-summary?${query}`, {
     headers: { "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
-  }));
+  }), c.env.PLATFORM_SECRET));
 });
 
 app.get("/spaces/:spaceId/assistant/worker-usage", async (c) => {
@@ -12449,10 +12449,10 @@ app.get("/spaces/:spaceId/assistant/worker-usage", async (c) => {
     return c.json({ error_code: "bad_request" }, 400);
   const query = new URLSearchParams({ space_id: spaceId });
   for (const id of [...new Set(workerIds)]) query.append("worker_id", id);
-  return c.env.BILLING_WORKER.fetch(new Request(`http://billing-worker/internal/usage/worker-summary?${query}`, {
+  return c.env.BILLING_WORKER.fetch(await signInternalRequest(new Request(`http://billing-worker/internal/usage/worker-summary?${query}`, {
     headers: { "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
-  }));
+  }), c.env.PLATFORM_SECRET));
 });
 
 app.post("/spaces/:spaceId/assistant/sub-agents/:workerId/workspace-conflicts/resolve", async c => {

@@ -8,7 +8,7 @@
  * dispatch, call `POST /api/v1/audio/transcriptions`, then settle the held seconds with the provider's receipt.
  * BYOK calls are not metered (the Space pays OpenRouter) and are not subject to the plan caps.
  */
-import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import {
   estimateSttCostUsd, resolveSttModel, resolveSttPayer, sttFormatForContentType, sttCatalogRow,
   STT_RATE_CARD_VERSION, DEFAULT_STT_MODEL, STT_FALLBACK_MODEL, type SttModelResolution,
@@ -99,11 +99,11 @@ export async function transcribeDictation(env: DictationEnv, input: DictationInp
   const apiKey = payer.payer === "platform" ? env.OPENROUTER_API_KEY! : byokKey!;
   const billing = async (path: string, body: Record<string, unknown>) => {
     if (!env.BILLING_WORKER) throw new Error("billing_unavailable");
-    return env.BILLING_WORKER.fetch(new Request(`http://billing-worker/internal/usage/stt/${path}`, {
+    return env.BILLING_WORKER.fetch(await signInternalRequest(new Request(`http://billing-worker/internal/usage/stt/${path}`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId) },
       body: JSON.stringify(body),
-    }));
+    }), env.PLATFORM_SECRET));
   };
 
   if (payer.payer === "platform") {

@@ -100,7 +100,7 @@ export class DynamicSandboxDO extends SandboxRuntimeBase {
 
   override async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname === "/_internal/private-state") {
-      const body = await request.json<{ tenantId?: string; scope?: unknown; action?: string; requestId?: string;
+      const body = await request.clone().json<{ tenantId?: string; scope?: unknown; action?: string; requestId?: string;
         expectedManifestVersion?: number; backupId?: string }>().catch(() => ({} as { tenantId?: string; scope?: unknown; action?: string;
           requestId?: string; expectedManifestVersion?: number; backupId?: string }));
       if (!body.tenantId || !this.bindings.PLATFORM_SECRET || !await verifyInternalRequest(request, body.tenantId, this.bindings.PLATFORM_SECRET)) {

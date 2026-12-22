@@ -16915,10 +16915,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         headers["x-naelao-tenant-id"] = tenantId;
         headers["x-naelao-internal-token"] = await mintInternalToken(this.env.PLATFORM_SECRET, tenantId);
       }
-      await this.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/projects/hibernate", {
+      await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/projects/hibernate", {
         method: "POST", headers,
         body: JSON.stringify({ spaceId: task.space_id, projectId: task.project_id, agentIds }),
-      })).catch(() => undefined);
+      }), this.env.PLATFORM_SECRET)).catch(() => undefined);
     }
   }
 
@@ -17035,11 +17035,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const operation = body.operation;
     if (!operation || !["claim", "renew", "release", "status"].includes(operation)) return Response.json({ error_code: "bad_request", message: "A supported lease operation is required" }, { status: 400 });
     const tenantId = project.tenant_id;
-    const response = await this.env.AGENTS_WORKER.fetch(new Request(`http://agents-worker/internal/document-node-lease/${operation}`, {
+    const response = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(`http://agents-worker/internal/document-node-lease/${operation}`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
       body: JSON.stringify({ tenant_id: tenantId, space_id: project.space_id, project_id: projectId, node_id: nodeId, holder_id: viewerId, holder_type: "HUMAN" }),
-    }));
+    }), this.env.PLATFORM_SECRET));
     return new Response(response.body, { status: response.status, headers: { "content-type": "application/json" } });
   }
 
@@ -17554,7 +17554,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           tenantId
         );
         await this.env.AGENTS_WORKER.fetch(
-          new Request("http://agents-worker/internal/triggers/fire", {
+          await signInternalRequest(new Request("http://agents-worker/internal/triggers/fire", {
             method: "POST",
             headers: {
               "content-type": "application/json",
@@ -17572,7 +17572,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
               // project-scoped event.
               ...(rule.project_id ? { projectId: rule.project_id } : {}),
             }),
-          })
+          }), this.env.PLATFORM_SECRET)
         );
       }
     } catch {

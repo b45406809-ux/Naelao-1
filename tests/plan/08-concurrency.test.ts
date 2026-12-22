@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { deleteBytesCas, putBytesCas, readBytesWithHash } from "../../workers/agents/src/script-engine/r2-cas.js";
-import { verifyInternalToken } from "../../packages/http/src/middleware.js";
+import { verifyInternalRequest } from "../../packages/http/src/middleware.js";
 import { r2Workspace } from "../../workers/agents/src/script-engine/prebuilt/r2-workspace.js";
 import { workspace } from "../../workers/agents/src/script-engine/prebuilt/workspace.js";
 import { ConcurrencyDO } from "../../workers/agents/src/do/ConcurrencyDO.js";
@@ -136,7 +136,7 @@ describe("Step 08 versioned workspace publication", () => {
       const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
       if (new URL(request.url).pathname === "/internal/workspaces/compat-read") return Response.json({ canonical: false });
       if (new URL(request.url).pathname !== "/internal/workspaces/legacy-write"
-        || !tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, "test-secret")) {
+        || !tenantId || !await verifyInternalRequest(request, tenantId, "test-secret")) {
         return Response.json({ error_code: "forbidden" }, { status: 403 });
       }
       const body = await request.json() as { scope: { tenantId: string; spaceId: string; projectId: string }; path: string; expectedHash: string | null; contentBase64: string; contentType?: string };
