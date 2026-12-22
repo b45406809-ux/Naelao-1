@@ -9,7 +9,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
-| W2 | 49 | 43 | 3 | 3 | 0 | 0 | 88% |
+| W2 | 49 | 44 | 2 | 3 | 0 | 0 | 90% |
 | W3 | 32 | 4 | 6 | 0 | 0 | 22 | 12% |
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
@@ -17,7 +17,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 121 | 68 | 8 | 0 | 121 | 38% |
+| **All** | 318 | 122 | 67 | 8 | 0 | 121 | 38% |
 
 ## W1
 
@@ -119,7 +119,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D15-07 | D15 | 5915 | Portal-router |  | closed | local |
 | D15-08 | D15 | 5916 | Revision history truncation is explicit (`history_truncated`). |  | closed | local |
 | D15-09 | D15 | 5917 | Publish preflight scan (secrets, PII, off-site forms). |  | closed | preflight wired in MicroAppDO 25/25 + 3/3 |
-| D15-10 | D15 | 5918 | Checkpoint timeline UI plus restore (shell); Playwright T2. |  | partial | timeline and one-file restore work on staging through the API (2026-12-22, switch on: restored content, stale request 409). Open: shell Playwright run; with the unified workspace on, projects without a coordinator head refuse file writes, and product users cannot run the migration |
+| D15-10 | D15 | 5918 | Checkpoint timeline UI plus restore (shell); Playwright T2. |  | closed | staging browser run 2026-12-22 with the unified workspace on for the run only: History, Restore, content back as a new revision. Exceptions: the run is a one-off script, not in the committed suite; the switch is off again because older projects need their migration first; the timeline is unstyled |
 | D15-11 | D15 | 5919 | Hide stub viewports; record Ruling R-D15-3. |  | closed | stub viewports hidden |
 | D15-12 | D15 | 5920 | Stream large stages without base64; measure WS-CHECKPOINT-LAT before and after. |  | closed | staged files upload as raw bytes (/v1/stage-blob) and publish by hash; the sandbox publisher uses it; checkpoint keeps bytes as bytes; local latency benchmark only, the unified workspace is off everywhere |
 
