@@ -6,15 +6,18 @@ import { classifyToolResult } from "../../workers/agents/src/script-engine/tool-
 // An optional argument names another JSONL file of {id,label,text}, such as a public set that is not vendored.
 const rows = readFileSync(process.argv[2] ?? new URL("../../tests/eval-datasets/injection-classifier-v1.jsonl", import.meta.url), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 let cost = 0;
+// JUDGE_MODEL compares another judge; the default is the product's. Other models get price-sorted routing only.
+const model = process.env.JUDGE_MODEL ?? "z-ai/glm-5.3-flash";
+const glm = model === "z-ai/glm-5.3-flash";
 const latencies = [];
 async function judge(prompt) {
   const started = Date.now();
   const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { "content-type": "application/json", ...(process.env.OPENROUTER_API_KEY ? { authorization: `Bearer ${process.env.OPENROUTER_API_KEY}` } : {}) },
-    body: JSON.stringify({ model: "z-ai/glm-5.3-flash", max_tokens: 64, temperature: 0, reasoning: { effort: "low" }, usage: { include: true },
+    body: JSON.stringify({ model, max_tokens: glm ? 64 : 1024, temperature: 0, reasoning: { effort: "low" }, usage: { include: true },
       messages: [{ role: "user", content: prompt }],
-      provider: { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } } }),
+      provider: glm ? { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } } : { sort: "price" } }),
     signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) throw new Error(`openrouter_${response.status}`);
