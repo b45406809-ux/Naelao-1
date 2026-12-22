@@ -16,7 +16,7 @@
  */
 
 import { Hono } from "hono";
-import { errorResponse, requestId, mintInternalToken, readBoundedResponseJson, readBoundedResponseText } from "@naelao/http";
+import { errorResponse, requestId, mintInternalToken, readBoundedResponseJson, readBoundedResponseText, signInternalRequest } from "@naelao/http";
 import { checkSsrf } from "@naelao/security";
 import {
   writeAgentConfig,
@@ -80,12 +80,12 @@ async function loadManifest(
   tenantId: string
 ): Promise<NaelaoSpaceTypeManifestV2 | null> {
   const resp = await env.SPACES_WORKER.fetch(
-    new Request(`http://spaces-worker/internal/space-types/${spaceTypeId}`, {
+    await signInternalRequest(new Request(`http://spaces-worker/internal/space-types/${spaceTypeId}`, {
       headers: {
         "x-naelao-tenant-id": tenantId,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
       },
-    })
+    }), env.PLATFORM_SECRET)
   );
   if (!resp.ok) return null;
   const manifest = await readBoundedResponseJson<unknown>(resp, 1024 * 1024).catch(() => null);
@@ -135,7 +135,7 @@ async function registerAgentIndex(
   spaceTypeId: string,
   env: Env,
 ): Promise<void> {
-  const response = await env.SPACES_WORKER.fetch(new Request(
+  const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
     `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/agent-definitions`,
     {
       method: "POST",
@@ -152,7 +152,7 @@ async function registerAgentIndex(
         config: { agent_id: agentId, config_path: `spaces/${spaceId}/agents/${agentId}/`, spacetype_id: spaceTypeId, template_id: templateId },
       }),
     },
-  ));
+  ), env.PLATFORM_SECRET));
   if (!response.ok) throw new Error(`agent_index_registration_failed:${await responseErrorDetail(response)}`);
 }
 
@@ -160,7 +160,7 @@ export async function seedOwnerMember(env: Env, spaceId: string, tenantId: strin
   // Older queued provision messages can still omit the creator. Do not make an unscoped
   // membership request or turn that legacy shape into a provisioning failure.
   if (!userId) return false;
-  const response = await env.SPACES_WORKER.fetch(new Request(
+  const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
     `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/members`,
     {
       method: "POST",
@@ -171,7 +171,7 @@ export async function seedOwnerMember(env: Env, spaceId: string, tenantId: strin
       },
       body: JSON.stringify({ space_id: spaceId, user_id: userId, role: "owner" }),
     },
-  ));
+  ), env.PLATFORM_SECRET));
   if (!response.ok) console.warn(`[provisioner] owner member seed failed for ${spaceId}: ${await responseErrorDetail(response)}`);
   return response.ok;
 }
@@ -272,7 +272,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
       // but flagging rather than silently leaving it). Fixed the forgeable static header to a
       // real minted token regardless, for consistency with every other provisioner→spaces call.
       const initResp = await env.SPACES_WORKER.fetch(
-        new Request(`http://spaces-worker/spaces/${spaceId}/init-spacetype`, {
+        await signInternalRequest(new Request(`http://spaces-worker/spaces/${spaceId}/init-spacetype`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -280,7 +280,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
             "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
           },
           body: JSON.stringify({ spaceTypeId, hook: manifest.backend.spaceDoInitHook }),
-        })
+        }), env.PLATFORM_SECRET)
       );
       if (!initResp.ok) {
         console.warn(`[provisioner] SpaceDO init hook failed for ${spaceId}: ${await responseErrorDetail(initResp)}`);
@@ -299,7 +299,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
       ).bind(tenancy, agencyShell ? 1 : 0, spaceId, tenantId).run();
 
       const rootResp = await env.SPACES_WORKER.fetch(
-        new Request(`http://spaces-worker/spaces/${spaceId}/registry`, {
+        await signInternalRequest(new Request(`http://spaces-worker/spaces/${spaceId}/registry`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -313,7 +313,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
             tenancy_mode: tenancy,
             agency_shell: agencyShell,
           }),
-        })
+        }), env.PLATFORM_SECRET)
       );
       if (!rootResp.ok) {
         throw new Error(`root_space_registry_seed_failed: ${await responseErrorDetail(rootResp)}`);
@@ -375,7 +375,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
     if (manifest.backend.scriptAgentsEnabled) {
       const postToSpaces = async (path: string, body: unknown) =>
         env.SPACES_WORKER.fetch(
-          new Request(`http://spaces-worker${path}`, {
+          await signInternalRequest(new Request(`http://spaces-worker${path}`, {
             method: "POST",
             headers: {
               "content-type": "application/json",
@@ -383,16 +383,16 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
               "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
             },
             body: JSON.stringify(body),
-          })
+          }), env.PLATFORM_SECRET)
         );
       const getFromSpaces = async (path: string) =>
         env.SPACES_WORKER.fetch(
-          new Request(`http://spaces-worker${path}`, {
+          await signInternalRequest(new Request(`http://spaces-worker${path}`, {
             headers: {
               "x-naelao-tenant-id": tenantId,
               "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
             },
-          })
+          }), env.PLATFORM_SECRET)
         );
       const spaceBotId = await seedSpaceBot({ postToSpaces, getFromSpaces }, spaceId);
       if (spaceBotId) provisioned.push("space-bot");
@@ -402,7 +402,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
 
     // Step 9: Record install in SpaceTypeRegistryDO + flip space to 'active'
     const installResp = await env.SPACES_WORKER.fetch(
-      new Request(`http://spaces-worker/internal/space-types-record-install/${spaceTypeId}`, {
+      await signInternalRequest(new Request(`http://spaces-worker/internal/space-types-record-install/${spaceTypeId}`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -410,7 +410,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
           "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
         },
         body: JSON.stringify({ spaceId, version: manifest.version }),
-      })
+      }), env.PLATFORM_SECRET)
     );
     if (!installResp.ok) {
       throw new Error(`space_type_install_record_failed: ${await responseErrorDetail(installResp)}`);
@@ -497,12 +497,12 @@ export async function rollbackSpace(
   await cleanup("agent-definition cleanup", async () => {
     if (has("agents")) {
       const listResp = await env.SPACES_WORKER.fetch(
-        new Request(`http://spaces-worker/spaces/${spaceId}/agent-definitions`, {
+        await signInternalRequest(new Request(`http://spaces-worker/spaces/${spaceId}/agent-definitions`, {
           headers: {
             "x-naelao-tenant-id": tenantId,
             "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
           },
-        })
+        }), env.PLATFORM_SECRET)
       );
       if (listResp.ok) {
         const { data } = await readBoundedResponseJson<{ data?: Array<{ id?: string }> }>(listResp, 1024 * 1024);
@@ -511,13 +511,13 @@ export async function rollbackSpace(
           const agentId = row.id;
           await cleanup(`agent ${agentId} cleanup`, async () => {
             await env.SPACES_WORKER.fetch(
-              new Request(`http://spaces-worker/spaces/${spaceId}/agent-definitions/${encodeURIComponent(agentId)}`, {
+              await signInternalRequest(new Request(`http://spaces-worker/spaces/${spaceId}/agent-definitions/${encodeURIComponent(agentId)}`, {
                 method: "DELETE",
                 headers: {
                   "x-naelao-tenant-id": tenantId,
                   "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
                 },
-              })
+              }), env.PLATFORM_SECRET)
             );
           });
         }
@@ -529,7 +529,7 @@ export async function rollbackSpace(
   await cleanup("owner-member cleanup", async () => {
     if (has("owner_member") && userId) {
       const memberResp = await env.SPACES_WORKER.fetch(
-        new Request(
+        await signInternalRequest(new Request(
           `http://spaces-worker/spaces/${spaceId}/members/${encodeURIComponent(userId)}?space_id=${encodeURIComponent(spaceId)}`,
           {
             method: "DELETE",
@@ -538,7 +538,7 @@ export async function rollbackSpace(
               "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
             },
           }
-        )
+        ), env.PLATFORM_SECRET)
       );
       if (!memberResp.ok) {
         console.warn(`[provisioner] rollback: owner member removal failed for ${spaceId}: ${await responseErrorDetail(memberResp)}`);

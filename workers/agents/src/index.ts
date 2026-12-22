@@ -49,7 +49,7 @@ import { canAssignChannelInboxTo } from "./channel-inbox-assignee.js";
 import { roleRankFor } from "./script-engine/project-memory-client.js";
 import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES } from "./voice/dictation-stt.js";
 import { planSttCatalog, DEFAULT_STT_MODEL } from "@naelao/billing-core";
-import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyQaSeedRequest, isQaLabTenant, deriveSubkey, verifyInternalRequest, signInternalRequest } from "@naelao/http";
+import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyQaSeedRequest, isQaLabTenant, deriveSubkey, verifyInternalRequest, signInternalRequest, resignForwardedRequest } from "@naelao/http";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
 import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, isSpeedLevel, applyPlanSpeedPolicy, type EffortLevel } from "@naelao/billing-core";
 import { isValidWorkerUsageSelector } from "./worker-usage-selector.js";
@@ -5082,7 +5082,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/ag-ui", async (c) => {
   const streamHeaders = new Headers(c.req.raw.headers);
   streamHeaders.delete("content-type");
   streamHeaders.delete("content-length");
-  const streamRun = (id: string) => app.fetch(new Request(new URL(`/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/agent/runs/${encodeURIComponent(id)}/stream?protocol=ag-ui`, c.req.url), { method: "GET", headers: streamHeaders }), c.env, c.executionCtx);
+  const streamRun = async (id: string) => app.fetch(await resignForwardedRequest(new Request(new URL(`/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/agent/runs/${encodeURIComponent(id)}/stream?protocol=ag-ui`, c.req.url), { method: "GET", headers: streamHeaders }), c.env.PLATFORM_SECRET), c.env, c.executionCtx);
   const sseError = (code: string, message: string) => new Response([
     agUiSseFrame({ type: "RUN_STARTED", threadId: sessionId, runId: input.runId ?? "not-started", timestamp: Date.now() }),
     agUiSseFrame({ type: "RUN_ERROR", message, code, timestamp: Date.now() }),
@@ -5121,16 +5121,16 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/ag-ui", async (c) => {
   forward.set("content-type", "application/json");
   forward.delete("content-length");
   if (c.env.SPACES_WORKER) {
-    const saved = await c.env.SPACES_WORKER.fetch(new Request(
+    const saved = await c.env.SPACES_WORKER.fetch(await resignForwardedRequest(new Request(
       `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/messages`,
       { method: "POST", headers: forward, body: JSON.stringify({ role: "user", content: goal, client_message_id: last?.id && /^[A-Za-z0-9._:-]{1,128}$/.test(last.id) ? last.id : crypto.randomUUID() }) },
-    ));
+    ), c.env.PLATFORM_SECRET));
     if (!saved.ok) return c.json({ error_code: "ag_ui_message_not_saved" }, saved.status === 404 || saved.status === 403 ? saved.status : 502);
   }
-  const started = await app.fetch(new Request(new URL(`/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/agent/run`, c.req.url), {
+  const started = await app.fetch(await resignForwardedRequest(new Request(new URL(`/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/agent/run`, c.req.url), {
     method: "POST", headers: forward,
     body: JSON.stringify({ goal, ...pick("project_id"), ...pick("model"), ...pick("agent_definition_id"), ...(appTools.length ? { app_tools: appTools, app_tool_source: "ag-ui" } : {}) }),
-  }), c.env, c.executionCtx);
+  }), c.env.PLATFORM_SECRET), c.env, c.executionCtx);
   const startBody = await started.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
   const runId = [startBody["id"], startBody["run_id"], startBody["task_id"]].find((v): v is string => typeof v === "string" && v.length > 0);
   if (!started.ok || !runId) {
@@ -10632,12 +10632,12 @@ app.post("/internal/attachments/copy", async (c) => {
     const content = new Uint8Array(bytes);
     if (unifiedProjectWorkspace && body.projectId) {
       const scope = { tenantId, spaceId: body.spaceId, projectId: body.projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" as const : "global" as const };
-      const checked = await handleWorkspaceCheckedPublish(new Request("http://agents-worker/internal/workspaces/checked-publish", {
+      const checked = await handleWorkspaceCheckedPublish(await resignForwardedRequest(new Request("http://agents-worker/internal/workspaces/checked-publish", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": c.req.header("x-naelao-internal-token") ?? "" },
         body: JSON.stringify({ scope, branch: body.workspaceBranch ?? "main", actorId: "attachment-copy", path: clean,
           expectedHash: null, contentBase64: bytesToBase64(content), contentType: attachment.mime_type, idempotencyKey: `attachment-${claimId}` }),
-      }), c.env as unknown as WorkspaceCoordinatorBindings & { PLATFORM_SECRET?: string });
+      }), c.env.PLATFORM_SECRET), c.env as unknown as WorkspaceCoordinatorBindings & { PLATFORM_SECRET?: string });
       if (!checked.ok) {
         if (checked.status === 409) throw new R2CasConflictError(destinationKey);
         throw new Error(`attachment_workspace_publish_failed:${checked.status}`);

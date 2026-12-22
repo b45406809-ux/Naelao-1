@@ -5190,7 +5190,7 @@ app.post("/internal/spaces/:spaceId/widget-event-subscribers", async c => {
   const body = await c.req.json<{ event?: { spaceId?: unknown }; actorId?: string }>().catch(() => ({} as { event?: { spaceId?: unknown }; actorId?: string }));
   if (body.event?.spaceId !== c.req.param("spaceId")) return c.json({ error_code: "scope_mismatch" }, 403);
   const stub = await spaceDoStub(c.env, c.req.param("spaceId"), tenantId);
-  return stub.fetch(new Request("http://space-do/widget-event-subscribers", { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": c.req.header("x-naelao-internal-token") ?? "" }, body: JSON.stringify(body) }));
+  return stub.fetch(await resignForwardedRequest(new Request("http://space-do/widget-event-subscribers", { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": c.req.header("x-naelao-internal-token") ?? "" }, body: JSON.stringify(body) }), c.env.PLATFORM_SECRET));
 });
 
 app.get("/spaces/:spaceId/workflow-installations/:instanceId", async (c) => {

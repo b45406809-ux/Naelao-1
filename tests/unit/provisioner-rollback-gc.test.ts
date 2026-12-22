@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { rollbackSpace } from "../../workers/provisioner/src/index.js";
 import type { Env } from "../../workers/provisioner/src/index.js";
-import { verifyInternalToken } from "@naelao/http";
+import { verifyInternalRequest } from "@naelao/http";
 
 // WS-8.6 (audit plan): rollbackSpace cleaned R2/KV/portal/scheduled_jobs on a failed provision but
 // left agent_definitions and the owner space_members row orphaned in SpaceDO — a permanently-
@@ -10,7 +10,7 @@ import { verifyInternalToken } from "@naelao/http";
 
 const SECRET = "test-platform-secret";
 
-interface Call { method: string; url: string; headers: Record<string, string> }
+interface Call { method: string; url: string; headers: Record<string, string>; request: Request }
 
 function makeEnv(opts: { agentDefRows?: Array<{ id: string }>; listOk?: boolean } = {}): {
   env: Env;
@@ -25,7 +25,7 @@ function makeEnv(opts: { agentDefRows?: Array<{ id: string }>; listOk?: boolean 
       const req = typeof reqInput === "string" ? new Request(reqInput, init) : reqInput;
       const headers: Record<string, string> = {};
       req.headers.forEach((v, k) => { headers[k] = v; });
-      calls.push({ method: req.method, url: req.url, headers });
+      calls.push({ method: req.method, url: req.url, headers, request: req });
 
       if (req.method === "GET" && req.url.includes("/agent-definitions")) {
         if (!listOk) return new Response("nope", { status: 500 });
@@ -70,7 +70,7 @@ describe("rollbackSpace — orphan GC (WS-8.6)", () => {
 
     const listCall = calls.find((c) => c.method === "GET" && c.url.includes("/agent-definitions"));
     expect(listCall).toBeTruthy();
-    expect(await verifyInternalToken(listCall!.headers["x-naelao-internal-token"], "tenant-1", SECRET)).toBe(true);
+    expect(await verifyInternalRequest(listCall!.request.clone(), "tenant-1", SECRET)).toBe(true);
 
     const deleteCalls = calls.filter((c) => c.method === "DELETE" && c.url.includes("/agent-definitions/"));
     expect(deleteCalls.map((c) => c.url).sort()).toEqual([
@@ -92,7 +92,7 @@ describe("rollbackSpace — orphan GC (WS-8.6)", () => {
     const memberDelete = calls.find((c) => c.method === "DELETE" && c.url.includes("/members/"));
     expect(memberDelete).toBeTruthy();
     expect(memberDelete!.url).toBe("http://spaces-worker/spaces/space-1/members/user-1?space_id=space-1");
-    expect(await verifyInternalToken(memberDelete!.headers["x-naelao-internal-token"], "tenant-1", SECRET)).toBe(true);
+    expect(await verifyInternalRequest(memberDelete!.request.clone(), "tenant-1", SECRET)).toBe(true);
   });
 
   it("does not attempt member removal when userId is unknown (a message queued before the fix)", async () => {

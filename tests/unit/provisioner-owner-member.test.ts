@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { seedOwnerMember } from "../../workers/provisioner/src/index.js";
 import type { Env } from "../../workers/provisioner/src/index.js";
-import { verifyInternalToken } from "@naelao/http";
+import { verifyInternalRequest } from "@naelao/http";
 
 // Regression: neither POST /spaces (a normal builder) nor POST /reseller/spaces (a customer
 // creating their own business) ever registered the creator as a space_members row — the ONLY
@@ -13,15 +13,15 @@ import { verifyInternalToken } from "@naelao/http";
 
 const SECRET = "test-platform-secret";
 
-function makeEnv(): { env: Env; calls: Array<{ url: string; body: unknown; headers: Record<string, string> }> } {
-  const calls: Array<{ url: string; body: unknown; headers: Record<string, string> }> = [];
+function makeEnv(): { env: Env; calls: Array<{ url: string; body: unknown; headers: Record<string, string>; request: Request }> } {
+  const calls: Array<{ url: string; body: unknown; headers: Record<string, string>; request: Request }> = [];
   const spacesWorker = {
     async fetch(reqInput: Request | string, init?: RequestInit): Promise<Response> {
       const req = typeof reqInput === "string" ? new Request(reqInput, init) : reqInput;
       const body = await req.clone().json().catch(() => null);
       const headers: Record<string, string> = {};
       req.headers.forEach((v, k) => { headers[k] = v; });
-      calls.push({ url: req.url, body, headers });
+      calls.push({ url: req.url, body, headers, request: req });
       return new Response(JSON.stringify({ space_id: "space-1", user_id: "user-1", role: "owner" }), { status: 201 });
     },
   };
@@ -42,9 +42,7 @@ describe("seedOwnerMember (provisioner step 5c)", () => {
     expect(calls[0]!.url).toBe("http://spaces-worker/spaces/space-1/members");
     expect(calls[0]!.body).toEqual({ space_id: "space-1", user_id: "user-1", role: "owner" });
 
-    const token = calls[0]!.headers["x-naelao-internal-token"];
-    expect(token).toBeTruthy();
-    expect(await verifyInternalToken(token, "tenant-1", SECRET)).toBe(true);
+        expect(await verifyInternalRequest(calls[0]!.request.clone(), "tenant-1", SECRET)).toBe(true);
   });
 
   it("is a no-op (not a throw) when userId is missing — a message queued before this fix shipped", async () => {
@@ -70,8 +68,7 @@ describe("seedOwnerMember (provisioner step 5c)", () => {
     const { env, calls } = makeEnv();
     await seedOwnerMember(env, "child-space-1", "ten_customerchild", "customer-user-1");
     expect(calls[0]!.body).toEqual({ space_id: "child-space-1", user_id: "customer-user-1", role: "owner" });
-    const token = calls[0]!.headers["x-naelao-internal-token"];
-    expect(await verifyInternalToken(token, "ten_customerchild", SECRET)).toBe(true);
-    expect(await verifyInternalToken(token, "some-other-tenant", SECRET)).toBe(false);
+        expect(await verifyInternalRequest(calls[0]!.request.clone(), "ten_customerchild", SECRET)).toBe(true);
+    expect(await verifyInternalRequest(calls[0]!.request.clone(), "some-other-tenant", SECRET)).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { readBoundedRequestText, verifyInternalRequest } from "@naelao/http";
+import { readBoundedRequestText, verifyInternalRequest, resignForwardedRequest } from "@naelao/http";
 import { workspaceCoordinatorRequest, type WorkspaceCoordinatorBindings } from "./workspace-client.js";
 import { validateWorkspaceBranch, validateWorkspaceContentType, validateWorkspacePath, validateWorkspaceScope } from "./workspace-contract.js";
 
@@ -80,9 +80,9 @@ export async function handleWorkspaceFileRestore(request: Request, env: Env): Pr
   if (digest !== entry.sha256) return Response.json({ error_code: "workspace_content_corrupt" }, { status: 503 });
   let binary = "";
   for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-  return handleWorkspaceCheckedPublish(new Request(request.url, {
+  return handleWorkspaceCheckedPublish(await resignForwardedRequest(new Request(request.url, {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token },
     body: JSON.stringify({ scope: body.scope, actorId: body.actorId, path: body.path, expectedHash: body.expectedHash, contentBase64: btoa(binary),
       ...(entry.contentType ? { contentType: entry.contentType } : {}), idempotencyKey: body.idempotencyKey }),
-  }), env);
+  }), env.PLATFORM_SECRET), env);
 }

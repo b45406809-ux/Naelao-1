@@ -2,7 +2,7 @@
 // Scope: strictly org_id (tenant) AND space_id. usage_events has no per-row input/output token columns
 // (only `quantity` + unit), so by_model reports `tokens` = SUM(quantity) for token-unit rows.
 // Events recorded without a space_id are not attributable to a Space and are excluded.
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import { readUsageWindowSummary, type UsageWindowProjection } from "./usage-window-summary.js";
 
 export const USAGE_MAX_DAYS = 93;
@@ -100,9 +100,9 @@ export async function usageSummaryHandler(c: Ctx): Promise<Response> {
   let projection: UsageWindowProjection | null = null;
   if (c.env.SPACES_WORKER && c.env.PLATFORM_SECRET) {
     try {
-      const response = await c.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/plan`, {
+      const response = await c.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/plan`, {
         headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
-      }));
+      }), c.env.PLATFORM_SECRET));
       if (response.ok) projection = await response.json<UsageWindowProjection>();
     } catch { /* plan data is optional for the read-only summary; values stay explicitly unavailable */ }
   }

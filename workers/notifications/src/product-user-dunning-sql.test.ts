@@ -101,7 +101,7 @@ describe("Product-user dunning provider receipt SQL", () => {
     expect(requests).toHaveLength(1);
     expect(new URL(requests[0]!.url).pathname).toBe("/internal/product-user-inbox-notifications");
     expect(requests[0]!.headers.get("x-naelao-tenant-id")).toBe("org-1");
-    expect(requests[0]!.headers.get("x-naelao-internal-token")).toMatch(/v1=/);
+    expect(requests[0]!.headers.get("x-naelao-internal-token")).toMatch(/v2=/);
     expect(await requests[0]!.json()).toEqual({ product_id: "product-1", end_user_id: "user-1",
       provider: "lemon_squeezy", provider_subscription_id: "subscription-1", provider_updated_at: "2026-11-14T00:00:00.000Z",
       notification_id: `dunning-${"a".repeat(64)}`, title: "Payment needs attention",

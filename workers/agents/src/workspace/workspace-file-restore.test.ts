@@ -1,4 +1,4 @@
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import { describe, expect, it, vi } from "vitest";
 
 const calls: Array<{ path: string; body?: Record<string, unknown> }> = [];
@@ -33,6 +33,11 @@ describe("D15.M1.6 file restore", () => {
     const stage = calls.find(call => call.path === "/v1/stage")!.body!.changes as Array<Record<string, unknown>>;
     expect(stage[0]).toMatchObject({ path: "a.txt", expectedHash: "b".repeat(64), contentBase64: btoa("old text") });
     expect(calls.some(call => call.path === "/v1/checkpoint")).toBe(true);
+  });
+  it("D14-07: a v2-signed restore publishes too (the publish it builds is signed again)", async () => {
+    const request = await signInternalRequest(new Request("http://agents/restore", { method: "POST", headers: { "x-naelao-tenant-id": "t" },
+      body: JSON.stringify({ scope, actorId: "u", path: "a.txt", revision: 2, expectedHash: "b".repeat(64), idempotencyKey: "restore-2" }) }), "secret");
+    expect((await handleWorkspaceFileRestore(request, env as never)).status).toBe(200);
   });
   it("writes nothing for a missing file or with the workspace switched off", async () => {
     calls.length = 0;

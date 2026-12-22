@@ -1,18 +1,4 @@
-import {
-  badRequest,
-  errorResponse,
-  internalError,
-  notFound,
-  requestId,
-  readBoundedRequestText,
-  readBoundedRequestBytes,
-  readBoundedResponseJson,
-  RequestBodyTooLargeError,
-  requireInternalHmac,
-  verifyQaSeedRequest,
-  isQaLabTenant,
-  mintInternalToken,
-} from "@naelao/http";
+import { badRequest, errorResponse, internalError, notFound, requestId, readBoundedRequestText, readBoundedRequestBytes, readBoundedResponseJson, RequestBodyTooLargeError, requireInternalHmac, verifyQaSeedRequest, isQaLabTenant, mintInternalToken, signInternalRequest } from "@naelao/http";
 import { usageSummaryHandler } from "./usage-summary.js";
 import { evaluateUsageAlerts, normalizeUsageAlertThresholds } from "./usage-alerts.js";
 import { buildModelCatalogPreview } from "./model-cost-preview.js";
@@ -163,10 +149,10 @@ async function recordPlanCreditWindowShadow(
   requestedMicros: number,
 ): Promise<void> {
   if (!env.SPACES_WORKER || !Number.isSafeInteger(requestedMicros) || requestedMicros < 0) return;
-  const response = await env.SPACES_WORKER.fetch(new Request(
+  const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
     `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/plan`,
     { headers: { "x-naelao-tenant-id": orgId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, orgId) } },
-  ));
+  ), env.PLATFORM_SECRET));
   if (!response.ok) {
     console.warn(JSON.stringify({ event: "plan_credit_window_shadow_unavailable", tenant_id: orgId, space_id: spaceId, status: response.status }));
     return;

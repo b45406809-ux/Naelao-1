@@ -4,7 +4,7 @@ import { parseChannels } from "./preferences.js";
 import { checkDispatchGate } from "./dispatch-gate.js";
 import { CHANNEL_MAX_LENGTH, splitForChannel, type OutboundChannel } from "./channel-format.js";
 import { reconcileDeliveryAttempts, type DeliveryReconcileReport } from "./delivery-reconciler.js";
-import { badRequest, errorResponse, mintInternalToken, requestId, requireInternalHmac, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError } from "@naelao/http";
+import { badRequest, errorResponse, mintInternalToken, requestId, requireInternalHmac, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError, signInternalRequest } from "@naelao/http";
 import { Hono, type Context } from "hono";
 import { checkSsrf, isSpaceNetworkEgressDenied } from "@naelao/security";
 import { buildCloudflareEmail, selectEmailProvider, sendViaCloudflareEmail, type CloudflareEmailBinding } from "./email-provider.js";
@@ -813,7 +813,7 @@ async function persistProductUserInboxNotification(
       || message.data?.body !== "A payment for your product subscription failed. Sign in to review your current plan status and payment options.")
     throw new Error("product_user_inbox_message_invalid");
   const token = await mintInternalToken(env.PLATFORM_SECRET, message.tenantId);
-  const response = await env.SPACES_WORKER.fetch(new Request("http://spaces-worker/internal/product-user-inbox-notifications", {
+  const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request("http://spaces-worker/internal/product-user-inbox-notifications", {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": message.tenantId, "x-naelao-internal-token": token },
     body: JSON.stringify({
@@ -826,7 +826,7 @@ async function persistProductUserInboxNotification(
       title: message.subject,
       body: message.data.body,
     }),
-  }));
+  }), env.PLATFORM_SECRET));
   if (response.status === 204) return "stale";
   if (!response.ok) throw new Error(`product_user_inbox_bridge_${response.status}`);
   return "persisted";

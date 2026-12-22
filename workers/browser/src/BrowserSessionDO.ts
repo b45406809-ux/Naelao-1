@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import puppeteer from "@cloudflare/puppeteer";
 import type { Browser, Page } from "@cloudflare/puppeteer";
-import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError, signInternalRequest } from "@naelao/http";
 import { checkSsrf } from "@naelao/security";
 import { assertBrowserAction, assertBrowserUrl, browserEngineFor, browserSubrequestAllowed, browserTextPage, isBrowserTrackerUrl, validateBrowserScope,
   type BrowserObservation, type BrowserRuntimeScope, type BrowserScopedAction } from "@naelao/agent-sdk";
@@ -154,24 +154,24 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
     validateBrowserScope(scope);
     if (scope.connectionId) {
       if (!this.env.SPACES_WORKER) throw new Error("browser_authorization_unavailable");
-      const checked = await this.env.SPACES_WORKER.fetch(new Request("http://spaces-worker/internal/website-connection-authorize", {
+      const checked = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request("http://spaces-worker/internal/website-connection-authorize", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId,
           "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, scope.tenantId),
           "x-naelao-browser-human-login": humanLogin ? "true" : "false" }, body: JSON.stringify(scope),
-      }));
+      }), this.env.PLATFORM_SECRET));
       if (!checked.ok) throw new Error("browser_connection_revoked");
     }
     if (this.cancelled) throw new Error("browser_session_closed");
     if (!this.env.SPACES_WORKER) throw new Error("browser_authorization_unavailable");
     const headers = { "x-naelao-tenant-id": scope.tenantId, "x-naelao-user-id": scope.actorId,
       "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, scope.tenantId) };
-    const response = await this.env.SPACES_WORKER.fetch(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/members", { headers }));
+    const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/members", { headers }), this.env.PLATFORM_SECRET));
     if (!response.ok) throw new Error("browser_grant_revoked");
     const members = await response.json<{ data?: Array<{ user_id: string; role: string }> }>();
     const member = members.data?.find(item => item.user_id === scope.actorId);
     if (!member || (mutation && !["owner", "admin", "editor", "operator", "member"].includes(member.role))) throw new Error("browser_grant_revoked");
     if (scope.projectId) {
-      const project = await this.env.SPACES_WORKER.fetch(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/projects/" + encodeURIComponent(scope.projectId) + "/assistant-access?user_id=" + encodeURIComponent(scope.actorId), { headers: { ...headers, "x-naelao-user-id": scope.actorId } }));
+      const project = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/projects/" + encodeURIComponent(scope.projectId) + "/assistant-access?user_id=" + encodeURIComponent(scope.actorId), { headers: { ...headers, "x-naelao-user-id": scope.actorId } }), this.env.PLATFORM_SECRET));
       if (!project.ok) throw new Error("browser_grant_revoked");
       const access = await project.json<{ effective_role?: string | null }>();
       const allowedRoles = mutation ? ["owner", "editor"] : ["owner", "editor", "viewer"];
