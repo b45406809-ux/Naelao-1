@@ -11,7 +11,7 @@
 // pretending to support a flow that isn't built.
 
 import type { Hono } from "hono";
-import { hashPassword, verifyPassword } from "@naelao/crypto";
+import { hashPassword, verifyPassword } from "@naelao/auth";
 import type { HashedPassword } from "@naelao/crypto";
 import { getDOName, signHmac, verifyHmac } from "@naelao/crypto";
 import { requireInternalHmac } from "@naelao/http";

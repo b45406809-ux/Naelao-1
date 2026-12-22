@@ -1510,6 +1510,9 @@ importers:
       '@naelao/agent-sdk':
         specifier: workspace:*
         version: link:../../packages/agent-sdk
+      '@naelao/auth':
+        specifier: workspace:*
+        version: link:../../packages/auth
       '@naelao/billing-core':
         specifier: workspace:*
         version: link:../../packages/billing-core

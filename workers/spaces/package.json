@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@naelao/agent-sdk": "workspace:*",
+    "@naelao/auth": "workspace:*",
     "@naelao/billing-core": "workspace:*",
     "@naelao/crypto": "workspace:*",
     "@naelao/db": "workspace:*",
