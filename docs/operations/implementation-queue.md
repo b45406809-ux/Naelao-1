@@ -4238,3 +4238,4 @@ Prepared an isolated branch `codex/w2-d01-review` from exact fetched base `3e773
 - Verified on staging (`1d8a35a51`, CI and Deploy passed): a private chat reads back a number given one turn earlier; `naelao project sessions ask` returns `live_summary` from the other chat's messages, with no approval step and without waking it. The three open items of the D07.P15 staging check are closed.
 - Still open: whether production has the private-chat history defect was not checked; a production deploy of the fix is the owner's call.
 - Outside changes seen: `f0f42a5bd` (law firm intake sales demo and its Pages deploy workflow, 2026-12-22); unrelated to the active plan, left alone.
+- Owner decision 2026-12-22: the private-chat history fix stays on staging; no production deploy.
