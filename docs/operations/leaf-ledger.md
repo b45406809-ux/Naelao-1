@@ -9,7 +9,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
-| W2 | 49 | 34 | 14 | 1 | 0 | 0 | 69% |
+| W2 | 49 | 37 | 11 | 1 | 0 | 0 | 76% |
 | W3 | 32 | 4 | 6 | 0 | 0 | 22 | 12% |
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
@@ -17,7 +17,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 112 | 79 | 6 | 0 | 121 | 35% |
+| **All** | 318 | 115 | 76 | 6 | 0 | 121 | 36% |
 
 ## W1
 
@@ -85,12 +85,12 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D01.W10 | D01 | 925 | Staging seed endpoint + personas (shared with D02–D04) |  | partial | seed/cleanup endpoints and the staging-only router forward done; no staging run: STAGING_SEED_TOKEN secret not in inventory |
 | D02.W1 | D02 | 1075 | `PATCH /spaces/ |  | closed | local |
 | D02.W2 | D02 | 1078 | `POST /spaces/ |  | closed | local |
-| D02.W3 | D02 | 1079 | Members page actions (shell) |  | partial | needs staging T2 |
+| D02.W3 | D02 | 1079 | Members page actions (shell) |  | closed | staging 2026-12-22: invite, role change, suspend, remove, leave; Members page on 4 widths, axe clean (D-088 and the hidden mobile buttons fixed) |
 | D02.W4 | D02 | 1080 | Restrict sub-space role assignment (`owner` only by root owner) |  | closed | local |
-| D02.W5 | D02 | 1081 | Oversight projection (D02.M3.1) + route probe suite |  | partial | needs staging T2 |
+| D02.W5 | D02 | 1081 | Oversight projection (D02.M3.1) + route probe suite |  | closed | staging 2026-12-22: owner got 404 on every chat route of a member's private chat and no listing named it; usage view covered at T0 |
 | D02.W6 | D02 | 1083 | Fix D-045 with an abortable, Space-keyed fetch helper used by all shell effects |  | closed | space-keyed fetch; J2.3 checked on the deployed staging shell with a mocked second Space |
 | D02.W7 | D02 | 1084 | Unify role vocabulary in `packages/types` (`SpaceRole`, `BotRole`) and import in `roles.ts` |  | closed | local |
-| D02.W8 | D02 | 1086 | Space ownership transfer (offer/accept) |  | partial | needs staging T2 |
+| D02.W8 | D02 | 1086 | Space ownership transfer (offer/accept) |  | closed | staging 2026-12-22: offer, second offer refused, accept, hand back, owner guards |
 | D02.W9 | D02 | 1087 | Move misfiled D02 rows in the catalog (lead). |  | closed | local |
 | D14-01 | D14 | 5689 | Fix the ws-gateway trust |  | closed | local/mock |
 | D14-02 | D14 | 5692 | Router strips all `x-naelao-*` request headers |  | closed | local/mock |

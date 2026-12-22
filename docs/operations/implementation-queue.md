@@ -4275,4 +4275,5 @@ Prepared an isolated branch `codex/w2-d01-review` from exact fetched base `3e773
 - D14-17 (2026-12-22, owner ruling): deleted `workers/security-gateway` and `inspectAutomationCircuit` (code, tests, deploy lists, resource map); `signGatekeeperToken` kept. Nothing was deleted in Cloudflare.
 - Owner inputs (2026-12-22): AgentMail credential for `api.agentmail.to` saved on the session environment; use it for staging test mail to our own inbox. Next: second verified staging account.
 - D14-16 (2026-12-22): closed. Two verified staging users (the second is `naelao@agentmail.to`) ran `infra/scripts/sec-tenant-sweep.mjs`. First run found another user reading a business Space (D-087); fixed at the router; rerun clean. Next: D02.W3/W5/W8 staging runs with the same two users.
+- D02.W3, W5, W8 (2026-12-22): closed on staging with two verified test users. Found and fixed D-088 (member changes reported as failures; no leave route). W2 now 37 of 49. Next: D15-03 and D15-04 staging checks, D15-12 upload route, D14-12 classifier.
 
