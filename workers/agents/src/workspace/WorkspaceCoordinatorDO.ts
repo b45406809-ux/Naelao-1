@@ -1636,7 +1636,7 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
     if (!this.env.LIVE_CAPABILITY_VERIFIER) return { missing: ["authorityBackedVerification"] };
     let response: Response;
     try {
-      response = await this.env.LIVE_CAPABILITY_VERIFIER.fetch(new Request("https://live-capability-verifier/internal/search-and-verify", {
+      response = await this.env.LIVE_CAPABILITY_VERIFIER.fetch(await upgradeInternalRequest(new Request("https://live-capability-verifier/internal/search-and-verify", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId,
           "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, scope.tenantId) },
@@ -1645,7 +1645,7 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
         body: JSON.stringify({ scope, actorId, preferredRuntimeId: runtimeId, preferredAllocationGeneration: generation,
           requireExact,
           requiredCapabilities: ["live_mount", "fuse", "incremental_sync", "real_flush", "authenticated_transport", "reconnect_generation_check", "runtime_accounting"] }),
-      }));
+      }), this.env.PLATFORM_SECRET));
     } catch {
       return { missing: ["authorityBackedVerification"] };
     }

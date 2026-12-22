@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, verifyInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, verifyInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import {
   sha256Hex,
   validateWorkspaceBranch,
@@ -262,7 +262,7 @@ export class LiveRuntimeControlDO extends DurableObject<Env> {
     if (path === "/internal/v1/checkpoint/ack") return { type: "ok", value: { acknowledged: true } };
     if (!this.env.LIVE_RUNTIME_AGENT) return { type: "unavailable" };
     try {
-      const response = await this.env.LIVE_RUNTIME_AGENT.fetch(new Request(`https://runtime-agent${path}`, {
+      const response = await this.env.LIVE_RUNTIME_AGENT.fetch(await upgradeInternalRequest(new Request(`https://runtime-agent${path}`, {
         method: "POST",
         headers: {
           "content-type": "application/json", "x-naelao-tenant-id": tenantId,
@@ -270,7 +270,7 @@ export class LiveRuntimeControlDO extends DurableObject<Env> {
           "x-naelao-runtime-operation-id": operationId,
         },
         body: JSON.stringify({ ...body, operationId }),
-      }));
+      }), this.env.PLATFORM_SECRET));
       if (response.status >= 500) return { type: "unavailable" };
       if (!response.ok) {
         return { type: "rejected", errorCode: "runtime_operation_rejected", status: response.status };
@@ -306,10 +306,10 @@ export class LiveRuntimeControlDO extends DurableObject<Env> {
     if (!this.env.LIVE_RUNTIME_AGENT) return json({ error_code: "runtime_operation_outcome_unknown", operationId: record.operationId }, 503);
     // This endpoint must only read the adapter's durable journal. No operation is replayed here.
     try {
-      const response = await this.env.LIVE_RUNTIME_AGENT.fetch(new Request(
+      const response = await this.env.LIVE_RUNTIME_AGENT.fetch(await upgradeInternalRequest(new Request(
         `https://runtime-agent/internal/v1/operations/${encodeURIComponent(record.operationId)}`,
         { headers: { "x-naelao-tenant-id": record.tenantId, "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, record.tenantId) } },
-      ));
+      ), this.env.PLATFORM_SECRET));
       if (!response.ok) return json({ error_code: "runtime_operation_outcome_unknown", operationId: record.operationId }, 503);
       const journal: unknown = await readBoundedResponseJson<unknown>(response, MAX_RUNTIME_RESPONSE_BYTES).catch(() => null);
       if (!isRecord(journal) || journal.operationId !== record.operationId || journal.state !== "complete" || !isRecord(journal.result)) {
