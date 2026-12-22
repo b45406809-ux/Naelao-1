@@ -1,4 +1,5 @@
 import { commandCarriesPrivateText, literalHosts } from "./egress-gate.js";
+import { astCommandWords } from "./shell-ast-words.js";
 import {isReadSafeOperation} from "./assistant-access.js";
 import { unquotedShellText } from "./shell-quote.js";
 import { validProviderUsage } from "@naelao/agent-sdk";
@@ -150,6 +151,17 @@ const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "un
  * Any command word that starts with `$` (variable, `${…}`, ANSI-C `$'…'`) makes the scan give up.
  */
 export function shellCommandWords(source: string): string[] | undefined {
+  const scanned = scannedCommandWords(source);
+  if (!scanned) return undefined;
+  const parsed = astCommandWords(source);
+  if (!parsed) return scanned;
+  if (parsed.dynamic) return undefined;
+  if (parsed.words.some((word) => SHELL_UNANALYZABLE.has(word))) return undefined;
+  // `naelao`/`avos` are judged by the text scan, which knows which of their operations only read.
+  return [...scanned, ...parsed.words.filter((word) => word !== "naelao" && word !== "avos" && !scanned.includes(word))];
+}
+
+function scannedCommandWords(source: string): string[] | undefined {
   const segments: string[][] = [];
   let tokens: string[] = [];
   let token = "";
