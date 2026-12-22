@@ -4260,4 +4260,5 @@ Prepared an isolated branch `codex/w2-d01-review` from exact fetched base `3e773
 - D15-04 (2026-12-22): per-product cap added (120 new sign-ins per minute). Ruling: 120, not the spec's proposed 10 — one product serves every user of that shell, so 10 would let one caller block sign-in for all — more waiting rows under attack.
 - Ruling: D15-10 restore stays unwired — the coordinator's revision restore rewrites `main`, while restores must target staging; wiring a button needs a staging-targeted restore first — users cannot restore from the timeline yet.
 - D01.W6 (2026-12-22), partial: the portal router now sets the portal policy on HTML pages and the dashboard sends its own policy. Open: cookie-session default and nonces for inline scripts.
+- D01.W7 (2026-12-22), partial: the team console asks for the second factor at sign-in and its settings turn 2FA on (backup codes shown once) and off (needs a current code or backup code). Portal sign-in tells 2FA accounts to use the console. Checked in a local build with a faked API, not on staging.
 

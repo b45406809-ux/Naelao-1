@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { NaelaoJwtClaims } from "@naelao/types";
-import { getApiBase, getBillingSubscription, login as apiLogin, register as apiRegister } from "./api";
+import { getApiBase, getBillingSubscription, login as apiLogin, loginSecondFactor as apiSecondFactor, secondFactor, register as apiRegister, type AuthResponse } from "./api";
 import {
   storeToken,
   clearToken,
@@ -17,7 +17,9 @@ export interface AuthContextValue {
   token: string | null;
   claims: NaelaoJwtClaims | null;
   planTier: string | null;
-  login(email: string, password: string): Promise<void>;
+  /** Resolves with a challenge when the account needs a second factor; no session exists yet then. */
+  login(email: string, password: string): Promise<{ challenge: string } | void>;
+  completeLogin(challenge: string, code: string): Promise<void>;
   register(email: string, password: string, orgName?: string): Promise<{ ok: true; message: string }>;
   logout(): Promise<void>;
   isAuthenticated: boolean;
@@ -35,6 +37,7 @@ export const AuthContext = createContext<AuthContextValue>({
   claims: null,
   planTier: null,
   login: async () => {},
+  completeLogin: async () => {},
   register: async () => ({ ok: true, message: "" }),
   logout: async () => {},
   isAuthenticated: false,
@@ -111,15 +114,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [claims]);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string): Promise<{ challenge: string } | void> => {
     const res = await apiLogin(email, password);
+    if ("two_factor_required" in res) return { challenge: res.challenge };
+    adoptSession(res);
+    return undefined;
+  }, []);
+
+  const completeLogin = useCallback(async (challenge: string, code: string) => {
+    adoptSession(await apiSecondFactor(challenge, secondFactor(code)));
+  }, []);
+
+  function adoptSession(res: AuthResponse): void {
     const decoded = decodeTokenClaims(res.token);
     if (!decoded || isTokenExpired(decoded)) throw new Error("Authentication service returned an invalid token");
     storeToken(res.token);
     setToken(res.token);
     setClaims(decoded);
     setPlanTier(res.user.plan_tier);
-  }, []);
+  }
 
   const register = useCallback(
     async (email: string, password: string, orgName?: string) => {
@@ -153,6 +166,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     claims,
     planTier,
     login,
+    completeLogin,
     register,
     logout,
     isAuthenticated: token !== null && claims !== null,

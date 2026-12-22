@@ -222,15 +222,41 @@ function unwrapAuth(res: { data: AuthResponse } | AuthResponse): AuthResponse {
   return (res as { data?: AuthResponse }).data ?? (res as AuthResponse);
 }
 
+export type TwoFactorChallenge = { two_factor_required: true; challenge: string };
+export type SecondFactor = { code: string } | { backup_code: string };
+
 export async function login(
   email: string,
   password: string
-): Promise<AuthResponse> {
-  const res = await apiFetch<{ data: AuthResponse } | AuthResponse>("/auth/login", {
+): Promise<AuthResponse | TwoFactorChallenge> {
+  const res = await apiFetch<{ data: AuthResponse } | AuthResponse | TwoFactorChallenge>("/auth/login", {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
-  return unwrapAuth(res);
+  return "two_factor_required" in res ? res : unwrapAuth(res);
+}
+
+export async function loginSecondFactor(challenge: string, factor: SecondFactor): Promise<AuthResponse> {
+  return unwrapAuth(await apiFetch<{ data: AuthResponse }>("/auth/login/2fa", { method: "POST", body: JSON.stringify({ challenge, ...factor }) }));
+}
+
+/** An authenticator code is 6 digits; anything else is read as a backup code. */
+export function secondFactor(input: string): SecondFactor {
+  const value = input.trim();
+  return /^\d{6}$/.test(value.replace(/\s/g, "")) ? { code: value.replace(/\s/g, "") } : { backup_code: value };
+}
+
+export async function getTwoFactorStatus(): Promise<{ enabled: boolean }> {
+  return apiFetch("/auth/2fa/status");
+}
+export async function startTwoFactor(): Promise<{ secret: string; otpauth_uri: string }> {
+  return apiFetch("/auth/2fa/enroll", { method: "POST", body: "{}" });
+}
+export async function confirmTwoFactor(code: string): Promise<{ backup_codes: string[] }> {
+  return apiFetch("/auth/2fa/confirm", { method: "POST", body: JSON.stringify({ code }) });
+}
+export async function disableTwoFactor(factor: SecondFactor): Promise<{ enabled: false }> {
+  return apiFetch("/auth/2fa/disable", { method: "POST", body: JSON.stringify(factor) });
 }
 
 export async function register(

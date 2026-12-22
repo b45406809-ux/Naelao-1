@@ -3,6 +3,7 @@
 import { createBillingPortal, getBillingDunningNotificationAttempts, getBillingNotificationDeliveries, getBillingSubscription, getMyPreferences, updateMyPreferences, type BillingDunningNotificationAttempt, type BillingNotificationDelivery, withErrorRef } from "@/lib/api";
 import { useAuth } from "@/lib/auth-provider";
 import Link from "next/link";
+import { TwoFactorSettings } from "@/components/two-factor-settings";
 import { useEffect, useState } from "react";
 
 // G-BE40: Settings — subscription info, org info. API key management lives on its own page
@@ -137,6 +138,9 @@ export default function SettingsPage() {
       </div>
 
       {/* Org Info */}
+      <SectionCard title="Two-factor sign-in">
+        <TwoFactorSettings />
+      </SectionCard>
       <SectionCard title="Organization">
         <div className="space-y-3">
           <div>

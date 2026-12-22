@@ -63,9 +63,10 @@ async function call<T>(path: string, init: RequestInit = {}, auth = true): Promi
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
 export async function login(email: string, password: string): Promise<AccountUser> {
-  const body = await call<{ data: { token: string; user: AccountUser } }>("/v1/auth/login", {
+  const body = await call<{ data?: { token: string; user: AccountUser }; two_factor_required?: boolean }>("/v1/auth/login", {
     method: "POST", body: JSON.stringify({ email, password }),
   }, false);
+  if (body.two_factor_required || !body.data) throw new Error("This account uses two-factor sign-in. Sign in from the Naelao team console.");
   store(body.data.token, body.data.user);
   return body.data.user;
 }

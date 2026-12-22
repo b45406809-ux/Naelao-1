@@ -283,6 +283,64 @@ app.post("/2fa/confirm", async (c) => {
   return c.json({ enabled: true, backup_codes: backupCodes, request_id: c.get("requestId") }, 200);
 });
 
+interface SecondFactorUser { id: string; totp_secret_enc: string; totp_last_step: number | null; totp_failed_attempts: number }
+
+/** Accepts one authenticator or backup code, once. A wrong code counts towards the 15 minute lock. */
+async function spendSecondFactor(env: AuthEnv, user: SecondFactorUser, factor: { code: string } | { backupCode: string }, now: number): Promise<boolean> {
+  const db = env.PLATFORM_DB;
+  let accepted = false;
+  if ("code" in factor) {
+    const secret = await openTotpSecret(user.totp_secret_enc, user.id, env.PLATFORM_SECRET);
+    const result = await verifyTotp(secret, factor.code, now, user.totp_last_step ?? undefined);
+    if (result.ok) {
+      // Conditional update makes acceptance atomic: a concurrent use of the same step loses.
+      const claimed = await db.prepare("UPDATE users SET totp_last_step = ?1 WHERE id = ?2 AND (totp_last_step IS NULL OR totp_last_step < ?1)")
+        .bind(result.step, user.id).run();
+      accepted = (claimed.meta.changes ?? 0) > 0;
+    }
+  } else {
+    const hash = await hashBackupCode(factor.backupCode);
+    const used = await db.prepare("UPDATE user_backup_codes SET used_at = datetime('now') WHERE user_id = ?1 AND code_hash = ?2 AND used_at IS NULL")
+      .bind(user.id, hash).run();
+    accepted = (used.meta.changes ?? 0) > 0;
+  }
+  if (!accepted) {
+    const failures = user.totp_failed_attempts + 1;
+    const locking = failures >= TOTP_LOCK_THRESHOLD;
+    await db.prepare("UPDATE users SET totp_failed_attempts = ?1, totp_locked_until_ms = ?2 WHERE id = ?3")
+      .bind(locking ? 0 : failures, locking ? now + TOTP_LOCK_MS : null, user.id).run();
+  }
+  return accepted;
+}
+
+// Turning 2FA off needs the second factor again, so a stolen session alone cannot remove it.
+app.post("/2fa/disable", async (c) => {
+  const claims = await requireCurrentSession(c);
+  const body = await readJsonObject(c.req.raw);
+  const hasCode = typeof body.code === "string";
+  if (hasCode === (typeof body.backup_code === "string")) throw badRequest("Send exactly one of code or backup_code");
+  const db = c.env.PLATFORM_DB;
+  const now = Date.now();
+  const user = await db.prepare("SELECT id, totp_enabled, totp_secret_enc, totp_last_step, totp_failed_attempts, totp_locked_until_ms FROM users WHERE id = ?1 AND org_id = ?2")
+    .bind(claims.sub, claims.tid).first<SecondFactorUser & { totp_enabled: number; totp_locked_until_ms: number | null }>();
+  if (!user || user.totp_enabled !== 1 || !user.totp_secret_enc) return c.json({ error_code: "not_enabled", message: "Two-factor sign-in is not on." }, 409);
+  if (user.totp_locked_until_ms !== null && user.totp_locked_until_ms > now) return c.json({ error_code: "too_many_attempts", message: "Too many wrong codes. Wait 15 minutes and try again." }, 429);
+  if (!await spendSecondFactor(c.env, user, hasCode ? { code: body.code as string } : { backupCode: body.backup_code as string }, now)) {
+    return c.json({ error_code: "invalid_code", message: "That code is not valid." }, 400);
+  }
+  await db.batch([
+    db.prepare("UPDATE users SET totp_enabled = 0, totp_secret_enc = NULL, totp_last_step = NULL, totp_failed_attempts = 0, totp_locked_until_ms = NULL WHERE id = ?1 AND org_id = ?2").bind(user.id, claims.tid),
+    db.prepare("DELETE FROM user_backup_codes WHERE user_id = ?1").bind(user.id),
+  ]);
+  return c.json({ enabled: false, request_id: c.get("requestId") }, 200);
+});
+
+app.get("/2fa/status", async (c) => {
+  const claims = await requireCurrentSession(c);
+  const row = await c.env.PLATFORM_DB.prepare("SELECT totp_enabled FROM users WHERE id = ?1 AND org_id = ?2").bind(claims.sub, claims.tid).first<{ totp_enabled: number }>();
+  return c.json({ enabled: row?.totp_enabled === 1, request_id: c.get("requestId") }, 200);
+});
+
 app.post("/login/2fa", async (c) => {
   const body = await readJsonObject(c.req.raw);
   if (typeof body.challenge !== "string") throw badRequest("challenge required");
@@ -315,28 +373,7 @@ app.post("/login/2fa", async (c) => {
     return c.json({ error_code: "too_many_attempts", message: "Too many wrong codes. Wait 15 minutes and sign in again." }, 429);
   }
 
-  let accepted = false;
-  if (hasCode) {
-    const secret = await openTotpSecret(user.totp_secret_enc, user.id, c.env.PLATFORM_SECRET);
-    const result = await verifyTotp(secret, body.code as string, now, user.totp_last_step ?? undefined);
-    if (result.ok) {
-      // Conditional update makes acceptance atomic: a concurrent use of the same step loses.
-      const claimed = await db.prepare("UPDATE users SET totp_last_step = ?1 WHERE id = ?2 AND (totp_last_step IS NULL OR totp_last_step < ?1)")
-        .bind(result.step, user.id).run();
-      accepted = (claimed.meta.changes ?? 0) > 0;
-    }
-  } else {
-    const hash = await hashBackupCode(body.backup_code as string);
-    const used = await db.prepare("UPDATE user_backup_codes SET used_at = datetime('now') WHERE user_id = ?1 AND code_hash = ?2 AND used_at IS NULL")
-      .bind(user.id, hash).run();
-    accepted = (used.meta.changes ?? 0) > 0;
-  }
-
-  if (!accepted) {
-    const failures = user.totp_failed_attempts + 1;
-    const locking = failures >= TOTP_LOCK_THRESHOLD;
-    await db.prepare("UPDATE users SET totp_failed_attempts = ?1, totp_locked_until_ms = ?2 WHERE id = ?3")
-      .bind(locking ? 0 : failures, locking ? now + TOTP_LOCK_MS : null, user.id).run();
+  if (!await spendSecondFactor(c.env, { ...user, totp_secret_enc: user.totp_secret_enc }, hasCode ? { code: body.code as string } : { backupCode: body.backup_code as string }, now)) {
     return c.json({ error_code: "invalid_code", message: "That code is not valid." }, 401);
   }
 

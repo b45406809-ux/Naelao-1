@@ -162,4 +162,19 @@ describe("builder TOTP 2FA routes (D01.W7)", () => {
     const fresh = ((await (await post(env, "/login", { email: "builder@example.com", password: PASSWORD })).json()) as { challenge: string }).challenge;
     expect((await post(env, "/login/2fa", { challenge: fresh, code: await totpAt(secret, T0 + 16 * 60_000) })).status).toBe(200);
   });
+
+  it("turns off only with a fresh second factor, then signs in with the password alone", async () => {
+    const secret = await enroll();
+    const token = await sessionToken(env);
+    expect((await post(env, "/2fa/confirm", { code: await totpAt(secret, T0) }, token)).status).toBe(200);
+    expect((await post(env, "/2fa/disable", { code: "000000" }, token)).status).toBe(400);
+    expect((await post(env, "/2fa/disable", { code: await totpAt(secret, T0) }, token)).status).toBe(400); // that step is spent
+    vi.setSystemTime(T0 + 30_000);
+    expect((await post(env, "/2fa/disable", { code: await totpAt(secret, T0 + 30_000) })).status).toBe(401);
+    expect((await post(env, "/2fa/disable", { code: await totpAt(secret, T0 + 30_000) }, token)).status).toBe(200);
+    const login = await post(env, "/login", { email: "builder@example.com", password: PASSWORD });
+    expect(await login.json()).not.toHaveProperty("two_factor_required");
+    const row = await db.prepare("SELECT COUNT(*) AS n FROM user_backup_codes").first<{ n: number }>();
+    expect(row?.n).toBe(0);
+  });
 });
