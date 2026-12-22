@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { verifyInternalToken, DESK_COOKIE, readDeskSession, type DeskSession } from "@naelao/http";
+import { verifyInternalToken, DESK_COOKIE, readDeskSession, readBoundedRequestText, type DeskSession } from "@naelao/http";
 interface Env { PLATFORM_DB: D1Database; PLATFORM_SECRET: string; PRODUCT_SHELL_URL?: string; TELEGRAM_BOT_USERNAME?: string; WHATSAPP_PHONE_NUMBER?: string }
 interface Broker {
   verifyContact(env: Env, spaceId: string, tenantId: string, channel: string, contact: string): Promise<string | null>;
@@ -10,18 +10,39 @@ interface Broker {
 async function digest(value: string): Promise<string> {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))].map(b => b.toString(16).padStart(2, "0")).join("");
 }
+/** What the owner is shown before approving: coarse enough to store, specific enough to recognise. */
+export function requesterLabel(userAgent: string, country: string): string {
+  const browser = /Edg\//.test(userAgent) ? "Edge" : /OPR\//.test(userAgent) ? "Opera" : /Firefox\//.test(userAgent) ? "Firefox"
+    : /Chrome\//.test(userAgent) ? "Chrome" : /Safari\//.test(userAgent) ? "Safari" : "an unknown browser";
+  const system = /Windows/.test(userAgent) ? "Windows" : /iPhone|iPad/.test(userAgent) ? "iPhone or iPad" : /Android/.test(userAgent) ? "Android"
+    : /Mac OS X/.test(userAgent) ? "macOS" : /Linux/.test(userAgent) ? "Linux" : "an unknown system";
+  return `${browser} on ${system}${/^[A-Z]{2}$/.test(country) && country !== "XX" ? `, from ${country}` : ""}`;
+}
+async function productOf(env: Env, spaceId: string, tenantId: string): Promise<string> {
+  const space = await env.PLATFORM_DB.prepare("SELECT product_id FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<{ product_id: string | null }>();
+  return space?.product_id ?? spaceId;
+}
+async function insertTicket(env: Env, tokenHash: string, tenantId: string, body: { spaceId: string; projectId?: string; destination?: string }, userId: string, expiresAt: number): Promise<void> {
+  await env.PLATFORM_DB.prepare("DELETE FROM desk_drop_tickets WHERE expires_at <= ?").bind(Date.now()).run();
+  await env.PLATFORM_DB.prepare("INSERT INTO desk_drop_tickets (token_hash, tenant_id, space_id, user_id, project_id, expires_at, destination) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(tokenHash, tenantId, body.spaceId, userId, body.projectId ?? null, expiresAt, body.destination === "approvals" ? "approvals" : "dashboard").run();
+}
 export function registerDeskDropRoutes<T extends Env>(app: Hono<{ Bindings: T }>, broker: Broker) {
   const challengeCookie = "__Host-naelao-desk-challenge";
   const readChallengeProof = (cookie: string | undefined) => cookie?.split(";").map(v => v.trim()).find(v => v.startsWith(`${challengeCookie}=`))?.slice(challengeCookie.length + 1);
   app.post("/desk-drop/challenge", async c => {
-    const { productId } = await c.req.json<{ productId: string }>();
+    let productId: unknown;
+    try { productId = (JSON.parse(await readBoundedRequestText(c.req.raw, 1024)) as { productId?: unknown }).productId; }
+    catch (error) { return c.json({ error_code: error instanceof Error && error.name === "RequestBodyTooLargeError" ? "payload_too_large" : "bad_request" }, error instanceof Error && error.name === "RequestBodyTooLargeError" ? 413 : 400); }
+    if (typeof productId !== "string" || !productId) return c.json({ error_code: "bad_request" }, 400);
     const product = await c.env.PLATFORM_DB.prepare("SELECT id FROM products WHERE id = ? AND status = 'active'").bind(productId).first();
     if (!product) return c.json({ error_code: "not_found" }, 404);
     const id = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
     const proof = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, "0")).join("");
     await c.env.PLATFORM_DB.prepare("DELETE FROM desk_drop_challenges WHERE expires_at <= ?").bind(Date.now()).run();
-    await c.env.PLATFORM_DB.prepare("INSERT INTO desk_drop_challenges (id, proof_hash, product_id, expires_at) VALUES (?, ?, ?, ?)").bind(id, await digest(proof), productId, Date.now() + 90_000).run();
-    c.header("Set-Cookie", `${challengeCookie}=${proof}; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=90`);
+    await c.env.PLATFORM_DB.prepare("INSERT INTO desk_drop_challenges (id, proof_hash, product_id, expires_at, requester_label) VALUES (?, ?, ?, ?, ?)")
+      .bind(id, await digest(proof), productId, Date.now() + 90_000, requesterLabel(c.req.header("user-agent") ?? "", c.req.header("cf-ipcountry") ?? "")).run();
+    c.header("Set-Cookie", `${challengeCookie}=${proof}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=90`);
     c.header("Cache-Control", "no-store");
     const command = `desktop dd_${id}`;
     const links: Array<{ channel: string; url: string }> = [];
@@ -43,18 +64,30 @@ export function registerDeskDropRoutes<T extends Env>(app: Hono<{ Bindings: T }>
     const userId = await broker.verifyContact(c.env, body.spaceId, tenantId, body.channel, body.contact);
     if (!userId) return c.json({ error_code: "verified_executive_required" }, 403);
     const token = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, "0")).join("");
-    let hash = await digest(token); let expiresAt = Date.now() + 90_000;
+    // A scanned challenge came from a browser that may not be the owner's, so it only waits for their YES.
     if (body.challengeId) {
-      const space = await c.env.PLATFORM_DB.prepare("SELECT product_id FROM spaces WHERE id = ? AND tenant_id = ?").bind(body.spaceId, tenantId).first<{ product_id: string | null }>();
-      const challenge = await c.env.PLATFORM_DB.prepare("DELETE FROM desk_drop_challenges WHERE id = ? AND product_id = ? AND expires_at > ? RETURNING proof_hash, expires_at")
-        .bind(body.challengeId, space?.product_id ?? body.spaceId, Date.now()).first<{ proof_hash: string; expires_at: number }>();
-      if (!challenge) return c.json({ error_code: "expired_or_used_challenge" }, 410);
-      hash = challenge.proof_hash; expiresAt = challenge.expires_at;
+      const pending = await c.env.PLATFORM_DB.prepare("UPDATE desk_drop_challenges SET confirm_contact_hash = ? WHERE id = ? AND product_id = ? AND expires_at > ? AND confirm_contact_hash IS NULL RETURNING requester_label")
+        .bind(await digest(`${body.channel}:${body.contact}`), body.challengeId, await productOf(c.env, body.spaceId, tenantId), Date.now()).first<{ requester_label: string | null }>();
+      if (!pending) return c.json({ error_code: "expired_or_used_challenge" }, 410);
+      return c.json({ confirm_required: true, requester: pending.requester_label ?? "an unknown device" }, 202);
     }
-    await c.env.PLATFORM_DB.prepare("DELETE FROM desk_drop_tickets WHERE expires_at <= ?").bind(Date.now()).run();
-    await c.env.PLATFORM_DB.prepare("INSERT INTO desk_drop_tickets (token_hash, tenant_id, space_id, user_id, project_id, expires_at, destination) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .bind(hash, tenantId, body.spaceId, userId, body.projectId ?? null, expiresAt, body.destination === "approvals" ? "approvals" : "dashboard").run();
-    return c.json(body.challengeId ? { browser_ready: true } : { token, expires_in_seconds: 90 }, 201);
+    await insertTicket(c.env, await digest(token), tenantId, body, userId, Date.now() + 90_000);
+    return c.json({ token, expires_in_seconds: 90 }, 201);
+  });
+  app.post("/internal/desk-drop/confirm", async c => {
+    const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+    if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? "", tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+    const body = await c.req.json<{ spaceId: string; channel: string; contact: string; projectId?: string; approve?: unknown }>();
+    if (!["whatsapp", "telegram"].includes(body.channel) || !body.spaceId || !body.contact || typeof body.approve !== "boolean") return c.json({ error_code: "bad_request" }, 400);
+    // DELETE RETURNING: one answer per challenge, whether it is yes or no.
+    const challenge = await c.env.PLATFORM_DB.prepare("DELETE FROM desk_drop_challenges WHERE id = (SELECT id FROM desk_drop_challenges WHERE confirm_contact_hash = ? AND product_id = ? AND expires_at > ? ORDER BY expires_at DESC LIMIT 1) RETURNING proof_hash, expires_at")
+      .bind(await digest(`${body.channel}:${body.contact}`), await productOf(c.env, body.spaceId, tenantId), Date.now()).first<{ proof_hash: string; expires_at: number }>();
+    if (!challenge) return c.json({ error_code: "no_pending_challenge" }, 404);
+    if (!body.approve) return c.json({ rejected: true }, 200);
+    const userId = await broker.verifyContact(c.env, body.spaceId, tenantId, body.channel, body.contact);
+    if (!userId) return c.json({ error_code: "verified_executive_required" }, 403);
+    await insertTicket(c.env, challenge.proof_hash, tenantId, body, userId, challenge.expires_at);
+    return c.json({ browser_ready: true }, 201);
   });
   // Link preview bots must not burn a ticket or establish a session. Redemption requires a click.
   app.get("/desk-drop/redeem", c => {

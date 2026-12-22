@@ -345,7 +345,8 @@ for (const path of ["/v1/marketplace", "/v1/marketplace/:id", "/v1/marketplace/:
 // Public ticket redemption authenticates itself; internal issuance is never proxied here.
 app.all("/v1/desk-drop/:action", async c => {
   if (!["redeem", "session", "logout", "challenge", "status"].includes(c.req.param("action"))) return c.json({ error_code: "not_found" }, 404);
-  const limited = await checkPreAuthRateLimit(c, "desk-drop", 20);
+  // D15.M5.1: starting a sign-in creates a row, so it gets the tighter limit.
+  const limited = c.req.param("action") === "challenge" ? await checkPreAuthRateLimit(c, "desk-challenge", 10) : await checkPreAuthRateLimit(c, "desk-drop", 20);
   if (!limited.allowed) return c.json({ error_code: "rate_limited" }, 429);
   if (c.req.method !== "GET") {
     const origin = c.req.header("origin");

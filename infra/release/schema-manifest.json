@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0357_marketplace_listings_fts",
+  "requiredSchemaVersion": "0358_desk_drop_confirmation",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1431,6 +1431,10 @@
     {
       "filename": "0357_marketplace_listings_fts.sql",
       "sha256": "2238a3f2aa4f7a220d8d01ae9892c4be9c59b50bbc743da1556bd73acccf63b8"
+    },
+    {
+      "filename": "0358_desk_drop_confirmation.sql",
+      "sha256": "c88d1e1923c3ca8164844bf5ea572db32be95e7abb5be1386357eae0c78c8b2a"
     }
   ]
 }

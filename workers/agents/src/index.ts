@@ -9525,6 +9525,19 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
   }
   const desktopCommand = /^(?:desktop|open canvas)(?: dd_([a-f0-9]{32}))?$|^\/start dd_([a-f0-9]{32})$/i.exec(inbound.text.trim());
   const reviewCommand = /^review:[a-zA-Z0-9_-]{1,48}$/.test(inbound.text.trim());
+  // D15.M5.2: YES or NO answers a waiting desktop sign-in. With none waiting it is an ordinary message.
+  const deskAnswer = /^(yes|no)[.!]?$/i.exec(inbound.text.trim())?.[1]?.toLowerCase();
+  if (allowWhatsappInternalRouting && (channel === "whatsapp" || channel === "telegram") && deskAnswer) {
+    const answered = await withTrace(c.env.SPACES_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request("http://spaces-worker/internal/desk-drop/confirm", {
+      method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": paired.tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, paired.tenantId) },
+      body: JSON.stringify({ spaceId: paired.spaceId, channel, contact: inbound.channel_user_id, projectId: paired.projectId ?? undefined, approve: deskAnswer === "yes" }),
+    }));
+    if (answered.status !== 404) {
+      await replyOnPlatformChannel(c.env, channel, inbound.channel_user_id, !answered.ok ? "That desktop sign-in was not approved. Start again from the browser."
+        : deskAnswer === "yes" ? "Desktop approved. Click Open canvas in the browser you scanned." : "Rejected. That browser will not be signed in.");
+      return c.json({ ok: true, desktop_link_sent: answered.ok && deskAnswer === "yes" });
+    }
+  }
   if (allowWhatsappInternalRouting && (channel === "whatsapp" || channel === "telegram") && (desktopCommand || reviewCommand)) {
     if (channel === "telegram" && !raw["callback_query"] && ((raw["message"] as Record<string, unknown> | undefined)?.["chat"] as Record<string, unknown> | undefined)?.["type"] !== "private") return c.json({ ok: true, skipped: "private_chat_required" });
     const challengeId = desktopCommand?.[1] ?? desktopCommand?.[2];
@@ -9532,13 +9545,13 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": paired.tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, paired.tenantId) },
       body: JSON.stringify({ spaceId: paired.spaceId, channel, contact: inbound.channel_user_id, projectId: reviewCommand ? undefined : paired.projectId ?? undefined, challengeId, destination: reviewCommand ? "approvals" : "dashboard" }),
     }));
-    const result = issued.ok ? await issued.json<{ token?: string; browser_ready?: boolean }>() : null;
+    const result = issued.ok ? await issued.json<{ token?: string; confirm_required?: boolean; requester?: string }>() : null;
     const origin = c.env.PUBLIC_AGENTS_URL ? new URL(c.env.PUBLIC_AGENTS_URL).origin : null;
-    await replyOnPlatformChannel(c.env, channel, inbound.channel_user_id, result?.browser_ready ? "Desktop approved. Click Open canvas in the browser you scanned."
+    await replyOnPlatformChannel(c.env, channel, inbound.channel_user_id, result?.confirm_required ? `Sign in to your workspace on ${result.requester}? Reply YES to approve, or NO. Only say YES if you started this on your own screen.`
       : result?.token && origin
       ? `Open your canvas within 90 seconds: ${origin}/v1/desk-drop/redeem?token=${result.token}`
       : "Desktop access requires a verified owner or admin contact and a configured workspace link.");
-    return c.json({ ok: true, desktop_link_sent: !!result && !!origin });
+    return c.json({ ok: true, desktop_link_sent: !!result?.token && !!origin });
   }
 
   try {

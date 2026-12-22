@@ -10,6 +10,7 @@ async function harness() {
     "CREATE TABLE spaces (id TEXT PRIMARY KEY, tenant_id TEXT, status TEXT, parent_space_id TEXT, product_id TEXT); INSERT INTO spaces VALUES ('space','tenant','active',NULL,NULL);",
     "CREATE TABLE products (id TEXT PRIMARY KEY, status TEXT NOT NULL); INSERT INTO products VALUES ('space','active');",
     readFileSync(new URL("../../infra/migrations/0085_desk_drop.sql", import.meta.url), "utf8"),
+    readFileSync(new URL("../../infra/migrations/0358_desk_drop_confirmation.sql", import.meta.url), "utf8"),
   ]);
   let authorized = true; let opened = 0; let revoked = 0;
   const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: "secret", PRODUCT_SHELL_URL: "https://shell.example" };
@@ -21,8 +22,9 @@ async function harness() {
   });
   const internal = await mintInternalToken("secret", "tenant");
   const issue = (contact = "verified", challengeId?: string) => app.request("/internal/desk-drop/issue", { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant", "x-naelao-internal-token": internal }, body: JSON.stringify({ spaceId: "space", channel: "whatsapp", contact, projectId: "project", challengeId }) }, env);
+  const confirm = (approve: boolean, contact = "verified") => app.request("/internal/desk-drop/confirm", { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant", "x-naelao-internal-token": internal }, body: JSON.stringify({ spaceId: "space", channel: "whatsapp", contact, projectId: "project", approve }) }, env);
   const redeem = (token?: string, cookie?: string) => app.request("/desk-drop/redeem", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", ...(cookie ? { cookie } : {}) }, body: new URLSearchParams(token ? { token } : {}) }, env);
-  return { app, env, db, issue, redeem, opened: () => opened, revoked: () => revoked, revoke: () => { authorized = false; } };
+  return { app, env, db, issue, confirm, redeem, opened: () => opened, revoked: () => revoked, revoke: () => { authorized = false; } };
 }
 describe("Desk-Drop atomic desktop broker", () => {
   it("requires a verified executive, ignores prefetch and allows only one redemption", async () => {
@@ -59,10 +61,30 @@ describe("Desk-Drop atomic desktop broker", () => {
     const cookie = challenge.headers.get("set-cookie")!.split(";")[0]!;
     const { command } = await challenge.json<{ command: string }>(); const id = command.slice("desktop dd_".length);
     expect((await h.redeem(undefined, cookie)).status).toBe(410);
-    expect((await h.issue("verified", id)).status).toBe(201);
+    const waiting = await h.issue("verified", id);
+    expect(waiting.status).toBe(202);
+    expect(await waiting.json()).toMatchObject({ confirm_required: true });
     expect((await h.issue("verified", id)).status).toBe(410);
+    expect((await h.redeem(undefined, cookie)).status).toBe(410); // nothing is issued before the YES
+    expect((await h.confirm(true, "stranger")).status).toBe(404);
+    expect((await h.confirm(true)).status).toBe(201);
+    expect((await h.confirm(true)).status).toBe(404);
     expect((await h.redeem()).status).toBe(400);
     expect((await h.redeem(undefined, cookie)).status).toBe(303);
+    h.db.db.close();
+  });
+  it("never signs the browser in after NO, names the device, and bounds the request", async () => {
+    const h = await harness();
+    const challenge = await h.app.request("/desk-drop/challenge", { method: "POST", headers: { "content-type": "application/json", "cf-ipcountry": "PT", "user-agent": "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/131.0 Safari/537.36" }, body: JSON.stringify({ productId: "space" }) }, h.env);
+    expect(challenge.headers.get("set-cookie")).toContain("SameSite=Lax");
+    const cookie = challenge.headers.get("set-cookie")!.split(";")[0]!;
+    const id = (await challenge.json<{ command: string }>()).command.slice("desktop dd_".length);
+    expect(await (await h.issue("verified", id)).json()).toMatchObject({ requester: "Chrome on Windows, from PT" });
+    expect(await (await h.confirm(false)).json()).toMatchObject({ rejected: true });
+    expect((await h.confirm(true)).status).toBe(404);
+    expect((await h.redeem(undefined, cookie)).status).toBe(410);
+    const huge = await h.app.request("/desk-drop/challenge", { method: "POST", body: JSON.stringify({ productId: "x".repeat(2000) }) }, h.env);
+    expect(huge.status).toBe(413);
     h.db.db.close();
   });
 });
