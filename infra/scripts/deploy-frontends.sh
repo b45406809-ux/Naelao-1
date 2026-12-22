@@ -10,12 +10,15 @@ if [ "$ENVIRONMENT" = staging ]; then
   API=https://naelao-router-staging.crzzphillip.workers.dev
   SHELL_URL=https://naelao-shell-staging.pages.dev; DASH_URL=https://naelao-dashboard-staging.pages.dev; WS=""
   SP=naelao-shell-staging; DP=naelao-dashboard-staging
+  # D01.W6 cookie sessions: staging only until the owner approves production.
+  COOKIES=true
 elif [ "$ENVIRONMENT" = production ]; then
   API=https://api.naelao.com
   SHELL_URL=https://app.naelao.com; DASH_URL=https://dash.naelao.com; WS=wss://ws.naelao.com
   SP=naelao-shell; DP=naelao-dashboard
+  COOKIES=""
 else echo "environment must be staging or production" >&2; exit 2; fi
-(cd apps/shell && env NEXT_PUBLIC_API_URL=$API NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG=naelao NEXT_PUBLIC_DASHBOARD_URL=$DASH_URL \
+(cd apps/shell && env NEXT_PUBLIC_API_URL=$API NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG=naelao NEXT_PUBLIC_DASHBOARD_URL=$DASH_URL ${COOKIES:+NEXT_PUBLIC_COOKIE_SESSIONS=$COOKIES} \
   NEXT_PUBLIC_PRODUCT_SHELL_URL=$SHELL_URL ${WS:+NEXT_PUBLIC_WS_GATEWAY_URL=$WS} npx next-on-pages \
   && npx wrangler pages deploy .vercel/output/static --project-name=$SP --branch=main)
 (cd apps/dashboard && env NEXT_PUBLIC_API_URL=$API NEXT_PUBLIC_DASHBOARD_URL=$DASH_URL NEXT_PUBLIC_PRODUCT_SHELL_URL=$SHELL_URL \

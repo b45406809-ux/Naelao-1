@@ -10,7 +10,7 @@ async function proxy(request: Request, { params }: { params: { path: string[] } 
   upstream.search = new URL(request.url).search;
   const headers = new Headers(request.headers);
   for (const header of ["host", "connection", "content-length", "transfer-encoding", "x-forwarded-host", "x-forwarded-proto"]) headers.delete(header);
-  const response = await fetch(upstream, { method: request.method, headers, redirect: "manual", ...(request.method === "GET" || request.method === "HEAD" ? {} : { body: await request.arrayBuffer() }), signal: AbortSignal.timeout(30000) });
+  const response = await fetch(upstream, { method: request.method, headers, redirect: "manual", ...(request.method === "GET" || request.method === "HEAD" ? {} : { body: await request.arrayBuffer() }), signal: AbortSignal.timeout(120000) });
   return new Response(response.body, { status: response.status, headers: response.headers });
 }
 export { proxy as GET, proxy as POST, proxy as PUT, proxy as PATCH, proxy as DELETE, proxy as HEAD };

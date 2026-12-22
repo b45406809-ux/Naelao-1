@@ -7,7 +7,7 @@
 // consumer of this context may redirect on isAuthenticated until isHydrated is true.
 
 import * as React from "react";
-import { getProductSession, isSignedIn, logOut, type ProductEndUser } from "./productAccount";
+import { getProductSession, isSignedIn, logOut, upgradeStoredSession, type ProductEndUser } from "./productAccount";
 
 export interface ProductAuthContextValue {
   spaceId: string;
@@ -34,8 +34,8 @@ export function ProductAuthProvider({
     let cancelled = false;
     setSessionState(null); setIsHydrated(false);
     if (isSignedIn(spaceId)) {
-      setSessionState(getProductSession(spaceId));
-      setIsHydrated(true);
+      // A session saved before cookie mode moves into the cookie before the page uses it.
+      void upgradeStoredSession(spaceId).then(stored => { if (!cancelled) { setSessionState(stored); setIsHydrated(true); } });
     } else {
       const api = "/api/naelao";
       void fetch(`${api}/v1/desk-drop/session?productId=${encodeURIComponent(spaceId)}`, { credentials: "include" })
@@ -57,12 +57,10 @@ export function ProductAuthProvider({
 
   const signOutFn = React.useCallback(async () => {
     const api = "/api/naelao";
-    await Promise.all([
-      fetch(`${api}/v1/desk-drop/logout`, { method: "POST", credentials: "include" }).then((response) => {
-        if (!response.ok) throw new Error(`Could not revoke this browser session (${response.status}). Try signing out again.`);
-      }),
-      logOut(spaceId),
-    ]);
+    // In order: the two can share one cookie, and the product logout needs it to revoke the session.
+    await logOut(spaceId);
+    const response = await fetch(`${api}/v1/desk-drop/logout`, { method: "POST", credentials: "include" });
+    if (!response.ok) throw new Error(`Could not revoke this browser session (${response.status}). Try signing out again.`);
     setSessionState(null);
   }, [spaceId]);
 

@@ -27,11 +27,39 @@ export function getProductSession(spaceId: string): ProductEndUser | null {
   }
 }
 
+// D01.W6: with cookie sessions on, the token lives in an HttpOnly cookie (/api/session) and only the
+// marker "cookie" is stored here. Calls made with that marker go through the /api/naelao proxy.
+const cookieSessions = () => process.env.NEXT_PUBLIC_COOKIE_SESSIONS === "true";
+const COOKIE_HEADERS = { "content-type": "application/json", "x-naelao-cookie-session": "1" };
+
+export async function adoptCookieSession(spaceId: string, session: ProductEndUser): Promise<ProductEndUser> {
+  if (!cookieSessions() || !session.session_token?.startsWith("nps_")) return session;
+  const response = await fetch("/api/session", {
+    method: "POST", headers: COOKIE_HEADERS,
+    body: JSON.stringify({ space_id: spaceId, end_user_id: session.end_user_id, session_token: session.session_token, expires_at: session.expires_at }),
+  });
+  // Fail the sign-in rather than fall back to keeping the token where scripts can read it.
+  if (!response.ok) throw new Error("Could not start a secure session. Try signing in again.");
+  return { ...session, session_token: "cookie" };
+}
+
 function storeProductSession(spaceId: string, session: ProductEndUser): void {
   try {
     localStorage.setItem(storageKey(spaceId), JSON.stringify(session));
   } catch {
     /* ignore */
+  }
+}
+
+export async function upgradeStoredSession(spaceId: string): Promise<ProductEndUser | null> {
+  const session = getProductSession(spaceId);
+  if (!session || !cookieSessions() || !session.session_token?.startsWith("nps_") || new Date(session.expires_at) <= new Date()) return session;
+  try {
+    const upgraded = await adoptCookieSession(spaceId, session);
+    storeProductSession(spaceId, upgraded);
+    return upgraded;
+  } catch {
+    return session;
   }
 }
 
@@ -79,14 +107,16 @@ export async function signUp(
     password,
     ...(displayName ? { display_name: displayName } : {}),
   });
-  storeProductSession(spaceId, session);
-  return session;
+  const stored = await adoptCookieSession(spaceId, session);
+  storeProductSession(spaceId, stored);
+  return stored;
 }
 
 export async function logIn(spaceId: string, email: string, password: string): Promise<ProductEndUser> {
   const session = await call<ProductEndUser>(`/v1/spaces/${spaceId}/end-users/login`, { email, password });
-  storeProductSession(spaceId, session);
-  return session;
+  const stored = await adoptCookieSession(spaceId, session);
+  storeProductSession(spaceId, stored);
+  return stored;
 }
 
 export async function requestWhatsAppLogin(spaceId: string, phone: string): Promise<{ ok: boolean; message: string }> {
@@ -98,13 +128,17 @@ export async function verifyWhatsAppLogin(
   input: { phone?: string; code?: string; token?: string }
 ): Promise<ProductEndUser> {
   const session = await call<ProductEndUser>(`/v1/spaces/${spaceId}/end-users/verify-whatsapp-login`, input);
-  storeProductSession(spaceId, session);
-  return session;
+  const stored = await adoptCookieSession(spaceId, session);
+  storeProductSession(spaceId, stored);
+  return stored;
 }
 
 export async function logOut(spaceId: string): Promise<void> {
   const session = getProductSession(spaceId);
-  if (session?.end_user_id && session.session_token) {
+  if (session?.session_token === "cookie") {
+    const response = await fetch("/api/session", { method: "DELETE", headers: COOKIE_HEADERS });
+    if (!response.ok) throw new Error(`Could not revoke this product session (${response.status}). Try signing out again.`);
+  } else if (session?.end_user_id && session.session_token) {
     const response = await fetch(`${API_URL}/v1/spaces/${encodeURIComponent(spaceId)}/end-users/logout`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -154,6 +188,6 @@ export async function completeGoogleSignIn(code: string, state: string): Promise
   if (!pending || pending.state !== state) throw new Error("This sign-in was not started here. Please try again.");
   sessionStorage.removeItem(GOOGLE_PENDING_KEY);
   const session = await call<ProductEndUser>(`/v1/spaces/${pending.spaceId}/end-users/google/complete`, { code, state, binding: pending.binding });
-  storeProductSession(pending.spaceId, session);
+  storeProductSession(pending.spaceId, await adoptCookieSession(pending.spaceId, session));
   return pending.slug;
 }
