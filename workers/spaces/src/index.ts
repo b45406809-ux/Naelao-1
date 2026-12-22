@@ -37,7 +37,7 @@ import { PROJECT_STEWARD_EXTENSION_ID } from "./project-steward-extension.js";
 import { cfSaasConfig, createCustomHostname, deleteCustomHostname, getCustomHostname, normalizeCustomHostname } from "./cf-saas.js";
 import { validateCronExpression, computeNextRun } from "@naelao/events";
 import { registerBuilderRoutes } from "./builder-routes.js";
-import { isProductWhatsAppLoginAvailable, registerProductEndUserRoutes } from "./product-end-user-routes.js";
+import { isProductGoogleLoginAvailable, isProductWhatsAppLoginAvailable, registerProductEndUserRoutes } from "./product-end-user-routes.js";
 import { createSpaceRecord, SpaceCreationError } from "./create-space.js";
 import { runPrivateStagingSeedSmoke } from "./qa-seed-private-runner.js";
 import { ensureLaunchpad } from "./launchpad-bootstrap.js";
@@ -12114,6 +12114,7 @@ app.get("/products/by-slug/:slug", async (c) => {
     logo_url: pc?.branding?.logoUrl ?? null,
     auth_provider: authProvider,
     whatsapp_login_available: await isProductWhatsAppLoginAvailable(c.env, space.id, authProvider),
+    google_login_available: await isProductGoogleLoginAvailable(c.env, space.id, authProvider),
   });
 });
 

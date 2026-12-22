@@ -10,6 +10,7 @@ export interface ProductBySlug {
   logo_url: string | null;
   auth_provider: string;
   whatsapp_login_available: boolean;
+  google_login_available?: boolean;
 }
 
 /** GET /v1/products/by-slug/:slug — unauthenticated; resolves the product a visitor landed on. */

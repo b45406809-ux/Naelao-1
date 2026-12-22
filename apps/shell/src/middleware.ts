@@ -43,7 +43,8 @@ function routeRequest(req: NextRequest, init: RouteInit) {
     url.pathname = pathname.slice(prefix.length) || "/";
     return NextResponse.redirect(url, 308);
   }
-  if (pathname.startsWith("/p/")) return NextResponse.next(init);
+  // /auth/* belongs to no product: it is the one redirect address registered with Google.
+  if (pathname.startsWith("/p/") || pathname.startsWith("/auth/")) return NextResponse.next(init);
 
   const url = req.nextUrl.clone();
   const botTarget = defaultProductBotRoute(pathname, prefix);

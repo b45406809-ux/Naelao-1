@@ -11,13 +11,14 @@
 // pretending to support a flow that isn't built.
 
 import type { Hono } from "hono";
-import { hashPassword, verifyPassword } from "@naelao/auth";
+import { hashPassword, outboxCipher, verifyPassword } from "@naelao/auth";
 import type { HashedPassword } from "@naelao/crypto";
 import { getDOName, signHmac, verifyHmac } from "@naelao/crypto";
 import { requireInternalHmac } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
 import { dispatchProductAuthEmailOutboxEntry, encryptProductAuthEmailPayload, type ProductAuthEmailDispatcherEnv } from "./product-auth-email-outbox.js";
 import type { SpaceTypeProductConfig } from "./do/SpaceTypeRegistryDO.js";
+import { buildGoogleAuthorizationRequest, decideAccountLink, exchangeGoogleCode, fetchGoogleSigningKeys, verifyGoogleIdToken } from "./oidc-google.js";
 
 export interface ProductEndUserRoutesEnv extends ProductAuthEmailDispatcherEnv {
   PLATFORM_DB: D1Database;
@@ -35,6 +36,24 @@ export interface ProductEndUserRoutesEnv extends ProductAuthEmailDispatcherEnv {
   TWILIO_ACCOUNT_SID?: string;
   TWILIO_AUTH_TOKEN?: string;
   TWILIO_WHATSAPP_NUMBER?: string;
+  ENVIRONMENT?: string;
+  GOOGLE_OAUTH_CLIENT_ID?: string;
+  GOOGLE_OAUTH_CLIENT_SECRET?: string;
+  GOOGLE_OAUTH_REDIRECT_URI?: string;
+}
+
+const GOOGLE_STATE_TTL_MS = 10 * 60 * 1000;
+const googleState = outboxCipher("google-sign-in-state");
+
+/** Staging only until the owner approves production (spec D01.W8); off unless fully configured. */
+export async function isProductGoogleLoginAvailable(
+  env: Pick<ProductEndUserRoutesEnv, "PLATFORM_DB" | "ENVIRONMENT" | "GOOGLE_OAUTH_CLIENT_ID" | "GOOGLE_OAUTH_CLIENT_SECRET" | "GOOGLE_OAUTH_REDIRECT_URI">,
+  productId: string,
+  authProvider: string,
+): Promise<boolean> {
+  if (authProvider !== "naelao-native" || env.ENVIRONMENT !== "staging") return false;
+  if (!env.GOOGLE_OAUTH_CLIENT_ID || !env.GOOGLE_OAUTH_CLIENT_SECRET || !env.GOOGLE_OAUTH_REDIRECT_URI) return false;
+  return !(await isSpaceNetworkEgressDenied(env.PLATFORM_DB, productId));
 }
 
 async function sha256Hex(input: string): Promise<string> {
@@ -339,6 +358,97 @@ export function registerProductEndUserRoutes(app: Hono<any>): void { // eslint-d
     if (!session) return c.json({ error_code: "invalid_credentials", message: "Incorrect email or password" }, 401);
 
     return c.json({ end_user_id: row.end_user_id, session_token: session.session_token, expires_at: session.expires_at });
+  });
+
+  // D01.W8 Google sign-in. The state is sealed rather than stored: it carries the PKCE verifier and
+  // nonce, and is only accepted together with the secret the starting browser kept.
+  app.post("/spaces/:spaceId/end-users/google/start", async (c) => {
+    const env = c.env as ProductEndUserRoutesEnv;
+    const productId = c.req.param("spaceId");
+    const resolved = await loadProductAuthConfig(env, productId);
+    if (!resolved || !await isProductGoogleLoginAvailable(env, productId, resolved.authConfig?.provider ?? "")) {
+      return c.json({ error_code: "not_found", message: "Google sign-in is not available" }, 404);
+    }
+    const body = await c.req.json<{ binding_hash?: unknown }>().catch(() => ({} as { binding_hash?: unknown }));
+    if (typeof body.binding_hash !== "string" || !/^[0-9a-f]{64}$/.test(body.binding_hash)) {
+      return c.json({ error_code: "bad_request", message: "binding_hash is required" }, 400);
+    }
+    const request = await buildGoogleAuthorizationRequest({ clientId: env.GOOGLE_OAUTH_CLIENT_ID!, redirectUri: env.GOOGLE_OAUTH_REDIRECT_URI! });
+    const state = await googleState.seal(env.PLATFORM_SECRET, {
+      productId, nonce: request.nonce, codeVerifier: request.codeVerifier,
+      bindingHash: body.binding_hash, expiresAt: Date.now() + GOOGLE_STATE_TTL_MS,
+    });
+    const url = new URL(request.url);
+    url.searchParams.set("state", state);
+    return c.json({ url: url.toString(), state });
+  });
+
+  app.post("/spaces/:spaceId/end-users/google/complete", async (c) => {
+    const env = c.env as ProductEndUserRoutesEnv;
+    const productId = c.req.param("spaceId");
+    const resolved = await loadProductAuthConfig(env, productId);
+    if (!resolved || !await isProductGoogleLoginAvailable(env, productId, resolved.authConfig?.provider ?? "")) {
+      return c.json({ error_code: "not_found", message: "Google sign-in is not available" }, 404);
+    }
+    const failed = () => c.json({ error_code: "google_sign_in_failed", message: "Google sign-in could not be completed. Please try again." }, 401);
+    const body = await c.req.json<{ code?: unknown; state?: unknown; binding?: unknown }>().catch(() => ({} as { code?: unknown; state?: unknown; binding?: unknown }));
+    if (typeof body.code !== "string" || body.code.length > 2048 || typeof body.state !== "string" || body.state.length > 4096 ||
+        typeof body.binding !== "string" || body.binding.length > 128) return failed();
+    let claims: { sub: string; email: string; name?: string };
+    try {
+      const state = await googleState.open(env.PLATFORM_SECRET, body.state) as { productId: string; nonce: string; codeVerifier: string; bindingHash: string; expiresAt: number };
+      if (state.productId !== productId || state.expiresAt <= Date.now() || state.bindingHash !== await sha256Hex(body.binding)) return failed();
+      const { idToken } = await exchangeGoogleCode({
+        code: body.code, codeVerifier: state.codeVerifier, clientId: env.GOOGLE_OAUTH_CLIENT_ID!, clientSecret: env.GOOGLE_OAUTH_CLIENT_SECRET!,
+        redirectUri: env.GOOGLE_OAUTH_REDIRECT_URI!, fetchImpl: fetch.bind(globalThis),
+      });
+      const jwks = await fetchGoogleSigningKeys(fetch.bind(globalThis));
+      claims = await verifyGoogleIdToken(idToken, { clientId: env.GOOGLE_OAUTH_CLIENT_ID!, nonce: state.nonce, nowMs: Date.now(), jwks });
+    } catch {
+      return failed();
+    }
+    const email = claims.email.trim().toLowerCase();
+    if (!isValidEmail(email)) return failed();
+    const domains = resolved.authConfig?.allowedEmailDomains;
+    if (domains?.length && !domains.includes(email.split("@")[1] ?? "")) {
+      return c.json({ error_code: "domain_not_allowed", message: `Sign-ups are restricted to: ${domains.join(", ")}` }, 403);
+    }
+    const row = await env.PLATFORM_DB.prepare(
+      "SELECT end_user_id, email_verified_at, suspended_at, deleted_at, erasure_started_at, security_generation FROM product_end_users WHERE product_space_id = ? AND email = ?"
+    ).bind(productId, email).first<{ end_user_id: string; email_verified_at: string | null; suspended_at: string | null; deleted_at: string | null; erasure_started_at: string | null; security_generation: number }>();
+    const decision = decideAccountLink({
+      emailVerified: true,
+      existing: row ? { id: row.end_user_id, suspended: Boolean(row.suspended_at), erased: Boolean(row.deleted_at || row.erasure_started_at) } : null,
+    });
+    if (decision.action === "reject") return failed();
+    let endUserId: string;
+    let generation = 0;
+    if (decision.action === "create") {
+      endUserId = crypto.randomUUID();
+      try {
+        await env.PLATFORM_DB.prepare(
+          `INSERT INTO product_end_users (product_space_id, end_user_id, email, display_name, email_verified_at, first_seen_at, last_seen_at)
+           VALUES (?, ?, ?, ?, datetime('now'), datetime('now'), datetime('now'))`
+        ).bind(productId, endUserId, email, claims.name?.slice(0, 100) ?? null).run();
+      } catch {
+        return failed();
+      }
+    } else {
+      endUserId = decision.userId;
+      generation = row!.security_generation;
+      if (!row!.email_verified_at) {
+        // Whoever registered this address never proved they own it. Google just did, so their password
+        // and any session they hold stop working before the real owner is signed in.
+        await env.PLATFORM_DB.prepare(
+          `UPDATE product_end_users SET password_hash = NULL, email_verified_at = datetime('now'), security_generation = security_generation + 1
+            WHERE product_space_id = ? AND end_user_id = ? AND email_verified_at IS NULL AND security_generation = ?`
+        ).bind(productId, endUserId, generation).run();
+        generation += 1;
+      }
+    }
+    const session = await createProductSession(env, productId, endUserId, resolved.product.tenant_id, "google", generation);
+    if (!session) return failed();
+    return c.json({ end_user_id: endUserId, session_token: session.session_token, expires_at: session.expires_at });
   });
 
   // Product logout is global for the account: advancing the authoritative generation makes

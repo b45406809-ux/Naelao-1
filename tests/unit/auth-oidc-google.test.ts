@@ -5,7 +5,7 @@ import {
   exchangeGoogleCode,
   googleSignInEnabled,
   verifyGoogleIdToken,
-} from "../../workers/auth/src/oidc-google.js";
+} from "../../workers/spaces/src/oidc-google.js";
 
 // D01.W8 OIDC Google sign-in for product users (spec D01 section, ordered item 8). Every provider call
 // here is mocked: a test RSA key signs ID tokens, and fetch is injected. No network, no real credential.

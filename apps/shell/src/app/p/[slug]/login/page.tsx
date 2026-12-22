@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
-import { logIn, requestWhatsAppLogin, verifyWhatsAppLogin } from "@/lib/productAccount";
+import { logIn, requestWhatsAppLogin, startGoogleSignIn, verifyWhatsAppLogin } from "@/lib/productAccount";
 import { DeskDropLogin } from "@/components/DeskDropLogin";
 import { AuthField, AuthFrame } from "@/components/live/AuthFrame";
 import { consumeWhatsAppLoginLink } from "@/lib/product-login-link";
@@ -94,6 +94,27 @@ export default function LoginPage() {
         <DeskDropLogin productId={product.space_id} />
       </div>
       <div className="lau-or">or</div>
+
+      {product.google_login_available && (
+        <>
+          <button
+            type="button"
+            className="lau-btn lau-btn-quiet"
+            disabled={submitting || !isHydrated}
+            onClick={() => {
+              setError(null);
+              setSubmitting(true);
+              startGoogleSignIn(product.space_id, product.slug).catch((err) => {
+                setError(err instanceof Error ? err.message : "Google sign-in failed");
+                setSubmitting(false);
+              });
+            }}
+          >
+            Continue with Google
+          </button>
+          <div className="lau-or">or</div>
+        </>
+      )}
 
       {product.whatsapp_login_available && (
         <div className="lau-tabs" role="group" aria-label="Sign-in method">

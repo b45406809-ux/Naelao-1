@@ -636,6 +636,8 @@ export async function checkPreAuthRateLimit(
 // checkPreAuthRateLimit below for by-slug/manifest).
 const END_USER_ROUTE_LIMITS: Record<string, [routeKey: string, limit: number]> = {
   "end-users/login": ["end-user-login", 10],
+  "end-users/google/start": ["end-user-google-start", 10],
+  "end-users/google/complete": ["end-user-google-complete", 10],
   "end-users/signup": ["end-user-signup", 5],
   "end-users/request-password-reset": ["end-user-reset-request", 5],
   "end-users/reset-password": ["end-user-reset-confirm", 10],

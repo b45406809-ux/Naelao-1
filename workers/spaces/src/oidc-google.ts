@@ -2,12 +2,14 @@
 // production (spec D01.W8). The module is provider-agnostic in shape and takes fetch and JWKS as inputs,
 // so tests run against a mocked provider and never touch the network.
 //
-// Consumers: workers/spaces product routes (not in this lane). Wiring is reported to the lead.
+// Consumer: the google/start and google/complete routes in product-end-user-routes.ts.
 
 const AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const ISSUERS = new Set(["https://accounts.google.com", "accounts.google.com"]);
 const CLOCK_SKEW_SECONDS = 60;
+const JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs";
+const TIMEOUT_MS = 10_000;
 
 export interface GoogleEnv {
   ENVIRONMENT?: string;
@@ -72,6 +74,7 @@ export async function exchangeGoogleCode(input: {
 }): Promise<{ idToken: string }> {
   const response = await input.fetchImpl(TOKEN_URL, {
     method: "POST",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       code: input.code,
@@ -86,6 +89,13 @@ export async function exchangeGoogleCode(input: {
   const body = (await response.json()) as { id_token?: unknown };
   if (typeof body.id_token !== "string") throw new Error("google_token_exchange_failed");
   return { idToken: body.id_token };
+}
+
+/** Google's current signing keys, for verifyGoogleIdToken. */
+export async function fetchGoogleSigningKeys(fetchImpl: typeof fetch): Promise<{ keys: Jwk[] }> {
+  const response = await fetchImpl(JWKS_URL, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (!response.ok) throw new Error("google_keys_unavailable");
+  return (await response.json()) as { keys: Jwk[] };
 }
 
 export interface GoogleIdClaims {

@@ -34,4 +34,15 @@ describe("single-product bot/chat middleware aliases", () => {
     expect(response.headers.get("x-middleware-rewrite")).toBe("https://shell.test/p/naelao/projects/bot-1");
     expect(response.status).toBe(200);
   });
+
+  it("leaves the Google redirect address outside the single product", async () => {
+    vi.stubEnv("NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG", "naelao");
+    vi.resetModules();
+    const { middleware } = await import("./middleware");
+
+    const response = middleware(new NextRequest("https://shell.test/auth/google/callback?code=c&state=s"));
+
+    expect(response.headers.get("x-middleware-rewrite")).toBeNull();
+    expect(response.headers.get("location")).toBeNull();
+  });
 });

@@ -134,3 +134,26 @@ export async function requestPasswordReset(spaceId: string, email: string): Prom
 export async function resetPassword(spaceId: string, token: string, newPassword: string): Promise<{ ok: boolean; message: string }> {
   return call(`/v1/spaces/${spaceId}/end-users/reset-password`, { token, new_password: newPassword });
 }
+
+const GOOGLE_PENDING_KEY = "naelao_google_signin";
+
+/** Sends the browser to Google. The secret kept here is what lets only this tab finish the sign-in. */
+export async function startGoogleSignIn(spaceId: string, slug: string): Promise<void> {
+  const binding = `${crypto.randomUUID()}${crypto.randomUUID()}`;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(binding));
+  const bindingHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const { url, state } = await call<{ url: string; state: string }>(`/v1/spaces/${spaceId}/end-users/google/start`, { binding_hash: bindingHash });
+  sessionStorage.setItem(GOOGLE_PENDING_KEY, JSON.stringify({ spaceId, slug, binding, state }));
+  window.location.assign(url);
+}
+
+/** Finishes the redirect from Google and returns the product slug to go back to. */
+export async function completeGoogleSignIn(code: string, state: string): Promise<string> {
+  const raw = sessionStorage.getItem(GOOGLE_PENDING_KEY);
+  const pending = raw ? (JSON.parse(raw) as { spaceId: string; slug: string; binding: string; state: string }) : null;
+  if (!pending || pending.state !== state) throw new Error("This sign-in was not started here. Please try again.");
+  sessionStorage.removeItem(GOOGLE_PENDING_KEY);
+  const session = await call<ProductEndUser>(`/v1/spaces/${pending.spaceId}/end-users/google/complete`, { code, state, binding: pending.binding });
+  storeProductSession(pending.spaceId, session);
+  return pending.slug;
+}
