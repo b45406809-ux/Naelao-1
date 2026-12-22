@@ -6,6 +6,8 @@
 export interface NoticeRow {
   session_id: string; kind: "chat" | "heartbeat" | "schedule"; state: "running" | "parked" | "finished" | "stalled";
   goal_line?: string; touched_paths: string[]; pending_items: number; updated_at: number; private: boolean; own: boolean;
+  /** False when the reader's role is below the writing run's: the status line shows, the conversation is not summarised. */
+  detail?: boolean;
 }
 
 export const NOTICE_MAX_LINES = 5;

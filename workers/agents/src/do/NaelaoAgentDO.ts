@@ -141,7 +141,7 @@ const failureKindOf = (text: string, errorCode: string | null | undefined, origi
   classifyFailureCodeFirst({ errorCode: errorCode ?? null, text, fallback: (t) => classifyFailure(t, undefined, origin).kind }).kind;
 import type { ReasoningRequest, GatewayOpts } from "../shared/ai-client.js";
 import { createMediaClient, type MediaClient } from "../shared/openrouter-media.js";
-import { authorizedFailoversForModel, byokProviderForModel, BYOK_PROVIDER_KEY_FIELD, openRouterComplete, OPENROUTER_KEY_MISSING_CODE, OPENROUTER_KEY_MISSING_MESSAGE } from "../shared/ai-client.js";
+import { authorizedFailoversForModel, openRouterChatRouting, byokProviderForModel, BYOK_PROVIDER_KEY_FIELD, openRouterComplete, OPENROUTER_KEY_MISSING_CODE, OPENROUTER_KEY_MISSING_MESSAGE } from "../shared/ai-client.js";
 import { inheritPlatformPayerEvidence } from "../shared/openrouter-child-payer.js";
 import { REHEARSAL_TOOL_OUTPUT, type RehearsalRecorder } from "../script-engine/loop.js";
 
@@ -175,7 +175,7 @@ import {
   stableStringify,
   approvalPolicyFingerprint,
 } from "../script-engine/index.js";
-import { createTracer, generateTraceId } from "@naelao/tracing";
+import { createTracer, generateTraceId, withTrace } from "@naelao/tracing";
 import { emitWorkflowReceiptCard, resolveOperatingMode, SystemOneDecisionClient, verifyCapabilityGrant, validateExtensionManifest, validateWidgetHostEvent, validateExtensionWidgetView, type WidgetHostEvent, type ExtensionWidgetView } from "@naelao/agent-sdk";
 import { applyDurableObjectJurisdiction, issueDelegationClaim, verifyDelegationClaim } from "@naelao/security";
 import { routeMentionsWithSentry } from "../script-engine/mention-router.js";
@@ -215,6 +215,7 @@ import {
   type ConversationMessage,
 } from "../script-engine/conversation-context.js";
 import { loadTranscriptPages, TRANSCRIPT_PAGE_SIZE } from "../script-engine/transcript-loader.js";
+import { createSessionAsker } from "../script-engine/session-ask.js";
 import { isChannelType, getAdapter, toNormalizedInboundMessage, type NormalizedInbound } from "../launchpad/channels.js";
 import type { SpaceContext } from "../launchpad/space-context.js";
 import type { TemplateMode, UniversalAgentManifest, UniversalAgentRole } from "@naelao/agent-sdk";
@@ -9089,6 +9090,46 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         extract: input => processDocument("extract", input) as ReturnType<DocumentProcessingGateway["extract"]>,
         compress: input => processDocument("compress", input) as ReturnType<DocumentProcessingGateway["compress"]>,
       };
+    }
+    // D07.P15.e: `session ask` — billed to this run on its own model; the other session is only read.
+    if (boardOptions && !engineEnv.airGappedOnly && !engineEnv.localModelMachine && !requestedModel.startsWith("local/") && !requestedModel.startsWith("custom/")) {
+      const askRunId = `session-ask:${runId}`;
+      let sequence = 0, planReserved = false, projectReserved = false;
+      const byok = openRouterRoute?.payer === "byok";
+      engineEnv.summarizeOtherSession = createSessionAsker({
+        loadMessages: (other) => this.fetchSessionMessages(spaceId, projectId ?? "", other, tenantId, false),
+        reserve: async (estimate) => {
+          planReserved = false; projectReserved = false; sequence++;
+          if (byok) return true;
+          if (body.openRouterCapabilityEvidence?.payer === "platform"
+            && !await this.platformModelStillAdmitted(tenantId, requestedModel, body.openRouterCapabilityEvidence)) return false;
+          return this.reserveRunInferenceCost({ spaceId, tenantId, projectId, userId, callerRole, hasSpendCap, chatId: sessionId,
+            runId: `${askRunId}:${sequence}`, model: requestedModel, ...estimate, sequence: 1, modelPricing, payerUserId: userId,
+            ...(groupBillingAttribution ? { botOwnerId: groupBillingAttribution.botOwnerId, groupId: groupBillingAttribution.groupId } : {}),
+            ...(scheduledServiceContext ? { serviceIdentityId: scheduledServiceContext.service_identity_id,
+              serviceAuthorizationRevision: scheduledServiceContext.authorization_revision } : {}),
+            onReserved: (kind) => { if (kind === "plan") planReserved = true; else projectReserved = true; } });
+        },
+        complete: (call) => openRouterComplete({ apiKey: this.openRouterCredentials(byokOverride).openRouterApiKey,
+          model: requestedModel, ...call, providerRouting: openRouterChatRouting() }),
+        settle: async (usage) => {
+          await this.settleRunBilling({ spaceId, tenantId, projectId, userId, callerRole, hasSpendCap,
+            runId: `${askRunId}:${sequence}`, model: requestedModel, modelPricing, tokensUsed: usage.inputTokens + usage.outputTokens,
+            ...usage, notes: [], ...(byok ? { openRouterPayer: "byok" as const } : {}),
+            ...(scheduledServiceContext ? { serviceIdentityId: scheduledServiceContext.service_identity_id,
+              serviceAuthorizationRevision: scheduledServiceContext.authorization_revision } : {}),
+            projectSpendReserved: projectReserved, llmQuotaReserved: planReserved });
+        },
+        release: async () => {
+          await this.releaseRunSpendReservations(spaceId, tenantId, projectId, `${askRunId}:${sequence}`, projectReserved);
+          if (planReserved && this.env.BILLING_WORKER) {
+            await withTrace(this.env.BILLING_WORKER, { traceId: generateTraceId() }).fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/release", {
+              method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+              body: JSON.stringify({ reservation_id: `${askRunId}:${sequence}:1` }),
+            })).catch(() => undefined);
+          }
+        },
+      });
     }
     const reasoner = new GatewayReasoner({
       ...(((this.env as { REASONER_MESSAGE_LAYOUT?: string }).REASONER_MESSAGE_LAYOUT) ? { messageLayout: (this.env as { REASONER_MESSAGE_LAYOUT?: string }).REASONER_MESSAGE_LAYOUT as string } : {}),

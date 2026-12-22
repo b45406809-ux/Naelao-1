@@ -107,4 +107,13 @@ describe("D07.P15.d.1 session activity board", () => {
     expect(upsertSessionActivity(sql, "p1", { ...write({ owner_user_id: "alice" }), requiredRoleRank: 1 }, 3000).changed).toBe(true);
     expect(seen("bob", 1)).toEqual(["s1", "s2"]);
   });
+
+  it("shows a heartbeat or schedule line to every member, but no conversation detail below the writer's rank", () => {
+    const sql = fresh();
+    upsertSessionActivity(sql, "p1", { ...write({ session_id: "hb", kind: "heartbeat", owner_user_id: null, visibility: "project" }), requiredRoleRank: 3 }, 1000);
+    const row = (roleRank: number) => listVisibleSessionActivity(sql, "p1", { userId: "bob", allowPresence: false, roleRank }, 2000).rows[0];
+    expect(row(0)).toMatchObject({ session_id: "hb", detail: false });
+    expect(row(0)?.goal_line).toBeTruthy();
+    expect(row(3)).toMatchObject({ detail: true });
+  });
 });

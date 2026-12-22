@@ -55,3 +55,27 @@ describe("project_journal.ask_session", () => {
     expect(await ask({ session_id: "abcdef12-1", question: " " }, ctx(env(rows)))).toEqual({ ok: false, reason: "session_ask_reference_invalid" });
   });
 });
+
+describe("project_journal.ask_session live summary (D07.P15.e)", () => {
+  const env = (rows: unknown[], summarize: (input: unknown) => Promise<unknown>) =>
+    ({ projectId: "p", projectSessionsRead: async () => rows, summarizeOtherSession: summarize, memoryStore: { recallFabric: async () => [] } });
+  const input = { session_id: "s-other-1", question: "what is open?" };
+
+  it("adds the summary for a readable row, and says why when there is none", async () => {
+    const asked: unknown[] = [];
+    const ok = await ask(input, ctx(env([row({})], async i => { asked.push(i); return { answer: "tests still open" }; })));
+    expect(ok).toMatchObject({ ok: true, live_summary: "tests still open" });
+    expect(asked).toEqual([{ sessionId: "s-other-1", question: "what is open?" }]);
+    expect(await ask(input, ctx(env([row({})], async () => ({ reason: "session_ask_budget_exhausted" })))))
+      .toMatchObject({ ok: true, live_summary_unavailable: "session_ask_budget_exhausted" });
+  });
+
+  it("never reads the conversation of a private chat or above the reader's rank", async () => {
+    let calls = 0;
+    const summarize = async () => { calls++; return { answer: "secret" }; };
+    const hidden = await ask(input, ctx(env([row({ private: true, goal_line: undefined })], summarize)));
+    const lowRank = await ask(input, ctx(env([row({ kind: "heartbeat", detail: false })], summarize)));
+    expect(calls).toBe(0);
+    expect(JSON.stringify([hidden, lowRank])).not.toContain("secret");
+  });
+});

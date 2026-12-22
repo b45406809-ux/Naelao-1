@@ -1069,6 +1069,8 @@ export interface ScriptEngineEnv {
   /** D07.P15.d.1: the activity-board rows this person may see, read at call time. Null when the board cannot be read. */
   projectSessionsRead?: () => Promise<Array<import("./session-notifications.js").NoticeRow> | null>;
   /** Trusted per-run reservation for a bounded persistent-planner excerpt response. */
+  /** D07.P15.e: one billed, tool-free summary of another session's stored messages. */
+  summarizeOtherSession?: (input: { sessionId: string; question: string }) => Promise<import("./session-ask.js").SessionAskResult>;
   consumePlannerExcerptBudget?: (maxBytes: number) => boolean | Promise<boolean>;
   /** Project-scoped writer critical section shared with the explicit legacy migration barrier. */
   withProjectWorkspaceMutation?<T>(operation: () => Promise<T>): Promise<T>;

@@ -802,6 +802,7 @@ export async function openRouterComplete(opts: {
   system?: string;
   maxTokens?: number;
   fetcher?: typeof globalThis.fetch;
+  providerRouting?: Parameters<typeof buildUniversalBody>[0]["providerRouting"];
 }): Promise<{ text: string; input_tokens: number; output_tokens: number; tokens_used: number }> {
   if (!opts.apiKey) throw new Error(OPENROUTER_KEY_MISSING_CODE);
   const doFetch = opts.fetcher ?? ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));
@@ -811,6 +812,7 @@ export async function openRouterComplete(opts: {
     body: buildUniversalBody({
       ctx: { spaceId: "host-completion" },
       query: { model: openRouterModelId(opts.model), max_tokens: opts.maxTokens ?? 512, system: opts.system ?? "", messages: [{ role: "user", content: opts.prompt }] },
+      ...(opts.providerRouting ? { providerRouting: opts.providerRouting } : {}),
     }),
   });
   if (!resp.ok) throw new Error(`openrouter_error:${resp.status}`);

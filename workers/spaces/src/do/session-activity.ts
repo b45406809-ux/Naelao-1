@@ -173,6 +173,8 @@ export interface BoardRow {
   /** Absent for another person's private chat. */
   goal_line?: string; branch?: string | null; touched_paths: string[]; pending_items: number; canonical_revision_seen: number | null;
   updated_at: number; private: boolean; own: boolean; owner_user_id?: string | null;
+  /** Whether the reader may also have this session's conversation summarised (`session ask`). */
+  detail: boolean;
 }
 
 /** What this viewer may see, decided now (never cached in the row). */
@@ -180,8 +182,10 @@ export function listVisibleSessionActivity(sql: SqlStorage, boardKey: string, vi
   pruneSessionActivity(sql, boardKey, now);
   const revision = queryOne<{ revision: number }>(sql, "SELECT revision FROM session_activity_revision WHERE board_key = ?", boardKey)?.revision ?? 0;
   const rows = queryAll<{ session_id: string; kind: BoardRow["kind"]; owner_user_id: string | null; visibility: string; goal_line: string; state: "running" | "parked" | "finished";
-    pending_items: number; branch: string | null; touched_paths_json: string; canonical_revision_seen: number | null; updated_at: number }>(sql,
-    "SELECT * FROM session_activity WHERE board_key = ? AND (required_role_rank <= ? OR owner_user_id = ?) ORDER BY updated_at DESC LIMIT ?",
+    pending_items: number; branch: string | null; touched_paths_json: string; canonical_revision_seen: number | null; updated_at: number; required_role_rank: number }>(sql,
+    // P15.d.1: a heartbeat or schedule line is for every member of the project; the role rank gates chat rows,
+    // and (through `detail`) what a lower role may learn beyond the line itself.
+    "SELECT * FROM session_activity WHERE board_key = ? AND (required_role_rank <= ? OR owner_user_id = ? OR kind != 'chat') ORDER BY updated_at DESC LIMIT ?",
     boardKey, boardRoleRank(viewer.roleRank), viewer.userId, BOARD_MAX_ROWS);
   const out: BoardRow[] = [];
   for (const row of rows) {
@@ -193,6 +197,7 @@ export function listVisibleSessionActivity(sql: SqlStorage, boardKey: string, vi
     try { const parsed = JSON.parse(row.touched_paths_json); if (Array.isArray(parsed)) paths = parsed.filter((p): p is string => typeof p === "string"); } catch { paths = []; }
     out.push({ session_id: row.session_id, kind: row.kind, state, touched_paths: paths, pending_items: row.pending_items,
       canonical_revision_seen: row.canonical_revision_seen, updated_at: row.updated_at, private: row.visibility === "private", own,
+      detail: !hidden && (own || row.required_role_rank <= boardRoleRank(viewer.roleRank)),
       ...(hidden ? {} : { goal_line: row.goal_line, branch: row.branch, owner_user_id: row.owner_user_id }) });
   }
   return { revision, rows: out };
