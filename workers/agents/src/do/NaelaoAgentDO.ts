@@ -111,7 +111,7 @@ import { enqueueExtensionJob, readExtensionJobStatus, type ExtensionJobQueueMess
 import type { DurableWorkflowIdentity } from "@naelao/agent-sdk";
 import { appendUiBlocks, isAppToolSource, uiRendersFromSteps, validateAppTools } from "@naelao/agent-sdk";
 import { normalizePreferredLanguage } from "@naelao/types";
-import { mintInternalToken, verifyInternalToken, broadcastSpaceEvent, readBoundedRequestText, readBoundedRequestBytes, readBoundedResponseJson, readBoundedResponseText, readResponsePrefixText, RequestBodyTooLargeError } from "@naelao/http";
+import { mintInternalToken, broadcastSpaceEvent, readBoundedRequestText, readBoundedRequestBytes, readBoundedResponseJson, readBoundedResponseText, readResponsePrefixText, RequestBodyTooLargeError, verifyInternalRequest } from "@naelao/http";
 import { getDOName } from "@naelao/crypto";
 import { ExecutionSessions } from "../tunnels/execution-sessions.js";
 import { createNamedTunnelGateway } from "../tunnels/host.js";
@@ -1845,7 +1845,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // Reached only from the Agents worker's authorized rehearsal route, in a throwaway instance.
       if (method === "POST" && url.pathname === "/script/rehearse") {
         const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-        if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+        if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
           return Response.json({ error_code: "forbidden" }, { status: 403 });
         return this.handleScriptRun(request, { rehearsal: true });
       }
@@ -5976,7 +5976,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async handleWorkerView(request:Request):Promise<Response>{
     const tenant=request.headers.get("x-naelao-tenant-id")??"";
-    if(!tenant||!await verifyInternalToken(request.headers.get("x-naelao-internal-token")??undefined,tenant,this.env.PLATFORM_SECRET))return Response.json({error_code:"forbidden"},{status:403});
+    if(!tenant||!await verifyInternalRequest(request, tenant,this.env.PLATFORM_SECRET))return Response.json({error_code:"forbidden"},{status:403});
     const body=JSON.parse(await readBoundedRequestText(request,8192)) as {spaceId:string;projectId?:string;actorId:string;workerId?:string};
     if(!await (await import("../communications/core.js")).scopeAccess(this.env as unknown as import("../index.js").AgentsEnv,{tenantId:tenant,spaceId:body.spaceId,userId:body.actorId,role:"product_end_user",...body.projectId?{projectId:body.projectId}:{}},false))return Response.json({error_code:"worker_access_revoked"},{status:403});
     const rows=this.ctx.storage.sql.exec("SELECT id,goal,status,workspace_branch,progress_note FROM sub_agents WHERE json_extract(configuration_json,'$.tenantId')=? AND json_extract(configuration_json,'$.spaceId')=? AND json_extract(configuration_json,'$.actorId')=? AND json_extract(configuration_json,'$.projectId') IS ? ORDER BY updated_at DESC LIMIT 50",tenant,body.spaceId,body.actorId,body.projectId??null).toArray() as Array<{id:string;goal:string;status:string;workspace_branch:string|null;progress_note:string|null}>;
@@ -5986,7 +5986,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async handleSubAgentConflictResolution(request: Request): Promise<Response> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET)) {
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) {
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     }
     let body: Record<string, unknown>;
@@ -6369,7 +6369,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async handleSubAgentConflictPreview(request: Request): Promise<Response> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET)) {
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) {
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     }
     let body: Record<string, unknown>;
@@ -6435,7 +6435,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async handleSteerWorker(request:Request):Promise<Response>{
     const tenant=request.headers.get("x-naelao-tenant-id")??"";
-    if(!tenant||!await verifyInternalToken(request.headers.get("x-naelao-internal-token")??undefined,tenant,this.env.PLATFORM_SECRET))return Response.json({error_code:"forbidden"},{status:403});
+    if(!tenant||!await verifyInternalRequest(request, tenant,this.env.PLATFORM_SECRET))return Response.json({error_code:"forbidden"},{status:403});
     const body=JSON.parse(await readBoundedRequestText(request,8192)) as {spaceId:string;projectId?:string;actorId:string;workerId:string;command:import("../script-engine/worker-steering.js").SteeringCommand};
     const row=this.ctx.storage.sql.exec("SELECT configuration_json FROM sub_agents WHERE id=?",body.workerId).toArray() as Array<{configuration_json:string|null}>;
     const saved=row[0]?.configuration_json?JSON.parse(row[0].configuration_json):null;
@@ -6485,7 +6485,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async handleGoalActivity(request: Request): Promise<Response> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error: "forbidden" }, { status: 403 });
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error: "forbidden" }, { status: 403 });
     const url = new URL(request.url), runId = url.searchParams.get("run_id") ?? "", history = url.searchParams.get("history") === "true", spaceId = url.searchParams.get("space_id") ?? "", actorId = request.headers.get("x-naelao-user-id") ?? "";
     if ((!history && (!runId || runId.length > 192)) || !spaceId || spaceId.length > 192 || !actorId) return Response.json({ error: "invalid_request" }, { status: 400 });
     await this.reconcileReviewGoalDispatchResources(tenantId);
@@ -6660,7 +6660,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async handleTestGoalDispatchPause(request: Request): Promise<Response> {
     const tenantId=request.headers.get("x-naelao-tenant-id")??"";
-    if(!tenantId||!await verifyInternalToken(request.headers.get("x-naelao-internal-token")??undefined,tenantId,this.env.PLATFORM_SECRET))return Response.json({error:"forbidden"},{status:403});
+    if(!tenantId||!await verifyInternalRequest(request, tenantId,this.env.PLATFORM_SECRET))return Response.json({error:"forbidden"},{status:403});
     const body=await request.json<{pause?:boolean}>().catch((): {pause?:boolean}=>({}));
     await this.ctx.storage.put("test:goal-dispatch-pause",body.pause===true);
     return Response.json({ok:true,paused:body.pause===true,stored:await this.ctx.storage.get<boolean>("test:goal-dispatch-pause")===true});
@@ -6668,7 +6668,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async handleSubAgentStartCheck(request: Request): Promise<Response> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const body = await request.json<{ workerId?: string; parentDoId?: string; parentRunId?: string; attempt?: number; runId?: string;
       resumeAuthorized?: boolean; spaceId?: string; projectId?: string | null; actorId?: string }>().catch((): { workerId?: string; parentDoId?: string;
@@ -6716,7 +6716,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async handleSubAgentSessionUpdate(request: Request): Promise<Response> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error: "forbidden" }, { status: 403 });
     const body = await request.json<{ id?: string; parentDoId?: string; attempt?: number; status?: string; output?: unknown; checkpoint?: unknown; error?: string; tokensUsed?: number }>().catch((): { id?: string; parentDoId?: string; attempt?: number; status?: string; output?: unknown; checkpoint?: unknown; error?: string; tokensUsed?: number } => ({}));
     const id = typeof body.id === "string" ? body.id : "";
@@ -7806,7 +7806,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async handlePrepareAgentConfig(request: Request): Promise<Response> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET)) {
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) {
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     }
     const body = await request.json<{ tenantId?: string; spaceId?: string; agentId?: string; projectId?: string; airGappedOnly?: boolean; callerRole?: string }>().catch(() => null);
@@ -13415,7 +13415,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async handleDeferredPriceReviewList(request: Request): Promise<Response> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const requestedLimit = Number(new URL(request.url).searchParams.get("limit") ?? "100");
     const limit = Number.isSafeInteger(requestedLimit) ? Math.max(1, Math.min(100, requestedLimit)) : 100;
@@ -13623,7 +13623,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async handlePhoneExtension(request: Request): Promise<Response> {
     const tenant = request.headers.get("x-naelao-tenant-id") ?? "";
-    if (!tenant || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenant, this.env.PLATFORM_SECRET))
+    if (!tenant || !await verifyInternalRequest(request, tenant, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const body = await readBoundedResponseJson<{
       bindingId: string; spaceId: string; validateOnly?: boolean; simulation?: boolean; input?: string; digits?: string;
@@ -13905,7 +13905,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async handleChannelExtensionSimulation(request: Request): Promise<Response> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const body = await readBoundedResponseJson<{
       spaceId?: unknown; projectId?: unknown; channel?: unknown; instanceId?: unknown; message?: unknown;
@@ -14007,7 +14007,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private async handleChannelExtensionReplay(request: Request): Promise<Response> {
     this.ensureInit();
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     type ReplayBody = { spaceId?: unknown; projectId?: unknown; channel?: unknown; instanceId?: unknown;
       eventId?: unknown; replayText?: unknown; startingState?: unknown; actorId?: unknown };

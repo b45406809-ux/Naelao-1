@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { verifyInternalToken, DESK_COOKIE, readDeskSession, readBoundedRequestText, type DeskSession } from "@naelao/http";
+import { DESK_COOKIE, readDeskSession, readBoundedRequestText, type DeskSession, verifyInternalRequest } from "@naelao/http";
 interface Env { PLATFORM_DB: D1Database; PLATFORM_SECRET: string; PRODUCT_SHELL_URL?: string; TELEGRAM_BOT_USERNAME?: string; WHATSAPP_PHONE_NUMBER?: string }
 interface Broker {
   verifyContact(env: Env, spaceId: string, tenantId: string, channel: string, contact: string): Promise<string | null>;
@@ -64,7 +64,7 @@ export function registerDeskDropRoutes<T extends Env>(app: Hono<{ Bindings: T }>
   });
   app.post("/internal/desk-drop/issue", async c => {
     const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? "", tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+    if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
     const body = await c.req.json<{ spaceId: string; channel: string; contact: string; projectId?: string; challengeId?: string; destination?: string }>();
     if (!["whatsapp", "telegram"].includes(body.channel) || !body.spaceId || !body.contact) return c.json({ error_code: "bad_request" }, 400);
     const userId = await broker.verifyContact(c.env, body.spaceId, tenantId, body.channel, body.contact);
@@ -82,7 +82,7 @@ export function registerDeskDropRoutes<T extends Env>(app: Hono<{ Bindings: T }>
   });
   app.post("/internal/desk-drop/confirm", async c => {
     const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? "", tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+    if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
     const body = await c.req.json<{ spaceId: string; channel: string; contact: string; projectId?: string; approve?: unknown }>();
     if (!["whatsapp", "telegram"].includes(body.channel) || !body.spaceId || !body.contact || typeof body.approve !== "boolean") return c.json({ error_code: "bad_request" }, 400);
     // DELETE RETURNING: one answer per challenge, whether it is yes or no.

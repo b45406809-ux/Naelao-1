@@ -68,11 +68,12 @@ describe("verifiers: the header spelling a verifier reads matches the family its
   const verifiers: Array<{ file: string; line: number; token: string; tenant: string }> = [];
   for (const file of files) {
     const src = read(file);
-    for (const m of src.matchAll(/verifyInternalToken\(\s*[A-Za-z_.]*req\.header\(\s*["']([a-z-]+)["']\s*\)/g)) {
+    // D14-07: verifiers pass the request; a fourth argument names a token header other than the x-naelao one.
+    for (const m of src.matchAll(/verifyInternalRequest\(\s*(?:c\.req\.raw|request|req)\s*,\s*[\w.]+\s*,\s*[\w.]+(?:\s*,\s*["']([a-z-]+)["'])?\s*\)/g)) {
       const at = m.index as number;
       const before = src.slice(Math.max(0, at - 260), at);
-      const tenantHeaders = [...before.matchAll(/header\(\s*["'](x-(?:agentport|naelao)-tenant-id)["']/g)].map((x) => x[1] as string);
-      verifiers.push({ file, line: src.slice(0, at).split("\n").length, token: m[1] as string, tenant: tenantHeaders[tenantHeaders.length - 1] ?? "(not nearby)" });
+      const tenantHeaders = [...before.matchAll(/(?:header|headers\.get)\(\s*["'](x-(?:agentport|naelao)-tenant-id)["']/g)].map((x) => x[1] as string);
+      verifiers.push({ file, line: src.slice(0, at).split("\n").length, token: m[1] ?? "x-naelao-internal-token", tenant: tenantHeaders[tenantHeaders.length - 1] ?? "(not nearby)" });
     }
   }
   it("finds the agents (naelao spelling) and agentport (agentport spelling) verifiers", () => {

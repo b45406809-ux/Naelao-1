@@ -98,7 +98,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D14-04 | D14 | 5695 | Route shell curl through `guardedFetch` with purpose `shell`; non-allowlisted hosts with a body → gate `Bash.n |  | closed | shell curl goes through guardedFetch; unlisted host with a body gates Bash.network; no staging run yet |
 | D14-05 | D14 | 5697 | Exfiltration taint check (D14.M3.3) |  | closed | taint check wired into the worker gate; no staging run yet |
 | D14-06 | D14 | 5698 | Static rule |  | closed | local/mock |
-| D14-07 | D14 | 5699 | Internal token v2 (bind user/role/method/path/body/nonce) with dual-accept for one deploy, then v1 removal |  | partial | v2 verified in the shared middleware and minted by the realtime broadcast; moving the other minters, v1 removal and nonce single-use open |
+| D14-07 | D14 | 5699 | Internal token v2 (bind user/role/method/path/body/nonce) with dual-accept for one deploy, then v1 removal |  | partial | every receiver in the workers now accepts v2 or v1 (modal-host keeps its own v1 check); only the realtime broadcast mints v2; open: move the other senders, then remove v1; nonce single-use |
 | D14-08 | D14 | 5701 | HKDF key separation for repo, public-action, page-client and desk tokens. |  | closed | derived keys for repository, public-action and page-client tokens; desk tokens are random, not signed |
 | D14-09 | D14 | 5702 | Approval authority = bot owner; sessionId check; list privacy |  | closed | local/mock |
 | D14-10 | D14 | 5703 | Evidence map keyed by (name, input hash); code-point key ordering in `stableStringify`. |  | closed |  |

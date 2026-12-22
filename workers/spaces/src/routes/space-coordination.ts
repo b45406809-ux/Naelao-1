@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
 import type { Env } from "../index.js";
 import { getDOName } from "@naelao/crypto";
-import { readBoundedRequestText, verifyInternalToken } from "@naelao/http";
+import { readBoundedRequestText, verifyInternalRequest } from "@naelao/http";
 import { SPACE_COORDINATION_DISCLOSURE_V1, spaceCoordinationDisclosureV2, validateSpaceCoordinationDraft, validateSpaceCoordinationDraftV2, validateSpaceCoordinationSingletonKeys } from "@naelao/agent-sdk";
 import { resolveEndUserSpaceRole } from "../space-auth.js";
 
@@ -417,7 +417,7 @@ async function authorize(c: Context<{ Bindings: Env }>, write: boolean) {
   const userId = c.req.header("x-naelao-user-id") ?? "";
   const spaceId = c.req.param("spaceId") ?? "";
   const identityRole = c.req.header("x-naelao-role") ?? "";
-  if (!tenantId || !userId || !spaceId || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET)) {
+  if (!tenantId || !userId || !spaceId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) {
     return c.json({ error_code: "forbidden" }, 403);
   }
   const owned = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id=? AND tenant_id=? AND status='active'").bind(spaceId, tenantId).first<{ id: string }>();

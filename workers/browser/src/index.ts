@@ -1,6 +1,6 @@
 /** Internal task-scoped browser protocol. Provider CDP sessions stay inside the DO. */
 import { Hono } from "hono";
-import { errorResponse, readBoundedRequestText, requestId, verifyInternalToken } from "@naelao/http";
+import { errorResponse, readBoundedRequestText, requestId, verifyInternalRequest } from "@naelao/http";
 import { validateBrowserScope } from "@naelao/agent-sdk";
 import type { BrowserEnv, BrowserRequest } from "./BrowserSessionDO.js";
 import { browserSessionId } from "./browser-session-state.js";
@@ -14,7 +14,7 @@ const app = new Hono<{ Bindings: BrowserEnv }>();
 app.use("*", requestId);
 app.use("/v1/*", async (c, next) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!c.env.PLATFORM_SECRET || !tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET)) {
+  if (!c.env.PLATFORM_SECRET || !tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) {
     return c.json({ error_code: "unauthorized", message: "Browser authorization required" }, 401);
   }
   await next();

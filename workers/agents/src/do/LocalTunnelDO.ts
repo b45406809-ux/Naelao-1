@@ -1,6 +1,6 @@
 /** One named, authenticated machine per DO; no most-recent-user-socket routing. */
 import { DurableObject } from "cloudflare:workers";
-import { mintInternalToken, readBoundedRequestText, RequestBodyTooLargeError, verifyInternalToken } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestText, RequestBodyTooLargeError, verifyInternalRequest } from "@naelao/http";
 import { assertMachineIdentity, machineSocketKey, tunnelHash, type NamedMachine, type MachineGrant, type MachineProof } from "@naelao/agent-sdk";
 import { TunnelRequestJournal, type TunnelRequestRecord } from "../tunnels/request-journal.js";
 interface LocalTunnelEnv { PLATFORM_SECRET: string; SPACES_WORKER?: Fetcher; TUNNEL_OUTPUT?: R2Bucket }
@@ -75,7 +75,7 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
   }
   private async internal(request: Request): Promise<Identity> {
     const identity = await this.identity();
-    if (!await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, identity.tenantId, this.env.PLATFORM_SECRET)) throw new Error("tunnel_internal_auth_required");
+    if (!await verifyInternalRequest(request, identity.tenantId, this.env.PLATFORM_SECRET)) throw new Error("tunnel_internal_auth_required");
     return identity;
   }
   private target(identity: Identity, generation: number): WebSocket | undefined {

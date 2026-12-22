@@ -1,14 +1,14 @@
 import type { Hono } from "hono";
 import type { Env } from "../index.js";
 import { getDOName } from "@naelao/crypto";
-import { verifyInternalToken, readBoundedRequestText } from "@naelao/http";
+import { readBoundedRequestText, verifyInternalRequest } from "@naelao/http";
 import { resolveEndUserSpaceRole } from "../space-auth.js";
 
 export function registerAssistantVoiceRoutes(app: Hono<{ Bindings: Env }>) {
   app.on(["GET", "PATCH"], "/spaces/:spaceId/assistant-voice", async c => {
     const tenant = c.req.header("x-naelao-tenant-id") ?? "", user = c.req.header("x-naelao-user-id") ?? "";
     const space = c.req.param("spaceId"), project = c.req.query("project_id");
-    if (!tenant || !user || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenant, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+    if (!tenant || !user || !await verifyInternalRequest(c.req.raw, tenant, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
     if (!await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id=? AND tenant_id=? AND status='active'").bind(space, tenant).first()) return c.json({ error_code: "not_found" }, 404);
     const role = c.req.header("x-naelao-role") === "product_end_user" ? await resolveEndUserSpaceRole(c.env.PLATFORM_DB, space, user) : c.req.header("x-naelao-role");
     if (!role || !["owner", "admin", "member", "editor", "operator", "viewer", "moderator"].includes(role)) return c.json({ error_code: "forbidden" }, 403);

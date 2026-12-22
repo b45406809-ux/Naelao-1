@@ -65,6 +65,8 @@ describe("every hand-rolled signer/verifier uses the same signed string and head
   it("the shared verifier middleware reads the two headers the producers set", () => {
     const mw = read("packages/http/src/middleware.ts");
     expect(mw).toContain('c.req.header("x-naelao-tenant-id")');
-    expect(mw).toContain('c.req.header("x-naelao-internal-token")');
+    expect(mw).toContain('headerName = "x-naelao-internal-token"');
+    expect(mw).toContain("request.headers.get(headerName)");
+    expect(mw).toContain("verifyInternalRequest(c.req.raw, tenantId, secret)");
   });
 });

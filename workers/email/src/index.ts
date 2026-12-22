@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { verifyInternalToken } from "@naelao/http";
+import { verifyInternalRequest } from "@naelao/http";
 import { handleInbound } from "./inbound.js";
 import { parseFields, performSend } from "./send.js";
 import { SCOPES, authenticate, generateApiKey, isScope, keyPrefix, sha256Hex, type AuthContext, type Scope } from "./keys.js";
@@ -45,7 +45,7 @@ const app = new Hono<{ Bindings: Env; Variables: { auth: AuthContext } }>();
 // while it was on must still be removed after it is turned off. HMAC-protected for the org.
 app.post("/internal/v1/erasure/org", async c => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!c.env.PLATFORM_SECRET || !orgId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), orgId, c.env.PLATFORM_SECRET))) {
+  if (!c.env.PLATFORM_SECRET || !orgId || !(await verifyInternalRequest(c.req.raw, orgId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden", message: "Forbidden." }, 403);
   }
   try {
@@ -69,7 +69,7 @@ app.get("/health", c => c.json({ ok: true, service: "naelao-email" }));
 // Platform control plane: creates a tenant and its first API key (HMAC-protected, never key-authenticated).
 app.post("/internal/v1/tenants", async c => {
   const platformTenant = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!c.env.PLATFORM_SECRET || !platformTenant || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), platformTenant, c.env.PLATFORM_SECRET))) {
+  if (!c.env.PLATFORM_SECRET || !platformTenant || !(await verifyInternalRequest(c.req.raw, platformTenant, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden", message: "Forbidden." }, 403);
   }
   const body = await c.req.json<{ org_id?: unknown; name?: unknown; scopes?: unknown }>().catch(() => null);
@@ -100,7 +100,7 @@ app.post("/internal/v1/tenants", async c => {
 // reconciliation sweep. HMAC-protected like the other /internal routes; never key-authenticated, never mutates.
 app.post("/internal/v1/inventory/inboxes", async c => {
   const platformTenant = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!c.env.PLATFORM_SECRET || !platformTenant || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), platformTenant, c.env.PLATFORM_SECRET))) {
+  if (!c.env.PLATFORM_SECRET || !platformTenant || !(await verifyInternalRequest(c.req.raw, platformTenant, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden", message: "Forbidden." }, 403);
   }
   const body = await c.req.json<{ tenant_prefix?: unknown; cursor?: unknown; limit?: unknown }>().catch(() => null);
@@ -121,7 +121,7 @@ app.post("/internal/v1/inventory/inboxes", async c => {
 // tenant, an AgentPort tenant or an unknown one gets the same 404, so nothing here can be used to bill or probe them.
 app.post("/internal/v1/usage/period", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!c.env.PLATFORM_SECRET || !tenantId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!c.env.PLATFORM_SECRET || !tenantId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden", message: "Forbidden." }, 403);
   }
   const body = await c.req.json<{ inbox_id?: unknown; start_ms?: unknown; end_ms?: unknown }>().catch(() => null);
@@ -145,7 +145,7 @@ app.post("/internal/v1/usage/period", async c => {
 // pausing never overwrites another pause, and resuming only lifts a pause carrying that tag, so operator and abuse pauses stay in force.
 app.post("/internal/v1/inboxes/sending", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!c.env.PLATFORM_SECRET || !tenantId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!c.env.PLATFORM_SECRET || !tenantId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden", message: "Forbidden." }, 403);
   }
   const body = await c.req.json<{ inbox_id?: unknown; paused?: unknown; reason?: unknown }>().catch(() => null);
@@ -496,7 +496,7 @@ app.get("/v1/usage", requireScope("usage:read"), async c => {
 // Operator route (HMAC, tenant id in x-naelao-tenant-id): pause/resume sending and set the per-tenant daily limit override.
 app.post("/internal/v1/tenants/sending", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!c.env.PLATFORM_SECRET || !tenantId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!c.env.PLATFORM_SECRET || !tenantId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden", message: "Forbidden." }, 403);
   }
   const body = await c.req.json<{ paused?: unknown; daily_send_limit_override?: unknown }>().catch(() => null);

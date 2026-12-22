@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { cors, requestId, errorResponse, badRequest, unauthorized, HttpError, readBoundedRequestText, RequestBodyTooLargeError, mintInternalToken, verifyInternalToken } from "@naelao/http";
+import { cors, requestId, errorResponse, badRequest, unauthorized, HttpError, readBoundedRequestText, RequestBodyTooLargeError, mintInternalToken, verifyInternalRequest } from "@naelao/http";
 import { signJwt, verifyJwt, AuthError, hashPassword as hashPasswordHash, verifyPassword } from "@naelao/auth";
 import { dispatchBuilderPasswordResetEmail, dispatchPendingBuilderPasswordResetEmails, enqueueBuilderPasswordResetEmail } from "./builder-password-reset-outbox.js";
 import { generateBackupCodes, generateTotpSecret, hashBackupCode, otpauthUri, verifyTotp } from "./totp.js";
@@ -124,7 +124,7 @@ app.post("/internal/qa/seed-org", async (c) => {
   const enabled = c.env.ENVIRONMENT === "staging" && c.env.QA_SEED_ENABLED === "true";
   const qaSecret = c.env.QA_SEED_SECRET ?? "";
   if (!enabled || !qaSecret || !tenantId || !userId
-    || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET)
+    || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)
     || !equalSecret(qaSecret, c.req.header("x-naelao-qa-seed-secret") ?? "")) {
     return c.json({ error_code: "not_found" }, 404);
   }
@@ -572,7 +572,7 @@ app.post("/request-password-reset", async (c) => {
 
 app.get("/internal/builder-password-reset-email-operations", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET)) {
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) {
     return c.json({ error_code: "forbidden" }, 403);
   }
   const status = c.req.query("status") ?? null;

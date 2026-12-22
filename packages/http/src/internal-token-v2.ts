@@ -15,8 +15,8 @@ export interface InternalTokenBinding {
   method: string;
   /** Request pathname plus query string, exactly as received. */
   path: string;
-  /** Raw request body text; empty for body-less requests. */
-  body: string;
+  /** Raw request body, as text or bytes; empty for body-less requests. */
+  body: string | ArrayBuffer | Uint8Array;
 }
 
 const encoder = new TextEncoder();
@@ -25,8 +25,8 @@ function toHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function bodyDigest(body: string): Promise<string> {
-  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(body))));
+async function bodyDigest(body: InternalTokenBinding["body"]): Promise<string> {
+  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", typeof body === "string" ? encoder.encode(body) : body)));
 }
 
 async function signaturePayload(binding: InternalTokenBinding, ts: string, nonce: string): Promise<string> {

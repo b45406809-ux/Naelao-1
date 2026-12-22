@@ -1,11 +1,6 @@
 import type { Hono, Context } from "hono";
 import type { AgentsEnv } from "../index.js";
-import {
-  mintInternalToken,
-  verifyInternalToken,
-  readBoundedRequestText,
-  readBoundedResponseJson,
-} from "@naelao/http";
+import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, verifyInternalRequest } from "@naelao/http";
 import {
   hashEmailAddress,
   MAX_EMAIL_ATTACHMENT_BYTES,
@@ -153,9 +148,7 @@ async function handle(c: C, agent: boolean) {
   if (
     !tenant ||
     !user ||
-    !(await verifyInternalToken(
-      c.req.header("x-naelao-internal-token"),
-      tenant,
+    !(await verifyInternalRequest(c.req.raw, tenant,
       c.env.PLATFORM_SECRET
     ))
   )
@@ -1433,9 +1426,7 @@ export function registerCommunicationRoutes(
     const tenant = c.req.header("x-naelao-tenant-id") ?? "";
     if (
       !tenant ||
-      !(await verifyInternalToken(
-        c.req.header("x-naelao-internal-token"),
-        tenant,
+      !(await verifyInternalRequest(c.req.raw, tenant,
         c.env.PLATFORM_SECRET
       ))
     )
@@ -1464,9 +1455,7 @@ export function registerCommunicationRoutes(
     const tenant = c.req.header("x-naelao-tenant-id") ?? "";
     if (
       !tenant ||
-      !(await verifyInternalToken(
-        c.req.header("x-naelao-internal-token"),
-        tenant,
+      !(await verifyInternalRequest(c.req.raw, tenant,
         c.env.PLATFORM_SECRET
       ))
     )

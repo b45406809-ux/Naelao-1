@@ -113,6 +113,35 @@ export async function mintInternalToken(
   return `t=${ts},v1=${sig}`;
 }
 
+/** D14-07: verifies a request's internal token. A v2 token must match this exact method, path, identity
+ *  and body, so call this before the body is read; a v1 token (tenant and time only) is still accepted
+ *  until every sender mints v2. */
+export async function verifyInternalRequest(
+  request: Request,
+  tenantId: string,
+  secret: string,
+  headerName = "x-naelao-internal-token"
+): Promise<boolean> {
+  const token = request.headers.get(headerName) ?? undefined;
+  if (!tenantId) return false;
+  if (!isInternalTokenV2(token)) return verifyInternalToken(token, tenantId, secret);
+  // A body that was already read cannot be checked, so the request is refused.
+  if (request.bodyUsed) return false;
+  const url = new URL(request.url);
+  return verifyInternalTokenV2(
+    token,
+    {
+      tenantId,
+      userId: request.headers.get("x-naelao-user-id") ?? "",
+      role: request.headers.get("x-naelao-role") ?? "",
+      method: request.method,
+      path: url.pathname + url.search,
+      body: await request.clone().arrayBuffer(),
+    },
+    secret
+  );
+}
+
 // Rejects any request whose x-naelao-internal-token does not verify against its own
 // x-naelao-tenant-id header — the defense-in-depth backstop for B1 (workers must not be
 // directly reachable with forged identity headers even if a workers_dev misconfiguration or a
@@ -124,29 +153,8 @@ export function requireInternalHmac(
 ) {
   return createMiddleware(async (c, next) => {
     const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-    const token = c.req.header("x-naelao-internal-token");
     const secret = getSecret(c as unknown as { env: Record<string, string> });
-    let ok = false;
-    if (tenantId && isInternalTokenV2(token)) {
-      // D14-07: v2 binds the identity, method, path and body of this exact request.
-      const url = new URL(c.req.url);
-      const body = await c.req.raw.clone().text();
-      ok = await verifyInternalTokenV2(
-        token,
-        {
-          tenantId,
-          userId: c.req.header("x-naelao-user-id") ?? "",
-          role: c.req.header("x-naelao-role") ?? "",
-          method: c.req.method,
-          path: url.pathname + url.search,
-          body,
-        },
-        secret
-      );
-    } else if (tenantId) {
-      // v1 (tenant and time only) is still accepted for one deploy; remove after every minter emits v2.
-      ok = await verifyInternalToken(token, tenantId, secret);
-    }
+    const ok = await verifyInternalRequest(c.req.raw, tenantId, secret);
     if (!ok) {
       throw forbidden(
         "Missing or invalid internal token — this endpoint is not directly reachable"

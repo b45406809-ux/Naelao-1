@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { readBoundedRequestText, verifyInternalToken } from "@naelao/http";
+import { readBoundedRequestText, verifyInternalRequest } from "@naelao/http";
 import { accountModelRequiresParent, inspectDependencyGraph, leaseExpiry, validateServiceRegistration, type AccountModel, type AccountDependency, type DependencyType } from "./core.js";
 import { createSealedAgentKey, openSealedSecret, sealSecret, signAgentCredential } from "./identity.js";
 import { parseThreadSessionBinding, type ThreadSessionBinding } from "./thread-session-binding.js";
@@ -60,7 +60,7 @@ async function actorOwnsThread(c: Context<{ Bindings: AgentPortEnv; Variables: {
 }
 routes.use("*", async (c, next) => {
   const tenantId = c.req.header("x-agentport-tenant-id") ?? "";
-  if (!tenantId || !(await verifyInternalToken(c.req.header("x-agentport-internal-token"), tenantId, c.env.PLATFORM_SECRET))) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET, "x-agentport-internal-token"))) return c.json({ error_code: "forbidden" }, 403);
   // Host identity and resource ownership are opaque to AgentPort.
   c.set("tenantId", tenantId);
   return next();

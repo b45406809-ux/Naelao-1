@@ -29,7 +29,7 @@ import type {
   TriggerCondition,
   TriggerRule,
 } from "@naelao/events";
-import { broadcastSpaceEvent, mintInternalToken, parseBoundedInteger, verifyInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError } from "@naelao/http";
+import { broadcastSpaceEvent, mintInternalToken, parseBoundedInteger, verifyInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError, verifyInternalRequest } from "@naelao/http";
 import { verifyHmac } from "@naelao/crypto";
 import type { MessageRole } from "@naelao/types";
 import { DOGFOOD_EXTENSION_CATALOG, DOGFOOD_EXTENSIONS, decodeExtensionObjectBase64, digestExtensionManifest, EXTENSION_OBJECT_MAX_BYTES,
@@ -6876,14 +6876,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "POST" && url.pathname === "/internal/user-budget/debit") return this.debitUserDailyBudget(request);
       if (method === "DELETE" && url.pathname === "/internal/data-erasure") {
         const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-        if (!tenantId || !(await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))) {
+        if (!tenantId || !(await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))) {
           return Response.json({ error_code: "forbidden" }, { status: 403 });
         }
         return this.eraseSpaceData(request);
       }
       if (url.pathname === "/internal/chat-retention-sweep" && method === "POST") {
         const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-        if (!tenantId || !(await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
+        if (!tenantId || !(await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
         const body = await request.json<{ tenant_id?: unknown; space_id?: unknown; retention_days?: unknown; limit?: unknown }>().catch(() => null);
         const days = Number(body?.retention_days);
         if (body?.tenant_id !== tenantId || typeof body.space_id !== "string" || ![30, 90, 365].includes(days)) return Response.json({ error_code: "bad_request" }, { status: 400 });
@@ -6891,17 +6891,17 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       if (url.pathname === "/internal/qa/seed/messages" && method === "POST") {
         const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-        if (!tenantId || !(await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
+        if (!tenantId || !(await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
         return this.seedQaMessages(request, tenantId);
       }
       if (url.pathname === "/internal/qa/unseed/messages" && method === "POST") {
         const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-        if (!tenantId || !(await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
+        if (!tenantId || !(await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
         return this.unseedQaMessages(request, tenantId);
       }
       if (url.pathname === "/data-ops" && (method === "GET" || method === "POST")) {
         const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-        if (!tenantId || !(await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
+        if (!tenantId || !(await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
         return this.spaceDataOps(request);
       }
       if (url.pathname === "/internal/domain-glossary" && method === "GET") return this.listDomainGlossary(url.searchParams);
@@ -7008,7 +7008,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         return await this.restoreProductUserMicroAppArchives(request, url.searchParams);
       if (url.pathname === "/widget-event-subscribers" && method === "POST") {
         const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-        if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
+        if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
         const body = await request.json<{ event?: unknown; actorId?: string }>().catch(() => ({} as { event?: unknown; actorId?: string }));
         let event: ReturnType<typeof validateWidgetHostEvent>;
         try { event = validateWidgetHostEvent(body.event); } catch { return Response.json({ error_code: "invalid_widget_event" }, { status: 400 }); }
@@ -7369,7 +7369,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         const hasExtensionRequirements = (body.blueprint.extensionRequirements?.knowledge?.length ?? 0) > 0 || (body.blueprint.extensionRequirements?.actions?.length ?? 0) > 0;
         if (hasExtensionRequirements) {
           const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-          if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+          if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
             return Response.json({ error_code: "forbidden" }, { status: 403 });
           if (!body.extension_requirements_review || typeof body.extension_requirements_review !== "object" || Array.isArray(body.extension_requirements_review))
             return Response.json({ error_code: "blueprint_extension_requirements_review_required" }, { status: 400 });
@@ -7388,7 +7388,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       if (method === "GET" && url.pathname === "/blueprint-installations") {
         const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-        if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+        if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
           return Response.json({ error_code: "forbidden" }, { status: 403 });
         return this.listBlueprintInstallations(url, tenantId);
       }
@@ -8365,14 +8365,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const testSetMatch = url.pathname.match(/^\/custom-models\/(custom%2F|custom\/)([^/]+)\/test-sets$/i);
       if (testSetMatch) {
         const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-        if (!tenantId || !(await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
+        if (!tenantId || !(await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
         const modelId = `custom/${decodeURIComponent(testSetMatch[2] ?? "")}`;
         return this.handleCustomModelTestSets(url.searchParams.get("space_id") ?? "", tenantId, modelId, request);
       }
       const lifecycleMatch = url.pathname.match(/^\/custom-models\/(custom%2F|custom\/)([^/]+)\/lifecycle$/i);
       if (lifecycleMatch) {
         const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-        if (!tenantId || !(await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
+        if (!tenantId || !(await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
         const modelId = `custom/${decodeURIComponent(lifecycleMatch[2] ?? "")}`;
         const spaceId = url.searchParams.get("space_id") ?? "";
         return this.handleCustomModelLifecycle(spaceId, modelId, request);
@@ -8380,7 +8380,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const customModelMatch = url.pathname.match(/^\/custom-models\/(custom%2F|custom\/)([^/]+)$/i);
       if (customModelMatch) {
         const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-        if (!tenantId || !(await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
+        if (!tenantId || !(await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
         const modelId = `custom/${decodeURIComponent(customModelMatch[2] ?? "")}`;
         const spaceId = url.searchParams.get("space_id") ?? "";
         if (method === "GET") {
@@ -19018,7 +19018,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const extensionId = params.get("extension_id") ?? "", instanceKey = params.get("instance_key") ?? "default";
     if (!tenantId || !spaceId || !/^ext_[a-z0-9_-]{2,62}$/.test(extensionId)
       || !/^[a-z][a-z0-9_-]{1,31}$/.test(instanceKey)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const row = queryOne<{ instance_id: string; status: string; generation: number; manifest_json: string; release_version: string | null }>(
       this.ctx.storage.sql as never,
@@ -19092,8 +19092,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
     const userId = request.headers.get("x-naelao-user-id") ?? "";
     const spaceId = params.get("space_id") ?? "";
-    if (!tenantId || !userId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined,
-      tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
+    if (!tenantId || !userId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
     if (params.get("tenant_id") !== tenantId || !/^[A-Za-z0-9._:-]{1,160}$/.test(spaceId)
       || !/^[A-Za-z0-9._:-]{1,160}$/.test(userId)
       || [...params.keys()].some(key => !["tenant_id", "space_id"].includes(key)))
@@ -19122,8 +19121,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const spaceId = params.get("space_id") ?? "";
     const ownerInstallationId = params.get("owner_installation_id") ?? "";
     const appId = params.get("app_id") ?? "";
-    if (!tenantId || !userId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined,
-      tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
+    if (!tenantId || !userId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
     if (params.get("tenant_id") !== tenantId || [...params.keys()].some(key => !["tenant_id", "space_id", "owner_installation_id", "app_id"].includes(key))
       || !/^[A-Za-z0-9._:-]{1,160}$/.test(spaceId) || !/^[A-Za-z0-9._:-]{1,768}$/.test(ownerInstallationId)
       || !/^[a-z][a-z0-9_-]{1,64}$/.test(appId) || !/^[A-Za-z0-9._:-]{1,160}$/.test(userId))
@@ -19144,8 +19142,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   private async uninstallProductUserMicroApp(request: Request): Promise<Response> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined,
-      tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
     let body: Record<string, unknown>;
     try {
       const bytes = await readBoundedRequestBytes(request, 16 * 1024);
@@ -19247,8 +19244,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   private async registerProductUserMicroAppActor(request: Request): Promise<Response> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined,
-      tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
     let body: Record<string, unknown>;
     try {
       const bytes = await readBoundedRequestBytes(request, 16 * 1024);
@@ -19313,8 +19309,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   private async eraseProductUserMicroAppActors(request: Request): Promise<Response> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined,
-      tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
     let body: Record<string, unknown>;
     try {
       const bytes = await readBoundedRequestBytes(request, 16 * 1024);
@@ -19439,8 +19434,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
     const userId = request.headers.get("x-naelao-user-id") ?? "";
     const spaceId = params.get("space_id") ?? "";
-    if (!tenantId || !userId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined,
-      tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
+    if (!tenantId || !userId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
     if (params.get("tenant_id") !== tenantId || !/^[A-Za-z0-9._:-]{1,160}$/.test(spaceId)
       || !/^[A-Za-z0-9._:-]{1,160}$/.test(userId)
       || [...params.keys()].some(key => !["tenant_id", "space_id"].includes(key)))
@@ -19574,8 +19568,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
     const userId = request.headers.get("x-naelao-user-id") ?? "";
     const spaceId = params.get("space_id") ?? "";
-    if (!tenantId || !userId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined,
-      tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
+    if (!tenantId || !userId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
     if (params.get("tenant_id") !== tenantId || !/^[A-Za-z0-9._:-]{1,160}$/.test(spaceId)
       || !/^[A-Za-z0-9._:-]{1,160}$/.test(userId)
       || [...params.keys()].some(key => !["tenant_id", "space_id"].includes(key)))
@@ -19626,8 +19619,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
     const userId = request.headers.get("x-naelao-user-id") ?? "";
     const spaceId = params.get("space_id") ?? "";
-    if (!tenantId || !userId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined,
-      tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
+    if (!tenantId || !userId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
     if (params.get("tenant_id") !== tenantId || !/^[A-Za-z0-9._:-]{1,160}$/.test(spaceId)
       || !/^[A-Za-z0-9._:-]{1,160}$/.test(userId)
       || [...params.keys()].some(key => !["tenant_id", "space_id"].includes(key)))
@@ -19900,7 +19892,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (!tenantId || !/^[A-Za-z0-9._:-]{1,160}$/.test(spaceId) || !/^[A-Za-z0-9._:-]{1,160}$/.test(projectId)
       || !/^[A-Za-z0-9._:-]{1,768}$/.test(instanceId) || !/^[A-Za-z0-9._:-]{1,160}$/.test(actorId)
       || request.headers.get("x-naelao-project-manage") !== "1"
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403, headers: { "cache-control": "private, no-store" } });
     const project = queryOne<{ status: string; default_agent_id: string | null; allowed_agent_ids: string | null }>(this.ctx.storage.sql as never,
       "SELECT status,default_agent_id,allowed_agent_ids FROM projects WHERE id=? AND space_id=?", projectId, spaceId);
@@ -19993,7 +19985,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (!tenantId || !/^[A-Za-z0-9._:-]{1,160}$/.test(spaceId) || !/^[A-Za-z0-9._:-]{1,160}$/.test(projectId)
       || !/^[A-Za-z0-9._:-]{1,768}$/.test(instanceId) || !/^[A-Za-z0-9._:-]{1,160}$/.test(actorId)
       || !/^[A-Za-z0-9._:-]{1,160}$/.test(agentId) || request.headers.get("x-naelao-project-read") !== "1"
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403, headers: { "cache-control": "private, no-store" } });
     const project = queryOne<{ status: string; allowed_agent_ids: string | null }>(this.ctx.storage.sql as never,
       "SELECT status,allowed_agent_ids FROM projects WHERE id=? AND space_id=?", projectId, spaceId);
@@ -20127,7 +20119,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const projectScoped = Boolean(projectId || instanceId);
     if (!tenantId || !spaceId || projectScoped && (!/^[A-Za-z0-9._:-]{1,160}$/.test(projectId) || !/^[A-Za-z0-9._:-]{1,768}$/.test(instanceId))
       || !projectScoped && !/^[a-z][a-z0-9_-]{1,63}$/.test(appId)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403, headers: { "cache-control": "private, no-store" } });
     const role = request.headers.get("x-naelao-role") ?? "";
     const actorId = request.headers.get("x-naelao-user-id") ?? "";
@@ -20556,7 +20548,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       || projectScoped && !/^[A-Za-z0-9._:-]{1,160}$/.test(projectId)
       || !/^[A-Za-z0-9._:-]{1,160}$/.test(actorId)
       || !/^[a-z][a-z0-9_]{0,31}$/.test(role)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403, headers: { "cache-control": "private, no-store" } });
     if (!projectScoped && role !== "owner" && role !== "admin")
       return Response.json({ error_code: "forbidden" }, { status: 403, headers: { "cache-control": "private, no-store" } });
@@ -20607,7 +20599,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       || settingsSource !== "active" && settingsSource !== "draft"
       || Number.isNaN(settingsRevision) || settingsRevisionRaw !== null && settingsSource !== "active"
       || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(expectedVersion) || !/^[a-f0-9]{64}$/.test(expectedArtifactSha256)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403, headers: { "cache-control": "private, no-store" } });
 
     const row = queryOne<{ instance_id: string; extension_id: string; project_id: string | null; scope: string; status: string;
@@ -20762,7 +20754,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const headers = { "cache-control": "private, no-store" };
     const json = (value: unknown, status = 200) => Response.json(value, { status, headers });
     if (!tenantId || !userId || !["owner", "admin"].includes(role)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return json({ error_code: "forbidden" }, 403);
     const spaceId = url.searchParams.get("space_id") ?? "", blueprintId = url.searchParams.get("blueprint_id") ?? "";
     if (url.searchParams.get("tenant_id") !== tenantId || !/^[A-Za-z0-9._:-]{1,160}$/.test(spaceId)
@@ -20850,7 +20842,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const userId = request.headers.get("x-naelao-user-id") ?? "";
     const role = request.headers.get("x-naelao-role") ?? "";
     if (!tenantId || !userId || !["owner", "admin"].includes(role)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403, headers: { "cache-control": "private, no-store" } });
     const spaceId = url.searchParams.get("space_id") ?? "", blueprintId = url.searchParams.get("blueprint_id") ?? "";
     if (url.searchParams.get("tenant_id") !== tenantId || !/^[A-Za-z0-9._:-]{1,160}$/.test(spaceId)
@@ -20960,7 +20952,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (!tenantId || !spaceId || !/^[A-Za-z0-9._:-]{1,160}$/.test(blueprintId)
       || !/^[A-Za-z0-9._:-]{1,160}$/.test(listingId) || !/^[a-f0-9]{64}$/.test(artifactSha256)
       || !/^[a-f0-9]{64}$/.test(schemaHash) || !(schemaVersion === null || schemaVersion === 1 || schemaVersion === 2)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return json({ error_code: "forbidden" }, 403);
     const role = request.headers.get("x-naelao-role") ?? "";
     const userId = request.headers.get("x-naelao-user-id") ?? "";
@@ -21048,7 +21040,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const json = (value: unknown, status = 200) => Response.json(value, { status, headers });
     if (!tenantId || !spaceId || !/^[a-z][a-z0-9_-]{1,63}$/.test(appId)
       || !/^[A-Za-z0-9._:-]{1,160}$/.test(blueprintId) || !/^[a-z][a-z0-9_-]{0,63}$/.test(projectId)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return json({ error_code: "forbidden" }, 403);
     const role = request.headers.get("x-naelao-role") ?? "";
     if (request.method === "PATCH" && role !== "owner" && role !== "admin") return json({ error_code: "forbidden" }, 403);
@@ -21146,7 +21138,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   private async extensionAssistantVoiceSettings(request: Request, url: URL): Promise<Response> {
     const tenantId = url.searchParams.get("tenant_id") ?? "", spaceId = url.searchParams.get("space_id") ?? "", appId = url.searchParams.get("app_id") ?? "";
     if (!tenantId || !spaceId || !/^[a-z][a-z0-9_-]{1,63}$/.test(appId)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403, headers: { "cache-control": "private, no-store" } });
     if (request.method === "PATCH" && !["owner", "admin"].includes(request.headers.get("x-naelao-role") ?? ""))
       return Response.json({ error_code: "forbidden" }, { status: 403, headers: { "cache-control": "private, no-store" } });
@@ -21196,7 +21188,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
     if (!tenantId || body.tenantId !== tenantId || typeof body.spaceId !== "string" || typeof body.actorId !== "string"
       || request.headers.get("x-naelao-tenant-id") !== body.tenantId
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const authorityExpansion = claims?.authorityExpansion && typeof claims.authorityExpansion === "object" && !Array.isArray(claims.authorityExpansion)
       ? claims.authorityExpansion as { permissions?: unknown; capabilities?: unknown } : null;
@@ -21408,7 +21400,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   private async listSpaceSharedExtensionUpdates(request: Request, params: URLSearchParams): Promise<Response> {
     const tenantId = params.get("tenant_id") ?? "", spaceId = params.get("space_id") ?? "", instanceId = params.get("instance_id");
     if (!tenantId || !spaceId || instanceId !== null && !/^[A-Za-z0-9._:-]{1,768}$/.test(instanceId)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET)) {
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) {
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     }
     const receipts = instanceId
@@ -21458,7 +21450,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   private async getSpaceSharedExtensionUpdateReceipt(request: Request, params: URLSearchParams): Promise<Response> {
     const tenantId = params.get("tenant_id") ?? "", spaceId = params.get("space_id") ?? "", requestId = params.get("request_id") ?? "";
     if (!tenantId || !spaceId || !/^[0-9a-f-]{36}$/i.test(requestId)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const receipt = queryOne<{ request_id: string; tenant_id: string; space_id: string; installation_id: string; extension_id: string;
       from_version: string; to_version: string; source_manifest_sha256: string; candidate_manifest_sha256: string;
@@ -21499,7 +21491,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const projectId = params.get("project_id") ?? "", instanceId = params.get("instance_id") ?? "";
     const requestId = params.get("request_id") ?? "";
     if (!tenantId || !spaceId || !projectId || !instanceId || !/^[0-9a-f-]{36}$/i.test(requestId)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const receipt = queryOne(this.ctx.storage.sql as never, `SELECT request_id,tenant_id,space_id,project_id,instance_id,
       extension_id,actor_id,source_generation,applied_generation,from_version,to_version,source_manifest_sha256,
@@ -21515,7 +21507,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const projectId = params.get("project_id") ?? "", instanceId = params.get("instance_id") ?? "";
     if (!tenantId || !spaceId || !projectId || !instanceId
       || !/^[A-Za-z0-9._:-]{1,768}$/.test(instanceId)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const receipts = queryAll<Record<string, unknown>>(this.ctx.storage.sql as never, `SELECT request_id,tenant_id,space_id,project_id,instance_id,
       extension_id,actor_id,source_generation,applied_generation,from_version,to_version,source_manifest_sha256,
@@ -21530,7 +21522,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       .catch((): { tenantId?: string; spaceId?: string; instanceId?: string; action?: string; drainTimeoutMs?: number } => ({}));
     if (!body.tenantId || !body.spaceId || !body.instanceId || !["disable", "enable"].includes(body.action ?? "")
       || body.drainTimeoutMs !== undefined && (!Number.isSafeInteger(body.drainTimeoutMs) || body.drainTimeoutMs < 0 || body.drainTimeoutMs > 10_000)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, body.tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, body.tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const status = body.action === "disable" ? "disabled" : "active";
     const result = this.ctx.storage.transactionSync(() => this.ctx.storage.sql.exec(
@@ -21560,7 +21552,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       .catch((): { tenantId?: string; spaceId?: string; projectId?: string; instanceId?: string; action?: string; drainTimeoutMs?: number } => ({}));
     if (!body.tenantId || !body.spaceId || !body.projectId || !body.instanceId || !["disable", "enable"].includes(body.action ?? "")
       || body.drainTimeoutMs !== undefined && (!Number.isSafeInteger(body.drainTimeoutMs) || body.drainTimeoutMs < 0 || body.drainTimeoutMs > 10_000)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, body.tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, body.tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const status = body.action === "disable" ? "disabled" : "active";
     const result = this.ctx.storage.transactionSync(() => this.ctx.storage.sql.exec(
@@ -21620,7 +21612,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       || projectId !== null && (!projectId || !/^[A-Za-z0-9._:-]{1,160}$/.test(projectId))
       || !/^[A-Za-z0-9._:-]{1,200}$/.test(String(body.workId ?? "")) || !workKinds.includes(String(body.workKind))
       || !["acquire", "release", "status"].includes(String(body.action))
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const spaceId = body.spaceId;
     const instanceId = body.instanceId as string;
@@ -21687,7 +21679,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const body = await request.json<{ tenantId?: string; spaceId?: string; instanceId?: string; approvedBy?: string; grants?: unknown }>()
       .catch((): { tenantId?: string; spaceId?: string; instanceId?: string; approvedBy?: string; grants?: unknown } => ({}));
     if (!body.tenantId || !body.spaceId || !body.instanceId || !body.approvedBy
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, body.tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, body.tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     if (!Array.isArray(body.grants) || body.grants.length > 64) return Response.json({ error_code: "shared_filesystem_grants_invalid" }, { status: 400 });
     const row = queryOne<{ extension_id: string; manifest_json: string; scope: string }>(this.ctx.storage.sql as never,
@@ -21762,7 +21754,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const projectId = params.get("project_id") ?? "", instanceId = params.get("instance_id") ?? "";
     if (!tenantId || request.headers.get("x-naelao-tenant-id") !== tenantId || !/^[A-Za-z0-9._:-]{1,160}$/.test(spaceId)
       || !/^[A-Za-z0-9._:-]{1,160}$/.test(projectId) || !/^[A-Za-z0-9._:-]{1,768}$/.test(instanceId)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const target = await this.extensionResourceGrantTarget(tenantId, spaceId, projectId, instanceId);
     if (!target) return Response.json({ error_code: "extension_resource_installation_untrusted" }, { status: 404 });
@@ -21818,7 +21810,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       || typeof maxRunCredits !== "number" || !Number.isSafeInteger(maxRunCredits) || maxRunCredits < 1 || maxRunCredits > 10_000_000
       || typeof monthlyCredits !== "number" || !Number.isSafeInteger(monthlyCredits) || monthlyCredits < 1 || monthlyCredits > 10_000_000
       || maxRunCredits > monthlyCredits
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const target = await this.extensionResourceGrantTarget(tenantId, spaceId, projectId, instanceId);
     if (!target || target.row.scope !== "PROJECT_BOUND") return Response.json({ error_code: "extension_resource_installation_untrusted" }, { status: 404 });
@@ -21878,7 +21870,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       || !/^[A-Za-z0-9._:-]{1,160}$/.test(projectId) || !/^[A-Za-z0-9._:-]{1,768}$/.test(instanceId)
       || !/^[a-z][a-z0-9._-]{1,63}$/.test(requirementId) || !/^[A-Za-z0-9._:-]{1,192}$/.test(actorId)
       || typeof body.expectedRevision !== "number" || !Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 0 || body.expectedRevision >= Number.MAX_SAFE_INTEGER
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const target = await this.extensionResourceGrantTarget(tenantId, spaceId, projectId, instanceId);
     if (!target) return Response.json({ error_code: "extension_resource_installation_untrusted" }, { status: 404 });
@@ -22014,7 +22006,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       || !/^[a-f0-9]{64}$/.test(manifestSha256) || !/^[a-f0-9]{64}$/.test(resourceSha256)
       || typeof generation !== "number" || !Number.isSafeInteger(generation) || generation < 1
       || typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 1
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const target = await this.extensionResourceGrantTarget(tenantId, spaceId, projectId, instanceId);
     if (!target || target.row.status !== "active" || target.row.generation !== generation || target.manifestSha256 !== manifestSha256)
@@ -22107,7 +22099,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       || !/^[a-f0-9-]{36}$/.test(leaseId) || !/^[a-f0-9]{64}$/.test(manifestSha256) || !/^[a-f0-9]{64}$/.test(resourceSha256)
       || typeof generation !== "number" || !Number.isSafeInteger(generation) || generation < 1
       || typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 1
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
 
     const target = await this.extensionResourceGrantTarget(tenantId, spaceId, projectId, instanceId);
@@ -22268,7 +22260,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (!tenantId || request.headers.get("x-naelao-tenant-id") !== tenantId || !/^[A-Za-z0-9._:-]{1,160}$/.test(spaceId)
       || !/^[A-Za-z0-9._:-]{1,160}$/.test(projectId) || !/^[A-Za-z0-9._:-]{1,768}$/.test(instanceId)
       || !/^[a-f0-9-]{36}$/.test(leaseId)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const now = new Date().toISOString();
     const changed = this.ctx.storage.sql.exec(`UPDATE extension_resource_operation_leases SET status='released',released_at=?
@@ -22291,7 +22283,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const tenantId = params.get("tenant_id") ?? "", spaceId = params.get("space_id") ?? "";
     const projectId = params.get("project_id") ?? "", instanceId = params.get("instance_id");
     if (!tenantId || !spaceId || !projectId || instanceId !== null && !/^[A-Za-z0-9._:-]{1,768}$/.test(instanceId)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     if (!queryOne(this.ctx.storage.sql as never,
       "SELECT id FROM projects WHERE id=? AND space_id=? AND status='active'", projectId, spaceId))
@@ -22353,7 +22345,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (typeof body.tenantId !== "string" || !body.tenantId || typeof body.spaceId !== "string" || !body.spaceId
       || typeof body.projectId !== "string" || !body.projectId || typeof body.instanceId !== "string" || !body.instanceId
       || typeof body.actorId !== "string" || !body.actorId
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, body.tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, body.tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     if (!Array.isArray(body.publicationIds) || body.publicationIds.length > 16
       || body.publicationIds.some(id => typeof id !== "string" || !/^[a-z][a-z0-9_-]{2,63}$/.test(id))
@@ -22882,7 +22874,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       || (body.scope === "SPACE_USER" && (!body.userId || body.projectId))
       || body.projectUpdateRequestId !== undefined && (!/^[0-9a-f-]{36}$/i.test(body.projectUpdateRequestId) || body.scope !== "PROJECT_BOUND")
       || request.headers.get("x-naelao-tenant-id") !== body.tenantId
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, body.tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, body.tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const row = queryOne<{ status: string; generation: number; extension_id: string; tenant_id: string; space_id: string; scope: string; project_id: string | null; user_id: string | null; manifest_json: string; artifact_sha256: string } & PublisherReleaseFields>(this.ctx.storage.sql as never,
       `SELECT i.status,i.generation,i.extension_id,i.tenant_id,i.space_id,i.scope,i.project_id,i.user_id,i.manifest_json,r.artifact_sha256,r.publisher_id,r.publisher_key_id,r.publisher_signature,r.publisher_payload_sha256,r.publisher_revoked_at
@@ -22968,7 +22960,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       || (body.scope === "SPACE_USER" && (!body.userId || body.projectId))
       || body.projectUpdateRequestId !== undefined && (!/^[0-9a-f-]{36}$/i.test(body.projectUpdateRequestId) || body.scope !== "PROJECT_BOUND")
       || request.headers.get("x-naelao-tenant-id") !== body.tenantId
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, body.tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, body.tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const changed = this.ctx.storage.sql.exec(`UPDATE extension_instances SET status='removed',removed_at=datetime('now')
       WHERE instance_id=? AND tenant_id=? AND space_id=? AND scope=? AND project_id IS ? AND user_id IS ? AND status='staging'`,
@@ -23060,7 +23052,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       || typeof body.spaceId !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(body.spaceId)
       || typeof body.keyId !== "string" || !/^[a-f0-9]{64}$/.test(body.keyId)
       || typeof body.actorId !== "string" || !/^[A-Za-z0-9._:@-]{1,160}$/.test(body.actorId)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, body.tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, body.tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const now = new Date().toISOString();
     let releaseCount = 0, disabledInstallationCount = 0, activeWorkCount = 0;
@@ -23129,7 +23121,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   private async getExtensionPublisherRevocation(request: Request, params: URLSearchParams): Promise<Response> {
     const tenantId = params.get("tenant_id") ?? "", spaceId = params.get("space_id") ?? "", keyId = params.get("key_id") ?? "";
     if (!tenantId || !/^[A-Za-z0-9._:-]{1,160}$/.test(spaceId) || !/^[a-f0-9]{64}$/.test(keyId)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const now = new Date().toISOString();
     let receipt: { tenant_id: string; space_id: string; key_id: string; revoked_by: string; revoked_at: string;
@@ -23247,7 +23239,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
     if (!tenantId || body.tenantId !== tenantId || typeof body.spaceId !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(body.spaceId)
       || typeof body.importedBy !== "string" || !/^[A-Za-z0-9._:@-]{1,160}$/.test(body.importedBy)
-      || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     if (typeof body.extensionId !== "string" || !/^ext_[a-z0-9_-]{2,62}$/.test(body.extensionId)
       || typeof body.version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(body.version)

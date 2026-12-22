@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedRequestText, RequestBodyTooLargeError, verifyInternalToken } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestText, RequestBodyTooLargeError, verifyInternalRequest } from "@naelao/http";
 import {
   type ComputerConfig,
   type ComputerScope,
@@ -95,9 +95,7 @@ app.use("*", async (c, next) => {
   if (
     !tenantId ||
     !userId ||
-    !(await verifyInternalToken(
-      c.req.header("x-naelao-internal-token"),
-      tenantId,
+    !(await verifyInternalRequest(c.req.raw, tenantId,
       c.env.PLATFORM_SECRET
     ))
   )

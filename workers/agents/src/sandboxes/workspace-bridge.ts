@@ -1,4 +1,4 @@
-import { readBoundedRequestText, verifyInternalToken } from "@naelao/http";
+import { readBoundedRequestText, verifyInternalRequest } from "@naelao/http";
 import { inferWorkspaceContentType } from "@naelao/types";
 import { readBytesWithHash } from "../script-engine/r2-cas.js";
 import { workspaceCoordinatorRequest, type WorkspaceCoordinatorBindings } from "../workspace/workspace-client.js";
@@ -75,7 +75,7 @@ function workspacePrefix(row: FilesystemRow): string {
 async function authorize(request: Request, env: BridgeEnv): Promise<{ tenantId: string; userId: string } | Response> {
   const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
   const userId = request.headers.get("x-naelao-user-id") ?? "";
-  if (!tenantId || !userId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, env.PLATFORM_SECRET)) return fail("forbidden", 403);
+  if (!tenantId || !userId || !await verifyInternalRequest(request, tenantId, env.PLATFORM_SECRET)) return fail("forbidden", 403);
   return { tenantId, userId };
 }
 

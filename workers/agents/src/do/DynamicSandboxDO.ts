@@ -1,5 +1,5 @@
 import { applyDurableObjectJurisdiction } from "@naelao/security";
-import { mintInternalToken, verifyInternalToken, readBoundedResponseJson } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, verifyInternalRequest } from "@naelao/http";
 import { EntitlementsChecker } from "@naelao/entitlements";
 import { SandboxRuntimeBase, type ContainerRuntime } from "./SandboxRuntimeBase.js";
 import { assertProjectRuntimeCapabilities, eligibleProjectRuntimeImageProfiles, parseApprovedContainerImages, type ContainerInvocationScope,
@@ -103,16 +103,14 @@ export class DynamicSandboxDO extends SandboxRuntimeBase {
       const body = await request.json<{ tenantId?: string; scope?: unknown; action?: string; requestId?: string;
         expectedManifestVersion?: number; backupId?: string }>().catch(() => ({} as { tenantId?: string; scope?: unknown; action?: string;
           requestId?: string; expectedManifestVersion?: number; backupId?: string }));
-      if (!body.tenantId || !this.bindings.PLATFORM_SECRET || !await verifyInternalToken(
-        request.headers.get("x-naelao-internal-token") ?? undefined, body.tenantId, this.bindings.PLATFORM_SECRET)) {
+      if (!body.tenantId || !this.bindings.PLATFORM_SECRET || !await verifyInternalRequest(request, body.tenantId, this.bindings.PLATFORM_SECRET)) {
         return new Response(null, { status: 403 });
       }
       return this.enqueueSerialized(() => this.privateStateOperation(body));
     }
     if (new URL(request.url).pathname === "/_internal/profile") {
       const scope: { tenantId?: string; reset?: boolean } = await request.json<{ tenantId?: string; reset?: boolean }>().catch(() => ({}));
-      if (!scope.tenantId || !this.bindings.PLATFORM_SECRET || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined,
-        scope.tenantId, this.bindings.PLATFORM_SECRET)) return new Response(null, { status: 403 });
+      if (!scope.tenantId || !this.bindings.PLATFORM_SECRET || !await verifyInternalRequest(request, scope.tenantId, this.bindings.PLATFORM_SECRET)) return new Response(null, { status: 403 });
       if (scope.reset === true) return this.enqueueSerialized(() => this.resetSnapshot());
       let retentionTrackingError: string | undefined;
       if (await this.ctx.storage.get("dynamic_snapshot_registry_pending")) {
@@ -163,8 +161,7 @@ export class DynamicSandboxDO extends SandboxRuntimeBase {
         can_restore: canRestore });
     }
     if (new URL(request.url).pathname === "/_internal/images") {
-      if (!this.bindings.PLATFORM_SECRET || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined,
-        "naelao-container-catalogue", this.bindings.PLATFORM_SECRET)) return new Response(null, { status: 403 });
+      if (!this.bindings.PLATFORM_SECRET || !await verifyInternalRequest(request, "naelao-container-catalogue", this.bindings.PLATFORM_SECRET)) return new Response(null, { status: 403 });
       return Response.json({ enabled: true, images: Object.values(this.container?.images ?? {}) });
     }
     const response = await super.fetch(request);

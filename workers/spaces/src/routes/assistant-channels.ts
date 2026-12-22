@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import type { Env } from "../index.js";
 import { getDOName } from "@naelao/crypto";
-import { verifyInternalToken, readBoundedRequestText } from "@naelao/http";
+import { readBoundedRequestText, verifyInternalRequest } from "@naelao/http";
 import { resolveEndUserSpaceRole } from "../space-auth.js";
 export function registerAssistantChannelRoutes(app: Hono<{ Bindings: Env }>) {
   app.get("/internal/spaces/:spaceId/assistant-channels", async (c) => {
@@ -9,9 +9,7 @@ export function registerAssistantChannelRoutes(app: Hono<{ Bindings: Env }>) {
       space = c.req.param("spaceId");
     if (
       !tenant ||
-      !(await verifyInternalToken(
-        c.req.header("x-naelao-internal-token"),
-        tenant,
+      !(await verifyInternalRequest(c.req.raw, tenant,
         c.env.PLATFORM_SECRET
       ))
     )
@@ -53,9 +51,7 @@ export function registerAssistantChannelRoutes(app: Hono<{ Bindings: Env }>) {
     if (
       !tenant ||
       !user ||
-      !(await verifyInternalToken(
-        c.req.header("x-naelao-internal-token"),
-        tenant,
+      !(await verifyInternalRequest(c.req.raw, tenant,
         c.env.PLATFORM_SECRET
       ))
     )

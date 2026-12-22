@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { digestExtensionManifest, resolveExtensionObjectResourceRequest, validateExtensionManifest } from "@naelao/agent-sdk";
 import { getDOName } from "@naelao/crypto";
-import { mintInternalToken, readBoundedRequestBytes, readBoundedResponseText, RequestBodyTooLargeError, verifyInternalToken } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, readBoundedResponseText, RequestBodyTooLargeError, verifyInternalRequest } from "@naelao/http";
 import type { Env } from "../index.js";
 import { extensionRuntimeWork } from "./gadget-mcp.js";
 
@@ -12,7 +12,7 @@ type ObjectGrantProof = { manifest_sha256?: unknown; resource_sha256?: unknown; 
 export function registerExtensionObjectResourceRoutes(app: Hono<{ Bindings: Env }>): void {
   app.post("/spaces/:spaceId/internal/extensions/:installationId/objects", async c => {
     const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))
+    if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))
       return c.json({ error_code: "forbidden" }, 403);
     const { spaceId, installationId } = c.req.param();
     if (!/^[A-Za-z0-9._:-]{1,768}$/.test(installationId)) return c.json({ error_code: "extension_object_installation_invalid" }, 400);

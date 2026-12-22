@@ -42,7 +42,7 @@
 import { mergeWithRaceRetry } from "../workspace/merge-retry.js";
 import { DurableObject } from "cloudflare:workers";
 import { readBytesWithHash } from "../script-engine/r2-cas.js";
-import { readBoundedRequestBytes, readBoundedResponseText, RequestBodyTooLargeError, verifyInternalToken } from "@naelao/http";
+import { readBoundedRequestBytes, readBoundedResponseText, RequestBodyTooLargeError, verifyInternalRequest } from "@naelao/http";
 import { BILLING_CORE_RATE_CARD_VERSION, infraTimeToCredits } from "@naelao/billing-core";
 import { deriveKek, encryptAuthenticated } from "@naelao/crypto";
 import { reserveWorkflowBudget, finalizeWorkflowBudget } from "../workflows/report-infra-usage.js";
@@ -336,7 +336,7 @@ export abstract class SandboxRuntimeBase extends DurableObject {
     if (!scope) throw new Error("container_scope_required");
     validateContainerScope(scope);
     const bindings = this.env as SandboxBindings;
-    if (!bindings.PLATFORM_SECRET || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, scope.tenantId, bindings.PLATFORM_SECRET)) throw new Error("container_scope_denied");
+    if (!bindings.PLATFORM_SECRET || !await verifyInternalRequest(request, scope.tenantId, bindings.PLATFORM_SECRET)) throw new Error("container_scope_denied");
     const owner = JSON.stringify([scope.tenantId, scope.spaceId, scope.projectId]);
     const previous = await this.ctx.storage.get<string>("container_owner");
     if (previous && previous !== owner) throw new Error("container_owner_mismatch");
@@ -441,7 +441,7 @@ export abstract class SandboxRuntimeBase extends DurableObject {
       body = JSON.parse(new TextDecoder().decode(bytes)) as typeof body;
     } catch { return Response.json({ error_code: "invalid_runtime_erasure_request" }, { status: 400 }); }
     if (!body.scope || !validateWorkspaceScope(body.scope) || body.confirm !== true || !bindings.PLATFORM_SECRET ||
-        !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, body.scope.tenantId, bindings.PLATFORM_SECRET)) {
+        !await verifyInternalRequest(request, body.scope.tenantId, bindings.PLATFORM_SECRET)) {
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     }
     const scope = body.scope;

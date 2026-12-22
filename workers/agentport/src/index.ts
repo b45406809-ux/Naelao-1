@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { errorResponse, mintInternalToken, requestId, verifyInternalToken } from "@naelao/http";
+import { errorResponse, mintInternalToken, requestId, verifyInternalRequest } from "@naelao/http";
 import { signJwt, verifyJwt } from "@naelao/auth";
 import { agentPortRoutes } from "./core/routes.js";
 import { deleteNaelaoEmailMailbox } from "./naelao-email.js";
@@ -243,7 +243,7 @@ app.route("/internal/agentport", agentPortRoutes);
 // Key enrollment is a platform control-plane operation, protected by the host platform tenant HMAC.
 app.post("/internal/v1/keys", async c => {
   const tenantId = c.req.header("x-agentport-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-agentport-internal-token"), tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET, "x-agentport-internal-token")) return c.json({ error_code: "forbidden" }, 403);
   const body = await c.req.json<{ ownerType?: string; ownerId?: string; scopes?: string[]; expiresAt?: string }>().catch(() => null);
   if (!body) return c.json({ error_code: "invalid_api_key" }, 400);
   const allowedScopes = new Set(["agentport:read", "agentport:write", "agentport:events", "agentport:admin"]);

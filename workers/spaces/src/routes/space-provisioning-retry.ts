@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import type { Env } from "../index.js";
-import { verifyInternalToken } from "@naelao/http";
+import { verifyInternalRequest } from "@naelao/http";
 import { requeueSpaceProvisioning } from "../space-reconciler.js";
 import type { ProvisionMessage } from "../create-space.js";
 import { resolveEndUserSpaceRole } from "../space-auth.js";
@@ -12,7 +12,7 @@ export function registerSpaceProvisioningRetryRoute(app: Hono<{ Bindings: Env }>
     const spaceId = c.req.param("spaceId");
     const identityRole = c.req.header("x-naelao-role") ?? "";
     if (!tenantId || !userId || !spaceId ||
-      !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET)) {
+      !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) {
       return c.json({ error_code: "forbidden" }, 403);
     }
     if (!c.env.PROVISION_QUEUE) return c.json({ error_code: "provisioning_unavailable" }, 503);

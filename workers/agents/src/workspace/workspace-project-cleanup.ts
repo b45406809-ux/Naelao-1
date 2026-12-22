@@ -1,4 +1,4 @@
-import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, verifyInternalToken } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, verifyInternalRequest } from "@naelao/http";
 import { workspaceCoordinatorRequest, type WorkspaceCoordinatorBindings } from "./workspace-client.js";
 import { validateWorkspaceScope, type WorkspaceScope } from "./workspace-contract.js";
 import { advanceWorkspaceErasureCursor, beginProjectWorkspaceErasure, finalizeProjectSandboxDataErasure, restartCompletedWorkspaceErasure, workspaceErasureTombstone } from "./phase6-erasure.js";
@@ -243,7 +243,7 @@ function isProjectSidecarWorkspaceObject(key: string, prefix: string): boolean {
  */
 export async function handleWorkspaceProjectCleanup(request: Request, env: CleanupEnv, signal?: AbortSignal): Promise<Response> {
   const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !env.PLATFORM_SECRET || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, env.PLATFORM_SECRET)) {
+  if (!tenantId || !env.PLATFORM_SECRET || !await verifyInternalRequest(request, tenantId, env.PLATFORM_SECRET)) {
     return Response.json({ error_code: "forbidden" }, { status: 403 });
   }
   if (!env.SCRIPTS_R2) return Response.json({ error_code: "workspace_storage_unavailable" }, { status: 503 });

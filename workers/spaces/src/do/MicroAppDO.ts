@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { GadgetActorScope, GadgetScope, GadgetTier } from "@naelao/agent-sdk";
 import { signHmac, verifyHmac } from "@naelao/crypto";
-import { parseBoundedInteger, readBoundedRequestBytes, RequestBodyTooLargeError, verifyInternalToken, deriveSubkey } from "@naelao/http";
+import { parseBoundedInteger, readBoundedRequestBytes, RequestBodyTooLargeError, deriveSubkey, verifyInternalRequest } from "@naelao/http";
 import { digestExtensionManifest, validateExtensionManifest, RECEIVE_STOCK_INPUT_SCHEMA, RECEIVE_STOCK_OUTPUT_SCHEMA,
   validateBusinessActionInput, validateBusinessActionOutput, validateExtensionBusinessAction,
   type ExtensionBusinessAction, type ListLowStockInput, type ReceiveStockInput, type AdjustStockInput } from "@naelao/agent-sdk";
@@ -784,7 +784,7 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
 
   private async readArchiveRequest(request: Request): Promise<Record<string, unknown> | Response> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !(await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET)))
+    if (!tenantId || !(await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     try {
       const bytes = await readBoundedRequestBytes(request, ARCHIVE_REQUEST_MAX_BYTES);

@@ -1,4 +1,4 @@
-import { readBoundedRequestText, verifyInternalToken } from "@naelao/http";
+import { readBoundedRequestText, verifyInternalRequest } from "@naelao/http";
 import { workspaceCoordinatorRequest, type WorkspaceCoordinatorBindings } from "./workspace-client.js";
 import { validateWorkspaceBranch, validateWorkspaceScope } from "./workspace-contract.js";
 
@@ -7,7 +7,7 @@ type Env = WorkspaceCoordinatorBindings & { UNIFIED_WORKSPACE_ENABLED?: string }
 /** Read-only bridge used by compatibility clients after they authorize a user/project. */
 export async function handleWorkspaceCompatRead(request: Request, env: Env): Promise<Response> {
   const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !env.PLATFORM_SECRET || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
+  if (!tenantId || !env.PLATFORM_SECRET || !await verifyInternalRequest(request, tenantId, env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
   let body: { scope?: unknown; branch?: unknown; path?: unknown; verificationOnly?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(request, 8 * 1024)) as typeof body; }
   catch { return Response.json({ error_code: "invalid_workspace_read_request" }, { status: 400 }); }

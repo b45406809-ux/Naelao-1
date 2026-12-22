@@ -1,6 +1,6 @@
 import { SANITY_SCAN_MAX_FILE_BYTES, SANITY_SCAN_MAX_TOTAL_BYTES, isSanityScanPath, sanityFinding } from "./publication-sanity.js";
 import { DurableObject } from "cloudflare:workers";
-import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, verifyInternalToken } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, verifyInternalRequest } from "@naelao/http";
 import {
   inferWorkspaceContentType,
   isInlineTextContentType,
@@ -420,7 +420,7 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
   async fetch(request: Request): Promise<Response> {
     await this.ready;
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET)) return fail("forbidden", 403);
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) return fail("forbidden", 403);
     if (!this.env.SCRIPTS_R2) return fail("workspace_storage_unavailable", 503);
     const url = new URL(request.url);
     // A staged file arrives as raw bytes; every other POST is JSON.

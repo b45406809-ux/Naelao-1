@@ -49,7 +49,7 @@ import { canAssignChannelInboxTo } from "./channel-inbox-assignee.js";
 import { roleRankFor } from "./script-engine/project-memory-client.js";
 import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES } from "./voice/dictation-stt.js";
 import { planSttCatalog, DEFAULT_STT_MODEL } from "@naelao/billing-core";
-import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyInternalToken, verifyQaSeedRequest, isQaLabTenant, deriveSubkey } from "@naelao/http";
+import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyQaSeedRequest, isQaLabTenant, deriveSubkey, verifyInternalRequest } from "@naelao/http";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
 import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, isSpeedLevel, applyPlanSpeedPolicy, type EffortLevel } from "@naelao/billing-core";
 import { isValidWorkerUsageSelector } from "./worker-usage-selector.js";
@@ -1234,7 +1234,7 @@ app.post("/internal/qa/seed/artifacts", c => forwardQaArtifactBatch(c, "seed"));
 app.post("/internal/qa/unseed/artifacts", c => forwardQaArtifactBatch(c, "unseed"));
 app.post("/internal/runtime/compute-admissions", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET))
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))
     return c.json({ error_code: "forbidden" }, 403);
   let body: { action?: unknown; spaceId?: unknown; projectId?: unknown; executionId?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 8 * 1024)) as typeof body; }
@@ -1253,7 +1253,7 @@ app.post("/internal/runtime/compute-admissions", async c => {
 });
 app.post("/internal/workspaces/live-capability/search-and-verify", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: Record<string, unknown>;
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 32 * 1024)) as Record<string, unknown>; }
   catch { return c.json({ error_code: "invalid_live_capability_request" }, 400); }
@@ -1329,7 +1329,7 @@ app.post("/operator/workspaces/live-runtime-observations/revoke", async c => {
 });
 app.post("/internal/workspaces/erase", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   const body = await c.req.json<{ scope?: unknown }>().catch(() => ({} as { scope?: unknown }));
   if (!validateWorkspaceScope(body.scope) || body.scope.tenantId !== tenantId) return c.json({ error_code: "invalid_erasure_scope" }, 400);
   const response = await workspaceCoordinatorRequest(c.env as unknown as WorkspaceCoordinatorBindings, body.scope, "/v1/erase", { body: { scope: body.scope, confirm: true } });
@@ -1337,7 +1337,7 @@ app.post("/internal/workspaces/erase", async (c) => {
 });
 app.post("/internal/workspaces/erasure/replay", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   if (!c.env.PLATFORM_DB || !c.env.SCRIPTS_R2) return c.json({ error_code: "workspace_erasure_replay_unavailable" }, 503);
   let body: { receipts?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 512 * 1024)) as typeof body; }
@@ -1367,7 +1367,7 @@ app.post("/internal/workspaces/erasure/replay", async c => {
 });
 app.post("/internal/workspaces/erasure/restore-backup", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: { jurisdiction?: unknown; cursor?: unknown; limit?: unknown; confirm?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 8 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_workspace_erasure_backup_replay" }, 400); }
@@ -1393,7 +1393,7 @@ app.post("/internal/workspaces/erasure/restore-backup", async c => {
 });
 app.post("/internal/workspaces/erasure-check", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   const body = await c.req.json<{ scope?: unknown }>().catch(() => ({} as { scope?: unknown }));
   if (!validateWorkspaceScope(body.scope) || body.scope.tenantId !== tenantId) return c.json({ error_code: "invalid_erasure_scope" }, 400);
   const erased = await workspaceScopeErased(c.env as unknown as WorkspaceCoordinatorBindings, body.scope);
@@ -1401,7 +1401,7 @@ app.post("/internal/workspaces/erasure-check", async c => {
 });
 app.post("/internal/workspaces/sessions", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: { scope?: unknown; cursor?: unknown; limit?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 8 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_workspace_sessions_request" }, 400); }
@@ -1415,7 +1415,7 @@ app.post("/internal/workspaces/sessions", async c => {
 });
 app.post("/internal/workspaces/session/revoke", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: { scope?: unknown; sessionId?: unknown; allocationGeneration?: unknown; fence?: unknown; confirm?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 8 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_workspace_session_revoke_request" }, 400); }
@@ -1429,7 +1429,7 @@ app.post("/internal/workspaces/session/revoke", async c => {
 });
 app.post("/internal/workspaces/delete-project", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: { scope?: unknown; confirm?: unknown; cursor?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw.clone(), 16 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_workspace_cleanup_request" }, 400); }
@@ -1481,7 +1481,7 @@ async function withWorkspaceMigrationLease(
 }
 app.post("/internal/workspaces/migrate-existing-project", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: { scope?: unknown; migrationId?: unknown; branchNames?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 64 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_workspace_migration_request" }, 400); }
@@ -1523,7 +1523,7 @@ app.post("/internal/workspaces/migrate-existing-project", async (c) => {
 });
 app.post("/internal/workspaces/migration-status", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: { scope?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 8 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_workspace_scope" }, 400); }
@@ -1535,7 +1535,7 @@ app.post("/internal/workspaces/migration-status", async (c) => {
 // requires `path` and caps `limit` at 100; both are re-validated there.
 app.post("/internal/workspaces/history", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: { scope?: unknown; branch?: unknown; path?: unknown; afterRevision?: unknown; limit?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 8 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_workspace_history_request" }, 400); }
@@ -1550,7 +1550,7 @@ app.post("/internal/workspaces/history", async (c) => {
 });
 app.post("/internal/workspaces/archive/export", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: { scope?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 8 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_workspace_archive_request" }, 400); }
@@ -1605,7 +1605,7 @@ app.post("/internal/workspaces/archive/export", async c => {
 });
 app.post("/internal/workspaces/archive/restore", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: { spaceId?: unknown; projectId?: unknown; jurisdiction?: unknown; snapshot?: unknown; restoreId?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 8 * 1024 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_workspace_archive_snapshot" }, 400); }
@@ -1652,7 +1652,7 @@ app.post("/internal/workspaces/archive/restore", async c => {
 });
 app.post("/internal/workspaces/archive/project-settings/export", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: Record<string, unknown>;
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 8 * 1024)) as Record<string, unknown>; }
   catch { return c.json({ error_code: "invalid_project_settings_archive_request" }, 400); }
@@ -1677,7 +1677,7 @@ app.post("/internal/workspaces/archive/project-settings/export", async c => {
 });
 app.post("/internal/workspaces/archive/project-settings/restore", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: Record<string, unknown>;
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 40 * 1024)) as Record<string, unknown>; }
   catch { return c.json({ error_code: "invalid_project_settings_archive_request" }, 400); }
@@ -1708,7 +1708,7 @@ app.post("/internal/workspaces/archive/project-settings/restore", async c => {
 });
 app.post("/internal/workspaces/migration-restore", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: { scope?: unknown; restoreId?: unknown; confirm?: unknown; expectedHeads?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 64 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_workspace_restore_request" }, 400); }
@@ -1722,7 +1722,7 @@ app.post("/internal/workspaces/migration-restore", async c => {
 });
 app.post("/internal/workspaces/revision-restore", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: { scope?: unknown; branch?: unknown; targetRevision?: unknown; restoreId?: unknown; expectedHead?: unknown; confirm?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 16 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_workspace_revision_restore_request" }, 400); }
@@ -1742,7 +1742,7 @@ app.post("/internal/workspaces/revision-restore", async c => {
 });
 app.post("/internal/workspaces/migration-repair", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: { scope?: unknown; migrationId?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 8 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_workspace_migration_repair_request" }, 400); }
@@ -1754,7 +1754,7 @@ app.post("/internal/workspaces/migration-repair", async c => {
 });
 app.post("/internal/workspaces/migration-cutover", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   if (c.env.UNIFIED_WORKSPACE_ENABLED !== "true") return c.json({ error_code: "workspace_global_kill_switch_active" }, 423);
   let body: { scope?: unknown; migrationId?: unknown; rollbackWindowMs?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 8 * 1024)) as typeof body; }
@@ -1770,7 +1770,7 @@ app.post("/internal/workspaces/migration-cutover", async c => {
 });
 app.post("/internal/workspaces/retire-alias", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: { scope?: unknown; migrationId?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 8 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_workspace_alias_cleanup_request" }, 400); }
@@ -1803,7 +1803,7 @@ async function withLegacyProjectWorkspaceMutation<T>(env: AgentsEnv, scope: impo
 }
 app.post("/internal/workspaces/legacy-write", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: { scope?: unknown; actorId?: unknown; path?: unknown; expectedHash?: unknown; contentBase64?: unknown; contentType?: unknown; idempotencyKey?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 30 * 1024 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_legacy_workspace_write" }, 400); }
@@ -1837,7 +1837,7 @@ app.post("/internal/workspaces/file-restore", (c) => handleWorkspaceFileRestore(
 app.post("/internal/workspaces/initialize", (c) => handleWorkspaceInitialize(c.req.raw, c.env as unknown as WorkspaceCoordinatorBindings & { PLATFORM_SECRET?: string; UNIFIED_WORKSPACE_ENABLED?: string }));
 app.post("/internal/workspaces/gc", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   let body: { scope?: unknown; operation?: unknown; before?: unknown; cursor?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 8 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_workspace_gc_request" }, 400); }
@@ -1857,7 +1857,7 @@ app.post("/internal/workspaces/gc", async (c) => {
 app.post("/internal/sandbox-agent37-workspaces", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   const userId = c.req.header("x-naelao-user-id") ?? "";
-  if (!tenantId || !userId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !userId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   if (c.env.UNIFIED_WORKSPACE_ENABLED !== "true") return c.json({ error_code: "workspace_global_kill_switch_active" }, 423);
   let body: Record<string, unknown>;
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 30 * 1024 * 1024)) as Record<string, unknown>; }
@@ -1980,14 +1980,14 @@ app.all("/spaces/:spaceId/agentport/*", proxyAgentPortSpace);
 registerCommunicationRoutes(app);
 app.post('/internal/phone-extension-dispatch',async c=>{
  const tenant=c.req.header('x-naelao-tenant-id')??'';
- if(!tenant||!await verifyInternalToken(c.req.header('x-naelao-internal-token'),tenant,c.env.PLATFORM_SECRET))return c.json({error_code:'forbidden'},403);
+ if(!tenant||!await verifyInternalRequest(c.req.raw, tenant,c.env.PLATFORM_SECRET))return c.json({error_code:'forbidden'},403);
  const body=JSON.parse(await readBoundedRequestText(c.req.raw,16384));
  const stub=await getAgentDOForSpace(c.env,tenant,String(body.spaceId),'naelao-agent');
  return stub.fetch(new Request('http://agent/phone-extension',{method:'POST',headers:{'content-type':'application/json','x-naelao-tenant-id':tenant,'x-naelao-internal-token':await mintInternalToken(c.env.PLATFORM_SECRET,tenant)},body:JSON.stringify(body)}));
 });
 app.post('/internal/phone-extension-test',async c=>{
  const tenant=c.req.header('x-naelao-tenant-id')??'';
- if(!tenant||!await verifyInternalToken(c.req.header('x-naelao-internal-token'),tenant,c.env.PLATFORM_SECRET))return c.json({error_code:'forbidden'},403);
+ if(!tenant||!await verifyInternalRequest(c.req.raw, tenant,c.env.PLATFORM_SECRET))return c.json({error_code:'forbidden'},403);
  const body=JSON.parse(await readBoundedRequestText(c.req.raw,8192)) as Record<string,unknown>;
  const eventType=body.eventType===undefined?'call.speech':body.eventType;
  const settingsSource=body.settingsSource===undefined?'active':body.settingsSource;
@@ -2057,7 +2057,7 @@ app.use("/spaces/:spaceId/sessions/:sessionId/*", async (c, next) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   const userId = c.req.header("x-naelao-user-id") ?? "";
   if (c.req.header("x-naelao-role") !== "product_end_user") return next();
-  if (!tenantId || !userId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!tenantId || !userId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "unauthorized" }, 401);
   }
   if (!c.env.SPACES_WORKER) return c.json({ error_code: "session_scope_unavailable" }, 503);
@@ -2145,7 +2145,7 @@ app.all("/agents/*", async (c, next) => {
 
 // Extract caller identity from request headers (set by router after JWT validation)
 function getCallerIdentity(c: {
-  req: { header: (h: string) => string | undefined };
+  req: { header: (h: string) => string | undefined; raw: Request };
 }) {
   return {
     tenantId: c.req.header("x-naelao-tenant-id") ?? "",
@@ -2215,12 +2215,12 @@ app.post("/spaces/:spaceId/sessions/:sessionId/voice-ticket", async (c) => {
 // own) or throws. Every legitimate router-proxied request already carries this token, so adding
 // the check costs real traffic nothing.
 async function requireVerifiedTenant(c: {
-  req: { header: (h: string) => string | undefined };
+  req: { header: (h: string) => string | undefined; raw: Request };
   env: { PLATFORM_SECRET: string };
 }): Promise<string> {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   if (!tenantId) throw unauthorized("Missing tenant identity");
-  if (!(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     throw unauthorized("Missing or invalid internal token");
   }
   return tenantId;
@@ -2409,7 +2409,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // x-naelao-tenant-id and run the LLM-spending reasoning loop as any tenant. naelao-router's
   // proxyTo ALWAYS mints this same internal token for every authenticated request it forwards,
   // so requiring it here costs legitimate router-routed traffic nothing.
-  if (!(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     throw unauthorized("Missing or invalid internal token");
   }
 
@@ -3177,7 +3177,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
   // S0.2 follow-up: same direct-ingress-bypass risk as /agent/run above — this route also
   // dispatches the reasoning loop (up to MAX_MENTION_DISPATCH agents), so it must require the
   // same internal token naelao-router always attaches.
-  if (!(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     throw unauthorized("Missing or invalid internal token");
   }
   const spaceId = c.req.param("spaceId");
@@ -3349,7 +3349,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
 app.post("/agents/:agentId/script/run", async (c) => {
   const agentId = c.req.param("agentId");
   const headerTenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  const validToken = await verifyInternalToken(c.req.header("x-naelao-internal-token"), headerTenantId, c.env.PLATFORM_SECRET);
+  const validToken = await verifyInternalRequest(c.req.raw, headerTenantId, c.env.PLATFORM_SECRET);
   if (!headerTenantId || !validToken) {
     return c.json({ error_code: "forbidden", message: "internal only" }, 403);
   }
@@ -4113,7 +4113,7 @@ async function wakeAgentGoal(
 // merges the result into its rollup. Aggregates only (counts and a median), never a request.
 app.get("/internal/spaces/:spaceId/approval-decision-stats", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))
     return c.json({ error_code: "forbidden", message: "internal only" }, 403);
   const spaceId = c.req.param("spaceId");
   if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "space_inactive" }, 403);
@@ -4126,7 +4126,7 @@ app.get("/internal/spaces/:spaceId/approval-decision-stats", async (c) => {
 // the scoped Space/Project Agent DO and requires a service token; it is not a customer endpoint.
 app.get("/internal/billing/deferred-price-reviews", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))
     return c.json({ error_code: "forbidden" }, 403);
   const spaceId = c.req.query("space_id") ?? "";
   const projectId = c.req.query("project_id") || undefined;
@@ -4160,7 +4160,7 @@ app.get("/internal/billing/deferred-price-reviews", async (c) => {
 const MANUAL_RUN_REQUEST_ID = /^[A-Za-z0-9_-]{8,128}$/;
 app.post("/internal/scheduled-jobs/manual-runs", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))
     return c.json({ error_code: "forbidden", message: "internal only" }, 403);
   const body = await c.req.json<{ space_id?: unknown; job_id?: unknown; client_request_id?: unknown; requested_by?: unknown }>()
     .catch(() => ({} as Record<string, unknown>));
@@ -4239,7 +4239,7 @@ app.post("/internal/scheduled-jobs/manual-runs", async (c) => {
 // against the platform's own LLM budget, so it must never be reachable from outside.
 app.post("/internal/agent-ticks/run", async (c) => {
   const headerTenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  const validToken = await verifyInternalToken(c.req.header("x-naelao-internal-token"), headerTenantId, c.env.PLATFORM_SECRET);
+  const validToken = await verifyInternalRequest(c.req.raw, headerTenantId, c.env.PLATFORM_SECRET);
   if (!headerTenantId || !validToken) {
     return c.json({ error_code: "forbidden", message: "internal only" }, 403);
   }
@@ -4253,7 +4253,7 @@ app.post("/internal/agent-ticks/run", async (c) => {
 app.post("/internal/agent-config-lock/:operation", async (c) => {
   const body = (await c.req.json<{ space_id?: string; key?: string; holderId?: string; ttlMs?: number; fencingToken?: number }>().catch(() => null)) ?? {};
   const spaceId = String(body.space_id ?? "");
-  if (!spaceId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), spaceId, c.env.PLATFORM_SECRET))) {
+  if (!spaceId || !(await verifyInternalRequest(c.req.raw, spaceId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden", message: "internal only" }, 403);
   }
   if (!c.env.CONCURRENCY_DO) return c.json({ error_code: "unavailable", message: "agent-config lock is not bound" }, 503);
@@ -4274,7 +4274,7 @@ app.post("/internal/agent-config-lock/:operation", async (c) => {
 app.get("/internal/agent-config-lock/status", async (c) => {
   const spaceId = c.req.query("space_id") ?? "";
   const key = c.req.query("key") ?? "";
-  if (!spaceId || !key || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), spaceId, c.env.PLATFORM_SECRET))) {
+  if (!spaceId || !key || !(await verifyInternalRequest(c.req.raw, spaceId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden", message: "internal only" }, 403);
   }
   if (!c.env.CONCURRENCY_DO) return c.json({ error_code: "unavailable", message: "agent-config lock is not bound" }, 503);
@@ -4292,7 +4292,7 @@ app.post("/internal/document-node-lease/:operation", async (c) => {
   const nodeId = String(body?.node_id ?? "");
   const holderId = String(body?.holder_id ?? "");
   const holderType = body?.holder_type;
-  if (!tenantId || body?.tenant_id !== tenantId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!tenantId || body?.tenant_id !== tenantId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden", message: "internal only" }, 403);
   }
   if (!spaceId || !projectId || !/^[A-Za-z0-9._:-]{1,160}$/.test(nodeId) || !holderId || !["HUMAN", "AGENT"].includes(String(holderType))) {
@@ -4324,7 +4324,7 @@ app.post("/internal/triggers/fire", async (c) => {
   // anyone reaching this worker could set. Verified HMAC + tenant-match now, same mechanism
   // as naelao-router's proxyTo and requireInternalHmac.
   const headerTenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  const validToken = await verifyInternalToken(c.req.header("x-naelao-internal-token"), headerTenantId, c.env.PLATFORM_SECRET);
+  const validToken = await verifyInternalRequest(c.req.raw, headerTenantId, c.env.PLATFORM_SECRET);
   if (!headerTenantId || !validToken) {
     return c.json({ error_code: "forbidden", message: "internal only" }, 403);
   }
@@ -4365,7 +4365,7 @@ app.post("/internal/triggers/fire", async (c) => {
 // population worth being able to audit/rate-limit separately later.
 app.post("/internal/workflows/effect", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   const body = await c.req.json<{ identity: DurableWorkflowIdentity; key: string; operation: string; params: Record<string, unknown>; idempotencyKey: string }>();
   if (!body.identity || body.identity.tenantId !== tenantId || body.idempotencyKey !== body.identity.runId + ":" + body.key) return c.json({ error_code: "workflow_scope_mismatch" }, 403);
   if (!await isActiveTenantSpace(c.env, body.identity.spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
@@ -4379,7 +4379,7 @@ app.post("/internal/workflows/effect", async (c) => {
 
 app.post("/internal/scripts/run-durable", async (c) => {
   const headerTenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  const validToken = await verifyInternalToken(c.req.header("x-naelao-internal-token"), headerTenantId, c.env.PLATFORM_SECRET);
+  const validToken = await verifyInternalRequest(c.req.raw, headerTenantId, c.env.PLATFORM_SECRET);
   if (!headerTenantId || !validToken) {
     return c.json({ error_code: "forbidden", message: "internal only" }, 403);
   }
@@ -5147,7 +5147,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/ag-ui", async (c) => {
  * Returns the continuation's run id once the agent DO has minted it (null if it has not yet).
  */
 async function submitAppToolResult(
-  c: { env: AgentsEnv; req: { header: (h: string) => string | undefined } },
+  c: { env: AgentsEnv; req: { header: (h: string) => string | undefined; raw: Request } },
   spaceId: string, sessionId: string, callId: string, rawResult: unknown,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const tenantId = await requireOwnedSpace(c, spaceId);
@@ -5689,7 +5689,7 @@ app.post("/spaces/:spaceId/projects/:projectId/goal-credit-ceiling", async c => 
 app.post("/internal/tasks/:taskId/run", async (c) => {
   const taskId = c.req.param("taskId");
   const headerTenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  const validToken = await verifyInternalToken(c.req.header("x-naelao-internal-token"), headerTenantId, c.env.PLATFORM_SECRET);
+  const validToken = await verifyInternalRequest(c.req.raw, headerTenantId, c.env.PLATFORM_SECRET);
   if (!headerTenantId || !validToken) {
     return c.json({ error_code: "forbidden", message: "internal only" }, 403);
   }
@@ -5816,7 +5816,7 @@ function getHitlDo(env: AgentsEnv, spaceId: string) {
  */
 async function requireOwnedSpace(
   c: {
-    req: { header: (h: string) => string | undefined };
+    req: { header: (h: string) => string | undefined; raw: Request };
     env: { PLATFORM_SECRET: string; PLATFORM_DB: D1Database };
   },
   spaceId: string
@@ -6103,7 +6103,7 @@ app.put("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/reject", asy
 // state, it only proxies to HITL_APPROVAL_DO.
 app.post("/internal/assistant-background-notification",async c=>{
   const tenant=c.req.header("x-naelao-tenant-id")??"";
-  if(!tenant||!await verifyInternalToken(c.req.header("x-naelao-internal-token"),tenant,c.env.PLATFORM_SECRET))return c.json({error_code:"forbidden"},403);
+  if(!tenant||!await verifyInternalRequest(c.req.raw, tenant,c.env.PLATFORM_SECRET))return c.json({error_code:"forbidden"},403);
   const body=JSON.parse(await readBoundedRequestText(c.req.raw,8192)) as {spaceId:string;projectId?:string;event_id:string;message:string;urgency?:string};
   if(!await isActiveTenantSpace(c.env,body.spaceId,tenant))return c.json({error_code:"space_inactive"},403);
   const owner=await c.env.SPACES_WORKER.fetch(new Request(`http://spaces/internal/spaces/${encodeURIComponent(body.spaceId)}/owner-contact`,{headers:{"x-naelao-tenant-id":tenant,"x-naelao-internal-token":await mintInternalToken(c.env.PLATFORM_SECRET,tenant)}}));
@@ -6116,7 +6116,7 @@ app.post("/internal/assistant-background-notification",async c=>{
 
 app.post("/internal/agent-approvals", async (c) => {
   const headerTenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  const validToken = await verifyInternalToken(c.req.header("x-naelao-internal-token"), headerTenantId, c.env.PLATFORM_SECRET);
+  const validToken = await verifyInternalRequest(c.req.raw, headerTenantId, c.env.PLATFORM_SECRET);
   if (!headerTenantId || !validToken) return c.json({ error_code: "forbidden", message: "internal only" }, 403);
 
   const body = await c.req.json<{ spaceId: string; tenantId: string; agentId: string; actionKey: string; description: string }>().catch(() => null);
@@ -6139,7 +6139,7 @@ app.post("/internal/agent-approvals", async (c) => {
 
 app.post("/internal/agent-approvals/consume", async (c) => {
   const headerTenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  const validToken = await verifyInternalToken(c.req.header("x-naelao-internal-token"), headerTenantId, c.env.PLATFORM_SECRET);
+  const validToken = await verifyInternalRequest(c.req.raw, headerTenantId, c.env.PLATFORM_SECRET);
   if (!headerTenantId || !validToken) return c.json({ error_code: "forbidden", message: "internal only" }, 403);
 
   const body = await c.req.json<{ spaceId: string; approvalId: string; agentId: string; actionKey: string }>().catch(() => null);
@@ -6876,7 +6876,7 @@ app.post("/spaces/:spaceId/llm-byok/models/activate", async (c) => {
 // deleting another tenant's actor alarms.
 app.post("/internal/projects/hibernate", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!tenantId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden", message: "internal only" }, 403);
   }
   const body = await c.req.json<{ spaceId?: string; projectId?: string; agentIds?: string[] }>().catch(() => null);
@@ -6907,7 +6907,7 @@ app.post("/internal/projects/hibernate", async (c) => {
 // daemon name and performs bounded operations in its private SQLite namespace.
 app.post("/spaces/:spaceId/projects/:projectId/daemons/:daemonId/mcp", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!tenantId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden", message: "internal only" }, 403);
   }
   const spaceId = c.req.param("spaceId");
@@ -6960,7 +6960,7 @@ app.post("/spaces/:spaceId/projects/:projectId/daemons/:daemonId/mcp", async (c)
 app.post("/spaces/:spaceId/projects/:projectId/pull-request-cards/:cardId/decision", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   const userId = c.req.header("x-naelao-user-id") ?? "";
-  if (!tenantId || !userId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET)))
+  if (!tenantId || !userId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)))
     return c.json({ error_code: "forbidden" }, 403);
   if (!c.env.ARTIFACT_WORKER) return c.json({ error_code: "unavailable" }, 503);
   const { spaceId, projectId, cardId } = c.req.param();
@@ -10170,7 +10170,7 @@ function imageBytesMatchMime(mime: string, bytes: Uint8Array): boolean {
 
 app.post("/internal/attachments/list", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!tenantId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden" }, 403);
   }
   const body = await c.req.json<{ tenantId?: string; spaceId?: string; taskId?: string }>().catch(() => null);
@@ -10211,7 +10211,7 @@ async function activeChannelAttachmentGrant(env: { PLATFORM_SECRET: string; SPAC
 
 app.post("/internal/attachments/channel-list", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!tenantId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden" }, 403);
   }
   const body = await c.req.json<{
@@ -10272,7 +10272,7 @@ app.post("/internal/attachments/channel-list", async (c) => {
 
 app.post("/internal/attachments/inspect", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!tenantId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden" }, 403);
   }
   const body = await c.req.json<{ tenantId?: string; spaceId?: string; taskId?: string; id?: string }>().catch(() => null);
@@ -10292,7 +10292,7 @@ app.post("/internal/attachments/inspect", async (c) => {
 // frame extraction or image interpretation is implied by this audio provider contract.
 app.post("/internal/attachments/transcribe", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!tenantId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden" }, 403);
   }
   const body = await c.req.json<{ tenantId?: string; spaceId?: string; taskId?: string; id?: string; languageHint?: string; projectId?: string; agentId?: string }>().catch(() => null);
@@ -10386,7 +10386,7 @@ app.post("/internal/attachments/transcribe", async (c) => {
 // System One only classifies intent from metadata and never sends attachment bytes.
 app.post("/internal/attachments/describe-image", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!tenantId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden" }, 403);
   }
   const body = await c.req.json<{ tenantId?: string; spaceId?: string; taskId?: string; id?: string; question?: string }>().catch(() => null);
@@ -10439,7 +10439,7 @@ app.post("/internal/attachments/describe-image", async (c) => {
 // JPEG frames from the first 30 seconds to Workers AI; it does not claim full-video understanding.
 app.post("/internal/attachments/describe-video", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!tenantId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden" }, 403);
   }
   const body = await c.req.json<{ tenantId?: string; spaceId?: string; taskId?: string; id?: string; question?: string; projectId?: string; agentId?: string }>().catch(() => null);
@@ -10579,7 +10579,7 @@ app.post("/internal/attachments/describe-video", async (c) => {
 
 app.post("/internal/attachments/copy", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!tenantId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden" }, 403);
   }
   const body = await c.req.json<{
@@ -10666,7 +10666,7 @@ app.post("/internal/attachments/copy", async (c) => {
 // the same task that received the attachment. D1 ownership is checked before touching R2.
 app.post("/internal/attachments/read-text", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!tenantId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden" }, 403);
   }
   const body = await c.req.json<{ tenantId?: string; spaceId?: string; taskId?: string; id?: string; key?: string; projectId?: string; agentId?: string;
@@ -10784,7 +10784,7 @@ app.post("/internal/attachments/read-text", async (c) => {
 // attachment must still belong to the task before R2 bytes are read or sent to Workers AI.
 app.post("/internal/attachments/ocr", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!tenantId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden" }, 403);
   }
   const body = await c.req.json<{ tenantId?: string; spaceId?: string; taskId?: string; id?: string; key?: string; projectId?: string; agentId?: string }>().catch(() => null);
@@ -11143,7 +11143,7 @@ app.get("/spaces/:spaceId/channels/unanswered", async (c) => {
  * yolo applies, and undefined keeps the safe always_ask posture).
  */
 async function resolveCallerSpaceRole(
-  c: { env: AgentsEnv; req: { header: (h: string) => string | undefined } },
+  c: { env: AgentsEnv; req: { header: (h: string) => string | undefined; raw: Request } },
   spaceId: string
 ): Promise<string | undefined> {
   const { role, userId } = getCallerIdentity(c);
@@ -11152,7 +11152,7 @@ async function resolveCallerSpaceRole(
 }
 
 async function requireEndUserSpaceMembership(
-  c: { env: AgentsEnv; req: { header: (h: string) => string | undefined } },
+  c: { env: AgentsEnv; req: { header: (h: string) => string | undefined; raw: Request } },
   spaceId: string,
   /** Minimum Space role. Reads are fine for any member; changes that expose the Space externally
    *  can be reached from the outside world (connecting a channel) is an owner/admin action, the
@@ -11175,7 +11175,7 @@ async function requireEndUserSpaceMembership(
  * fall back to SpaceDO's existing end_user_id ownership check for this exact session.
  */
 async function requireSpaceMembershipOrSessionAccess(
-  c: { env: AgentsEnv; req: { header: (h: string) => string | undefined } },
+  c: { env: AgentsEnv; req: { header: (h: string) => string | undefined; raw: Request } },
   spaceId: string,
   sessionId: string
 ): Promise<boolean> {
@@ -11459,7 +11459,7 @@ app.get("/spaces/:spaceId/assistant/channel-extensions", async c => {
 
 app.post("/internal/channel-extension-binding/verify", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   const body = await c.req.json<{ spaceId?: string; projectId?: string; channel?: string; instanceId?: string; scriptSha256?: string; providerConnectionId?: string }>()
     .catch(() => ({} as { spaceId?: string; projectId?: string; channel?: string; instanceId?: string; scriptSha256?: string; providerConnectionId?: string }));
   if (!body.spaceId || (!body.projectId && body.channel !== "phone") || !body.channel || !body.instanceId || !body.scriptSha256) return c.json({ valid: false });
@@ -11483,7 +11483,7 @@ app.post("/internal/channel-extension-binding/verify", async c => {
 
 app.post("/internal/channel-extensions/validate-handler", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   const body = await c.req.json<{ source?: unknown; language?: unknown }>().catch(() => ({} as { source?: unknown; language?: unknown }));
   if (typeof body.source !== "string" || !["typescript", "javascript"].includes(String(body.language))) return c.json({ error_code: "channel_handler_source_invalid" }, 400);
   try {
@@ -11496,7 +11496,7 @@ app.post("/internal/channel-extensions/validate-handler", async c => {
 
 app.post("/internal/workflow-extensions/compile", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   const body = await c.req.json<{ source?: unknown }>().catch(() => ({} as { source?: unknown }));
   if (typeof body.source !== "string") return c.json({ error_code: "workflow_source_invalid" }, 400);
   try {
@@ -11671,7 +11671,7 @@ async function abandonSavedExtensionProviderSetup(env: AgentsEnv, input: {
 
 app.post("/internal/channel-extensions/provider-revocations", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   const body = await c.req.json<{ spaceId?: string; projectId?: string; operationId?: string; action?: string }>()
     .catch(() => ({} as { spaceId?: string; projectId?: string; operationId?: string; action?: string }));
   if (!body.spaceId || !body.projectId || !["list", "retry"].includes(String(body.action))) return c.json({ error_code: "provider_revocation_scope_invalid" }, 400);
@@ -11705,7 +11705,7 @@ app.post("/internal/channel-extensions/provider-revocations", async c => {
 
 app.post("/internal/channel-extensions/session-state", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
   const body = await c.req.json<{ spaceId?: string; projectId?: string; installationId?: string; requestedBy?: string; action?: string }>()
     .catch(() => ({} as { spaceId?: string; projectId?: string; installationId?: string; requestedBy?: string; action?: string }));
   if (!body.spaceId || !body.projectId || !body.installationId || !["summary", "clear", "uninstall"].includes(String(body.action))) return c.json({ error_code: "channel_session_scope_invalid" }, 400);
@@ -14190,7 +14190,7 @@ async function expireEmailIngressData(env: AgentsEnv): Promise<void> {
 // exact active installation, provider binding, inbound message, and declared read_image grant.
 app.post("/internal/attachments/read-image", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId || !(await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))) {
+  if (!tenantId || !(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
     return c.json({ error_code: "forbidden" }, 403);
   }
   const body = await c.req.json<{ tenantId?: string; spaceId?: string; taskId?: string; id?: string;

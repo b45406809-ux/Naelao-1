@@ -28,7 +28,7 @@
  */
 
 import { DurableObject } from "cloudflare:workers";
-import { readBoundedRequestBytes, RequestBodyTooLargeError, verifyInternalToken } from "@naelao/http";
+import { readBoundedRequestBytes, RequestBodyTooLargeError, verifyInternalRequest } from "@naelao/http";
 import { deleteBytesCas, putBytesCas } from "../script-engine/r2-cas.js";
 
 const SWEEP_INTERVAL_MS = 5 * 60 * 1000; // spec: "auto-release abandoned slots" via DO Alarms
@@ -678,7 +678,7 @@ export class ConcurrencyDO extends DurableObject<ConcurrencyDOEnv> {
       || action === "release" && (!Number.isSafeInteger(body.fencing_token) || Number(body.fencing_token) < 1))
       return Response.json({ error_code: "bad_request" }, { status: 400 });
     const tenantId = body.tenant_id as string, holderId = typeof body.holder_id === "string" ? body.holder_id : "";
-    if (!this.env.PLATFORM_SECRET || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+    if (!this.env.PLATFORM_SECRET || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET))
       return Response.json({ error_code: "forbidden" }, { status: 403 });
     const now = Date.now();
     this.expireComputeAdmissions(now);

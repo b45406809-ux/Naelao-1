@@ -1,4 +1,4 @@
-import { verifyInternalToken, readBoundedRequestText } from "@naelao/http";
+import { readBoundedRequestText, verifyInternalRequest } from "@naelao/http";
 import { Agent } from "agents";
 import { withVoice } from "agents/voice";
 import type { AgentsEnv } from "../index.js";
@@ -281,9 +281,7 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
     const tenant = request.headers.get("x-naelao-tenant-id") ?? "";
     if (
       request.method !== "POST" ||
-      !(await verifyInternalToken(
-        request.headers.get("x-naelao-internal-token") ?? undefined,
-        tenant,
+      !(await verifyInternalRequest(request, tenant,
         this.env.PLATFORM_SECRET
       ))
     )

@@ -1,11 +1,7 @@
 import type { Hono, Context } from "hono";
 import type { Env } from "../index.js";
 import { getDOName } from "@naelao/crypto";
-import {
-  mintInternalToken,
-  verifyInternalToken,
-  readBoundedRequestText,
-} from "@naelao/http";
+import { mintInternalToken, readBoundedRequestText, verifyInternalRequest } from "@naelao/http";
 import { checkSsrf } from "@naelao/security";
 import type { BrowserRuntimeScope } from "@naelao/agent-sdk";
 import { resolveEndUserSpaceRole } from "../space-auth.js";
@@ -106,9 +102,7 @@ async function identity(c: C) {
   if (
     !tenant ||
     !user ||
-    !(await verifyInternalToken(
-      c.req.header("x-naelao-internal-token"),
-      tenant,
+    !(await verifyInternalRequest(c.req.raw, tenant,
       c.env.PLATFORM_SECRET
     ))
   )
@@ -149,9 +143,7 @@ export function registerWebsiteConnectionRoutes(app: Hono<{ Bindings: Env }>) {
     const tenant = c.req.header("x-naelao-tenant-id") ?? "";
     if (
       !tenant ||
-      !(await verifyInternalToken(
-        c.req.header("x-naelao-internal-token"),
-        tenant,
+      !(await verifyInternalRequest(c.req.raw, tenant,
         c.env.PLATFORM_SECRET
       ))
     )

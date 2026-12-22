@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, verifyInternalToken } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, verifyInternalRequest } from "@naelao/http";
 import {
   sha256Hex,
   validateWorkspaceBranch,
@@ -138,7 +138,7 @@ function operationKey(operationId: string): string { return `operation:${operati
 export class LiveRuntimeControlDO extends DurableObject<Env> {
   async fetch(request: Request): Promise<Response> {
     const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
-    if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET)) {
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) {
       return json({ error_code: "forbidden" }, 403);
     }
     if (request.method !== "POST") return json({ error_code: "method_not_allowed" }, 405);

@@ -15,7 +15,7 @@
 
 import type { Context, Hono } from "hono";
 import { getDOName } from "@naelao/crypto";
-import { verifyInternalToken } from "@naelao/http";
+import { verifyInternalRequest } from "@naelao/http";
 import { FOUNDRY_SPACE_TEMPLATE } from "@naelao/agent-sdk";
 
 /** The minimal env shape this file needs — kept local (not imported from index.ts's Env) so
@@ -45,7 +45,7 @@ function hasBuilderScope(auth: ResolvedBuilder, required: string): boolean {
 }
 
 async function builderAuthFor(env: BuilderRoutesEnv, context: Context<any>): Promise<ResolvedBuilder | null> {
-  return (context.get("builderAuth") as ResolvedBuilder | undefined) ?? resolveBuilderAuth(env, context.req.raw.headers);
+  return (context.get("builderAuth") as ResolvedBuilder | undefined) ?? resolveBuilderAuth(env, context.req.raw);
 }
 
 async function builderAccountDoStubFor(env: BuilderRoutesEnv, tenantId: string) {
@@ -63,13 +63,14 @@ async function sha256Hex(input: string): Promise<string> {
 /** Resolve the calling builder's tenant + scopes from either auth path. Null = unauthenticated. */
 async function resolveBuilderAuth(
   env: BuilderRoutesEnv,
-  headers: { get(name: string): string | null }
+  request: Request
 ): Promise<ResolvedBuilder | null> {
+  const headers = request.headers;
   const headerTenant = headers.get("x-naelao-tenant-id");
   if (headerTenant) {
     // The tenant header is a router assertion, not an identity credential by itself.
     // Verify the router's signature so direct Worker access cannot choose another tenant.
-    if (!await verifyInternalToken(headers.get("x-naelao-internal-token") ?? undefined, headerTenant, env.PLATFORM_SECRET)) return null;
+    if (!await verifyInternalRequest(request, headerTenant, env.PLATFORM_SECRET)) return null;
     if (headers.get("x-naelao-role") === "team_api_key") {
       const scopes = (headers.get("x-naelao-scopes") ?? "").split(",").filter(Boolean);
       if (scopes.some(scope => !/^[a-z][a-z0-9:_-]{0,63}$/.test(scope))) return null;
@@ -111,7 +112,7 @@ async function resolveBuilderAuth(
 export function registerBuilderRoutes(app: Hono<any>): void {
   app.use("/builder/*", async (c, next) => {
     const env = c.env as BuilderRoutesEnv;
-    const auth = await resolveBuilderAuth(env, c.req.raw.headers);
+    const auth = await resolveBuilderAuth(env, c.req.raw);
     if (!auth) return c.json({ error_code: "unauthorized", message: "Missing or invalid credentials" }, 401);
     // Naelao is the only platform builder. Fail closed when the internal team tenant is not
     // configured; otherwise any authenticated tenant or legacy builder API key could use this

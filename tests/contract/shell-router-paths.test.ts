@@ -98,7 +98,7 @@ describe("reachable Space member routes for Product sessions (D-028)", () => {
     const routeAt = spaces.indexOf('app.get("/spaces/:spaceId/container-installations"');
     const handler = spaces.slice(routeAt, routeAt + 2500);
     expect(routeAt).toBeGreaterThan(0);
-    expect(handler).toContain('verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET)');
+    expect(handler).toContain('verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)');
     expect(handler).toContain('if (c.req.query("include_disabled") === "1")');
     expect(handler).toContain("requireManageableAutomationProject");
     expect(handler).toContain("canExportBlueprint");

@@ -1,4 +1,4 @@
-import { readBoundedRequestText, verifyInternalToken } from "@naelao/http";
+import { readBoundedRequestText, verifyInternalRequest } from "@naelao/http";
 export interface SteeringScope {
   tenantId: string;
   spaceId: string;
@@ -44,9 +44,7 @@ export async function receiveSteering(
   const tenant = request.headers.get("x-naelao-tenant-id") ?? "";
   if (
     !tenant ||
-    !(await verifyInternalToken(
-      request.headers.get("x-naelao-internal-token") ?? undefined,
-      tenant,
+    !(await verifyInternalRequest(request, tenant,
       secret
     ))
   )
