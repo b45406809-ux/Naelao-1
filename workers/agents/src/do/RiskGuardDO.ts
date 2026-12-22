@@ -14,6 +14,8 @@ interface RiskGuardEnv {
   AUDIT_SPEND_ENABLED?: string;
   AUDIT_SPEND_CONFIG?: string;
   AUDIT_BUDGET?: DurableObjectNamespace;
+  /** R-D14-3: order evaluation stays off until a trading template exists. Freeze and limits work regardless. */
+  RISK_GUARD_TRADING_ENABLED?: string;
 }
 
 /** Deterministic integer risk evaluation. Prompt/model text is deliberately not an input. */
@@ -86,8 +88,17 @@ export class RiskGuardDO extends DurableObject<RiskGuardEnv> {
         } } : {}),
       });
     }
-    this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS risk_limits(id INTEGER PRIMARY KEY CHECK(id=1),stop_loss_bps INTEGER NOT NULL CHECK(stop_loss_bps BETWEEN 1 AND 10000),max_drawdown_bps INTEGER NOT NULL CHECK(max_drawdown_bps BETWEEN 1 AND 10000),peak_equity_minor INTEGER NOT NULL CHECK(peak_equity_minor>0),frozen INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS guarded_orders(id TEXT PRIMARY KEY,side TEXT NOT NULL,quantity INTEGER NOT NULL,price_minor INTEGER NOT NULL,status TEXT NOT NULL,reason TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);`);
+    this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS risk_limits(id INTEGER PRIMARY KEY CHECK(id=1),stop_loss_bps INTEGER NOT NULL CHECK(stop_loss_bps BETWEEN 1 AND 10000),max_drawdown_bps INTEGER NOT NULL CHECK(max_drawdown_bps BETWEEN 1 AND 10000),peak_equity_minor INTEGER NOT NULL CHECK(peak_equity_minor>0),frozen INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS guarded_orders(id TEXT PRIMARY KEY,side TEXT NOT NULL,quantity INTEGER NOT NULL,price_minor INTEGER NOT NULL,status TEXT NOT NULL,reason TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE TABLE IF NOT EXISTS risk_freeze(id INTEGER PRIMARY KEY CHECK(id=1));`);
   }
+  private decided(orderId: string): boolean {
+    return this.ctx.storage.sql.exec("SELECT id FROM guarded_orders WHERE id = ?", orderId).toArray().length > 0;
+  }
+
+  private isFrozen(): boolean {
+    return this.ctx.storage.sql.exec("SELECT id FROM risk_freeze WHERE id=1").toArray().length > 0
+      || this.ctx.storage.sql.exec("SELECT id FROM risk_limits WHERE id=1 AND frozen=1").toArray().length > 0;
+  }
+
   override async fetch(request: Request): Promise<Response> {
     if (request.body && request.method !== "GET" && request.method !== "HEAD") {
       try { request = new Request(request, { body: await readBoundedRequestBytes(request, 64 * 1024) }); }
@@ -104,21 +115,39 @@ export class RiskGuardDO extends DurableObject<RiskGuardEnv> {
       this.ctx.storage.sql.exec("INSERT INTO risk_limits VALUES(1,?,?,?,0) ON CONFLICT(id) DO UPDATE SET stop_loss_bps=excluded.stop_loss_bps,max_drawdown_bps=excluded.max_drawdown_bps,peak_equity_minor=MAX(risk_limits.peak_equity_minor,excluded.peak_equity_minor)", b.stopLossBps,b.maxDrawdownBps,b.peakEquityMinor);
       return Response.json({ ok: true });
     }
-    if (path === "/orders/evaluate" && request.method === "POST") {
+    if (path === "/orders/evaluate" && request.method === "POST" && this.env.RISK_GUARD_TRADING_ENABLED === "true") {
       let value: unknown;
       try { value = await request.json(); } catch { return Response.json({ error: "invalid_order" }, { status: 400 }); }
       if (!isOrderRequest(value)) return Response.json({ error: "invalid_order" }, { status: 400 });
       const started = performance.now(); const order = value;
-      const row = this.ctx.storage.sql.exec("SELECT stop_loss_bps,max_drawdown_bps,peak_equity_minor,frozen FROM risk_limits WHERE id=1").one() as { stop_loss_bps:number; max_drawdown_bps:number; peak_equity_minor:number; frozen:number } | null;
-      const verdict = !row ? { allowed:false, reason:"limits_not_configured" } : row.frozen ? { allowed:false, reason:"emergency_frozen" } : evaluateOrderRisk(order,{ stopLossBps:row.stop_loss_bps,maxDrawdownBps:row.max_drawdown_bps,peakEquityMinor:row.peak_equity_minor });
+      if (this.decided(order.id)) return Response.json({ error_code: "order_already_decided" }, { status: 409 });
+      const row = this.ctx.storage.sql.exec("SELECT stop_loss_bps,max_drawdown_bps,peak_equity_minor,frozen FROM risk_limits WHERE id=1").toArray()[0] as { stop_loss_bps:number; max_drawdown_bps:number; peak_equity_minor:number; frozen:number } | undefined;
+      const frozen = this.isFrozen();
+      const verdict = frozen ? { allowed:false, reason:"emergency_frozen" } : !row ? { allowed:false, reason:"limits_not_configured" } : evaluateOrderRisk(order,{ stopLossBps:row.stop_loss_bps,maxDrawdownBps:row.max_drawdown_bps,peakEquityMinor:row.peak_equity_minor });
       const limits = row ? { stopLossBps:row.stop_loss_bps,maxDrawdownBps:row.max_drawdown_bps,peakEquityMinor:row.peak_equity_minor } : undefined;
       const riskScore = verdict.allowed && limits && !order.airGappedOnly ? await scoreOrderRisk(order, limits, this.sentry) : undefined;
-      this.ctx.storage.sql.exec("INSERT OR REPLACE INTO guarded_orders(id,side,quantity,price_minor,status,reason) VALUES(?,?,?,?,?,?)", order.id,order.side,order.quantity,order.priceMinor,verdict.allowed?"approved":"rejected",verdict.reason??null);
+      // A concurrent evaluation of the same id may have decided while the advisory score was awaited.
+      if (this.decided(order.id)) return Response.json({ error_code: "order_already_decided" }, { status: 409 });
+      this.ctx.storage.sql.exec("INSERT INTO guarded_orders(id,side,quantity,price_minor,status,reason) VALUES(?,?,?,?,?,?)", order.id,order.side,order.quantity,order.priceMinor,verdict.allowed?"approved":"rejected",verdict.reason??null);
       return Response.json({ ...verdict, ...(riskScore ? { risk_score: riskScore.value, risk_provider: riskScore.provider, risk_confidence: riskScore.confidence } : {}), evaluationMs: performance.now()-started }, { status: verdict.allowed ? 200 : 422 });
     }
     if (path === "/emergency-freeze" && request.method === "POST") {
-      this.ctx.storage.transactionSync(() => { this.ctx.storage.sql.exec("UPDATE risk_limits SET frozen=1 WHERE id=1"); this.ctx.storage.sql.exec("UPDATE guarded_orders SET status='liquidated',reason='emergency_stop' WHERE status IN ('approved','pending','open')"); });
-      return Response.json({ frozen:true, pendingOrdersAborted:true, positionsLiquidated:true });
+      let ordersMarked = 0;
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.sql.exec("INSERT OR IGNORE INTO risk_freeze(id) VALUES(1)");
+        this.ctx.storage.sql.exec("UPDATE risk_limits SET frozen=1 WHERE id=1");
+        ordersMarked = this.ctx.storage.sql.exec("UPDATE guarded_orders SET status='cancelled',reason='emergency_stop' WHERE status IN ('approved','pending','open') RETURNING id").toArray().length;
+      });
+      // This store marks its own records; it has no broker connection and closes no real position.
+      return Response.json({ frozen: true, ordersMarked });
+    }
+    // Reached only through the Durable Object binding; the caller must have established that the owner asked.
+    if (path === "/unfreeze" && request.method === "POST") {
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.sql.exec("DELETE FROM risk_freeze WHERE id=1");
+        this.ctx.storage.sql.exec("UPDATE risk_limits SET frozen=0 WHERE id=1");
+      });
+      return Response.json({ frozen: false });
     }
     return Response.json({ error:"not_found" }, { status:404 });
   }

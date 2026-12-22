@@ -31,7 +31,7 @@ describe("ConcurrencyDO and RiskGuardDO ingress limits", () => {
 
   it("rejects oversized RiskGuardDO input before state initialization", async () => {
     const storage = createDOStorage();
-    const object = new RiskGuardDO({ storage } as never, {} as never);
+    const object = new RiskGuardDO({ storage } as never, { RISK_GUARD_TRADING_ENABLED: "true" } as never);
     const response = await object.fetch(request(64 * 1024 + 1));
     expect(response.status).toBe(413);
     expect(
@@ -41,7 +41,7 @@ describe("ConcurrencyDO and RiskGuardDO ingress limits", () => {
 
   it("returns bounded client errors for malformed limits and order JSON", async () => {
     const storage = createDOStorage();
-    const object = new RiskGuardDO({ storage } as never, {} as never);
+    const object = new RiskGuardDO({ storage } as never, { RISK_GUARD_TRADING_ENABLED: "true" } as never);
     const limits = await object.fetch(new Request("http://do/limits", {
       method: "PUT", headers: { "content-type": "application/json" }, body: "null",
     }));
@@ -54,7 +54,7 @@ describe("ConcurrencyDO and RiskGuardDO ingress limits", () => {
 
   it("rejects orders whose JSON values exceed safe integer bounds", async () => {
     const storage = createDOStorage();
-    const object = new RiskGuardDO({ storage } as never, {} as never);
+    const object = new RiskGuardDO({ storage } as never, { RISK_GUARD_TRADING_ENABLED: "true" } as never);
     const limits = await object.fetch(new Request("http://do/limits", {
       method: "PUT", headers: { "content-type": "application/json" },
       body: JSON.stringify({ stopLossBps: 500, maxDrawdownBps: 1000, peakEquityMinor: 100_000 }),
