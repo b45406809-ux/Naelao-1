@@ -4,7 +4,7 @@ import type { NaelaoJwtClaims } from "@naelao/types";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { forbidden, unauthorized } from "./errors.js";
-import { isInternalTokenV2, mintInternalTokenV2, verifyInternalTokenV2 } from "./internal-token-v2.js";
+import { hasUnsignedBody, isInternalTokenV2, mintInternalTokenV2, verifyInternalTokenV2 } from "./internal-token-v2.js";
 
 // Keep Context import used for module augmentation below
 type _CtxRef = Context;
@@ -133,8 +133,10 @@ export async function verifyInternalRequest(
     }
     return accepted;
   }
-  // A body that was already read cannot be checked, so the request is refused.
-  if (request.bodyUsed) return false;
+  // A body that was already read cannot be checked, so the request is refused. An unsigned-body token
+  // has nothing to check, and its upload is not buffered here.
+  const unsigned = hasUnsignedBody(token);
+  if (request.bodyUsed && !unsigned) return false;
   const url = new URL(request.url);
   return verifyInternalTokenV2(
     token,
@@ -144,7 +146,7 @@ export async function verifyInternalRequest(
       role: request.headers.get("x-naelao-role") ?? "",
       method: request.method,
       path: url.pathname + url.search,
-      body: await request.clone().arrayBuffer(),
+      body: unsigned ? null : await request.clone().arrayBuffer(),
     },
     secret
   );
@@ -158,7 +160,8 @@ const TENANT_HEADER_FOR: Record<string, string> = {
   "x-agentport-internal-token": "x-agentport-tenant-id",
 };
 
-export async function signInternalRequest(request: Request, secret: string, headerName = "x-naelao-internal-token"): Promise<Request> {
+export async function signInternalRequest(request: Request, secret: string, headerName = "x-naelao-internal-token",
+  options: { unsignedBody?: boolean } = {}): Promise<Request> {
   const tenantId = request.headers.get(TENANT_HEADER_FOR[headerName] ?? "x-naelao-tenant-id") ?? "";
   if (!tenantId) throw new Error("internal_request_tenant_required");
   const url = new URL(request.url);
@@ -169,7 +172,7 @@ export async function signInternalRequest(request: Request, secret: string, head
     role: request.headers.get("x-naelao-role") ?? "",
     method: request.method,
     path: url.pathname + url.search,
-    body: await request.clone().arrayBuffer(),
+    body: options.unsignedBody ? null : await request.clone().arrayBuffer(),
   }));
   return new Request(request, { headers });
 }
@@ -177,7 +180,9 @@ export async function signInternalRequest(request: Request, secret: string, head
 /** D14-07: for a route that passes its caller's headers on. A v2 token is bound to the incoming method
  *  and path, so the outgoing request is signed again. Call only after the incoming token was verified. */
 export async function resignForwardedRequest(request: Request, secret: string): Promise<Request> {
-  return isInternalTokenV2(request.headers.get("x-naelao-internal-token") ?? undefined) ? signInternalRequest(request, secret) : request;
+  const token = request.headers.get("x-naelao-internal-token") ?? undefined;
+  if (!isInternalTokenV2(token)) return request;
+  return signInternalRequest(request, secret, "x-naelao-internal-token", { unsignedBody: hasUnsignedBody(token) });
 }
 
 /** D14-07: for a sender that builds its headers away from the call. Signs v2 only when the request carries a

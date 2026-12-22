@@ -49,9 +49,9 @@ describe("every hand-rolled signer/verifier uses the same signed string and head
   it("router proxy signs with the shared v2 signer after setting x-naelao-tenant-id (D14-07)", () => {
     const router = read("workers/router/src/index.ts");
     expect(router).toContain('headers.set("x-naelao-tenant-id", claims.tid)');
-    expect(router).toContain("return worker.fetch(await signInternalRequest(forwarded, platformSecret))");
-    // Only a body too large or unsized to buffer still gets a v1 token, from the shared minter.
-    expect(router).toContain('forwarded.headers.set("x-naelao-internal-token", await mintInternalToken(platformSecret, claims.tid))');
+    expect(router).toContain('return worker.fetch(await signInternalRequest(forwarded, platformSecret, "x-naelao-internal-token", { unsignedBody }))');
+    // No v1 token is left in the router: a body too large or unsized to buffer is left unsigned in v2.
+    expect(router).not.toContain("mintInternalToken(platformSecret");
   });
 
   it("modal-host verifier parses the same `t=`/`v1=` fields and 60s window as packages/http", () => {

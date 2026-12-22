@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mintInternalTokenV2 } from "./internal-token-v2.js";
-import { mintInternalToken, signInternalRequest, verifyInternalRequest, upgradeInternalRequest } from "./middleware.js";
+import { mintInternalToken, signInternalRequest, verifyInternalRequest, upgradeInternalRequest, resignForwardedRequest } from "./middleware.js";
 
 
 describe("verifyInternalRequest (D14-07 dual accept)", () => {
@@ -56,5 +56,30 @@ describe("upgradeInternalRequest", () => {
     expect(port.headers.get("x-agentport-internal-token")).toMatch(/v2=/);
     const other = await request("t", "space-x");
     expect(await upgradeInternalRequest(other, "s")).toBe(other);
+  });
+});
+
+describe("unsigned-body token for large uploads", () => {
+  const upload = () => new Request("https://w/up", { method: "POST", body: "data", headers: { "x-naelao-tenant-id": "t" } });
+  it("verifies without reading the body, stays unsigned when forwarded, and binds the path", async () => {
+    const signed = await signInternalRequest(upload(), "s", "x-naelao-internal-token", { unsignedBody: true });
+    const token = signed.headers.get("x-naelao-internal-token")!;
+    expect(token).toMatch(/,b=unsigned$/);
+    await signed.text();
+    expect(await verifyInternalRequest(signed, "t", "s")).toBe(true);
+    const moved = new Request("https://w/other", { method: "POST", headers: signed.headers });
+    expect(await verifyInternalRequest(moved, "t", "s")).toBe(false);
+    const forwarded = await resignForwardedRequest(new Request("https://w/next", { method: "POST", headers: signed.headers, body: "x" }), "s");
+    expect(forwarded.headers.get("x-naelao-internal-token")).toMatch(/,b=unsigned$/);
+  });
+  it("cannot be made from a fully signed token, or the reverse", async () => {
+    const full = await signInternalRequest(upload(), "s");
+    const flipped = new Headers(full.headers);
+    flipped.set("x-naelao-internal-token", `${full.headers.get("x-naelao-internal-token")},b=unsigned`);
+    expect(await verifyInternalRequest(new Request("https://w/up", { method: "POST", headers: flipped, body: "other" }), "t", "s")).toBe(false);
+    const loose = await signInternalRequest(upload(), "s", "x-naelao-internal-token", { unsignedBody: true });
+    const stripped = new Headers(loose.headers);
+    stripped.set("x-naelao-internal-token", loose.headers.get("x-naelao-internal-token")!.replace(",b=unsigned", ""));
+    expect(await verifyInternalRequest(new Request("https://w/up", { method: "POST", headers: stripped, body: "data" }), "t", "s")).toBe(false);
   });
 });

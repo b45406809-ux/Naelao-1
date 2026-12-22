@@ -1695,12 +1695,11 @@ async function proxyTo(
     duplex: "half",
   } as RequestInit);
   if (!claims) return worker.fetch(forwarded);
-  // D14-07: a v2 token covers the body, so signing buffers it. Large or unsized uploads keep v1 until
-  // the receivers can check a body digest without holding the whole body.
+  // D14-07: a signed body is buffered. Large or unsized uploads leave the body unsigned instead (owner
+  // ruling 2026-12-23); the token still binds tenant, user, role, method and path.
   const length = req.body ? Number(req.headers.get("content-length") ?? NaN) : 0;
-  if (Number.isFinite(length) && length <= V2_SIGNED_BODY_LIMIT) return worker.fetch(await signInternalRequest(forwarded, platformSecret));
-  forwarded.headers.set("x-naelao-internal-token", await mintInternalToken(platformSecret, claims.tid));
-  return worker.fetch(forwarded);
+  const unsignedBody = !(Number.isFinite(length) && length <= V2_SIGNED_BODY_LIMIT);
+  return worker.fetch(await signInternalRequest(forwarded, platformSecret, "x-naelao-internal-token", { unsignedBody }));
 }
 
 for (const path of ["/marketplace", "/marketplace/*"]) api.all(path, async c => {
