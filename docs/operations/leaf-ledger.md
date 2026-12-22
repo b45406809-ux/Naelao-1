@@ -9,7 +9,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
-| W2 | 49 | 41 | 5 | 3 | 0 | 0 | 84% |
+| W2 | 49 | 42 | 4 | 3 | 0 | 0 | 86% |
 | W3 | 32 | 4 | 6 | 0 | 0 | 22 | 12% |
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
@@ -17,7 +17,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 119 | 70 | 8 | 0 | 121 | 37% |
+| **All** | 318 | 120 | 69 | 8 | 0 | 121 | 38% |
 
 ## W1
 
@@ -73,7 +73,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 
 | Leaf | Domain | Spec line | Title | Depends | Status | Note |
 |---|---|---:|---|---|---|---|
-| D01.W1 | D01 | 910 | Neutral signup responses (builder + product) |  | partial | builder path done; notice mail + product signup contract Blocked (Part 1.2, outward mail) |
+| D01.W1 | D01 | 910 | Neutral signup responses (builder + product) |  | closed | builder signup answers the same for new and registered emails; product signup keeps instant sign-in and says when an email is taken (owner decision 2026-12-22); no notice mail |
 | D01.W2 | D01 | 914 | Login without active subscription |  | closed | local; Router throttle; outbox tests; fragment contract |
 | D01.W3 | D01 | 916 | Per-account login throttle (D1 counter or DO) for both populations |  | closed | local; Router throttle; outbox tests; fragment contract |
 | D01.W4 | D01 | 917 | Add tests for `builder-password-reset-outbox.ts` and auth routes (zero named tests today). |  | closed | local; Router throttle; outbox tests; fragment contract |
