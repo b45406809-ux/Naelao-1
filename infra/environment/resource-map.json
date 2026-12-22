@@ -4,39 +4,39 @@
   "source_files": [
     {
       "path": "workers/admin/wrangler.toml",
-      "sha256": "6d6762b99e2cc5b34200e0884d4a1135664c55e28ebb23bda2aeb87b686b3233"
+      "sha256": "420f6fdd9ca3bc4f8e38dfe7e2a2fc3e0597cdbb52ce9611856a1b1d0f742b46"
     },
     {
       "path": "workers/agentport/wrangler.toml",
-      "sha256": "9d6da748961992c4d4275a073dd3c74d33a60a5814805debd665854227189014"
+      "sha256": "31cfa6bfd7e32ea198d4052bb28e6866b1dd4bd53ee1c611253f5fcacd6541b3"
     },
     {
       "path": "workers/agents/wrangler.toml",
-      "sha256": "e6b2fc99bb5510101542e54bd06f75a4a5571fc1b228294d1e43a9a00e2d8729"
+      "sha256": "0e51541351a272d193f4e13ce6b2ade3f5e1fa5bfae3869921eef94056dd76e0"
     },
     {
       "path": "workers/analytics/wrangler.toml",
-      "sha256": "0d37eac40fe3109f0f0d78e35bb9c390ed638f19d2e70ad8f19d0ac4a30c0cf3"
+      "sha256": "d50d0a9d745710152c35add5e79dfbf78e1da06297b4c73f0bb3a5a40f2d676b"
     },
     {
       "path": "workers/artifact/wrangler.toml",
-      "sha256": "d9dea75b240a2ecbcdf2da4c2e23a4a59f46580174039af3c96fc69ad9b91cdb"
+      "sha256": "caff771c8b0772c19746c12673d4580f14483f7bf688be67f2e0233b420bc79e"
     },
     {
       "path": "workers/assistant/wrangler.toml",
-      "sha256": "7e35d94047defdec487d45e24fe4bfdec64c3dfe853c6e5091a646597d3f4938"
+      "sha256": "a2da655558997798a928611f57df13a8b7c1a6e59ee5d7d0401b1e66f417b0ee"
     },
     {
       "path": "workers/auth/wrangler.toml",
-      "sha256": "e03eb0d47a5faea93cfeac71ee66fd9dedd948ee56bb3ce86b15cddb4720cf5d"
+      "sha256": "67e09293db8826fd8e56175dc3383ec4fcee94528fce4fefcca9d19c2756117f"
     },
     {
       "path": "workers/billing/wrangler.toml",
-      "sha256": "ec054812f007f4f0de7592c58d70ae6d5134a6223ac7741ba8abc0127da862fb"
+      "sha256": "7a4f3721cc5abe3462b5017e4df4da9f1eb04b1ae415a909f8c5547c8364d768"
     },
     {
       "path": "workers/browser/wrangler.toml",
-      "sha256": "9f99b1999fb698bc706c9e64402a035449cc124b14a172ee41952b71e2a366aa"
+      "sha256": "fe558f607bd8516091be41fbbf8baea78fe5f3baf7c7ae2b8d48b72f81e2ae79"
     },
     {
       "path": "workers/connector-gumroad/wrangler.toml",
@@ -48,75 +48,71 @@
     },
     {
       "path": "workers/credentials/wrangler.toml",
-      "sha256": "d9ff01569731838368056d32fbae9c668cdd68ee66de67779c8183440822d521"
+      "sha256": "b0a58feeb073b5990ef3cb10f9d89bd3cce67e71d2170d5c0e3682f77549772b"
     },
     {
       "path": "workers/email/wrangler.toml",
-      "sha256": "b9168aa2014dd98213289d445fce29d60f041e20bd95275b0c37da06bb0be291"
+      "sha256": "e7342bc79c0f1246b0fc471f31ee860c9c30954d648ab89f0590e20ac78f7881"
     },
     {
       "path": "workers/eval/wrangler.toml",
-      "sha256": "a85dbd0d0e39d6fc227f701a67e62e2e8b24027e921454e50fdf8852e7d8f23f"
+      "sha256": "c15febbc3ba15082d325fa405f8859bbc254ba271e8c4af1c52770ff9384334c"
     },
     {
       "path": "workers/knowledge/wrangler.toml",
-      "sha256": "274899d701672033d87c8a852bf194b0fa00d3de6216610f0ffa9e76a757a956"
+      "sha256": "691f4d99713064767948d1ee51cb8e1dcb6241928f8ed165f947b96e968a5be0"
     },
     {
       "path": "workers/marketplace/wrangler.toml",
-      "sha256": "fca18bba973bb0e5acfdbda0c38fddf29f3288b6df87f7fdcce88da1fcdb4614"
+      "sha256": "45c6b35a25432668ec8a7b2c03c6e08936329e832709da293bb4fe2dac366de6"
     },
     {
       "path": "workers/mcp-hub/wrangler.toml",
-      "sha256": "64c1284b8add58dccfcc9d69ba60d432fa274e23baab070232900da10d25f905"
+      "sha256": "1028e133ce97a9728c8368be2e141588f80aee5c99bb97f908de565521067406"
     },
     {
       "path": "workers/notifications/wrangler.toml",
-      "sha256": "2aa5a32bc56d5bbb63c7d94838c045000983f974c8f36a7adc3d3ea2a4a5c505"
+      "sha256": "76edb850523ee83aef3b05a50e04fb470489ff0fd01a362d5dcea9b8fc9d47bf"
     },
     {
       "path": "workers/portal-router/wrangler.toml",
-      "sha256": "2da6ab31b1fdd68f6aacf99d57f4618189ec151e7aeeac07cb692dbc33225481"
+      "sha256": "7f51a654fbaf5c94e2523ec566444b63d4c78b02ab4568cf6e6e904b550cfc33"
     },
     {
       "path": "workers/provisioner/wrangler.toml",
-      "sha256": "c411f51bcb2ed3cfdac769f61a82c4d1bfc201a6697a7b13a6c5730b21bda53a"
+      "sha256": "cdfa465651b0277df204ba75b2e47f1968c3ae90a42e63d9be3a196865268107"
     },
     {
       "path": "workers/router/wrangler.toml",
-      "sha256": "937d041e0aeb40eac87a19bbbef0e3322361c80e52f228a7030e4c7c55622be9"
+      "sha256": "4b3f48ccf526496f615d75f3662c3b4550b20a8d16199bc0b26399d4b25053e8"
     },
     {
       "path": "workers/sandboxes/wrangler.toml",
-      "sha256": "e47c9af618945ade0aeeb1003789d0653594001daeefe1453368fdbc9e1bafb1"
-    },
-    {
-      "path": "workers/security-gateway/wrangler.toml",
-      "sha256": "24a53eb179a972430be11ae52a9ddc16c26f896d02c6643444fad4136cc1e038"
+      "sha256": "c7bd42bc4df00b21f1bd809e3b767cbfeab936088293d6608e0d8d4e7293e905"
     },
     {
       "path": "workers/spaces/wrangler.toml",
-      "sha256": "8c14342f71f5c03abb812b47a5e8182ded9892c71a1a0263ca9edd4d853c1d03"
+      "sha256": "adeeb47114d4cc60529a5cd3eac1ffdd1ae27106b31810e5d0451e001b8f4087"
     },
     {
       "path": "workers/sweeper/wrangler.toml",
-      "sha256": "f7584f0619ac0e98971573d12b27a414489308a8221be83f8d4ab595012144ba"
+      "sha256": "8cd0df0fdf57c072f685111d9a4911f41d03e816aea86596585496378edf3a31"
     },
     {
       "path": "workers/synthetics/wrangler.toml",
-      "sha256": "624f89723043fd42a4a1d183a3dd42b4eabfd52dbaba88bdd81944fc319db31f"
+      "sha256": "8cb7d8b950ee06d7e8548d0ae05c0b20f90e058fb5bc36b5b34b31d4fb5e3d61"
     },
     {
       "path": "workers/threads/wrangler.toml",
-      "sha256": "2c735e56518ca044785945e40d385043ba70f73e642f34e604bea521337f8513"
+      "sha256": "71c3c827e22aef2ddbc219e9a3437ea7580a928cfc456bcf6dbb8c762c565e75"
     },
     {
       "path": "workers/workflows/wrangler.toml",
-      "sha256": "ad2166d6249165ab3832c295cb57bce24d385cda78edaa16536bc10812cc4c4a"
+      "sha256": "66bd3da2412985392f117c5c71c8dc2f849cb3799903ea39035b561d17858fce"
     },
     {
       "path": "workers/ws-gateway/wrangler.toml",
-      "sha256": "8bc53455409d719eff3b4bf31f0d0866ab628d81db281e7e0429f9557cef7eff"
+      "sha256": "377a25732f2f3668ab689f8a98a2893f5de9ca6aec5b8d98d7bd5de2506bea21"
     }
   ],
   "bindings": [
@@ -132,6 +128,7 @@
               "workers/agentport/wrangler.toml",
               "workers/agents/wrangler.toml",
               "workers/analytics/wrangler.toml",
+              "workers/artifact/wrangler.toml",
               "workers/assistant/wrangler.toml",
               "workers/auth/wrangler.toml",
               "workers/billing/wrangler.toml",
@@ -147,7 +144,6 @@
               "workers/provisioner/wrangler.toml",
               "workers/router/wrangler.toml",
               "workers/sandboxes/wrangler.toml",
-              "workers/security-gateway/wrangler.toml",
               "workers/spaces/wrangler.toml",
               "workers/sweeper/wrangler.toml",
               "workers/synthetics/wrangler.toml",
@@ -164,6 +160,7 @@
               "workers/agentport/wrangler.toml",
               "workers/agents/wrangler.toml",
               "workers/analytics/wrangler.toml",
+              "workers/artifact/wrangler.toml",
               "workers/assistant/wrangler.toml",
               "workers/auth/wrangler.toml",
               "workers/billing/wrangler.toml",
@@ -179,7 +176,6 @@
               "workers/provisioner/wrangler.toml",
               "workers/router/wrangler.toml",
               "workers/sandboxes/wrangler.toml",
-              "workers/security-gateway/wrangler.toml",
               "workers/spaces/wrangler.toml",
               "workers/sweeper/wrangler.toml",
               "workers/synthetics/wrangler.toml",
@@ -207,6 +203,50 @@
             "id_or_name": "AuditBudgetDO",
             "workers": [
               "workers/agents/wrangler.toml"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "durable_object",
+      "binding": "BROWSER_ADMISSION_DO",
+      "environments": {
+        "staging": [
+          {
+            "id_or_name": "BrowserAdmissionDO",
+            "workers": [
+              "workers/browser/wrangler.toml"
+            ]
+          }
+        ],
+        "production": [
+          {
+            "id_or_name": "BrowserAdmissionDO",
+            "workers": [
+              "workers/browser/wrangler.toml"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "durable_object",
+      "binding": "BROWSER_LIVE_INDEX_DO",
+      "environments": {
+        "staging": [
+          {
+            "id_or_name": "BrowserLiveIndexDO",
+            "workers": [
+              "workers/browser/wrangler.toml"
+            ]
+          }
+        ],
+        "production": [
+          {
+            "id_or_name": "BrowserLiveIndexDO",
+            "workers": [
+              "workers/browser/wrangler.toml"
             ]
           }
         ]
@@ -436,6 +476,28 @@
     },
     {
       "kind": "durable_object",
+      "binding": "MCP_SESSIONS",
+      "environments": {
+        "staging": [
+          {
+            "id_or_name": "McpSessionDO",
+            "workers": [
+              "workers/mcp-hub/wrangler.toml"
+            ]
+          }
+        ],
+        "production": [
+          {
+            "id_or_name": "McpSessionDO",
+            "workers": [
+              "workers/mcp-hub/wrangler.toml"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "durable_object",
       "binding": "MICRO_APP_DO",
       "environments": {
         "staging": [
@@ -517,28 +579,6 @@
             "id_or_name": "ProductUserDO",
             "workers": [
               "workers/spaces/wrangler.toml"
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "kind": "durable_object",
-      "binding": "RATE_LIMITER",
-      "environments": {
-        "staging": [
-          {
-            "id_or_name": "RateLimiterDO",
-            "workers": [
-              "workers/security-gateway/wrangler.toml"
-            ]
-          }
-        ],
-        "production": [
-          {
-            "id_or_name": "RateLimiterDO",
-            "workers": [
-              "workers/security-gateway/wrangler.toml"
             ]
           }
         ]
@@ -827,28 +867,6 @@
             "id_or_name": "naelao-agents-production",
             "workers": [
               "workers/artifact/wrangler.toml"
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "kind": "durable_object_script",
-      "binding": "RATE_LIMITER",
-      "environments": {
-        "staging": [
-          {
-            "id_or_name": "naelao-security-gateway-staging",
-            "workers": [
-              "workers/security-gateway/wrangler.toml"
-            ]
-          }
-        ],
-        "production": [
-          {
-            "id_or_name": "naelao-security-gateway-production",
-            "workers": [
-              "workers/security-gateway/wrangler.toml"
             ]
           }
         ]
@@ -1304,53 +1322,16 @@
     },
     {
       "kind": "queue",
-      "binding": "SESSIONS_QUEUE",
-      "environments": {
-        "staging": [
-          {
-            "id_or_name": "naelao-channel-sessions-staging",
-            "workers": [
-              "workers/threads/wrangler.toml"
-            ]
-          }
-        ],
-        "production": [
-          {
-            "id_or_name": "naelao-channel-sessions-production",
-            "workers": [
-              "workers/threads/wrangler.toml"
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "kind": "queue",
       "binding": "dead_letter_queue",
       "environments": {
         "staging": [
           {
-            "id_or_name": "naelao-agent-ticks-dlq-staging",
+            "id_or_name": "naelao-dlq-staging",
             "workers": [
-              "workers/agents/wrangler.toml"
-            ]
-          },
-          {
-            "id_or_name": "naelao-billing-events-dlq-staging",
-            "workers": [
-              "workers/billing/wrangler.toml"
-            ]
-          },
-          {
-            "id_or_name": "naelao-channel-sessions-dlq-staging",
-            "workers": [
-              "workers/agents/wrangler.toml"
-            ]
-          },
-          {
-            "id_or_name": "naelao-events-dlq-staging",
-            "workers": [
+              "workers/agents/wrangler.toml",
               "workers/analytics/wrangler.toml",
+              "workers/billing/wrangler.toml",
+              "workers/provisioner/wrangler.toml",
               "workers/workflows/wrangler.toml"
             ]
           },
@@ -1359,37 +1340,16 @@
             "workers": [
               "workers/notifications/wrangler.toml"
             ]
-          },
-          {
-            "id_or_name": "naelao-provisioning-dlq-staging",
-            "workers": [
-              "workers/provisioner/wrangler.toml"
-            ]
           }
         ],
         "production": [
           {
-            "id_or_name": "naelao-agent-ticks-dlq-production",
+            "id_or_name": "naelao-dlq-production",
             "workers": [
-              "workers/agents/wrangler.toml"
-            ]
-          },
-          {
-            "id_or_name": "naelao-billing-events-dlq-production",
-            "workers": [
-              "workers/billing/wrangler.toml"
-            ]
-          },
-          {
-            "id_or_name": "naelao-channel-sessions-dlq",
-            "workers": [
-              "workers/agents/wrangler.toml"
-            ]
-          },
-          {
-            "id_or_name": "naelao-events-dlq-production",
-            "workers": [
+              "workers/agents/wrangler.toml",
               "workers/analytics/wrangler.toml",
+              "workers/billing/wrangler.toml",
+              "workers/provisioner/wrangler.toml",
               "workers/workflows/wrangler.toml"
             ]
           },
@@ -1397,12 +1357,6 @@
             "id_or_name": "naelao-notifications-dlq-production",
             "workers": [
               "workers/notifications/wrangler.toml"
-            ]
-          },
-          {
-            "id_or_name": "naelao-provisioning-dlq-production",
-            "workers": [
-              "workers/provisioner/wrangler.toml"
             ]
           }
         ]
@@ -1980,6 +1934,28 @@
     },
     {
       "kind": "service",
+      "binding": "EMAIL_WORKER",
+      "environments": {
+        "staging": [
+          {
+            "id_or_name": "naelao-email-staging",
+            "workers": [
+              "workers/workflows/wrangler.toml"
+            ]
+          }
+        ],
+        "production": [
+          {
+            "id_or_name": "naelao-email-production",
+            "workers": [
+              "workers/workflows/wrangler.toml"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "service",
       "binding": "EVAL_WORKER",
       "environments": {
         "staging": [
@@ -2164,6 +2140,36 @@
             ]
           }
         ]
+      }
+    },
+    {
+      "kind": "service",
+      "binding": "QA_SEED_AUTH_WORKER",
+      "environments": {
+        "staging": [
+          {
+            "id_or_name": "naelao-auth-staging",
+            "workers": [
+              "workers/spaces/wrangler.toml"
+            ]
+          }
+        ],
+        "production": []
+      }
+    },
+    {
+      "kind": "service",
+      "binding": "QA_SEED_SPACES_WORKER",
+      "environments": {
+        "staging": [
+          {
+            "id_or_name": "naelao-spaces-staging",
+            "workers": [
+              "workers/spaces/wrangler.toml"
+            ]
+          }
+        ],
+        "production": []
       }
     },
     {
@@ -2782,11 +2788,12 @@
         "MANAGED_RECONCILIATION_ENABLED",
         "MANAGED_RESOURCES_PANEL_ENABLED",
         "MANAGED_SUBSCRIPTIONS_ENABLED",
-        "NAELAO_ACCOUNT_ID",
-        "NAELAO_GATEWAY_ID",
+        "PLAN_PROVIDER_POLICY_ENABLED",
         "PLATFORM_APEX",
         "PORTAL_APEX",
         "PROVIDER_EVENT_MODULE_ENABLED",
+        "QA_SEED_ENABLED",
+        "REASONER_MESSAGE_LAYOUT",
         "RUN_LOG_RETENTION_ENABLED",
         "TELNYX_EXTENSION_AUDIO_MAX_COST_USD",
         "TELNYX_EXTENSION_STREAMING_ACCEPTED",
@@ -2825,6 +2832,7 @@
       "routes": [],
       "variable_names": [
         "AGENTMAIL_SEND_BILLING_ENABLED",
+        "AUDIT_SPEND_CONFIG",
         "AUDIT_SPEND_ENABLED",
         "DYNAMIC_CONTAINER_BASE_PROFILE",
         "DYNAMIC_CONTAINER_MAX_INSTANCES",
@@ -2849,11 +2857,12 @@
         "MANAGED_RECONCILIATION_ENABLED",
         "MANAGED_RESOURCES_PANEL_ENABLED",
         "MANAGED_SUBSCRIPTIONS_ENABLED",
-        "NAELAO_ACCOUNT_ID",
-        "NAELAO_GATEWAY_ID",
+        "PLAN_PROVIDER_POLICY_ENABLED",
         "PLATFORM_APEX",
         "PORTAL_APEX",
         "PROVIDER_EVENT_MODULE_ENABLED",
+        "QA_SEED_ENABLED",
+        "REASONER_MESSAGE_LAYOUT",
         "RUN_LOG_RETENTION_ENABLED",
         "TELNYX_EXTENSION_AUDIO_MAX_COST_USD",
         "TELNYX_EXTENSION_STREAMING_ACCEPTED",
@@ -2934,12 +2943,18 @@
       "routes": [],
       "variable_names": [
         "ENVIRONMENT",
+        "QA_SEED_ENABLED",
         "UNIFIED_WORKSPACE_ENABLED",
         "WORKSPACE_DUAL_READ_ENABLED"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
-      "d1_jurisdictions": [],
+      "d1_jurisdictions": [
+        {
+          "binding": "PLATFORM_DB",
+          "jurisdiction": null
+        }
+      ],
       "external_secret_values_included": false,
       "provider_callbacks_verified": false
     },
@@ -2951,12 +2966,18 @@
       "routes": [],
       "variable_names": [
         "ENVIRONMENT",
+        "QA_SEED_ENABLED",
         "UNIFIED_WORKSPACE_ENABLED",
         "WORKSPACE_DUAL_READ_ENABLED"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
-      "d1_jurisdictions": [],
+      "d1_jurisdictions": [
+        {
+          "binding": "PLATFORM_DB",
+          "jurisdiction": null
+        }
+      ],
       "external_secret_values_included": false,
       "provider_callbacks_verified": false
     },
@@ -3025,7 +3046,8 @@
       "variable_names": [
         "BUILDER_DASHBOARD_URL",
         "ENVIRONMENT",
-        "JWT_EXPIRY_SECONDS"
+        "JWT_EXPIRY_SECONDS",
+        "QA_SEED_ENABLED"
       ],
       "endpoint_variables": [
         {
@@ -3054,7 +3076,8 @@
       "variable_names": [
         "BUILDER_DASHBOARD_URL",
         "ENVIRONMENT",
-        "JWT_EXPIRY_SECONDS"
+        "JWT_EXPIRY_SECONDS",
+        "QA_SEED_ENABLED"
       ],
       "endpoint_variables": [
         {
@@ -3082,10 +3105,12 @@
       "routes": [],
       "variable_names": [
         "ALLOW_DEV_CHECKOUTS",
+        "CREDIT_WALLET_ENABLED",
         "ENVIRONMENT",
         "MANAGED_LIMITS_COMPOSED_ENABLED",
         "MANAGED_OFFERINGS_ENABLED",
-        "PLATFORM_APEX"
+        "PLATFORM_APEX",
+        "QA_SEED_ENABLED"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
@@ -3106,10 +3131,12 @@
       "routes": [],
       "variable_names": [
         "ALLOW_DEV_CHECKOUTS",
+        "CREDIT_WALLET_ENABLED",
         "ENVIRONMENT",
         "MANAGED_LIMITS_COMPOSED_ENABLED",
         "MANAGED_OFFERINGS_ENABLED",
-        "PLATFORM_APEX"
+        "PLATFORM_APEX",
+        "QA_SEED_ENABLED"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
@@ -3315,10 +3342,7 @@
       "source": "workers/eval/wrangler.toml",
       "routes": [],
       "variable_names": [
-        "ENVIRONMENT",
-        "EVAL_JUDGE_MODEL",
-        "NAELAO_ACCOUNT_ID",
-        "NAELAO_GATEWAY_ID"
+        "ENVIRONMENT"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
@@ -3338,10 +3362,7 @@
       "source": "workers/eval/wrangler.toml",
       "routes": [],
       "variable_names": [
-        "ENVIRONMENT",
-        "EVAL_JUDGE_MODEL",
-        "NAELAO_ACCOUNT_ID",
-        "NAELAO_GATEWAY_ID"
+        "ENVIRONMENT"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
@@ -3366,6 +3387,7 @@
         "KNOWLEDGE_RESPONSE_CACHE_ENABLED",
         "KNOWLEDGE_WEBSITE_CRAWL_ENABLED",
         "KNOWLEDGE_WEBSITE_REFRESH_SCHEDULE_ENABLED",
+        "QA_SEED_ENABLED",
         "RETRIEVAL_CONFIDENCE_THRESHOLD",
         "RETRIEVAL_POLICY_VERSION"
       ],
@@ -3392,6 +3414,7 @@
         "KNOWLEDGE_RESPONSE_CACHE_ENABLED",
         "KNOWLEDGE_WEBSITE_CRAWL_ENABLED",
         "KNOWLEDGE_WEBSITE_REFRESH_SCHEDULE_ENABLED",
+        "QA_SEED_ENABLED",
         "RETRIEVAL_CONFIDENCE_THRESHOLD",
         "RETRIEVAL_POLICY_VERSION"
       ],
@@ -3783,52 +3806,6 @@
       "provider_callbacks_verified": false
     },
     {
-      "worker": "naelao-security-gateway",
-      "environment": "production",
-      "worker_target": "naelao-security-gateway-production",
-      "source": "workers/security-gateway/wrangler.toml",
-      "routes": [],
-      "variable_names": [
-        "ENVIRONMENT",
-        "RATE_LIMIT_AUTH",
-        "RATE_LIMIT_GLOBAL",
-        "RATE_LIMIT_TENANT"
-      ],
-      "endpoint_variables": [],
-      "jurisdiction": null,
-      "d1_jurisdictions": [
-        {
-          "binding": "PLATFORM_DB",
-          "jurisdiction": null
-        }
-      ],
-      "external_secret_values_included": false,
-      "provider_callbacks_verified": false
-    },
-    {
-      "worker": "naelao-security-gateway",
-      "environment": "staging",
-      "worker_target": "naelao-security-gateway-staging",
-      "source": "workers/security-gateway/wrangler.toml",
-      "routes": [],
-      "variable_names": [
-        "ENVIRONMENT",
-        "RATE_LIMIT_AUTH",
-        "RATE_LIMIT_GLOBAL",
-        "RATE_LIMIT_TENANT"
-      ],
-      "endpoint_variables": [],
-      "jurisdiction": null,
-      "d1_jurisdictions": [
-        {
-          "binding": "PLATFORM_DB",
-          "jurisdiction": null
-        }
-      ],
-      "external_secret_values_included": false,
-      "provider_callbacks_verified": false
-    },
-    {
       "worker": "naelao-spaces",
       "environment": "production",
       "worker_target": "naelao-spaces-production",
@@ -3842,11 +3819,13 @@
         "PLATFORM_OPERATOR_ORG_IDS",
         "PRODUCT_SHELL_URL",
         "PROJECT_MEMORY_RETENTION_ENABLED",
+        "QA_SEED_ENABLED",
         "SUBSPACE_RESOURCE_LINKS_ENABLED",
         "TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED",
         "TEMPLATE_RUNTIME_PROFILE_ENABLED",
         "UNIFIED_WORKSPACE_ENABLED",
-        "WORKSPACE_DUAL_READ_ENABLED"
+        "WORKSPACE_DUAL_READ_ENABLED",
+        "WORKSPACE_VERSIONS_ENABLED"
       ],
       "endpoint_variables": [
         {
@@ -3880,11 +3859,13 @@
         "PLATFORM_OPERATOR_ORG_IDS",
         "PRODUCT_SHELL_URL",
         "PROJECT_MEMORY_RETENTION_ENABLED",
+        "QA_SEED_ENABLED",
         "SUBSPACE_RESOURCE_LINKS_ENABLED",
         "TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED",
         "TEMPLATE_RUNTIME_PROFILE_ENABLED",
         "UNIFIED_WORKSPACE_ENABLED",
-        "WORKSPACE_DUAL_READ_ENABLED"
+        "WORKSPACE_DUAL_READ_ENABLED",
+        "WORKSPACE_VERSIONS_ENABLED"
       ],
       "endpoint_variables": [
         {
@@ -4161,6 +4142,18 @@
     {
       "kind": "durable_object",
       "environment": "production",
+      "id_or_name": "BrowserAdmissionDO",
+      "status": "unverified"
+    },
+    {
+      "kind": "durable_object",
+      "environment": "production",
+      "id_or_name": "BrowserLiveIndexDO",
+      "status": "unverified"
+    },
+    {
+      "kind": "durable_object",
+      "environment": "production",
       "id_or_name": "BrowserSessionDO",
       "status": "unverified"
     },
@@ -4221,6 +4214,12 @@
     {
       "kind": "durable_object",
       "environment": "production",
+      "id_or_name": "McpSessionDO",
+      "status": "unverified"
+    },
+    {
+      "kind": "durable_object",
+      "environment": "production",
       "id_or_name": "MicroAppDO",
       "status": "unverified"
     },
@@ -4246,12 +4245,6 @@
       "kind": "durable_object",
       "environment": "production",
       "id_or_name": "RateLimitDO",
-      "status": "unverified"
-    },
-    {
-      "kind": "durable_object",
-      "environment": "production",
-      "id_or_name": "RateLimiterDO",
       "status": "unverified"
     },
     {
@@ -4329,6 +4322,18 @@
     {
       "kind": "durable_object",
       "environment": "staging",
+      "id_or_name": "BrowserAdmissionDO",
+      "status": "unverified"
+    },
+    {
+      "kind": "durable_object",
+      "environment": "staging",
+      "id_or_name": "BrowserLiveIndexDO",
+      "status": "unverified"
+    },
+    {
+      "kind": "durable_object",
+      "environment": "staging",
       "id_or_name": "BrowserSessionDO",
       "status": "unverified"
     },
@@ -4389,6 +4394,12 @@
     {
       "kind": "durable_object",
       "environment": "staging",
+      "id_or_name": "McpSessionDO",
+      "status": "unverified"
+    },
+    {
+      "kind": "durable_object",
+      "environment": "staging",
       "id_or_name": "MicroAppDO",
       "status": "unverified"
     },
@@ -4414,12 +4425,6 @@
       "kind": "durable_object",
       "environment": "staging",
       "id_or_name": "RateLimitDO",
-      "status": "unverified"
-    },
-    {
-      "kind": "durable_object",
-      "environment": "staging",
-      "id_or_name": "RateLimiterDO",
       "status": "unverified"
     },
     {
@@ -4557,19 +4562,31 @@
     {
       "kind": "kv",
       "environment": "staging",
+      "id_or_name": "30b5b2248a9c4c229d36bcc84e1cb075",
+      "status": "unverified"
+    },
+    {
+      "kind": "kv",
+      "environment": "staging",
+      "id_or_name": "33d4bd6602894a41bedd549451c89ee9",
+      "status": "unverified"
+    },
+    {
+      "kind": "kv",
+      "environment": "staging",
       "id_or_name": "34acfb8a3e284e259621875f84d14305",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "a78d9110ded54333a14675118d41feeb",
+      "id_or_name": "756ae0a378804bc780f49298222fe321",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "b8ed0ae7ea424306acfd920a2f12dcb2",
+      "id_or_name": "8518d70c431d4860a717e54107067581",
       "status": "unverified"
     },
     {
@@ -4587,43 +4604,25 @@
     {
       "kind": "kv",
       "environment": "staging",
+      "id_or_name": "a78d9110ded54333a14675118d41feeb",
+      "status": "unverified"
+    },
+    {
+      "kind": "kv",
+      "environment": "staging",
+      "id_or_name": "b8ed0ae7ea424306acfd920a2f12dcb2",
+      "status": "unverified"
+    },
+    {
+      "kind": "kv",
+      "environment": "staging",
       "id_or_name": "c9cb3a62737b4daca7ac16e488272da2",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "756ae0a378804bc780f49298222fe321",
-      "status": "unverified"
-    },
-    {
-      "kind": "kv",
-      "environment": "staging",
-      "id_or_name": "33d4bd6602894a41bedd549451c89ee9",
-      "status": "unverified"
-    },
-    {
-      "kind": "kv",
-      "environment": "staging",
-      "id_or_name": "30b5b2248a9c4c229d36bcc84e1cb075",
-      "status": "unverified"
-    },
-    {
-      "kind": "kv",
-      "environment": "staging",
       "id_or_name": "f544c7d6279f4d3bb5c3af5e29789856",
-      "status": "unverified"
-    },
-    {
-      "kind": "kv",
-      "environment": "staging",
-      "id_or_name": "8518d70c431d4860a717e54107067581",
-      "status": "unverified"
-    },
-    {
-      "kind": "queue",
-      "environment": "production",
-      "id_or_name": "naelao-agent-ticks-dlq-production",
       "status": "unverified"
     },
     {
@@ -4641,19 +4640,7 @@
     {
       "kind": "queue",
       "environment": "production",
-      "id_or_name": "naelao-billing-events-dlq-production",
-      "status": "unverified"
-    },
-    {
-      "kind": "queue",
-      "environment": "production",
       "id_or_name": "naelao-billing-events-production",
-      "status": "unverified"
-    },
-    {
-      "kind": "queue",
-      "environment": "production",
-      "id_or_name": "naelao-channel-sessions-dlq",
       "status": "unverified"
     },
     {
@@ -4666,12 +4653,6 @@
       "kind": "queue",
       "environment": "production",
       "id_or_name": "naelao-dlq-production",
-      "status": "unverified"
-    },
-    {
-      "kind": "queue",
-      "environment": "production",
-      "id_or_name": "naelao-events-dlq-production",
       "status": "unverified"
     },
     {
@@ -4695,19 +4676,7 @@
     {
       "kind": "queue",
       "environment": "production",
-      "id_or_name": "naelao-provisioning-dlq-production",
-      "status": "unverified"
-    },
-    {
-      "kind": "queue",
-      "environment": "production",
       "id_or_name": "naelao-provisioning-queue-production",
-      "status": "unverified"
-    },
-    {
-      "kind": "queue",
-      "environment": "staging",
-      "id_or_name": "naelao-agent-ticks-dlq-staging",
       "status": "unverified"
     },
     {
@@ -4725,19 +4694,7 @@
     {
       "kind": "queue",
       "environment": "staging",
-      "id_or_name": "naelao-billing-events-dlq-staging",
-      "status": "unverified"
-    },
-    {
-      "kind": "queue",
-      "environment": "staging",
       "id_or_name": "naelao-billing-events-staging",
-      "status": "unverified"
-    },
-    {
-      "kind": "queue",
-      "environment": "staging",
-      "id_or_name": "naelao-channel-sessions-dlq-staging",
       "status": "unverified"
     },
     {
@@ -4750,12 +4707,6 @@
       "kind": "queue",
       "environment": "staging",
       "id_or_name": "naelao-dlq-staging",
-      "status": "unverified"
-    },
-    {
-      "kind": "queue",
-      "environment": "staging",
-      "id_or_name": "naelao-events-dlq-staging",
       "status": "unverified"
     },
     {
@@ -4774,12 +4725,6 @@
       "kind": "queue",
       "environment": "staging",
       "id_or_name": "naelao-notifications-queue-staging",
-      "status": "unverified"
-    },
-    {
-      "kind": "queue",
-      "environment": "staging",
-      "id_or_name": "naelao-provisioning-dlq-staging",
       "status": "unverified"
     },
     {

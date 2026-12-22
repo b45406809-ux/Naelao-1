@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "source": "regex over workers/{admin,agentport,agents,analytics,artifact,assistant,auth,billing,browser,connector-gumroad,connector-whop,credentials,email,eval,knowledge,marketplace,mcp-hub,notifications,portal-router,provisioner,router,sandboxes,security-gateway,spaces,sweeper,synthetics,threads,workflows,ws-gateway}/src non-test .ts: <var>.<method>(\"/path\")",
+    "source": "regex over workers/{admin,agentport,agents,analytics,artifact,assistant,auth,billing,browser,connector-gumroad,connector-whop,credentials,email,eval,knowledge,marketplace,mcp-hub,notifications,portal-router,provisioner,router,sandboxes,spaces,sweeper,synthetics,threads,workflows,ws-gateway}/src non-test .ts: <var>.<method>(\"/path\")",
     "counts": {
       "admin": 13,
       "agentport": 68,
@@ -24,7 +24,6 @@
       "provisioner": 1,
       "router": 99,
       "sandboxes": 34,
-      "security-gateway": 1,
       "spaces": 403,
       "sweeper": 0,
       "synthetics": 0,
@@ -32,7 +31,7 @@
       "workflows": 0,
       "ws-gateway": 0
     },
-    "total": 1090,
+    "total": 1089,
     "limitations": ["manual pathname dispatch (non-Hono) is listed separately under manual_dispatch (method unknown)","dynamic paths (loops over arrays, template strings) are not captured","mount prefixes resolved heuristically (in-file router var or imported router file)","middleware chain, principal, rate-limit key, upstream and public-router reachability are not derived (NQA05)"],
     "hints_are_heuristic": true
   },
@@ -242,7 +241,6 @@
     {"worker":"router","kind":"exact","path":"/login/status","file":"workers/router/src/RateLimitDO.ts","line":76},
     {"worker":"router","kind":"exact","path":"/login/success","file":"workers/router/src/RateLimitDO.ts","line":94},
     {"worker":"router","kind":"exact","path":"/reset","file":"workers/router/src/RateLimitDO.ts","line":168},
-    {"worker":"security-gateway","kind":"prefix","path":"/v1/auth/","file":"workers/security-gateway/src/index.ts","line":106},
     {"worker":"spaces","kind":"prefix","path":"/","file":"workers/spaces/src/workspace-compat.ts","line":25},
     {"worker":"spaces","kind":"exact","path":"/acquire","file":"workers/spaces/src/do/LockDO.ts","line":58},
     {"worker":"spaces","kind":"exact","path":"/agent-activity","file":"workers/spaces/src/do/SpaceDO.ts","line":8001},
@@ -1189,7 +1187,6 @@
     {"worker":"sandboxes","method":"GET","path":"/sandbox-workspace-blobs/:blobId","router_var":"app","file":"workers/sandboxes/src/index.ts","line":966,"hints":[]},
     {"worker":"sandboxes","method":"GET","path":"/templates","router_var":"app","file":"workers/sandboxes/src/index.ts","line":154,"hints":[]},
     {"worker":"sandboxes","method":"GET","path":"/usage","router_var":"app","file":"workers/sandboxes/src/index.ts","line":495,"hints":[]},
-    {"worker":"security-gateway","method":"ALL","path":"*","router_var":"app","file":"workers/security-gateway/src/index.ts","line":80,"hints":[]},
     {"worker":"spaces","method":"GET","path":"/builder/api-keys","router_var":"app","file":"workers/spaces/src/builder-routes.ts","line":168,"hints":[]},
     {"worker":"spaces","method":"POST","path":"/builder/api-keys","router_var":"app","file":"workers/spaces/src/builder-routes.ts","line":144,"hints":[]},
     {"worker":"spaces","method":"DELETE","path":"/builder/api-keys/:id","router_var":"app","file":"workers/spaces/src/builder-routes.ts","line":177,"hints":[]},

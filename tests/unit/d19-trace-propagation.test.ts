@@ -185,7 +185,6 @@ const BASELINE: Record<string, number> = {
   "workers/sandboxes/src/agent37-agentport-reconciliation.ts": 1,
   "workers/sandboxes/src/agent37-agentport.ts": 1,
   "workers/sandboxes/src/index.ts": 3,
-  "workers/security-gateway/src/index.ts": 1,
   "workers/spaces/src/assistant-communication-erasure.ts": 1,
   "workers/spaces/src/do/SpaceDO.ts": 12,
   "workers/spaces/src/extension-storage-usage.ts": 1,

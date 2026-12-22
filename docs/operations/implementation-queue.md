@@ -1,5 +1,7 @@
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
+> **NOTICE — owner to-do when the waves are done (owner ruling 2026-12-22).** Staging runs on broad credentials until then. Before any production rollout, make one narrow token per job and swap it in: (1) Cloudflare token with only Account Analytics: Read, as GitHub secret `CF_ANALYTICS_API_TOKEN`, used by the `workflows` worker instead of the account-wide `CF_API_TOKEN` (D14-18, `.github/workflows/deploy.yml` secret sync; overwrite the copy already on `naelao-workflows-staging`); (2) add every other scoped token or OAuth client found while closing later waves to this list.
+
 | Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
@@ -4270,4 +4272,6 @@ Prepared an isolated branch `codex/w2-d01-review` from exact fetched base `3e773
 - Staging checks still open: D15-03, D15-04 (two browsers), D01.W7, D14-04/05.
 - D14-14 (2026-12-22): closed. Space limits (`space_action_limits`, migration 0359) on payment size, recipients, email domains, messages per day and quiet hours, checked in the loop gate before any approval; loosening needs the owner's confirmation and is recorded. Ruling: limits are per Space, not per bot yet — one place to set them first — cost if wrong: a bot that needs its own cap waits. Ruling: compound shell commands that send or pay are refused while such a limit is set — their recipients and amounts cannot be read — cost if wrong: a legitimate script has to be split.
 - D15-10 (2026-12-22): one-file restore built (timeline button, admin only, checked publication, concurrent change wins); history and restore added to the router's product-user allowlist, which history never had. Partial: `UNIFIED_WORKSPACE_ENABLED` is "false" in every environment, so restore answers 423 and no staging run is possible yet. Ruling: not flipping that flag on staging for this leaf — it moves every staging project's writes to the coordinator — cost if wrong: the staging proof waits.
+- D14-17 (2026-12-22, owner ruling): deleted `workers/security-gateway` and `inspectAutomationCircuit` (code, tests, deploy lists, resource map); `signGatekeeperToken` kept. Nothing was deleted in Cloudflare.
+- Owner inputs (2026-12-22): AgentMail credential for `api.agentmail.to` saved on the session environment; use it for staging test mail to our own inbox. Next: second verified staging account.
 

@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 435,
+    "rows": 423,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -336,18 +336,6 @@
     {"worker":"sandboxes","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
     {"worker":"sandboxes","scope":"top-level","kind":"var","name":"DATA_JURISDICTION","class":"public","value":"global"},
     {"worker":"sandboxes","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
-    {"worker":"security-gateway","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
-    {"worker":"security-gateway","scope":"production","kind":"var","name":"RATE_LIMIT_AUTH","class":"public","value":"10"},
-    {"worker":"security-gateway","scope":"production","kind":"var","name":"RATE_LIMIT_GLOBAL","class":"public","value":"1000"},
-    {"worker":"security-gateway","scope":"production","kind":"var","name":"RATE_LIMIT_TENANT","class":"public","value":"500"},
-    {"worker":"security-gateway","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
-    {"worker":"security-gateway","scope":"staging","kind":"var","name":"RATE_LIMIT_AUTH","class":"public","value":"10"},
-    {"worker":"security-gateway","scope":"staging","kind":"var","name":"RATE_LIMIT_GLOBAL","class":"public","value":"1000"},
-    {"worker":"security-gateway","scope":"staging","kind":"var","name":"RATE_LIMIT_TENANT","class":"public","value":"500"},
-    {"worker":"security-gateway","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
-    {"worker":"security-gateway","scope":"top-level","kind":"var","name":"RATE_LIMIT_AUTH","class":"public","value":"10"},
-    {"worker":"security-gateway","scope":"top-level","kind":"var","name":"RATE_LIMIT_GLOBAL","class":"public","value":"1000"},
-    {"worker":"security-gateway","scope":"top-level","kind":"var","name":"RATE_LIMIT_TENANT","class":"public","value":"500"},
     {"worker":"spaces","scope":"any","kind":"secret_candidate","name":"APPLICATION_HOST_SUFFIX","optional":true,"source":"Env interface (heuristic): workers/spaces/src/index.ts:129"},
     {"worker":"spaces","scope":"any","kind":"secret_candidate","name":"DYNAMIC_PAGE_HOST_SUFFIX","optional":true,"source":"Env interface (heuristic): workers/spaces/src/index.ts:129"},
     {"worker":"spaces","scope":"any","kind":"secret_candidate","name":"OPENROUTER_API_KEY","optional":true,"source":"Env interface (heuristic): workers/spaces/src/index.ts:129"},

@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 636,
+    "rows": 629,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -635,13 +635,6 @@
     {"worker":"sandboxes","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
     {"worker":"sandboxes","scope":"top-level","kind":"service","binding":"AGENTPORT_WORKER","target":"agentport-api"},
     {"worker":"sandboxes","scope":"top-level","kind":"service","binding":"AGENTS_WORKER","target":"naelao-agents"},
-    {"worker":"security-gateway","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"database_id_set":true}},
-    {"worker":"security-gateway","scope":"production","kind":"durable_object","binding":"RATE_LIMITER","target":"RateLimiterDO","detail":{"script_name":"naelao-security-gateway-production"}},
-    {"worker":"security-gateway","scope":"staging","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-staging","detail":{"database_id_set":true}},
-    {"worker":"security-gateway","scope":"staging","kind":"durable_object","binding":"RATE_LIMITER","target":"RateLimiterDO","detail":{"script_name":"naelao-security-gateway-staging"}},
-    {"worker":"security-gateway","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"database_id_set":true}},
-    {"worker":"security-gateway","scope":"top-level","kind":"do_migration","binding":"v1","target":null,"detail":{"new_sqlite_classes":["RateLimiterDO"]}},
-    {"worker":"security-gateway","scope":"top-level","kind":"durable_object","binding":"RATE_LIMITER","target":"RateLimiterDO","detail":{"script_name":"naelao-security-gateway"}},
     {"worker":"spaces","scope":"production","kind":"analytics_engine","binding":"ANALYTICS","target":"naelao_agent_events"},
     {"worker":"spaces","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
     {"worker":"spaces","scope":"production","kind":"durable_object","binding":"BUILDER_ACCOUNT_DO","target":"BuilderAccountDO"},

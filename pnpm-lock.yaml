@@ -1483,31 +1483,6 @@ importers:
         specifier: '*'
         version: 4.149.0(@cloudflare/workers-types@5.20261006.1)(@types/node@26.0.0)
 
-  workers/security-gateway:
-    dependencies:
-      '@naelao/http':
-        specifier: workspace:*
-        version: link:../../packages/http
-      '@naelao/security':
-        specifier: workspace:*
-        version: link:../../packages/security
-      '@naelao/types':
-        specifier: workspace:*
-        version: link:../../packages/types
-      hono:
-        specifier: ^4.6.0
-        version: 4.12.27
-    devDependencies:
-      '@cloudflare/workers-types':
-        specifier: ^4.20241205.0
-        version: 4.20260623.1
-      typescript:
-        specifier: ^5.6.3
-        version: 5.9.3
-      wrangler:
-        specifier: ^3.91.0
-        version: 3.114.17(@cloudflare/workers-types@4.20260623.1)(@types/node@26.0.0)
-
   workers/spaces:
     dependencies:
       '@naelao/agent-sdk':

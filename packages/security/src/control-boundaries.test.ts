@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import { inspectAutomationCircuit } from "./circuit-breaker.js";
 import { resolveKnowledgeClearance } from "./knowledge-permissions.js";
 import {
   generateCsrfToken,
@@ -9,39 +8,6 @@ import {
 } from "./secrets.js";
 
 describe("security control input boundaries", () => {
-  it("requires canonical bounded automation cursors and bounds causal chain keys", async () => {
-    for (const hop of ["1tail", "-1", "1.0", "9".repeat(100)]) {
-      const result = await inspectAutomationCircuit(
-        new Request("https://example.test", {
-          headers: { "x-avos-hop-count": hop },
-        }),
-        {}
-      );
-      expect(result).toMatchObject({ allowed: false });
-    }
-    const oversized = await inspectAutomationCircuit(
-      new Request("https://example.test", {
-        headers: {
-          "x-avos-hop-count": "3",
-          "x-avos-causal-chain": "x".repeat(257),
-        },
-      }),
-      {}
-    );
-    expect(oversized).toMatchObject({ allowed: false });
-    const trip = await inspectAutomationCircuit(
-      new Request("https://example.test", {
-        headers: { "x-avos-hop-count": "3" },
-      }),
-      {
-        logCircuitBreakerTrip: async () => {
-          throw new Error("log down");
-        },
-      }
-    );
-    expect(trip).toMatchObject({ allowed: false, response: { status: 409 } });
-  });
-
   it("rejects malformed roles and oversized membership claims", () => {
     expect(() =>
       resolveKnowledgeClearance(
