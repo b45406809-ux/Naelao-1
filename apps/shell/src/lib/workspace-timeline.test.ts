@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { historyIsPartial, timelineRows, type WorkspaceHistoryPage } from "./workspace-timeline";
+import { historyIsPartial, timelineRows, type WorkspaceHistoryPage, currentHash, restorable } from "./workspace-timeline";
 
 const page: WorkspaceHistoryPage = {
   branch: "main",
@@ -30,5 +30,17 @@ describe("workspace file timeline", () => {
     expect(historyIsPartial({ ...page, history_truncated: true, resetRequired: true })).toBe(true);
     expect(historyIsPartial({ ...page, hasMore: true })).toBe(true);
     expect(historyIsPartial(page)).toBe(false);
+  });
+});
+
+describe("restoring a version", () => {
+  const page = { branch: "main", path: "a", headRevision: 3, cursor: 3, hasMore: false, versions: [
+    { revision: 1, updatedAt: "", sha256: "old", deleted: false }, { revision: 2, updatedAt: "", sha256: "new", deleted: false },
+  ] };
+  it("offers only content that differs from the current file", () => {
+    expect(currentHash(page)).toBe("new");
+    expect(restorable(page, 1)).toBe(true);
+    expect(restorable(page, 2)).toBe(false);
+    expect(currentHash({ ...page, versions: [...page.versions, { revision: 3, updatedAt: "", deleted: true }] })).toBeNull();
   });
 });

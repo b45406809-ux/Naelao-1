@@ -884,6 +884,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // agent wrote to R2. Identity here, real per-project ACL (requireSpaceMembership) on the
   // spaces worker. Read-only GET only; the write side is the agent's, never end-user-reachable.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/workspace\/files(\/.*)?$/,
+  // D15-10 file history (member) and restoring one file (admin), both enforced on the spaces worker.
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/workspace\/history(?:\/restore)?$/,
   // Visual workflow plan drafts are owner/admin writes; Spaces validates and compiles them.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/workflows\/plan$/,
   // Signed project-extension install/rollback/release management. These patterns only establish

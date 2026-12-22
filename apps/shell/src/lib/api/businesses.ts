@@ -546,6 +546,12 @@ export async function listWorkspaceFileHistory(spaceId: string, projectId: strin
   if (opts.limit !== undefined) query.set("limit", String(opts.limit));
   return apiFetch<import("../workspace-timeline").WorkspaceHistoryPage>(`/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/workspace/history?${query.toString()}`, { session, cache: "no-store" });
 }
+export async function restoreWorkspaceFile(spaceId: string, projectId: string, session: SessionCredentials, input: { path: string; revision: number; expectedHash: string | null }): Promise<void> {
+  await apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/workspace/history/restore`, {
+    method: "POST", session, body: JSON.stringify({ ...input, confirm: true, restoreId: crypto.randomUUID() }),
+  });
+}
+
 export async function listWorkspaceFiles(spaceId: string, projectId: string, session: SessionCredentials): Promise<WorkspaceFile[]> {
   const res = await apiFetch<{ data: WorkspaceFile[] }>(`/v1/spaces/${spaceId}/projects/${projectId}/workspace/files`, { session });
   return res.data ?? [];

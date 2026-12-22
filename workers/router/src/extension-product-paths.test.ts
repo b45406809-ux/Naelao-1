@@ -413,3 +413,12 @@ describe("Space action limits", () => {
     expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test("/spaces/s/action-limits/other"))).toBe(false);
   });
 });
+
+describe("workspace history", () => {
+  it("is reachable with a product session for history and restore only", () => {
+    const reachable = (path: string) => PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path));
+    expect(reachable("/spaces/s/projects/p/workspace/history")).toBe(true);
+    expect(reachable("/spaces/s/projects/p/workspace/history/restore")).toBe(true);
+    expect(reachable("/spaces/s/projects/p/workspace/restore")).toBe(false);
+  });
+});

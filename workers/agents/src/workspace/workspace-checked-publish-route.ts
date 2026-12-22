@@ -49,3 +49,40 @@ export async function handleWorkspaceCheckedPublish(request: Request, env: Env):
     await workspaceCoordinatorRequest(env, scope, "/v1/close", { body: { sessionId, runtimeId } }).catch(() => undefined);
   }
 }
+
+/**
+ * D15.M1.6, one file: publishes the content a file had at an earlier revision as a new revision, through the same
+ * checked publication as any other edit. History is never rewritten, and `expectedHash` (the content the person
+ * was looking at) makes a concurrent change win over the restore.
+ */
+export async function handleWorkspaceFileRestore(request: Request, env: Env): Promise<Response> {
+  const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
+  const token = request.headers.get("x-naelao-internal-token") ?? "";
+  if (!tenantId || !env.PLATFORM_SECRET || !await verifyInternalToken(token || undefined, tenantId, env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
+  if (env.UNIFIED_WORKSPACE_ENABLED !== "true") return Response.json({ error_code: "workspace_global_kill_switch_active" }, { status: 423 });
+  let body: { scope?: unknown; actorId?: unknown; path?: unknown; revision?: unknown; expectedHash?: unknown; idempotencyKey?: unknown };
+  try { body = JSON.parse(await readBoundedRequestText(request, 8 * 1024)) as typeof body; }
+  catch { return Response.json({ error_code: "invalid_workspace_restore_request" }, { status: 400 }); }
+  if (!validateWorkspaceScope(body.scope) || body.scope.tenantId !== tenantId || typeof body.path !== "string" || !validateWorkspacePath(body.path) ||
+      !Number.isSafeInteger(body.revision) || Number(body.revision) < 1) {
+    return Response.json({ error_code: "invalid_workspace_restore_request" }, { status: 400 });
+  }
+  const query = new URLSearchParams({ branch: "main", revision: String(body.revision), path: body.path });
+  const read = await workspaceCoordinatorRequest(env, body.scope, `/v1/read?${query.toString()}`, { method: "GET" });
+  if (!read.ok) return new Response(read.body, { status: read.status, headers: { "content-type": "application/json" } });
+  const { entries } = await read.json() as { entries?: Array<{ path: string; sha256: string; objectKey: string; contentType?: string }> };
+  const entry = entries?.find(item => item.path === body.path);
+  if (!entry) return Response.json({ error_code: "workspace_file_not_in_revision" }, { status: 404 });
+  const object = await env.SCRIPTS_R2?.get(entry.objectKey);
+  if (!object) return Response.json({ error_code: "workspace_content_unavailable" }, { status: 503 });
+  const bytes = new Uint8Array(await object.arrayBuffer());
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), byte => byte.toString(16).padStart(2, "0")).join("");
+  if (digest !== entry.sha256) return Response.json({ error_code: "workspace_content_corrupt" }, { status: 503 });
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  return handleWorkspaceCheckedPublish(new Request(request.url, {
+    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token },
+    body: JSON.stringify({ scope: body.scope, actorId: body.actorId, path: body.path, expectedHash: body.expectedHash, contentBase64: btoa(binary),
+      ...(entry.contentType ? { contentType: entry.contentType } : {}), idempotencyKey: body.idempotencyKey }),
+  }), env);
+}

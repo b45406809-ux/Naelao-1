@@ -3,18 +3,16 @@
     "defect": "D-028",
     "generated_by": "tests/contract/helpers/d028-triage.ts (static analysis; regenerate with UPDATE_D028=1)",
     "note": "Heuristic. `likely_bug` = downstream spaces/agents declares an end-user member floor but the router allowlist (PRODUCT_END_USER_PATH_PATTERNS) does not list the path. `likely_owner_only` = admin/owner floor, explicit router gate, or no end-user floor at all. Verify against the shell UI that calls it before changing the allowlist.",
-    "unique_paths": 91,
-    "call_sites": 112,
+    "unique_paths": 90,
+    "call_sites": 111,
     "by_triage": {
       "likely_owner_only": 72,
-      "unknown": 18,
-      "likely_bug": 1
+      "unknown": 18
     },
     "by_principal": {
       "owner_jwt_default": 58,
       "unknown": 18,
-      "end_user_admin": 14,
-      "end_user_member": 1
+      "end_user_admin": 14
     }
   },
   "paths": {
@@ -266,7 +264,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/businesses.ts:587",
+        "apps/shell/src/lib/api/businesses.ts:593",
         "apps/shell/src/lib/api/core.ts:263",
         "apps/shell/src/lib/api/spaces.ts:158",
         "apps/shell/src/lib/api/threads.ts:116",
@@ -1487,29 +1485,6 @@
       "triage": "unknown",
       "basis": "exported API wrapper managedRuntimeProfilePath has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
-    "/v1/spaces/:p/projects/:p/workspace/history": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_member",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "GET": "member"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/businesses.ts:547"
-      ],
-      "shell_functions": [
-        "listWorkspaceFileHistory"
-      ],
-      "triage": "likely_bug",
-      "basis": "spaces requireSpaceMembership floors {\"GET\":\"member\"} on /spaces/:spaceId/projects/:projectId/workspace/history: designed for end-user members, but the router allowlist rejects nps_ tokens here"
-    },
     "/v1/spaces/:p/scheduled-job-run-reconciliations": {
       "router_route_exists": true,
       "router_match": {
@@ -1717,7 +1692,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/businesses.ts:630"
+        "apps/shell/src/lib/api/businesses.ts:636"
       ],
       "shell_functions": [
         "listNamedTunnels"
@@ -1742,7 +1717,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/businesses.ts:637"
+        "apps/shell/src/lib/api/businesses.ts:643"
       ],
       "shell_functions": [
         "updateNamedTunnel"
@@ -1767,7 +1742,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/businesses.ts:634"
+        "apps/shell/src/lib/api/businesses.ts:640"
       ],
       "shell_functions": [
         "createTunnelEnrollment"

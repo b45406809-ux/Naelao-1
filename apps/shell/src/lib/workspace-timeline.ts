@@ -52,3 +52,16 @@ export function timelineRows(page: WorkspaceHistoryPage): TimelineRow[] {
 export function historyIsPartial(page: WorkspaceHistoryPage): boolean {
   return page.history_truncated === true || page.resetRequired === true || page.hasMore;
 }
+
+/** What the person is looking at now: the newest listed version's content, or null when it was deleted. */
+export function currentHash(page: WorkspaceHistoryPage): string | null {
+  const newest = [...page.versions].sort((a, b) => b.revision - a.revision)[0];
+  return newest && !newest.deleted ? newest.sha256 ?? null : null;
+}
+
+/** A version can be restored when it had content that differs from what is there now. */
+export function restorable(page: WorkspaceHistoryPage, revision: number): boolean {
+  const version = page.versions.find((item) => item.revision === revision);
+  return Boolean(version && !version.deleted && version.sha256 !== currentHash(page));
+}
+

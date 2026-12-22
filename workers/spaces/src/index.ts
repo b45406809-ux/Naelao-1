@@ -48,6 +48,7 @@ import { dispatchPendingSpaceMemberInvitationEmails, dispatchSpaceMemberInvitati
 import type { ProvisionMessage } from "./create-space.js";
 import { requireSpaceMembership, resolveEndUserSpaceRole } from "./space-auth.js";
 import { registerActionLimitRoutes } from "./routes/action-limits.js";
+import { traceparentFor, withTrace } from "@naelao/tracing";
 import { canAssignSubspaceMemberRole } from "./subspace-member-role.js";
 import { ALLOWED_MODELS, isAllowedModel, evaluatePlanModelAccess, isValidEffortLevel, priceExtensionResourceUnits, isKnownSttModel, isSttModelAllowedForPlan, MEDIA_MODEL_FIELDS, isValidMediaModel } from "@naelao/billing-core";
 import { registerProjectMcpRoutes } from "./routes/mcp.js";
@@ -7862,6 +7863,27 @@ app.get("/spaces/:spaceId/projects/:projectId/workspace/history", async (c) => {
       body: JSON.stringify({ scope, ...query }),
     })),
   });
+});
+// D15.M1.6: restore one file to how it was at an earlier revision. Admins only, and only through checked publication.
+app.use("/spaces/:spaceId/projects/:projectId/workspace/history/restore", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use("/spaces/:spaceId/projects/:projectId/workspace/history/restore", requireSpaceMembership({ POST: "admin" }));
+app.post("/spaces/:spaceId/projects/:projectId/workspace/history/restore", async (c) => {
+  const { spaceId, projectId } = c.req.param(), identity = getCallerIdentity(c);
+  if (c.env.WORKSPACE_VERSIONS_ENABLED !== "true") return c.json({ error_code: "workspace_versions_disabled" }, 404);
+  if (!identity.tenantId || !identity.userId || !c.env.AGENTS_WORKER) return c.json({ error_code: "workspace_restore_unavailable" }, 503);
+  let body: { path?: unknown; revision?: unknown; expectedHash?: unknown; restoreId?: unknown; confirm?: unknown };
+  try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 8 * 1024)) as typeof body; }
+  catch { return c.json({ error_code: "invalid_workspace_restore_request" }, 400); }
+  if (body?.confirm !== true || typeof body.restoreId !== "string") return c.json({ error_code: "invalid_workspace_restore_request" }, 400);
+  const access = await forwardToSpaceDO(await spaceDoStub(c.env, spaceId, identity.tenantId), `/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
+  if (!access.ok) return c.json({ error_code: access.status === 404 ? "project_not_found" : "project_forbidden" }, access.status === 404 ? 404 : 403);
+  const response = await withTrace(c.env.AGENTS_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request("http://agents-worker/internal/workspaces/file-restore", {
+    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
+      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
+    body: JSON.stringify({ scope: { tenantId: identity.tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" : "global" },
+      actorId: identity.userId, path: body.path, revision: body.revision, expectedHash: body.expectedHash, idempotencyKey: body.restoreId }),
+  }));
+  return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 });
 app.use("/spaces/:spaceId/projects/:projectId/workspace/files", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.use("/spaces/:spaceId/projects/:projectId/workspace/files", requireSpaceMembership({ GET: "member" }));
