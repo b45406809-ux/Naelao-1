@@ -137,3 +137,16 @@ describe("portal router host resolution and proxy contract", () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 });
+
+describe("portal content security policy", () => {
+  it("is set on pages, allows framing only for embeds, and leaves assets alone", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: Request) => new URL(input.url).pathname === "/app.js"
+      ? new Response("x", { headers: { "content-type": "text/javascript" } })
+      : new Response("<p></p>", { headers: { "content-type": "text/html; charset=utf-8" } })));
+    const policy = async (path: string) => (await worker.fetch(request("acme.naelao.app", path), env(), {} as ExecutionContext)).headers.get("content-security-policy");
+    expect(await policy("/about")).toContain("frame-ancestors 'self'");
+    expect(await policy("/embed/chat")).toContain("frame-ancestors *");
+    expect(await policy("/app.js")).toBeNull();
+    vi.unstubAllGlobals();
+  });
+});

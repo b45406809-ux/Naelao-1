@@ -297,7 +297,7 @@
     {"worker":"notifications","scope":"top-level","kind":"var","name":"EMAIL_REPLY_TO","class":"public","value":"owner@naelao.com"},
     {"worker":"notifications","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
     {"worker":"notifications","scope":"top-level","kind":"var","name":"RESEND_API_URL","class":"url","value":"https://api.resend.com"},
-    {"worker":"portal-router","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":false,"source":"Env interface (heuristic): workers/portal-router/src/index.ts:5"},
+    {"worker":"portal-router","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":false,"source":"Env interface (heuristic): workers/portal-router/src/index.ts:6"},
     {"worker":"portal-router","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
     {"worker":"portal-router","scope":"production","kind":"var","name":"PORTAL_APEX","class":"public","value":"naelao.app"},
     {"worker":"portal-router","scope":"production","kind":"var","name":"PORTAL_ORIGIN","class":"url","value":"https://portal.naelao.app"},

@@ -1,6 +1,7 @@
 // Portal Router — subdomain + custom-domain routing for Space end-user portals
 import { Hono, type Context } from "hono";
 import { errorResponse, requestId, readBoundedRequestText, RequestBodyTooLargeError, requireInternalHmac } from "@naelao/http";
+import { portalContentSecurityPolicy } from "./csp.js";
 
 interface Env {
   ENVIRONMENT: string;
@@ -205,7 +206,7 @@ async function resolvePortal(host: string, env: Env): Promise<DomainMapping | nu
 }
 
 /** Proxy the incoming request to the portal CF Pages origin with space context injected. */
-function proxyToPortal(c: Context<{ Bindings: Env }>, mapping: DomainMapping, host: string): Response | Promise<Response> {
+async function proxyToPortal(c: Context<{ Bindings: Env }>, mapping: DomainMapping, host: string): Promise<Response> {
   const originalUrl = new URL(c.req.url);
   const portalOrigin = new URL(c.env.PORTAL_ORIGIN);
   originalUrl.hostname = portalOrigin.hostname;
@@ -224,13 +225,18 @@ function proxyToPortal(c: Context<{ Bindings: Env }>, mapping: DomainMapping, ho
   upstreamHeaders.set("x-naelao-tenant-id", mapping.tenantId);
   upstreamHeaders.set("x-naelao-portal-host", host);
 
-  return fetch(new Request(originalUrl.toString(), {
+  const response = await fetch(new Request(originalUrl.toString(), {
     method: c.req.method,
     headers: upstreamHeaders,
     body: c.req.raw.body,
     // Portal redirects go back to the browser unchanged; the router never follows them upstream.
     redirect: "manual",
   }));
+  // D01.M3.1: every portal page leaves with the portal's content security policy.
+  if (!response.headers.get("content-type")?.toLowerCase().startsWith("text/html")) return response;
+  const page = new Response(response.body, response);
+  page.headers.set("Content-Security-Policy", portalContentSecurityPolicy({ embed: originalUrl.pathname.startsWith("/embed/") }));
+  return page;
 }
 
 // ALL /proxy — explicit product-portal ingress (kept for direct/rewritten routing).
