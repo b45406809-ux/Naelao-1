@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { mintInternalToken, verifyInternalToken } from "@naelao/http";
+import { mintInternalToken, verifyInternalRequest } from "@naelao/http";
 import spacesWorker from "./index.js";
 
 const secret = "phone-extension-settings-route-secret";
@@ -43,7 +43,7 @@ describe("internal phone extension settings handoff", () => {
       ["tenant_id", "tenant-a"], ["space_id", "space-a"], ["instance_id", "install-a"], ["expected_version", "1.0.0"],
       ["expected_artifact_sha256", "b".repeat(64)], ["settings_source", "active"], ["project_id", "project-a"],
     ]);
-    expect(await verifyInternalToken(h.forwarded[1]!.headers.get("x-naelao-internal-token") ?? undefined, "tenant-a", secret)).toBe(true);
+    expect(await verifyInternalRequest(h.forwarded[1]!.clone() as Request, "tenant-a", secret)).toBe(true);
   });
 
   it("forwards an exact published settings revision for a pinned public call", async () => {

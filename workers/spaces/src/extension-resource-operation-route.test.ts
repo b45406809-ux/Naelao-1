@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { mintInternalToken, verifyInternalToken } from "@naelao/http";
+import { mintInternalToken, verifyInternalRequest } from "@naelao/http";
 import worker from "./index.js";
 
 const secret = "extension-resource-lease-route-secret";
@@ -33,7 +33,7 @@ describe("internal workflow resource lease route", () => {
     expect(f.spaceDo.fetch).toHaveBeenCalledOnce();
     const forwarded = f.forwarded[0]!;
     expect(new URL(forwarded.url).pathname).toBe("/extension-resource-operation");
-    expect(await verifyInternalToken(forwarded.headers.get("x-naelao-internal-token") ?? undefined, "tenant-a", secret)).toBe(true);
+    expect(await verifyInternalRequest(forwarded.clone() as Request, "tenant-a", secret)).toBe(true);
     expect(await forwarded.json()).toEqual({ tenantId: "tenant-a", spaceId: "space-a", projectId: "project-a", instanceId: "install-a",
       requirementId: "knowledge_search", operationId: "search", resourceKind: "knowledge", gadgetId: "knowledge", table: "owner_docs",
       manifestSha256: "a".repeat(64), resourceSha256: "b".repeat(64), installationGeneration: 2, grantRevision: 3 });

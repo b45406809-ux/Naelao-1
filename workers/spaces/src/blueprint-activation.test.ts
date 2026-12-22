@@ -1,7 +1,7 @@
 import { validateBlueprintSetupSchema, type SpaceBlueprint } from "@naelao/agent-sdk";
 import { describe, expect, it } from "vitest";
 import worker, { blueprintRuntimeInstallability } from "./index.js";
-import { mintInternalToken, verifyInternalToken, verifyInternalRequest } from "@naelao/http";
+import { mintInternalToken, verifyInternalRequest } from "@naelao/http";
 import { previewBlueprintActivation } from "./blueprint-activation.js";
 import { certifyStateDeltaArtifact } from "@naelao/security";
 
@@ -182,7 +182,7 @@ describe("Space Template activation preview", () => {
       expect(url.searchParams.get("tenant_id")).toBe("tenant-lifecycle");
       expect(url.searchParams.get("space_id")).toBe("space-lifecycle");
       expect(url.searchParams.get("blueprint_id")).toBe("tpl-lifecycle");
-      expect(await verifyInternalToken(request.headers.get("x-naelao-internal-token"), "tenant-lifecycle", secret)).toBe(true);
+      expect(await verifyInternalRequest(request.clone() as Request, "tenant-lifecycle", secret)).toBe(true);
       return Response.json({ blueprint_id: "tpl-lifecycle", operation: "detach", lifecycle_state: "active" });
     } };
     const env = { PLATFORM_SECRET: secret,
@@ -378,7 +378,7 @@ describe("Space Template activation preview", () => {
       if (url.pathname !== "/template-setup-draft") return new Response("not found", { status: 404 });
       const item: { method: string; url: URL; body?: Record<string, unknown> } = { method: request.method, url };
       if (request.method === "PUT") {
-        expect(await verifyInternalToken(request.headers.get("x-naelao-internal-token"), "tenant-a", secret)).toBe(true);
+        expect(await verifyInternalRequest(request.clone() as Request, "tenant-a", secret)).toBe(true);
         expect(request.headers.get("x-naelao-role")).toBe("owner");
         item.body = await request.json() as Record<string, unknown>;
       }
@@ -423,7 +423,7 @@ describe("Space Template activation preview", () => {
       if (url.pathname === "/blueprints/instantiate") {
         instantiateCalls++;
         expect(request.headers.get("x-naelao-tenant-id")).toBe("tenant-a");
-        expect(await verifyInternalToken(request.headers.get("x-naelao-internal-token"), "tenant-a", secret)).toBe(true);
+        expect(await verifyInternalRequest(request.clone() as Request, "tenant-a", secret)).toBe(true);
         return Response.json({ projectIds: [], taskCount: 0, fileCount: 0 }, { status: 201 });
       }
       return new Response("not found", { status: 404 });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { mintInternalToken, verifyInternalToken } from "@naelao/http";
+import { mintInternalToken, verifyInternalRequest } from "@naelao/http";
 import spacesWorker from "../index.js";
 import type { Env } from "../index.js";
 
@@ -52,7 +52,7 @@ describe("publisher revocation receipt route", () => {
     expect(new URL(forwarded.url).searchParams.get("space_id")).toBe("space-a");
     expect(new URL(forwarded.url).searchParams.get("key_id")).toBe("a".repeat(64));
     expect(await forwarded.text()).toBe("");
-    expect(await verifyInternalToken(forwarded.headers.get("x-naelao-internal-token") ?? undefined, "tenant-a", secret)).toBe(true);
+    expect(await verifyInternalRequest(forwarded.clone() as Request, "tenant-a", secret)).toBe(true);
   });
 
   it("rejects requests that did not pass through the authenticated Router", async () => {

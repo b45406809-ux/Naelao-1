@@ -503,11 +503,11 @@ app.delete("/internal/tenant/:tenantId/spaces/:spaceId/data-erasure", async (c) 
 
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const token = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
-  const response = await stub.fetch(new Request("http://space-do/internal/data-erasure", {
+  const response = await stub.fetch(await signInternalRequest(new Request("http://space-do/internal/data-erasure", {
     method: "DELETE",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token },
     body: JSON.stringify({ tenant_id: tenantId, space_id: spaceId, request_id: body.request_id }),
-  }));
+  }), c.env.PLATFORM_SECRET));
   if (!response.ok) return response;
   const result = await response.json<{ erased?: unknown; tenant_id?: unknown; space_id?: unknown; request_id?: unknown; replayed?: unknown }>()
     .catch(() => ({} as { erased?: unknown; tenant_id?: unknown; space_id?: unknown; request_id?: unknown; replayed?: unknown }));
@@ -1299,10 +1299,10 @@ app.post("/internal/spaces/:spaceId/extension-resource-operation/:action", async
     manifestSha256: body.manifestSha256, resourceSha256: body.resourceSha256,
     installationGeneration: body.installationGeneration, grantRevision: body.grantRevision }
     : { tenantId, spaceId, projectId, instanceId, leaseId: body.leaseId };
-  const response = await stub.fetch(new Request(`http://space-do/extension-resource-operation${action === "release" ? "/release" : ""}`, {
+  const response = await stub.fetch(await signInternalRequest(new Request(`http://space-do/extension-resource-operation${action === "release" ? "/release" : ""}`, {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": internalToken },
     body: JSON.stringify(payload),
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json",
     "cache-control": "private, no-store" } });
 });
@@ -1664,9 +1664,9 @@ async function handleTemplateSetupUpdate(c: Context<{ Bindings: Env }>, apply: b
 
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const token = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
-  const installationResponse = await stub.fetch(new Request(`http://space-do/blueprint-installations?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId })}`, {
+  const installationResponse = await stub.fetch(await signInternalRequest(new Request(`http://space-do/blueprint-installations?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId })}`, {
     headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token },
-  }));
+  }), c.env.PLATFORM_SECRET));
   if (!installationResponse.ok) return new Response(installationResponse.body, { status: installationResponse.status, headers: { "content-type": "application/json" } });
   const installationData = await installationResponse.json() as { installations?: Array<{
     blueprint_id: string; artifact_sha256: string; listing_id: string | null; setup_schema_version: 1 | 2 | null; setup_revision: number; status: string;
@@ -1729,11 +1729,11 @@ async function handleTemplateInstallationLifecycle(c: Context<{ Bindings: Env }>
   const path = apply ? "apply" : "preview";
   const token = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
   const query = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, blueprint_id: blueprintId });
-  const response = await stub.fetch(new Request(`http://space-do/blueprint-installation-lifecycle/${path}?${query}`, {
+  const response = await stub.fetch(await signInternalRequest(new Request(`http://space-do/blueprint-installation-lifecycle/${path}?${query}`, {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-user-id": userId, "x-naelao-role": authorityRole, "x-naelao-internal-token": token },
     body: JSON.stringify(body),
-  }));
+  }), c.env.PLATFORM_SECRET));
   return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "private, no-store" } });
 }
 
@@ -12541,10 +12541,10 @@ app.get("/spaces/:spaceId/product-users/me/export", async (c) => {
     let chatResponse: Response;
     try {
       const chatStub = await spaceDoStub(c.env, exportSpaceId, tenantId);
-      chatResponse = await chatStub.fetch(new Request(`http://space-do/product-user-chat-history-export?${new URLSearchParams({
+      chatResponse = await chatStub.fetch(await signInternalRequest(new Request(`http://space-do/product-user-chat-history-export?${new URLSearchParams({
         tenant_id: tenantId, space_id: exportSpaceId,
       })}`, { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId,
-        "x-naelao-internal-token": internalToken } }));
+        "x-naelao-internal-token": internalToken } }), c.env.PLATFORM_SECRET));
     } catch { return c.json({ error_code: "chat_history_export_unavailable" }, 502); }
     if (!chatResponse.ok) {
       if (chatResponse.status === 413) return c.json({ error_code: "chat_history_export_limit_exceeded" }, 413);
@@ -12562,10 +12562,10 @@ app.get("/spaces/:spaceId/product-users/me/export", async (c) => {
     let microAppResponse: Response;
     try {
       const microAppStub = await spaceDoStub(c.env, exportSpaceId, tenantId);
-      microAppResponse = await microAppStub.fetch(new Request(`http://space-do/product-user-micro-app-archives?${new URLSearchParams({
+      microAppResponse = await microAppStub.fetch(await signInternalRequest(new Request(`http://space-do/product-user-micro-app-archives?${new URLSearchParams({
         tenant_id: tenantId, space_id: exportSpaceId,
       })}`, { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId,
-        "x-naelao-internal-token": internalToken } }));
+        "x-naelao-internal-token": internalToken } }), c.env.PLATFORM_SECRET));
     } catch { return c.json({ error_code: "micro_app_data_export_unavailable" }, 502); }
     if (!microAppResponse.ok) return c.json({ error_code: "micro_app_data_export_unavailable" }, 502);
     const archiveData = await readBoundedResponseJson<{ snapshots?: unknown; omissions?: unknown }>(microAppResponse,
@@ -12692,11 +12692,11 @@ async function eraseProductUserSpaceDataAcrossProduct(env: Env, tenantId: string
 
     let spacePending = false;
     try {
-      const response = await stub.fetch(new Request("http://space-do/product-user-micro-app-erasure", {
+      const response = await stub.fetch(await signInternalRequest(new Request("http://space-do/product-user-micro-app-erasure", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
           "x-naelao-user-id": userId, "x-naelao-internal-token": token },
         body: JSON.stringify({ spaceId, userId }),
-      }));
+      }), env.PLATFORM_SECRET));
       const result = await readBoundedResponseJson<{ erased?: unknown; status?: unknown; pending_actors?: unknown;
         unresolved_installations?: unknown; error_code?: unknown }>(response, 16 * 1024).catch(() => null);
       if (response.status === 202 && result?.status === "pending") {
