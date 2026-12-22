@@ -22,7 +22,7 @@
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #8a8e96;
+  color: var(--lp-muted, #5f636b);
   margin-bottom: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -502,4 +502,34 @@
   font-size: 11.5px;
   color: #b42318;
   text-align: right;
+}
+
+.lst-main .settings-row-sub {
+  color: var(--lp-muted, #5f636b);
+}
+/* D02.W3: a member row has five cells (the fourth, the member buttons, is not always there). */
+.lpa-member-row {
+  grid-template-columns: 32px minmax(0, 1fr) auto auto minmax(0, 140px);
+}
+.lpa-member-row > .lpa-member-actions {
+  grid-column: 4;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lpa-member-row > .lpa-member-hint {
+  grid-column: 5;
+}
+@media (max-width: 900px) {
+  .lpa-member-row {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+  }
+  .lpa-member-row > .lpa-member-actions {
+    display: flex;
+    grid-column: 2 / -1;
+    padding-bottom: 8px;
+  }
+  .lpa-member-row > .lpa-member-hint {
+    display: none;
+  }
 }

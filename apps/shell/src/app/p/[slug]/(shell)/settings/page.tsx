@@ -726,7 +726,7 @@ function MembersTab({ members, spaceId, productSlug, session, canManage, canInvi
           paged.items.map((m) => {
             const name = m.display_name?.trim() || m.email?.trim() || "Member";
             return (
-              <div key={m.end_user_id} className="lpa-person-row">
+              <div key={m.end_user_id} className="lpa-person-row lpa-member-row">
                 <span className="lpa-av" aria-hidden="true" style={{ width: 32, height: 32, fontSize: 13, background: botColor(m.end_user_id).hex }}>{initialOf(name)}</span>
                 <span className="lpa-rowtext">
                   <strong>{name}</strong>
@@ -736,7 +736,7 @@ function MembersTab({ members, spaceId, productSlug, session, canManage, canInvi
                   activeOwnerCount={activeOwnerCount} onChange={onMemberRole} />
                 <MemberActionButtons member={m} name={name} spaceId={spaceId} session={session} actorRole={actorRole} actorId={actorId}
                   activeOwnerCount={activeOwnerCount} onRemoved={onMemberRemoved} onSuspended={onMemberSuspended} />
-                <span className="lpa-set-sub">{m.role === "owner" || m.role === "admin" ? "Can pause bots and manage the Space" : "Uses their own bots"}</span>
+                <span className="lpa-set-sub lpa-member-hint">{m.role === "owner" || m.role === "admin" ? "Can pause bots and manage the Space" : "Uses their own bots"}</span>
               </div>
             );
           })
