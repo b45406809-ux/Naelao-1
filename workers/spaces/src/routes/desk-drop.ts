@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { DESK_COOKIE, readDeskSession, readBoundedRequestText, type DeskSession, verifyInternalRequest } from "@naelao/http";
 interface Env { PLATFORM_DB: D1Database; PLATFORM_SECRET: string; PRODUCT_SHELL_URL?: string; TELEGRAM_BOT_USERNAME?: string; WHATSAPP_PHONE_NUMBER?: string }
 interface Broker {
@@ -34,6 +34,12 @@ export async function pairedAdminContact(
   const role = await roleOf(paired.paired_by);
   return role === "owner" || role === "admin" ? paired.paired_by : null;
 }
+/** A person who pressed the button gets a sentence; a program gets the error code. */
+function redeemRefused(c: Context, code: string, status: 400 | 410) {
+  if (!c.req.header("accept")?.includes("text/html")) return c.json({ error_code: code }, status);
+  c.header("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+  return c.html(`<!doctype html><meta name="viewport" content="width=device-width"><title>Sign-in expired</title><h1>This sign-in expired</h1><p>Go back, reload the page and start again.</p>`, status);
+}
 async function productOf(env: Env, spaceId: string, tenantId: string): Promise<string> {
   const space = await env.PLATFORM_DB.prepare("SELECT product_id FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<{ product_id: string | null }>();
   return space?.product_id ?? spaceId;
@@ -64,7 +70,7 @@ export function registerDeskDropRoutes<T extends Env>(app: Hono<{ Bindings: T }>
     if ((recent?.count ?? 0) >= CHALLENGES_PER_PRODUCT_PER_MINUTE) return c.json({ error_code: "rate_limited" }, 429);
     await c.env.PLATFORM_DB.prepare("INSERT INTO desk_drop_challenges (id, proof_hash, product_id, expires_at, requester_label) VALUES (?, ?, ?, ?, ?)")
       .bind(id, await digest(proof), productId, Date.now() + 90_000, requesterLabel(c.req.header("user-agent") ?? "", c.req.header("cf-ipcountry") ?? "")).run();
-    c.header("Set-Cookie", `${challengeCookie}=${proof}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=90`);
+    c.header("Set-Cookie", `${challengeCookie}=${proof}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=180`);
     c.header("Cache-Control", "no-store");
     const command = `desktop dd_${id}`;
     const links: Array<{ channel: string; url: string }> = [];
@@ -108,7 +114,8 @@ export function registerDeskDropRoutes<T extends Env>(app: Hono<{ Bindings: T }>
     if (!body.approve) return c.json({ rejected: true }, 200);
     const userId = await broker.verifyContact(c.env, body.spaceId, tenantId, body.channel, body.contact);
     if (!userId) return c.json({ error_code: "verified_executive_required" }, 403);
-    await insertTicket(c.env, challenge.proof_hash, tenantId, body, userId, challenge.expires_at);
+    // The approval had 90 s; opening the browser gets its own 90 s, or a late YES leaves no time to switch back.
+    await insertTicket(c.env, challenge.proof_hash, tenantId, body, userId, Date.now() + 90_000);
     return c.json({ browser_ready: true }, 201);
   });
   // Link preview bots must not burn a ticket or establish a session. Redemption requires a click.
@@ -124,11 +131,11 @@ export function registerDeskDropRoutes<T extends Env>(app: Hono<{ Bindings: T }>
   });
   app.post("/desk-drop/redeem", async c => {
     const body = await c.req.parseBody(); const token = body.token ?? readChallengeProof(c.req.header("cookie"));
-    if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) return c.json({ error_code: "invalid_ticket" }, 400);
+    if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) return redeemRefused(c, "invalid_ticket", 400);
     // DELETE RETURNING is one atomic D1 statement, so concurrent/replayed redemption cannot win twice.
     const ticket = await c.env.PLATFORM_DB.prepare("DELETE FROM desk_drop_tickets WHERE token_hash = ? AND expires_at > ? RETURNING space_id, user_id, project_id, destination")
       .bind(await digest(token), Date.now()).first<{ space_id: string; user_id: string; project_id: string | null; destination: string }>();
-    if (!ticket) return c.json({ error_code: "expired_or_used_ticket" }, 410);
+    if (!ticket) return redeemRefused(c, "expired_or_used_ticket", 410);
     if (!c.env.PRODUCT_SHELL_URL) return c.json({ error_code: "shell_unconfigured" }, 503);
     const base = new URL(c.env.PRODUCT_SHELL_URL);
     if (base.protocol !== "https:") return c.json({ error_code: "secure_shell_required" }, 503);

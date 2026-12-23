@@ -73,6 +73,23 @@ describe("Desk-Drop atomic desktop broker", () => {
     expect((await h.redeem(undefined, cookie)).status).toBe(303);
     h.db.db.close();
   });
+  it("gives an approval its own time to be opened, and tells a person plainly when it has passed", async () => {
+    const h = await harness();
+    const challenge = await h.app.request("/desk-drop/challenge", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ productId: "space" }) }, h.env);
+    expect(challenge.headers.get("set-cookie")).toContain("Max-Age=180");
+    const cookie = challenge.headers.get("set-cookie")!.split(";")[0]!;
+    const { command } = await challenge.json<{ command: string }>();
+    expect((await h.issue("verified", command.slice("desktop dd_".length))).status).toBe(202);
+    // The YES arrives in the last seconds of the code's life.
+    h.db.db.exec(`UPDATE desk_drop_challenges SET expires_at = ${Date.now() + 2_000}`);
+    expect((await h.confirm(true)).status).toBe(201);
+    const left = h.db.db.prepare("SELECT expires_at - ? AS ms FROM desk_drop_tickets").get(Date.now()) as { ms: number };
+    expect(left.ms).toBeGreaterThan(80_000);
+    const page = await h.app.request("/desk-drop/redeem", { method: "POST", headers: { accept: "text/html", "content-type": "application/x-www-form-urlencoded" } }, h.env);
+    expect(page.status).toBe(400);
+    expect(await page.text()).toContain("This sign-in expired");
+    h.db.db.close();
+  });
   it("never signs the browser in after NO, names the device, and bounds the request", async () => {
     const h = await harness();
     const challenge = await h.app.request("/desk-drop/challenge", { method: "POST", headers: { "content-type": "application/json", "cf-ipcountry": "PT", "user-agent": "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/131.0 Safari/537.36" }, body: JSON.stringify({ productId: "space" }) }, h.env);

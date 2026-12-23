@@ -13,10 +13,16 @@ export function DeskDropLogin({ productId }: { productId: string }) {
     if (!challenge || ready) return;
     let cancelled = false; const controller = new AbortController();
     const interval = setInterval(() => {
-      if (Date.now() >= expiresAt) { setChallenge(null); setError("This code expired. Generate a new one."); return; }
+      // Ask before giving up: a phone pauses this tab while the person approves in the chat app, so the
+      // approval may only be seen after the code's own deadline.
+      const expired = Date.now() >= expiresAt;
       void fetch(`${api}/v1/desk-drop/status`, { credentials: "include", signal: controller.signal })
         .then(async res => res.ok ? await res.json() as { ready: boolean } : { ready: false })
-        .then(result => { if (!cancelled && result.ready) setReady(true); }).catch(() => {});
+        .then(result => {
+          if (cancelled) return;
+          if (result.ready) setReady(true);
+          else if (expired) { setChallenge(null); setError("This code expired. Generate a new one."); }
+        }).catch(() => {});
     }, 2000);
     return () => { cancelled = true; controller.abort(); clearInterval(interval); };
   }, [api, challenge, expiresAt, ready]);

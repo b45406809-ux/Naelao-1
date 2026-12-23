@@ -10655,7 +10655,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         }
         const reply = output.trim() && moderateOutboundText(output).allowed
           ? (output.length > 3500 ? `${output.slice(0, 3500)}…` : output)
-          : "I couldn't complete that response just now. Please continue in the Naelao app or try again shortly.";
+          : response.status === 402
+            ? "Your workspace has reached its plan's usage limit, so I can't answer until it resets or the plan is upgraded."
+            : "I couldn't complete that response just now. Please continue in the Naelao app or try again shortly.";
         if (!await memberRouteStillCurrent()) return;
         await this.env.NOTIFICATIONS_WORKER!.fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
           method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
