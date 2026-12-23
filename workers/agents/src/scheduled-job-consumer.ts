@@ -116,7 +116,7 @@ export type ScheduledRunAllowance =
 export async function reserveScheduledRunAllowance(
   env: Pick<Index.AgentsEnv, "BILLING_WORKER" | "PLATFORM_SECRET">,
   input: { row: Pick<ScheduledJobRow, "id" | "space_id" | "tenant_id" | "project_id" | "goal" | "script_name" | "updated_at">;
-    runId: string; serviceIdentityId: string; requestedBy?: string | undefined },
+    runId: string; serviceIdentityId?: string | undefined; requestedBy?: string | undefined },
 ): Promise<ScheduledRunAllowance> {
   const reservationId = `${input.runId}:allowance`;
   if (!env.BILLING_WORKER) return { ok: false, refused: false, errorCode: "billing_admission_unavailable" };
@@ -132,7 +132,7 @@ export async function reserveScheduledRunAllowance(
         project_id: input.row.project_id,
         estimated_tokens: Math.max(1, estimatedInputTokens + SCHEDULED_RUN_ALLOWANCE_OUTPUT_TOKENS),
         expires_in_seconds: SCHEDULED_RUN_ALLOWANCE_LEASE_SECONDS,
-        service_identity_id: input.serviceIdentityId, service_authorization_revision: input.row.updated_at,
+        ...(input.serviceIdentityId ? { service_identity_id: input.serviceIdentityId, service_authorization_revision: input.row.updated_at } : {}),
         ...(input.requestedBy ? { originator_user_id: input.requestedBy } : {}),
       }),
     }), env.PLATFORM_SECRET));

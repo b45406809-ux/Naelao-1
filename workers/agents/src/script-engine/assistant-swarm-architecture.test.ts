@@ -25,7 +25,8 @@ function wakeFixture() {
       }) };
     },
   };
-  return { env: { PLATFORM_DB: db } as unknown as AgentsEnv, statuses };
+  // The wake is admitted against the plan before it dispatches (D10.8.6).
+  return { env: { PLATFORM_DB: db, PLATFORM_SECRET: "test-secret", BILLING_WORKER: { fetch: async () => Response.json({ reserved: true }) } } as unknown as AgentsEnv, statuses };
 }
 
 function makeProjectAssistantRun(decision: "passed" | "uncertain") {

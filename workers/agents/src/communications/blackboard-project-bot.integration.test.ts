@@ -128,6 +128,8 @@ describe("blackboard event to Project Bot dispatch integration", () => {
     const env = {
       PLATFORM_DB: platformDb,
       PLATFORM_SECRET: "test-secret",
+      // The wake is admitted against the plan before it dispatches (D10.8.6).
+      BILLING_WORKER: { fetch: async () => Response.json({ reserved: true }) },
       SPACES_WORKER: spacesWorker,
       NAELAO_AGENT_DO: agentNamespace,
     } as unknown as AgentsEnv;
@@ -182,6 +184,8 @@ describe("blackboard event to Project Bot dispatch integration", () => {
     const env = {
       PLATFORM_DB: platformDb,
       PLATFORM_SECRET: "test-secret",
+      // The wake is admitted against the plan before it dispatches (D10.8.6).
+      BILLING_WORKER: { fetch: async () => Response.json({ reserved: true }) },
       SPACES_WORKER: {
         fetch: async () => new Response("revoked", { status: 403 }),
       },
@@ -219,6 +223,8 @@ describe("blackboard event to Project Bot dispatch integration", () => {
     const env = {
       PLATFORM_DB: platformDb,
       PLATFORM_SECRET: "test-secret",
+      // The wake is admitted against the plan before it dispatches (D10.8.6).
+      BILLING_WORKER: { fetch: async () => Response.json({ reserved: true }) },
       SPACES_WORKER: { fetch: async () => Response.json({ effective_role: "owner" }) },
     } as unknown as AgentsEnv;
 
@@ -249,6 +255,8 @@ describe("blackboard event to Project Bot dispatch integration", () => {
     const env = {
       PLATFORM_DB: platformDb,
       PLATFORM_SECRET: "test-secret",
+      // The wake is admitted against the plan before it dispatches (D10.8.6).
+      BILLING_WORKER: { fetch: async () => Response.json({ reserved: true }) },
       SPACES_WORKER: { fetch: async () => Response.json({ effective_role: "owner" }) },
     } as unknown as AgentsEnv;
 
@@ -268,6 +276,8 @@ describe("blackboard event to Project Bot dispatch integration", () => {
     const env = {
       PLATFORM_DB: platformDb,
       PLATFORM_SECRET: "test-secret",
+      // The wake is admitted against the plan before it dispatches (D10.8.6).
+      BILLING_WORKER: { fetch: async () => Response.json({ reserved: true }) },
       SPACES_WORKER: {
         fetch: async (request: Request) => {
           if (!revoked && new URL(request.url).pathname.endsWith("/assistant-access")) {

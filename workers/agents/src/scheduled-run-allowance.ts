@@ -25,8 +25,10 @@ export function scheduledRunAllowanceHoldFromRequest(input: {
   planMetered: boolean; tenantId: string;
 }): ScheduledRunAllowanceHold | undefined {
   if (input.planMetered) return undefined;
-  if (input.trigger !== "scheduled_job" || typeof input.serviceIdentityId !== "string") return undefined;
   if (typeof input.runId !== "string" || input.runId.length < 1) return undefined;
+  // A blackboard wake is system work too; it has no job identity, so its run id marks it.
+  if (!(input.trigger === "scheduled_job" && typeof input.serviceIdentityId === "string")
+    && !(input.trigger === "blackboard_wake" && input.runId.startsWith("blackboard-"))) return undefined;
   if (input.allowanceReservationId !== scheduledRunAllowanceReservationId(input.runId)) return undefined;
   return { runId: input.runId, tenantId: input.tenantId, reservationId: input.allowanceReservationId, settled: false };
 }

@@ -3,6 +3,8 @@ import { sweepBlackboardWakes } from "./blackboard-wake.js";
 import type { AgentsEnv } from "../index.js";
 const { access } = vi.hoisted(() => ({ access: vi.fn(async () => true) }));
 vi.mock("./core.js", () => ({ scopeAccess: access }));
+const allowance = vi.hoisted(() => ({ reserve: vi.fn(async (_env: unknown, input: { runId: string }): Promise<unknown> => ({ ok: true, reservationId: `${input.runId}:allowance` })), release: vi.fn(async () => {}) }));
+vi.mock("../scheduled-job-consumer.js", () => ({ reserveScheduledRunAllowance: allowance.reserve, releaseScheduledRunAllowance: allowance.release }));
 function fixture() {
   const updates: unknown[][] = [];
   const row={tenant_id:"t",space_id:"s",project_id:"p",event_id:"request:pending"};
@@ -40,5 +42,15 @@ describe("blackboard project wakes",()=>{
     const busy=fixture(); access.mockResolvedValueOnce(true);
     await sweepBlackboardWakes(busy.env,async()=>Response.json({reason:"assistant_busy"},{status:409}),100);
     expect(busy.updates[0]![0]).toBe("pending");
+  });
+
+  it("does not wake a bot the plan has no room for, and hands the hold to the accepted run (D10.8.6)",async()=>{
+    allowance.reserve.mockResolvedValueOnce({ok:false,refused:true,errorCode:"quota_exceeded"}); access.mockResolvedValueOnce(true);
+    const refused=fixture(); const never=vi.fn(); await sweepBlackboardWakes(refused.env,never,100);
+    expect(never).not.toHaveBeenCalled(); expect(refused.updates[0]![0]).toBe("held");
+    access.mockResolvedValueOnce(true); const ran=vi.fn(async(_input:unknown)=>Response.json({result:{ok:true}}));
+    allowance.release.mockClear(); await sweepBlackboardWakes(fixture().env,ran,100);
+    expect(ran.mock.calls[0]![0]).toMatchObject({allowanceReservationId:expect.stringMatching(/^blackboard-[0-9a-f]{64}:allowance$/)});
+    expect(allowance.release).not.toHaveBeenCalled();
   });
 });
