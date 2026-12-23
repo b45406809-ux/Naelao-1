@@ -12,6 +12,7 @@ export interface SharedMembership {
   role: "owner" | "admin" | "member" | "participant" | "lead"; status: "pending" | "active" | "declined" | "revoked";
   requested_preset: Preset | null; requested_target: string | null; accepted_preset: Preset | null; accepted_target: string | null;
   accepting_owner_id: string | null; inviter_id: string; revision: number; created_at: string; updated_at: string;
+  owner_offered_at?: string | null;
 }
 
 export interface SharedResult { status: number; body: Record<string, unknown> }
@@ -98,7 +99,9 @@ export function decide(sql: Sql, spaceId: string, projectId: string, membershipI
   if (row.role === "owner") return fail(409, "owner_cannot_leave");
   const now = new Date().toISOString(), revision = row.revision + 1;
   if (action === "accept") {
-    if (row.status !== "pending") return fail(409, "not_pending");
+    // An active bot can also accept: that is how its owner agrees to a wider grant asked later.
+    const widerAsked = row.status === "active" && row.principal_type === "bot" && (row.requested_preset !== row.accepted_preset || row.requested_target !== row.accepted_target);
+    if (row.status !== "pending" && !widerAsked) return fail(409, "not_pending");
     let preset: Preset | null = null, target: string | null = null;
     if (row.principal_type === "bot") {
       const asked = row.requested_preset!;
@@ -164,4 +167,57 @@ export function resolveRunAuthority(sql: Sql, spaceId: string, projectId: string
     authority_id: actor.id, authority_revision: actor.revision, membership: { id: grant.id, revision: grant.revision },
     preset: grant.accepted_preset, target: grant.accepted_target,
   } };
+}
+
+/** P24.05: change what a bot may do. Less takes effect at once; more, or something different, waits for its
+ *  owner to accept, and it keeps only what it already had until then. */
+export function changePreset(sql: Sql, spaceId: string, projectId: string, membershipId: string, actorId: string, input: {
+  revision?: unknown; preset?: unknown; target?: unknown;
+}): SharedResult {
+  if (!project(sql, spaceId, projectId)) return notFound();
+  const actor = humanRole(sql, projectId, actorId);
+  if (!actor) return notFound();
+  if (!manages(actor)) return fail(403, "forbidden");
+  const row = queryOne<SharedMembership>(sql, "SELECT * FROM shared_project_memberships WHERE id = ? AND project_id = ? AND principal_type = 'bot'", membershipId, projectId);
+  if (!row || (row.status !== "pending" && row.status !== "active")) return notFound();
+  if (input.revision !== row.revision) return fail(409, "stale_revision");
+  if (!isPreset(input.preset) || !validTarget(input.preset, input.target)) return fail(400, "invalid_preset");
+  const preset = input.preset, target = preset === "edit_named_target" ? input.target as string : null;
+  const current = row.status === "active" ? row.accepted_preset : null;
+  const narrower = current !== null && (preset === "read_only" || current === "full"
+    || (preset === current && target === row.accepted_target));
+  const revision = row.revision + 1, now = new Date().toISOString();
+  execute(sql, `UPDATE shared_project_memberships SET requested_preset=?, requested_target=?, accepted_preset=?, accepted_target=?, revision=?, updated_at=? WHERE id=?`,
+    preset, target, narrower ? preset : row.accepted_preset, narrower ? target : row.accepted_target, revision, now, row.id);
+  return { status: 200, body: { id: row.id, revision, needs_acceptance: !narrower } };
+}
+
+/** P24.05: the one human owner hands the Project over only when the successor accepts. */
+export function transferOwnership(sql: Sql, spaceId: string, projectId: string, membershipId: string, actorId: string,
+  action: "offer-ownership" | "accept-ownership", input: { revision?: unknown }): SharedResult {
+  if (!project(sql, spaceId, projectId)) return notFound();
+  const actor = humanRole(sql, projectId, actorId);
+  if (!actor) return notFound();
+  const row = queryOne<SharedMembership>(sql, "SELECT * FROM shared_project_memberships WHERE id = ? AND project_id = ? AND principal_type = 'human' AND status = 'active'", membershipId, projectId);
+  if (!row || row.role === "owner") return notFound();
+  if (action === "offer-ownership" ? actor !== "owner" : row.principal_id !== actorId) return fail(403, "forbidden");
+  if (input.revision !== row.revision) return fail(409, "stale_revision");
+  const revision = row.revision + 1, now = new Date().toISOString();
+  if (action === "offer-ownership") {
+    // One offer at a time.
+    execute(sql, "UPDATE shared_project_memberships SET owner_offered_at=NULL, revision=revision+1 WHERE project_id=? AND owner_offered_at IS NOT NULL AND id != ?", projectId, row.id);
+    execute(sql, "UPDATE shared_project_memberships SET owner_offered_at=?, revision=?, updated_at=? WHERE id=?", now, revision, now, row.id);
+    return { status: 200, body: { id: row.id, revision, offered: true } };
+  }
+  if (!row.owner_offered_at) return fail(409, "no_ownership_offer");
+  execute(sql, "UPDATE shared_project_memberships SET role='admin', revision=revision+1, updated_at=? WHERE project_id=? AND role='owner' AND status='active'", now, projectId);
+  execute(sql, "UPDATE shared_project_memberships SET role='owner', owner_offered_at=NULL, revision=?, updated_at=? WHERE id=?", revision, now, row.id);
+  execute(sql, "UPDATE projects SET created_by=?, owner_user_id=? WHERE id=? AND space_id=?", actorId, actorId, projectId, spaceId);
+  return { status: 200, body: { id: row.id, revision, role: "owner" } };
+}
+
+/** P24.05: a bot that changes owner keeps no access until its new owner accepts it again. */
+export function suspendBotGrants(sql: Sql, botId: string, now: string): void {
+  execute(sql, `UPDATE shared_project_memberships SET status='pending', role='participant', accepted_preset=NULL, accepted_target=NULL,
+    accepting_owner_id=NULL, revision=revision+1, updated_at=? WHERE principal_type='bot' AND principal_id=? AND status='active'`, now, botId);
 }

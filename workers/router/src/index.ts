@@ -931,7 +931,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // D04.W10: a ticket for the receive-only live channel; the route checks Space membership itself.
   /^\/spaces\/([^/]+)\/ws-ticket$/,
   // Part 24: shared Projects. Spaces requires current Space membership and takes the owner from the caller.
-  /^\/spaces\/([^/]+)\/shared-projects(?:\/[^/]+\/(?:members|invitations|lead|memberships\/[^/]+\/(?:accept|decline|remove)))?$/,
+  /^\/spaces\/([^/]+)\/shared-projects(?:\/[^/]+\/(?:members|invitations|lead|memberships\/[^/]+\/(?:accept|decline|remove|preset|offer-ownership|accept-ownership)))?$/,
   // The Project Bot review card panel is member-visible; Spaces rechecks current Space membership
   // before reading the SpaceDO cards, and the card list is scoped to the requested project.
   /^\/spaces\/([^/]+)\/pull-request-cards$/,

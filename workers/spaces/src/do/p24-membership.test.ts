@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { applyMigrations, type SqlStorage } from "@naelao/db";
+import { applyMigrations, queryOne, type SqlStorage } from "@naelao/db";
 import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
 import { SpaceDO, SPACE_DO_MIGRATIONS } from "./SpaceDO.js";
-import { presetAllows } from "./shared-project-members.js";
+import { presetAllows, suspendBotGrants } from "./shared-project-members.js";
 
 // P24.04, P24.05: invitations, acceptance by the right person only, narrowing presets, removal and the lead.
 function setup() {
@@ -80,5 +80,38 @@ describe("P24.04/05 shared Project membership", () => {
     expect(presetAllows("shared_files", null, { kind: "write_file", path: "plan.md" })).toBe(false);
     expect(presetAllows("read_only", null, { kind: "other_effect" })).toBe(false);
     expect(presetAllows("read_only", null, { kind: "read" })).toBe(true);
+  });
+
+  it("narrows a grant at once, waits for the bot's owner to widen it, and suspends it for a new owner", async () => {
+    const { call, create, storage } = setup();
+    const id = await create();
+    const invited = await call("alex", `${id}/invitations`, { principal_type: "bot", principal_id: "bot1", preset: "shared_files" });
+    const base = `${id}/memberships/${invited.body.id}`;
+    await call("bob", `${base}/accept`, { revision: 1 });
+    expect((await call("alex", `${base}/preset`, { revision: 2, preset: "full" })).body).toMatchObject({ revision: 3, needs_acceptance: true });
+    const row = () => queryOne<{ accepted_preset: string | null; status: string }>(storage.sql as never, "SELECT accepted_preset, status FROM shared_project_memberships WHERE id = ?", invited.body.id)!;
+    expect(row().accepted_preset).toBe("shared_files");
+    expect((await call("alex", `${base}/accept`, { revision: 3 })).status).toBe(403);
+    expect((await call("bob", `${base}/accept`, { revision: 3 })).body.accepted_preset).toBe("full");
+    expect((await call("alex", `${base}/preset`, { revision: 4, preset: "read_only" })).body.needs_acceptance).toBe(false);
+    expect(row().accepted_preset).toBe("read_only");
+    expect((await call("alex", `${base}/preset`, { revision: 1, preset: "full" })).status).toBe(409);
+    suspendBotGrants(storage.sql as never, "bot1", "2026-12-23T00:00:00.000Z");
+    expect(row()).toEqual({ accepted_preset: null, status: "pending" });
+  });
+
+  it("hands ownership over only when the successor accepts", async () => {
+    const { call, create } = setup();
+    const id = await create();
+    const invited = await call("alex", `${id}/invitations`, { principal_type: "human", principal_id: "sam" });
+    const base = `${id}/memberships/${invited.body.id}`;
+    await call("sam", `${base}/accept`, { revision: 1 });
+    expect((await call("sam", `${base}/accept-ownership`, { revision: 2 })).body.error_code).toBe("no_ownership_offer");
+    expect((await call("sam", `${base}/offer-ownership`, { revision: 2 })).status).toBe(403);
+    expect((await call("alex", `${base}/offer-ownership`, { revision: 2 })).status).toBe(200);
+    expect((await call("alex", `${base}/accept-ownership`, { revision: 3 })).status).toBe(403);
+    expect((await call("sam", `${base}/accept-ownership`, { revision: 3 })).body.role).toBe("owner");
+    const roles = (await call("sam", `${id}/members`)).body.data.map((m: { principal_id: string; role: string }) => [m.principal_id, m.role]).sort();
+    expect(roles).toEqual([["alex", "admin"], ["sam", "owner"]]);
   });
 });

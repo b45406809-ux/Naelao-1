@@ -1,4 +1,4 @@
-import { addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, type SharedResult } from "./shared-project-members.js";
+import { changePreset, suspendBotGrants, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, type SharedResult } from "./shared-project-members.js";
 import { isOrigamiDropKey, pickOrigamiDropKey } from "@naelao/types";
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
 import { buildBotTotals, buildDailyBotSeries, parseAnalyticsWindowDays, type BotTotalsRow, type DailyBotRow } from "./analytics-rollup.js";
@@ -4202,6 +4202,12 @@ const MIGRATIONS: Migration[] = [
     description: "projects.away_message",
     up: `ALTER TABLE projects ADD COLUMN away_message TEXT;`,
   },
+  {
+    // P24.05: a pending hand-over of a shared Project to another of its members.
+    version: 200,
+    description: "shared_project_memberships.owner_offered_at",
+    up: `ALTER TABLE shared_project_memberships ADD COLUMN owner_offered_at TEXT;`,
+  },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -7772,7 +7778,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       if (url.pathname === "/shared-projects" && method === "GET") return this.listSharedProjects(url.searchParams);
       if (url.pathname === "/shared-projects" && method === "POST") return this.createSharedProject(request);
-      const sharedMembersMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/(members|invitations|lead|run-authority|memberships\/([^/]+)\/(accept|decline|remove))$/);
+      const sharedMembersMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/(members|invitations|lead|run-authority|memberships\/([^/]+)\/(accept|decline|remove|preset|offer-ownership|accept-ownership))$/);
       if (sharedMembersMatch?.[1]) return this.sharedMembership(request, url.searchParams, sharedMembersMatch[1], sharedMembersMatch[2]!, sharedMembersMatch[3], sharedMembersMatch[4]);
       // POST /projects — create a project (idempotent on (space_id, name))
       if (method === "POST" && url.pathname === "/projects") {
@@ -10573,6 +10579,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (path === "invitations" && request.method === "POST") return invite(sql, spaceId, projectId, actorId, body);
       if (path === "run-authority" && request.method === "POST") return resolveRunAuthority(sql, spaceId, projectId, actorId, body.bot_id, body.thread_id);
       if (path === "lead" && request.method === "PUT") return setLead(sql, spaceId, projectId, actorId, (body as { bot_id?: unknown }).bot_id ?? null);
+      if (membershipId && action === "preset" && request.method === "POST") return changePreset(sql, spaceId, projectId, membershipId, actorId, body);
+      if (membershipId && (action === "offer-ownership" || action === "accept-ownership") && request.method === "POST")
+        return transferOwnership(sql, spaceId, projectId, membershipId, actorId, action, body);
       if (membershipId && action && request.method === "POST") return decide(sql, spaceId, projectId, membershipId, actorId, action as "accept" | "decline" | "remove", body);
       return null;
     });
@@ -12158,6 +12167,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       execute(this.ctx.storage.sql as never,
         "UPDATE bot_mention_policies SET owner_user_id=?,updated_at=? WHERE project_id=? AND owner_user_id=?",
         transfer.to_user_id, now, transfer.project_id, transfer.from_user_id);
+      suspendBotGrants(this.ctx.storage.sql as never, transfer.project_id, now);
       execute(this.ctx.storage.sql as never,
         "UPDATE bot_ownership_transfers SET status='accepted',resolved_at=? WHERE id=? AND status='pending'",
         now, transferId);
