@@ -99,6 +99,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
 import { GroupThreadMark } from "@/lib/botAvatar";
 import { botChatHref, botHref } from "@/lib/bot-routes";
+import { BotTelegramCard } from "@/components/channels/BotTelegramCard";
 import { LiveBotAvatar } from "@/components/live/LivePage";
 import { OrigamiDropPicker, type OrigamiDropKey } from "@/lib/origamiDrop";
 import { LiveIcon } from "@/components/live/icons";
@@ -1607,6 +1608,7 @@ export default function ProjectDetailPage() {
         />
       </section>}
 
+      {creds && <BotTelegramCard spaceId={activeSpaceId} projectId={project.id} session={creds} />}
       {creds && <ManagedRuntimeProfilesPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
       {creds && <ProjectComputersPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
               </section>

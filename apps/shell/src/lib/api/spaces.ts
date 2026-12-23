@@ -1393,3 +1393,12 @@ export async function inheritSkills(
 
 // Second declaration of the same interface (merged with the one above in the original single file).
 export interface WorkspaceFile { path: string; size: number; uploaded: string }
+
+/** D12.M9.2: a bot's own Telegram bot (owner or admin). */
+export interface BotTelegram { connected: boolean; username?: string; linked_chats?: number; link_url?: string }
+export async function botTelegram(spaceId: string, projectId: string, action: "status" | "connect" | "link" | "disconnect", session: SessionCredentials, botToken?: string): Promise<BotTelegram> {
+  const base = `/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/telegram`;
+  if (action === "status") return apiFetch(base, { session });
+  if (action === "disconnect") return apiFetch(base, { method: "DELETE", session });
+  return apiFetch(`${base}/${action}`, { method: "POST", session, body: JSON.stringify(botToken ? { bot_token: botToken } : {}) });
+}

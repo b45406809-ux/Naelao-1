@@ -5281,9 +5281,9 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
   only. It is the owner's way to chat with that bot: messages, replies and media use that bot's token and reach that
   bot's conversation and tools. One person can be paired with several bots at once.
   Turning a bot's channel off removes its webhook, its pairings and, on disconnect, its stored token.
-- *Today*: one Telegram link per Space (`channel_links` key `(space_id, channel)`) and one pairing per chat account
-  (`channel_pairings` key `(channel, external_id)`) on the platform bot, so a person reaches one bot only. A Telegram
-  extension connection is not a channel and does not cover this.
+- *Built* (2026-12-23): project bots. A card on the bot's Channels tab; `communications/bot-telegram.ts`, migration 0360,
+  pairings stored as `<bot id>:<chat id>` so the two old tables are unchanged. The Space bot stays on Naelao's platform
+  bot. Text only until D12.M6.1. Staging check open (needs a second BotFather token).
 - *Code*: additive schema keyed by bot (no destructive migration of the two tables); `claimPairedChannel`,
   `platform-inbound` routing, `ChannelConnect.tsx`; finding 3 (media token) is part of this.
 - *Tests*: T0 two bots, one person → two sessions, each reply sent with its own token; T0 a token already used by another
