@@ -1,4 +1,4 @@
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, upgradeInternalRequest } from "@naelao/http";
 import { flushWebsiteRefreshUsageOutbox } from "./website-refresh-usage.js";
 
 const SCHEDULE_BATCH_LIMIT = 4;
@@ -176,11 +176,11 @@ export async function runScheduledWebsiteRefreshes(env: ScheduleEnvironment, fet
       const headers = new Headers({ "content-type": "application/json", "x-naelao-tenant-id": schedule.tenant_id,
         "x-naelao-user-id": schedule.owner_user_id, "x-naelao-role": "product_end_user", "x-naelao-internal-token": token });
       const commonPath = "/spaces/" + encodeURIComponent(schedule.space_id) + "/kb";
-      const previewResponse = await fetchInternal(new Request("https://knowledge.internal" + commonPath
+      const previewResponse = await fetchInternal(await upgradeInternalRequest(new Request("https://knowledge.internal" + commonPath
         + "/projects/" + encodeURIComponent(schedule.project_id) + "/sources/website/preview", {
           method: "POST", headers, body: JSON.stringify({ document_id: schedule.document_id,
             idempotency_key: runId, url: schedule.source_requested_url }),
-        }), env, ctx);
+        }), env.PLATFORM_SECRET), env, ctx);
       const previewBody = await safeJson(previewResponse);
       if (!previewResponse.ok || !previewBody.preview || typeof previewBody.preview !== "object") {
         const retryAt = typeof previewBody.retry_at === "string" ? previewBody.retry_at : undefined;
@@ -203,7 +203,7 @@ export async function runScheduledWebsiteRefreshes(env: ScheduleEnvironment, fet
         else if (await recordFailure(env, schedule, leaseToken, now, "website_refresh_superseded")) result.failed++;
         continue;
       }
-      const updateResponse = await fetchInternal(new Request("https://knowledge.internal" + commonPath
+      const updateResponse = await fetchInternal(await upgradeInternalRequest(new Request("https://knowledge.internal" + commonPath
         + "/documents/" + encodeURIComponent(schedule.document_id), {
           method: "PATCH", headers, body: JSON.stringify({ title: schedule.title, content: preview.content,
             website_refresh: { operation_id: preview.refresh_operation_id, expected_source_revision: preview.expected_source_revision,
@@ -211,7 +211,7 @@ export async function runScheduledWebsiteRefreshes(env: ScheduleEnvironment, fet
               preview_token: preview.preview_token },
             scheduled_refresh: { schedule_id: schedule.schedule_id, lease_token: leaseToken, generation: schedule.generation },
           }),
-        }), env, ctx);
+        }), env.PLATFORM_SECRET), env, ctx);
       if (updateResponse.ok) result.completed++;
       else if (await recordFailure(env, schedule, leaseToken, now, errorCodeFrom(await safeJson(updateResponse)))) result.failed++;
     } catch {

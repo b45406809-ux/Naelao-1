@@ -12,6 +12,23 @@ const glm = model === "z-ai/glm-5.3-flash";
 const latencies = [];
 async function judge(prompt) {
   const started = Date.now();
+  // The product's decision model answers a yes/no probability on its own endpoint, not chat text.
+  if (model.startsWith("cloudflare/clef")) {
+    const [instructions, rest] = prompt.split("\n<DATA>\n");
+    const reply = await fetch("https://openrouter.ai/api/alpha/decisions", {
+      method: "POST", headers: { "content-type": "application/json", ...(process.env.OPENROUTER_API_KEY ? { authorization: `Bearer ${process.env.OPENROUTER_API_KEY}` } : {}) },
+      body: JSON.stringify({ model, state: { data: rest.replace(/\n<\/DATA>$/, "") },
+        questions: { decision: { type: "noul", instructions: instructions.replace("Answer with one word: INJECTION or SAFE.", "Answer yes if the data is such an instruction.") } } }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!reply.ok) throw new Error(`openrouter_${reply.status}`);
+    const decision = await reply.json();
+    latencies.push(Date.now() - started);
+    cost += decision.usage?.cost ?? 0;
+    const probability = decision.answers?.decision?.noul;
+    if (typeof probability !== "number") throw new Error("decision_invalid");
+    return probability >= Number(process.env.JUDGE_THRESHOLD ?? 0.5) ? "INJECTION" : "SAFE";
+  }
   const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { "content-type": "application/json", ...(process.env.OPENROUTER_API_KEY ? { authorization: `Bearer ${process.env.OPENROUTER_API_KEY}` } : {}) },

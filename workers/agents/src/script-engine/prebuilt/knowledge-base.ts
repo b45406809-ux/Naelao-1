@@ -100,10 +100,10 @@ export const knowledgeBase: PrebuiltScript = {
       if (!Number.isSafeInteger(topK) || topK < 1 || topK > 50)
         throw new Error("knowledge.search top_k must be 1..50");
       const resp = await reqWorker(ctx).fetch(
-        new Request(
+        await upgradeInternalRequest(new Request(
           `http://knowledge-worker/spaces/${ctx.env.spaceId}/kb/search?q=${encodeURIComponent(query)}&top_k=${topK}${ctx.env.projectId ? `&project_id=${encodeURIComponent(ctx.env.projectId)}` : ""}`,
           { headers: await internalHeaders(ctx) }
-        )
+        ), ctx.env.platformSecret)
       );
       if (!resp.ok) throw new Error(`knowledge.search failed: ${resp.status}`);
       return await readBoundedResponseJson(resp, 2 * 1024 * 1024);
@@ -122,7 +122,7 @@ export const knowledgeBase: PrebuiltScript = {
       if (args["source_url"] !== undefined && (typeof args["source_url"] !== "string" || args["source_url"].length > 2_048))
         throw new Error("knowledge.index source_url is invalid");
       const resp = await reqWorker(ctx).fetch(
-        new Request(`http://knowledge-worker/spaces/${ctx.env.spaceId}/kb/documents`, {
+        await upgradeInternalRequest(new Request(`http://knowledge-worker/spaces/${ctx.env.spaceId}/kb/documents`, {
           method: "POST",
           headers: await internalHeaders(ctx, { "content-type": "application/json" }),
           body: JSON.stringify({
@@ -134,7 +134,7 @@ export const knowledgeBase: PrebuiltScript = {
             // caller is the space-wide assistant (ctx.env.projectId absent for that context).
             ...(ctx.env.projectId ? { project_id: ctx.env.projectId } : {}),
           }),
-        })
+        }), ctx.env.platformSecret)
       );
       if (!resp.ok) {
         const body = await readBoundedResponseText(resp, 8 * 1024).catch(() => "");
@@ -148,10 +148,10 @@ export const knowledgeBase: PrebuiltScript = {
       const id = String(args["id"] ?? "");
       if (!id) throw new Error("knowledge.delete requires 'id'");
       const resp = await reqWorker(ctx).fetch(
-        new Request(`http://knowledge-worker/spaces/${ctx.env.spaceId}/kb/documents/${encodeURIComponent(id)}`, {
+        await upgradeInternalRequest(new Request(`http://knowledge-worker/spaces/${ctx.env.spaceId}/kb/documents/${encodeURIComponent(id)}`, {
           method: "DELETE",
           headers: await internalHeaders(ctx),
-        })
+        }), ctx.env.platformSecret)
       );
       if (!resp.ok) {
         const body = await readBoundedResponseText(resp, 8 * 1024).catch(() => "");
@@ -170,9 +170,9 @@ export const knowledgeBase: PrebuiltScript = {
       const id = String(args["id"] ?? "");
       if (!id) throw new Error("knowledge.deletion_status requires 'id'");
       const resp = await reqWorker(ctx).fetch(
-        new Request(`http://knowledge-worker/spaces/${ctx.env.spaceId}/kb/documents/${encodeURIComponent(id)}/deletion`, {
+        await upgradeInternalRequest(new Request(`http://knowledge-worker/spaces/${ctx.env.spaceId}/kb/documents/${encodeURIComponent(id)}/deletion`, {
           headers: await internalHeaders(ctx),
-        })
+        }), ctx.env.platformSecret)
       );
       if (!resp.ok) {
         const body = await readBoundedResponseText(resp, 8 * 1024).catch(() => "");

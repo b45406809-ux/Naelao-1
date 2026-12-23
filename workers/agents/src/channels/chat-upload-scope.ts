@@ -1,4 +1,4 @@
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, upgradeInternalRequest } from "@naelao/http";
 
 export interface ChatUploadScope {
   projectId?: string;
@@ -25,11 +25,11 @@ export async function resolveChatUploadScope(input: {
   };
   let response: Response;
   try {
-    response = await input.fetchSpaces(
+    response = await input.fetchSpaces(await upgradeInternalRequest(
       new Request(
         `http://spaces-worker/spaces/${encodeURIComponent(input.spaceId)}/sessions/${encodeURIComponent(input.sessionId)}/compact-scope`,
         { headers }
-      )
+      ), input.platformSecret)
     );
   } catch {
     return null;
@@ -64,11 +64,11 @@ export async function resolveChatUploadScope(input: {
 
   if (projectId) {
     try {
-      const project = await input.fetchSpaces(
+      const project = await input.fetchSpaces(await upgradeInternalRequest(
         new Request(
           `http://spaces-worker/spaces/${encodeURIComponent(input.spaceId)}/projects/${encodeURIComponent(projectId)}`,
           { headers }
-        )
+        ), input.platformSecret)
       );
       if (!project.ok) return null;
     } catch {

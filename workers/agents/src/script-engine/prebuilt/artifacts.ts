@@ -9,7 +9,7 @@
  */
 
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
-import { mintInternalToken, readBoundedResponseJson, readBoundedResponseText } from "@naelao/http";
+import { mintInternalToken, readBoundedResponseJson, readBoundedResponseText, upgradeInternalRequest } from "@naelao/http";
 import { isInlineTextContentType } from "@naelao/types";
 
 function reqWorker(ctx: PrebuiltOpContext): Fetcher {
@@ -45,11 +45,11 @@ export const artifacts: PrebuiltScript = {
       if (!filename) throw new Error("artifacts.create requires a non-empty 'filename'");
       if (!content) throw new Error("artifacts.create requires non-empty 'content'");
       const resp = await reqWorker(ctx).fetch(
-        new Request(`http://artifact-worker/spaces/${ctx.env.spaceId}/artifacts`, {
+        await upgradeInternalRequest(new Request(`http://artifact-worker/spaces/${ctx.env.spaceId}/artifacts`, {
           method: "POST",
           headers: await internalHeaders(ctx, { "content-type": "application/json" }),
           body: JSON.stringify({ filename, content, ...(typeof args["content_type"] === "string" ? { content_type: args["content_type"] } : {}) }),
-        })
+        }), ctx.env.platformSecret)
       );
       if (!resp.ok) {
         const body = await readBoundedResponseText(resp, 8 * 1024).catch(() => "");
@@ -64,9 +64,9 @@ export const artifacts: PrebuiltScript = {
       if (typeof args["cursor"] === "string") query.set("cursor", args["cursor"]);
       const suffix = query.toString();
       const resp = await reqWorker(ctx).fetch(
-        new Request(`http://artifact-worker/spaces/${ctx.env.spaceId}/artifacts${suffix ? `?${suffix}` : ""}`, {
+        await upgradeInternalRequest(new Request(`http://artifact-worker/spaces/${ctx.env.spaceId}/artifacts${suffix ? `?${suffix}` : ""}`, {
           headers: await internalHeaders(ctx),
-        })
+        }), ctx.env.platformSecret)
       );
       if (!resp.ok) throw new Error(`artifacts.list failed: ${resp.status}`);
       return await readBoundedResponseJson(resp, 2 * 1024 * 1024);
@@ -76,9 +76,9 @@ export const artifacts: PrebuiltScript = {
       const artifactId = String(args["artifact_id"] ?? "");
       if (!artifactId) throw new Error("artifacts.get requires 'artifact_id'");
       const resp = await reqWorker(ctx).fetch(
-        new Request(`http://artifact-worker/spaces/${ctx.env.spaceId}/artifacts/${encodeURIComponent(artifactId)}`, {
+        await upgradeInternalRequest(new Request(`http://artifact-worker/spaces/${ctx.env.spaceId}/artifacts/${encodeURIComponent(artifactId)}`, {
           headers: await internalHeaders(ctx),
-        })
+        }), ctx.env.platformSecret)
       );
       if (!resp.ok) throw new Error(`artifacts.get failed: ${resp.status}`);
       const contentType = resp.headers.get("content-type") ?? "application/octet-stream";
@@ -97,10 +97,10 @@ export const artifacts: PrebuiltScript = {
       const artifactId = String(args["artifact_id"] ?? "");
       if (!artifactId) throw new Error("artifacts.delete requires 'artifact_id'");
       const resp = await reqWorker(ctx).fetch(
-        new Request(`http://artifact-worker/spaces/${ctx.env.spaceId}/artifacts/${encodeURIComponent(artifactId)}`, {
+        await upgradeInternalRequest(new Request(`http://artifact-worker/spaces/${ctx.env.spaceId}/artifacts/${encodeURIComponent(artifactId)}`, {
           method: "DELETE",
           headers: await internalHeaders(ctx),
-        })
+        }), ctx.env.platformSecret)
       );
       if (!resp.ok) throw new Error(`artifacts.delete failed: ${resp.status}`);
       return { ok: true };

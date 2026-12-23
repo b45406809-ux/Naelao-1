@@ -4380,7 +4380,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const workerView=async(workerId?:string)=>{
         if(!userId||runtimeEnv?.delegationPlanner===false)throw new Error("planner_worker_scope_required");
         const target=runtimeEnv?.steeringParentDoId?agentDO.get(agentDO.idFromString(runtimeEnv.steeringParentDoId)):this;
-        const response=await target.fetch(new Request("http://agent/internal/worker-view",{method:"POST",headers:await this.internalHeaders(tenantId,{"content-type":"application/json"}),body:JSON.stringify({spaceId,projectId,actorId:userId,workerId})}));
+        const response=await target.fetch(await upgradeInternalRequest(new Request("http://agent/internal/worker-view",{method:"POST",headers:await this.internalHeaders(tenantId,{"content-type":"application/json"}),body:JSON.stringify({spaceId,projectId,actorId:userId,workerId})}), this.env.PLATFORM_SECRET));
         if(!response.ok)throw new Error("worker_view_denied");return response.json();
       };
       hooks.listSubAgents=()=>workerView();
@@ -4395,7 +4395,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       hooks.steerSubAgent=async(id,command)=>{
         if(runtimeEnv?.steeringParentDoId){
           const parent=agentDO.get(agentDO.idFromString(runtimeEnv.steeringParentDoId));
-          const response=await parent.fetch(new Request("http://parent/internal/steer-worker",{method:"POST",headers:await this.internalHeaders(tenantId,{"content-type":"application/json"}),body:JSON.stringify({spaceId,projectId,actorId:userId,workerId:id,command})}));
+          const response=await parent.fetch(await upgradeInternalRequest(new Request("http://parent/internal/steer-worker",{method:"POST",headers:await this.internalHeaders(tenantId,{"content-type":"application/json"}),body:JSON.stringify({spaceId,projectId,actorId:userId,workerId:id,command})}), this.env.PLATFORM_SECRET));
           if(!response.ok)throw new Error("worker_steering_denied");
           return response.json();
         }
@@ -4407,7 +4407,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if(!scope||scope.tenantId!==tenantId||scope.spaceId!==spaceId||scope.actorId!==userId||(scope.projectId??null)!==(projectId??null))throw new Error("worker_session_scope_mismatch");
         const route=await this.ctx.storage.get<string>(`sub-agent-route:${id}`);
         if(!route)throw new Error("sub_agent_route_unavailable");
-        const response=await agentDO.get(agentDO.idFromName(route)).fetch(new Request("http://agent-do/internal/steering",{method:"POST",headers:await this.internalHeaders(tenantId,{"content-type":"application/json"}),body:JSON.stringify({...command,spaceId,...projectId?{projectId}:{},actorId:userId,workerId:id})}));
+        const response=await agentDO.get(agentDO.idFromName(route)).fetch(await upgradeInternalRequest(new Request("http://agent-do/internal/steering",{method:"POST",headers:await this.internalHeaders(tenantId,{"content-type":"application/json"}),body:JSON.stringify({...command,spaceId,...projectId?{projectId}:{},actorId:userId,workerId:id})}), this.env.PLATFORM_SECRET));
         if(!response.ok)throw new Error("worker_steering_failed");
         return response.json();
       };
