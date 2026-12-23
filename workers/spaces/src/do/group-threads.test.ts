@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyMigrations, type SqlStorage } from "@naelao/db";
+import { applyMigrations, queryAll, type SqlStorage } from "@naelao/db";
 import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
 import { SpaceDO, SPACE_DO_MIGRATIONS } from "./SpaceDO.js";
 
@@ -690,5 +690,23 @@ describe("group threads", () => {
     expect((await call("POST", path, { confirmation: "convert_legacy_sharing", limit: 21 })).status).toBe(400);
     expect((await call("POST", "/bot-sharing-migration/convert?space_id=s1&viewer_id=owner-p1", { confirmation: "convert_legacy_sharing" })).status).toBe(403);
     expect(storage.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM bot_legacy_share_conversions").toArray()[0]?.count).toBe(0);
+  });
+});
+
+describe("leaving the Space leaves groups (D04.M2.1)", () => {
+  it("marks the departed owner's guest bot and pending invitation as left, and nobody else's", async () => {
+    const { call, storage } = setup();
+    const group = await call("POST", "/groups", { space_id: "s1", tenant_id: "t", host_bot_id: "p1", actor_user_id: "owner-p1", title: "Team" });
+    const { thread } = await group.json() as { thread: { id: string } };
+    for (const bot of ["p2", "p3"]) {
+      expect((await call("POST", `/groups/${thread.id}/invites`, { actor_user_id: "owner-p1", member_bot_id: bot, requested_preset: "read_only" })).status).toBe(201);
+    }
+    expect((await call("DELETE", "/members/owner-p2?space_id=s1")).status).toBe(200);
+    const rows = queryAll(storage.sql as never, "SELECT member_bot_id,status FROM bot_group_memberships WHERE group_thread_id=? ORDER BY member_bot_id", thread.id);
+    expect(rows).toEqual([
+      { member_bot_id: "p1", status: "accepted" },
+      { member_bot_id: "p2", status: "left" },
+      { member_bot_id: "p3", status: "pending" },
+    ]);
   });
 });

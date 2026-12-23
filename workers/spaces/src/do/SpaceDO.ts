@@ -10469,6 +10469,15 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       spaceId,
       userId
     );
+    // D04.M2.1: someone who is no longer in the Space leaves the groups their bots joined as guests, and their
+    // pending invitations lapse. Rejoining the Space does not bring them back.
+    const now = new Date().toISOString();
+    execute(
+      this.ctx.storage.sql as never,
+      `UPDATE bot_group_memberships SET status='left', removed_at=?, updated_at=?
+       WHERE space_id=? AND bot_owner_user_id=? AND role='guest' AND status IN ('pending','accepted')`,
+      now, now, spaceId, userId
+    );
     return Response.json({ deleted: true, space_id: spaceId, user_id: userId });
   }
 
