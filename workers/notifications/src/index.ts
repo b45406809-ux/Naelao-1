@@ -218,7 +218,7 @@ async function resolveBotTelegramToken(env: NotificationsEnv, tenantId: string, 
 }
 
 /** One reply, out to a chat channel. Returns why it didn't go rather than throwing. */
-type ChatSendOptions = { photo?: { base64: string; filename: string } | undefined; channel: string; tenantId: string; spaceId: string; to: string; message: string; actions?: Array<{ id: string; label: string }> | undefined; installationId?: string; providerConnectionId?: string; threadTs?: string; messageThreadId?: number };
+type ChatSendOptions = { photo?: { base64: string; filename: string } | undefined; channel: string; tenantId: string; spaceId: string; to: string; message: string; actions?: Array<{ id: string; label: string }> | undefined; installationId?: string; providerConnectionId?: string; threadTs?: string; messageThreadId?: number; replyToMessageId?: number };
 
 /** D12.M5.1: every chat channel with a provider length limit sends its text in ordered parts within that limit.
  *  Buttons go on the last part. A failed part stops the sequence and reports how many parts were already accepted. */
@@ -293,7 +293,7 @@ async function sendChatMessageOnce(
       resp = await chatFetch(`https://api.telegram.org/bot${cred}/sendMessage`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chat_id: own ? own[2] : to, text: message, ...(opts.messageThreadId ? { message_thread_id: opts.messageThreadId } : {}), ...(actions.length ? { reply_markup: { inline_keyboard: [actions.map(action => ({ text: action.label, callback_data: action.id }))] } } : {}) }),
+        body: JSON.stringify({ chat_id: own ? own[2] : to, text: message, ...(opts.messageThreadId ? { message_thread_id: opts.messageThreadId } : {}), ...(opts.replyToMessageId ? { reply_parameters: { message_id: opts.replyToMessageId, allow_sending_without_reply: true } } : {}), ...(actions.length ? { reply_markup: { inline_keyboard: [actions.map(action => ({ text: action.label, callback_data: action.id }))] } } : {}) }),
         redirect: "manual",
         signal: AbortSignal.timeout(CHANNEL_SEND_TIMEOUT_MS),
       });
@@ -1467,6 +1467,7 @@ app.post("/internal/notify", async (c) => {
     provider_connection_id?: string;
     thread_ts?: string;
     message_thread_id?: string;
+    reply_to_message_id?: string;
     /** Optional web_push alert kind (decision, failure, sign_in, credits, routine). */
     alert_kind?: string;
     /** Optional catalogue kind (D18.M1.1). Unknown kinds are refused before any claim or egress. */
@@ -1634,6 +1635,7 @@ app.post("/internal/notify", async (c) => {
         ...(typeof body.provider_connection_id === "string" ? { providerConnectionId: body.provider_connection_id } : {}),
         ...(typeof body.thread_ts === "string" && /^\d{1,20}\.\d{1,10}$/.test(body.thread_ts) ? { threadTs: body.thread_ts } : {}),
         ...(typeof body.message_thread_id === "string" && /^\d{1,20}$/.test(body.message_thread_id) ? { messageThreadId: Number(body.message_thread_id) } : {}),
+        ...(typeof body.reply_to_message_id === "string" && /^\d{1,20}$/.test(body.reply_to_message_id) ? { replyToMessageId: Number(body.reply_to_message_id) } : {}),
       });
     } catch {
       const outcomeRecorded = await record("attempt_ambiguous", { failureCode: "provider_request_ambiguous" });

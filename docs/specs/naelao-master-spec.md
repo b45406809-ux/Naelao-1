@@ -5315,6 +5315,15 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
 - *Tests*: T0 heartbeat hands off → channel chat holds the message with its source → owner's reply run can read the
   source; T0 the source run does not wait; T0 a session of another person or Space is refused; T2 on staging Telegram.
 
+**D12.M6.2 Replies and messages sent mid-run, on Telegram** (owner, 2026-12-23)
+- *Contract*: a message sent while the bot is working is announced to that run, which either deals with it or leaves it
+  to run next; none is lost or runs alongside. When the person replies to an earlier message, the bot is told which one
+  and what it said. The bot can reply to a specific message. Telegram only.
+- *Built*: `communications/channel-turns.ts` (one turn per conversation, `[handled:ID]` and `[reply_to:ID]` marks);
+  a reply that had to wait is tagged to its message. The waiting list is in memory, so a restart drops waiting turns
+  (the messages stay in the chat history). Open: the check on real Telegram; tagging the bot's own earlier messages
+  beyond the one the person replies to.
+
 **D12.M6.1 Pictures and files in every chat** (owner, 2026-12-23)
 - *Contract*: a bot can make pictures, show pictures and files it has, and read ones it is sent, in the app and on
   channels. If the chosen model can do it itself (accepts or produces images), use the model; if not, the bot uses a tool

@@ -47,6 +47,7 @@ export const NotifyRequestSchema = z.object({
   provider_connection_id: z.string().optional(),
   thread_ts: z.string().optional(),
   message_thread_id: z.string().optional(),
+  reply_to_message_id: z.string().optional(),
   photo: z.object({ base64: z.string(), filename: z.string() }).optional(),
 }).strict();
 export type NotifyRequest = z.infer<typeof NotifyRequestSchema>;

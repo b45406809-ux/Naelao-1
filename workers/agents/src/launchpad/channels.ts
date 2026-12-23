@@ -33,6 +33,17 @@ export interface NormalizedInbound {
   recipient_id?: string;
   /** Provider thread/reply anchor, when the event belongs to a thread. */
   thread_id?: string;
+  /** The earlier message this one replies to, when the person tagged one. */
+  reply_to?: { id: string; text: string; from_bot: boolean; has_picture: boolean };
+}
+
+/** Telegram puts the tagged message inside the new one. In a topic, the topic's first message is not a tag. */
+function repliedMessage(message: Record<string, unknown>): Pick<NormalizedInbound, "reply_to"> {
+  const replied = message["reply_to_message"] as Record<string, unknown> | undefined;
+  if (!replied || typeof replied["message_id"] !== "number" || replied["forum_topic_created"]) return {};
+  const words = replied["text"] ?? replied["caption"];
+  return { reply_to: { id: String(replied["message_id"]), text: typeof words === "string" ? words.slice(0, 2_000) : "",
+    from_bot: (replied["from"] as { is_bot?: unknown } | undefined)?.is_bot === true, has_picture: Array.isArray(replied["photo"]) } };
 }
 
 export interface OutboundMessage {
@@ -292,6 +303,7 @@ const telegramAdapter: ChannelAdapter = {
       channel_user_id: String(subjectId),
       recipient_id: String(conversationId),
       ...(typeof message["message_thread_id"] === "number" ? { thread_id: String(message["message_thread_id"]) } : {}),
+      ...repliedMessage(message),
       text,
       // message_id is only unique per chat, so the dedupe key has to carry both.
       external_id: `${String(conversationId)}:${String(messageId ?? "")}`,

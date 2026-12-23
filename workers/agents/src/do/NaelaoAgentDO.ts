@@ -1,4 +1,5 @@
 import { connect } from "cloudflare:sockets";
+import { ChannelTurns, readReplyMarks } from "../communications/channel-turns.js";
 import { picturesNote, saveInboundPictures, splitChannelReply, appendMadePictures } from "../communications/channel-media.js";
 import { readBinaryFile, writeBinaryFile } from "../script-engine/prebuilt/r2-workspace.js";
 import { base64Of } from "../shared/openrouter-media.js";
@@ -7242,6 +7243,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * durably records the same information once the run completes; this is only for the window
    * while it hasn't yet.
    */
+  private readonly channelTurns = new ChannelTurns();
   private liveRuns = new Map<
     string,
     {
@@ -9542,7 +9544,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             if(!await this.ctx.storage.get<boolean>("worker:paused")||this.isCancelRequested(runId))return instructions;
             await new Promise(resolve=>setTimeout(resolve,500));
           }while(true);
-        }}:{}),
+        }}: sessionId?.startsWith("channel-") ? { pollSteering: async () => this.channelTurns.notices(sessionId) } : {}),
         ...(this.env.PLATFORM_DB ? { shouldStopForTenant: () => this.tenantSpaceSuspended(tenantId, spaceId) } : {}),
         ...(verifiedGroupExecution || verifiedGroupMemberInvocation ? { shouldStopForGroupAuthority: async () =>
           !(verifiedGroupExecution ? await groupGuestAuthorityStillCurrent() : await groupMemberInvocationStillCurrent()) } : {}),
@@ -10486,7 +10488,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   }
 
   /** A reply's words, then its pictures (Telegram only). True when the provider accepted the words. */
-  private async sendChannelReply(input: { tenantId: string; spaceId: string; userId: string; projectId?: string | undefined; channel: string; to: string; text: string; notificationId: string; threadId?: string }): Promise<boolean> {
+  private async sendChannelReply(input: { tenantId: string; spaceId: string; userId: string; projectId?: string | undefined; channel: string; to: string; text: string; notificationId: string; threadId?: string; replyTo?: string }): Promise<boolean> {
     const reply = splitChannelReply(input.text);
     const words = reply.text || (input.channel === "telegram" && reply.pictures.length ? "" : input.text);
     const sent = words ? await this.sendChannelText({ ...input, text: clipChannelText(words) }) : true;
@@ -10502,11 +10504,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   }
 
   /** True when the provider accepted it. */
-  private async sendChannelText(input: { tenantId: string; spaceId: string; channel: string; to: string; text: string; notificationId: string; threadId?: string; photo?: { base64: string; filename: string } }): Promise<boolean> {
+  private async sendChannelText(input: { tenantId: string; spaceId: string; channel: string; to: string; text: string; notificationId: string; threadId?: string; replyTo?: string; photo?: { base64: string; filename: string } }): Promise<boolean> {
     const response = await this.env.NOTIFICATIONS_WORKER!.fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId },
       body: JSON.stringify({ channel: input.channel, space_id: input.spaceId, to: input.to, body: input.text,
-        notification_id: input.notificationId, ...(input.threadId ? { message_thread_id: input.threadId } : {}), ...(input.photo ? { photo: input.photo } : {}) }),
+        notification_id: input.notificationId, ...(input.threadId ? { message_thread_id: input.threadId } : {}), ...(input.replyTo ? { reply_to_message_id: input.replyTo } : {}), ...(input.photo ? { photo: input.photo } : {}) }),
     }), this.env.PLATFORM_SECRET));
     const result = await response.json<{ delivered?: boolean }>().catch(() => ({} as { delivered?: boolean }));
     return response.ok && result.delivered !== false;
@@ -10783,21 +10785,40 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if (!await memberRouteStillCurrent()) return;
         const pictures = this.env.PLATFORM_DB && this.env.SCRIPTS_R2 ? await this.saveChannelPictures({ tenantId, spaceId, userId: verifiedChannelMemberId!, projectId, taskId: norm.external_id })
           .catch((error) => { console.error("[channels] pictures not saved:", error instanceof Error ? error.message : String(error)); return []; }) : [];
-        const source = await this.ctx.storage.get<{ id: string; at: number }>(`handoff-source:${sessionId}`);
-        const run = await this.runChannelPlanner({ tenantId, spaceId, sessionId, userId: verifiedChannelMemberId!, projectId, model: body.model,
-          goal: `The person sent this on ${norm.channel}: ${norm.text.slice(0, 8_000)}\n\nYour final answer is delivered to them there exactly as written. Write only the reply to them, and do not send it with a tool.`
-            + picturesNote(pictures) + (source && Date.now() - source.at < 86_400_000 ? handoffFollowUp(source.id) : "") });
-        const reply = run.output.trim() && moderateOutboundText(run.output).allowed
-          ? run.output
-          : run.status === 402
-            ? "Your workspace has reached its plan's usage limit, so I can't answer until it resets or the plan is upgraded."
-            : run.status === 423
-            ? "This bot is paused. Resume it on its page in Naelao, then send your message again."
-            : "I couldn't complete that response just now. Please continue in the Naelao app or try again shortly.";
-        if (!await memberRouteStillCurrent()) return;
-        await this.sendChannelReply({ tenantId, spaceId, userId: verifiedChannelMemberId!, projectId, channel: norm.channel, to: norm.recipient_id ?? norm.channel_user_id, text: reply,
-          notificationId: await nextNotificationId(),
-          ...(norm.thread_id && /^\d{1,20}$/.test(norm.thread_id) ? { threadId: norm.thread_id } : {}) });
+        // The channel's own message id, so the bot can tag this message or the one it replies to.
+        const [chatId, messageId = ""] = norm.external_id.split(":");
+        const tagged = norm.reply_to;
+        const taggedPictures = tagged?.has_picture && this.env.PLATFORM_DB && this.env.SCRIPTS_R2
+          ? await this.saveChannelPictures({ tenantId, spaceId, userId: verifiedChannelMemberId!, projectId, taskId: `${chatId}:${tagged.id}` })
+            .catch(() => [] as string[]) : [];
+        const context = (norm.channel === "telegram" && /^\d+$/.test(messageId)
+          ? ` Their message has id ${messageId}. To show which message you are answering, put [reply_to:ID] at the end of your reply.` : "")
+          + (tagged ? `\nThey wrote it as a reply to ${tagged.from_bot ? "your" : "their own"} earlier message (id ${tagged.id}): ${JSON.stringify(tagged.text || (tagged.has_picture ? "(a picture)" : "(no words)"))}.`
+            + (taggedPictures.length ? ` That picture is in your files: ${taggedPictures.join(", ")}.` : "") : "");
+        const answer = async (waited: boolean) => {
+          if (!await memberRouteStillCurrent()) return;
+          const source = await this.ctx.storage.get<{ id: string; at: number }>(`handoff-source:${sessionId}`);
+          const run = await this.runChannelPlanner({ tenantId, spaceId, sessionId, userId: verifiedChannelMemberId!, projectId, model: body.model,
+            goal: `The person sent this on ${norm.channel}: ${norm.text.slice(0, 8_000)}\n\nYour final answer is delivered to them there exactly as written. Write only the reply to them, and do not send it with a tool.`
+              + context + picturesNote(pictures) + (source && Date.now() - source.at < 86_400_000 ? handoffFollowUp(source.id) : "") });
+          const marks = readReplyMarks(run.output);
+          this.channelTurns.handled(sessionId, marks.handled);
+          const reply = marks.text && moderateOutboundText(marks.text).allowed
+            ? marks.text
+            : run.status === 402
+              ? "Your workspace has reached its plan's usage limit, so I can't answer until it resets or the plan is upgraded."
+              : run.status === 423
+              ? "This bot is paused. Resume it on its page in Naelao, then send your message again."
+              : "I couldn't complete that response just now. Please continue in the Naelao app or try again shortly.";
+          if (!await memberRouteStillCurrent()) return;
+          // A message that had to wait is tagged, so it is clear which one this answers.
+          const replyTo = marks.replyTo ?? (waited && /^\d+$/.test(messageId) ? messageId : undefined);
+          await this.sendChannelReply({ tenantId, spaceId, userId: verifiedChannelMemberId!, projectId, channel: norm.channel, to: norm.recipient_id ?? norm.channel_user_id, text: reply,
+            notificationId: await nextNotificationId(), ...(replyTo && norm.channel === "telegram" ? { replyTo } : {}),
+            ...(norm.thread_id && /^\d{1,20}$/.test(norm.thread_id) ? { threadId: norm.thread_id } : {}) });
+        };
+        if (norm.channel === "telegram") await this.channelTurns.submit(sessionId, { id: messageId, text: (norm.text || "(sent a file)") + picturesNote(pictures), run: answer });
+        else await answer(false);
       })().catch(error => console.error(`[channels] internal planner dispatch failed channel=${norm.channel}:`, error instanceof Error ? error.message : String(error))));
       return Response.json({ session_id: sessionId, queued: true, internal: true });
     }
