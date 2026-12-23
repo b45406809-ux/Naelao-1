@@ -1,5 +1,10 @@
 import { ApiError } from "./request";
 
+/** True when the server refused the sign-in itself, so retrying the same request cannot work. */
+export function isRefusedSignIn(cause: unknown): boolean {
+  return cause instanceof ApiError && cause.status === 401;
+}
+
 /** Keep raw server messages out of shell recovery, while retaining an opaque support reference. */
 export function describeSpacesLoadFailure(cause: unknown): { detail: string; reference?: string } {
   const error = cause instanceof ApiError ? cause : undefined;

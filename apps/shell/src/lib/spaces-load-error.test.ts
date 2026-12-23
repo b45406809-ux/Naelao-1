@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./request";
-import { describeSpacesLoadFailure } from "./spaces-load-error";
+import { describeSpacesLoadFailure, isRefusedSignIn } from "./spaces-load-error";
 
 describe("Spaces load recovery", () => {
   it.each([
@@ -20,5 +20,13 @@ describe("Spaces load recovery", () => {
     const result = describeSpacesLoadFailure(new ApiError("raw", 500, undefined, "invalid key token"));
     expect(result).not.toHaveProperty("reference");
     expect(describeSpacesLoadFailure(new Error("private")).detail).not.toContain("private");
+  });
+});
+
+describe("a refused sign-in", () => {
+  it("is told apart from failures that retrying can fix", () => {
+    expect(isRefusedSignIn(new ApiError("x", 401))).toBe(true);
+    for (const status of [0, 403, 429, 503]) expect(isRefusedSignIn(new ApiError("x", status))).toBe(false);
+    expect(isRefusedSignIn(new Error("401"))).toBe(false);
   });
 });

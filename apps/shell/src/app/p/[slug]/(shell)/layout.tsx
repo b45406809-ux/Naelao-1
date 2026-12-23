@@ -14,7 +14,7 @@ import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Toast, useToast, useTheme } from "@naelao/ui";
 import { NaelaoLoadingSplash } from "@naelao/ui";
-import { describeSpacesLoadFailure } from "@/lib/spaces-load-error";
+import { describeSpacesLoadFailure, isRefusedSignIn } from "@/lib/spaces-load-error";
 import { subscribeToBotListChanges } from "@/lib/bot-list-events";
 import { createSpaceFetcher, sessionRequestInit } from "@/lib/space-fetch";
 import { LiveSidebar, type LiveNavEntry } from "@/components/live/LiveSidebar";
@@ -93,7 +93,7 @@ export default function ShellLayout({ children }: { children: React.ReactNode })
 function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   const product = useProduct();
   const { activeSpaceId, setActiveSpace, setSupportContact, isHydrated: activeSpaceHydrated, setMemberSpaceIds } = useActiveSpace();
-  const { session, isHydrated, isAuthenticated } = useProductAuth();
+  const { session, isHydrated, isAuthenticated, forgetSession } = useProductAuth();
   const router = useRouter();
   const pathname = usePathname();
   // Single-product mode (NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG) serves the product at "/", so the browser
@@ -208,9 +208,14 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
     setSpacesError(null);
     listMySpaces(product.space_id, { sessionToken: session.session_token, endUserId: session.end_user_id })
       .then((items) => { if (!cancelled) { setSpaces(items); setMemberSpaceIds(items.map((item) => item.id)); setSpacesLoaded(true); } })
-      .catch((cause: unknown) => { if (!cancelled) { setSpacesError(describeSpacesLoadFailure(cause)); setMemberSpaceIds(null); setSpacesLoaded(true); } });
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        // The redirect to sign-in below follows; offering "Try again" here could never succeed.
+        if (isRefusedSignIn(cause)) { forgetSession(); return; }
+        setSpacesError(describeSpacesLoadFailure(cause)); setMemberSpaceIds(null); setSpacesLoaded(true);
+      });
     return () => { cancelled = true; };
-  }, [session?.session_token, session?.end_user_id, product.space_id, spacesRetry, setMemberSpaceIds]);
+  }, [session?.session_token, session?.end_user_id, product.space_id, spacesRetry, setMemberSpaceIds, forgetSession]);
 
   React.useEffect(() => {
     if (!activeSpaceHydrated || !spacesLoaded || spacesError) return;

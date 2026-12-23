@@ -13,6 +13,12 @@ Deferred by the owner; raise both when the last wave (W9) closes, before reporti
    sets the wildcard route, `APPLICATION_HOST_SUFFIX` and `DYNAMIC_PAGE_HOST_SUFFIX`, and runs the D15-03 check.
    Use the domain directly: a second-level wildcard needs a paid certificate. Buying it is the owner's action.
 
+## One product
+
+Owner rule (2026-12-23): Naelao is the product; there are no other products. The `/p/[slug]` routes in
+`apps/shell` serve that one default product (`naelao`, `NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG`) at the root, so
+addresses are `/login`, `/dashboard/...`. Do not describe separate products or businesses to the owner.
+
 ## No Cloudflare models; decisions use Jev
 
 Owner rule (restated 2026-12-23): do not use Cloudflare's models, neither `cloudflare/*` on OpenRouter nor `@cf/*`

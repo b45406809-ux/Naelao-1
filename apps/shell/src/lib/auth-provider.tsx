@@ -7,13 +7,15 @@
 // consumer of this context may redirect on isAuthenticated until isHydrated is true.
 
 import * as React from "react";
-import { getProductSession, isSignedIn, logOut, upgradeStoredSession, type ProductEndUser } from "./productAccount";
+import { clearProductSession, getProductSession, isSignedIn, logOut, upgradeStoredSession, type ProductEndUser } from "./productAccount";
 
 export interface ProductAuthContextValue {
   spaceId: string;
   session: ProductEndUser | null;
   isHydrated: boolean;
   isAuthenticated: boolean;
+  /** Drops a sign-in the server refused, which sends the page to sign-in. */
+  forgetSession: () => void;
   setSession: (session: ProductEndUser | null) => void;
   signOut: () => Promise<void>;
 }
@@ -64,6 +66,13 @@ export function ProductAuthProvider({
     setSessionState(null);
   }, [spaceId]);
 
+  // The server no longer accepts this sign-in. Only this browser forgets it: nothing is revoked, so a passing
+  // server fault costs a new sign-in at most.
+  const forget = React.useCallback(() => {
+    clearProductSession(spaceId);
+    setSessionState(null);
+  }, [spaceId]);
+
   const value: ProductAuthContextValue = {
     spaceId,
     session,
@@ -71,6 +80,7 @@ export function ProductAuthProvider({
     isAuthenticated: session !== null,
     setSession,
     signOut: signOutFn,
+    forgetSession: forget,
   };
 
   return <ProductAuthContext.Provider value={value}>{children}</ProductAuthContext.Provider>;
