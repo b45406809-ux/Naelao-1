@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { pairedAdminContact } from "./desk-drop.js";
+import { pairedAdminContact, pairedAdminContacts } from "./desk-drop.js";
 
 function database() {
   const db = new DatabaseSync(":memory:");
@@ -8,7 +8,8 @@ function database() {
   db.exec("CREATE TABLE channel_links (space_id TEXT, tenant_id TEXT, channel TEXT, enabled INTEGER)");
   db.exec("INSERT INTO channel_links VALUES ('s1','t1','telegram',1)");
   db.exec("INSERT INTO channel_pairings VALUES ('telegram','111','s1','t1','owner-1'), ('telegram','222','s1','t1','member-1')");
-  return { raw: db, prepare: (sql: string) => ({ bind: (...values: string[]) => ({ first: async () => db.prepare(sql).get(...values) ?? null }) }) } as unknown as D1Database & { raw: DatabaseSync };
+  return { raw: db, prepare: (sql: string) => ({ bind: (...values: string[]) => ({
+    first: async () => db.prepare(sql).get(...values) ?? null, all: async () => ({ results: db.prepare(sql).all(...values) }) }) }) } as unknown as D1Database & { raw: DatabaseSync };
 }
 const roles: Record<string, string> = { "owner-1": "owner", "member-1": "member" };
 const roleOf = async (id: string) => roles[id] ?? null;
@@ -19,6 +20,12 @@ describe("a phone paired through an admin's link", () => {
     expect(await pairedAdminContact(db, roleOf, "s1", "t1", "telegram", "111")).toBe("owner-1");
     for (const [space, tenant, channel, contact] of [["s2", "t1", "telegram", "111"], ["s1", "t2", "telegram", "111"], ["s1", "t1", "whatsapp", "111"], ["s1", "t1", "telegram", "999"]])
       expect(await pairedAdminContact(db, roleOf, space!, tenant!, channel!, contact!)).toBeNull();
+  });
+
+  it("lists only the owners and admins as people the bot can reach", async () => {
+    const db = database();
+    expect(await pairedAdminContacts(db, roleOf, "s1", "t1")).toEqual([{ user_id: "owner-1", channel: "telegram", contact_id: "111" }]);
+    expect(await pairedAdminContacts(db, roleOf, "s1", "t2")).toEqual([]);
   });
 
   it("stops counting when the channel is turned off", async () => {

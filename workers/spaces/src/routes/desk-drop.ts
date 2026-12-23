@@ -40,6 +40,21 @@ function redeemRefused(c: Context, code: string, status: 400 | 410) {
   c.header("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'");
   return c.html(`<!doctype html><meta name="viewport" content="width=device-width"><title>Sign-in expired</title><h1>This sign-in expired</h1><p>Go back, reload the page and start again.</p>`, status);
 }
+/** Every paired chat account that stands for a current owner or admin: where the bot can reach them. */
+export async function pairedAdminContacts(
+  db: D1Database, roleOf: (userId: string) => Promise<string | null>, spaceId: string, tenantId: string,
+): Promise<Array<{ user_id: string; channel: string; contact_id: string }>> {
+  const { results } = await db.prepare(`SELECT p.channel, p.external_id, p.paired_by FROM channel_pairings p JOIN channel_links l
+      ON l.space_id = p.space_id AND l.tenant_id = p.tenant_id AND l.channel = p.channel AND l.enabled = 1
+     WHERE p.space_id = ? AND p.tenant_id = ? AND p.channel IN ('telegram','whatsapp') LIMIT 50`)
+    .bind(spaceId, tenantId).all<{ channel: string; external_id: string; paired_by: string | null }>();
+  const contacts: Array<{ user_id: string; channel: string; contact_id: string }> = [];
+  for (const row of results) {
+    const role = row.paired_by ? await roleOf(row.paired_by) : null;
+    if (role === "owner" || role === "admin") contacts.push({ user_id: row.paired_by!, channel: row.channel, contact_id: row.external_id });
+  }
+  return contacts;
+}
 async function productOf(env: Env, spaceId: string, tenantId: string): Promise<string> {
   const space = await env.PLATFORM_DB.prepare("SELECT product_id FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<{ product_id: string | null }>();
   return space?.product_id ?? spaceId;

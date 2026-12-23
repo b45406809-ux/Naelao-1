@@ -77,7 +77,7 @@ import { registerBotAppGrantRoutes } from "./routes/bot-app-grants.js";
 import { applyScheduledJobEdit, recordInitialScheduledJobRevision, refreshScheduledJobNextRunAt, registerScheduledJobRevisionRoutes } from "./routes/scheduled-job-revisions.js";
 import { registerWorkflowTemplateRoutes, resolveWorkflowTemplateJob } from "./routes/workflow-templates.js";
 import { registerSpacePlanRoutes, readPlanSubscription, initialPlanSubscription, parseConfig, enforcePlanGate, gateSettingsChange, shellPlanProjection, computerSettingsError } from "./routes/space-plan.js";
-import { registerDeskDropRoutes, pairedAdminContact } from "./routes/desk-drop.js";
+import { registerDeskDropRoutes, pairedAdminContact, pairedAdminContacts } from "./routes/desk-drop.js";
 import { conformanceDigest, type BlueprintConformanceParams } from "./BlueprintConformanceWorkflow.js";
 import { loadCertifiedBlueprint } from "./certified-blueprint.js";
 import { runStateDeltaFixture, validateStateDeltaSuite, type StateDeltaSuite, type StateDeltaFixture } from "./state-delta-conformance.js";
@@ -4366,6 +4366,14 @@ app.all("/internal/spaces/:spaceId/executive/*", async (c) => {
   const suffix = new URL(c.req.url).pathname.split(`/internal/spaces/${spaceId}/executive/`)[1] ?? "";
   const target = suffix === "contacts" ? `/internal/executive-contacts?space_id=${encodeURIComponent(spaceId)}`
     : suffix === "verify" ? "/internal/executive/verify" : "/internal/emergency-stop";
+  if (suffix === "contacts" && c.req.method === "GET") {
+    const recorded = await forwardToSpaceDO(stub, target, "GET");
+    if (!recorded.ok) return recorded;
+    const { data = [] } = await recorded.json<{ data?: Array<{ user_id: string; channel: string; contact_id: string }> }>();
+    const paired = await pairedAdminContacts(c.env.PLATFORM_DB, (id) => resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, id, tenantId), spaceId, tenantId);
+    const known = new Set(data.map((contact) => `${contact.user_id}:${contact.channel}`));
+    return c.json({ data: [...data, ...paired.filter((contact) => !known.has(`${contact.user_id}:${contact.channel}`))] });
+  }
   if (suffix !== "verify") return forwardToSpaceDO(stub, target, c.req.method, c.req.raw.body);
   const body = await c.req.text();
   const recorded = await forwardToSpaceDO(stub, target, c.req.method, body);

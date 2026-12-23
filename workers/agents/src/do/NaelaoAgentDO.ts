@@ -10629,7 +10629,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return Response.json({ session_id: sessionId, queued: false, duplicate: true, internal: true });
       }
       const spaceId = body.spaceId, tenantId = body.tenantId, projectId = body.projectId;
-      sessionId=await (await import("../communications/conversations.js")).assistantConversation(this.env as unknown as import("../index.js").AgentsEnv,{tenantId,spaceId,userId:verifiedChannelMemberId!,role:"product_end_user",...projectId?{projectId}:{}});
+      sessionId=await (await import("../communications/conversations.js")).channelConversation(this.env as unknown as import("../index.js").AgentsEnv,{tenantId,spaceId,userId:verifiedChannelMemberId!,role:"product_end_user",...projectId?{projectId}:{}},norm.channel as "telegram" | "whatsapp");
 
       this.ctx.waitUntil((async () => {
         if (!await memberRouteStillCurrent()) return;
