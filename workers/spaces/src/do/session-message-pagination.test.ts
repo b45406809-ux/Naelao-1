@@ -205,4 +205,18 @@ describe("session message pagination under long transcripts", () => {
     expect(middle.has_more).toBe(true);
     expect(oldest.has_more).toBe(false);
   });
+
+  it("pages back through a 100,000-message chat without gaps (D04.W9)", async () => {
+    const storage = createDOStorage();
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "pagination-test-secret" } as never);
+    const base = "http://space/sessions/huge/messages";
+    await space.fetch(new Request(`${base}?limit=1`));
+    storage.sql.exec("INSERT INTO sessions(id,space_id,tenant_id) VALUES('huge','space-a','tenant-a')");
+    storage.sql.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 100000)
+      INSERT INTO messages(id,session_id,role,content,created_at) SELECT 'm'||i, 'huge', 'user', 'hello', '2026-10-18T00:00:00Z' FROM n`);
+    const page = async (before?: string) => (await (await space.fetch(new Request(`${base}?limit=50${before ? `&before_id=${before}` : ""}`))).json()) as { data: Array<{ id: string }> };
+    const newest = await page(), older = await page(newest.data[0]!.id), middle = await page("m50000");
+    expect([newest.data[0]!.id, newest.data.at(-1)!.id, older.data.at(-1)!.id, middle.data[0]!.id, middle.data.at(-1)!.id])
+      .toEqual(["m99951", "m100000", "m99950", "m49950", "m49999"]);
+  }, 30_000);
 });

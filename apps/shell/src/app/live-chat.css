@@ -222,6 +222,13 @@
   margin: 0;
 }
 
+/* D04.W9: rows far above the newest are not laid out or painted until scrolled to. The newest stay real,
+   so opening a chat lands at the bottom. */
+.lpc-row:nth-last-of-type(n + 30) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+}
+
 /* Status line */
 .lpc-status {
   display: flex;
