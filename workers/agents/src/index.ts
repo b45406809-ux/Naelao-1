@@ -2448,6 +2448,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
       `SELECT COALESCE(SUM(quantity), 0) as total FROM usage_events
        WHERE org_id = ? AND event_type = 'llm_tokens' AND recorded_at >= ?`
     ).bind(tenantId, monthStart.toISOString()).first<{ total: number }>())(),
+    // The same per-organisation switch the billing worker honours when it admits usage past the plan.
+    (async () => c.env.PLATFORM_DB.prepare("SELECT allow_quota_overage FROM orgs WHERE id = ?").bind(tenantId).first<{ allow_quota_overage: number }>())(),
   ]));
 
   if (!await activeSpaceP) return c.json({ error_code: "tenant_suspended",
@@ -2816,7 +2818,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // This prevents unbounded overspend from async billing lag
   // The tier and monthly usage reads were started together with the other admission reads above.
   try {
-    const [tierResult, usageResult] = await quotaP;
+    const [tierResult, usageResult, orgResult] = await quotaP;
     if (tierResult.status === "rejected") throw tierResult.reason;
     const tier = tierResult.value;
     const limits = getPlanLimits(tier);
@@ -2824,7 +2826,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     if (usageResult.status === "rejected") throw usageResult.reason;
     const tokenUsageRow = usageResult.value;
     const tokensUsed = tokenUsageRow?.total ?? 0;
-    if (tokensUsed >= limits.monthly_tokens) {
+    if (tokensUsed >= limits.monthly_tokens && !(orgResult.status === "fulfilled" && orgResult.value?.allow_quota_overage === 1)) {
       return c.json({
         error_code: "quota_exceeded",
         message: `Monthly token limit (${limits.monthly_tokens}) reached for ${tier} plan`,

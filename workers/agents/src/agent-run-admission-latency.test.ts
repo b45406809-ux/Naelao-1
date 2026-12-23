@@ -8,7 +8,7 @@ import worker from "./index.js";
  */
 const SECRET = "agent-admission-latency-secret";
 
-function harness(opts: { active?: boolean; tokensUsed?: number; tier?: string; usageFails?: boolean } = {}) {
+function harness(opts: { active?: boolean; tokensUsed?: number; tier?: string; usageFails?: boolean; overage?: number } = {}) {
   let inFlight = 0;
   let maxInFlight = 0;
   const sqls: string[] = [];
@@ -24,6 +24,7 @@ function harness(opts: { active?: boolean; tokensUsed?: number; tier?: string; u
         sqls.push(sql);
         if (sql.includes("SELECT s.id FROM spaces s")) return lag(opts.active === false ? null : { id: "space-a" });
         if (sql.includes("SELECT * FROM spaces")) return lag({ id: "space-a", tenant_id: "tenant-a", name: "A", status: "active", config_json: "{}" });
+        if (sql.includes("SELECT allow_quota_overage FROM orgs")) return lag({ allow_quota_overage: opts.overage ?? 0 });
         if (sql.includes("SELECT plan_tier FROM orgs")) return lag({ plan_tier: opts.tier ?? "free" });
         if (sql.includes("FROM usage_events")) return lag(() => { if (opts.usageFails) throw new Error("d1 down"); return { total: opts.tokensUsed ?? 0 }; });
         return null;
@@ -53,6 +54,11 @@ async function run(env: never, body: Record<string, unknown> = { goal: "Run a no
 }
 
 describe("agent run admission read overlap", () => {
+  it("lets an organisation that allows overage keep working past its plan", async () => {
+    const response = await run(harness({ tokensUsed: 10_000_000_000, overage: 1 }).env);
+    expect(response.status).not.toBe(429);
+  });
+
   it("starts the space, scope, plan and usage reads together and still refuses an exhausted quota", async () => {
     const ctx = harness({ tokensUsed: 10_000_000_000 });
     const response = await run(ctx.env);
