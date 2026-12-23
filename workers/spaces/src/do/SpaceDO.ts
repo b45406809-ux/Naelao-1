@@ -4355,9 +4355,11 @@ export const PRESENCE_PRUNE_CUTOFF_MS = 24 * 60 * 60 * 1000;
 /** Private-adapter base models. Empty: adapters only ran on Workers AI `@cf/` bases, no longer offered. */
 const SUPPORTED_ADAPTER_BASE_MODELS: readonly string[] = [];
 
-// P24.06: a shared Project's chat belongs to everyone in it, so a person's export and erasure cover only what they wrote there.
-const SHARED_CHAT_SESSIONS = `SELECT t.session_id FROM threads t JOIN projects p ON p.id = t.project_id
-  WHERE p.entity_type = 'shared_project' AND t.session_id IS NOT NULL`;
+// P24.06: a shared Project's chat, or a group chat, belongs to everyone in it, so a person's export and erasure cover
+// only what they wrote there.
+const SHARED_CHAT_SESSIONS = `SELECT t.session_id FROM threads t WHERE t.session_id IS NOT NULL AND (
+  EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.entity_type = 'shared_project')
+  OR EXISTS (SELECT 1 FROM bot_group_memberships g WHERE g.group_thread_id = t.id AND g.role = 'guest'))`;
 
 export class SpaceDO extends DurableObject<SpaceDOEnv> {
   private initialized = false;

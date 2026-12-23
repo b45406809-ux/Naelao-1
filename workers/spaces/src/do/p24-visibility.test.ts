@@ -93,4 +93,18 @@ describe("shared Project chat visibility", () => {
     expect(queryOne<{ ids: string }>(storage.sql as never, "SELECT group_concat(id) AS ids FROM messages")!.ids).toBe("m2");
     expect(queryOne(storage.sql as never, "SELECT 1 AS found FROM sessions WHERE id='s-alex'")).toBeTruthy();
   });
+
+  it("does the same for a group chat with a guest", async () => {
+    const storage = createDOStorage();
+    applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "p24" } as never);
+    await space.fetch(new Request("https://space/sessions", { method: "POST", body: JSON.stringify({ id: "s-host", space_id: "s1", tenant_id: "t", end_user_id: "alex" }) }));
+    storage.sql.exec("INSERT INTO projects(id,space_id,name,created_by) VALUES('bot-a','s1','A','alex'),('bot-b','s1','B','sam')");
+    storage.sql.exec("INSERT INTO threads(id,space_id,project_id,session_id,thread_kind,created_at,updated_at) VALUES('g1','s1','bot-a','s-host','primary','1','1')");
+    storage.sql.exec("INSERT INTO bot_group_memberships(id,group_thread_id,space_id,member_bot_id,bot_owner_user_id,role,status,invited_by,requested_preset,accepted_preset,accepted_at,created_at,updated_at) VALUES('gm','g1','s1','bot-b','sam','guest','accepted','alex','read_only','read_only','1','1','1')");
+    for (const [id, author] of [["m1", "alex"], ["m2", "sam"]]) storage.sql.exec(
+      `INSERT INTO messages(id,session_id,role,content,created_at,author_type,author_id,metadata) VALUES('${id}','s-host','user','by ${author}','2026-01-01','user','${author}','{}')`);
+    await space.fetch(new Request("https://space/me/data?user_id=alex", { method: "DELETE" }));
+    expect(queryOne<{ ids: string }>(storage.sql as never, "SELECT group_concat(id) AS ids FROM messages")!.ids).toBe("m2");
+  });
 });
