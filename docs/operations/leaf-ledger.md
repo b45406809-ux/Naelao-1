@@ -131,7 +131,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D03.W2 | D03 | 1221 | Owner authority guard |  | closed | local |
 | D03.W3 | D03 | 1223 | Retire `project_members` writes and `visibility` (keep columns read-only one release); remove `/projects/ |  | partial | server side; shell wiring open |
 | D03.W4 | D03 | 1225 | Transfer offer/accept routes + UI |  | partial | server side; shell wiring open |
-| D03.W5 | D03 | 1226 | Pause state + banners + scheduler/channel hooks |  | open |  |
+| D03.W5 | D03 | 1226 | Pause state + banners + scheduler/channel hooks |  | partial | 2026-12-23: admission refuses, chat banner, schedules held and recorded once (not counted as failures), owner channel says paused. Open: configured away text to customers |
 | D03.W6 | D03 | 1227 | Name validation, plan bot-count cap, idempotency key on create |  | partial | server side; shell wiring open |
 | D03.W7 | D03 | 1228 | Bot page split + copy lint ("project" → "bot") |  | open |  |
 | D03.W8 | D03 | 1229 | Delete with 30-day soft delete + erasure verification job |  | open |  |

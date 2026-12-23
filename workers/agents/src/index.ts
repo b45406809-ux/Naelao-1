@@ -13647,9 +13647,10 @@ async function isProjectRoutineEligible(env: AgentsEnv, row: { space_id: string;
   }), env.PLATFORM_SECRET));
   if (response.status === 404) return false;
   if (!response.ok) throw new Error(`project_lifecycle_check_failed:${response.status}`);
-  const lifecycle = await response.json<{ active?: boolean }>();
+  const lifecycle = await response.json<{ active?: boolean; paused?: boolean }>();
   if (typeof lifecycle.active !== "boolean") throw new Error("project_lifecycle_response_invalid");
-  return lifecycle.active;
+  // D03.M2.3: a paused bot's schedules are held, not failed (failures would turn them off).
+  return lifecycle.active && lifecycle.paused !== true;
 }
 
 async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<void> {

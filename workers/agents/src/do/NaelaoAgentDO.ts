@@ -10765,6 +10765,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           ? run.output
           : run.status === 402
             ? "Your workspace has reached its plan's usage limit, so I can't answer until it resets or the plan is upgraded."
+            : run.status === 423
+            ? "This bot is paused. Resume it on its page in Naelao, then send your message again."
             : "I couldn't complete that response just now. Please continue in the Naelao app or try again shortly.";
         if (!await memberRouteStillCurrent()) return;
         await this.sendChannelReply({ tenantId, spaceId, userId: verifiedChannelMemberId!, projectId, channel: norm.channel, to: norm.recipient_id ?? norm.channel_user_id, text: reply,

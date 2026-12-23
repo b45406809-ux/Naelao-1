@@ -643,7 +643,7 @@
     {"worker":"agents","method":"POST","path":"/internal/attachments/inspect","router_var":"app","file":"workers/agents/src/index.ts","line":10330,"hints":["internal"]},
     {"worker":"agents","method":"POST","path":"/internal/attachments/list","router_var":"app","file":"workers/agents/src/index.ts","line":10228,"hints":["internal"]},
     {"worker":"agents","method":"POST","path":"/internal/attachments/ocr","router_var":"app","file":"workers/agents/src/index.ts","line":10842,"hints":["internal"]},
-    {"worker":"agents","method":"POST","path":"/internal/attachments/read-image","router_var":"app","file":"workers/agents/src/index.ts","line":14248,"hints":["internal"]},
+    {"worker":"agents","method":"POST","path":"/internal/attachments/read-image","router_var":"app","file":"workers/agents/src/index.ts","line":14249,"hints":["internal"]},
     {"worker":"agents","method":"POST","path":"/internal/attachments/read-text","router_var":"app","file":"workers/agents/src/index.ts","line":10724,"hints":["internal"]},
     {"worker":"agents","method":"POST","path":"/internal/attachments/transcribe","router_var":"app","file":"workers/agents/src/index.ts","line":10350,"hints":["internal"]},
     {"worker":"agents","method":"GET","path":"/internal/billing/deferred-price-reviews","router_var":"app","file":"workers/agents/src/index.ts","line":4134,"hints":["internal"]},

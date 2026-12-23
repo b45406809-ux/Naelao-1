@@ -239,7 +239,13 @@ export async function handleScheduledJobMessage(
     // Project state lives in the owning SpaceDO, not PLATFORM_DB. Recheck at consumption so a
     // queued routine cannot keep invoking a planner/script after the project was archived or
     // hibernated. An unavailable authority check retries the queue and fails closed.
-    if (!await isProjectRoutineEligible(env, row)) return;
+    if (!await isProjectRoutineEligible(env, row)) {
+      // Record the hold once, not on every sweep.
+      const last = await env.PLATFORM_DB.prepare("SELECT error FROM scheduled_job_runs WHERE job_id=? AND tenant_id=? ORDER BY fired_at DESC LIMIT 1")
+        .bind(row.id, row.tenant_id).first<{ error: string | null }>();
+      if (last?.error !== "project_not_active") await recordScheduledJobRun(env, row, { ok: false, outcomeStatus: "skipped", error: "project_not_active", firedAt: now });
+      return;
+    }
     // D09.8.10: the run-start gate is checked before a claim is taken. Manual runs were claimed by the route.
     const gate = await scheduledJobRunStartDecision(env.PLATFORM_DB, row, now);
     if (!gate.allow) {

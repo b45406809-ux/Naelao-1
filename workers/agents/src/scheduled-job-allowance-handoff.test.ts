@@ -139,3 +139,26 @@ describe("D10.8.6 part 2: the scheduled run's plan hold is handed to the AgentDO
     expect(t.releases).toEqual([{ reservation_id: ALLOWANCE_RESERVATION }]);
   });
 });
+
+describe("D03.M2.3: a paused or archived bot's schedule is held", () => {
+  it("records the hold once and neither wakes the bot nor counts a failure", async () => {
+    const recorded: unknown[] = [];
+    let failures = 0;
+    let lastError: string | null = null;
+    const env = { PLATFORM_DB: { prepare: (sql: string) => ({ bind: () => ({
+      first: async () => sql.includes("SELECT error FROM scheduled_job_runs") ? (lastError ? { error: lastError } : null) : sql.includes("FROM scheduled_jobs") ? GOAL_ROW : null,
+      run: async () => ({ meta: { changes: 1 } }), all: async () => ({ results: [] }),
+    }) }) }, PLATFORM_SECRET: "s" } as unknown as Parameters<typeof handleScheduledJobMessage>[0];
+    const deps = {
+      now: () => NOW, wakePolicy: {}, isProjectRoutineEligible: async () => false,
+      recordScheduledJobRun: async (_env: unknown, _row: unknown, run: { error?: string }) => { recorded.push(run); lastError = run.error ?? null; },
+      recordScheduledJobFailure: async () => { failures++; }, wakeAgentGoal: async () => { throw new Error("must not wake"); },
+      sweepUndeliveredNotifications: async () => undefined, safeParse: JSON.parse, parseTimestampMs: Date.parse,
+    } as unknown as ScheduledJobConsumerDeps;
+    const message = { kind: "scheduled_job", jobId: JOB_ID, spaceId: SPACE, tenantId: TENANT } as unknown as Parameters<typeof handleScheduledJobMessage>[1];
+    await handleScheduledJobMessage(env, message, deps);
+    await handleScheduledJobMessage(env, message, deps);
+    expect(recorded).toEqual([expect.objectContaining({ outcomeStatus: "skipped", error: "project_not_active" })]);
+    expect(failures).toBe(0);
+  });
+});

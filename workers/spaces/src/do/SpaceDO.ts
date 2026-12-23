@@ -22472,10 +22472,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const spaceId = params.get("space_id") ?? "";
     const projectId = params.get("project_id") ?? "";
     if (!spaceId || !projectId) return Response.json({ error_code: "project_scope_required" }, { status: 400 });
-    const project = queryOne<{ id: string; status: string; lifecycle: string | null }>(this.ctx.storage.sql as never,
-      "SELECT id,status,lifecycle FROM projects WHERE id=? AND space_id=?", projectId, spaceId);
+    const project = queryOne<{ id: string; status: string; lifecycle: string | null; bot_paused: number }>(this.ctx.storage.sql as never,
+      "SELECT id,status,lifecycle,bot_paused FROM projects WHERE id=? AND space_id=?", projectId, spaceId);
     if (!project) return Response.json({ error_code: "project_not_found" }, { status: 404 });
-    return Response.json({ project_id: project.id, status: project.status, lifecycle: project.lifecycle, active: project.status === "active" });
+    return Response.json({ project_id: project.id, status: project.status, lifecycle: project.lifecycle, active: project.status === "active", paused: project.bot_paused === 1 });
   }
 
   private async installExtension(request: Request): Promise<Response> {
