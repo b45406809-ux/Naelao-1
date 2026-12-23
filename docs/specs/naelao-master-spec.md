@@ -5294,6 +5294,39 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
   anyone's access; the person connects again with a new one-time link.
 - *Code*: `launchpad/channel-disconnect.ts`. *Tests*: `channel-disconnect.test.ts`.
 
+**D12.M9.4 One chat per channel** (owner, 2026-12-23; done for Telegram and WhatsApp)
+- *Contract*: each channel a person uses with a bot has one conversation, listed as `#<channel name>` (`#telegram`,
+  `#whatsapp`). The owner can open it and type in the app; what is typed there, and the reply, stay in the app.
+- *Code*: `communications/conversations.ts` `channelConversation`.
+
+**D12.M9.5 Reaching the owner through a channel** (owner, 2026-12-23)
+- *Delivery* (done): a paired owner or admin is a contact for `notify.owner` and approval messages.
+- *Contract* (not built): a session that needs the owner (another chat, a heartbeat, a schedule, a helper) does not send
+  the text itself. It hands the job to the owner's channel session, like delegating to a sub-agent, with what it needs
+  said, the source session id and instructions; then it carries on. The channel session wakes, reads the source session
+  with a session-reading tool if it needs more, and writes to the owner in its own chat, so the message and the reply are
+  in one history. Which channel: the owner's delivery preferences; a failed or unconfirmed send is reported back to the
+  source session.
+- *Today*: `notify.owner` sends straight to the provider; nothing is added to the channel chat, and `conversation.search`
+  reads only the current conversation.
+- *Code*: a `channel.delegate` path beside `notify.owner` (`communications/delivery-policy.ts`), a read tool for another
+  session limited to sessions the owner may open.
+- *Tests*: T0 heartbeat hands off → channel chat holds the message with its source → owner's reply run can read the
+  source; T0 the source run does not wait; T0 a session of another person or Space is refused; T2 on staging Telegram.
+
+**D12.M6.1 Pictures and files in every chat** (owner, 2026-12-23)
+- *Contract*: a bot can make pictures, show pictures and files it has, and read ones it is sent, in the app and on
+  channels. If the chosen model can do it itself (accepts or produces images), use the model; if not, the bot uses a tool
+  that can. The owner never has to switch models to get a picture.
+- *Today*: `ui.render` has no image component (table, chart, form, progress, diff, file, metrics); there is no image
+  generation tool; chat Markdown drops images; screenshots from tools reach the model as images and attachments can be
+  described by the vision model; channels send text only and the owner path ignores sent media.
+- *Code*: image/media component in `packages/agent-sdk/src/generative-ui.ts` and the shell renderer, serving workspace
+  files with the same access checks as Files; an `image.generate` tool billed like other model calls; model capability
+  from the catalog's input and output modalities; D12.M6 for channel media.
+- *Tests*: T0 ui.render of a workspace picture shows it, another Space's file is refused; T0 a text-only model gets the
+  tool, an image model uses its own output; T2 "make me a picture and show it" on staging, in the app and on Telegram.
+
 **D12.3 Competitors and inspirations**
 
 | Name | URL | What to read / claim | Scenario to match or beat |
@@ -5356,6 +5389,8 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
 13. Split `ChannelConnect.tsx` per channel and add Playwright tests.
 14. Run B6–B9, record in `docs/quality/` results.
 15. One Telegram bot per Naelao bot. Accept: D12.M9.2 tests.
+16. Hand-off to the channel session. Accept: D12.M9.5 tests.
+17. Pictures and files in chats. Accept: D12.M6.1 tests.
 
 ---
 
