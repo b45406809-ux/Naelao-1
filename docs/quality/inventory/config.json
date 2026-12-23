@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 425,
+    "rows": 426,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -108,6 +108,7 @@
     {"worker":"agents","scope":"staging","kind":"var","name":"TELNYX_EXTENSION_STREAMING_ACCEPTED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"TELNYX_EXTENSION_STREAMING_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"TELNYX_MANAGED_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"agents","scope":"staging","kind":"var","name":"TOOL_RESULT_CLASSIFIER_ENABLED","class":"public","flag":true,"value":"true"},
     {"worker":"agents","scope":"staging","kind":"var","name":"UNIFIED_WORKSPACE_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"WORKER_BRANCH_RETENTION_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"WORKER_PREFERENCES_ENABLED","class":"public","flag":true,"value":"false"},

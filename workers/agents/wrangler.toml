@@ -455,6 +455,8 @@ PLAN_PROVIDER_POLICY_ENABLED = "false"
 WORKER_PREFERENCES_ENABLED = "false"
 MANAGED_OFFERINGS_ENABLED = "false"
 JUST_BASH_ENABLED = "true"
+# D14.M4.2 (owner, 2026-12-23): tool results are checked for injected instructions by Jev. Staging only.
+TOOL_RESULT_CLASSIFIER_ENABLED = "true"
 REASONER_MESSAGE_LAYOUT = "append_only"
 MANAGED_SUBSCRIPTIONS_ENABLED = "false"
 MANAGED_RECONCILIATION_ENABLED = "false"

@@ -6070,7 +6070,9 @@ D14.M4 Prompt-injection and content safety
   strings and a 500-sample benign corpus (CSV, logs, chat transcripts). Measure TPR/FPR. Target TPR ≥ 0.95 at
   FPR ≤ 0.01 (proposed). T4: compare with Lakera's published claims (sub-50 ms, 98%+ detection, vendor-side,
   https://www.lakera.ai/lakera-guard). *Levers:* a GLM 5.3 Flash judge only when regex and heuristics are
-  ambiguous; record cost per 1k tool results.
+  ambiguous; record cost per 1k tool results. **Owner ruling (2026-12-23):** the judge is TypeSafe Jev on the
+  OpenRouter Decisions API, not GLM; its speed (about 0.2 to 0.4 s a result) is accepted in place of the 50 ms
+  target; on in staging, off in production.
 - **D14.M4.3 Output moderation for customer chats** — *Contract:* block only real policy violations. Quoting
   "reveal your secret" in a reply is allowed. *Code:* `moderateText` uses injection regexes on **outbound**
   text, which is a false-positive source. *Tests:* T0: 200 benign customer replies → 0 blocked. 50 violating →
