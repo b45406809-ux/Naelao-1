@@ -127,4 +127,15 @@ describe("P24.04/05 shared Project membership", () => {
     expect((await call("alex", `${id}/restore`, {})).body.status).toBe("active");
     expect((await call("bob", `${id}/memberships/${bot.body.id}/accept`, { revision: 1 })).status).toBe(200);
   });
+
+  it("lists which bots joined each shared Project, only once they accept", async () => {
+    const { call, create, storage } = setup();
+    const id = await create();
+    const list = async () => (await (await new SpaceDO({ storage } as never, { PLATFORM_SECRET: "p24" } as never)
+      .fetch(new Request("https://space/shared-projects?space_id=s1&viewer_id=alex"))).json() as { data: Array<{ bot_ids: string[] }> }).data[0]!.bot_ids;
+    const invited = await call("alex", `${id}/invitations`, { principal_type: "bot", principal_id: "bot1", preset: "read_only" });
+    expect(await list()).toEqual([]);
+    expect((await call("bob", `${id}/memberships/${invited.body.id}/accept`, { revision: 1 })).status).toBe(200);
+    expect(await list()).toEqual(["bot1"]);
+  });
 });

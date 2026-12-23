@@ -90,6 +90,7 @@ import {
   type WebsiteKnowledgeCrawlResult,
   type WebsiteKnowledgePreview,
 } from "@/lib/api";
+import { listSharedProjects } from "@/lib/api/shared-projects";
 import { knowledgeContentByteLength, PROJECT_KNOWLEDGE_MAX_CONTENT_BYTES } from "@/lib/knowledge-upload-limits";
 import { readKnowledgePdfFile } from "@/lib/knowledge-pdf-preview";
 import { KnowledgeCsvPreview } from "@/components/KnowledgeCsvPreview";
@@ -140,6 +141,25 @@ function usagePayerLabel(payer: string): string {
     case "legacy": return "Legacy event";
     default: return "Payer not assigned";
   }
+}
+
+/** The shared work this bot has joined, among what the person can see. */
+function BotSharedProjects({ spaceId, botId, session, slug }: { spaceId: string; botId: string; slug: string; session: Parameters<typeof listSharedProjects>[1] }) {
+  const [titles, setTitles] = React.useState<string[]>([]);
+  const { sessionToken, endUserId } = session;
+  React.useEffect(() => {
+    let stale = false;
+    setTitles([]);
+    listSharedProjects(spaceId, { sessionToken, endUserId })
+      .then((listed) => { if (!stale) setTitles(listed.data.filter((shared) => shared.bot_ids?.includes(botId)).map((shared) => shared.title)); })
+      .catch(() => undefined);
+    return () => { stale = true; };
+  }, [spaceId, botId, sessionToken, endUserId]);
+  if (!titles.length) return null;
+  return <section className="lp-bx-card" aria-labelledby="bs-shared">
+    <h2 id="bs-shared" className="lp-bs-title">Also works in</h2>
+    <p>{titles.join(", ")}. <Link href={`/p/${encodeURIComponent(slug)}/shared-projects`}>Manage</Link></p>
+  </section>;
 }
 
 export default function ProjectDetailPage() {
@@ -2173,6 +2193,7 @@ export default function ProjectDetailPage() {
             </div>}
 
             {section === "groups" && <div className="lsb-stack">
+              {creds && project.role !== "space" && <BotSharedProjects spaceId={activeSpaceId} botId={project.id} session={creds} slug={product.slug} />}
               {creds && project.role !== "space" && (
                 <BotGroupsList
                   spaceId={activeSpaceId}
