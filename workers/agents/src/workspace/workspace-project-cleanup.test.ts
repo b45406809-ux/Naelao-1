@@ -114,7 +114,7 @@ class FakeErasureDb {
   }
 }
 
-function fixture() {
+function fixture(pageSize = 1) {
   const objects = new Map([
     ["spaces/space-a/projects/project-a/workspace/branches/workers/worker-a/output.txt", "overlay"],
     ["spaces/space-a/projects/project-a/workspace/src/main.ts", "legacy"],
@@ -145,7 +145,7 @@ function fixture() {
       async list({ prefix, cursor, limit = 1000 }: { prefix: string; cursor?: string; limit?: number }) {
         const after = cursor ? atob(cursor) : "";
         const matching = [...objects.keys()].filter(key => key.startsWith(prefix) && key > after).sort();
-        const selected = matching.slice(0, Math.min(limit, 1));
+        const selected = matching.slice(0, Math.min(limit, pageSize));
         const truncated = matching.length > selected.length;
         return { objects: selected.map(key => ({ key })), truncated, ...(truncated ? { cursor: btoa(selected.at(-1)!) } : {}) };
       },
@@ -175,6 +175,21 @@ function fixture() {
 }
 
 describe("retryable project workspace cleanup", () => {
+  it("leaves no stored object of a bot with 50,000 files (D03.W8)", async () => {
+    const { env, objects, db } = fixture(1000);
+    for (let n = 0; n < 50_000; n++) objects.set(`spaces/space-a/projects/project-a/workspace/branches/main/f${n}`, "x");
+    const sibling = "spaces/space-a/projects/project-ab/workspace/keep";
+    objects.set(sibling, "x");
+    let cursor: string | undefined, hasMore = true, pages = 0;
+    while (hasMore && pages < 200) {
+      const result = await (await handleWorkspaceProjectCleanup(await request(cursor), env)).json() as { hasMore: boolean; nextCursor?: string };
+      hasMore = result.hasMore; cursor = result.nextCursor; pages++;
+    }
+    expect(hasMore).toBe(false);
+    expect([...objects.keys()].sort()).toEqual(["spaces/space-a/projects/project-ab/workspace/keep", "spaces/space-a/provider-connections/shared"]);
+    expect(db.tombstone).toMatchObject({ status: "complete" });
+  }, 60_000);
+
   it("erases coordinator state, pages legacy branch overlays, and preserves tenant provider connections", async () => {
     const { env, objects, eraseCalls, db, ledger } = fixture();
     const first = await handleWorkspaceProjectCleanup(await request(), env);
