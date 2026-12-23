@@ -939,9 +939,9 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/projects.ts:462",
-        "apps/shell/src/lib/api/projects.ts:466",
-        "apps/shell/src/lib/api/projects.ts:469"
+        "apps/shell/src/lib/api/projects.ts:464",
+        "apps/shell/src/lib/api/projects.ts:468",
+        "apps/shell/src/lib/api/projects.ts:471"
       ],
       "shell_functions": [
         "getDomainGlossary",

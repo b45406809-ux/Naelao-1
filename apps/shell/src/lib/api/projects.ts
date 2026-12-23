@@ -33,6 +33,7 @@ export interface Project {
   execution_ceiling?: number;
   daily_spend_cap_credits?: number;
   external_daily_message_cap?: number;
+  away_message?: string | null;
   channel_config?: Record<string, unknown>;
   visibility?: "public" | "private";
   /** Stable optional per-Bot avatar selection; absent/null keeps the legacy initials avatar. */
@@ -345,6 +346,7 @@ export async function updateProject(
     execution_ceiling: number;
     daily_spend_cap_credits: number;
     external_daily_message_cap: number;
+    away_message: string | null;
     max_threads: number;
     default_agent_id: string | null;
     allowed_agent_ids: string[] | null;

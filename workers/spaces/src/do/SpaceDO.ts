@@ -4196,6 +4196,12 @@ const MIGRATIONS: Migration[] = [
       ALTER TABLE project_deletion_tombstones ADD COLUMN erase_cursor TEXT;
       ALTER TABLE project_deletion_tombstones ADD COLUMN workspace_erased_at TEXT;`,
   },
+  {
+    // D03.M2.3: what a customer is told while the bot is paused.
+    version: 199,
+    description: "projects.away_message",
+    up: `ALTER TABLE projects ADD COLUMN away_message TEXT;`,
+  },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -12297,6 +12303,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         execution_ceiling?: number;
         daily_spend_cap_credits?: number;
         external_daily_message_cap?: number;
+        away_message?: string | null;
         channel_config?: Record<string, unknown>;
         /** Host-managed extension viewport binding. Extension installers may set only the
          * CanvasMount resource; callers cannot use this field to change project ownership. */
@@ -12566,6 +12573,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         Math.max(0, body.daily_spend_cap_credits),
         projectId
       );
+    }
+    if (body.away_message !== undefined) {
+      if (body.away_message !== null && (typeof body.away_message !== "string" || body.away_message.length > 500)) {
+        return Response.json({ error_code: "bad_request", message: "away_message must be up to 500 characters" }, { status: 400 });
+      }
+      execute(this.ctx.storage.sql as never, "UPDATE projects SET away_message = ? WHERE id = ?", body.away_message?.trim() || null, projectId);
     }
     if (body.external_daily_message_cap !== undefined) {
       if (!Number.isInteger(body.external_daily_message_cap) || body.external_daily_message_cap < 0 || body.external_daily_message_cap > 10_000) {

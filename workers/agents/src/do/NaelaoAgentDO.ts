@@ -519,7 +519,7 @@ const MODEL_CONTEXT_LIMIT_TOKENS = 190_000;
 // ProjectConfig fetch result distinguishes a missing config from an unavailable policy record.
 // Callers fail closed on an error instead of silently dropping execution and spend limits.
 type ProjectConfigResult =
-  | { status: "found"; execution_ceiling: number; daily_spend_cap_credits: number; external_daily_message_cap: number; bot_paused: boolean }
+  | { status: "found"; execution_ceiling: number; daily_spend_cap_credits: number; external_daily_message_cap: number; bot_paused: boolean; bot_paused_at?: string | null; away_message?: string | null }
   | { status: "not_found" }
   | { status: "error" };
 
@@ -11152,6 +11152,24 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     return { channel: scope?.recipientId ?? channelUserId, message: text, ...(channel === "slack" && scope?.threadId ? { thread_ts: scope.threadId } : {}), ...connection }; // slack / discord
   }
 
+  /** D03.M2.3: tell a customer of a paused bot that it is away, once per conversation for each pause. The
+   * message they sent stays queued and is answered after the bot resumes. Only where a channel handler is bound:
+   * an unbound conversation waits for a person, as before. */
+  private async sendAwayMessage(tools: Pick<ScriptToolSurface, "run">,
+    msg: { session_id: string; channel: string; channel_user_id: string; channel_extension_instance_id?: string | null; provider_connection_id?: string | null; recipient_id?: string | null; thread_id?: string | null; customer_test_session_id?: string | null },
+    config: { away_message?: string | null; bot_paused_at?: string | null }): Promise<void> {
+    const text = config.away_message?.trim();
+    if (!text || !msg.channel_extension_instance_id || msg.customer_test_session_id || !moderateOutboundText(text).allowed) return;
+    const key = `away-sent:${msg.session_id}`;
+    const pause = config.bot_paused_at ?? "paused";
+    if (await this.ctx.storage.get<string>(key) === pause) return;
+    // Recorded before sending: a failed or unconfirmed send is not repeated.
+    await this.ctx.storage.put(key, pause);
+    const delivery = await tools.run(`notify.${msg.channel}`, this.notifyParamsFor(msg.channel, msg.channel_user_id, text,
+      { installationId: msg.channel_extension_instance_id, providerConnectionId: msg.provider_connection_id ?? null, recipientId: msg.recipient_id ?? null, threadId: msg.thread_id ?? null }));
+    if (!delivery.ok) console.error(`[channels] away message not sent channel=${msg.channel}`);
+  }
+
   /** Resolve, re-authorize, run and validate extension widget handlers for one host event. */
   private async deliverWidgetEvent(input: { event: WidgetHostEvent; actorId: string; agentId: string; runId: string; tenantId: string; projectId?: string; runner: NonNullable<ScriptEngineEnv["codeRunner"]>; maxDeliveries: number }): Promise<Array<{ event_id: string; installation_id: string; extension_id: string; view: ExtensionWidgetView }>> {
     if (input.maxDeliveries <= 0 || !this.env.SPACES_WORKER || !this.env.SCRIPTS_R2 || input.actorId === "system") return [];
@@ -13668,10 +13686,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }), this.env.PLATFORM_SECRET));
       if (resp.status === 404) return { status: "not_found" };
       if (!resp.ok) return { status: "error" };
-      const data = await readBoundedResponseJson<{ execution_ceiling: number; daily_spend_cap_credits: number; external_daily_message_cap?: number; bot_paused?: boolean | number }>(resp, 2 * 1024 * 1024);
+      const data = await readBoundedResponseJson<{ execution_ceiling: number; daily_spend_cap_credits: number; external_daily_message_cap?: number; bot_paused?: boolean | number; bot_paused_at?: string | null; away_message?: string | null }>(resp, 2 * 1024 * 1024);
       return { status: "found", execution_ceiling: data.execution_ceiling, daily_spend_cap_credits: data.daily_spend_cap_credits,
         external_daily_message_cap: Number.isInteger(data.external_daily_message_cap) ? Number(data.external_daily_message_cap) : 0,
-        bot_paused: data.bot_paused === true || data.bot_paused === 1 };
+        bot_paused: data.bot_paused === true || data.bot_paused === 1,
+        ...(data.bot_paused_at ? { bot_paused_at: data.bot_paused_at } : {}),
+        ...(data.away_message ? { away_message: data.away_message } : {}) };
     } catch {
       return { status: "error" };
     }
@@ -14618,7 +14638,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const msgProjectConfig = msg.project_id ? projectConfigs.get(msg.project_id) : undefined;
       // Keep inbound events retryable while a bot is paused. The message claim is released in
       // this loop's finally block, so resume allows the ordinary drain to pick it up again.
-      if (msgProjectConfig?.status === "found" && msgProjectConfig.bot_paused) continue;
+      if (msgProjectConfig?.status === "found" && msgProjectConfig.bot_paused) {
+        await this.sendAwayMessage(deliveryTools, msg, msgProjectConfig);
+        continue;
+      }
       channelReservation.enabled = Boolean(msg.project_id && msgProjectConfig?.status === "found" && msgProjectConfig.daily_spend_cap_credits > 0);
       channelReservation.projectId = msg.project_id ?? "";
       channelReservation.runId = `channel:${msg.id}`;

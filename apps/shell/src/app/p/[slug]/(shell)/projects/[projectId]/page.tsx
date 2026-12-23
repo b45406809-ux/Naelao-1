@@ -225,6 +225,7 @@ export default function ProjectDetailPage() {
   const [draftExecutionCeiling, setDraftExecutionCeiling] = React.useState("5");
   const [draftSpendCap, setDraftSpendCap] = React.useState("0");
   const [draftExternalDailyMessageCap, setDraftExternalDailyMessageCap] = React.useState("0");
+  const [draftAwayMessage, setDraftAwayMessage] = React.useState("");
   const [draftDefaultAgentId, setDraftDefaultAgentId] = React.useState("");
   const [botMentionPolicy, setBotMentionPolicyDraft] = React.useState<BotMentionPolicy>("group_members");
   const [draftName, setDraftName] = React.useState("");
@@ -528,6 +529,7 @@ export default function ProjectDetailPage() {
       setDraftExecutionCeiling(String(p.execution_ceiling ?? 5));
       setDraftSpendCap(String(p.daily_spend_cap_credits ?? 0));
       setDraftExternalDailyMessageCap(String(p.external_daily_message_cap ?? 0));
+      setDraftAwayMessage(p.away_message ?? "");
       setDraftDefaultAgentId(p.default_agent_id === DEFAULT_PLANNER_ID ? "" : p.default_agent_id ?? "");
       setDraftName(p.name ?? "");
       setDraftDescription(p.description ?? "");
@@ -706,6 +708,7 @@ export default function ProjectDetailPage() {
         execution_ceiling: Number(draftExecutionCeiling) || 1,
         daily_spend_cap_credits: Number(draftSpendCap) || 0,
         external_daily_message_cap: Number(draftExternalDailyMessageCap) || 0,
+        away_message: draftAwayMessage.trim() || null,
         // "Project Bot default" keeps the bot bound to the default planner; a null binding would
         // drop it from the Bots page and from group chats.
         default_agent_id: draftDefaultAgentId || (project?.default_agent_id ? DEFAULT_PLANNER_ID : null),
@@ -2236,6 +2239,10 @@ export default function ProjectDetailPage() {
                   <label className="lp-bx-field">
                     External messages a day per person (0 = no limit)
                     <input type="number" min={0} max={10000} value={draftExternalDailyMessageCap} onChange={(e) => setDraftExternalDailyMessageCap(e.target.value)} />
+                  </label>
+                  <label className="lp-bx-field">
+                    What customers are told while this bot is paused (empty = nothing)
+                    <input type="text" maxLength={500} value={draftAwayMessage} onChange={(e) => setDraftAwayMessage(e.target.value)} />
                   </label>
                 </div>
                 {project.viewer_can_pause && <label className="lp-bs-toggle">
