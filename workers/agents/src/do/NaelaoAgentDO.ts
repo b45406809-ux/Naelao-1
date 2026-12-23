@@ -10420,13 +10420,19 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }), this.env.PLATFORM_SECRET));
   }
 
+  /** The files of a channel chat are those its run sees: a chat that names no bot runs as the Space bot. */
+  private async channelFilesEnv(input: { tenantId: string; spaceId: string; userId: string; projectId?: string | undefined }) {
+    const projectId = input.projectId ?? await this.resolveSpaceBotProjectId(input.spaceId, input.tenantId) ?? undefined;
+    return projectId ? this.buildScriptEngineEnv(input.spaceId, "naelao-agent", input.tenantId, input.userId, projectId) : null;
+  }
+
   private async saveChannelPictures(input: { tenantId: string; spaceId: string; userId: string; projectId?: string | undefined; taskId: string }): Promise<string[]> {
     const bucket = this.env.SCRIPTS_R2!;
     let env: ScriptEngineEnv | null = null;
     return saveInboundPictures({ db: this.env.PLATFORM_DB!, tenantId: input.tenantId, spaceId: input.spaceId, taskId: input.taskId },
       async (key) => (await bucket.get(key))?.arrayBuffer() ?? null,
       async (path, picture) => {
-        env ??= await this.buildScriptEngineEnv(input.spaceId, "naelao-agent", input.tenantId, input.userId, input.projectId);
+        env ??= await this.channelFilesEnv(input);
         if (!env) throw new Error("workspace_unavailable");
         await writeBinaryFile({ env } as import("../script-engine/prebuilt/index.js").PrebuiltOpContext, path, picture.bytes, picture.mimeType);
       });
@@ -10465,7 +10471,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const words = reply.text || (input.channel === "telegram" && reply.pictures.length ? "" : input.text);
     const sent = words ? await this.sendChannelText({ ...input, text: clipChannelText(words) }) : true;
     if (input.channel !== "telegram" || !reply.pictures.length) return sent;
-    const env = await this.buildScriptEngineEnv(input.spaceId, "naelao-agent", input.tenantId, input.userId, input.projectId);
+    const env = await this.channelFilesEnv(input);
     for (const [index, picture] of reply.pictures.entries()) {
       const bytes = env ? await readBinaryFile({ env } as import("../script-engine/prebuilt/index.js").PrebuiltOpContext, picture.path, 5 * 1024 * 1024).catch(() => null) : null;
       if (!bytes) continue;
