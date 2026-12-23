@@ -5140,6 +5140,9 @@ D11.M1 Registry · D11.M2 MCP client · D11.M3 Provider routing (Composio/Pipedr
 #### D12 Channels and customer conversations
 
 **D12.0 Purpose and user promise**
+- **What a channel is** (owner, 2026-12-23): a channel is how the owner chats with their own bot. An extension is a
+  different thing and is not a channel. This is newer than the customer-chat text below (owner decision 3); how far
+  that text still applies to channels is an open owner question.
 - A bot owner connects WhatsApp, Telegram, Slack, Discord, SMS, a website widget or email, and customers talk to the bot there in "customer chats" (owner decision 3).
 - Every inbound customer message is answered once, in seconds, in the customer's language, or handed to a human; none is lost or answered twice.
 - The owner can see every customer chat, take over, and give it back.
@@ -5273,12 +5276,12 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
 - *Contract*: the Space bot and every project bot can each connect its own Telegram bot, so each is a separate chat with its
   own name. The owner or an admin creates it in BotFather and pastes its token into a secure form (vaulted; never in chat).
   Connecting registers that bot's webhook and gives a one-time link that pairs the person's Telegram account to that bot
-  only. Messages, replies and media use that bot's token and reach that bot's conversation and tools; a verified owner or
-  admin gets the owner's chat, anyone else the bot's customer path. One person can be paired with several bots at once.
+  only. It is the owner's way to chat with that bot: messages, replies and media use that bot's token and reach that
+  bot's conversation and tools. One person can be paired with several bots at once.
   Turning a bot's channel off removes its webhook, its pairings and, on disconnect, its stored token.
 - *Today*: one Telegram link per Space (`channel_links` key `(space_id, channel)`) and one pairing per chat account
   (`channel_pairings` key `(channel, external_id)`) on the platform bot, so a person reaches one bot only. A Telegram
-  extension connection can use its own bot, but runs the extension's handler for customers, not the bot itself.
+  extension connection is not a channel and does not cover this.
 - *Code*: additive schema keyed by bot (no destructive migration of the two tables); `claimPairedChannel`,
   `platform-inbound` routing, `ChannelConnect.tsx`; finding 3 (media token) is part of this.
 - *Tests*: T0 two bots, one person → two sessions, each reply sent with its own token; T0 a token already used by another
