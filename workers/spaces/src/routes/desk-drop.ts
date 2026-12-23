@@ -18,6 +18,10 @@ export function requesterLabel(userAgent: string, country: string): string {
     : /Mac OS X/.test(userAgent) ? "macOS" : /Linux/.test(userAgent) ? "Linux" : "an unknown system";
   return `${browser} on ${system}${/^[A-Z]{2}$/.test(country) && country !== "XX" ? `, from ${country}` : ""}`;
 }
+/** A pairing counts while its channel is on, or while it belongs to a bot's own connected Telegram ('<bot>:<chat>'). */
+const PAIRING_LIVE = `(EXISTS (SELECT 1 FROM channel_links l WHERE l.space_id = p.space_id AND l.tenant_id = p.tenant_id AND l.channel = p.channel AND l.enabled = 1)
+  OR EXISTS (SELECT 1 FROM bot_telegram_connections b WHERE b.space_id = p.space_id AND b.tenant_id = p.tenant_id AND p.channel = 'telegram' AND p.external_id LIKE b.bot_id || ':%'))`;
+
 /**
  * The owner or admin whose one-time pairing link this chat account redeemed, if they still hold that role. Only
  * a signed-in Space admin can create the link, so redeeming it is what proves the phone is theirs. Turning the
@@ -26,9 +30,8 @@ export function requesterLabel(userAgent: string, country: string): string {
 export async function pairedAdminContact(
   db: D1Database, roleOf: (userId: string) => Promise<string | null>, spaceId: string, tenantId: string, channel: string, contact: string,
 ): Promise<string | null> {
-  const paired = await db.prepare(`SELECT p.paired_by FROM channel_pairings p JOIN channel_links l
-      ON l.space_id = p.space_id AND l.tenant_id = p.tenant_id AND l.channel = p.channel AND l.enabled = 1
-     WHERE p.channel = ? AND p.external_id = ? AND p.space_id = ? AND p.tenant_id = ?`)
+  const paired = await db.prepare(`SELECT p.paired_by FROM channel_pairings p
+     WHERE p.channel = ? AND p.external_id = ? AND p.space_id = ? AND p.tenant_id = ? AND ${PAIRING_LIVE}`)
     .bind(channel, contact, spaceId, tenantId).first<{ paired_by: string | null }>();
   if (!paired?.paired_by) return null;
   const role = await roleOf(paired.paired_by);
@@ -43,15 +46,14 @@ function redeemRefused(c: Context, code: string, status: 400 | 410) {
 /** Every paired chat account that stands for a current owner or admin: where the bot can reach them. */
 export async function pairedAdminContacts(
   db: D1Database, roleOf: (userId: string) => Promise<string | null>, spaceId: string, tenantId: string,
-): Promise<Array<{ user_id: string; channel: string; contact_id: string }>> {
-  const { results } = await db.prepare(`SELECT p.channel, p.external_id, p.paired_by FROM channel_pairings p JOIN channel_links l
-      ON l.space_id = p.space_id AND l.tenant_id = p.tenant_id AND l.channel = p.channel AND l.enabled = 1
-     WHERE p.space_id = ? AND p.tenant_id = ? AND p.channel IN ('telegram','whatsapp') LIMIT 50`)
-    .bind(spaceId, tenantId).all<{ channel: string; external_id: string; paired_by: string | null }>();
-  const contacts: Array<{ user_id: string; channel: string; contact_id: string }> = [];
+): Promise<Array<{ user_id: string; channel: string; contact_id: string; project_id: string | null }>> {
+  const { results } = await db.prepare(`SELECT p.channel, p.external_id, p.paired_by, p.project_id FROM channel_pairings p
+     WHERE p.space_id = ? AND p.tenant_id = ? AND p.channel IN ('telegram','whatsapp') AND ${PAIRING_LIVE} LIMIT 50`)
+    .bind(spaceId, tenantId).all<{ channel: string; external_id: string; paired_by: string | null; project_id: string | null }>();
+  const contacts: Array<{ user_id: string; channel: string; contact_id: string; project_id: string | null }> = [];
   for (const row of results) {
     const role = row.paired_by ? await roleOf(row.paired_by) : null;
-    if (role === "owner" || role === "admin") contacts.push({ user_id: row.paired_by!, channel: row.channel, contact_id: row.external_id });
+    if (role === "owner" || role === "admin") contacts.push({ user_id: row.paired_by!, channel: row.channel, contact_id: row.external_id, project_id: row.project_id ?? null });
   }
   return contacts;
 }

@@ -9,7 +9,8 @@ export function disconnectChannelStatements(db: D1Database, tenantId: string, sp
     // Before the pairings go: this row only counts as paired while they exist.
     db.prepare(`DELETE FROM channel_links WHERE tenant_id = ? AND space_id = ? AND channel = ? AND extension_instance_id IS NULL
       AND EXISTS (SELECT 1 FROM channel_pairings p WHERE p.tenant_id = channel_links.tenant_id
-        AND p.space_id = channel_links.space_id AND p.channel = channel_links.channel)`).bind(tenantId, spaceId, channel),
-    db.prepare("DELETE FROM channel_pairings WHERE tenant_id = ? AND space_id = ? AND channel = ?").bind(tenantId, spaceId, channel),
+        AND p.space_id = channel_links.space_id AND p.channel = channel_links.channel AND instr(p.external_id, ':') = 0)`).bind(tenantId, spaceId, channel),
+    // A bot's own Telegram ('<bot>:<chat>') is disconnected on that bot's page, not here.
+    db.prepare("DELETE FROM channel_pairings WHERE tenant_id = ? AND space_id = ? AND channel = ? AND instr(external_id, ':') = 0").bind(tenantId, spaceId, channel),
   ];
 }

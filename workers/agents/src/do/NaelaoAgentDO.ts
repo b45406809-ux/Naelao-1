@@ -10465,13 +10465,18 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const adapter = getAdapter(type);
     if (!adapter) return Response.json({ error: "unknown_channel" }, { status: 400 });
 
-    type InboundBody = { raw?: Record<string, unknown>; projectId?: string; extensionInstanceId?: string; extensionScriptSha256?: string; providerConnectionId?: string; taskId?: string; spaceId?: string; tenantId?: string; channel?: string; apiKey?: string; model?: string; openRouterCapabilityEvidence?: OpenRouterModelCandidate; memberUserId?: string; memberProviderRouteKey?: string; memberContactId?: string; memberRouteSelectionExpiresAt?: string; customerTestSessionId?: string; customerTestProviderRouteKey?: string; allowExecutiveRouting?: boolean };
+    type InboundBody = { telegramBotId?: string; raw?: Record<string, unknown>; projectId?: string; extensionInstanceId?: string; extensionScriptSha256?: string; providerConnectionId?: string; taskId?: string; spaceId?: string; tenantId?: string; channel?: string; apiKey?: string; model?: string; openRouterCapabilityEvidence?: OpenRouterModelCandidate; memberUserId?: string; memberProviderRouteKey?: string; memberContactId?: string; memberRouteSelectionExpiresAt?: string; customerTestSessionId?: string; customerTestProviderRouteKey?: string; allowExecutiveRouting?: boolean };
     const body = await request.json<InboundBody>().catch(() => ({}) as InboundBody);
     if (body.spaceId && body.tenantId && this.env.PLATFORM_DB && await this.tenantSpaceSuspended(body.tenantId, body.spaceId)) {
       return Response.json({ error_code: "tenant_suspended" }, { status: 403 });
     }
     const norm: NormalizedInbound | null = adapter.normalizeInbound(body.raw ?? {});
     if (!norm) return Response.json({ ignored: true }); // bot echo / not actionable
+    // A bot's own Telegram: the chat is identified, and answered, as that bot's ('<bot>:<chat>'). The Worker sets the id.
+    if (body.telegramBotId && norm.channel === "telegram") {
+      norm.channel_user_id = `${body.telegramBotId}:${norm.channel_user_id}`;
+      norm.recipient_id = norm.channel_user_id;
+    }
     const envelope = toNormalizedInboundMessage({ channel: norm.channel, senderId: norm.channel_user_id,
       text: norm.text, externalId: norm.external_id, timestamp: norm.timestamp });
     let replySequence = 0;

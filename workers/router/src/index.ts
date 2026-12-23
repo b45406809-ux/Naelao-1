@@ -537,7 +537,8 @@ app.all("/v1/channels/:channel/inbound/:spaceId", async (c) => {
 
 // Telegram bots installed for project extensions have their own secret-verified, installation-
 // scoped webhook path. It must stay outside the JWT-gated API group like the shared ingress.
-app.all("/v1/channels/telegram/extensions/:spaceId/:installationId/:connectionId", async (c) => {
+// A Naelao bot's own Telegram bot (`/bots/`) is verified the same way, by its secret header.
+app.on("ALL", ["/v1/channels/telegram/extensions/:spaceId/:installationId/:connectionId", "/v1/channels/telegram/bots/:spaceId/:botId"], async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
   return c.env.AGENTS_WORKER.fetch(new Request(u.toString(), { method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
@@ -948,6 +949,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/extension-publishers(\/[^/]+)?$/,
   // Composed provider connections are installation scoped and re-authorized by Agents.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extensions\/([^/]+)\/connections\/([^/]+)(?:\/(?:oauth\/slack\/start|telegram\/connect|whatsapp\/connect|routes(?:\/available)?))?$/,
+  // A project bot's own Telegram bot; Agents checks owner/admin and project access.
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/telegram(\/(?:connect|link))?$/,
   // Extension channel installation and operations queue; the downstream worker owns role checks.
   /^\/spaces\/([^/]+)\/channel-extensions$/,
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/channel-extensions$/,
@@ -1928,6 +1931,8 @@ api.all("/spaces/:spaceId/channels/*", async (c) =>
 
 api.all("/spaces/:spaceId/assistant-communications", async c => proxyTo(c.env.AGENTS_WORKER,c.get("claims"),c.req.raw,c.env.PLATFORM_SECRET));
 
+api.all("/spaces/:spaceId/projects/:projectId/telegram", async c => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
+api.all("/spaces/:spaceId/projects/:projectId/telegram/:action", async c => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 // Provider OAuth, credential vaulting, and connection lifecycle for a specific composed project
 // extension are Agents-owned. Keep this before `/spaces/*` so it does not land in Spaces Worker.
 api.all("/spaces/:spaceId/projects/:projectId/extensions/:installationId/connections/*", async (c) =>

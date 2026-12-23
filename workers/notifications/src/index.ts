@@ -211,6 +211,12 @@ async function markExtensionConnectionError(env: NotificationsEnv, input: { tena
     .bind(now, input.tenantId, input.spaceId, input.installationId, input.connectionId).run();
 }
 
+async function resolveBotTelegramToken(env: NotificationsEnv, tenantId: string, spaceId: string, botId: string): Promise<string | null> {
+  const row = await env.PLATFORM_DB.prepare("SELECT credential_name FROM bot_telegram_connections WHERE bot_id=? AND tenant_id=? AND space_id=?")
+    .bind(botId, tenantId, spaceId).first<{ credential_name: string }>();
+  return row ? resolveChannelCredential(env, tenantId, spaceId, row.credential_name) : null;
+}
+
 /** One reply, out to a chat channel. Returns why it didn't go rather than throwing. */
 type ChatSendOptions = { channel: string; tenantId: string; spaceId: string; to: string; message: string; actions?: Array<{ id: string; label: string }> | undefined; installationId?: string; providerConnectionId?: string; threadTs?: string; messageThreadId?: number };
 
@@ -263,11 +269,15 @@ async function sendChatMessageOnce(
       ? await resolveExtensionChannelCredential(env, { tenantId: opts.tenantId, spaceId: opts.spaceId, channel, installationId: opts.installationId, connectionId: opts.providerConnectionId })
       : null
     : (await resolveChannelCredential(env, opts.tenantId, opts.spaceId, credName)) ?? (env as unknown as Record<string, string | undefined>)[credName] ?? null;
-  if (!credential && !viaTwilio) {
+  if (!credential && !viaTwilio && !(channel === "telegram" && /^\d{1,20}:-?\d{1,20}$/.test(to))) {
     return { delivered: false, reason: `${channel} is connected for receiving but has no ${credName} to reply with` };
   }
 
-  const cred = credential ?? "";
+  // '<bot>:<chat>' is a chat with one Naelao bot's own Telegram bot: its token, and the chat id alone.
+  const own = channel === "telegram" && !extensionConnectionRequested ? /^(\d{1,20}):(-?\d{1,20})$/.exec(to) : null;
+  const ownToken = own ? await resolveBotTelegramToken(env, opts.tenantId, opts.spaceId, own[1]!) : null;
+  if (own && !ownToken) return { delivered: false, reason: "that bot's Telegram is not connected" };
+  const cred = ownToken ?? credential ?? "";
   try {
     let resp: Response;
     let providerReceiptId: string | undefined;
@@ -276,7 +286,7 @@ async function sendChatMessageOnce(
       resp = await chatFetch(`https://api.telegram.org/bot${cred}/sendMessage`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chat_id: to, text: message, ...(opts.messageThreadId ? { message_thread_id: opts.messageThreadId } : {}), ...(actions.length ? { reply_markup: { inline_keyboard: [actions.map(action => ({ text: action.label, callback_data: action.id }))] } } : {}) }),
+        body: JSON.stringify({ chat_id: own ? own[2] : to, text: message, ...(opts.messageThreadId ? { message_thread_id: opts.messageThreadId } : {}), ...(actions.length ? { reply_markup: { inline_keyboard: [actions.map(action => ({ text: action.label, callback_data: action.id }))] } } : {}) }),
         redirect: "manual",
         signal: AbortSignal.timeout(CHANNEL_SEND_TIMEOUT_MS),
       });

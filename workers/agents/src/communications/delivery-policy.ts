@@ -224,6 +224,7 @@ export async function deliverAssistantEvent(
     user_id: string;
     channel: string;
     contact_id: string;
+    project_id?: string | null;
   }> = [];
   if (policy.channels.some((c) => c === "whatsapp" || c === "telegram")) {
     const response = await env.SPACES_WORKER.fetch(
@@ -282,10 +283,14 @@ export async function deliverAssistantEvent(
       await finish("held", channel);
       return { status: "held", channel };
     }
-    if (channel !== "web_push" && !enabled[channel]) continue;
+    // A project bot with its own Telegram ('<bot>:<chat>') uses that one; other scopes never borrow it.
+    const ownBot = channel === "telegram" && scope.projectId
+      ? contacts.find((c) => c.user_id === scope.userId && c.channel === channel && c.project_id === scope.projectId && c.contact_id.includes(":"))
+      : undefined;
+    if (channel !== "web_push" && !enabled[channel] && !ownBot) continue;
     if (channel === "whatsapp" || channel === "telegram")
-      to = contacts.find(
-        (c) => c.user_id === scope.userId && c.channel === channel
+      to = ownBot?.contact_id ?? contacts.find(
+        (c) => c.user_id === scope.userId && c.channel === channel && !c.contact_id.includes(":")
       )?.contact_id;
     if (channel === "email" || channel === "phone")
       to = (

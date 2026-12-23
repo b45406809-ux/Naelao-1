@@ -12,7 +12,7 @@ export const SPACE_ERASURE_TABLES = [
   "kb_search_cache_freshness", "kb_website_crawl_pages", "kb_website_crawl_operations",
   "kb_chunks", "kb_documents",
   "agent_email_addresses", "agi_runs", "artifacts", "attachment_copy_claims", "blueprint_export_jobs",
-  "space_domains", "capability_nonces", "channel_attachments", "channel_links", "channel_pairings",
+  "space_domains", "capability_nonces", "channel_attachments", "channel_links", "channel_pairings", "bot_telegram_connections",
   "product_link_migration_issues",
   "bot_app_grant_audit", "bot_app_grants",
   "connector_alias_audit", "connector_aliases", "customer_voice_call_admissions",

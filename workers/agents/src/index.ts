@@ -1,4 +1,5 @@
 import { receiveAssistantEmail } from "./communications/inbound.js";
+import { botTelegramStatus, connectBotTelegram, disconnectBotTelegram, linkBotTelegram, receiveBotTelegram, type BotTelegramPorts } from "./communications/bot-telegram.js";
 import { registerPhoneWebhooks } from "./communications/phone-webhooks.js";
 import { registerTelnyxWebhook } from "./communications/telnyx-webhook.js";
 import { handleTelnyxExtensionMediaStream } from "./communications/telnyx-extension-media.js";
@@ -3226,15 +3227,12 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
 
   const groupChainId = groupMembers ? crypto.randomUUID() : undefined;
   const runOne = async ({ agentId, projectId }: { agentId: string; projectId: string | undefined }, goalText: string,
-    chain?: GroupMentionChainContext, preMintedToken?: string) => {
+    chain?: GroupMentionChainContext, order?: { turn: Promise<void>; started: () => void }) => {
     // S0.2 follow-up: /agent/run now requires the internal token — mint a fresh one for this
-    // in-process dispatch (this handler already verified the OUTER caller above). A caller that starts
-    // several runs at once passes tokens it minted up front, so the runs start in target order.
-    const dispatchToken = preMintedToken ?? await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
+    // in-process dispatch (this handler already verified the OUTER caller above).
+    const dispatchToken = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
     const runPath = `/spaces/${spaceId}/sessions/${sessionId}/agent/run`;
-    const runResp = await app.request(
-      runPath,
-      await upgradeInternalInit(`http://localhost${runPath}`, {
+    const runInit = await upgradeInternalInit(`http://localhost${runPath}`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -3248,10 +3246,12 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
           prefer: "respond-sync",
         },
         body: JSON.stringify({ goal: goalText, agent_definition_id: agentId, project_id: projectId }),
-      }, c.env.PLATFORM_SECRET),
-      c.env,
-      c.executionCtx
-    );
+      }, c.env.PLATFORM_SECRET);
+    // Signing takes a different time per call, so runs started together take turns here.
+    await order?.turn;
+    const running = app.request(runPath, runInit, c.env, c.executionCtx);
+    order?.started();
+    const runResp = await running;
     const runBody = await runResp.json<{ finalAnswer?: string; final_answer?: string; error?: string; error_code?: string; message?: string }>().catch(() => ({}) as Record<string, never>);
     const finalAnswer = runResp.ok ? runBody.finalAnswer ?? runBody.final_answer : undefined;
 
@@ -3328,10 +3328,14 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
     return c.json({ dispatched, mentioned_count: mentioned.length, group_chain_id: groupChainId, originator_user_id: userId,
       reply_count: dispatched.length, ...(chainLimitReached ? { message: "chain limit reached", chain_limit_reached: true } : {}) });
   } else {
-    // Mint every token first: a per-run mint inside runOne takes a different time per call, which let
-    // runs reach /agent/run out of mention order.
-    const dispatchTokens = await Promise.all(targets.map(() => mintInternalToken(c.env.PLATFORM_SECRET, tenantId)));
-    dispatched = await Promise.all(targets.map((target, index) => runOne(target, body.text!, undefined, dispatchTokens[index])));
+    // All run at once, but reach /agent/run in mention order.
+    let turn = Promise.resolve();
+    dispatched = await Promise.all(targets.map((target) => {
+      let started!: () => void;
+      const mine = turn;
+      turn = new Promise<void>((resolve) => { started = resolve; });
+      return runOne(target, body.text!, undefined, { turn: mine, started });
+    }));
   }
 
   return c.json({ dispatched, mentioned_count: mentioned.length });
@@ -9583,6 +9587,47 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
     return c.json({ error_code: "channel_forward_unavailable" }, 503);
   }
   return c.json({ ok: true });
+});
+
+// D12.M9.2: one Telegram bot per Naelao bot.
+function botTelegramPorts(env: AgentsEnv, requestIdValue: string): BotTelegramPorts {
+  return {
+    db: env.PLATFORM_DB,
+    publicUrl: env.PUBLIC_AGENTS_URL ?? "",
+    platformToken: env.TELEGRAM_BOT_TOKEN,
+    storeToken: async (scope, name, value) => (await storeConnectorCredential(env, { tenantId: scope.tenantId, spaceId: scope.spaceId, userId: scope.userId, name, value, description: "Telegram bot token" })).ok,
+    readToken: (tenantId, spaceId, name) => resolveConnectorCredential(env, tenantId, spaceId, name),
+    deleteToken: (tenantId, spaceId, name) => deleteConnectorCredentialByName(env, tenantId, spaceId, name),
+    forward: async (tenantId, spaceId, body) => {
+      const stub = await getAgentDOForSpace(env, tenantId, spaceId, "naelao-agent", requestIdValue);
+      const response = await stub.fetch(await upgradeInternalRequest(new Request("http://agent-do/channels/telegram/inbound", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      }), env.PLATFORM_SECRET));
+      if (!response.ok) throw new Error("channel_forward_unavailable");
+    },
+  };
+}
+
+for (const [method, path, run] of [
+  ["get", "", botTelegramStatus], ["post", "/connect", connectBotTelegram], ["post", "/link", linkBotTelegram], ["delete", "", disconnectBotTelegram],
+] as const) {
+  app.on(method.toUpperCase(), `/spaces/:spaceId/projects/:projectId/telegram${path}`, async c => {
+    const spaceId = c.req.param("spaceId")!, projectId = c.req.param("projectId")!;
+    const { tenantId, userId } = await requireProjectAccessForManagedProfile(c, spaceId, projectId, true);
+    if (!c.env.PUBLIC_AGENTS_URL || !c.env.CREDENTIALS_WORKER) return c.json({ error_code: "telegram_connection_unavailable" }, 503);
+    if (method === "post" && await isSpaceNetworkEgressDenied(c.env.PLATFORM_DB, spaceId)) return c.json({ error_code: "air_gap_egress_denied" }, 403);
+    const body = path === "/connect" ? await c.req.json<{ bot_token?: unknown }>().catch(() => ({} as { bot_token?: unknown })) : {} as { bot_token?: unknown };
+    const result = await run(botTelegramPorts(c.env, c.get("requestId")), { tenantId, spaceId, projectId, userId }, body.bot_token);
+    return c.json(result.body, result.status as 200);
+  });
+}
+
+app.post("/channels/telegram/bots/:spaceId/:botId", async c => {
+  const raw = await readBoundedRequestText(c.req.raw, 262_144).then(text => JSON.parse(text) as Record<string, unknown>).catch(() => null);
+  if (!raw) return c.json({ error_code: "invalid_request" }, 400);
+  const result = await receiveBotTelegram(botTelegramPorts(c.env, c.get("requestId")), c.req.param("spaceId"), c.req.param("botId"),
+    c.req.header("x-telegram-bot-api-secret-token") ?? null, raw);
+  return c.json(result.body, result.status as 200);
 });
 
 /**
