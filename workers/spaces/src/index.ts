@@ -77,7 +77,7 @@ import { registerBotAppGrantRoutes } from "./routes/bot-app-grants.js";
 import { applyScheduledJobEdit, recordInitialScheduledJobRevision, refreshScheduledJobNextRunAt, registerScheduledJobRevisionRoutes } from "./routes/scheduled-job-revisions.js";
 import { registerWorkflowTemplateRoutes, resolveWorkflowTemplateJob } from "./routes/workflow-templates.js";
 import { registerSpacePlanRoutes, readPlanSubscription, initialPlanSubscription, parseConfig, enforcePlanGate, gateSettingsChange, shellPlanProjection, computerSettingsError } from "./routes/space-plan.js";
-import { registerDeskDropRoutes } from "./routes/desk-drop.js";
+import { registerDeskDropRoutes, pairedAdminContact } from "./routes/desk-drop.js";
 import { conformanceDigest, type BlueprintConformanceParams } from "./BlueprintConformanceWorkflow.js";
 import { loadCertifiedBlueprint } from "./certified-blueprint.js";
 import { runStateDeltaFixture, validateStateDeltaSuite, type StateDeltaSuite, type StateDeltaFixture } from "./state-delta-conformance.js";
@@ -535,7 +535,9 @@ registerDeskDropRoutes(app, {
     if (!owned) return null;
     const res = await forwardToSpaceDO(await spaceDoStub(env, spaceId, tenantId), "/internal/executive/verify", "POST", JSON.stringify({ space_id: spaceId, channel, contact_id: contact }));
     const result = await res.json<{ verified?: boolean; member?: { user_id: string } }>();
-    return result.verified ? result.member?.user_id ?? null : null;
+    if (result.verified) return result.member?.user_id ?? null;
+    return pairedAdminContact(env.PLATFORM_DB, (userId) => resolveEndUserSpaceRole(env.PLATFORM_DB, spaceId, userId, tenantId),
+      spaceId, tenantId, channel, contact);
   },
   async openSession(rawEnv, spaceId, userId) {
     const env = rawEnv as Env;
@@ -4364,7 +4366,17 @@ app.all("/internal/spaces/:spaceId/executive/*", async (c) => {
   const suffix = new URL(c.req.url).pathname.split(`/internal/spaces/${spaceId}/executive/`)[1] ?? "";
   const target = suffix === "contacts" ? `/internal/executive-contacts?space_id=${encodeURIComponent(spaceId)}`
     : suffix === "verify" ? "/internal/executive/verify" : "/internal/emergency-stop";
-  return forwardToSpaceDO(stub, target, c.req.method, c.req.raw.body);
+  if (suffix !== "verify") return forwardToSpaceDO(stub, target, c.req.method, c.req.raw.body);
+  const body = await c.req.text();
+  const recorded = await forwardToSpaceDO(stub, target, c.req.method, body);
+  if (recorded.status !== 403) return recorded;
+  let asked: { channel?: unknown; contact_id?: unknown };
+  try { asked = JSON.parse(body) as typeof asked; } catch { return recorded; }
+  if (typeof asked.channel !== "string" || typeof asked.contact_id !== "string") return recorded;
+  let role: string | null = null;
+  const userId = await pairedAdminContact(c.env.PLATFORM_DB, async (id) => role = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, id, tenantId),
+    spaceId, tenantId, asked.channel, asked.contact_id);
+  return userId ? c.json({ verified: true, member: { user_id: userId, role } }) : recorded;
 });
 
 // ── /internal/space-role ────────────────────────────────────────────────────

@@ -18,6 +18,22 @@ export function requesterLabel(userAgent: string, country: string): string {
     : /Mac OS X/.test(userAgent) ? "macOS" : /Linux/.test(userAgent) ? "Linux" : "an unknown system";
   return `${browser} on ${system}${/^[A-Z]{2}$/.test(country) && country !== "XX" ? `, from ${country}` : ""}`;
 }
+/**
+ * The owner or admin whose one-time pairing link this chat account redeemed, if they still hold that role. Only
+ * a signed-in Space admin can create the link, so redeeming it is what proves the phone is theirs. Turning the
+ * channel off withdraws it (the pairing row itself is kept).
+ */
+export async function pairedAdminContact(
+  db: D1Database, roleOf: (userId: string) => Promise<string | null>, spaceId: string, tenantId: string, channel: string, contact: string,
+): Promise<string | null> {
+  const paired = await db.prepare(`SELECT p.paired_by FROM channel_pairings p JOIN channel_links l
+      ON l.space_id = p.space_id AND l.tenant_id = p.tenant_id AND l.channel = p.channel AND l.enabled = 1
+     WHERE p.channel = ? AND p.external_id = ? AND p.space_id = ? AND p.tenant_id = ?`)
+    .bind(channel, contact, spaceId, tenantId).first<{ paired_by: string | null }>();
+  if (!paired?.paired_by) return null;
+  const role = await roleOf(paired.paired_by);
+  return role === "owner" || role === "admin" ? paired.paired_by : null;
+}
 async function productOf(env: Env, spaceId: string, tenantId: string): Promise<string> {
   const space = await env.PLATFORM_DB.prepare("SELECT product_id FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<{ product_id: string | null }>();
   return space?.product_id ?? spaceId;
