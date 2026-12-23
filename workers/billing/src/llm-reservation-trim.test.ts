@@ -465,4 +465,22 @@ describe("llm reservation trim", () => {
       reservation_id: "bad-group:1", run_id: "bad-group", space_id: "s", estimated_tokens: 1, group_id: "group-1",
     })).status).toBe(400);
   });
+
+  it("records the credit windows once the real charge is known, when the hold had no price ceiling (B7 shadow)", async () => {
+    const db = makeDb();
+    const waits: Promise<unknown>[] = [];
+    const env = { PLATFORM_DB: db, PLATFORM_SECRET: SECRET, QUOTA_CACHE: { get: async () => null, put: async () => {}, delete: async () => {} },
+      BILLING_EVENTS: { send: async () => {} },
+      SPACES_WORKER: { fetch: async () => Response.json({ plan: { cycle_start: "2026-01-01T00:00:00.000Z", cycle_end: "2036-01-01T00:00:00.000Z",
+        included_credits: 1_000, window_credits: { per5h: 5, perDay: 100, perWeek: 100 } } }) } };
+    const call = async (path: string, body: unknown) => billing.fetch(new Request(`http://billing${path}`, { method: "POST",
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": "org-a", "x-naelao-internal-token": await mintInternalToken(SECRET, "org-a") },
+      body: JSON.stringify(body) }), env as never, { waitUntil: (work: Promise<unknown>) => { waits.push(work); } } as never);
+    await call("/internal/usage/llm-tokens/reservations/reserve", { reservation_id: "w:1", run_id: "window-run", space_id: "s", estimated_tokens: 10 });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await call("/internal/usage/llm-tokens/reservations/settle", { run_id: "window-run", actual_tokens: 7, model_id: "openrouter/example/model", charge_micros: 70_000 });
+    }
+    await Promise.all(waits);
+    expect(db.db.prepare("SELECT run_id,would_refuse FROM billing_shadow_decisions").all()).toEqual([{ run_id: "window-run", would_refuse: 1 }]);
+  });
 });

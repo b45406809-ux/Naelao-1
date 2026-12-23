@@ -1369,6 +1369,13 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
     });
   }
   if ((body.actual_tokens ?? 0) > 0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, eventId);
+  // B7: most chat holds carry no price ceiling, so the shadow windows saw nothing. Look again once the real charge is
+  // known. The charge is already in the usage counted, so nothing more is asked for. Never changes admission.
+  if (maxChargeMicros === undefined && (chargeMicros ?? 0) > 0 && (batch[2]?.meta.changes ?? 0) > 0 && c.env.SPACES_WORKER) {
+    c.executionCtx.waitUntil(recordPlanCreditWindowShadow(c.env, orgId, held.space_id, `settled:${body.run_id}`, body.run_id, 0)
+      .catch((error) => console.warn(JSON.stringify({ event: "plan_credit_window_shadow_failed", tenant_id: orgId, space_id: held.space_id,
+        reason: error instanceof Error ? error.message : "unknown" }))));
+  }
   return c.json({ settled: true, actual_tokens: body.actual_tokens, charge_micros: chargeMicros ?? null,
     provider_cost_micros: providerCostMicros ?? null, price_status: priceStatus ?? null, price_capped: priceCapped,
     max_charge_micros: maxChargeMicros ?? null,
