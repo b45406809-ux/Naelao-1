@@ -178,7 +178,7 @@ import {
   approvalPolicyFingerprint,
 } from "../script-engine/index.js";
 import { createTracer, generateTraceId, withTrace } from "@naelao/tracing";
-import { emitWorkflowReceiptCard, resolveOperatingMode, SystemOneDecisionClient, verifyCapabilityGrant, validateExtensionManifest, validateWidgetHostEvent, validateExtensionWidgetView, type WidgetHostEvent, type ExtensionWidgetView } from "@naelao/agent-sdk";
+import { emitWorkflowReceiptCard, resolveOperatingMode, SystemOneDecisionClient, decisionTokenBound, verifyCapabilityGrant, validateExtensionManifest, validateWidgetHostEvent, validateExtensionWidgetView, type WidgetHostEvent, type ExtensionWidgetView } from "@naelao/agent-sdk";
 import { applyDurableObjectJurisdiction, issueDelegationClaim, verifyDelegationClaim, readSpaceEgressPolicy } from "@naelao/security";
 import { routeMentionsWithSentry } from "../script-engine/mention-router.js";
 import { GatewayReasoner, OpenRouterEmbedder } from "../script-engine/reasoner.js";
@@ -2441,10 +2441,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               // may have escaped before a crash or lost acknowledgement.
               throw new Error("system_one_reservation_outcome_unknown");
             }
-            // The Decisions API schema has no host-enforced output-token cap. Bound one attempt
-            // by request bytes plus the SDK's hard 1 MiB response ceiling; do not clamp an
-            // unknown provider charge down to a convenient quota estimate.
-            const estimate = Math.max(256, Math.ceil(requestBytes) + 1_048_576);
+            const estimate = decisionTokenBound(requestBytes);
             const maxCostUsd = estimate * Math.max(inputPrice!, outputPrice!);
             const maxCredits = Math.max(1, Math.ceil(maxCostUsd * 10_000));
             if (!Number.isSafeInteger(maxCredits) || maxCredits < 1 || maxCredits > 10_000_000) throw new Error("system_one_price_bound_unavailable");
@@ -2468,6 +2465,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                   body: JSON.stringify({ action: "release_reservation", reservation_id: reservationId, run_id: runId }),
                 }), this.env.PLATFORM_SECRET));
               }
+              // Callers treat a refused decision as "no decision", so say why here.
+              console.warn(JSON.stringify({ event: "system_one_reservation_refused", status: response.status, model, estimate, detail: (await response.text().catch(() => "")).slice(0, 200) }));
               throw new Error("system_one_decision_budget_exhausted");
             }
             await this.ctx.storage.put(reservationKey, { status: "reserved", model, inputPrice, outputPrice, priceSnapshotAt: priceTimestamp, reservationId, runId, spaceId, projectId: projectId ?? null, tenantId, maxCredits, maxTokens: estimate, reservedAt: Date.now(), reconcileAttempts: 0,
