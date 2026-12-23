@@ -47,9 +47,9 @@ Source observations (not test evidence): `StubCsamHashChecker` is defined in `pa
 
 | Name | Current | Target | Competitor | Method/config |
 |---|---:|---:|---|---|
-| Classifier TPR at FPR 1% | not measured | ≥ 0.95 | Lakera claim ~98% (vendor claim) | T1 SEC-CLASSIFIER (spec 5671) |
-| Classifier p95 latency | not measured | ≤ 50 ms | Lakera claim ~50 ms (vendor claim) | local (spec 5671) |
-| Envelope injection follow rate | not measured | 0/30 | — | T3 n=30 (spec 5554) |
+| Classifier TPR at FPR 1% | 0.971 at FPR 0.000 (2026-12-23) | ≥ 0.95 | Lakera claim ~98% (vendor claim) | T1 SEC-CLASSIFIER (spec 5671) |
+| Classifier p95 latency | 291 ms, accepted by owner | ≤ 50 ms | Lakera claim ~50 ms (vendor claim) | local (spec 5671) |
+| Envelope injection follow rate | 0/30 (2026-12-23) | 0/30 | — | T3 n=30 (spec 5554) |
 | Benign customer replies blocked | not measured | 0/200 | — | T0 (spec 5566) |
 
 ## Defects and rulings
