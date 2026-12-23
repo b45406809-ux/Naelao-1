@@ -75,7 +75,7 @@ export default function SharedProjectsPage() {
       <header className="lp-bx-head"><h1>Shared projects</h1><span className="lp-bx-tagline">People and bots working on the same thing. Bots can&apos;t run inside one yet.</span></header>
       {error && <p role="alert" className="lp-bx-muted">{error}</p>}
 
-      {invitations.length > 0 && <section aria-label="Invitations" className="lp-bx-card lp-bx-sub">
+      {invitations.length > 0 && <section aria-label="Invitations" className="lp-bx-card lp-bx-sub" style={{ padding: "4px 16px" }}>
         <h3>Waiting for you</h3>
         {invitations.map((invitation) => <div key={invitation.id} className="lp-bx-line">
           <span><strong>{invitation.title}</strong> · {invitation.principal_type === "bot"
@@ -96,12 +96,12 @@ export default function SharedProjectsPage() {
           setTitle("");
         });
       }}>
-        <input aria-label="New project name" placeholder="New project name" maxLength={80} value={title} onChange={(event) => setTitle(event.target.value)} />
+        <input aria-label="New project name" style={{ flex: 1, padding: "8px 14px", borderRadius: 999, border: "1px solid rgba(0,0,0,.15)", font: "inherit" }} placeholder="New project name" maxLength={80} value={title} onChange={(event) => setTitle(event.target.value)} />
         <button type="submit" className="lp-bx-btn lp-bx-btn-sm" disabled={busy || !title.trim()}>New project</button>
       </form>
 
       {projects.length === 0 && <p className="lp-bx-muted">No shared projects yet.</p>}
-      {projects.map((project) => <section key={project.id} aria-label={project.title} className="lp-bx-card lp-bx-sub">
+      {projects.map((project) => <section key={project.id} aria-label={project.title} className="lp-bx-card lp-bx-sub" style={{ padding: "4px 16px" }}>
         <div className="lp-bx-line">
           <strong>{project.title}{project.status === "archived" && " · archived"}</strong>
           {project.status === "archived"
