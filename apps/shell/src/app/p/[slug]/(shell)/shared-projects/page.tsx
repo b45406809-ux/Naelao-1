@@ -74,7 +74,7 @@ export default function SharedProjectsPage() {
   return (
     <div className="page-view lp-page lp-bx">
       <div className="lp-bx-inner">
-      <header className="lp-bx-head"><h1>Shared projects</h1><span className="lp-bx-tagline">People and bots working on the same thing. Bots can&apos;t run inside one yet.</span></header>
+      <header className="lp-bx-head"><h1>Shared projects</h1><span className="lp-bx-tagline">People and bots working on the same thing. A bot replies when you ask it to.</span></header>
       {error && <p role="alert" className="lp-bx-muted">{error}</p>}
 
       {invitations.length > 0 && <section aria-label="Invitations" className="lp-bx-card lp-bx-sub" style={{ padding: "4px 16px" }}>
