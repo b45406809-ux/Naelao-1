@@ -7800,7 +7800,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         const rows = queryAll<{ id: string; name: string }>(this.ctx.storage.sql as never,
           `SELECT p.id AS id, p.name AS name FROM projects p
              JOIN project_members m ON m.project_id = p.id
-            WHERE m.user_id = ? AND m.role = 'owner' AND p.status = 'active'
+            WHERE m.user_id = ? AND m.role = 'owner' AND p.status = 'active' AND p.entity_type = 'bot'
             ORDER BY p.created_at, p.id`, decodeURIComponent(ownedProjectsMatch[1]));
         return Response.json({ projects: rows });
       }
@@ -10603,7 +10603,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     }
     const rows = queryAll<{ id: string }>(this.ctx.storage.sql as never, `
       SELECT p.id FROM projects p INDEXED BY idx_projects_space_id
-      WHERE p.space_id=? AND p.subspace_id IS NULL AND p.id>? AND p.status!='archived' AND (
+      WHERE p.space_id=? AND p.subspace_id IS NULL AND p.id>? AND p.status!='archived' AND p.entity_type='bot' AND (
         ?=1 OR
         EXISTS (SELECT 1 FROM projects owned WHERE owned.id=p.id AND owned.created_by=?) OR
         (NOT EXISTS (SELECT 1 FROM bot_legacy_share_retirements retired WHERE retired.space_id=p.space_id) AND (
@@ -10881,7 +10881,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     );
     // D03.M2.1: one person cannot own an unbounded number of bots in a Space.
     if (!alreadyExisted && body.created_by && !featureKind && (queryOne<{ n: number }>(this.ctx.storage.sql as never,
-      "SELECT COUNT(*) AS n FROM projects WHERE space_id=? AND created_by=? AND status='active'", body.space_id, body.created_by)?.n ?? 0) >= MAX_BOTS_PER_OWNER) {
+      "SELECT COUNT(*) AS n FROM projects WHERE space_id=? AND created_by=? AND status='active' AND entity_type='bot'", body.space_id, body.created_by)?.n ?? 0) >= MAX_BOTS_PER_OWNER) {
       return Response.json({ error_code: "bot_limit_reached", message: `You already have ${MAX_BOTS_PER_OWNER} bots in this Space. Archive one to make room.` }, { status: 402 });
     }
     // Space collaboration (A1.8): before creating a genuinely new project, check for a
@@ -11569,7 +11569,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const result = this.ctx.storage.transactionSync(() => {
       const candidateProjects = queryOne<{ count: number }>(this.ctx.storage.sql as never,
         `SELECT COUNT(*) AS count FROM projects p
-         WHERE p.space_id=? AND p.status='active' AND (p.role IS NULL OR p.role!='space')
+         WHERE p.space_id=? AND p.status='active' AND p.entity_type='bot' AND (p.role IS NULL OR p.role!='space')
            AND (p.visibility='public' OR EXISTS(SELECT 1 FROM project_members pm
              WHERE pm.project_id=p.id AND pm.user_id!=COALESCE(p.created_by,'')))`, spaceId)?.count ?? 0;
       const candidateGroupChats = queryOne<{ count: number }>(this.ctx.storage.sql as never,
@@ -11611,7 +11611,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const projectLimit = Math.max(0, limit - groupRows.length);
     const projectRows = projectLimit > 0 ? queryAll<LegacyShareBotCandidate & { visibility: string; name: string }>(this.ctx.storage.sql as never,
       `SELECT p.id,p.created_by,p.default_agent_id,p.status,p.role,p.visibility,p.name FROM projects p
-       WHERE p.space_id=? AND p.status='active' AND (p.role IS NULL OR p.role!='space')
+       WHERE p.space_id=? AND p.status='active' AND p.entity_type='bot' AND (p.role IS NULL OR p.role!='space')
          AND (p.visibility='public' OR EXISTS(SELECT 1 FROM project_members pm WHERE pm.project_id=p.id AND pm.user_id!=COALESCE(p.created_by,'')))
        ORDER BY p.id LIMIT ?`, spaceId, projectLimit) : [];
 
@@ -14616,7 +14616,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const projectsTotal =
       queryOne<{ cnt: number }>(
         sql,
-        `SELECT COUNT(*) as cnt FROM projects WHERE status != 'archived'`
+        `SELECT COUNT(*) as cnt FROM projects WHERE status != 'archived' AND entity_type = 'bot'`
       )?.cnt ?? 0;
     const threadsTotal =
       queryOne<{ cnt: number }>(sql, `SELECT COUNT(*) as cnt FROM threads`)
