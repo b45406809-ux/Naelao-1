@@ -5141,8 +5141,10 @@ D11.M1 Registry · D11.M2 MCP client · D11.M3 Provider routing (Composio/Pipedr
 
 **D12.0 Purpose and user promise**
 - **What a channel is** (owner, 2026-12-23): a channel is how the owner chats with their own bot. An extension is a
-  different thing and is not a channel. This is newer than the customer-chat text below (owner decision 3); how far
-  that text still applies to channels is an open owner question.
+  different thing and is not a channel. A channel is only for the owner to chat with their bot; anything customers
+  touch goes through an extension. This replaces the customer-chat text below (owner decision 3) wherever that text
+  has customers messaging a bot over a channel: those requirements (chat keys, takeover, opt-out, windows) apply to
+  customer conversations run by extensions.
 - A bot owner connects WhatsApp, Telegram, Slack, Discord, SMS, a website widget or email, and customers talk to the bot there in "customer chats" (owner decision 3).
 - Every inbound customer message is answered once, in seconds, in the customer's language, or handed to a human; none is lost or answered twice.
 - The owner can see every customer chat, take over, and give it back.
