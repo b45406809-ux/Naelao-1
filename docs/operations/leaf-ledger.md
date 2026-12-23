@@ -65,7 +65,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D10.8.8 | D10 | 4120 | Settle-after-release records usage |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
 | D10.8.9 | D10 | 4121 | Bot daily cap via reservation (enable composed limits on staging only, flag stays off in production) |  | partial | cap enforced (8/8); staging composed-limit run open (staging flag only) |
 | D10.8.11 | D10 | 4123 | Credit windows (5h/day/week) in shadow mode (spec B7) |  | partial | shadow evaluator wired; staging shadow run open |
-| D10.8.12 | D10 | 4124 | Usage summary in one unit with per-bot/per-chat; UI update |  | partial | per-chat breakdown present; staging T2-3 open |
+| D10.8.12 | D10 | 4124 | Usage summary in one unit with per-bot/per-chat; UI update |  | partial | per-chat breakdown present; 2026-12-23: per-bot and per-chat totals returned by the staging usage API; open: the usage page checked by eye |
 | D10.8.13 | D10 | 4125 | Connector tests for Whop/Gumroad; mark write tools as side-effect ops |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
 | D10.8.14 | D10 | 4126 | Daily OpenRouter reconciliation job + alert |  | closed | cron reconciliation wired |
 
@@ -152,7 +152,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D10.8.6 | D10 | 4118 | Plan admission for automation runs |  | partial | 2026-12-21: reserve before dispatch + DO settles actual tokens; paused-run continuation and blackboard wakes unheld; staging check open |
 | D10.8.10 | D10 | 4122 | `resolvePayer` + guest model/fallback + price/balance reply (with D04 groups) |  | partial | 2026-12-21: pure resolveChatPayer + 13 tests; wiring into index.ts blocked: spaces guest-authority must return the host bot owner, caller credit headroom and per-model estimate need a verified billing-core source, group pool awaits D04.W6/W7 |
 | P24.2 | P24 | 10162 | Registry and lifecycle |  | closed | 2026-12-23: P24.02 typing and P24.03 empty Project built and tested (p24-entity-type, p24-shared-project); Bot routes, lists and counts exclude shared rows. Ruling: ids derive from owner and key, so no key table. Staging check passed (create, retry, list, members, Bot route 404). Inventory: docs/research/shared-projects-inventory.md |
-| P24.3 | P24 | 10191 | Membership and authority |  | partial | 2026-12-23: P24.04 membership store and P24.05 invite, accept, decline, remove, leave and lead built and tested (p24-membership). P24.06 run authority (membership, grant, bot owner, thread, preset) built and tested; agents runs do not use it yet. Preset changes, ownership hand-over and suspension on Bot transfer built and tested. Open: P24.06 approvals and revocation of live tickets, P24.07 trusted context in agents runs |
+| P24.3 | P24 | 10191 | Membership and authority |  | partial | 2026-12-23: P24.04 membership store and P24.05 invite, accept, decline, remove, leave and lead built and tested (p24-membership). P24.06 run authority (membership, grant, bot owner, thread, preset) built and tested; agents runs do not use it yet. Preset changes, ownership hand-over and suspension on Bot transfer built and tested; invite, accept, widen, narrow and stale-write checked on staging. Open: P24.06 approvals and revocation of live tickets, P24.07 trusted context in agents runs |
 | P24.4 | P24 | 10228 | Execution and isolation |  | open |  |
 | P24.5 | P24 | 10290 | Workflows, schedules and billing |  | open |  |
 | P24.6 | P24 | 10319 | Product surfaces |  | open |  |
