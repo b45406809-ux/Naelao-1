@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getEarlierMessages } from "./chats";
+import { getEarlierMessages } from "./api/chats";
 
 // D04.M2.2: older history is read by cursor, not lost past the first page.
 afterEach(() => vi.unstubAllGlobals());
