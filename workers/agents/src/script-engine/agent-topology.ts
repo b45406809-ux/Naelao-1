@@ -54,6 +54,8 @@ const PLANNER_OPERATIONS = new Set([
   "thread.search",
   // Generative UI: the planner is the bot the person talks to, so it draws the tables and charts.
   "ui.render",
+  "image.generate",
+  "image.view",
 ]);
 
 /**

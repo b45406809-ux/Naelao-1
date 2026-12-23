@@ -19,7 +19,7 @@ export function preparePerception(steps: readonly LoopStep[]): { steps: LoopStep
   const last = [...steps].reverse().find(step => step.name !== "system_one.loop_evaluation");
   const value = last?.output as { image_base64?: unknown; mime_type?: unknown } | undefined;
   const command = last?.params.commands ?? last?.params.command ?? last?.params.cmd;
-  const see = last?.name === "browser.see" || (last?.name === "Bash" && typeof command === "string" && isBrowserSeeCommand(command));
-  const image = see && last?.ok && typeof value?.image_base64 === "string" && value.mime_type === "image/png" && /^[A-Za-z0-9+/]*={0,2}$/.test(value.image_base64) && value.image_base64.length <= 5_592_408 ? value.image_base64 : undefined;
-  return { steps: steps.map(step => ({ ...step, ...(step.output === undefined ? {} : { output: textOnly(step.output) }) })), ...(image ? { imageUrl: `data:image/png;base64,${image}` } : {}) };
+  const see = last?.name === "browser.see" || last?.name === "image.view" || (last?.name === "Bash" && typeof command === "string" && /(^|[;&|]\s*)naelao image view\b/.test(command)) || (last?.name === "Bash" && typeof command === "string" && isBrowserSeeCommand(command));
+  const image = see && last?.ok && typeof value?.image_base64 === "string" && /^image\/(png|jpeg|webp|gif)$/.test(String(value.mime_type)) && /^[A-Za-z0-9+/]*={0,2}$/.test(value.image_base64) && value.image_base64.length <= 5_592_408 ? value.image_base64 : undefined;
+  return { steps: steps.map(step => ({ ...step, ...(step.output === undefined ? {} : { output: textOnly(step.output) }) })), ...(image ? { imageUrl: `data:${String(value!.mime_type)};base64,${image}` } : {}) };
 }

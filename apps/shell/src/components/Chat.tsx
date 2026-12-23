@@ -12,6 +12,7 @@ import { liveStepStatus } from "./live/chat/live-step-status";
 import { CHAT_KINDS, botShouldAnswer, chatKind, type ChatKind } from "@/lib/chat-kinds";
 import { botChatHref } from "@/lib/bot-routes";
 import * as React from "react";
+import { ChatFilesContext } from "@/components/GenerativeUi";
 import Link from "next/link";
 import { getRunStreamUrlOrNull, isTransientRunPollFailureStatus } from "@/lib/run-poll-recovery";
 import { requiresManualRunFailureAction } from "@/lib/run-failure-policy";
@@ -2192,6 +2193,7 @@ export function Chat({
   );
 
   return (
+    <ChatFilesContext.Provider value={{ spaceId, projectId, session }}>
     <div
       className={["chat-layout", canvasMode ? "chat-layout--canvas lpc" : "", phoneChrome ? "lp-mchat" : "", phoneTabs && panelOpen ? "lp-mchat-panel" : ""].filter(Boolean).join(" ")}
       style={phoneTabs || liveUi ? ({ "--lp-bot": canvasColor.hex, "--lp-bot-rgb": canvasColor.rgb, "--lpc-bot-rgb": canvasColor.rgb } as React.CSSProperties) : undefined}
@@ -3041,5 +3043,6 @@ export function Chat({
       )}
       </div>
     </div>
+    </ChatFilesContext.Provider>
   );
 }

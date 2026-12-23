@@ -1,4 +1,5 @@
 import { connect } from "cloudflare:sockets";
+import { generateImage } from "../script-engine/image-generate.js";
 import { clipChannelText, handoffFollowUp, runChannelHandoff } from "../communications/channel-handoff.js";
 import { JUDGE_INSTRUCTIONS } from "../script-engine/tool-result-classifier.js";
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
@@ -2420,6 +2421,19 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     };
     env.memoryRoleRank = memoryRoleRank;
     const openRouterDecisionKey = this.env.OPENROUTER_API_KEY;
+    const imageBilling = this.env.BILLING_WORKER;
+    if (!airGappedOnly && openRouterDecisionKey && imageBilling) {
+      env.generateImage = async (prompt) => generateImage({
+        apiKey: openRouterDecisionKey,
+        runId: env.runId ?? env.rootRunId ?? env.taskId ?? "unscoped-image",
+        attribution: { space_id: spaceId, project_id: projectId ?? null, payer_id: tenantId, ...(userId ? { originator_user_id: userId } : {}) },
+        billing: async (action, body) => imageBilling.fetch(await signInternalRequest(new Request(`http://billing-worker/internal/decisions/reservations/${action}`, {
+          method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }), body: JSON.stringify(body),
+        }), this.env.PLATFORM_SECRET)),
+        ...(projectId ? { projectSpend: (body: Record<string, unknown>) => this.projectSpend(tenantId, spaceId, projectId,
+          { ...body, ...(scheduledServiceIdentity ? { service_identity_id: scheduledServiceIdentity.id, service_authorization_revision: scheduledServiceIdentity.authorizationRevision } : {}) }) } : {}),
+      }, prompt);
+    }
     if (!airGappedOnly && openRouterDecisionKey) {
       env.fastDecision = new SystemOneDecisionClient({
         apiKey: openRouterDecisionKey,
@@ -2448,12 +2462,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             const maxCredits = Math.max(1, Math.ceil(maxCostUsd * 10_000));
             if (!Number.isSafeInteger(maxCredits) || maxCredits < 1 || maxCredits > 10_000_000) throw new Error("system_one_price_bound_unavailable");
             if (projectId && this.env.SPACES_WORKER) {
-              const projectReservation = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`, {
-                method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
-                body: JSON.stringify({ action: "reserve", reservation_id: reservationId, run_id: runId, credits: maxCredits,
-                  ...(scheduledServiceIdentity ? { service_identity_id: scheduledServiceIdentity.id,
-                    service_authorization_revision: scheduledServiceIdentity.authorizationRevision } : {}) }),
-              }), this.env.PLATFORM_SECRET));
+              const projectReservation = await this.projectSpend(tenantId, spaceId, projectId, { action: "reserve", reservation_id: reservationId, run_id: runId, credits: maxCredits,
+                ...(scheduledServiceIdentity ? { service_identity_id: scheduledServiceIdentity.id,
+                  service_authorization_revision: scheduledServiceIdentity.authorizationRevision } : {}) });
               if (!projectReservation.ok) throw new Error("system_one_project_budget_exhausted");
             } else if (projectId) throw new Error("system_one_project_budget_unavailable");
             const response = await this.env.BILLING_WORKER.fetch(await signInternalRequest(new Request("http://billing-worker/internal/decisions/reservations/reserve", {
@@ -10423,6 +10434,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       .catch(() => ({} as { result?: { output?: unknown }; final_answer?: unknown }));
     const output = typeof result.final_answer === "string" ? result.final_answer : typeof result.result?.output === "string" ? result.result.output : "";
     return { output, status: response.status };
+  }
+
+  /** One action on a Project's daily spend cap (reserve, settle or release). */
+  private async projectSpend(tenantId: string, spaceId: string, projectId: string, body: Record<string, unknown>): Promise<Response> {
+    return this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
+      `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`,
+      { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }), body: JSON.stringify(body) },
+    ), this.env.PLATFORM_SECRET));
   }
 
   /** True when the provider accepted it. */

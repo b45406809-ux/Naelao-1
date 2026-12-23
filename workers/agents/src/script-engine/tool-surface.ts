@@ -171,6 +171,8 @@ const CORE_OPERATIONS = new Set<string>([
   "mail.identity",
   "notify.email",         // notifications.ts
   "conversation.search",  // conversation.ts
+  "image.generate",       // image.ts
+  "image.view",           // image.ts
   "conversation.read",    // conversation.ts — another of the same person's sessions
   "conversation.research", // conversation.ts — bounded excerpt + specialist chain
   // Claude-Code-shaped REPL primitives (r2-workspace.ts / code-exec.ts) — kept visible even under
@@ -1251,7 +1253,7 @@ export class ScriptToolSurface {
         // paginated view may replace the primary list), then hand the model the size-limited view.
         // Code consumes bounded intermediate JSON through the RPC payload cap, without
         // turning it into model-context previews. Final model delivery still offloads.
-        const limited = invocation.codeResult || name === "browser.see" ? output : await offloadToolOutput(this.env, pageArg(params, "limit", "_limit", "offset", "_offset") !== undefined ? applyToolResultLimit(output, params) : output);
+        const limited = invocation.codeResult || name === "browser.see" || name === "image.view" ? output : await offloadToolOutput(this.env, pageArg(params, "limit", "_limit", "offset", "_offset") !== undefined ? applyToolResultLimit(output, params) : output);
         const reportedEngine = executionEngine((output as { engine?: unknown } | null)?.engine)
           ?? route?.engine
           ?? EXECUTION_ENGINES[effectiveTier];

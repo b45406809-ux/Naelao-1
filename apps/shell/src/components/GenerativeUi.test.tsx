@@ -14,6 +14,7 @@ const renders: UiRender[] = [
   { component: "diff", props: { path: "a.txt", before: "one\ntwo", after: "one\nthree" } },
   { component: "file", props: { name: "report.pdf", url: "https://example.com/r.pdf", size: 2048 } },
   { component: "metrics", props: { items: [{ label: "Revenue", value: "$1,200", delta: "+8%" }] } },
+  { component: "image", props: { path: "images/cat.png", alt: "a cat" } },
 ];
 
 describe("generative UI in chat", () => {

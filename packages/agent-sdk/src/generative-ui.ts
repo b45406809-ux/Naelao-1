@@ -11,7 +11,7 @@
 //
 // Live runs stream the same renders as AG-UI CUSTOM events named "naelao.ui" (see ag-ui.ts).
 
-export const UI_COMPONENTS = ["table", "chart", "form", "progress", "diff", "file", "metrics"] as const;
+export const UI_COMPONENTS = ["table", "chart", "form", "progress", "diff", "file", "metrics", "image"] as const;
 export type UiComponent = (typeof UI_COMPONENTS)[number];
 
 export type UiCell = string | number | boolean | null;
@@ -22,6 +22,8 @@ export interface FormProps { title?: string; fields: FormField[]; submitLabel?: 
 export interface ProgressProps { title?: string; items: Array<{ label: string; status: "todo" | "doing" | "done" | "failed" }> }
 export interface DiffProps { path?: string; before: string; after: string }
 export interface FileProps { name: string; path?: string; url?: string; size?: number; mime?: string }
+/** A picture from the bot's own files. Only a workspace path: a model-chosen web address could leak what the bot has read. */
+export interface ImageProps { path: string; alt?: string; title?: string }
 export interface MetricsProps { title?: string; items: Array<{ label: string; value: string | number; delta?: string }> }
 
 export type UiRender =
@@ -31,7 +33,8 @@ export type UiRender =
   | { component: "progress"; props: ProgressProps }
   | { component: "diff"; props: DiffProps }
   | { component: "file"; props: FileProps }
-  | { component: "metrics"; props: MetricsProps };
+  | { component: "metrics"; props: MetricsProps }
+  | { component: "image"; props: ImageProps };
 
 export const UI_RENDER_MAX_BYTES = 64 * 1024;
 export const UI_BLOCK_LANGUAGE = "naelao-ui";
@@ -87,6 +90,10 @@ function check(component: UiComponent, p: Record<string, unknown>): string | nul
       if (p.url !== undefined && (!str(p.url, 2000) || !SAFE_URL.test(p.url))) return "file url must be https or a relative path";
       if (p.size !== undefined && (typeof p.size !== "number" || !Number.isFinite(p.size) || p.size < 0)) return "file size must be a number of bytes";
       return null;
+    }
+    case "image": {
+      if (!str(p.path, 1000) || !/^(?!\/\/)\/?[^:?#\\]+\.(png|jpe?g|gif|webp|svg)$/i.test(p.path) || p.path.split("/").includes("..")) return "image needs the path of a png, jpg, gif, webp or svg file in your files";
+      return optStr(p.alt, 300) && optStr(p.title) ? null : "image alt and title must be short text";
     }
     case "metrics": {
       if (!optStr(p.title) || !Array.isArray(p.items) || !p.items.length || p.items.length > 12) return "metrics needs 1-12 items";

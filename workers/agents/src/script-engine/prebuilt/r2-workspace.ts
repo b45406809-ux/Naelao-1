@@ -164,6 +164,17 @@ async function copyBinaryImpl(
   return { ok: true, path, size: bytes.byteLength, hash };
 }
 
+/** A new binary file in the workspace, published with the same checks as any other write. */
+export async function writeBinaryFile(ctx: PrebuiltOpContext, path: string, bytes: ArrayBuffer, contentType: string): Promise<void> {
+  await copyBinaryImpl(ctx, path, bytes, null, contentType);
+}
+
+export async function readBinaryFile(ctx: PrebuiltOpContext, path: string, maxBytes: number): Promise<ArrayBuffer | null> {
+  const object = await bucket(ctx).get(key(ctx, path));
+  if (!object || object.size > maxBytes || object.customMetadata?.["deleted"] === "true") return null;
+  return object.arrayBuffer();
+}
+
 /** Claude-Code-shaped windowed reader: 1-indexed LINE offset/limit, returned as
  *  `"<n> | <line>"` text the way an agent expects a file viewer to look. Distinct from
  *  read_file's byte-oriented offset/length — the two are NOT interchangeable, and existing

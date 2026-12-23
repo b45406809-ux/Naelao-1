@@ -2,7 +2,8 @@
 // Draws a bot's ui.render output (a naelao-ui block in a message) with Naelao's own components. Props were
 // validated against the whitelist in @naelao/agent-sdk before reaching here; nothing is rendered as HTML.
 import * as React from "react";
-import type { ChartProps, DiffProps, FileProps, FormProps, MetricsProps, ProgressProps, TableProps, UiRender } from "@naelao/agent-sdk";
+import { readAssistantFile, readWorkspaceFile, type SessionCredentials } from "@/lib/api";
+import type { ImageProps, ChartProps, DiffProps, FileProps, FormProps, MetricsProps, ProgressProps, TableProps, UiRender } from "@naelao/agent-sdk";
 
 type OnAction = (widgetId: string, value: unknown) => void;
 
@@ -207,6 +208,37 @@ export function UiMetrics({ props }: { props: MetricsProps }) {
   </div>;
 }
 
+/** Where a chat's files live. The chat provides it; pictures are fetched with the reader's own access. */
+export const ChatFilesContext = React.createContext<{ spaceId: string; projectId?: string | undefined; session: SessionCredentials } | null>(null);
+
+export function UiImage({ props }: { props: ImageProps }) {
+  const files = React.useContext(ChatFilesContext);
+  const [src, setSrc] = React.useState<string | null>(null);
+  const [failed, setFailed] = React.useState(false);
+  const path = props.path.replace(/^\/?(workspace\/)?/, "");
+  const spaceId = files?.spaceId, projectId = files?.projectId, token = files?.session.sessionToken, endUserId = files?.session.endUserId;
+  React.useEffect(() => {
+    let current = true;
+    if (!spaceId || !token || !endUserId) return;
+    const session = { sessionToken: token, endUserId };
+    (projectId ? readWorkspaceFile(spaceId, projectId, path, session) : readAssistantFile(spaceId, path, session))
+      .then((file) => {
+        if (!current) return;
+        const type = file.content_type ?? "";
+        if (!type.startsWith("image/") || !file.content) { setFailed(true); return; }
+        setSrc(file.encoding === "base64" ? `data:${type};base64,${file.content}` : `data:${type};charset=utf-8,${encodeURIComponent(file.content)}`);
+      })
+      .catch(() => { if (current) setFailed(true); });
+    return () => { current = false; };
+  }, [spaceId, projectId, token, endUserId, path]);
+  return <figure style={box} className="gen-ui gen-ui-image">
+    <Title text={props.title} />
+    {src
+      ? <img src={src} alt={props.alt ?? props.title ?? path} style={{ maxWidth: "100%", height: "auto", borderRadius: 4 }} />
+      : <p style={{ margin: 0, fontSize: 13, opacity: 0.75 }}>{failed || !files ? `Picture not available: ${path}` : "Loading picture…"}</p>}
+  </figure>;
+}
+
 /** The component registry: one renderer per whitelisted component. */
 export function GenerativeUi({ render, onAction }: { render: UiRender; onAction?: OnAction | undefined }): React.ReactElement {
   switch (render.component) {
@@ -217,5 +249,6 @@ export function GenerativeUi({ render, onAction }: { render: UiRender; onAction?
     case "diff": return <UiDiff props={render.props} />;
     case "file": return <UiFile props={render.props} />;
     case "metrics": return <UiMetrics props={render.props} />;
+    case "image": return <UiImage props={render.props} />;
   }
 }

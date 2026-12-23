@@ -66,6 +66,8 @@ export const READ_SAFE_PREBUILT_OPS: ReadonlySet<string> = new Set([
   "file.history",
   // generative-ui only draws a validated component in the person's own chat.
   "ui.render",
+  "image.generate",
+  "image.view",
   // web-search (bare op names — SSRF-guarded reads of the public web via the knowledge worker)
   "search",
   "fetch_page",

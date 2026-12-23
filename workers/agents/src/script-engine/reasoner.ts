@@ -721,7 +721,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
     {
       name: "Show",
       description: "Put a table, chart, diff or card on screen. Not for plain answers, which belong in the reply.",
-      parameters: { type: "object", properties: { component: { type: "string", enum: ["table", "chart", "progress", "metrics", "diff", "file"] }, props: { type: "object" }, doing: DOING_PARAM }, required: ["component", "props", "doing"] },
+      parameters: { type: "object", properties: { component: { type: "string", enum: ["table", "chart", "progress", "metrics", "diff", "file", "image"] }, props: { type: "object" }, doing: DOING_PARAM }, required: ["component", "props", "doing"] },
     },
     {
       name: "Discover",

@@ -5,6 +5,11 @@ import { createAgUiTranslator } from "./ag-ui.js";
 const table = { component: "table", props: { columns: ["Name", "Qty"], rows: [["Pens", 3]] } } as const;
 
 describe("generative UI", () => {
+  it("shows pictures only from the bot's own files", () => {
+    expect(validateUiRender({ component: "image", props: { path: "/workspace/images/cat.png" } })).toMatchObject({ ok: true });
+    for (const path of ["https://evil.example/x.png?leak=1", "//evil.example/x.png", "../other/cat.png", "data:image/png;base64,AA==", "notes.txt"])
+      expect(validateUiRender({ component: "image", props: { path } })).toMatchObject({ ok: false });
+  });
   it("accepts whitelisted components and refuses others", () => {
     expect(validateUiRender(table).ok).toBe(true);
     expect(validateUiRender({ component: "html", props: { html: "<script>" } })).toMatchObject({ ok: false });

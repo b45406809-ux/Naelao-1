@@ -28,6 +28,13 @@ export const DEFAULT_WORKER_CAPABILITY_BUNDLES = [
       /attachment|file attached|uploaded|pdf|image|audio|transcri|ocr|extract text/i,
   },
   {
+    capability: "pictures",
+    description: "Make a picture from a description, and look at picture files.",
+    tools: ["image"],
+    skills: [],
+    match: /picture|image|photo|illustrat|logo|draw|diagram of|poster|thumbnail|screenshot/i,
+  },
+  {
     capability: "web_and_knowledge_research",
     description:
       "Search the web and the authorized Space/project knowledge base.",
