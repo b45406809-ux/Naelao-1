@@ -77,4 +77,20 @@ describe("shared Project chat visibility", () => {
     await post(`/shared-projects/${made.id}/memberships/${invited.id}/remove?space_id=s1&actor_id=alex`, { revision: 2 });
     expect([await read(""), await read("/messages"), await read("/state")]).toEqual([404, 404, 404]);
   });
+
+  it("exports and erases only a person's own words in a shared chat", async () => {
+    const storage = createDOStorage();
+    applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "p24" } as never);
+    const post = async (path: string, body: unknown) => (await space.fetch(new Request(`https://space${path}`, { method: "POST", body: JSON.stringify(body) }))).json() as Promise<Record<string, string>>;
+    const made = await post("/shared-projects", { space_id: "s1", title: "Launch", idempotency_key: "k", created_by: "alex" });
+    await post("/sessions", { id: "s-alex", space_id: "s1", tenant_id: "t", end_user_id: "alex", thread_id: made.thread_id });
+    for (const [id, author] of [["m1", "alex"], ["m2", "sam"]]) storage.sql.exec(
+      `INSERT INTO messages(id,session_id,role,content,created_at,author_type,author_id,metadata) VALUES('${id}','s-alex','user','by ${author}','2026-01-01','user','${author}','{}')`);
+    const exported = async (user: string) => (await (await space.fetch(new Request(`https://space/me/messages?user_id=${user}`))).json() as { messages: Array<{ id: string }> }).messages.map((m) => m.id);
+    expect([await exported("alex"), await exported("sam")]).toEqual([["m1"], ["m2"]]);
+    await space.fetch(new Request("https://space/me/data?user_id=alex", { method: "DELETE" }));
+    expect(queryOne<{ ids: string }>(storage.sql as never, "SELECT group_concat(id) AS ids FROM messages")!.ids).toBe("m2");
+    expect(queryOne(storage.sql as never, "SELECT 1 AS found FROM sessions WHERE id='s-alex'")).toBeTruthy();
+  });
 });

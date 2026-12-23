@@ -4355,6 +4355,10 @@ export const PRESENCE_PRUNE_CUTOFF_MS = 24 * 60 * 60 * 1000;
 /** Private-adapter base models. Empty: adapters only ran on Workers AI `@cf/` bases, no longer offered. */
 const SUPPORTED_ADAPTER_BASE_MODELS: readonly string[] = [];
 
+// P24.06: a shared Project's chat belongs to everyone in it, so a person's export and erasure cover only what they wrote there.
+const SHARED_CHAT_SESSIONS = `SELECT t.session_id FROM threads t JOIN projects p ON p.id = t.project_id
+  WHERE p.entity_type = 'shared_project' AND t.session_id IS NOT NULL`;
+
 export class SpaceDO extends DurableObject<SpaceDOEnv> {
   private initialized = false;
   // G-F03: Negative auth cache — maps deny:{userId}:{spaceId} to expiry timestamp
@@ -10207,17 +10211,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       userId
     );
 
-    if (sessions.length === 0) {
-      return Response.json({ messages: [], sessions: [] });
-    }
-
     const sessionIds = sessions.map((s) => s.id);
     // Fetch all messages across all user sessions; use positional placeholders
     const placeholders = sessionIds.map(() => "?").join(",");
     const messages = queryAll<MessageRow>(
       this.ctx.storage.sql as never,
-      `SELECT m.* FROM messages m WHERE m.session_id IN (${placeholders}) ORDER BY m.created_at ASC, m.id ASC`,
-      ...sessionIds
+      `SELECT m.* FROM messages m WHERE (m.session_id IN (${placeholders || "NULL"}) AND m.session_id NOT IN (${SHARED_CHAT_SESSIONS}))
+         OR (m.author_id = ? AND m.session_id IN (${SHARED_CHAT_SESSIONS})) ORDER BY m.created_at ASC, m.id ASC`,
+      ...sessionIds, userId
     );
 
     return Response.json({ messages, sessions: sessionIds });
@@ -10243,7 +10244,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     let messagesDeleted = 0;
     let sessionsDeleted = 0;
 
-    for (const session of sessions) {
+    // Shared chats stay for the others: only this person's own messages go, and the chat stops being "theirs".
+    const sharedSessions = new Set(queryAll<{ session_id: string }>(this.ctx.storage.sql as never, SHARED_CHAT_SESSIONS).map((row) => row.session_id));
+    execute(this.ctx.storage.sql as never, `DELETE FROM messages WHERE author_id = ? AND session_id IN (${SHARED_CHAT_SESSIONS})`, userId);
+    execute(this.ctx.storage.sql as never, `UPDATE sessions SET end_user_id = NULL WHERE end_user_id = ? AND id IN (${SHARED_CHAT_SESSIONS})`, userId);
+
+    for (const session of sessions.filter((entry) => !sharedSessions.has(entry.id))) {
       // Delete messages first (FK constraint)
       execute(
         this.ctx.storage.sql as never,
@@ -19843,7 +19849,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           + length(CAST(COALESCE(m.author_id,'') AS BLOB)) + length(CAST(m.metadata AS BLOB)) + 256
         ),0) AS payload_bytes
        FROM messages m JOIN sessions s ON s.id=m.session_id
-       WHERE s.tenant_id=? AND s.space_id=? AND s.end_user_id=?`, tenantId, spaceId, userId)
+       WHERE s.tenant_id=? AND s.space_id=? AND ((s.end_user_id=? AND s.id NOT IN (${SHARED_CHAT_SESSIONS}))
+         OR (m.author_id=? AND s.id IN (${SHARED_CHAT_SESSIONS})))`, tenantId, spaceId, userId, userId)
       ?? { message_count: 0, payload_bytes: 0 };
     if (messageStats.message_count > PRODUCT_USER_CHAT_EXPORT_MAX_MESSAGES
       || messageStats.payload_bytes > PRODUCT_USER_CHAT_EXPORT_MAX_BYTES)
@@ -19853,9 +19860,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       `SELECT m.id,m.session_id,m.role,m.content,m.tool_call_id,m.tool_name,m.token_count,m.created_at,
               m.author_type,m.author_id,m.metadata
        FROM messages m JOIN sessions s ON s.id=m.session_id
-       WHERE s.tenant_id=? AND s.space_id=? AND s.end_user_id=?
+       WHERE s.tenant_id=? AND s.space_id=? AND ((s.end_user_id=? AND s.id NOT IN (${SHARED_CHAT_SESSIONS}))
+         OR (m.author_id=? AND s.id IN (${SHARED_CHAT_SESSIONS})))
        ORDER BY m.created_at ASC,m.id ASC LIMIT ?`,
-      tenantId, spaceId, userId, PRODUCT_USER_CHAT_EXPORT_MAX_MESSAGES + 1);
+      tenantId, spaceId, userId, userId, PRODUCT_USER_CHAT_EXPORT_MAX_MESSAGES + 1);
     if (messages.length > PRODUCT_USER_CHAT_EXPORT_MAX_MESSAGES)
       return Response.json({ error_code: "product_user_chat_export_limit_exceeded" }, { status: 413 });
 
