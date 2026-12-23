@@ -1,4 +1,4 @@
-import { addOwnerMembership, decide, invite, listMembers, setLead, type SharedResult } from "./shared-project-members.js";
+import { addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, type SharedResult } from "./shared-project-members.js";
 import { isOrigamiDropKey, pickOrigamiDropKey } from "@naelao/types";
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
 import { buildBotTotals, buildDailyBotSeries, parseAnalyticsWindowDays, type BotTotalsRow, type DailyBotRow } from "./analytics-rollup.js";
@@ -7754,7 +7754,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       if (url.pathname === "/shared-projects" && method === "GET") return this.listSharedProjects(url.searchParams);
       if (url.pathname === "/shared-projects" && method === "POST") return this.createSharedProject(request);
-      const sharedMembersMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/(members|invitations|lead|memberships\/([^/]+)\/(accept|decline|remove))$/);
+      const sharedMembersMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/(members|invitations|lead|run-authority|memberships\/([^/]+)\/(accept|decline|remove))$/);
       if (sharedMembersMatch?.[1]) return this.sharedMembership(request, url.searchParams, sharedMembersMatch[1], sharedMembersMatch[2]!, sharedMembersMatch[3], sharedMembersMatch[4]);
       // POST /projects — create a project (idempotent on (space_id, name))
       if (method === "POST" && url.pathname === "/projects") {
@@ -10528,6 +10528,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const result = this.ctx.storage.transactionSync((): SharedResult | null => {
       if (path === "members" && request.method === "GET") return listMembers(sql, spaceId, projectId, actorId);
       if (path === "invitations" && request.method === "POST") return invite(sql, spaceId, projectId, actorId, body);
+      if (path === "run-authority" && request.method === "POST") return resolveRunAuthority(sql, spaceId, projectId, actorId, body.bot_id, body.thread_id);
       if (path === "lead" && request.method === "PUT") return setLead(sql, spaceId, projectId, actorId, (body as { bot_id?: unknown }).bot_id ?? null);
       if (membershipId && action && request.method === "POST") return decide(sql, spaceId, projectId, membershipId, actorId, action as "accept" | "decline" | "remove", body);
       return null;

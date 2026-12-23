@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyMigrations, type SqlStorage } from "@naelao/db";
 import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
 import { SpaceDO, SPACE_DO_MIGRATIONS } from "./SpaceDO.js";
+import { presetAllows } from "./shared-project-members.js";
 
 // P24.04, P24.05: invitations, acceptance by the right person only, narrowing presets, removal and the lead.
 function setup() {
@@ -16,7 +17,7 @@ function setup() {
   };
   const create = async () => (await (await space.fetch(new Request("https://space/shared-projects", { method: "POST",
     body: JSON.stringify({ space_id: "s1", title: "Launch", idempotency_key: "k", created_by: "alex" }) }))).json() as { id: string }).id;
-  return { call, create };
+  return { call, create, storage };
 }
 
 describe("P24.04/05 shared Project membership", () => {
@@ -51,5 +52,33 @@ describe("P24.04/05 shared Project membership", () => {
     expect((await call("alex", `${id}/members`)).body.data).toHaveLength(1);
     expect((await invite()).status).toBe(201);
     expect((await call("alex", `${id}/invitations`, { principal_type: "bot", principal_id: "nope" })).status).toBe(404);
+  });
+
+  it("authorizes a run only while the person, the bot's grant and its owner all still stand", async () => {
+    const { call, create, storage } = setup();
+    const id = await create();
+    const thread = storage.sql.exec("SELECT id FROM threads WHERE project_id = ?", id).toArray()[0]!.id as string;
+    const invited = await call("alex", `${id}/invitations`, { principal_type: "bot", principal_id: "bot1", preset: "edit_named_target", target: "plan.md" });
+    const ask = (actor: string, extra: Record<string, unknown> = {}) => call(actor, `${id}/run-authority`, { bot_id: "bot1", thread_id: thread, ...extra });
+    expect((await ask("alex")).status).toBe(404);
+    await call("bob", `${id}/memberships/${invited.body.id}/accept`, { revision: 1 });
+    expect((await ask("alex")).body).toMatchObject({ project_id: id, preset: "edit_named_target", target: "plan.md",
+      performer: { acting_bot_id: "bot1", bot_owner_id: "bob" }, membership: { id: invited.body.id, revision: 2 } });
+    expect((await ask("eve")).status).toBe(404);
+    expect((await ask("alex", { thread_id: "other" })).status).toBe(404);
+    expect((await call("alex", `shp_forged/run-authority`, { bot_id: "bot1", thread_id: thread })).status).toBe(404);
+    storage.sql.exec("UPDATE projects SET created_by = 'carol' WHERE id = 'bot1'");
+    expect((await ask("alex")).body.error_code).toBe("reacceptance_required");
+    storage.sql.exec("UPDATE projects SET created_by = 'bob' WHERE id = 'bot1'");
+    await call("alex", `${id}/memberships/${invited.body.id}/remove`, { revision: 2 });
+    expect((await ask("alex")).status).toBe(404);
+  });
+
+  it("allows nothing beyond the accepted preset", () => {
+    expect(presetAllows("edit_named_target", "plan.md", { kind: "write_file", path: "plan.md" })).toBe(true);
+    expect(presetAllows("edit_named_target", "plan.md", { kind: "write_file", path: "other.md" })).toBe(false);
+    expect(presetAllows("shared_files", null, { kind: "write_file", path: "plan.md" })).toBe(false);
+    expect(presetAllows("read_only", null, { kind: "other_effect" })).toBe(false);
+    expect(presetAllows("read_only", null, { kind: "read" })).toBe(true);
   });
 });

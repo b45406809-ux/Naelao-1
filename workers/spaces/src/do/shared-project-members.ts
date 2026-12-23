@@ -133,3 +133,35 @@ export function setLead(sql: Sql, spaceId: string, projectId: string, actorId: s
   if (botId !== null) execute(sql, "UPDATE shared_project_memberships SET role='lead', revision=revision+1, updated_at=? WHERE project_id=? AND principal_type='bot' AND principal_id=? AND status='active'", now, projectId, botId);
   return { status: 200, body: { lead_bot_id: botId } };
 }
+
+export type SharedAction = { kind: "read" } | { kind: "add_shared_file" } | { kind: "write_file"; path: string } | { kind: "other_effect" };
+
+/** Whether an accepted preset covers an action. Anything not named here is refused. */
+export function presetAllows(preset: Preset, target: string | null, action: SharedAction): boolean {
+  if (action.kind === "read" || preset === "full") return true;
+  if (preset === "shared_files") return action.kind === "add_shared_file";
+  if (preset === "edit_named_target") return action.kind === "write_file" && target !== null && action.path === target;
+  return false;
+}
+
+/** P24.06: the one answer to "may this Bot act in this Project for this person now". Read again before every
+ *  effect: it reflects current membership, ownership and revisions, and refuses when any of them is missing. */
+export function resolveRunAuthority(sql: Sql, spaceId: string, projectId: string, actorId: string, botId: unknown, threadId: unknown): SharedResult {
+  const found = project(sql, spaceId, projectId);
+  const actor = found ? live(sql, projectId, "human", actorId) : null;
+  if (!found || found.status !== "active" || !actor || actor.status !== "active" || typeof botId !== "string") return notFound();
+  const grant = live(sql, projectId, "bot", botId);
+  const bot = queryOne<{ created_by: string | null; default_agent_id: string | null; bot_paused: number }>(sql,
+    "SELECT created_by, default_agent_id, bot_paused FROM projects WHERE id = ? AND space_id = ? AND entity_type = 'bot' AND status = 'active'", botId, spaceId);
+  if (!grant || grant.status !== "active" || !grant.accepted_preset || !bot?.default_agent_id || !bot.created_by) return notFound();
+  // A bot that changed hands waits for its new owner to accept again.
+  if (bot.created_by !== grant.accepting_owner_id) return fail(403, "reacceptance_required");
+  if (bot.bot_paused) return fail(423, "bot_paused");
+  if (typeof threadId !== "string" || !queryOne(sql, "SELECT 1 AS found FROM threads WHERE id = ? AND project_id = ? AND space_id = ? AND status = 'active'", threadId, projectId, spaceId)) return notFound();
+  return { status: 200, body: {
+    space_id: spaceId, project_id: projectId, entity_type: "shared_project", thread_id: threadId,
+    performer: { kind: "bot", acting_bot_id: botId, agent_id: bot.default_agent_id, bot_owner_id: bot.created_by },
+    authority_id: actor.id, authority_revision: actor.revision, membership: { id: grant.id, revision: grant.revision },
+    preset: grant.accepted_preset, target: grant.accepted_target,
+  } };
+}
