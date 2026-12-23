@@ -7482,6 +7482,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           return Response.json({ error_code: "not_found" }, { status: 404 });
         if (thread?.thread_tier === "tier_4_scratchpad" && thread.created_by !== actorId)
           return Response.json({ error_code: "not_found" }, { status: 404 });
+        // P24.07 is not built: no run, summary or upload may use a shared Project, so this scope is refused to all.
+        if (thread?.project_id && queryOne(this.ctx.storage.sql as never,
+          "SELECT 1 AS shared FROM projects WHERE id = ? AND entity_type = 'shared_project'", thread.project_id))
+          return Response.json({ error_code: "not_found" }, { status: 404 });
         return Response.json({ project_id: thread?.project_id ?? null, thread_id: thread?.id ?? null,
           owned_by_caller: endUserId ? ownedByCaller : undefined,
           ...(groupMemberAccess ? { group_member_access: true } : {}),
@@ -9285,10 +9289,15 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       try {
         execute(
           this.ctx.storage.sql as never,
-          "UPDATE threads SET session_id = ?, updated_at = ? WHERE id = ? AND session_id IS NULL",
+          // A shared Project's chat takes a session only from a current member.
+          `UPDATE threads SET session_id = ?, updated_at = ? WHERE id = ? AND session_id IS NULL
+             AND NOT EXISTS (SELECT 1 FROM projects sp WHERE sp.id = threads.project_id AND sp.entity_type = 'shared_project'
+               AND NOT EXISTS (SELECT 1 FROM shared_project_memberships sm WHERE sm.project_id = sp.id
+                 AND sm.principal_type = 'human' AND sm.principal_id = ? AND sm.status = 'active'))`,
           id,
           now,
-          body.thread_id
+          body.thread_id,
+          body.end_user_id ?? ""
         );
       } catch {
         /* the session itself was created successfully; the thread link is a convenience */

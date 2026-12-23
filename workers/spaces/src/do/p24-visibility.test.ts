@@ -44,4 +44,18 @@ describe("shared Project chat visibility", () => {
     await call(`/shared-projects/${made.id}/memberships/${invited.id}/remove${as("alex")}`, { revision: 2 });
     expect(await sees()).toBe(false);
   });
+
+  it("gives no run scope yet, and links a chat session only for a member", async () => {
+    const storage = createDOStorage();
+    applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "p24" } as never);
+    const post = async (path: string, body: unknown) => (await space.fetch(new Request(`https://space${path}`, { method: "POST", body: JSON.stringify(body) }))).json() as Promise<Record<string, string>>;
+    const made = await post("/shared-projects", { space_id: "s1", title: "Launch", idempotency_key: "k", created_by: "alex" });
+    const linked = () => queryOne<{ session_id: string | null }>(storage.sql as never, "SELECT session_id FROM threads WHERE id=?", made.thread_id)!.session_id;
+    await post("/sessions", { id: "s-eve", space_id: "s1", tenant_id: "t", end_user_id: "eve", thread_id: made.thread_id });
+    expect(linked()).toBeNull();
+    await post("/sessions", { id: "s-alex", space_id: "s1", tenant_id: "t", end_user_id: "alex", thread_id: made.thread_id });
+    expect(linked()).toBe("s-alex");
+    expect((await space.fetch(new Request("https://space/sessions/s-alex/compact-scope?end_user_id=alex", { headers: { "x-naelao-user-id": "alex" } }))).status).toBe(404);
+  });
 });
