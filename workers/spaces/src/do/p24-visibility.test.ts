@@ -58,4 +58,20 @@ describe("shared Project chat visibility", () => {
     expect(linked()).toBe("s-alex");
     expect((await space.fetch(new Request("https://space/sessions/s-alex/compact-scope?end_user_id=alex", { headers: { "x-naelao-user-id": "alex" } }))).status).toBe(404);
   });
+
+  it("closes the chat session to a member once removed", async () => {
+    const storage = createDOStorage();
+    applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "p24" } as never);
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','alex','member'),('s1','sam','member')");
+    const post = async (path: string, body: unknown) => (await space.fetch(new Request(`https://space${path}`, { method: "POST", body: JSON.stringify(body) }))).json() as Promise<Record<string, string>>;
+    const made = await post("/shared-projects", { space_id: "s1", title: "Launch", idempotency_key: "k", created_by: "alex" });
+    const invited = await post(`/shared-projects/${made.id}/invitations?space_id=s1&actor_id=alex`, { principal_type: "human", principal_id: "sam" });
+    await post(`/shared-projects/${made.id}/memberships/${invited.id}/accept?space_id=s1&actor_id=sam`, { revision: 1 });
+    await post("/sessions", { id: "s-sam", space_id: "s1", tenant_id: "t", end_user_id: "sam", thread_id: made.thread_id });
+    const read = async (suffix: string) => (await space.fetch(new Request(`https://space/sessions/s-sam${suffix}?end_user_id=sam`, { headers: { "x-naelao-user-id": "sam" } }))).status;
+    expect([await read(""), await read("/messages")]).toEqual([200, 200]);
+    await post(`/shared-projects/${made.id}/memberships/${invited.id}/remove?space_id=s1&actor_id=alex`, { revision: 2 });
+    expect([await read(""), await read("/messages"), await read("/state")]).toEqual([404, 404, 404]);
+  });
 });

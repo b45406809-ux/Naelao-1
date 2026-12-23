@@ -7491,6 +7491,15 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           ...(groupMemberAccess ? { group_member_access: true } : {}),
           private_scratchpad: thread?.thread_tier === "tier_4_scratchpad" && thread.client_encrypted === 1 });
       }
+      // P24.06: a shared Project chat's session follows the current membership, not who first opened it.
+      const sharedSession = url.pathname.match(/^\/sessions\/([^/]+)(?:\/.*)?$/)?.[1];
+      const sharedThread = sharedSession ? queryOne<{ project_id: string }>(this.ctx.storage.sql as never,
+        "SELECT t.project_id FROM threads t JOIN projects p ON p.id = t.project_id WHERE t.session_id = ? AND p.entity_type = 'shared_project'", sharedSession) : null;
+      if (sharedThread && !queryOne(this.ctx.storage.sql as never,
+        "SELECT 1 AS member FROM shared_project_memberships WHERE project_id = ? AND principal_type = 'human' AND principal_id = ? AND status = 'active'",
+        sharedThread.project_id, request.headers.get("x-naelao-user-id") ?? "")) {
+        return Response.json({ error_code: "not_found" }, { status: 404 });
+      }
       // GET /sessions/:id
       const sessionMatch = url.pathname.match(/^\/sessions\/([^/]+)$/);
       if (method === "GET" && sessionMatch?.[1]) {
