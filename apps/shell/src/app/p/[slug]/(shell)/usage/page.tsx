@@ -12,10 +12,10 @@ import Link from "next/link";
 import { useSessionCredentials } from "@/lib/auth-provider";
 import { useProduct } from "@/lib/product-context";
 import { useActiveSpace } from "@/lib/active-space-context";
-import { ApiError } from "@/lib/api";
+import { ApiError, listProjects, listSessions, listSpaceMembers, listThreads } from "@/lib/api";
 import { getSpaceUsage } from "@/lib/usage-api";
 import { getSpacePlan, type SpacePlanResponse } from "@/lib/plan-api";
-import { categoryBars, formatCredits, formatTokens, isUsageEmpty, type UsagePeriod, type UsageSummary, usageSummaryCsv } from "@/lib/usage-format";
+import { categoryBars, formatCredits, formatTokens, isUsageEmpty, type UsagePeriod, type UsageSummary, usageSummaryCsv, usageRowName } from "@/lib/usage-format";
 import { BOT_COLORS } from "@/lib/bot-color";
 import { UsageWindowSection } from "@/components/UsageWindowSection";
 import "@/app/live-admin.css";
@@ -58,6 +58,23 @@ export default function UsagePage() {
   const [numberLocale, setNumberLocale] = React.useState("en-US");
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<"forbidden" | "failed" | null>(null);
+
+  const [names, setNames] = React.useState<ReadonlyMap<string, string>>(new Map());
+  // Names come only from lists this person may already read; a list that fails just leaves short ids.
+  React.useEffect(() => {
+    if (!creds) return;
+    let stale = false;
+    setNames(new Map());
+    void Promise.allSettled([
+      listProjects(activeSpaceId, creds).then((all) => all.map((p) => [p.id, p.role === "space" ? "Space bot" : p.name] as const)),
+      listThreads(activeSpaceId, creds).then((all) => all.map((t) => [t.id, t.title ?? ""] as const)),
+      listSessions(activeSpaceId, creds, 100).then((all) => all.map((s) => [s.id, s.title ?? ""] as const)),
+      listSpaceMembers(activeSpaceId, creds).then((all) => all.map((m) => [m.end_user_id, m.display_name ?? ""] as const)),
+    ]).then((lists) => {
+      if (!stale) setNames(new Map(lists.flatMap((list) => (list.status === "fulfilled" ? list.value : [])).filter(([, name]) => name)));
+    });
+    return () => { stale = true; };
+  }, [creds, activeSpaceId]);
 
   const load = React.useCallback(() => {
     if (!creds) return;
@@ -342,7 +359,7 @@ export default function UsagePage() {
               <div className="lpa-more-body">
                 {Object.entries(data.by_project).sort((a, b) => b[1].cost_credits - a[1].cost_credits).slice(0, 50).map(([id, value]) => (
                   <div key={id} className="lpa-table-row" style={{ gridTemplateColumns: "minmax(0,1fr) 90px 90px" }}>
-                    <span className="lpa-code">{id}</span><span className="lpa-r">{value.events.toLocaleString("en-US")} events</span>
+                    <span>{usageRowName("Bot", id, names)}</span><span className="lpa-r">{value.events.toLocaleString("en-US")} events</span>
                     <span className="lpa-r">{value.cost_credits.toLocaleString("en-US")}</span>
                   </div>
                 ))}
@@ -353,13 +370,13 @@ export default function UsagePage() {
               <div className="lpa-more-body">
                 {Object.entries(data.by_chat).sort((a, b) => b[1].cost_credits - a[1].cost_credits).slice(0, 50).map(([id, value]) => (
                   <div key={`chat:${id}`} className="lpa-table-row" style={{ gridTemplateColumns: "minmax(0,1fr) 90px 90px" }}>
-                    <span className="lpa-code">Chat {id}</span><span className="lpa-r">{value.events.toLocaleString("en-US")} events</span>
+                    <span>{usageRowName("Chat", id, names)}</span><span className="lpa-r">{value.events.toLocaleString("en-US")} events</span>
                     <span className="lpa-r">{value.cost_credits.toLocaleString("en-US")}</span>
                   </div>
                 ))}
                 {Object.entries(data.by_payer_id).sort((a, b) => b[1].cost_credits - a[1].cost_credits).slice(0, 50).map(([id, value]) => (
                   <div key={`payer:${id}`} className="lpa-table-row" style={{ gridTemplateColumns: "minmax(0,1fr) 90px 90px" }}>
-                    <span className="lpa-code">Payer {id}</span><span className="lpa-r">{value.events.toLocaleString("en-US")} events</span>
+                    <span>Paid by {usageRowName("Account", id, names)}</span><span className="lpa-r">{value.events.toLocaleString("en-US")} events</span>
                     <span className="lpa-r">{value.cost_credits.toLocaleString("en-US")}</span>
                   </div>
                 ))}

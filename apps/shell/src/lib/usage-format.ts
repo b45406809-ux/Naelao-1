@@ -163,3 +163,11 @@ export function periodRange(period: UsagePeriod, now = new Date()): { from: stri
   return { from: from.toISOString(), to: to.toISOString() };
 }
 
+
+/** A name for a usage row. Ids the viewer has no name for are shortened, never shown whole. */
+export function usageRowName(kind: "Bot" | "Chat" | "Account", id: string, names: ReadonlyMap<string, string>): string {
+  const name = names.get(id)?.trim();
+  if (name) return name;
+  if (kind === "Chat" && id.startsWith("subagent-")) return "Helper task";
+  return `${kind} ${id.slice(0, 8)}`;
+}

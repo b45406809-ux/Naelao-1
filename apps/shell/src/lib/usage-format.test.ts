@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categoryBars, dayBars, estimateRequestCreditsFromCatalog, formatCredits, formatTokens, isUsageEmpty, normalizeUsage,
+import { categoryBars, dayBars, estimateRequestCreditsFromCatalog, formatCredits, formatTokens, isUsageEmpty, normalizeUsage, usageRowName,
   periodRange, recentAverageCreditsForModel, usageSummaryCsv } from "./usage-format";
 
 describe("usage formatting", () => {
@@ -89,5 +89,14 @@ describe("usage formatting", () => {
     const now = new Date("2026-11-15T10:00:00Z");
     expect(periodRange("month", now).from).toBe("2026-11-01T00:00:00.000Z");
     expect(periodRange("30d", now).from).toBe("2026-10-16T10:00:00.000Z");
+  });
+});
+
+describe("usage row names", () => {
+  it("shows the name when the viewer has one and never a whole id", () => {
+    const names = new Map([["p1", "Sales bot"]]);
+    expect(usageRowName("Bot", "p1", names)).toBe("Sales bot");
+    expect(usageRowName("Chat", "9064bb04-d5d5-46e4", names)).toBe("Chat 9064bb04");
+    expect(usageRowName("Chat", "subagent-c011:t1", names)).toBe("Helper task");
   });
 });
