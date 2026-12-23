@@ -1,5 +1,6 @@
 // Product chat kinds are owner, group, and customer. Existing thread tiers remain the persisted
 // compatibility format until the additive group/chat data model is fully adopted.
+import { parseMentions } from "@naelao/events";
 import type { ThreadSummary } from "./api";
 
 export type ChatKind = "owner" | "group" | "customer";
@@ -42,14 +43,9 @@ export function mentionNamesFor(project: { name: string }, botName?: string | nu
   return [...names].map((name) => name.trim().toLowerCase()).filter(Boolean);
 }
 
+/** D04.W5: the same parser the server routes with, so the composer's hint agrees with what runs. */
 export function mentionsBot(text: string, names: readonly string[]): boolean {
-  const lower = text.toLowerCase();
-  return names.some((name) => {
-    const at = lower.indexOf(`@${name}`);
-    if (at < 0) return false;
-    const next = lower.charAt(at + name.length + 1);
-    return next === "" || !/[a-z0-9_-]/.test(next);
-  });
+  return parseMentions(text, names.map((name) => ({ id: name, name }))).length > 0;
 }
 
 /**
