@@ -13,7 +13,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const DECISION_TOOLS = ["Bash", "AskUser", "Read", "Edit", "Glob", "Grep", "Delegate", "Naelao", "Show", "Discover"];
+export const DECISION_TOOLS = ["Bash", "AskUser", "Read", "Edit", "Glob", "Grep", "Delegate", "Naelao", "Show", "Picture", "Discover"];
 export const ROLES = ["planner", "worker"];
 export const SPLITS = ["dev", "heldout"];
 export const DEFAULT_RUNS = 3;
