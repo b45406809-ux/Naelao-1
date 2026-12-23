@@ -1,0 +1,48 @@
+name: Sample business sites (Pages)
+
+# Publishes each folder in sales/site-samples/<slug>/ to its own Cloudflare Pages project
+# "<slug>-site" (owner request 2026-12-23: build finished sites for businesses with no website and
+# show them the live page). Static HTML only: no Worker, no model calls, no secrets beyond the
+# Cloudflare deploy token. Every page carries a "sample website" notice, noindex and a robots.txt
+# Disallow until the business takes it on.
+
+on:
+  push:
+    branches: [Mcbt5s-Backup-2]
+    paths:
+      - "sales/site-samples/**"
+      - ".github/workflows/site-samples-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-samples-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy sample sites
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Deploy every sample folder
+        working-directory: sales/site-samples
+        run: |
+          set -e
+          for dir in */; do
+            slug="${dir%/}"
+            project="${slug}-site"
+            echo "::group::$slug -> $project"
+            npx --yes wrangler@4 pages project create "$project" --production-branch=main || echo "Project already exists"
+            npx --yes wrangler@4 pages deploy "$slug" --project-name="$project" --branch=main --commit-dirty=true
+            echo "::endgroup::"
+          done

@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tina's Dog Grooming</title>
+<meta name="claude:search" content="A one-page website for a home-based dog grooming salon in Maudsland on the Gold Coast, Australia: full grooms, teeth cleaning, nail trims and puppy first haircuts. Bright pink and sea-teal colours, big dog photos, real Google review quotes and a text-to-book form. A pet groomer website or small business landing page.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="Dog grooming, teeth cleaning and nail trims in Maudsland, Gold Coast. Tina's Dog Grooming: 4.9 stars from 158 Google reviews.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#1d1a2b;--soft:#5d5a6b;--pink:#ff5c8a;--pink2:#e64474;--blush:#ffe3ec;--teal:#0d7c83;--sea:#d8f1ef;--sun:#ffd166;--line:#efe9ee}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Nunito Sans",system-ui,sans-serif;overflow-x:clip}
+img{max-width:100%;display:block}
+a{color:inherit}
+h1,h2,h3{font-family:"Young Serif",Georgia,serif;font-weight:400;line-height:1.05;margin:0}
+h1{font-size:clamp(40px,6vw,74px)}
+h2{font-size:clamp(32px,4vw,50px)}
+h3{font-size:24px;line-height:1.15}
+p{margin:0}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding-block:clamp(52px,7vw,108px);padding-inline:max(5vw,16px)}
+.note{background:var(--ink);color:#e4e1ec;font-size:13px;text-align:center;padding:8px 16px}
+.note b{color:#fff}
+nav{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:16px;padding:12px max(5vw,16px)}
+.logo{display:flex;align-items:center;gap:10px;text-decoration:none;font-family:"Young Serif",serif;font-size:21px;line-height:1}
+.logo small{display:block;font:600 12.5px "Nunito Sans",sans-serif;color:var(--soft);margin-top:4px}
+.links{display:flex;gap:24px;margin-left:auto;font-weight:600;font-size:15.5px}
+.links a{text-decoration:none;color:var(--soft)}.links a:hover{color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:50px;padding:0 24px;border-radius:999px;font-weight:800;text-decoration:none;border:0;cursor:pointer;font-size:16px;font-family:inherit}
+.btn.pink{background:var(--pink);color:#fff}.btn.pink:hover{background:var(--pink2)}
+.btn.teal{background:var(--teal);color:#fff}
+.btn.soft{background:#fff;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+.btn:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+nav .btn{min-height:44px;padding:0 18px;font-size:15px}
+.hero{background:var(--blush);overflow:hidden}
+.hero .wrap{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:clamp(24px,4vw,56px);padding:clamp(36px,5vw,72px) max(5vw,16px)}
+.hero p.lead{font-size:clamp(18px,1.6vw,21px);color:#4a4658;margin:20px 0 30px;max-width:520px}
+.badge{display:inline-flex;align-items:center;gap:10px;background:#fff;border-radius:999px;padding:8px 16px 8px 12px;font-weight:800;font-size:15px;margin-bottom:22px;box-shadow:0 8px 24px -14px rgba(120,40,70,.5)}
+.badge i{color:#f5a300;font-style:normal;letter-spacing:2px}
+.cta{display:flex;flex-wrap:wrap;gap:12px}
+.pic{position:relative}
+.pic img.main{width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:220px 220px 32px 32px;box-shadow:0 30px 60px -30px rgba(120,40,70,.55)}
+.pic .chip{position:absolute;left:-14px;bottom:36px;background:#fff;border-radius:20px;padding:14px 18px;max-width:250px;box-shadow:0 16px 40px -18px rgba(40,20,40,.45);font-size:15px;line-height:1.4}
+.pic .chip b{display:block;font-family:"Young Serif",serif;font-weight:400;font-size:19px;margin-bottom:4px}
+.pic .sun{position:absolute;right:-30px;top:-30px;width:150px;height:150px;border-radius:50%;background:var(--sun);z-index:-1}
+.pic{z-index:0}
+.strip{background:var(--teal);color:#fff}
+.strip .wrap{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;padding:26px max(5vw,16px)}
+.strip b{display:block;font-family:"Young Serif",serif;font-weight:400;font-size:30px;line-height:1.1}
+.strip span{font-size:15px;color:#c9eeea}
+.head{display:flex;justify-content:space-between;align-items:end;gap:24px;flex-wrap:wrap;margin-bottom:38px}
+.head p{color:var(--soft);max-width:46ch}
+.svc{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.s{border-radius:28px;overflow:hidden;background:var(--sea);display:flex;flex-direction:column}
+.s img{aspect-ratio:1/1;object-fit:cover;width:100%}
+.s div{padding:20px 22px 26px}
+.s p{color:#3f4e57;margin-top:8px;font-size:15.5px}
+.s:nth-child(2){background:var(--blush)}.s:nth-child(2) p{color:#5b4651}
+.s:nth-child(3){background:#fff3cf}.s:nth-child(3) p{color:#5c5236}
+.s:nth-child(4){background:#ece8ff}.s:nth-child(4) p{color:#4b4766}
+.story{background:var(--ink);color:#fff}
+.story .wrap{display:grid;grid-template-columns:.95fr 1.05fr;gap:clamp(28px,5vw,72px);align-items:center}
+.story img{border-radius:32px;aspect-ratio:5/4;object-fit:cover;width:100%}
+.story p{color:#d2cfdc;font-size:18px;margin-top:18px}
+.story blockquote{margin:28px 0 0;padding:22px 24px;border-radius:22px;background:#2b2740;font-size:17px;line-height:1.5}
+.story blockquote small{display:block;margin-top:10px;color:#b7b2c8;font-weight:600}
+.rv{columns:3 300px;column-gap:18px}
+.r{break-inside:avoid;margin:0 0 18px;border-radius:26px;padding:26px;background:#fff;border:1px solid var(--line)}
+.r i{color:#f5a300;font-style:normal;letter-spacing:2px}
+.r p{margin-top:10px;font-size:17px;line-height:1.55}
+.r small{display:block;margin-top:14px;color:var(--soft);font-size:14.5px}
+.r small b{color:var(--ink)}
+.r.big{background:var(--pink);color:#fff;border:0}
+.r.big p{font-family:"Young Serif",serif;font-size:clamp(22px,2.3vw,27px);line-height:1.25}
+.r.big small,.r.big small b{color:#ffe3ec}
+.r.big i{color:#fff}
+.reviews{background:#fbf8fa}
+.book{background:var(--sea)}
+.bookgrid{display:grid;grid-template-columns:.9fr 1.1fr;gap:clamp(28px,5vw,72px);align-items:start}
+.bookgrid>div>p{color:#3f4e57;margin-top:16px;font-size:18px}
+.phone{display:block;font-family:"Young Serif",serif;font-size:clamp(32px,4vw,46px);text-decoration:none;margin:26px 0 18px;color:var(--teal)}
+.where{margin-top:22px;padding:18px 20px;background:#fff;border-radius:20px;font-size:15.5px;color:#3f4e57}
+.where b{color:var(--ink)}
+form{background:#fff;border-radius:28px;padding:clamp(22px,3vw,34px);display:grid;gap:14px;box-shadow:0 22px 50px -32px rgba(10,80,80,.5)}
+label{font-weight:800;font-size:14.5px;display:grid;gap:6px}
+input,select,textarea{font:16px "Nunito Sans",sans-serif;padding:13px 14px;border:1px solid #cfd8dc;border-radius:14px;background:#fff;color:var(--ink);width:100%}
+textarea{min-height:90px;resize:vertical}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+form small{color:var(--soft);font-size:13px}
+footer{background:var(--ink);color:#c8c4d4;font-size:14.5px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:18px 40px;justify-content:space-between;padding:36px max(5vw,16px)}
+footer b{color:#fff}
+.bar{display:none}
+@media(max-width:960px){.links{display:none}.svc{grid-template-columns:1fr 1fr}.strip .wrap{grid-template-columns:1fr 1fr}.story .wrap,.bookgrid{grid-template-columns:1fr}}
+@media(max-width:700px){.hero .wrap{grid-template-columns:1fr}.pic{max-width:440px}.pic .chip{left:10px}.pic .sun{right:-10px;width:110px;height:110px}}
+@media(max-width:600px){.svc{grid-template-columns:1fr}.two{grid-template-columns:1fr}nav .btn{display:none}
+.bar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:6;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line)}.bar .btn{flex:1;min-height:50px}body{padding-bottom:76px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="note"><b>Sample website</b> made for Tina's Dog Grooming from its public Google listing. It isn't the official site yet.</div>
+
+<nav><div class="wrap">
+  <a class="logo" href="#top" aria-label="Tina's Dog Grooming, home">
+    <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#ff5c8a"/><g fill="#fff"><ellipse cx="20" cy="25" rx="7" ry="6"/><circle cx="12" cy="17" r="3.2"/><circle cx="17" cy="12.5" r="3.2"/><circle cx="23" cy="12.5" r="3.2"/><circle cx="28" cy="17" r="3.2"/></g></svg>
+    <span>Tina's Dog Grooming<small>Maudsland, Gold Coast</small></span>
+  </a>
+  <div class="links"><a href="#services">Services</a><a href="#reviews">Reviews</a><a href="#book">Book</a></div>
+  <a class="btn pink" href="tel:+61432744956">Call 0432 744 956</a>
+</div></nav>
+
+<header class="hero" id="top"><div class="wrap">
+  <div>
+    <div class="badge"><i>★★★★★</i> 4.9 from 158 Google reviews</div>
+    <h1>Fresh cuts, clean teeth and happy, relaxed dogs.</h1>
+    <p class="lead">Grooming, teeth cleaning and nail trims by Tina, in Maudsland on the Gold Coast. Calm, patient and great with small breeds, stubborn ones included.</p>
+    <div class="cta"><a class="btn pink" href="#book">Book a groom</a><a class="btn soft" href="tel:+61432744956">Call Tina</a></div>
+  </div>
+  <div class="pic">
+    <span class="sun" aria-hidden="true"></span>
+    <img class="main" src="https://images.unsplash.com/photo-1611173622933-91942d394b04?auto=format&fit=crop&w=1100&q=80" alt="A fluffy Pomeranian wrapped in a pink towel after a bath" fetchpriority="high">
+    <div class="chip"><b>“Never seen him so relaxed”</b>N R, about Koda's first groom with Tina</div>
+  </div>
+</div></header>
+
+<section class="strip"><div class="wrap">
+  <div><b>4.9 ★</b><span>158 Google reviews</span></div>
+  <div><b>153</b><span>of them five stars</span></div>
+  <div><b>Teeth too</b><span>Cleaning without a vet visit</span></div>
+  <div><b>Small breeds</b><span>Maltese, Poms, toy poodles</span></div>
+</div></section>
+
+<section class="band" id="services"><div class="wrap">
+  <div class="head"><h2>What Tina does</h2><p>Small and nervous dogs welcome. Tell Tina what your dog needs and she'll take it from there.</p></div>
+  <div class="svc">
+    <article class="s"><img src="https://images.unsplash.com/photo-1719464454959-9cf304ef4774?auto=format&fit=crop&w=800&q=80" alt="A small white dog having its coat trimmed with scissors" loading="lazy"><div><h3>Full groom</h3><p>Bath, blow-dry, brush-out and a haircut styled the way you like it.</p></div></article>
+    <article class="s"><img src="https://images.unsplash.com/photo-1597595735781-6a57fb8e3e3d?auto=format&fit=crop&w=800&q=80" alt="A brown and white dog looking up, smiling" loading="lazy"><div><h3>Teeth cleaning</h3><p>Sparkly white teeth and fresher breath, at a gentler price than many vet quotes.</p></div></article>
+    <article class="s"><img src="https://images.unsplash.com/photo-1528846104175-4fd300ee59da?auto=format&fit=crop&w=800&q=80" alt="A person brushing a dog's coat" loading="lazy"><div><h3>Nails and tidy-ups</h3><p>Nail trims that keep paws comfortable, on their own or with a groom.</p></div></article>
+    <article class="s"><img src="https://images.unsplash.com/photo-1760596687383-887f0eeae71b?auto=format&fit=crop&w=800&q=80" alt="A happy corgi puppy sitting on a fluffy rug" loading="lazy"><div><h3>Puppy's first cut</h3><p>A slow, friendly first groom so your puppy learns grooming is nothing to fear.</p></div></article>
+  </div>
+</div></section>
+
+<section class="band story"><div class="wrap">
+  <img src="https://images.unsplash.com/photo-1772437883387-8076cf660c65?auto=format&fit=crop&w=1200&q=80" alt="A fluffy white dog wearing a blue bandana" loading="lazy">
+  <div>
+    <h2>The groomer families come back to.</h2>
+    <p>Tina takes the time to understand each dog: coat problems, nerves, a dachshund who won't sit still. Owners keep saying the same thing in their reviews. Their dogs come home looking great and, just as important, calm.</p>
+    <blockquote>“Tina was full of knowledge and really wanted to help with some issues our dog has been having! Catered to my dog's needs and the haircut has impressed the whole family!”<small>Jade P., Google review</small></blockquote>
+  </div>
+</div></section>
+
+<section class="band reviews" id="reviews"><div class="wrap">
+  <div class="head"><h2>Straight from the reviews</h2><p>153 of Tina's 158 Google reviews are five stars. Here are a few.</p></div>
+  <div class="rv">
+    <figure class="r big"><i>★★★★★</i><p>“Tina was absolutely amazing with my dachshund, her teeth are now sparkly white and her nails back in order looking great!”</p><small><b>Bailey W.</b> · teeth and nails</small></figure>
+    <figure class="r"><i>★★★★★</i><p>“The whole groom was so professionally done and I've never seen him be so relaxed and happy after grooming!”</p><small><b>N R</b> · Koda's full groom</small></figure>
+    <figure class="r"><i>★★★★★</i><p>“Zeke enjoyed his first haircut and is looking brand new.”</p><small><b>Google review</b> · puppy's first cut</small></figure>
+    <figure class="r"><i>★★★★★</i><p>“Price was great as well, especially compared to quotes from the Vet etc.”</p><small><b>Bailey W.</b> · teeth cleaning</small></figure>
+    <figure class="r"><i>★★★★★</i><p>“Super happy with our pups results!”</p><small><b>Jade P.</b> · haircut</small></figure>
+    <figure class="r"><i>★★★★★</i><p>“I highly recommend Tina's Dog Grooming and we're looking forward to booking her again.”</p><small><b>N R</b> · full groom</small></figure>
+  </div>
+</div></section>
+
+<section class="band book" id="book"><div class="wrap bookgrid">
+  <div>
+    <h2>Book your dog in</h2>
+    <p>Send Tina your dog's name, breed and what they need, and she'll reply with a time that suits.</p>
+    <a class="phone" href="tel:+61432744956">0432 744 956</a>
+    <a class="btn teal" href="https://m.facebook.com/tinasdoggrooming/" rel="noopener">Message on Facebook</a>
+    <div class="where"><b>Where:</b> Maudsland, Gold Coast. Tina confirms the drop-off details when you book.</div>
+  </div>
+  <form id="f">
+    <div class="two">
+      <label for="nm">Your name<input id="nm" autocomplete="name" required></label>
+      <label for="dg">Dog's name<input id="dg" required></label>
+    </div>
+    <div class="two">
+      <label for="br">Breed and size<input id="br" placeholder="e.g. Maltese, small"></label>
+      <label for="sv">What do they need?<select id="sv"><option>Full groom</option><option>Teeth cleaning</option><option>Nails</option><option>Puppy's first cut</option><option>Groom and teeth</option></select></label>
+    </div>
+    <label for="ms">Anything Tina should know?<textarea id="ms" placeholder="Nervous, matted coat, preferred days…"></textarea></label>
+    <button class="btn pink" type="submit">Text this to Tina</button>
+    <small>Opens your phone's messages app with the details filled in. Nothing is sent until you press send.</small>
+  </form>
+</div></section>
+
+<footer><div class="wrap">
+  <div><b>Tina's Dog Grooming</b><br>Maudsland, Gold Coast QLD · <a href="tel:+61432744956">0432 744 956</a></div>
+  <div>Reviews quoted from Tina's public Google listing. Photos are stock images until Tina's own photos go in.</div>
+</div></footer>
+
+<div class="bar"><a class="btn pink" href="#book">Book a groom</a><a class="btn soft" href="tel:+61432744956">Call</a></div>
+
+<script>{
+const f=document.getElementById('f');
+f.addEventListener('submit',e=>{e.preventDefault();
+const v=id=>document.getElementById(id).value.trim();
+const br=v('br')?` (${v('br')})`:'';
+const body=`Hi Tina, it's ${v('nm')}. I'd like to book ${v('dg')}${br} in for: ${v('sv')}.${v('ms')?' '+v('ms'):''}`;
+location.href='sms:+61432744956?&body='+encodeURIComponent(body);});
+}</script>
+</body>
+</html>
