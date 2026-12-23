@@ -167,7 +167,7 @@
     {"worker":"analytics","scope":"staging","kind":"var","name":"INTERNAL_TOKEN_V1","class":"public","value":"reject"},
     {"worker":"analytics","scope":"top-level","kind":"var","name":"CF_ACCOUNT_ID","class":"id"},
     {"worker":"analytics","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
-    {"worker":"artifact","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":true,"source":"Env interface (heuristic): workers/artifact/src/RepositoryDO.ts:49"},
+    {"worker":"artifact","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":true,"source":"Env interface (heuristic): workers/artifact/src/RepositoryDO.ts:54"},
     {"worker":"artifact","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
     {"worker":"artifact","scope":"production","kind":"var","name":"QA_SEED_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"artifact","scope":"production","kind":"var","name":"UNIFIED_WORKSPACE_ENABLED","class":"public","flag":true,"value":"false"},

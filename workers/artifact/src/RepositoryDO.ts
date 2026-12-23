@@ -43,6 +43,11 @@ const COORDINATOR_MAX_PUBLICATION_BYTES = 24 * 1024 * 1024;
 // Changes are base64 encoded in the internal commit request, so keep raw workspace
 // content below half of the direct request-body ceiling to leave room for paths/metadata.
 const RECONCILE_MAX_BYTES = 24 * 1024 * 1024;
+// Reconciliation reads only files that changed, so these bound one pass's changes, not the project's size.
+const RECONCILE_BATCH_BYTES = 8 * 1024 * 1024;
+const RECONCILE_BATCH_FILES = 200;
+const RECONCILE_MAX_CHANGED_FILES = 5_000;
+const RECONCILE_MAX_LISTED_FILES = 20_000;
 const GIT_DUAL_READ_MAX_FILES = 1_000;
 const GIT_DUAL_READ_MAX_MISMATCHES = 50;
 
@@ -720,11 +725,16 @@ export class RepositoryDO extends DurableObject<Env> {
         if (!unified && !this.env.WORKSPACE_R2) return jsonError("Workspace reconciliation storage is not bound", 503);
         const workspaceRoot = `spaces/${scope.spaceId}/projects/${scope.projectId}/workspace/`;
         const prefix = branch === "main" ? workspaceRoot : `${workspaceRoot}branches/${branch.replaceAll("\\", "/")}/`;
-        const live = new Map<string, { bytes: Uint8Array; hash: string; etag: string }>();
+        // Phase 1 reads no content: it learns which files exist and which can have changed.
+        const present = new Set<string>();
+        const changed: Array<{ path: string; size: number; etag: string; key: string; sha256?: string }> = [];
+        const worktree = state.worktrees[branch]!;
+        const etagKey = `projection_etags:${branch}`;
+        const knownEtags = unified ? {} : (await this.ctx.storage.get<Record<string, [string, string]>>(etagKey)) ?? {};
+        const etags: Record<string, [string, string]> = {};
         let snapshotRevision: number | undefined;
-        let cursor: string | undefined;
-        let scannedFiles = 0;
-        let scannedBytes = 0;
+        let skipped = 0;
+        const overLimit = () => jsonError(`Workspace reconciliation exceeds its ${RECONCILE_MAX_CHANGED_FILES}-changed-file or ${RECONCILE_MAX_LISTED_FILES}-file limit`, 413);
         if (unified) {
           if (!this.env.WORKSPACE_R2) return jsonError("Workspace content storage is not bound", 503);
           const response = await this.coordinatorRequest(scope, `/v1/read?branch=${encodeURIComponent(branch)}`);
@@ -733,83 +743,117 @@ export class RepositoryDO extends DurableObject<Env> {
           if (!Number.isSafeInteger(snapshot.head?.revision) || !Array.isArray(snapshot.entries)) return jsonError("Workspace manifest snapshot is invalid", 503);
           snapshotRevision = snapshot.head!.revision;
           const contentPrefix = `workspace-v1/${scope.tenantId}/${scope.spaceId}/${scope.projectId}/${this.env.DATA_JURISDICTION === "eu" ? "eu" : "global"}/content/`;
+          if (snapshot.entries.length > RECONCILE_MAX_LISTED_FILES) return overLimit();
           for (const entry of snapshot.entries) {
-            const maximumBytes = Math.min(RECONCILE_MAX_BYTES, COORDINATOR_MAX_PUBLICATION_BYTES);
-            if (scannedFiles >= RECONCILE_MAX_FILES || entry.size > maximumBytes - scannedBytes) {
-              return jsonError(`Workspace reconciliation exceeds its ${RECONCILE_MAX_FILES}-file or ${maximumBytes}-byte scan limit`, 413);
-            }
+            const path = normalizePath(entry.path);
+            present.add(path);
+            if (worktree[path]?.hash === entry.sha256) continue;
             if (!entry.objectKey.startsWith(contentPrefix)) return jsonError("Workspace manifest object scope mismatch", 403);
-            scannedFiles++;
-            const object = await this.env.WORKSPACE_R2.get(entry.objectKey);
-            if (!object || object.size !== entry.size) return jsonError("Workspace manifest content unavailable", 503);
-            const bytes = new Uint8Array(await object.arrayBuffer());
-            if (bytes.byteLength !== entry.size || bytes.byteLength > maximumBytes - scannedBytes || await sha256(bytes) !== entry.sha256)
-              return jsonError("Workspace manifest content integrity check failed", 503);
-            scannedBytes += bytes.byteLength;
-            live.set(normalizePath(entry.path), { bytes, hash: entry.sha256, etag: `revision:${snapshotRevision}` });
+            changed.push({ path, size: entry.size, etag: `revision:${snapshotRevision}`, key: entry.objectKey, sha256: entry.sha256 });
           }
-        } else do {
-          const page = await this.env.WORKSPACE_R2!.list(cursor ? { prefix, cursor } : { prefix });
-          for (const item of page.objects) {
-            if (item.key.slice(prefix.length).startsWith("branches/")) continue;
-            if (item.customMetadata?.deleted === "true" || item.key.endsWith("/.keep")) continue;
-            if (scannedFiles >= RECONCILE_MAX_FILES || item.size > RECONCILE_MAX_BYTES - scannedBytes) return jsonError(`Workspace reconciliation exceeds its ${RECONCILE_MAX_FILES}-file or ${RECONCILE_MAX_BYTES}-byte scan limit`, 413);
-            scannedFiles++;
-            scannedBytes += item.size;
-            const path = normalizePath(item.key.slice(prefix.length));
-            const object = await this.env.WORKSPACE_R2!.get(item.key);
-            if (!object) continue;
-            const bytes = new Uint8Array(await object.arrayBuffer());
-            if (bytes.byteLength > RECONCILE_MAX_BYTES - (scannedBytes - item.size)) return jsonError(`Workspace reconciliation exceeds its ${RECONCILE_MAX_FILES}-file or ${RECONCILE_MAX_BYTES}-byte scan limit`, 413);
-            scannedBytes += bytes.byteLength - item.size;
-            const head = await this.env.WORKSPACE_R2!.head(item.key);
-            if (!head) continue;
-            live.set(path, { bytes, hash: await sha256(bytes), etag: head.etag });
-          }
-          cursor = page.truncated ? page.cursor : undefined;
-        } while (cursor);
-        const changes: Array<Record<string, unknown>> = [];
-        for (const [path, prior] of Object.entries(state.worktrees[branch]!)) {
-          if (!live.has(path)) changes.push({ path, deleted: true, expected_hash: prior.hash });
-        }
-        for (const [path, current] of live) {
-          const prior = state.worktrees[branch]![path];
-          if (prior?.hash === current.hash) continue;
-          let binary = "";
-          for (let offset = 0; offset < current.bytes.length; offset += 0x8000)
-            binary += String.fromCharCode(...current.bytes.subarray(offset, Math.min(offset + 0x8000, current.bytes.length)));
-          changes.push({ path, content_base64: btoa(binary), expected_hash: prior?.hash ?? null });
-        }
-        if (!changes.length) return Response.json({ reconciled: true, changed: 0, commit_id: state.refs[branch] ?? null,
-          ...(snapshotRevision === undefined ? {} : { workspace_branch: branch, workspace_revision: snapshotRevision }) });
-        // Refuse a snapshot that changed while it was being read. The caller can retry and the
-        // next pass will replay the latest canonical R2 state into the Git projection.
-        if (unified) {
-          const currentResponse = await this.coordinatorRequest(scope, `/v1/head?branch=${encodeURIComponent(branch)}`);
-          if (!currentResponse.ok) return jsonError(`Workspace head check failed (${currentResponse.status})`, currentResponse.status);
-          const current = await currentResponse.json() as { head?: { revision?: number } };
-          if (current.head?.revision !== snapshotRevision) return jsonError("Workspace changed during reconciliation; retry", 409);
         } else {
-          for (const [path, current] of live) {
-            const head = await this.env.WORKSPACE_R2!.head(`${prefix}${path}`);
-            if (head?.etag !== current.etag) return jsonError("Workspace changed during reconciliation; retry", 409);
-          }
+          let cursor: string | undefined;
+          do {
+            const page = await this.env.WORKSPACE_R2!.list(cursor ? { prefix, cursor } : { prefix });
+            for (const item of page.objects) {
+              if (item.key.slice(prefix.length).startsWith("branches/")) continue;
+              if (item.customMetadata?.deleted === "true" || item.key.endsWith("/.keep")) continue;
+              const path = normalizePath(item.key.slice(prefix.length));
+              present.add(path);
+              if (present.size > RECONCILE_MAX_LISTED_FILES) return overLimit();
+              const known = knownEtags[path];
+              if (known && item.etag && known[0] === item.etag && worktree[path]?.hash === known[1]) {
+                etags[path] = known;
+                continue;
+              }
+              // Larger than one commit can carry: left as it was in the projection rather than failing the run.
+              if (item.size > RECONCILE_MAX_BYTES) { skipped++; continue; }
+              changed.push({ path, size: item.size, etag: item.etag, key: item.key });
+            }
+            cursor = page.truncated ? page.cursor : undefined;
+          } while (cursor);
         }
-        const commitRequest = new Request("http://repository/commit", {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-repository-scope": JSON.stringify(scope) },
-          body: JSON.stringify({
-            branch,
-            expected_head: state.refs[branch] ?? null,
-            changes,
-            message: "Reconcile workspace projection",
-            metadata: body.metadata,
-          }),
-        });
-        const committed = await this.handle(commitRequest, unified);
-        if (!committed.ok) return committed;
-        const result = await committed.json<{ commit_id: string }>();
-        return Response.json({ reconciled: true, changed: changes.length, commit_id: result.commit_id,
+        if (changed.length > RECONCILE_MAX_CHANGED_FILES) return overLimit();
+        // A unified commit publishes back to the coordinator, which moves its revision, so it stays one commit.
+        if (unified) {
+          const maximumBytes = Math.min(RECONCILE_MAX_BYTES, COORDINATOR_MAX_PUBLICATION_BYTES);
+          if (changed.reduce((total, file) => total + file.size, 0) > maximumBytes)
+            return jsonError(`Workspace reconciliation exceeds its ${maximumBytes}-byte limit on changed content`, 413);
+        }
+        const deletions: Array<Record<string, unknown>> = Object.entries(worktree).filter(([path]) => !present.has(path))
+          .map(([path, prior]) => ({ path, deleted: true, expected_hash: prior.hash }));
+
+        // Phase 2 reads the changed files and commits them a batch at a time, so memory stays bounded.
+        let batch: Array<{ path: string; etag: string; hash: string; bytes: Uint8Array }> = [];
+        let batchBytes = 0;
+        let committedCount = 0;
+        let commitId: string | null = state.refs[branch] ?? null;
+        const flush = async (): Promise<Response | null> => {
+          if (!batch.length && !deletions.length) return null;
+          // Refuse a snapshot that changed while it was being read. The caller can retry and the
+          // next pass will replay the latest canonical R2 state into the Git projection.
+          if (unified) {
+            const currentResponse = await this.coordinatorRequest(scope, `/v1/head?branch=${encodeURIComponent(branch)}`);
+            if (!currentResponse.ok) return jsonError(`Workspace head check failed (${currentResponse.status})`, currentResponse.status);
+            const current = await currentResponse.json() as { head?: { revision?: number } };
+            if (current.head?.revision !== snapshotRevision) return jsonError("Workspace changed during reconciliation; retry", 409);
+          } else {
+            for (const file of batch) {
+              const head = await this.env.WORKSPACE_R2!.head(`${prefix}${file.path}`);
+              if (head?.etag !== file.etag) return jsonError("Workspace changed during reconciliation; retry", 409);
+            }
+          }
+          const latest = await this.state();
+          const changes = [...deletions.splice(0), ...batch.map((file) => {
+            let binary = "";
+            for (let offset = 0; offset < file.bytes.length; offset += 0x8000)
+              binary += String.fromCharCode(...file.bytes.subarray(offset, Math.min(offset + 0x8000, file.bytes.length)));
+            return { path: file.path, content_base64: btoa(binary), expected_hash: latest.worktrees[branch]![file.path]?.hash ?? null };
+          })];
+          batch = [];
+          batchBytes = 0;
+          const committed = await this.handle(new Request("http://repository/commit", {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-repository-scope": JSON.stringify(scope) },
+            body: JSON.stringify({ branch, expected_head: latest.refs[branch] ?? null, changes, message: "Reconcile workspace projection", metadata: body.metadata }),
+          }), unified);
+          if (!committed.ok) return committed;
+          commitId = (await committed.json<{ commit_id: string }>()).commit_id;
+          committedCount += changes.length;
+          return null;
+        };
+        for (const file of changed) {
+          if (batch.length && (batch.length >= RECONCILE_BATCH_FILES || batchBytes + file.size > RECONCILE_BATCH_BYTES) && !unified) {
+            const failed = await flush();
+            if (failed) return failed;
+          }
+          const object = await this.env.WORKSPACE_R2!.get(file.key);
+          if (!object) {
+            if (unified) return jsonError("Workspace manifest content unavailable", 503);
+            continue;
+          }
+          const bytes = new Uint8Array(await object.arrayBuffer());
+          const hash = await sha256(bytes);
+          if (file.sha256 !== undefined && (bytes.byteLength !== file.size || hash !== file.sha256))
+            return jsonError("Workspace manifest content integrity check failed", 503);
+          let etag = file.etag;
+          if (!unified) {
+            // The tag of the bytes just read; it is remembered only when the read itself reported it.
+            const readTag = (object as { etag?: string }).etag;
+            const current = readTag ?? (await this.env.WORKSPACE_R2!.head(file.key))?.etag;
+            if (current === undefined) continue;
+            etag = current;
+            if (readTag) etags[file.path] = [readTag, hash];
+          }
+          if (worktree[file.path]?.hash === hash) continue;
+          batch.push({ path: file.path, etag, hash, bytes });
+          batchBytes += bytes.byteLength;
+        }
+        const failed = await flush();
+        if (failed) return failed;
+        if (!unified) await this.ctx.storage.put(etagKey, etags);
+        if (skipped) console.log(JSON.stringify({ event: "workspace_reconcile_skipped_large_files", tenant_id: scope.tenantId, count: skipped }));
+        return Response.json({ reconciled: true, changed: committedCount, commit_id: commitId, ...(skipped ? { skipped } : {}),
           ...(snapshotRevision === undefined ? {} : { workspace_branch: branch, workspace_revision: snapshotRevision }) }, { status: 200 });
       }
 
