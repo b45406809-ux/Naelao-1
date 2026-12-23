@@ -1,5 +1,18 @@
 # Naelao implementation instructions
 
+## Remind the owner when the waves are done
+
+Deferred by the owner; raise both when the last wave (W9) closes, before reporting the work complete.
+
+1. **Scoped Cloudflare tokens** (owner, 2026-12-22 and 2026-12-23; D14-18). Staging keeps the account-wide token
+   until then. For the workflows and analytics staging workers: a custom token with Account Analytics: Read only,
+   saved by the owner as the GitHub Actions secret `CF_ANALYTICS_API_TOKEN`; then `deploy.yml` puts that secret,
+   not `CF_API_TOKEN`, into `naelao-workflows-staging`. Never in chat.
+2. **A cheap spare domain for public form pages** (owner, 2026-12-23; D15-03), for example an `.xyz`. It must not
+   be the app's domain. The owner adds it to Cloudflare with a proxied `AAAA` record `*` -> `100::`; the lead then
+   sets the wildcard route, `APPLICATION_HOST_SUFFIX` and `DYNAMIC_PAGE_HOST_SUFFIX`, and runs the D15-03 check.
+   Use the domain directly: a second-level wildcard needs a paid certificate. Buying it is the owner's action.
+
 ## Current task
 
 W1 Core loop (owner request, 2026-12-12): finish Wave 1 of the [master spec](docs/specs/naelao-master-spec.md) §12.1 — D06 agent loop, D08 tools, D08b web, D10 billing admission — leaf by leaf, following each leaf's component record in `docs/quality/components/` and the spec text in §10. The master spec is the source of truth; when this file, the queue or a record disagrees with it, the spec wins and the difference is recorded. Each verified substep is committed and pushed. Autonomous delivery of W0–W9 is authorized by master spec §9.1 (owner, 2026-12-16): staging deploys, staging flags, synthetic example.com accounts, live staging tests and real provider recordings proceed without asking; production, rollout flags, purchases, outward messages, destructive migrations and spend beyond the ceiling stay owner-gated. The active leaf, its checkpoint and its blockers are recorded at the top of [the implementation queue](docs/operations/implementation-queue.md). W0 closed on 2026-12-13 (records in `docs/quality/components/W0/`); W1 resumes at D08b.8 item 4 (local browser fixture site), then the two baseline CI lanes. The Live plan UI plan ([docs](docs/research/live-plan-ui-plan.md)) remains open at LP9 and resumes after W1.

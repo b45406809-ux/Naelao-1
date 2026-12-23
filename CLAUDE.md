@@ -6,6 +6,19 @@ W1 Core loop (owner request, 2026-12-12): finish Wave 1 of the [master spec](doc
 
 Owner inputs for W0 (2026-12-12): the mail sink is the dummy recipient `qa-mail-sink@example.invalid` (a reserved domain that cannot receive mail). The second staging owner is a synthetic QA account created through the existing QA seed fixtures. The OpenRouter key and its $0.60 budget are supplied by the owner through the secure credential form, not in chat.
 
+## Remind the owner when the waves are done
+
+Deferred by the owner; raise both when the last wave (W9) closes, before reporting the work complete.
+
+1. **Scoped Cloudflare tokens** (owner, 2026-12-22 and 2026-12-23; D14-18). Staging keeps the account-wide token
+   until then. For the workflows and analytics staging workers: a custom token with Account Analytics: Read only,
+   saved by the owner as the GitHub Actions secret `CF_ANALYTICS_API_TOKEN`; then `deploy.yml` puts that secret,
+   not `CF_API_TOKEN`, into `naelao-workflows-staging`. Never in chat.
+2. **A cheap spare domain for public form pages** (owner, 2026-12-23; D15-03), for example an `.xyz`. It must not
+   be the app's domain. The owner adds it to Cloudflare with a proxied `AAAA` record `*` -> `100::`; the lead then
+   sets the wildcard route, `APPLICATION_HOST_SUFFIX` and `DYNAMIC_PAGE_HOST_SUFFIX`, and runs the D15-03 check.
+   Use the domain directly: a second-level wildcard needs a paid certificate. Buying it is the owner's action.
+
 ## Autonomous run mode
 
 **Branch authority.** The source of truth is the fetched remote ref `origin/Mcbt5s-Backup-2`, never a
