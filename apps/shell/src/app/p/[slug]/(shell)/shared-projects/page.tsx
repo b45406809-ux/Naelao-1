@@ -6,6 +6,7 @@ import { useSessionCredentials } from "@/lib/auth-provider";
 import { listBotGroupCandidates, listSpaceMembers, type BotGroupCandidate, type SpaceMember } from "@/lib/api";
 import { actOnSharedMembership, createSharedProject, inviteToSharedProject, listSharedMembers, listSharedProjects, setSharedProjectArchived,
   type SharedInvitation, type SharedMember, type SharedPreset, type SharedProject } from "@/lib/api/shared-projects";
+import { SharedChat } from "./SharedChat";
 import "@/app/live-pages.css";
 import "@/app/live-bots.css";
 
@@ -15,6 +16,7 @@ const presetName = (preset: SharedPreset | null) => PRESETS.find(([value]) => va
 export default function SharedProjectsPage() {
   const { activeSpaceId } = useActiveSpace();
   const session = useSessionCredentials();
+  const [chatId, setChatId] = React.useState<string | null>(null);
   const [projects, setProjects] = React.useState<SharedProject[]>([]);
   const [invitations, setInvitations] = React.useState<SharedInvitation[]>([]);
   const [people, setPeople] = React.useState<SpaceMember[]>([]);
@@ -110,6 +112,11 @@ export default function SharedProjectsPage() {
           <button type="button" className="lp-bx-btn lp-bx-btn-sm" aria-expanded={openId === project.id}
             onClick={() => { setMembers([]); setInvitee(""); setOpenId(openId === project.id ? null : project.id); }}>Members</button>
         </div>
+        {project.status !== "archived" && <details onToggle={(event) => setChatId(event.currentTarget.open ? project.id : null)}>
+          <summary>Chat</summary>
+          {chatId === project.id && <SharedChat spaceId={activeSpaceId} session={session} project={project}
+            bots={(project.bot_ids ?? []).map((id) => ({ id, name: botName(id) }))} />}
+        </details>}
         {openId === project.id && <>
           {members.map((member) => {
             const change = (action: "remove" | "preset" | "offer-ownership" | "accept-ownership", next?: SharedPreset) =>

@@ -155,16 +155,20 @@ export function resolveRunAuthority(sql: Sql, spaceId: string, projectId: string
   const actor = found ? live(sql, projectId, "human", actorId) : null;
   if (!found || found.status !== "active" || !actor || actor.status !== "active" || typeof botId !== "string") return notFound();
   const grant = live(sql, projectId, "bot", botId);
-  const bot = queryOne<{ created_by: string | null; default_agent_id: string | null; bot_paused: number }>(sql,
-    "SELECT created_by, default_agent_id, bot_paused FROM projects WHERE id = ? AND space_id = ? AND entity_type = 'bot' AND status = 'active'", botId, spaceId);
+  const bot = queryOne<{ created_by: string | null; default_agent_id: string | null; bot_paused: number; name: string; description: string | null }>(sql,
+    "SELECT created_by, default_agent_id, bot_paused, name, description FROM projects WHERE id = ? AND space_id = ? AND entity_type = 'bot' AND status = 'active'", botId, spaceId);
   if (!grant || grant.status !== "active" || !grant.accepted_preset || !bot?.default_agent_id || !bot.created_by) return notFound();
   // A bot that changed hands waits for its new owner to accept again.
   if (bot.created_by !== grant.accepting_owner_id) return fail(403, "reacceptance_required");
   if (bot.bot_paused) return fail(423, "bot_paused");
-  if (typeof threadId !== "string" || !queryOne(sql, "SELECT 1 AS found FROM threads WHERE id = ? AND project_id = ? AND space_id = ? AND status = 'active'", threadId, projectId, spaceId)) return notFound();
+  const thread = typeof threadId === "string" ? queryOne<{ session_id: string | null }>(sql,
+    "SELECT session_id FROM threads WHERE id = ? AND project_id = ? AND space_id = ? AND status = 'active'", threadId, projectId, spaceId) : null;
+  if (!thread) return notFound();
   return { status: 200, body: {
     space_id: spaceId, project_id: projectId, entity_type: "shared_project", thread_id: threadId,
-    performer: { kind: "bot", acting_bot_id: botId, agent_id: bot.default_agent_id, bot_owner_id: bot.created_by },
+    session_id: thread.session_id,
+    performer: { kind: "bot", acting_bot_id: botId, agent_id: bot.default_agent_id, bot_owner_id: bot.created_by,
+      name: bot.name, instructions: bot.description ?? "" },
     authority_id: actor.id, authority_revision: actor.revision, membership: { id: grant.id, revision: grant.revision },
     preset: grant.accepted_preset, target: grant.accepted_target,
   } };

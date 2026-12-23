@@ -1836,6 +1836,10 @@ api.post("/spaces/:spaceId/ws-ticket", async (c) => {
   const ticket = await signWsTicket(c.env.PLATFORM_SECRET, { tenantId: claims.tid, spaceId, userId: claims.sub }, expiresAt);
   return c.json({ ticket, expires_at: expiresAt, tenant_id: claims.tid });
 });
+// P24.07: a bot's reply in a shared Project is written by the Agents worker.
+api.post("/spaces/:spaceId/shared-projects/:projectId/reply", async (c) =>
+  proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
+);
 api.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   const claims = c.get("claims");
   let preferredLanguage: string | null = null;

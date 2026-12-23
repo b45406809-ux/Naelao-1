@@ -803,7 +803,7 @@ export async function openRouterComplete(opts: {
   maxTokens?: number;
   fetcher?: typeof globalThis.fetch;
   providerRouting?: Parameters<typeof buildUniversalBody>[0]["providerRouting"];
-}): Promise<{ text: string; input_tokens: number; output_tokens: number; tokens_used: number }> {
+}): Promise<{ text: string; input_tokens: number; output_tokens: number; tokens_used: number; cost_usd?: number }> {
   if (!opts.apiKey) throw new Error(OPENROUTER_KEY_MISSING_CODE);
   const doFetch = opts.fetcher ?? ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));
   const resp = await doFetch(OPENROUTER_CHAT_COMPLETIONS_URL, {
@@ -819,5 +819,7 @@ export async function openRouterComplete(opts: {
   const normalized = normalizeUniversalResponse(await resp.json());
   const input = normalized.usage?.input_tokens ?? 0;
   const output = normalized.usage?.output_tokens ?? 0;
-  return { text: normalized.text, input_tokens: input, output_tokens: output, tokens_used: input + output };
+  const cost = normalized.usage?.cost_usd;
+  return { text: normalized.text, input_tokens: input, output_tokens: output, tokens_used: input + output,
+    ...(cost !== undefined ? { cost_usd: cost } : {}) };
 }

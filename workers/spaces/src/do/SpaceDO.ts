@@ -10625,7 +10625,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const rows = viewerId ? queryAll<{ id: string; title: string; status: string; created_by: string; created_at: string; thread_id: string | null }>(
       this.ctx.storage.sql as never,
       `SELECT p.id, p.name AS title, p.status, p.created_by, p.created_at,
-          (SELECT t.id FROM threads t WHERE t.project_id = p.id AND t.thread_kind = 'primary' ORDER BY t.created_at LIMIT 1) AS thread_id
+          (SELECT t.id FROM threads t WHERE t.project_id = p.id AND t.thread_kind = 'primary' ORDER BY t.created_at LIMIT 1) AS thread_id,
+          (SELECT t.session_id FROM threads t WHERE t.project_id = p.id AND t.thread_kind = 'primary' ORDER BY t.created_at LIMIT 1) AS session_id
         FROM projects p WHERE p.space_id = ? AND p.entity_type = 'shared_project'
           AND EXISTS (SELECT 1 FROM shared_project_memberships m WHERE m.project_id = p.id AND m.principal_type = 'human' AND m.principal_id = ? AND m.status = 'active'
             AND (p.status != 'archived' OR m.role = 'owner'))

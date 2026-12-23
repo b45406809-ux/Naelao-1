@@ -81,6 +81,7 @@ import { claimProjectStewardRun, finishProjectStewardRun } from "./project-stewa
 import { enqueueExtensionJobOutbox, handleExtensionJobTick, type ExtensionJobEnvironment } from "./workflows/extension-jobs.js";
 import { rankProjectStewardReviews } from "../../spaces/src/project-steward.js";
 import { admitAutonomousWake } from "./autonomous-wake-admission.js";
+import { replyInSharedProject } from "./communications/shared-reply.js";
 import { REHEARSAL_PROMPT_MAX_CHARS, rehearsalBotName, summarizeRehearsal } from "./rehearsal.js";
 import type { RehearsalStep } from "./script-engine/loop.js";
 import { SkillLibrary } from "./script-engine/skill-library.js";
@@ -5334,6 +5335,21 @@ app.get("/spaces/:spaceId/sessions/:sessionId/context-usage", async (c) => {
 // that rarely fires. Compaction resolves session/project ownership before entering the DO. The
 // memory-maintenance pass remains space-wide for builder members; product end users can compact
 // only their own conversation and never trigger shared memory maintenance.
+// P24.07: ask a bot that joined a shared Project to answer in its chat. Membership is decided by Spaces.
+app.post("/spaces/:spaceId/shared-projects/:projectId/reply", async (c) => {
+  const tenantId = await requireVerifiedTenant(c);
+  const { spaceId, projectId } = c.req.param();
+  const { userId } = getCallerIdentity(c);
+  const body = await c.req.json<{ bot_id?: unknown; thread_id?: unknown }>().catch(() => ({} as { bot_id?: unknown; thread_id?: unknown }));
+  if (!userId || typeof body.bot_id !== "string" || typeof body.thread_id !== "string") return c.json({ error_code: "bad_request" }, 400);
+  if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
+  const result = await replyInSharedProject({
+    spaces: (request) => c.env.SPACES_WORKER.fetch(request), billing: (request) => c.env.BILLING_WORKER!.fetch(request),
+    secret: c.env.PLATFORM_SECRET, apiKey: c.env.OPENROUTER_API_KEY,
+  }, { tenantId, spaceId, projectId, userId, botId: body.bot_id, threadId: body.thread_id });
+  return c.json(result.body, result.status as 201);
+});
+
 app.post("/spaces/:spaceId/sessions/:sessionId/compact", async (c) => {
   const tenantId = await requireVerifiedTenant(c);
   const spaceId = c.req.param("spaceId");
