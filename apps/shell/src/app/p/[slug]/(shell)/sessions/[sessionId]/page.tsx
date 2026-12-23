@@ -65,6 +65,7 @@ export default function SessionPage() {
       session={{ sessionToken: session.session_token, endUserId: session.end_user_id }}
       sessionId={params.sessionId}
       title="Space bot"
+      canvasMode
       supportContact={supportContact}
       {...(initial ? { initialMessage: initial } : {})}
     />

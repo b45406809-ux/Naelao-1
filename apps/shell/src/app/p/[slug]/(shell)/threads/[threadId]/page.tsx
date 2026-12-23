@@ -79,6 +79,7 @@ export default function ThreadChatPage() {
       sessionKey={params.threadId}
       title={thread.title ?? "Thread"}
       threadId={params.threadId}
+      canvasMode
       {...(thread.session_id ? { sessionId: thread.session_id } : {})}
     />
   );
