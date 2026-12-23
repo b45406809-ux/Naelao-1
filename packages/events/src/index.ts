@@ -257,7 +257,7 @@ export interface MentionableAgent {
  *  "Support Agent" matches both `@SupportAgent` and `@support-agent`. Deliberately simple (no
  *  NLP): the roster a project allows is always small and admin-curated. */
 function mentionKey(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return name.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
 }
 
 /** Scans `text` for `@token` mentions and resolves each to an agent in `roster` by name (not a
@@ -278,18 +278,19 @@ export function parseMentions(text: string, roster: MentionableAgent[]): string[
     .filter((agent) => /\s/.test(agent.name.trim()))
     .map((agent) => ({
       id: agent.id,
-      pattern: new RegExp(`^@${agent.name.trim().split(/\s+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[ \\t]+")}(?![a-zA-Z0-9_-])`, "i"),
+      pattern: new RegExp(`^@${agent.name.normalize("NFC").trim().split(/\s+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[ \\t]+")}(?![\\p{L}\\p{N}_-])`, "iu"),
       length: mentionKey(agent.name).length,
     }))
     .sort((a, b) => b.length - a.length);
   const matched: string[] = [];
   const seen = new Set<string>();
-  const atPattern = /@(?=[a-zA-Z0-9])/g;
+  const atPattern = /@(?=[\p{L}\p{N}])/gu;
+  text = text.normalize("NFC");
   let at: RegExpExecArray | null;
   while ((at = atPattern.exec(text)) !== null) {
     const remaining = text.slice(at.index);
     const literal = literalAliases.find((alias) => alias.pattern.test(remaining));
-    const token = literal ? null : remaining.match(/^@([a-zA-Z0-9][a-zA-Z0-9_-]*)/);
+    const token = literal ? null : remaining.match(/^@([\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*)/u);
     const agentId = literal?.id ?? (token ? byKey.get(mentionKey(token[1]!)) : undefined);
     if (agentId && !seen.has(agentId)) {
       seen.add(agentId);

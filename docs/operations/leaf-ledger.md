@@ -139,7 +139,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D04.W2 | D04 | 1423 | Delete `workers/threads` (worker, wrangler, tests, catalog row; close D-035 part) |  | closed | 2026-12-23: worker, deploy entries, resource map and tests removed. The already-deployed naelao-threads scripts stay in Cloudflare until the owner asks to delete them |
 | D04.W3 | D04 | 1425 | Add `chat_kind` column + migration mapping + `ChatKind = owner/group/customer` in `packages/types`; update `ch |  | closed | 2026-12-23: chat_kind column, migration mapping, ChatKind in packages/types, shell chat-kinds |
 | D04.W4 | D04 | 1427 | Visibility probe suite generated from `routes.json` |  | partial | 2026-12-23: probes thread get, list and session messages per kind and persona; the list leaked owner chat titles to members and admins (fixed). Open: probes generated from routes.json |
-| D04.W5 | D04 | 1429 | Server-side mention routing in the spaces message route; shared parser in `packages/agent-sdk` (unicode handle |  | open |  |
+| D04.W5 | D04 | 1429 | Server-side mention routing in the spaces message route; shared parser in `packages/agent-sdk` (unicode handle |  | partial | 2026-12-23: the agents worker routes mentions server-side; the shared parser (packages/events) now takes names in any language. Open: the shell composer using it for hints |
 | D04.W6 | D04 | 1433 | Group host + guest presets + invite/accept + effective-access function at the action gate |  | open |  |
 | D04.W7 | D04 | 1435 | Caller-pays admission (with D10) |  | open |  |
 | D04.W8 | D04 | 1437 | Bot→bot chain caps and originator billing |  | open |  |
