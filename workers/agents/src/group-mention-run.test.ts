@@ -27,8 +27,10 @@ describe("mention-run in a group thread", () => {
     const chainTokens: string[] = [];
     let running = 0;
     let maxRunning = 0;
+    const paths: string[] = [];
     const spaces = fetcherOf(async (req) => {
       const url = new URL(req.url);
+      paths.push(url.pathname);
       if (url.pathname.endsWith("/mention-targets")) {
         const body = await req.clone().json() as { actor_user_id?: string; source_bot_id?: string };
         if (body.source_bot_id) nestedSources.push(body.source_bot_id);
@@ -106,7 +108,11 @@ describe("mention-run in a group thread", () => {
       expect(((await outsider.json()) as { dispatched: unknown[] }).dispatched).toHaveLength(2);
       modernGroup = true;
       runProjects.length = 0;
+      paths.length = 0;
       const modern = await post("@m2 please");
+      // D04.W11 / D04.M3.6: the roster arrives with the thread read; no per-member lookups.
+      expect(paths.filter((path) => path.endsWith("/threads/t1"))).toHaveLength(1);
+      expect(paths.filter((path) => /\/projects\/p[A-E]$|agent-definitions$/.test(path))).toEqual([]);
       expect(((await modern.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched.map((d) => d.agent_id)).toEqual(["m2"]);
       expect(runProjects).toEqual(["pB"]);
       posted.length = 0;

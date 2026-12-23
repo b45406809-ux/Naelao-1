@@ -145,7 +145,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D04.W8 | D04 | 1437 | Bot→bot chain caps and originator billing |  | open |  |
 | D04.W9 | D04 | 1438 | Transcript cursor paging + virtualized list in `Chat.tsx` |  | open |  |
 | D04.W10 | D04 | 1439 | Group live delivery via ws-gateway subscription per thread |  | open |  |
-| D04.W11 | D04 | 1440 | Group roster caching in SpaceDO thread read; drop N+1 in `resolveThreadGroup` |  | open |  |
+| D04.W11 | D04 | 1440 | Group roster caching in SpaceDO thread read; drop N+1 in `resolveThreadGroup` |  | closed | 2026-12-23: bot groups read the roster with the thread (tested: one read, no per-member lookups); legacy groups read members in parallel |
 | D04.W12 | D04 | 1441 | Rewrite `docs/research/collab-like-team-bots.md` Rulings that conflict with decisions 2/4/5 (Space plan pays a |  | closed | 2026-12-23: the research note now matches master spec §1.2 |
 | D10.8.1 | D10 | 4113 | Add `charge_micros`, `provider_cost_micros`, `price_status`, `payer_id`, `originator_user_id`, `chat_id` colum |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
 | D10.8.4 | D10 | 4116 | Settle route writes `project_id`, `payer_id`; agents pass them |  | closed | settle attribution |

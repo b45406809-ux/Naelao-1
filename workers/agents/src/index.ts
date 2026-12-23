@@ -3158,19 +3158,19 @@ async function resolveThreadGroup(
       `http://spaces-worker/spaces/${spaceId}/agent-definitions?space_id=${encodeURIComponent(spaceId)}`, { headers }
     ), env.PLATFORM_SECRET));
     const defs = defsResp.ok ? (await defsResp.json<{ data: Array<{ id: string; name: string }> }>()).data : [];
-    const members: GroupMember[] = [];
-    for (const pid of projectIds) {
+    // Legacy groups carry no roster: read the member bots together, keeping their order.
+    const members = await Promise.all(projectIds.map(async (pid): Promise<GroupMember[]> => {
       const projResp = await env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request(
         `http://spaces-worker/spaces/${spaceId}/projects/${encodeURIComponent(pid)}`, { headers }
       ), env.PLATFORM_SECRET));
-      if (!projResp.ok) continue;
+      if (!projResp.ok) return [];
       const proj = await projResp.json<{ name?: string; slug?: string; default_agent_id?: string | null }>();
-      if (!proj.default_agent_id) continue;
+      if (!proj.default_agent_id) return [];
       const def = defs.find((d) => d.id === proj.default_agent_id);
       const keys = [proj.name, proj.slug, def?.name, proj.default_agent_id].filter((k): k is string => typeof k === "string" && k.length > 0);
-      members.push({ projectId: pid, agentId: proj.default_agent_id, keys, modern: false });
-    }
-    return members;
+      return [{ projectId: pid, agentId: proj.default_agent_id, keys, modern: false }];
+    }));
+    return members.flat();
   } catch {
     return null;
   }
