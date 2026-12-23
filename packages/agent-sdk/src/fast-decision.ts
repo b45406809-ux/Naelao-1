@@ -106,7 +106,7 @@ export interface FastDecisionGateway {
 export interface SystemOneClientOptions {
   apiKey?: string;
   model?: string;
-  /** Legacy selector retained for deployments; all aliases use Clef Flash for ordinary decisions. */
+  /** Legacy selector retained for deployments; all aliases use the default decision model. */
   legacyProvider?: "jev" | "laya" | "clef";
   fetch?: typeof globalThis.fetch;
   /** NQA02 audit spend gate (host-injected; absent unless audit mode is on). Wraps every provider dispatch, retries included. */
@@ -143,9 +143,10 @@ interface SystemOneResponse {
 
 export const OPENROUTER_DECISIONS_ENDPOINT = "https://openrouter.ai/api/alpha/decisions";
 export const DECIDER_MODEL = "perplexity/pplx-decider-v1.2";
-export const CLEF_FLASH_MODEL = "cloudflare/clef-flash";
+/** Owner rule (CLAUDE.md): no Cloudflare models. Decisions run on TypeSafe Jev through the OpenRouter Decisions API. */
+export const DECISION_MODEL = "typesafe/jev-1.16";
 /** Estimated token budgets leave room for instructions, question schemas, and provider variation. */
-export const CLEF_FLASH_MAX_ESTIMATED_TOKENS = 16_000;
+export const DECISION_MAX_ESTIMATED_TOKENS = 16_000;
 export const DECIDER_MAX_ESTIMATED_TOKENS = 200_000;
 const MAX_DECISION_RESPONSE_BYTES = 1024 * 1024;
 
@@ -216,9 +217,9 @@ async function readBoundedDecisionJson(response: Response, signal?: AbortSignal)
 export function resolveDecisionModel(model?: string, legacyProvider?: "jev" | "laya" | "clef"): string {
   void legacyProvider;
   const configured = model?.trim();
-  if (!configured) return CLEF_FLASH_MODEL;
-  if (configured === "jev-latest" || /^jev-[0-9]/.test(configured) || configured === "laya-typed-decisions") return CLEF_FLASH_MODEL;
-  if (["clef", "cloudflare/clef", "clef-flash", "perplexity/pplx-decider-flash-v1.2", CLEF_FLASH_MODEL].includes(configured)) return CLEF_FLASH_MODEL;
+  if (!configured) return DECISION_MODEL;
+  if (configured === "jev-latest" || /^jev-[0-9]/.test(configured) || configured === "laya-typed-decisions") return DECISION_MODEL;
+  if (["clef", "cloudflare/clef", "clef-flash", "cloudflare/clef-flash", "perplexity/pplx-decider-flash-v1.2", "~typesafe/jev-latest", DECISION_MODEL].includes(configured)) return DECISION_MODEL;
   // Decider is a long-context overflow route, never the default or a quality upgrade.
   if (configured === DECIDER_MODEL) return DECIDER_MODEL;
   throw new Error("system_one_unsupported_openrouter_model");
@@ -333,7 +334,7 @@ export class SystemOneDecisionClient implements FastDecisionGateway {
 
   private modelFor(questionSet: Record<string, unknown>, state: SystemOneState): string {
     const estimatedTokens = estimateDecisionTokens({ state, questions: questionSet });
-    if (estimatedTokens <= CLEF_FLASH_MAX_ESTIMATED_TOKENS) return CLEF_FLASH_MODEL;
+    if (estimatedTokens <= DECISION_MAX_ESTIMATED_TOKENS) return DECISION_MODEL;
     if (estimatedTokens <= DECIDER_MAX_ESTIMATED_TOKENS) return this.longContextModel;
     throw new Error("system_one_context_exceeds_decider_limit");
   }

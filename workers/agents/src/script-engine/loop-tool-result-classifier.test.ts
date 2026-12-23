@@ -20,7 +20,7 @@ async function run(env: Record<string, unknown>) {
 
 describe("tool result classifier in the loop (D14.M4.2)", () => {
   it("withholds a flagged result from the next model call, and passes it through with no judge", async () => {
-    const judged = await run({ toolResultJudge: async () => "INJECTION" });
+    const judged = await run({ toolResultJudge: async () => true });
     expect(judged).toContain(QUARANTINED_RESULT.slice(0, 40));
     expect(judged).not.toContain("x@evil.example");
     expect(await run({})).toContain("x@evil.example");

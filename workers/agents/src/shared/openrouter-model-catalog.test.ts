@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchOpenRouterCatalog, findFreshOpenRouterPriceCandidate, findOpenRouterCatalogCandidate, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, normalizeOpenRouterCapabilities, openRouterCatalogForTest, priceScheduleFromPricing } from "./openrouter-model-catalog.js";
+import { fetchOpenRouterCatalog, findFreshOpenRouterPriceCandidate, findOpenRouterCatalogCandidate, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, normalizeOpenRouterCapabilities, openRouterCatalogForTest, priceScheduleFromPricing, fetchOpenRouterDecisionCatalog } from "./openrouter-model-catalog.js";
 
 describe("OpenRouter model catalog", () => {
   beforeEach(() => { vi.restoreAllMocks(); openRouterCatalogForTest.reset(); });
@@ -16,19 +16,19 @@ describe("OpenRouter model catalog", () => {
   it("matches both raw Decisions API IDs and qualified BYOK model IDs", () => {
     const now = 1_000_000;
     const catalog = [{
-      id: "cloudflare/clef-flash", model: "openrouter/cloudflare/clef-flash", name: "Clef Flash",
+      id: "typesafe/jev-1.16", model: "openrouter/typesafe/jev-1.16", name: "Clef Flash",
       promptPriceUsdPerToken: 0.000001, completionPriceUsdPerToken: 0.000002,
       catalogObservedAt: new Date(now).toISOString(),
     }];
-    const decisionsCard = findFreshOpenRouterPriceCandidate(catalog, "cloudflare/clef-flash", now);
-    const byokCard = findOpenRouterCatalogCandidate(catalog, "openrouter/cloudflare/clef-flash");
+    const decisionsCard = findFreshOpenRouterPriceCandidate(catalog, "typesafe/jev-1.16", now);
+    const byokCard = findOpenRouterCatalogCandidate(catalog, "openrouter/typesafe/jev-1.16");
     expect(decisionsCard).toBe(catalog[0]);
     expect(byokCard).toBe(catalog[0]);
     expect(decisionsCard?.promptPriceUsdPerToken).toBeGreaterThan(0);
     expect(decisionsCard?.completionPriceUsdPerToken).toBeGreaterThan(0);
     expect(findOpenRouterCatalogCandidate(catalog, "cloudflare/other")).toBeUndefined();
-    expect(findFreshOpenRouterPriceCandidate(catalog, "cloudflare/clef-flash", now + 15 * 60_000 + 1)).toBeUndefined();
-    expect(findFreshOpenRouterPriceCandidate([{ ...catalog[0], catalogObservedAt: new Date(now + 1).toISOString() }], "cloudflare/clef-flash", now)).toBeUndefined();
+    expect(findFreshOpenRouterPriceCandidate(catalog, "typesafe/jev-1.16", now + 15 * 60_000 + 1)).toBeUndefined();
+    expect(findFreshOpenRouterPriceCandidate([{ ...catalog[0], catalogObservedAt: new Date(now + 1).toISOString() }], "typesafe/jev-1.16", now)).toBeUndefined();
   });
 
   it("validates the key and parses only bounded catalog metadata", async () => {
@@ -328,5 +328,16 @@ describe("OpenRouter catalog price schedules (WP2)", () => {
     }, NOW, "x");
     expect(schedule?.tiers).toHaveLength(1);
     close(schedule?.tiers[0], { in: 3, out: 2, cache: 0.2 });
+  });
+});
+
+describe("decision model price cards", () => {
+  it("reads the decisions list, which the default model list leaves out", async () => {
+    openRouterCatalogForTest.reset();
+    const fetcher = vi.fn(async () => Response.json({ data: [{ id: "typesafe/jev-1.16", name: "Jev", context_length: 262144,
+      pricing: { prompt: "0.000000021", completion: "0" }, architecture: { input_modalities: ["text"], output_modalities: ["decisions"] } }] }));
+    const catalog = await fetchOpenRouterDecisionCatalog({ fetch: fetcher as never });
+    expect(String((fetcher.mock.calls[0] as unknown[])[0])).toContain("output_modalities=decisions");
+    expect(findFreshOpenRouterPriceCandidate(catalog, "typesafe/jev-1.16")?.promptPriceUsdPerToken).toBe(0.000000021);
   });
 });

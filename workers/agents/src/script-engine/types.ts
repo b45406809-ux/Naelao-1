@@ -1250,7 +1250,7 @@ export interface ScriptEngineEnv {
   /** Optional shared model completion for bounded maintenance operations such as project journal compaction. */
   llmCaller?: LlmCallerGateway;
   /** D14.M4.2: set by the host only when the classifier flag is on. */
-  toolResultJudge?: (prompt: string) => Promise<string>;
+  toolResultJudge?: (excerpt: string) => Promise<boolean>;
   /** Host-scoped document tasks; provider usage settles independently at its actual model price. */
   documentProcessor?: import("@naelao/agent-sdk").DocumentProcessingGateway;
   /** Pilot flag for automatic specialist summaries; explicit document tools have their own admission. */

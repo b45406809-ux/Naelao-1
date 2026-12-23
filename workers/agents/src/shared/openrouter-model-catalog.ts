@@ -354,7 +354,7 @@ export async function fetchOpenRouterCatalog(
 }
 
 /** Resolve a catalog card for either the platform decision-model ID (for example
- * `cloudflare/clef-flash`) or the `openrouter/`-qualified ID used by ordinary BYOK routing.
+ * `typesafe/jev-1.16`) or the `openrouter/`-qualified ID used by ordinary BYOK routing.
  * OpenRouter's model listing omits Naelao's routing prefix, while the typed Decisions API uses
  * the provider's model ID directly. Comparing only `candidate.model` makes metered system
  * decisions fail closed despite a fresh, valid catalog card. */
@@ -380,10 +380,29 @@ export function findFreshOpenRouterPriceCandidate(
   return candidate;
 }
 
+let decisionCache: { expiresAt: number; observedAt: number; models: OpenRouterModelCandidate[] } | undefined;
+
+/** Price cards for Decisions API models. The default `/models` list leaves them out, so a decision priced
+ *  from it can never be reserved. Public endpoint; no key is sent. */
+export async function fetchOpenRouterDecisionCatalog(
+  options: { fetch?: typeof globalThis.fetch; now?: number } = {},
+): Promise<OpenRouterModelCandidate[]> {
+  const now = options.now ?? Date.now();
+  if (!decisionCache || decisionCache.expiresAt <= now) {
+    const response = await (options.fetch ?? globalThis.fetch)(`${API}/models?output_modalities=decisions`,
+      { method: "GET", redirect: "manual", signal: AbortSignal.timeout(12_000) });
+    if (!response.ok) throw new Error(`openrouter_catalog_unavailable_${response.status}`);
+    decisionCache = { expiresAt: now + 15 * 60_000, observedAt: now,
+      models: parseCatalog(await boundedJson(response, MAX_CATALOG_BYTES), now, new Date(now).toISOString()) };
+  }
+  const catalogObservedAt = new Date(decisionCache.observedAt).toISOString();
+  return decisionCache.models.map(model => ({ ...model, catalogObservedAt }));
+}
+
 /** Isolated catalog parser test hook; not exported from the public Agents worker API. */
 export const openRouterCatalogForTest = {
   parse: parseCatalog,
-  reset: () => { catalogCache = undefined; catalogPending = undefined; },
+  reset: () => { catalogCache = undefined; catalogPending = undefined; decisionCache = undefined; },
 };
 
 /** A dynamic BYOK model is eligible for Naelao's tool-using planner only when the public

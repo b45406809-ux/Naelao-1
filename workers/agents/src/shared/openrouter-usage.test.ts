@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fetchOpenRouterGenerationUsage, readOpenRouterGenerationJson, retryDelayMs, verifyOpenRouterGenerationUsage } from "./openrouter-usage.js";
 
 const now = Date.parse("2026-10-31T12:00:00.000Z");
-const expected = { generationId: "gen-dec-123abc", model: "cloudflare/clef-flash", reservedAt: now - 2_000, maxTokens: 2_000, maxCredits: 500 };
+const expected = { generationId: "gen-dec-123abc", model: "typesafe/jev-1.16", reservedAt: now - 2_000, maxTokens: 2_000, maxCredits: 500 };
 const usage = { data: { id: expected.generationId, model: expected.model, tokens_prompt: 100, tokens_completion: 20, total_cost: 0.0012, created_at: new Date(now).toISOString() } };
 
 describe("OpenRouter generation usage reconciliation", () => {

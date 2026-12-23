@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  CLEF_FLASH_MODEL,
+  DECISION_MODEL,
   OPENROUTER_DECISIONS_ENDPOINT,
   SystemOneDecisionClient,
   resolveDecisionModel,
@@ -13,7 +13,7 @@ import {
 function decisionResponse() {
   return Response.json({
     id: "gen-dec-1",
-    model: CLEF_FLASH_MODEL,
+    model: DECISION_MODEL,
     answers: { decision: { type: "choice", choice: "yes", probabilities: { yes: 1, no: 0 }, confidence: 1 } },
     usage: { input_tokens: 10, output_tokens: 1, cost: 0.00001 },
   });
@@ -44,11 +44,11 @@ describe("System One decisions are OpenRouter-only (D24-08)", () => {
 
     await client.choice({ state: "task", instructions: "choose", criteria: { yes: null, no: null }, policyCode: "test" });
 
-    expect(JSON.parse(bodies[0]!).model).toBe(CLEF_FLASH_MODEL);
+    expect(JSON.parse(bodies[0]!).model).toBe(DECISION_MODEL);
   });
 
   it("accepts only OpenRouter model ids for decisions and refuses any other model", () => {
-    expect(resolveDecisionModel()).toBe(CLEF_FLASH_MODEL);
+    expect(resolveDecisionModel()).toBe(DECISION_MODEL);
     expect(() => resolveDecisionModel("https://evil.example/v1/model")).toThrow("system_one_unsupported_openrouter_model");
     expect(() => resolveDecisionModel("some-other-vendor/model")).toThrow("system_one_unsupported_openrouter_model");
   });

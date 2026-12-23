@@ -115,7 +115,7 @@ export default {
       const body = await request.json().catch(() => null) as { model?: unknown; questions?: Record<string, { type?: unknown; criteria?: Record<string, unknown> }>; state?: unknown } | null;
       const model = typeof body?.model === "string" ? body.model : "";
       const questions = body?.questions;
-      if (model !== "cloudflare/clef-flash" || !questions || typeof questions !== "object" || !Object.keys(questions).length) return Response.json({ error: "test_decision_request_invalid" }, { status: 400 });
+      if (model !== "typesafe/jev-1.16" || !questions || typeof questions !== "object" || !Object.keys(questions).length) return Response.json({ error: "test_decision_request_invalid" }, { status: 400 });
       const isVerification = Object.keys(questions).length === 1 && Object.hasOwn(questions, "decision");
       if (isVerification) {
         const criterion = questions.decision;
@@ -146,7 +146,7 @@ export default {
       const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
       if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, "blackboard-integration-test-secret")) return Response.json({ error_code: "forbidden" }, { status: 403 });
       const body = await request.json().catch(() => null) as { reservation_id?: unknown; run_id?: unknown; max_credits?: unknown; model_id?: unknown } | null;
-      if (typeof body?.reservation_id !== "string" || typeof body.run_id !== "string" || !Number.isSafeInteger(body.max_credits) || (body.max_credits as number) < 1 || body.model_id !== "cloudflare/clef-flash") return Response.json({ error_code: "invalid_test_reservation" }, { status: 400 });
+      if (typeof body?.reservation_id !== "string" || typeof body.run_id !== "string" || !Number.isSafeInteger(body.max_credits) || (body.max_credits as number) < 1 || body.model_id !== "typesafe/jev-1.16") return Response.json({ error_code: "invalid_test_reservation" }, { status: 400 });
       const existing = billingReservations.get(body.reservation_id);
       if (existing) return existing.tenantId === tenantId && existing.runId === body.run_id ? Response.json({ reservation_id: body.reservation_id, status: existing.status }) : Response.json({ error_code: "reservation_conflict" }, { status: 409 });
       billingReservations.set(body.reservation_id, { tenantId, status: "reserved", runId: body.run_id, maxCredits: body.max_credits as number });

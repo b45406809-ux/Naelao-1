@@ -1,4 +1,5 @@
 import { connect } from "cloudflare:sockets";
+import { JUDGE_INSTRUCTIONS } from "../script-engine/tool-result-classifier.js";
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
@@ -130,7 +131,7 @@ import { createActionLimitCheck } from "../script-engine/action-limit-host.js";
 import { renderExtensionVoiceResponse } from "../communications/voice-response.js";
 import { moderateInput } from "@naelao/llm-gateway";
 import { moderateOutboundText } from "@naelao/moderation";
-import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, tokenChargeMicrosAtPrice, tokenChargeMicros, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, OPENROUTER_CHEAPEST_PROVIDER_ROUTING, type EffortLevel } from "@naelao/billing-core";
+import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, tokenChargeMicrosAtPrice, tokenChargeMicros, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
 import { channelConnectorCallUsageEvent, chargeMicrosFromCredits, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage.js";
@@ -148,7 +149,7 @@ import { REHEARSAL_TOOL_OUTPUT, type RehearsalRecorder } from "../script-engine/
 
 /** A rehearsal plans; it does not need a long run. Caps the reasoning turns a dry run may bill. */
 const REHEARSAL_MAX_STEPS = 12;
-import { fetchOpenRouterCatalog, findFreshOpenRouterPriceCandidate, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "../shared/openrouter-model-catalog.js";
+import { fetchOpenRouterCatalog, fetchOpenRouterDecisionCatalog, findFreshOpenRouterPriceCandidate, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "../shared/openrouter-model-catalog.js";
 import { fetchOpenRouterGenerationUsage, retryDelayMs } from "../shared/openrouter-usage.js";
 import { createDeferredOpenRouterPriceJob, OPENROUTER_PRICE_MAX_LOOKUP_ATTEMPTS, type DeferredOpenRouterPriceJob } from "../shared/deferred-openrouter-price.js";
 import {
@@ -2425,7 +2426,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ...(auditGateFor(this.env) ? { auditGate: auditGateFor(this.env)!, auditRunId: "system-one-decisions" } : {}),
         billing: {
           reserve: async ({ model, requestBytes, idempotencyKey }) => {
-            const catalog = await fetchOpenRouterCatalog(openRouterDecisionKey).catch(() => []);
+            const catalog = await fetchOpenRouterDecisionCatalog().catch(() => []);
             const card = findFreshOpenRouterPriceCandidate(catalog, model);
             const inputPrice = card?.promptPriceUsdPerToken;
             const outputPrice = card?.completionPriceUsdPerToken;
@@ -2731,10 +2732,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         },
       };
     }
-    // D14.M4.2: off unless the flag is set. The judge runs on the platform key and the default working model.
-    if (!airGappedOnly && this.env.OPENROUTER_API_KEY && this.env.TOOL_RESULT_CLASSIFIER_ENABLED === "true") {
-      env.toolResultJudge = async (prompt) => (await openRouterComplete({ apiKey: this.env.OPENROUTER_API_KEY, model: DEFAULT_WORKING_MODEL,
-        prompt, maxTokens: 64, providerRouting: { provider: { ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider, quantizations: [...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider.quantizations] } } })).text;
+    // D14.M4.2: off unless the flag is set. The judge is the same billed decision client as other decisions.
+    if (env.fastDecision && this.env.TOOL_RESULT_CLASSIFIER_ENABLED === "true") {
+      const decisions = env.fastDecision;
+      env.toolResultJudge = async (excerpt) => (await decisions.noul({ state: { data: excerpt },
+        instructions: JUDGE_INSTRUCTIONS, policyCode: "tool_result_injection" })).value;
     }
     if (this.env.KNOWLEDGE_WORKER) env.knowledgeWorker = this.env.KNOWLEDGE_WORKER;
     if (this.env.SPACES_WORKER) env.spacesWorker = this.env.SPACES_WORKER;

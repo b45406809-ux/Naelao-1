@@ -5784,9 +5784,12 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
     if (doResponse.ok) c.executionCtx.waitUntil(recordOpenRouterInferenceEvidence(c.env, {
       tenantId: body.tenantId, spaceId: body.spaceId, model: body.model, ...(body.userId ? { userId: body.userId } : {}), runId: body.taskId, rawResult,
     }).catch(() => {}));
+    // A failed run used to leave only its status in the logs.
+    if (doResponse.status >= 500) console.error(JSON.stringify({ event: "agent_task_run_failed", taskId, status: doResponse.status, detail: JSON.stringify(result).slice(0, 300) }));
     return c.json(result, doResponse.status as 200 | 201 | 400 | 402 | 403 | 404 | 422 | 500 | 503);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    console.error(JSON.stringify({ event: "agent_task_run_failed", taskId, status: 500, detail: message.slice(0, 300) }));
     return c.json({ error: message }, 500);
   }
 });

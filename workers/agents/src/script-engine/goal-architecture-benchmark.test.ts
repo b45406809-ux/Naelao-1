@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { CLEF_FLASH_MODEL, SystemOneDecisionClient } from "@naelao/agent-sdk";
+import { DECISION_MODEL, SystemOneDecisionClient } from "@naelao/agent-sdk";
 import { GLM_5_3_FLASH_OPENROUTER_ID, OPENROUTER_CHEAPEST_PROVIDER_ROUTING } from "@naelao/billing-core";
 import { executeGoalDag, type GoalDagHost, type GoalDagJournal, type GoalTaskState } from "./goal-dag.js";
 import { collectGoalEvidence, type GoalEvidence } from "./goal-evidence.js";
@@ -553,7 +553,7 @@ describe("goal architecture benchmark", () => {
       { id: "unsupported-criterion", criterion: "Customer satisfaction materially improved", evidence: [{ criterion: "Customer satisfaction materially improved", source: "human_review", outcome: "passed", reference: "subjective satisfaction claim; no measured baseline or evaluation" }], expected: "uncertain" },
     ] as const;
     const report: Record<string, unknown> = {
-      schemaVersion: 1, kind: "openrouter_decisions_evidence_holdout", model: CLEF_FLASH_MODEL,
+      schemaVersion: 1, kind: "openrouter_decisions_evidence_holdout", model: DECISION_MODEL,
       dataset: "8 synthetic evidence cases shared with the Gemini/Groq verifier comparison",
       endpoint: "OpenRouter Decisions API via SystemOneDecisionClient", maxRequests: cases.length,
       retryLimit: 0, results: [], state: "blocked", reason: null,
@@ -568,7 +568,7 @@ describe("goal architecture benchmark", () => {
       expect(report.state).toBe("blocked");
       return;
     }
-    const client = new SystemOneDecisionClient({ apiKey, model: CLEF_FLASH_MODEL, maxRetries: 0, timeoutMs: 7_000 });
+    const client = new SystemOneDecisionClient({ apiKey, model: DECISION_MODEL, maxRetries: 0, timeoutMs: 7_000 });
     const results: Array<Record<string, unknown>> = [];
     let quotaStopped = false;
     for (const item of cases) {

@@ -430,11 +430,11 @@ EMAIL_INGRESS_DOMAIN = ""
 #
 # System One decisions all use the OpenRouter Decisions API. Set the platform decision key:
 #   wrangler secret put OPENROUTER_API_KEY
-# Clef Flash (cloudflare/clef-flash) is the default for ordinary typed decisions via OpenRouter.
+# Jev (typesafe/jev-1.16) is the default for ordinary typed decisions via OpenRouter.
 # Full Decider V1.2 is selected automatically only when the serialized decision payload
-# exceeds Clef Flash's conservative input budget. Decider Flash is not used. Legacy Jev/Clef
-# selectors and old model aliases map to Clef Flash. SYSTEM_ONE_MODEL may be set to the Clef
-# Flash slug or full Decider V1.2 (the latter remains an overflow-only route).
+# exceeds Jev's conservative input budget. Decider Flash is not used. Legacy Jev/Clef
+# selectors and old model aliases map to Jev. SYSTEM_ONE_MODEL may be set to the Jev
+# slug or full Decider V1.2 (the latter remains an overflow-only route).
 # A missing key leaves deterministic routing active.
 
 # No Workers AI binding: chat, embeddings, speech and vision all go to OpenRouter (OPENROUTER_API_KEY).

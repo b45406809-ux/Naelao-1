@@ -29,7 +29,7 @@ function decisionClient(value: "passed" | "uncertain") {
     maxRetries: 0,
     billing: {
       reserve: async ({ model, requestBytes, idempotencyKey }) => {
-        expect(model).toBe("cloudflare/clef-flash");
+        expect(model).toBe("typesafe/jev-1.16");
         expect(requestBytes).toBeGreaterThan(0);
         expect(idempotencyKey).toMatch(/^[a-f0-9]{64}$/);
         reservations++;

@@ -8,7 +8,7 @@ describe("durable OpenRouter decision usage reconciliation", () => {
     const reservationId = "run-1:decision:stable-hash";
     const key = `decision-reservation:${reservationId}`;
     const kv = new Map<string, unknown>([[key, {
-      status: "reconciling", model: "cloudflare/clef-flash", inputPrice: 0.000001, outputPrice: 0.000001,
+      status: "reconciling", model: "typesafe/jev-1.16", inputPrice: 0.000001, outputPrice: 0.000001,
       priceSnapshotAt: new Date(now - 1000).toISOString(), reservationId, runId: "run-1", spaceId: "space-1",
       projectId: "project-1", tenantId: "tenant-1", maxCredits: 100, maxTokens: 500, reservedAt: now - 5000,
       providerGenerationId: "gen-dec-abc", nextReconcileAt: 0,
@@ -45,7 +45,7 @@ describe("durable OpenRouter decision usage reconciliation", () => {
       const url = new URL(String(input));
       expect(url.searchParams.get("id")).toBe("gen-dec-abc");
       expect(new Headers(init?.headers).get("authorization")).toBe("Bearer test-openrouter-key");
-      return Response.json({ data: { id: "gen-dec-abc", model: "cloudflare/clef-flash", tokens_prompt: 300, tokens_completion: 20, total_cost: 0.0003, created_at: new Date(now).toISOString() } });
+      return Response.json({ data: { id: "gen-dec-abc", model: "typesafe/jev-1.16", tokens_prompt: 300, tokens_completion: 20, total_cost: 0.0003, created_at: new Date(now).toISOString() } });
     });
     vi.stubGlobal("fetch", openRouterFetch);
     const createAgent = () => new NaelaoAgentDO({ storage, id: { toString: () => "agent-do" } } as never, {

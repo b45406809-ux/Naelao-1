@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { CLEF_FLASH_MODEL, DECIDER_MODEL, deterministicChoice, deterministicNoul, deterministicScore, resolveDecisionModel, SystemOneDecisionClient } from "./fast-decision.js";
+import { DECISION_MODEL, DECIDER_MODEL, deterministicChoice, deterministicNoul, deterministicScore, resolveDecisionModel, SystemOneDecisionClient } from "./fast-decision.js";
 
 describe("typed fast decisions", () => {
   it("reserves before a billed decision and settles actual usage", async () => {
     const events: string[] = [];
     const billing = { reserve: vi.fn(async () => { events.push("reserve"); return "reservation-1"; }), settle: vi.fn(async () => { events.push("settle"); }) };
-    const fetcher = vi.fn(async () => { events.push("fetch"); return Response.json({ id: "gen-dec-123", model: CLEF_FLASH_MODEL, answers: { decision: { type: "choice", choice: "yes", probabilities: { yes: 1, no: 0 }, confidence: 1 } }, usage: { input_tokens: 42, output_tokens: 2, cost: 0.00002 } }); });
+    const fetcher = vi.fn(async () => { events.push("fetch"); return Response.json({ id: "gen-dec-123", model: DECISION_MODEL, answers: { decision: { type: "choice", choice: "yes", probabilities: { yes: 1, no: 0 }, confidence: 1 } }, usage: { input_tokens: 42, output_tokens: 2, cost: 0.00002 } }); });
     const client = new SystemOneDecisionClient({ billing, fetch: fetcher as typeof fetch });
     await client.choice({ state: "task", instructions: "choose", criteria: { yes: null, no: null }, policyCode: "test" });
     expect(events).toEqual(["reserve", "fetch", "settle"]);
@@ -22,14 +22,14 @@ describe("typed fast decisions", () => {
   });
   it("persists an OpenRouter generation id when usage must be recovered from its generation API", async () => {
     const billing = { reserve: vi.fn(async () => "reservation-generation"), settle: vi.fn(async () => {}) };
-    const fetcher = vi.fn(async () => Response.json({ id: "gen-dec-234", model: CLEF_FLASH_MODEL, answers: {}, usage: { input_tokens: 42, output_tokens: 2 } }));
+    const fetcher = vi.fn(async () => Response.json({ id: "gen-dec-234", model: DECISION_MODEL, answers: {}, usage: { input_tokens: 42, output_tokens: 2 } }));
     const client = new SystemOneDecisionClient({ billing, fetch: fetcher as typeof fetch });
     await expect(client.choice({ state: "task", instructions: "choose", criteria: { yes: null, no: null }, policyCode: "test" })).rejects.toThrow("system_one_generation_receipt_missing");
     expect(billing.settle).toHaveBeenCalledWith("reservation-generation", { status: "uncertain", generationId: "gen-dec-234" });
   });
   it("settles confirmed usage even if the model's decision payload is malformed", async () => {
     const billing = { reserve: vi.fn(async () => "reservation-malformed"), settle: vi.fn(async () => {}) };
-    const fetcher = vi.fn(async () => Response.json({ id: "gen-dec-345", model: CLEF_FLASH_MODEL, answers: {}, usage: { input_tokens: 15, output_tokens: 1, cost: 0.00001 } }));
+    const fetcher = vi.fn(async () => Response.json({ id: "gen-dec-345", model: DECISION_MODEL, answers: {}, usage: { input_tokens: 15, output_tokens: 1, cost: 0.00001 } }));
     const client = new SystemOneDecisionClient({ billing, fetch: fetcher as typeof fetch });
     await expect(client.choice({ state: "task", instructions: "choose", criteria: { yes: null, no: null }, policyCode: "test" })).rejects.toThrow("system_one_missing_answer");
     expect(billing.settle).toHaveBeenCalledWith("reservation-malformed", { status: "confirmed", generationId: "gen-dec-345", inputTokens: 15, outputTokens: 1, costUsd: 0.00001 });
@@ -47,13 +47,13 @@ describe("typed fast decisions", () => {
   it("calls OpenRouter Decisions with Clef Flash by default and validates a bounded choice", async () => {
     const onDecision = vi.fn();
     const fetcher = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
-      expect(JSON.parse(String(init?.body))).toMatchObject({ model: CLEF_FLASH_MODEL, questions: { decision: { type: "choice", criteria: { isolate: expect.anything(), container: expect.anything() } } } });
-      return Response.json({ model: CLEF_FLASH_MODEL, answers: { decision: { type: "choice", choice: "container", probabilities: { isolate: 0.04, container: 0.96 }, confidence: 0.93 } }, usage: { input_tokens: 42, output_tokens: 0, cost: 0.00002 } });
+      expect(JSON.parse(String(init?.body))).toMatchObject({ model: DECISION_MODEL, questions: { decision: { type: "choice", criteria: { isolate: expect.anything(), container: expect.anything() } } } });
+      return Response.json({ model: DECISION_MODEL, answers: { decision: { type: "choice", choice: "container", probabilities: { isolate: 0.04, container: 0.96 }, confidence: 0.93 } }, usage: { input_tokens: 42, output_tokens: 0, cost: 0.00002 } });
     });
     const client = new SystemOneDecisionClient({ apiKey: "secret", fetch: fetcher as typeof fetch, maxRetries: 0, onDecision });
-    await expect(client.choice({ state: "cargo build", instructions: "Choose runtime", criteria: { isolate: "V8", container: "Linux" }, policyCode: "execution_preflight" })).resolves.toMatchObject({ kind: "choice", value: "container", provider: "openrouter", model: CLEF_FLASH_MODEL, usage: { inputTokens: 42, outputTokens: 0, costUsd: 0.00002 } });
+    await expect(client.choice({ state: "cargo build", instructions: "Choose runtime", criteria: { isolate: "V8", container: "Linux" }, policyCode: "execution_preflight" })).resolves.toMatchObject({ kind: "choice", value: "container", provider: "openrouter", model: DECISION_MODEL, usage: { inputTokens: 42, outputTokens: 0, costUsd: 0.00002 } });
     expect(fetcher).toHaveBeenCalledWith("https://openrouter.ai/api/alpha/decisions", expect.objectContaining({ headers: expect.objectContaining({ authorization: "Bearer secret" }) }));
-    expect(onDecision).toHaveBeenCalledWith(expect.objectContaining({ provider: "openrouter", policyCode: "execution_preflight", model: CLEF_FLASH_MODEL, usage: { inputTokens: 42, outputTokens: 0, costUsd: 0.00002 } }));
+    expect(onDecision).toHaveBeenCalledWith(expect.objectContaining({ provider: "openrouter", policyCode: "execution_preflight", model: DECISION_MODEL, usage: { inputTokens: 42, outputTokens: 0, costUsd: 0.00002 } }));
   });
 
   it("caps deployment retry overrides to two retries", async () => {
@@ -110,20 +110,20 @@ describe("typed fast decisions", () => {
   });
 
   it("maps legacy and Clef aliases to Clef Flash and permits only full Decider as overflow", () => {
-    expect(resolveDecisionModel(undefined, "jev")).toBe(CLEF_FLASH_MODEL);
-    expect(resolveDecisionModel("jev-latest")).toBe(CLEF_FLASH_MODEL);
-    expect(resolveDecisionModel(undefined, "laya")).toBe(CLEF_FLASH_MODEL);
-    expect(resolveDecisionModel(undefined, "clef")).toBe(CLEF_FLASH_MODEL);
-    expect(resolveDecisionModel("clef-flash")).toBe(CLEF_FLASH_MODEL);
+    expect(resolveDecisionModel(undefined, "jev")).toBe(DECISION_MODEL);
+    expect(resolveDecisionModel("jev-latest")).toBe(DECISION_MODEL);
+    expect(resolveDecisionModel(undefined, "laya")).toBe(DECISION_MODEL);
+    expect(resolveDecisionModel(undefined, "clef")).toBe(DECISION_MODEL);
+    expect(resolveDecisionModel("clef-flash")).toBe(DECISION_MODEL);
     expect(resolveDecisionModel(DECIDER_MODEL)).toBe(DECIDER_MODEL);
-    expect(resolveDecisionModel("perplexity/pplx-decider-flash-v1.2")).toBe(CLEF_FLASH_MODEL);
+    expect(resolveDecisionModel("perplexity/pplx-decider-flash-v1.2")).toBe(DECISION_MODEL);
     expect(() => resolveDecisionModel("openai/gpt-6-luna-decisions")).toThrow("system_one_unsupported_openrouter_model");
   });
 
   it("routes ordinary Clef Flash decisions through the same OpenRouter Decisions API", async () => {
     const fetcher = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
-      expect(JSON.parse(String(init?.body))).toMatchObject({ model: CLEF_FLASH_MODEL, state: { text: "checkout is down", image: "base64-image" } });
-      return Response.json({ model: CLEF_FLASH_MODEL, answers: { decision: { type: "choice", choice: "escalate", probabilities: { retry: 0.08, escalate: 0.92 }, confidence: 0.92 } }, usage: { input_tokens: 30, output_tokens: 0 } });
+      expect(JSON.parse(String(init?.body))).toMatchObject({ model: DECISION_MODEL, state: { text: "checkout is down", image: "base64-image" } });
+      return Response.json({ model: DECISION_MODEL, answers: { decision: { type: "choice", choice: "escalate", probabilities: { retry: 0.08, escalate: 0.92 }, confidence: 0.92 } }, usage: { input_tokens: 30, output_tokens: 0 } });
     });
     const client = new SystemOneDecisionClient({ legacyProvider: "clef", apiKey: "secret", fetch: fetcher as typeof fetch, maxRetries: 0 });
     await expect(client.choice({
@@ -131,7 +131,7 @@ describe("typed fast decisions", () => {
       instructions: "Choose a response",
       criteria: { retry: "Transient failure", escalate: "Service outage" },
       policyCode: "support_escalation",
-    })).resolves.toMatchObject({ kind: "choice", value: "escalate", provider: "openrouter", model: CLEF_FLASH_MODEL, confidence: 0.92 });
+    })).resolves.toMatchObject({ kind: "choice", value: "escalate", provider: "openrouter", model: DECISION_MODEL, confidence: 0.92 });
     expect(fetcher).toHaveBeenCalledWith("https://openrouter.ai/api/alpha/decisions", expect.anything());
   });
 
@@ -204,14 +204,14 @@ describe("typed fast decisions", () => {
   it("bundles container and browser preflight in one Decisions API request", async () => {
     const fetcher = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as { model: string; questions: Record<string, unknown> };
-      expect(body.model).toBe(CLEF_FLASH_MODEL);
+      expect(body.model).toBe(DECISION_MODEL);
       expect(Object.keys(body.questions)).toEqual(["needsContainer", "needsBrowser"]);
-      return Response.json({ model: CLEF_FLASH_MODEL, answers: { needsContainer: { type: "noul", noul: 0.91 }, needsBrowser: { type: "noul", noul: 0.72 } }, usage: { input_tokens: 42, output_tokens: 0 } });
+      return Response.json({ model: DECISION_MODEL, answers: { needsContainer: { type: "noul", noul: 0.91 }, needsBrowser: { type: "noul", noul: 0.72 } }, usage: { input_tokens: 42, output_tokens: 0 } });
     });
     const client = new SystemOneDecisionClient({ legacyProvider: "clef", apiKey: "secret", fetch: fetcher as typeof fetch, maxRetries: 0 });
     await expect(client.preflightRuntime({ goal: "run native builds" })).resolves.toMatchObject({ needsContainer: true, needsBrowser: false, confidence: 0.91 });
     expect(fetcher).toHaveBeenCalledTimes(1);
-    await expect(new SystemOneDecisionClient({ fetch: vi.fn(async () => Response.json({ model: CLEF_FLASH_MODEL, answers: { needsContainer: { type: "noul", noul: 0.8 }, needsBrowser: { type: "noul", noul: 0.2 } }, usage: { input_tokens: 10, output_tokens: 0 } })) as typeof fetch, maxRetries: 0 }).preflightRuntime("test")).resolves.toMatchObject({ needsContainer: true, needsBrowser: false });
+    await expect(new SystemOneDecisionClient({ fetch: vi.fn(async () => Response.json({ model: DECISION_MODEL, answers: { needsContainer: { type: "noul", noul: 0.8 }, needsBrowser: { type: "noul", noul: 0.2 } }, usage: { input_tokens: 10, output_tokens: 0 } })) as typeof fetch, maxRetries: 0 }).preflightRuntime("test")).resolves.toMatchObject({ needsContainer: true, needsBrowser: false });
   });
 
   it("classifies every worker blackboard item in one System One request", async () => {
@@ -220,7 +220,7 @@ describe("typed fast decisions", () => {
       expect(Object.keys(body.questions)).toEqual(["item_0", "item_1"]);
       expect(body.questions.item_0?.criteria).toHaveProperty("ffmpeg");
       const criteria = Object.keys(body.questions.item_0!.criteria);
-      return Response.json({ model: CLEF_FLASH_MODEL, answers: {
+      return Response.json({ model: DECISION_MODEL, answers: {
         item_0: { type: "choice", choice: "ffmpeg", probabilities: Object.fromEntries(criteria.map(key => [key, key === "ffmpeg" ? 1 : 0])), confidence: 0.96 },
         item_1: { type: "choice", choice: "none", probabilities: Object.fromEntries(criteria.map(key => [key, key === "none" ? 1 : 0])), confidence: 0.91 },
       }, usage: { input_tokens: 50, output_tokens: 8 } });
@@ -247,7 +247,7 @@ describe("typed fast decisions", () => {
       expect(body.state.candidate_pairs).toEqual([{ senderId: "a", recipientId: "c" }, { senderId: "b", recipientId: "c" }]);
       const criteria = Object.keys(body.questions.pair_0!.criteria);
       const probabilities = (selected: string) => Object.fromEntries(criteria.map(key => [key, key === selected ? 0.95 : 0.05]));
-      return Response.json({ model: CLEF_FLASH_MODEL, answers: {
+      return Response.json({ model: DECISION_MODEL, answers: {
         pair_0: { type: "choice", choice: "share", probabilities: probabilities("share"), confidence: 0.94 },
         pair_1: { type: "choice", choice: "share", probabilities: probabilities("share"), confidence: 0.65 },
       }, usage: { input_tokens: 80, output_tokens: 6 } });
@@ -257,7 +257,7 @@ describe("typed fast decisions", () => {
       { id: "a", title: "Research", description: "Find source data." },
       { id: "b", title: "Validate", description: "Validate source data.", dependencies: ["a"] },
       { id: "c", title: "Synthesize", description: "Write synthesis." },
-    ] })).resolves.toEqual([{ senderId: "a", recipientId: "c", confidence: 0.94, provider: "openrouter", model: CLEF_FLASH_MODEL }]);
+    ] })).resolves.toEqual([{ senderId: "a", recipientId: "c", confidence: 0.94, provider: "openrouter", model: DECISION_MODEL }]);
     expect(fetcher).toHaveBeenCalledOnce();
   });
 
@@ -266,7 +266,7 @@ describe("typed fast decisions", () => {
       const body = JSON.parse(String(init?.body)) as { questions: Record<string, unknown> };
       expect(Object.keys(body.questions)).toHaveLength(66);
       const answers = Object.fromEntries(Object.keys(body.questions).map(key => [key, { type: "choice", choice: "share", probabilities: { none: 0.01, share: 0.99 }, confidence: 0.99 }]));
-      return Response.json({ model: CLEF_FLASH_MODEL, answers, usage: { input_tokens: 100, output_tokens: 20 } });
+      return Response.json({ model: DECISION_MODEL, answers, usage: { input_tokens: 100, output_tokens: 20 } });
     });
     const tasks = Array.from({ length: 12 }, (_, index) => ({ id: `task-${index}`, title: "Task", description: "Independent work." }));
     const client = new SystemOneDecisionClient({ fetch: fetcher as typeof fetch, maxRetries: 0 });
@@ -289,7 +289,7 @@ describe("typed fast decisions", () => {
       const body = JSON.parse(String(init?.body)) as { state: { task: string }; questions: Record<string, { instructions: string }> };
       expect(body.state.task).toContain("conversation");
       const answers = Object.fromEntries(Object.keys(body.questions).map((key, index) => [key, { type: "noul", noul: index === 0 ? 0.94 : 0.06 }]));
-      return Response.json({ model: CLEF_FLASH_MODEL, answers, usage: { input_tokens: 40, output_tokens: 0 } });
+      return Response.json({ model: DECISION_MODEL, answers, usage: { input_tokens: 40, output_tokens: 0 } });
     });
     const client = new SystemOneDecisionClient({ fetch: fetcher as typeof fetch, maxRetries: 0 });
     await expect(client.classifyWorkerCapabilities!({
@@ -298,13 +298,13 @@ describe("typed fast decisions", () => {
         { capability: "conversation_research", description: "Search transcript and summarize evidence." },
         { capability: "code_and_runtime", description: "Run shell and build commands." },
       ],
-    })).resolves.toMatchObject({ capabilities: ["conversation_research"], provider: "openrouter", model: CLEF_FLASH_MODEL });
+    })).resolves.toMatchObject({ capabilities: ["conversation_research"], provider: "openrouter", model: DECISION_MODEL });
     const sent = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));
     expect(JSON.stringify(sent)).not.toContain("conversation content");
   });
 
   it("fails closed on malformed worker capability recommendations", async () => {
-    const client = new SystemOneDecisionClient({ fetch: vi.fn(async () => Response.json({ model: CLEF_FLASH_MODEL, answers: { capability_0: { type: "noul", noul: 1.1 } }, usage: { input_tokens: 1, output_tokens: 1 } })) as typeof fetch, maxRetries: 0 });
+    const client = new SystemOneDecisionClient({ fetch: vi.fn(async () => Response.json({ model: DECISION_MODEL, answers: { capability_0: { type: "noul", noul: 1.1 } }, usage: { input_tokens: 1, output_tokens: 1 } })) as typeof fetch, maxRetries: 0 });
     await expect(client.classifyWorkerCapabilities!({ task: "read history", capabilities: [{ capability: "conversation_research", description: "Search transcript." }] })).rejects.toThrow("system_one_invalid_noul");
   });
 
@@ -316,7 +316,7 @@ describe("typed fast decisions", () => {
       expect(JSON.stringify(body)).not.toContain("PRIVATE_FILE_BYTES");
       const criteria = (JSON.parse(String(init?.body)) as { questions: { decision: { criteria: Record<string, unknown> } } }).questions.decision.criteria;
       expect(criteria).toHaveProperty("read_0");
-      return Response.json({ model: CLEF_FLASH_MODEL, answers: { decision: { type: "choice", choice: "read_0", probabilities: Object.fromEntries(Object.keys(criteria).map((key) => [key, key === "read_0" ? 1 : 0])), confidence: 0.96 } }, usage: { input_tokens: 30, output_tokens: 3 } });
+      return Response.json({ model: DECISION_MODEL, answers: { decision: { type: "choice", choice: "read_0", probabilities: Object.fromEntries(Object.keys(criteria).map((key) => [key, key === "read_0" ? 1 : 0])), confidence: 0.96 } }, usage: { input_tokens: 30, output_tokens: 3 } });
     });
     const client = new SystemOneDecisionClient({ apiKey: "secret", fetch: fetcher as typeof fetch, maxRetries: 0 });
     await expect(client.classifyAttachments!({
@@ -331,7 +331,7 @@ describe("typed fast decisions", () => {
       const body = JSON.parse(String(init?.body)) as { questions: { decision: { criteria: Record<string, unknown> } } };
       expect(body.questions.decision.criteria).not.toHaveProperty("copy_0");
       const keys = Object.keys(body.questions.decision.criteria);
-      return Response.json({ model: CLEF_FLASH_MODEL, answers: { decision: { type: "choice", choice: "not_needed", probabilities: Object.fromEntries(keys.map((key) => [key, key === "not_needed" ? 1 : 0])), confidence: 0.99 } }, usage: { input_tokens: 12, output_tokens: 2 } });
+      return Response.json({ model: DECISION_MODEL, answers: { decision: { type: "choice", choice: "not_needed", probabilities: Object.fromEntries(keys.map((key) => [key, key === "not_needed" ? 1 : 0])), confidence: 0.99 } }, usage: { input_tokens: 12, output_tokens: 2 } });
     }) as typeof fetch, maxRetries: 0 });
     await expect(client.classifyAttachments!({
       message: "Save this image without reading it",
@@ -346,7 +346,7 @@ describe("typed fast decisions", () => {
       const criteria = body.questions.decision.criteria;
       expect(criteria).toHaveProperty("ocr_1");
       expect(criteria).not.toHaveProperty("ocr_0");
-      return Response.json({ model: CLEF_FLASH_MODEL, answers: { decision: {
+      return Response.json({ model: DECISION_MODEL, answers: { decision: {
         type: "choice", choice: "ocr_1", probabilities: Object.fromEntries(Object.keys(criteria).map((key) => [key, key === "ocr_1" ? 1 : 0])), confidence: 0.9,
       } }, usage: { input_tokens: 20, output_tokens: 3 } });
     });
@@ -366,7 +366,7 @@ describe("typed fast decisions", () => {
       const body = JSON.parse(String(init?.body)) as { questions: { decision: { criteria: Record<string, string> } } };
       const criteria = Object.keys(body.questions.decision.criteria);
       expect(criteria).toContain("transcribe_0");
-      return Response.json({ model: CLEF_FLASH_MODEL, answers: { decision: { type: "choice", choice: "transcribe_0", probabilities: Object.fromEntries(criteria.map((key) => [key, key === "transcribe_0" ? 1 : 0])), confidence: 1 } }, usage: { input_tokens: 2, output_tokens: 1 } });
+      return Response.json({ model: DECISION_MODEL, answers: { decision: { type: "choice", choice: "transcribe_0", probabilities: Object.fromEntries(criteria.map((key) => [key, key === "transcribe_0" ? 1 : 0])), confidence: 1 } }, usage: { input_tokens: 2, output_tokens: 1 } });
     } });
     await expect(client.classifyAttachments!({ message: "What does the speaker say?", attachments: [
       { id: "video-1", filename: "clip.mp4", mimeType: "video/mp4", sizeBytes: 400 },
@@ -382,7 +382,7 @@ describe("typed fast decisions", () => {
       expect(criteria).toHaveProperty("describe_video_0");
       expect(criteria).not.toHaveProperty("describe_1");
       expect(criteria).not.toHaveProperty("transcribe_0");
-      return Response.json({ model: CLEF_FLASH_MODEL, answers: { decision: { type: "choice", choice: "describe_video_0", probabilities: Object.fromEntries(Object.keys(criteria).map((key) => [key, key === "describe_video_0" ? 1 : 0])), confidence: 0.95 } }, usage: { input_tokens: 4, output_tokens: 1 } });
+      return Response.json({ model: DECISION_MODEL, answers: { decision: { type: "choice", choice: "describe_video_0", probabilities: Object.fromEntries(Object.keys(criteria).map((key) => [key, key === "describe_video_0" ? 1 : 0])), confidence: 0.95 } }, usage: { input_tokens: 4, output_tokens: 1 } });
     } });
     await expect(client.classifyAttachments!({ message: "What appears in the clip?", attachments: [
       { id: "video-1", filename: "clip.mp4", mimeType: "video/mp4", sizeBytes: 900 },
@@ -397,7 +397,7 @@ describe("typed fast decisions", () => {
       const criteria = body.questions.decision.criteria;
       expect(criteria).toHaveProperty("describe_0");
       expect(criteria).toHaveProperty("ocr_0");
-      return Response.json({ model: CLEF_FLASH_MODEL, answers: { decision: {
+      return Response.json({ model: DECISION_MODEL, answers: { decision: {
         type: "choice", choice: "describe_0", probabilities: Object.fromEntries(Object.keys(criteria).map(key => [key, key === "describe_0" ? 1 : 0])), confidence: 0.9,
       } }, usage: { input_tokens: 18, output_tokens: 3 } });
     }) as typeof fetch, maxRetries: 0 });

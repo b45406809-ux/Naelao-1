@@ -104,6 +104,14 @@ session, or a specific blocker leaves no ready work.
   and code for overlaps. Verify reachable callers and distinguish mock, local and live
   evidence.
 
+## No Cloudflare models; decisions use Jev
+
+Owner rule (restated 2026-12-23): do not use Cloudflare's models, neither `cloudflare/*` on OpenRouter nor `@cf/*`
+on Workers AI, in product code, tests or evaluations. Typed decisions and classifiers (choice, score, yes/no) use
+TypeSafe Jev, `typesafe/jev-1.16`, on the OpenRouter Decisions API (`DECISION_MODEL` in
+`packages/agent-sdk/src/fast-decision.ts`); check OpenRouter for a newer Jev before changing it. Jev calls are the
+exception to the GLM test model below, within the same budget and spend ledger.
+
 ## Test model
 
 Every test or live check that calls an LLM uses GLM 5.3 Flash through OpenRouter on the cheapest

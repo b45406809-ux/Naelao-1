@@ -15,11 +15,11 @@ describe("durable decision reservations", () => {
     storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0152_decision_call_reservations.sql"), "utf8"));
     storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0153_decision_provider_usage_receipts.sql"), "utf8"));
     storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0331_decision_reservation_payer_attribution.sql"), "utf8"));
-    const put = storage.sql.exec("INSERT INTO decision_call_reservations(id,org_id,space_id,project_id,run_id,model_id,price_snapshot,input_usd_per_token,output_usd_per_token,max_tokens,max_credits,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", "r1", "org", "space", null, "run", "cloudflare/clef-flash", new Date().toISOString(), 0, 0, 1000, 1, "held");
+    const put = storage.sql.exec("INSERT INTO decision_call_reservations(id,org_id,space_id,project_id,run_id,model_id,price_snapshot,input_usd_per_token,output_usd_per_token,max_tokens,max_credits,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", "r1", "org", "space", null, "run", "typesafe/jev-1.16", new Date().toISOString(), 0, 0, 1000, 1, "held");
     expect(put).toBeTruthy();
     storage.sql.exec("UPDATE decision_call_reservations SET status='uncertain' WHERE id='r1'");
     expect(storage.sql.exec("SELECT status FROM decision_call_reservations WHERE id='r1'").toArray()[0]?.status).toBe("uncertain");
-    storage.sql.exec("INSERT INTO decision_call_reservations(id,org_id,space_id,project_id,run_id,model_id,price_snapshot,input_usd_per_token,output_usd_per_token,max_tokens,max_credits,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", "r2", "org", "space", null, "run", "cloudflare/clef-flash", new Date().toISOString(), 0, 0, 1000, 1, "held");
+    storage.sql.exec("INSERT INTO decision_call_reservations(id,org_id,space_id,project_id,run_id,model_id,price_snapshot,input_usd_per_token,output_usd_per_token,max_tokens,max_credits,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", "r2", "org", "space", null, "run", "typesafe/jev-1.16", new Date().toISOString(), 0, 0, 1000, 1, "held");
     expect(storage.sql.exec("SELECT id FROM decision_call_reservations WHERE run_id='run'").toArray()).toHaveLength(2);
     storage.sql.exec("UPDATE decision_call_reservations SET status='settled',actual_tokens=12,cost_credits=1 WHERE id='r1' AND status='uncertain'");
     expect(storage.sql.exec("SELECT status,actual_tokens,cost_credits FROM decision_call_reservations WHERE id='r1'").toArray()[0]).toEqual({ status: "settled", actual_tokens: 12, cost_credits: 1 });
@@ -36,8 +36,8 @@ describe("durable decision reservations", () => {
     storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0153_decision_provider_usage_receipts.sql"), "utf8"));
     storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0331_decision_reservation_payer_attribution.sql"), "utf8"));
     const insert = "INSERT INTO decision_call_reservations(id,org_id,space_id,run_id,model_id,price_snapshot,input_usd_per_token,output_usd_per_token,max_tokens,max_credits,status,provider_generation_id,provider_cost_usd,usage_evidence_source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
-    storage.sql.exec(insert, "r1", "org", "space", "run", "cloudflare/clef-flash", new Date().toISOString(), 0, 0, 1000, 100, "settled", "gen-dec-a", 0.005, "openrouter_generation_api");
+    storage.sql.exec(insert, "r1", "org", "space", "run", "typesafe/jev-1.16", new Date().toISOString(), 0, 0, 1000, 100, "settled", "gen-dec-a", 0.005, "openrouter_generation_api");
     expect(storage.sql.exec("SELECT status,provider_generation_id,provider_cost_usd,usage_evidence_source FROM decision_call_reservations WHERE id='r1'").toArray()[0]).toEqual({ status: "settled", provider_generation_id: "gen-dec-a", provider_cost_usd: 0.005, usage_evidence_source: "openrouter_generation_api" });
-    expect(() => storage.sql.exec(insert, "r2", "org", "space", "run", "cloudflare/clef-flash", new Date().toISOString(), 0, 0, 1000, 100, "settled", "gen-dec-a", 0.005, "openrouter_generation_api")).toThrow();
+    expect(() => storage.sql.exec(insert, "r2", "org", "space", "run", "typesafe/jev-1.16", new Date().toISOString(), 0, 0, 1000, 100, "settled", "gen-dec-a", 0.005, "openrouter_generation_api")).toThrow();
   });
 });

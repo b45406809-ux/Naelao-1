@@ -13,6 +13,14 @@ Deferred by the owner; raise both when the last wave (W9) closes, before reporti
    sets the wildcard route, `APPLICATION_HOST_SUFFIX` and `DYNAMIC_PAGE_HOST_SUFFIX`, and runs the D15-03 check.
    Use the domain directly: a second-level wildcard needs a paid certificate. Buying it is the owner's action.
 
+## No Cloudflare models; decisions use Jev
+
+Owner rule (restated 2026-12-23): do not use Cloudflare's models, neither `cloudflare/*` on OpenRouter nor `@cf/*`
+on Workers AI, in product code, tests or evaluations. Typed decisions and classifiers (choice, score, yes/no) use
+TypeSafe Jev, `typesafe/jev-1.16`, on the OpenRouter Decisions API (`DECISION_MODEL` in
+`packages/agent-sdk/src/fast-decision.ts`); check OpenRouter for a newer Jev before changing it. Jev calls are the
+exception to the GLM test model below, within the same budget and spend ledger.
+
 ## Current task
 
 W1 Core loop (owner request, 2026-12-12): finish Wave 1 of the [master spec](docs/specs/naelao-master-spec.md) §12.1 — D06 agent loop, D08 tools, D08b web, D10 billing admission — leaf by leaf, following each leaf's component record in `docs/quality/components/` and the spec text in §10. The master spec is the source of truth; when this file, the queue or a record disagrees with it, the spec wins and the difference is recorded. Each verified substep is committed and pushed. Autonomous delivery of W0–W9 is authorized by master spec §9.1 (owner, 2026-12-16): staging deploys, staging flags, synthetic example.com accounts, live staging tests and real provider recordings proceed without asking; production, rollout flags, purchases, outward messages, destructive migrations and spend beyond the ceiling stay owner-gated. The active leaf, its checkpoint and its blockers are recorded at the top of [the implementation queue](docs/operations/implementation-queue.md). W0 closed on 2026-12-13 (records in `docs/quality/components/W0/`); W1 resumes at D08b.8 item 4 (local browser fixture site), then the two baseline CI lanes. The Live plan UI plan ([docs](docs/research/live-plan-ui-plan.md)) remains open at LP9 and resumes after W1.
