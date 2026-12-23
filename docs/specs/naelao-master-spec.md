@@ -5331,7 +5331,11 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
   read through a picture URL); `image.view` (a model without image input falls back to one that has it);
   `image.generate` (FLUX.3 Klein through OpenRouter, at most $0.02 held per call, the provider's cost charged);
   Telegram replies send pictures as photos, and pictures sent to the bot are saved under `inbox/` with their caption.
-- *Open*: the staging check; a model that produces images itself does not yet use its own output; no price receipt id
+- *Checked on staging (2026-12-23)*: in an app chat the bot made a picture, saved it and showed it. The planner has its
+  own Picture tool for this.
+- *Open*: the Telegram check from a phone; a free-plan bot's daily cap (100 credits) is below the $0.02 held for one
+  picture (200 credits), so free bots cannot make pictures until the cap or the hold changes (owner decision);
+  a model that produces images itself does not yet use its own output; no price receipt id
   is documented for the images endpoint, so a call without one keeps the held maximum; files other than pictures on
   channels; pictures on WhatsApp, Slack and Discord replies.
 
