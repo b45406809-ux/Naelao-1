@@ -1,0 +1,1054 @@
+{
+ "themes": {
+  "glass": {
+   "fh": "\"Outfit\"",
+   "fb": "\"Inter\"",
+   "hw": 700,
+   "gf": "family=Outfit:wght@600;700&family=Inter:wght@400;600;800",
+   "ink": "#0f2233",
+   "soft": "#4b5d6c",
+   "a": "#0a7cff",
+   "a2": "#0063d1",
+   "tint": "#e6f3ff",
+   "b": "#0f2233",
+   "btext": "#fff",
+   "bt": "#e6f3ff",
+   "deco": "#ffd166",
+   "dark": "#0f2233",
+   "c": [
+    "#eef6ff",
+    "#e9fbf4",
+    "#fff6dd",
+    "#f1eeff"
+   ],
+   "arch": false,
+   "aon": "#fff",
+   "ls": "-.01em"
+  },
+  "valet": {
+   "fh": "\"Archivo\"",
+   "fb": "\"Inter\"",
+   "hw": 800,
+   "gf": "family=Archivo:wght@800&family=Inter:wght@400;600;800",
+   "ink": "#121417",
+   "soft": "#555b63",
+   "a": "#e63946",
+   "a2": "#c92f3b",
+   "tint": "#eef0f3",
+   "b": "#121417",
+   "btext": "#fff",
+   "bt": "#eef0f3",
+   "deco": "#e63946",
+   "dark": "#121417",
+   "c": [
+    "#f2f3f5",
+    "#fdecee",
+    "#eef0f3",
+    "#f7f7f8"
+   ],
+   "arch": false,
+   "aon": "#fff",
+   "ls": "-.015em"
+  },
+  "lawn": {
+   "fh": "\"Outfit\"",
+   "fb": "\"Inter\"",
+   "hw": 700,
+   "gf": "family=Outfit:wght@600;700&family=Inter:wght@400;600;800",
+   "ink": "#10261a",
+   "soft": "#4a5f51",
+   "a": "#2f9e44",
+   "a2": "#237a34",
+   "tint": "#eaf7e3",
+   "b": "#10261a",
+   "btext": "#fff",
+   "bt": "#fff7d6",
+   "deco": "#ffd43b",
+   "dark": "#10261a",
+   "c": [
+    "#eaf7e3",
+    "#fff7d6",
+    "#e3f4ef",
+    "#f2f7e6"
+   ],
+   "arch": false,
+   "aon": "#fff",
+   "ls": "-.01em"
+  },
+  "sunday": {
+   "fh": "\"Young Serif\"",
+   "fb": "\"Nunito Sans\"",
+   "hw": 400,
+   "gf": "family=Young+Serif&family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,800",
+   "ink": "#2a1f3d",
+   "soft": "#5f5672",
+   "a": "#7c5cff",
+   "a2": "#6646f0",
+   "tint": "#f1ecff",
+   "b": "#ff8a5c",
+   "btext": "#2a1f3d",
+   "bt": "#fff0e8",
+   "deco": "#ffd166",
+   "dark": "#2a1f3d",
+   "c": [
+    "#f1ecff",
+    "#fff0e8",
+    "#e8f7f3",
+    "#fff7d9"
+   ],
+   "arch": true,
+   "aon": "#fff",
+   "ls": "0"
+  },
+  "mucky": {
+   "fh": "\"Fredoka\"",
+   "fb": "\"Nunito Sans\"",
+   "hw": 600,
+   "gf": "family=Fredoka:wght@600&family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,800",
+   "ink": "#1f2a1f",
+   "soft": "#56604f",
+   "a": "#2b7a4b",
+   "a2": "#21613b",
+   "tint": "#f3f7ec",
+   "b": "#f2b134",
+   "btext": "#1f2a1f",
+   "bt": "#fdf3dc",
+   "deco": "#f2b134",
+   "dark": "#1f2a1f",
+   "c": [
+    "#eef5e8",
+    "#fdf3dc",
+    "#e9f3f4",
+    "#f6efe7"
+   ],
+   "arch": true,
+   "aon": "#fff",
+   "ls": "0"
+  },
+  "barking": {
+   "fh": "\"Fredoka\"",
+   "fb": "\"Nunito Sans\"",
+   "hw": 600,
+   "gf": "family=Fredoka:wght@600&family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,800",
+   "ink": "#1b1b3a",
+   "soft": "#55557a",
+   "a": "#ff4d4d",
+   "a2": "#e63b3b",
+   "tint": "#fff0ef",
+   "b": "#2546f0",
+   "btext": "#fff",
+   "bt": "#eef1ff",
+   "deco": "#ffd166",
+   "dark": "#1b1b3a",
+   "c": [
+    "#fff0ef",
+    "#eef1ff",
+    "#fff7d9",
+    "#ecf8f2"
+   ],
+   "arch": true,
+   "aon": "#fff",
+   "ls": "0"
+  },
+  "garage": {
+   "fh": "\"Archivo\"",
+   "fb": "\"Inter\"",
+   "hw": 800,
+   "gf": "family=Archivo:wght@800&family=Inter:wght@400;600;800",
+   "ink": "#17191c",
+   "soft": "#575c63",
+   "a": "#ff6a13",
+   "a2": "#e85a06",
+   "tint": "#fff3eb",
+   "b": "#17191c",
+   "btext": "#fff",
+   "bt": "#f2f3f5",
+   "deco": "#ff6a13",
+   "dark": "#17191c",
+   "c": [
+    "#fff3eb",
+    "#f2f3f5",
+    "#fff8e6",
+    "#eef3f7"
+   ],
+   "arch": false,
+   "aon": "#fff",
+   "ls": "-.015em"
+  }
+ },
+ "sites": [
+  {
+   "slug": "horner-sons-window-cleaning",
+   "theme": "glass",
+   "lang": "en-GB",
+   "name": "Horner & Sons Window Cleaning Services",
+   "logo": "Horner & Sons",
+   "logo_sub": "Window cleaning, Leeds",
+   "mono": "H&S",
+   "owner": "Sam",
+   "phone": "+447547136220",
+   "phone_display": "07547 136220",
+   "whatsapp": true,
+   "search": "A one-page website for a family window cleaning business in Leeds, UK: windows, gutters, pressure washing, cladding, soffits and fascias. Sky-blue and white design with a window-cleaning photo, real Google review quotes and a book-by-text form. A window cleaner or exterior cleaning landing page.",
+   "desc": "Window cleaning, gutter cleaning and pressure washing in Leeds from Horner & Sons, a family business with 5.0 stars on Google.",
+   "badge": "5.0 from 22 Google reviews",
+   "h1": "Sparkling windows from a Leeds family business.",
+   "lead": "Windows, gutters, pressure washing, cladding, soffits and fascias, for homes and businesses across Leeds. Reliable, friendly and fairly priced.",
+   "cta": "Get a quote",
+   "hero": [
+    "1763026227930-ec2c91d4e7f2",
+    "A window cleaner wiping a large window with a squeegee"
+   ],
+   "chip": [
+    "Windows are sparkling",
+    "Victoria N-T., Google review"
+   ],
+   "strip": [
+    [
+     "5.0 ★",
+     "All 22 Google reviews"
+    ],
+    [
+     "Family-run",
+     "A reliable family business"
+    ],
+    [
+     "Homes and shops",
+     "Residential and commercial"
+    ],
+    [
+     "WhatsApp",
+     "Book by message"
+    ]
+   ],
+   "svc_h": "What we clean",
+   "svc_p": "One call or message covers the whole outside of your property.",
+   "services": [
+    [
+     "Window cleaning",
+     "Frames, sills and glass, left streak-free.",
+     "1527352774566-e4916e36c645",
+     "A clean grey window frame"
+    ],
+    [
+     "Gutter cleaning",
+     "Gutters cleared so rain runs away from your walls, not down them.",
+     "1421940943431-d392fcc1079f",
+     "A man cleaning the outside of a white building"
+    ],
+    [
+     "Pressure washing",
+     "Driveways, paths and patios brought back to life.",
+     "1563453392212-326f5e854473",
+     "A hand holding a yellow spray bottle"
+    ],
+    [
+     "Cladding, soffits and fascias",
+     "Green and grey staining washed off so the house looks new again.",
+     "1482449609509-eae2a7ea42b7",
+     "A cleaner on a platform washing tall windows"
+    ]
+   ],
+   "story_img": [
+    "1758801305205-edbf3de97b1b",
+    "A bright room with large clean windows looking onto trees"
+   ],
+   "story_h": "Trustworthy, thorough and on time.",
+   "story_p": "Customers mention the same things again and again: Sam turns up when he says he will, takes care over every pane and charges a fair price.",
+   "towns": [
+    "Beeston",
+    "Middleton",
+    "Leeds and nearby"
+   ],
+   "story_quote": [
+    "Sam is thorough and efficient. My windows have never looked better.",
+    "Emma F."
+   ],
+   "rv_h": "What Leeds says",
+   "rv_p": "Every one of Horner & Sons' 22 Google reviews is five stars.",
+   "reviews": [
+    [
+     "Victoria N-T.",
+     "Really great service from start to finish! Windows are sparkling. Friendly, lovely guy. Would happily recommend Sam to anyone looking for a good, trustworthy window cleaner!",
+     "window cleaning"
+    ],
+    [
+     "Emma F.",
+     "Rates are reasonable and I would highly recommend",
+     "window cleaning"
+    ],
+    [
+     "Julie D.",
+     "Just had my windows done by Sam. Excellent service. Very professional and the windows are pristine! Would highly recommend.",
+     "window cleaning"
+    ],
+    [
+     "Google review",
+     "Very reliable family business.",
+     ""
+    ]
+   ],
+   "book_h": "Get a quote",
+   "book_p": "Send your address area and what needs cleaning, and Sam will come back with a price and a date.",
+   "where": "Leeds, including Beeston and Middleton.",
+   "field1": [
+    "Street or postcode area",
+    "e.g. LS11"
+   ],
+   "options": [
+    "Window cleaning",
+    "Gutter cleaning",
+    "Pressure washing",
+    "Cladding, soffits and fascias",
+    "A mix of these"
+   ],
+   "msg_ph": "House or flat, how many floors, how often…",
+   "sms": "Hi Sam, it's {name} in {x1}. I'd like a quote for: {sv}.",
+   "foot_place": "Leeds, West Yorkshire"
+  },
+  {
+   "slug": "home-car-valeting-manchester",
+   "theme": "valet",
+   "lang": "en-GB",
+   "name": "Mobile Car Valeting Manchester - Home Car Valeting",
+   "logo": "Home Car Valeting",
+   "logo_sub": "Mobile valeting, Manchester",
+   "mono": "HCV",
+   "owner": "Garry",
+   "phone": "+447523077383",
+   "phone_display": "07523 077383",
+   "search": "A one-page website for a mobile car valeting business in Manchester, UK that cleans cars at the customer's home. Graphite and red design with car-cleaning photos, real Google review quotes and a book-by-text form. A car detailing or valet service landing page.",
+   "desc": "Mobile car valeting at your home in Manchester. Home Car Valeting: 5.0 stars from 67 Google reviews.",
+   "badge": "5.0 from 67 Google reviews",
+   "h1": "Your car valeted on your own driveway.",
+   "lead": "Garry comes to your home in Manchester and leaves your car looking brand new, inside and out, at a very reasonable price.",
+   "cta": "Book a valet",
+   "hero": [
+    "1780558852670-3f49298ecc1f",
+    "A person polishing a blue car bonnet with a buffer"
+   ],
+   "chip": [
+    "What a dream service!",
+    "Google review"
+   ],
+   "strip": [
+    [
+     "5.0 ★",
+     "67 Google reviews"
+    ],
+    [
+     "65",
+     "of them five stars"
+    ],
+    [
+     "Comes to you",
+     "No garage trip"
+    ],
+    [
+     "Lease returns",
+     "Cars made ready to hand back"
+    ]
+   ],
+   "svc_h": "What Garry does",
+   "svc_p": "Everything happens at your house, so you get your morning back.",
+   "services": [
+    [
+     "Full valet",
+     "Wash, wheels, glass and a full interior clean.",
+     "1761312834150-4beefff097a7",
+     "A black car covered in soap suds"
+    ],
+    [
+     "Interior deep clean",
+     "Seats, mats and dashboard cleaned properly, not just wiped.",
+     "1771491237209-b89bc7290588",
+     "A man cleaning a car dashboard with a brush"
+    ],
+    [
+     "Wheels and tyres",
+     "Brake dust scrubbed off and tyres dressed.",
+     "1708805282683-50a060eba80f",
+     "A gloved hand cleaning a car tyre with a brush"
+    ],
+    [
+     "Lease return prep",
+     "Get your car looking its best before it goes back.",
+     "1605437241278-c1806d14a4d9",
+     "A clean black and grey car interior"
+    ]
+   ],
+   "story_img": [
+    "1633014041037-f5446fb4ce99",
+    "A grey car covered in white foam during a wash"
+   ],
+   "story_h": "On time, easy to reach, great finish.",
+   "story_p": "Reviewers keep saying the same thing about Garry: quick to reply, arrives right on time and knows his stuff.",
+   "towns": [
+    "Fallowfield",
+    "Manchester and nearby"
+   ],
+   "story_quote": [
+    "Garry was easy to get in touch with and prompt communication. He arrived right on time and did a great job, my car looks brand new and for a good price.",
+    "Jodie"
+   ],
+   "rv_h": "What Manchester says",
+   "rv_p": "65 of Garry's 67 Google reviews are five stars.",
+   "reviews": [
+    [
+     "Dave M.",
+     "Garry did a great job, I would definitely recommend. Really quick and prompt service and I'm extremely happy with the results at a very reasonable price.",
+     "car valet"
+    ],
+    [
+     "Ells",
+     "Great finish, lovely guy, knows his stuff and very professional. Would definitely use again",
+     "car valet"
+    ],
+    [
+     "Jodie",
+     "He arrived right on time and did a great job, my car looks brand new and for a good price. Thank you!",
+     "car valet"
+    ],
+    [
+     "Google review",
+     "I highly recommend a home car valet - what a dream service!",
+     ""
+    ]
+   ],
+   "book_h": "Book a valet",
+   "book_p": "Tell Garry your car, your area and what it needs, and he'll text back with a time.",
+   "where": "Garry comes to you, across Manchester.",
+   "field1": [
+    "Car and postcode area",
+    "e.g. Golf, M14"
+   ],
+   "options": [
+    "Full valet",
+    "Interior deep clean",
+    "Exterior only",
+    "Lease return prep"
+   ],
+   "msg_ph": "Pet hair, stains, best day for you…",
+   "sms": "Hi Garry, it's {name}. I'd like to book: {sv}. Car and area: {x1}.",
+   "foot_place": "Manchester"
+  },
+  {
+   "slug": "winning-lawns-and-gardens",
+   "theme": "lawn",
+   "lang": "en-AU",
+   "name": "Winning Lawns and Gardens",
+   "logo": "Winning Lawns",
+   "logo_sub": "and Gardens, Brisbane",
+   "mono": "WL",
+   "owner": "the team",
+   "phone": "+61450783890",
+   "phone_display": "0450 783 890",
+   "search": "A one-page website for a Brisbane, Australia lawn care business: mowing, edging, hedge trimming and yard clean-ups. Fresh green and sunshine-yellow design with lawn photos, real Google review quotes and a book-by-text form. A lawn mowing or gardening service landing page.",
+   "desc": "Lawn mowing, edging, hedge trimming and yard clean-ups across Brisbane. Winning Lawns and Gardens: 4.9 stars from 43 Google reviews.",
+   "badge": "4.9 from 43 Google reviews",
+   "h1": "Neat lawns across Brisbane, done on time.",
+   "lead": "Mowing, edging, hedges and full yard clean-ups. Quick replies, honest advice and a yard you're happy to look at again.",
+   "cta": "Get a quote",
+   "hero": [
+    "1779636489740-6077a4198be6",
+    "Two men mowing and trimming a home lawn"
+   ],
+   "chip": [
+    "Amazing from start to finish",
+    "Jade F., Google review"
+   ],
+   "strip": [
+    [
+     "4.9 ★",
+     "43 Google reviews"
+    ],
+    [
+     "40",
+     "of them five stars"
+    ],
+    [
+     "On time",
+     "Mentioned in 11 reviews"
+    ],
+    [
+     "Brisbane-wide",
+     "North to south side"
+    ]
+   ],
+   "svc_h": "What we do",
+   "svc_p": "Regular mows or a one-off rescue of an overgrown yard.",
+   "services": [
+    [
+     "Lawn mowing",
+     "Regular mows that keep the grass healthy and even.",
+     "1780419748459-075ce111534a",
+     "A person mowing a lawn next to a house"
+    ],
+    [
+     "Edging",
+     "Crisp edges along paths, driveways and garden beds.",
+     "1689728318937-17d24bc0a65c",
+     "A man using a string trimmer on a lawn"
+    ],
+    [
+     "Hedge trimming",
+     "Hedges shaped and tidied, clippings taken care of.",
+     "1738193830098-2d92352a1856",
+     "A house with a tidy lawn and landscaping"
+    ],
+    [
+     "Yard clean-ups",
+     "Overgrown yards turned back into usable space.",
+     "1764969370921-7c8df49171cd",
+     "A freshly mown lawn on a sunny day"
+    ]
+   ],
+   "story_img": [
+    "1782594700873-bbeefef37e11",
+    "A large house with a manicured lawn"
+   ],
+   "story_h": "Responsive, honest and good with grass.",
+   "story_p": "Customers say the team answers messages, turns up when promised and gives real advice about their lawn, not just a mow.",
+   "towns": [
+    "Greater Brisbane"
+   ],
+   "story_quote": [
+    "Always responsive to messages and get back to you when they promise they would.",
+    "Marc S."
+   ],
+   "rv_h": "What Brisbane says",
+   "rv_p": "40 of Winning Lawns' 43 Google reviews are five stars.",
+   "reviews": [
+    [
+     "Melvina M.",
+     "Thank you Greg! Greg did an amazing job on mowing and doing the edgings in my yard. I Do recommend his services.",
+     "mowing and edging"
+    ],
+    [
+     "Jade F.",
+     "Harry and his team were amazing from start to finish.",
+     "overgrown yard"
+    ],
+    [
+     "Marc S.",
+     "Always responsive to messages and get back to you when they promise they would.",
+     "quote and lawn service"
+    ]
+   ],
+   "book_h": "Get a quote",
+   "book_p": "Send your suburb and what the yard needs, and the team will get back to you with a price.",
+   "where": "Greater Brisbane.",
+   "field1": [
+    "Suburb",
+    "e.g. Chermside"
+   ],
+   "options": [
+    "Regular lawn mowing",
+    "One-off mow and edge",
+    "Hedge trimming",
+    "Yard clean-up"
+   ],
+   "msg_ph": "Size of the yard, how overgrown, how often…",
+   "sms": "Hi, it's {name} in {x1}. I'd like a quote for: {sv}.",
+   "foot_place": "Brisbane, Queensland"
+  },
+  {
+   "slug": "sunday-and-lola-dog-grooming",
+   "theme": "sunday",
+   "lang": "en-AU",
+   "name": "Sunday & Lola Mobile Dog Grooming Studio",
+   "logo": "Sunday & Lola",
+   "logo_sub": "Mobile dog grooming, Perth",
+   "mono": "S&L",
+   "owner": "Sarah",
+   "phone": "+61414777899",
+   "phone_display": "0414 777 899",
+   "search": "A one-page website for a mobile dog grooming business in Perth, Australia that grooms dogs at the owner's home. Lilac and coral design with dog photos, real Google review quotes and a book-by-text form. A mobile pet groomer landing page.",
+   "desc": "Mobile dog grooming at your home across Perth. Sunday & Lola: 5.0 stars from all 35 Google reviews.",
+   "badge": "5.0 from all 35 Google reviews",
+   "h1": "Dog grooming that comes to your door.",
+   "lead": "Sarah washes, de-sheds and grooms your dog at home across Perth, with gentle products for sensitive skin and lots of patience for anxious dogs.",
+   "cta": "Book a groom",
+   "hero": [
+    "1782022491533-267c13b410bf",
+    "Two happy dogs sitting in front of yellow flowers"
+   ],
+   "chip": [
+    "We have definitely found our person",
+    "Gary and Priyanka, Google review"
+   ],
+   "strip": [
+    [
+     "5.0 ★",
+     "All 35 Google reviews"
+    ],
+    [
+     "At home",
+     "No car trip for your dog"
+    ],
+    [
+     "Gentle",
+     "Allergy-friendly products"
+    ],
+    [
+     "Patient",
+     "Anxious dogs welcome"
+    ]
+   ],
+   "svc_h": "What Sarah does",
+   "svc_p": "Every groom happens at your place, so your dog stays relaxed.",
+   "services": [
+    [
+     "Wash and groom",
+     "A full bath, dry and groom so they look and smell great.",
+     "1597603413826-cd1c06b05222",
+     "A small brown long-coated dog"
+    ],
+    [
+     "De-shedding",
+     "Loose undercoat brushed out, so less hair on your floors.",
+     "1588943211346-0908a1fb0b01",
+     "A long-coated dog lying on green grass"
+    ],
+    [
+     "Nail trims",
+     "Nails trimmed with care, on their own or with a groom.",
+     "1534361960057-19889db9621e",
+     "A white puppy running on grass"
+    ],
+    [
+     "Sensitive skin",
+     "Products that smell great and don't irritate allergy-prone dogs.",
+     "1675430426271-d74b542f21e4",
+     "A woman holding a small white dog in a blanket"
+    ]
+   ],
+   "story_img": [
+    "1510771463146-e89e6e86560e",
+    "A dog holding a flower in its mouth"
+   ],
+   "story_h": "Kind, patient and genuinely loves her job.",
+   "story_p": "Owners of anxious dogs, allergic dogs and big double-coated dogs all say the same thing: Sarah makes them comfortable, and they come out looking great.",
+   "towns": [
+    "Greater Perth"
+   ],
+   "story_quote": [
+    "He can be anxious but Sarah is very kind and patient with him. She also caters to dogs with allergies, the products she uses smell great and don't irritate his skin.",
+    "Tanya L."
+   ],
+   "rv_h": "What Perth says",
+   "rv_p": "Every one of Sarah's 35 Google reviews is five stars.",
+   "reviews": [
+    [
+     "Gary and Priyanka",
+     "Sarah is super friendly and genuinely loves her job. Best of all the dogs look great, did a super job. We have definitely found our person.",
+     "wash, de-shed and groom"
+    ],
+    [
+     "James R.",
+     "Sarah is an absolute superstar and takes such good care of Larry every time he gets a groom.",
+     "regular groom"
+    ],
+    [
+     "Tanya L.",
+     "Very convenient having regular grooms from home and Sarah is very accommodating. Thanks Sarah!",
+     "groom at home"
+    ]
+   ],
+   "book_h": "Book your dog in",
+   "book_p": "Send your suburb, your dog's name and breed, and Sarah will reply with a time.",
+   "where": "Sarah comes to you, across greater Perth.",
+   "field1": [
+    "Dog's name, breed and suburb",
+    "e.g. Larry, groodle, Scarborough"
+   ],
+   "options": [
+    "Wash and groom",
+    "De-shed",
+    "Nails",
+    "Wash only"
+   ],
+   "msg_ph": "Anxious, allergies, best day for you…",
+   "sms": "Hi Sarah, it's {name}. I'd like to book {sv} for {x1}.",
+   "foot_place": "Perth, Western Australia"
+  },
+  {
+   "slug": "mucky-pups-leeds",
+   "theme": "mucky",
+   "lang": "en-GB",
+   "name": "Mucky Pups",
+   "logo": "Mucky Pups",
+   "logo_sub": "Dog and cat grooming, Chapel Allerton",
+   "mono": "MP",
+   "owner": "the team",
+   "phone": "+447718538734",
+   "phone_display": "07718 538734",
+   "search": "A one-page website for a dog and cat grooming salon in Chapel Allerton, Leeds, UK. Green and mustard design with dog photos, real Google review quotes and a book-by-text form. A pet grooming salon landing page.",
+   "desc": "Dog and cat grooming in Chapel Allerton, Leeds. Mucky Pups: 4.8 stars from 72 Google reviews.",
+   "badge": "4.8 from 72 Google reviews",
+   "h1": "Gorgeous grooms in Chapel Allerton.",
+   "lead": "Cut and blow dry, de-matting, nails and teeth, for dogs and cats. A friendly team that runs to schedule and takes real care of rescue and nervous pets.",
+   "cta": "Book a groom",
+   "hero": [
+    "1625277743460-43716b93507a",
+    "A black poodle on a yellow lead"
+   ],
+   "chip": [
+    "She always looks gorgeous",
+    "Camilla V., Google review"
+   ],
+   "strip": [
+    [
+     "4.8 ★",
+     "72 Google reviews"
+    ],
+    [
+     "66",
+     "of them five stars"
+    ],
+    [
+     "Cats too",
+     "Not just dogs"
+    ],
+    [
+     "On schedule",
+     "Mentioned by customers"
+    ]
+   ],
+   "svc_h": "What we do",
+   "svc_p": "Regular grooms or a rescue job on a knotty coat.",
+   "services": [
+    [
+     "Cut and blow dry",
+     "Breed cuts for spaniels, schnauzers and more, finished with a blow dry.",
+     "1560807707-8cc77767d783",
+     "A long-coated white and brown puppy"
+    ],
+    [
+     "De-matting",
+     "Knots and mats worked out gently, so your dog is comfortable again.",
+     "1709777571247-39ad71a2d86e",
+     "A small white dog on a pink background"
+    ],
+    [
+     "Nails and teeth",
+     "Nail clipping and teeth brushing with every groom if you like.",
+     "1583511655826-05700d52f4d9",
+     "A small dog in banana-print pyjamas"
+    ],
+    [
+     "Cat grooming",
+     "Cats groomed calmly by people who know how.",
+     "",
+     ""
+    ]
+   ],
+   "story_img": [
+    "1537151608828-ea2b11777ee8",
+    "A short-coated brown and white puppy"
+   ],
+   "story_h": "From very nervous to loving grooming day.",
+   "story_p": "Rescue and anxious dogs are a speciality here. Owners say their pets have gone from dreading the groomer to enjoying it.",
+   "towns": [
+    "Chapel Allerton",
+    "North Leeds"
+   ],
+   "story_quote": [
+    "Mucky Pups really look after my rescue cocker spaniel. Over the years she has gone from very nervous to loving going for her grooming.",
+    "Camilla V."
+   ],
+   "rv_h": "What Leeds says",
+   "rv_p": "66 of Mucky Pups' 72 Google reviews are five stars.",
+   "reviews": [
+    [
+     "Jade L.",
+     "Another great groom, with clipping nails and brushing her teeth too. She always looks adorable and smells amazing. They are always friendly and great with my dog.",
+     "groom, nails and teeth"
+    ],
+    [
+     "Camilla V.",
+     "She always looks gorgeous after her cut and blow dry !",
+     "cut and blow dry"
+    ],
+    [
+     "Serena P.",
+     "We brought our Zuzia for her grooming as she had terrible knots all over her body and she was in distress about it.",
+     "de-matting"
+    ],
+    [
+     "Google review",
+     "All the staff are lovely friendly and professional and run to schedule.",
+     ""
+    ]
+   ],
+   "book_h": "Book your pet in",
+   "book_p": "Send your pet's name, breed and what they need, and the team will reply with a time.",
+   "where": "Chapel Allerton, Leeds. The team confirms where to drop off when you book.",
+   "field1": [
+    "Pet's name and breed",
+    "e.g. Daisy, cocker spaniel"
+   ],
+   "options": [
+    "Cut and blow dry",
+    "De-matting",
+    "Nails and teeth",
+    "Cat groom"
+   ],
+   "msg_ph": "Nervous, rescue, knots, preferred days…",
+   "sms": "Hi, it's {name}. I'd like to book {sv} for {x1}.",
+   "foot_place": "Chapel Allerton, Leeds"
+  },
+  {
+   "slug": "barking-out-loud-leeds",
+   "theme": "barking",
+   "lang": "en-GB",
+   "name": "Barking Out Loud",
+   "logo": "Barking Out Loud",
+   "logo_sub": "Family dog grooming, Leeds",
+   "mono": "BOL",
+   "owner": "the team",
+   "phone": "+447957606545",
+   "phone_display": "07957 606545",
+   "search": "A one-page website for a family-run dog grooming business in Lower Wortley, Leeds, UK. Bright red and cobalt design with dog photos, real Google review quotes and a book-by-text form. A dog groomer landing page.",
+   "desc": "Family-run dog grooming in Lower Wortley, Leeds. Barking Out Loud: 5.0 stars from 32 Google reviews, now taking new clients.",
+   "badge": "5.0 from 32 Google reviews",
+   "h1": "Family dog grooming in Leeds, now taking new clients.",
+   "lead": "Brilliantly priced grooms from a family who genuinely love dogs. Patient with nervous pups, and every groom finishes with a free hair bobble.",
+   "cta": "Book a groom",
+   "hero": [
+    "1760750258977-c73e1b7f39fb",
+    "Two happy dogs wearing bandanas and jumpers"
+   ],
+   "chip": [
+    "I won't take my pooch anywhere else",
+    "Jordan C., client for nearly 11 years"
+   ],
+   "strip": [
+    [
+     "5.0 ★",
+     "32 Google reviews"
+    ],
+    [
+     "11 years",
+     "One regular's time with us"
+    ],
+    [
+     "Nervous dogs",
+     "Dachshunds to cavapoos"
+    ],
+    [
+     "Free bobble",
+     "With every groom"
+    ]
+   ],
+   "svc_h": "What we do",
+   "svc_p": "Every dog gets the same care, whether it's their first groom or their hundredth.",
+   "services": [
+    [
+     "Full groom",
+     "Bath, dry, cut and tidy, finished with a free hair bobble.",
+     "1561037404-61cd46aa615b",
+     "A black and white short-coated dog"
+    ],
+    [
+     "Nervous dogs",
+     "Calm, patient handling for anxious dogs and first-timers.",
+     "1548199973-03cce0bbc87b",
+     "Two dogs running down a dirt road"
+    ],
+    [
+     "Regular grooms",
+     "Stay on a schedule and keep that coat in shape all year.",
+     "1597595735781-6a57fb8e3e3d",
+     "A brown and white dog looking up"
+    ],
+    [
+     "Fair prices",
+     "Families keep coming back because the price is right.",
+     "",
+     ""
+    ]
+   ],
+   "story_img": [
+    "1560743641-3914f2c45636",
+    "A corgi next to a brown dog"
+   ],
+   "story_h": "Trusted for over a decade.",
+   "story_p": "Some customers have been bringing their dogs to Barking Out Loud for nearly 11 years. It's a family business, and it shows.",
+   "towns": [
+    "Lower Wortley",
+    "Leeds LS12"
+   ],
+   "story_quote": [
+    "Fantastic groomer, been coming to barking out loud for nearly 11 year and I wont take my pooch anywhere else 100% trustworthy and always does a fantastic job.",
+    "Jordan C."
+   ],
+   "rv_h": "What Leeds says",
+   "rv_p": "31 of Barking Out Loud's 32 Google reviews are five stars.",
+   "reviews": [
+    [
+     "Susan B.",
+     "Very professional and amazing work they do for my very anxious cavapoo Lexie. She always looks fantastic with the freebie hair bobble.",
+     "anxious cavapoo"
+    ],
+    [
+     "Jordan C.",
+     "Brilliantly priced and overall amazing",
+     "regular for nearly 11 years"
+    ],
+    [
+     "Joshua A.",
+     "We recently took our two nervous Dachshunds to Barking Out Loud and honestly couldn't be happier with the experience.",
+     "two nervous Dachshunds"
+    ],
+    [
+     "Google review",
+     "Great family business and very welcoming people who genuinely love dogs.",
+     ""
+    ]
+   ],
+   "book_h": "Book your dog in",
+   "book_p": "Now taking new clients. Send your dog's name and breed and we'll reply with a time.",
+   "where": "Lower Wortley, Leeds. We confirm the drop-off details when you book.",
+   "field1": [
+    "Dog's name and breed",
+    "e.g. Lexie, cavapoo"
+   ],
+   "options": [
+    "Full groom",
+    "First groom",
+    "Nervous dog groom",
+    "Tidy-up"
+   ],
+   "msg_ph": "Nervous, coat condition, preferred days…",
+   "sms": "Hi, it's {name}. I'd like to book a {sv} for {x1}.",
+   "foot_place": "Lower Wortley, Leeds"
+  },
+  {
+   "slug": "angelos-mobile-mechanic",
+   "theme": "garage",
+   "lang": "en-AU",
+   "name": "Angelo's Mobile Mechanic",
+   "logo": "Angelo's",
+   "logo_sub": "Mobile mechanic, Brisbane",
+   "mono": "A",
+   "owner": "Angelo",
+   "phone": "+61413594311",
+   "phone_display": "0413 594 311",
+   "search": "A one-page website for a mobile mechanic in Brisbane, Australia who services and repairs cars at home or work. White, orange and black design with engine photos, real Google review quotes and a book-by-text form. A mobile mechanic or car service landing page.",
+   "desc": "Mobile car servicing, repairs and pre-purchase inspections at your home or work in Brisbane. Angelo's Mobile Mechanic: 5.0 stars from 186 Google reviews.",
+   "badge": "5.0 from 186 Google reviews",
+   "h1": "Your car serviced at home or at work.",
+   "lead": "Angelo comes to you on Brisbane's southside for servicing, fault finding, repairs and pre-purchase inspections, and explains everything clearly at a fair price.",
+   "cta": "Book Angelo",
+   "hero": [
+    "1625047509248-ec889cbff17f",
+    "A mechanic in a grey uniform inspecting a car engine"
+   ],
+   "chip": [
+    "The quality is never cheap",
+    "Google review"
+   ],
+   "strip": [
+    [
+     "5.0 ★",
+     "186 Google reviews"
+    ],
+    [
+     "185",
+     "of them five stars"
+    ],
+    [
+     "Comes to you",
+     "Home or workplace"
+    ],
+    [
+     "Pre-purchase",
+     "Inspections before you buy"
+    ]
+   ],
+   "svc_h": "What Angelo does",
+   "svc_p": "No towing, no waiting room. Angelo brings the workshop to you.",
+   "services": [
+    [
+     "Car servicing",
+     "Servicing done in your driveway or the car park at work.",
+     "1771340742493-52fbd5476ccb",
+     "A mechanic pouring oil into an engine"
+    ],
+    [
+     "Diagnosis and repairs",
+     "Clear, honest answers on what's wrong, then the fix.",
+     "1775590766345-c117265f0c1b",
+     "A mechanic using a wrench on an engine"
+    ],
+    [
+     "Pre-purchase inspections",
+     "A thorough check before you buy a used car.",
+     "1498887960847-2a5e46312788",
+     "A close-up of a car speedometer"
+    ],
+    [
+     "Comes to you",
+     "Home or work, so your day carries on.",
+     "1615906655593-ad0386982a0f",
+     "A mechanic working on a car engine"
+    ]
+   ],
+   "story_img": [
+    "1619642751034-765dfdf7c58e",
+    "Hands working on an engine with a wrench"
+   ],
+   "story_h": "Takes the time to explain everything.",
+   "story_p": "Customers keep saying the same thing: Angelo replies quickly, explains the problem clearly and charges a fair price.",
+   "towns": [
+    "Coorparoo",
+    "Brisbane southside"
+   ],
+   "story_quote": [
+    "He was really friendly, thorough, and took the time to explain everything he was doing, which I really appreciated.",
+    "Maddi L."
+   ],
+   "rv_h": "What Brisbane says",
+   "rv_p": "185 of Angelo's 186 Google reviews are five stars.",
+   "reviews": [
+    [
+     "Claire B.",
+     "Really quick response to my message, clear, honest explanation of the issue",
+     "breakdown repair"
+    ],
+    [
+     "A Y",
+     "I had a great experience with Angelo. He genuinely went above and beyond to help me and took the time to explain everything clearly.",
+     "repair"
+    ],
+    [
+     "Maddi L.",
+     "I had such a great experience with Angelo when he serviced my car recently.",
+     "car service"
+    ],
+    [
+     "Google review",
+     "He provides services at affordable prices, but the quality is never cheap.",
+     ""
+    ]
+   ],
+   "book_h": "Book Angelo",
+   "book_p": "Send your car, your suburb and what's going on, and Angelo will reply with a time.",
+   "where": "Angelo comes to you, around Brisbane's southside.",
+   "field1": [
+    "Car and suburb",
+    "e.g. Corolla, Coorparoo"
+   ],
+   "options": [
+    "Car service",
+    "Something's wrong",
+    "Pre-purchase inspection",
+    "Other repair"
+   ],
+   "msg_ph": "Warning lights, noises, when you need it…",
+   "sms": "Hi Angelo, it's {name}. I need: {sv}. Car and suburb: {x1}.",
+   "foot_place": "Brisbane, Queensland"
+  }
+ ]
+}
