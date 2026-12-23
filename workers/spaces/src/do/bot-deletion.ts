@@ -50,3 +50,28 @@ export function restoreDeletedBot(sql: Sql, spaceId: string, projectId: string, 
   execute(sql, "DELETE FROM project_deletion_tombstones WHERE project_id=?", projectId);
   return true;
 }
+
+// Tables whose rows belong only to the bot itself.
+const BOT_ONLY_TABLES = ["project_scheduled_jobs", "event_triggers", "workspace_files", "local_grants", "connector_aliases"] as const;
+
+/**
+ * After the files: the bot's schedules, connector links and its owner's own chats with it. Chats with customers
+ * follow the retention policy, and group chats belong to the people in them, so both are left.
+ */
+export function eraseBotRecords(sql: Sql, projectId: string): void {
+  for (const table of BOT_ONLY_TABLES) execute(sql, `DELETE FROM ${table} WHERE project_id=?`, projectId);
+  const chats = queryAll<{ id: string; session_id: string | null }>(sql, `SELECT t.id, t.session_id FROM threads t
+    JOIN projects p ON p.id=t.project_id LEFT JOIN sessions s ON s.id=t.session_id
+    WHERE t.project_id=? AND t.channel IS NULL AND (s.end_user_id IS NULL OR s.end_user_id=p.created_by)
+      AND (t.created_by IS NULL OR t.created_by=p.created_by)
+      AND NOT EXISTS (SELECT 1 FROM bot_group_memberships m WHERE m.group_thread_id=t.id)`, projectId);
+  for (const chat of chats) {
+    if (chat.session_id) {
+      execute(sql, "DELETE FROM messages WHERE session_id=?", chat.session_id);
+      execute(sql, "DELETE FROM agent_state WHERE session_id=?", chat.session_id);
+    }
+    // The thread row stays as a nameless stub so records that point at it still resolve.
+    execute(sql, "UPDATE threads SET title='Deleted chat' WHERE id=?", chat.id);
+    if (chat.session_id) execute(sql, "UPDATE sessions SET metadata='{}' WHERE id=?", chat.session_id);
+  }
+}

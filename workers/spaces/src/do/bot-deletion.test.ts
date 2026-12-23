@@ -57,4 +57,25 @@ describe("deleting a bot (D03.M2.5)", () => {
       expect(erase).not.toHaveBeenCalled();
     } finally { vi.useRealTimers(); }
   });
+
+  it("after 30 days removes the owner's chats and schedules, leaving customers' and others' chats", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { mark, space, storage } = setup();
+      const now = "2026-12-23T00:00:00.000Z";
+      for (const [session, endUser, owner] of [["s-own", "u1", "u1"], ["s-customer", "c9", "c9"]] as const) {
+        storage.sql.exec("INSERT INTO sessions(id,space_id,tenant_id,end_user_id,metadata,created_at,updated_at) VALUES(?,'s1','t',?,?,?,?)", session, endUser, '{"title":"private"}', now, now);
+        storage.sql.exec("INSERT INTO threads(id,space_id,project_id,session_id,title,created_by,created_at,updated_at) VALUES(?,'s1','b1',?,'private',?,?,?)", `t-${session}`, session, owner, now, now);
+        storage.sql.exec("INSERT INTO messages(id,session_id,role,content,created_at) VALUES(?,?,'user','hello',?)", `m-${session}`, session, now);
+      }
+      await mark();
+      vi.setSystemTime(Date.now() + 31 * DAY);
+      await space.alarm();
+      await space.alarm();
+      const count = (session: string) => queryOne<{ n: number }>(storage.sql as never, "SELECT COUNT(*) AS n FROM messages WHERE session_id=?", session)!.n;
+      expect(count("s-own")).toBe(0);
+      expect(count("s-customer")).toBe(1);
+      expect(queryOne(storage.sql as never, "SELECT title FROM threads WHERE id='t-s-own'")).toEqual({ title: "Deleted chat" });
+    } finally { vi.useRealTimers(); }
+  });
 });

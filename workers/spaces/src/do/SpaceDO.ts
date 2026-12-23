@@ -12,7 +12,7 @@ import { SESSION_ACTIVITY_MIGRATION_SQL, SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQ
 import { applyMigrations, execute, queryAll, queryOne, validateMigrationSequence } from "@naelao/db";
 import { AUDIT_LIST_DEFAULT, AUDIT_LIST_MAX, getLimits as getWorkerLimits, getUserPreferences as getWorkerUserPreferences, listAudit as listWorkerPreferenceAudit, putLimits as putWorkerLimits, putUserPreferences as putWorkerUserPreferences, validateLimitsBody, validateUserPreferencesBody } from "./worker-preferences-store.js";
 import { clearProjectMemoryHold, getProjectMemoryHold, backfillLegacyDeletionTombstones, hasPendingProjectMemoryTombstones, markProjectDeleted, PROJECT_MEMORY_RETENTION_DAYS, setProjectMemoryHold, sweepDeletedProjectMemory } from "./project-memory-retention.js";
-import { dueBotErasures, hasPendingBotErasures, listRestorableBots, recordErasureStep, restoreDeletedBot, scheduleBotErasure } from "./bot-deletion.js";
+import { dueBotErasures, eraseBotRecords, hasPendingBotErasures, listRestorableBots, recordErasureStep, restoreDeletedBot, scheduleBotErasure } from "./bot-deletion.js";
 import type { Migration } from "@naelao/db";
 import { recordExternalMessage } from "../project-external-quota.js";
 import {
@@ -13512,7 +13512,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         if (!response.ok) { console.error(`[bot-erasure] step refused status=${response.status}`); continue; }
         const result = await readBoundedResponseJson<{ hasMore?: boolean; nextCursor?: string }>(response, 16 * 1024);
         if (result.hasMore && typeof result.nextCursor === "string") { recordErasureStep(sql, due.project_id, { cursor: result.nextCursor }); more = true; }
-        else if (result.hasMore === false) recordErasureStep(sql, due.project_id, { erasedAtMs: Date.now() });
+        else if (result.hasMore === false) {
+          // Records first: if this fails the step runs again.
+          this.ctx.storage.transactionSync(() => eraseBotRecords(sql, due.project_id));
+          recordErasureStep(sql, due.project_id, { erasedAtMs: Date.now() });
+        }
       } catch (error) {
         console.error("[bot-erasure] step failed:", error instanceof Error ? error.message : String(error));
       }
