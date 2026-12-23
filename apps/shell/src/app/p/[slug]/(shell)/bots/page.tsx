@@ -6,6 +6,7 @@ import { useActiveSpace } from "@/lib/active-space-context";
 import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
 import { acceptBotGroupInvitation, actOnBotOwnershipTransfer, convertLegacyBotSharing, createBotGroup, createThread, declineBotGroupInvitation, inviteBotToGroup, leaveBotGroup, listAgentDefinitions, listApprovals, listBotGroupCandidates, listBotGroupInvitations, listBotOwnershipTransfers, listMySpaces, listProjectStewardReviews, listProjects, listScheduledJobs, listSpaceManagedBotGroupMemberships, listSpaceMembers, listThreads, previewLegacyBotSharing, removeBotFromGroup, requestBotOwnershipTransfer, recordProjectStewardDecision, retireLegacyBotSharing, type AgentDefinitionSummary, type BotGroupAccessPreset, type BotGroupCandidate, type BotGroupInvitation, type BotOwnershipTransfer, type LegacyBotSharingPreview, type PendingApproval, type Project, type ProjectStewardReview, type ScheduledJob, type SpaceManagedBotGroupMembership, type SpaceMember, type ThreadSummary } from "@/lib/api";
+import { DeletedBots } from "@/components/DeletedBots";
 import { relativeTime } from "@/lib/relativeTime";
 import { canManageSpaceSettings } from "@/lib/roles";
 import { botChatHref, botHref } from "@/lib/bot-routes";
@@ -794,6 +795,7 @@ export default function ProjectBotsPage() {
                   busy={legacySharingAction} error={legacySharingError} onAction={(action) => void runLegacySharingAction(action)} />}
               </details>
             )}
+            <DeletedBots spaceId={activeSpaceId} session={session} onRestored={() => void refresh()} />
           </>
         )}
       </div>

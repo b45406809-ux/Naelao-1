@@ -12,6 +12,7 @@ import { SESSION_ACTIVITY_MIGRATION_SQL, SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQ
 import { applyMigrations, execute, queryAll, queryOne, validateMigrationSequence } from "@naelao/db";
 import { AUDIT_LIST_DEFAULT, AUDIT_LIST_MAX, getLimits as getWorkerLimits, getUserPreferences as getWorkerUserPreferences, listAudit as listWorkerPreferenceAudit, putLimits as putWorkerLimits, putUserPreferences as putWorkerUserPreferences, validateLimitsBody, validateUserPreferencesBody } from "./worker-preferences-store.js";
 import { clearProjectMemoryHold, getProjectMemoryHold, backfillLegacyDeletionTombstones, hasPendingProjectMemoryTombstones, markProjectDeleted, PROJECT_MEMORY_RETENTION_DAYS, setProjectMemoryHold, sweepDeletedProjectMemory } from "./project-memory-retention.js";
+import { dueBotErasures, hasPendingBotErasures, listRestorableBots, recordErasureStep, restoreDeletedBot, scheduleBotErasure } from "./bot-deletion.js";
 import type { Migration } from "@naelao/db";
 import { recordExternalMessage } from "../project-external-quota.js";
 import {
@@ -30,7 +31,7 @@ import type {
   TriggerCondition,
   TriggerRule,
 } from "@naelao/events";
-import { broadcastSpaceEvent, mintInternalToken, parseBoundedInteger, verifyInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError, verifyInternalRequest, signInternalRequest } from "@naelao/http";
+import { broadcastSpaceEvent, mintInternalToken, parseBoundedInteger, verifyInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError, verifyInternalRequest, signInternalRequest, withTrace, generateTraceId } from "@naelao/http";
 import { verifyHmac } from "@naelao/crypto";
 import type { MessageRole } from "@naelao/types";
 import { DOGFOOD_EXTENSION_CATALOG, DOGFOOD_EXTENSIONS, decodeExtensionObjectBase64, digestExtensionManifest, EXTENSION_OBJECT_MAX_BYTES,
@@ -4184,6 +4185,16 @@ const MIGRATIONS: Migration[] = [
       CREATE UNIQUE INDEX idx_shared_project_memberships_live ON shared_project_memberships(project_id, principal_type, principal_id) WHERE status IN ('pending','active');
       CREATE INDEX idx_shared_project_memberships_principal ON shared_project_memberships(principal_type, principal_id, status);`,
   },
+  {
+    // D03.M2.5: a deleted bot's files wait 30 days before they are erased.
+    version: 198,
+    description: "project_deletion_tombstones: delayed workspace erasure",
+    up: `ALTER TABLE project_deletion_tombstones ADD COLUMN erase_after TEXT;
+      ALTER TABLE project_deletion_tombstones ADD COLUMN erase_tenant_id TEXT;
+      ALTER TABLE project_deletion_tombstones ADD COLUMN erase_space_id TEXT;
+      ALTER TABLE project_deletion_tombstones ADD COLUMN erase_cursor TEXT;
+      ALTER TABLE project_deletion_tombstones ADD COLUMN workspace_erased_at TEXT;`,
+  },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -7921,6 +7932,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         return this.decideMemorySuggestion(learningDecisionMatch[1], learningDecisionMatch[2], learningDecisionMatch[3] as "approve" | "reject", url.searchParams);
       if (url.pathname === "/internal/project-deletion-mark" && method === "POST")
         return this.markProjectDeletion(url.searchParams);
+      if (url.pathname === "/deleted-bots" && method === "GET")
+        return Response.json({ data: listRestorableBots(this.ctx.storage.sql as never, url.searchParams.get("space_id") ?? "", Date.now()) });
+      const restoreMatch = url.pathname.match(/^\/deleted-bots\/([^/]+)\/restore$/);
+      if (method === "POST" && restoreMatch?.[1]) {
+        return restoreDeletedBot(this.ctx.storage.sql as never, url.searchParams.get("space_id") ?? "", restoreMatch[1], Date.now())
+          ? Response.json({ restored: true })
+          : Response.json({ error_code: "not_restorable" }, { status: 404 });
+      }
       if (url.pathname === "/internal/project-deletion-backfill" && method === "POST")
         return this.handleProjectDeletionBackfill(url.searchParams);
       if (url.pathname === "/project-memory-hold")
@@ -13339,8 +13358,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (!projectId || !queryOne(sql, "SELECT id FROM projects WHERE id=?", projectId))
       return Response.json({ error_code: "not_found" }, { status: 404 });
     markProjectDeleted(sql, projectId, Date.now());
+    const tenantId = params.get("erase_tenant_id") ?? "";
+    const spaceId = params.get("erase_space_id") ?? "";
+    const restorableUntil = tenantId && spaceId ? scheduleBotErasure(sql, { projectId, tenantId, spaceId, nowMs: Date.now() }) : undefined;
     await this.armProjectMemoryAlarm(Date.now() + PROJECT_MEMORY_RETENTION_DAYS * 86_400_000);
-    return Response.json({ marked: true });
+    return Response.json({ marked: true, ...(restorableUntil ? { restorable_until: restorableUntil } : {}) });
   }
 
   /** MS-48 item 6: legacy tombstone backfill. The router authenticates and checks the flag; dry run is the default. */
@@ -13455,8 +13477,33 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       more = result.more;
       if (result.rows || result.projects) console.log(`[project-memory-retention] projects=${result.projects} rows=${result.rows}`);
     }
+    if (await this.eraseDeletedBotFiles()) more = true;
     if (more) await this.armProjectMemoryAlarm(Date.now() + 60_000);
-    else if (hasPendingProjectMemoryTombstones(sql)) await this.armProjectMemoryAlarm(Date.now() + 86_400_000);
+    else if (hasPendingProjectMemoryTombstones(sql) || hasPendingBotErasures(sql)) await this.armProjectMemoryAlarm(Date.now() + 86_400_000);
+  }
+
+  /** D03.M2.5: one bounded step of file erasure for each bot deleted more than 30 days ago. True when more is waiting. */
+  private async eraseDeletedBotFiles(): Promise<boolean> {
+    const sql = this.ctx.storage.sql as never;
+    let more = false;
+    for (const due of dueBotErasures(sql, Date.now())) {
+      if (!this.env.AGENTS_WORKER) break;
+      try {
+        const scope = { tenantId: due.erase_tenant_id, spaceId: due.erase_space_id, projectId: due.project_id,
+          jurisdiction: this.env.DATA_JURISDICTION === "eu" ? "eu" as const : "global" as const };
+        const response = await withTrace(this.env.AGENTS_WORKER, { traceId: generateTraceId() }).fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/delete-project", {
+          method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": due.erase_tenant_id },
+          body: JSON.stringify({ scope, confirm: true, ...(due.erase_cursor ? { cursor: due.erase_cursor } : {}) }),
+        }), this.env.PLATFORM_SECRET));
+        if (!response.ok) { console.error(`[bot-erasure] step refused status=${response.status}`); continue; }
+        const result = await readBoundedResponseJson<{ hasMore?: boolean; nextCursor?: string }>(response, 16 * 1024);
+        if (result.hasMore && typeof result.nextCursor === "string") { recordErasureStep(sql, due.project_id, { cursor: result.nextCursor }); more = true; }
+        else if (result.hasMore === false) recordErasureStep(sql, due.project_id, { erasedAtMs: Date.now() });
+      } catch (error) {
+        console.error("[bot-erasure] step failed:", error instanceof Error ? error.message : String(error));
+      }
+    }
+    return more;
   }
 
   private async recordProjectFabric(

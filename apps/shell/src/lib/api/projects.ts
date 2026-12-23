@@ -538,3 +538,18 @@ export async function deleteByokKey(
   // Compatibility for callers that still remove the single legacy provider key.
   await apiFetch(`/v1/spaces/${spaceId}/llm-byok/${provider}`, { method: "DELETE", session });
 }
+
+// D03.M2.5: delete with 30 days to restore.
+export function deleteBot(spaceId: string, botId: string, confirmName: string, session: SessionCredentials): Promise<{ restorable_until: string }> {
+  return apiFetch(`/v1/spaces/${spaceId}/projects/${botId}`, { method: "DELETE", body: JSON.stringify({ confirm_name: confirmName }), session });
+}
+
+export interface DeletedBot { id: string; name: string; deleted_at: string; restorable_until: string }
+
+export async function listDeletedBots(spaceId: string, session: SessionCredentials): Promise<DeletedBot[]> {
+  return (await apiFetch<{ data: DeletedBot[] }>(`/v1/spaces/${spaceId}/deleted-bots`, { session })).data;
+}
+
+export function restoreDeletedBot(spaceId: string, botId: string, session: SessionCredentials): Promise<{ restored: true }> {
+  return apiFetch(`/v1/spaces/${spaceId}/deleted-bots/${botId}/restore`, { method: "POST", body: "{}", session });
+}

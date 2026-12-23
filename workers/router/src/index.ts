@@ -926,6 +926,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/projects(\/[^/]+)?$/,
   // The Shell ensures the Space bot project on load; Spaces requires current Space membership.
   /^\/spaces\/([^/]+)\/space-bot$/,
+  // D03.M2.5: deleted bots a person can restore; Spaces limits it to the bot's owner and Space owners/admins.
+  /^\/spaces\/([^/]+)\/deleted-bots(?:\/[^/]+\/restore)?$/,
   // D04.W10: a ticket for the receive-only live channel; the route checks Space membership itself.
   /^\/spaces\/([^/]+)\/ws-ticket$/,
   // Part 24: shared Projects. Spaces requires current Space membership and takes the owner from the caller.
@@ -1792,6 +1794,8 @@ api.get("/spaces/:spaceId/projects/:projectId/citations/:documentId/:chunkId", a
 
 // Credentials (per-user / per-space / privileged-override hierarchy) → credentials worker.
 // Never proxy /internal/* here — internal credential resolution is service-binding-only.
+api.all("/spaces/:spaceId/deleted-bots", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
+api.post("/spaces/:spaceId/deleted-bots/:botId/restore", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/spaces/:spaceId/credentials", async (c) =>
   proxyTo(c.env.CREDENTIALS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
 );

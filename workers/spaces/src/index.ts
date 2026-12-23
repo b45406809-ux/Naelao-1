@@ -8444,26 +8444,36 @@ app.delete("/spaces/:spaceId/projects/:projectId", async c => {
   let body: { confirm?: unknown; cursor?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 16 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_project_deletion_request" }, 400); }
-  if (body.confirm !== true || (body.cursor !== undefined && (typeof body.cursor !== "string" || body.cursor.length > 1024))) return c.json({ error_code: "invalid_project_deletion_request" }, 400);
+  // D03.M2.5: typing the bot's name deletes it with 30 days to restore. `confirm` is the older immediate erasure.
+  const confirmName = typeof (body as { confirm_name?: unknown }).confirm_name === "string" ? (body as { confirm_name: string }).confirm_name.trim() : "";
+  if ((body.confirm !== true && !confirmName) || (body.cursor !== undefined && (typeof body.cursor !== "string" || body.cursor.length > 1024))) return c.json({ error_code: "invalid_project_deletion_request" }, 400);
   const space = await c.env.PLATFORM_DB.prepare("SELECT 1 AS found FROM spaces WHERE id=? AND tenant_id=? AND status='active'").bind(spaceId, tenantId).first();
   if (!space) return c.notFound();
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const access = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
   if (!access.ok) return c.json({ error_code: access.status === 404 ? "project_not_found" : "project_forbidden" }, access.status === 404 ? 404 : 403);
   // D03.M1.3: the bot's owner may delete it; so may the Space owner and admins. Other members may not.
-  const bot = await access.json<{ owner_user_id?: string | null }>().catch(() => ({} as { owner_user_id?: string | null }));
+  const bot = await access.json<{ owner_user_id?: string | null; name?: string }>().catch(() => ({} as { owner_user_id?: string | null; name?: string }));
   const ownsBot = isBotOwner(bot.owner_user_id, identity.userId);
   if (!ownsBot && actorRole !== "owner" && actorRole !== "admin") return c.json({ error_code: "space_admin_required" }, 403);
+  if (confirmName && confirmName !== bot.name?.trim()) return c.json({ error_code: "bot_name_mismatch", message: "Type the bot's name exactly to delete it" }, 400);
   const archived = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}?tenant_id=${encodeURIComponent(tenantId)}`, "PATCH", JSON.stringify({ status: "archived" }));
   if (!archived.ok) return new Response(archived.body, { status: archived.status, headers: { "content-type": "application/json" } });
   // D9: record the first deletion time so project memory can expire 30 days later. Best effort;
   // a retried delete records it again (the first timestamp is kept).
-  await forwardToSpaceDO(stub, `/internal/project-deletion-mark?project_id=${encodeURIComponent(projectId)}`, "POST")
+  const mark = await forwardToSpaceDO(stub, `/internal/project-deletion-mark?project_id=${encodeURIComponent(projectId)}`
+    + (confirmName ? `&erase_tenant_id=${encodeURIComponent(tenantId)}&erase_space_id=${encodeURIComponent(spaceId)}` : ""), "POST")
     .catch(() => null);
   try {
     await retireProjectCoordination(c.env.PLATFORM_DB, tenantId, spaceId, projectId);
   } catch {
     return c.json({ error_code: "project_coordination_cleanup_unavailable", archived: true, retryable: true }, 503, { "cache-control": "no-store" });
+  }
+  if (confirmName) {
+    // Nothing is erased now; the Space's daily timer erases the files after 30 days.
+    const marked = mark?.ok ? await mark.json<{ restorable_until?: string }>().catch(() => null) : null;
+    if (!marked?.restorable_until) return c.json({ error_code: "bot_deletion_unscheduled", archived: true, retryable: true }, 503, { "cache-control": "no-store" });
+    return c.json({ archived: true, restorable_until: marked.restorable_until }, 200, { "cache-control": "no-store" });
   }
   if (!c.env.AGENTS_WORKER) return c.json({ error_code: "project_workspace_cleanup_unavailable", archived: true }, 503);
   const scope = { tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" as const : "global" as const };
@@ -8475,6 +8485,28 @@ app.delete("/spaces/:spaceId/projects/:projectId", async c => {
   return Response.json({ ...(result && typeof result === "object" ? result as Record<string, unknown> : { error_code: "project_workspace_cleanup_unavailable" }), archived: true }, {
     status: cleanup.status, headers: { "cache-control": "no-store" },
   });
+});
+
+// D03.M2.5: bots deleted in the last 30 days, and restoring one. A bot's owner sees and restores their own; Space
+// owners and admins see and restore all.
+app.on(["GET", "POST"], ["/spaces/:spaceId/deleted-bots", "/spaces/:spaceId/deleted-bots/:botId/restore"], async c => {
+  const spaceId = c.req.param("spaceId") ?? "";
+  const botId = c.req.param("botId");
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "unauthorized" }, 401);
+  const role = identity.role === "product_end_user" ? await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, identity.userId, tenantId) : identity.role;
+  if (!role) return c.json({ error_code: "forbidden" }, 403);
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const listed = await forwardToSpaceDO(stub, `/deleted-bots?space_id=${encodeURIComponent(spaceId)}`, "GET");
+  if (!listed.ok) return c.json({ error_code: "deleted_bots_unavailable" }, 503);
+  const manager = role === "owner" || role === "admin";
+  const mine = (await listed.json<{ data: Array<{ id: string; owner_user_id: string | null }> }>()).data
+    .filter(bot => manager || isBotOwner(bot.owner_user_id, identity.userId));
+  if (c.req.method === "GET" && !botId) return c.json({ data: mine }, 200, { "cache-control": "no-store" });
+  if (c.req.method !== "POST" || !botId || !mine.some(bot => bot.id === botId)) return c.json({ error_code: "not_restorable" }, 404);
+  const restored = await forwardToSpaceDO(stub, `/deleted-bots/${encodeURIComponent(botId)}/restore?space_id=${encodeURIComponent(spaceId)}`, "POST");
+  return new Response(restored.body, { status: restored.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 });
 
 // MS-48 item 6: backfill project_deletion_tombstones for Projects archived before MS-22 that have a workspace

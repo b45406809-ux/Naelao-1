@@ -196,4 +196,33 @@ describe("project workspace deletion route", () => {
     expect(spaceFetch).not.toHaveBeenCalled();
     expect(agentFetch).not.toHaveBeenCalled();
   });
+
+  it("schedules erasure 30 days out, erasing nothing, when the owner types the bot's name", async () => {
+    const secret = "project-workspace-delete-test-secret";
+    const agentFetch = vi.fn();
+    const marks: string[] = [];
+    const env = {
+      ENVIRONMENT: "test", PLATFORM_SECRET: secret,
+      PLATFORM_DB: { prepare: () => { const statement = { bind: () => statement, first: async () => ({ found: 1 }) }; return statement; },
+        batch: async (statements: unknown[]) => statements.map(() => ({ meta: { changes: 1 } })) },
+      SPACE_DO: { idFromName: (name: string) => name as never, get: () => ({ fetch: async (request: Request) => {
+        const url = new URL(request.url);
+        if (url.pathname === "/internal/project-deletion-mark") { marks.push(url.search); return Response.json({ marked: true, restorable_until: "2027-01-22T00:00:00.000Z" }); }
+        return Response.json({ id: "project-a", name: "Writer", status: "active" });
+      } }) },
+      AGENTS_WORKER: { fetch: agentFetch },
+    } as never;
+    const send = async (body: unknown) => spacesWorker.fetch(new Request("https://spaces.test/spaces/space-a/projects/project-a", {
+      method: "DELETE", headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-user-id": "owner-a",
+        "x-naelao-role": "owner", "x-naelao-internal-token": await mintInternalToken(secret, "tenant-a") }, body: JSON.stringify(body),
+    }), env);
+
+    expect((await send({ confirm_name: "writer" })).status).toBe(400);
+    expect(marks).toHaveLength(0);
+    const deleted = await send({ confirm_name: "Writer" });
+    expect(deleted.status).toBe(200);
+    expect(await deleted.json()).toEqual({ archived: true, restorable_until: "2027-01-22T00:00:00.000Z" });
+    expect(marks[0]).toContain("erase_space_id=space-a");
+    expect(agentFetch).not.toHaveBeenCalled();
+  });
 });

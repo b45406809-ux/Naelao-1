@@ -63,6 +63,7 @@ import {
   publishExternalKnowledge,
   setExternalKnowledgePublicationArchived,
   setSpaceSharedChannelKnowledge,
+  deleteBot,
   setBotPaused,
   getBotMentionPolicy,
   setBotMentionPolicy,
@@ -142,7 +143,7 @@ function usagePayerLabel(payer: string): string {
 }
 
 export default function ProjectDetailPage() {
-  const params = useParams<{ projectId: string }>();
+  const params = useParams<{ slug: string; projectId: string }>();
   const router = useRouter();
   const searchParams = useSearchParams();
   const product = useProduct();
@@ -810,6 +811,23 @@ export default function ProjectDetailPage() {
     }
   }
 
+  async function handleDeleteBot() {
+    if (!creds || !project || savingPause) return;
+    const typed = window.prompt(`Delete ${project.name}? You can restore it for 30 days; after that its files are erased. Type the bot's name to delete it.`);
+    if (typed === null) return;
+    if (typed.trim() !== project.name.trim()) { show("The name didn't match, so nothing was deleted"); return; }
+    setSavingPause(true);
+    try {
+      await deleteBot(activeSpaceId, params.projectId, typed.trim(), creds);
+      show(`${project.name} deleted. Restore it from the Bots page within 30 days.`);
+      router.push(`/p/${params.slug}/bots`);
+    } catch (err) {
+      show(err instanceof Error ? err.message : "Couldn't delete the bot");
+    } finally {
+      setSavingPause(false);
+    }
+  }
+
   // Upload bounded text directly; PDFs are parsed in this project scope and require review.
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   async function handlePickFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -1308,6 +1326,9 @@ export default function ProjectDetailPage() {
                 ? <><svg aria-hidden="true" viewBox="0 0 16 16" width={12} height={12} fill="currentColor"><path d="M4 2.5l9 5.5-9 5.5z" /></svg>{savingPause ? "Saving…" : `Resume ${project.name}`}</>
                 : <><svg aria-hidden="true" viewBox="0 0 16 16" width={12} height={12} fill="currentColor"><rect x="3.5" y="2.5" width="3" height="11" rx="1" /><rect x="9.5" y="2.5" width="3" height="11" rx="1" /></svg>{savingPause ? "Saving…" : `Pause ${project.name}`}</>}
             </button>
+          )}
+          {project.viewer_can_pause && (
+            <button type="button" className="lsb-btn" onClick={() => void handleDeleteBot()} disabled={savingPause}>Delete</button>
           )}
         </header>
 
