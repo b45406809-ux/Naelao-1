@@ -725,7 +725,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
     },
     {
       name: "Picture",
-      description: "Make a new picture from a description, or open a picture file to see it. Not for charts or tables, which use Show.",
+      description: "Make or open a picture, then put it on screen with Show. Not for charts or tables, which Show draws itself.",
       parameters: { type: "object", properties: { prompt: { type: "string", description: "What to draw. Give this to make a picture." }, path: { type: "string", description: "Workspace file: where to save it, or the picture to open." }, doing: DOING_PARAM }, required: ["doing"] },
     },
     {

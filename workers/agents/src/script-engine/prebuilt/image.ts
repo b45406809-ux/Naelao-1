@@ -15,7 +15,8 @@ async function generate(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
   const requested = typeof args["path"] === "string" ? args["path"].trim() : "";
   const path = requested || `images/${crypto.randomUUID().slice(0, 8)}.${EXT[made.contentType] ?? "png"}`;
   await writeBinaryFile(ctx, path, made.bytes, made.contentType);
-  return { ok: true, path, show: `Show it with ui.render {"component":"image","props":{"path":"${path}"}}.` };
+  // A plain result: text that tells the agent what to do is quarantined by the safety check.
+  return { ok: true, path };
 }
 
 async function view(args: Record<string, unknown>, ctx: PrebuiltOpContext) {

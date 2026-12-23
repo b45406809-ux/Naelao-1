@@ -270,7 +270,7 @@
         "type": "function",
         "function": {
           "name": "Picture",
-          "description": "Make a new picture from a description, or open a picture file to see it. Not for charts or tables, which use Show.",
+          "description": "Make or open a picture, then put it on screen with Show. Not for charts or tables, which Show draws itself.",
           "parameters": {
             "type": "object",
             "properties": {
