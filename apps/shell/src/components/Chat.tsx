@@ -1502,7 +1502,8 @@ export function Chat({
         posted = true;
         const result = await mentionRun(spaceId, sid, { text: trimmed, project_id: group.rootProjectId ?? projectId, thread_id: threadId }, session);
         const outcome = groupMentionOutcome(result.dispatched);
-        if (outcome.notice) setBackgroundNotice(outcome.notice);
+        if (result.chain_limit_reached) setBackgroundNotice("The bots stopped replying to each other: the limit for one message was reached.");
+        else if (outcome.notice) setBackgroundNotice(outcome.notice);
         if (outcome.error) setError(outcome.error);
       } catch (err) {
         const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? "Failed to get a bot reply" : "Failed to send message");

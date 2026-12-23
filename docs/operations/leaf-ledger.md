@@ -142,7 +142,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D04.W5 | D04 | 1429 | Server-side mention routing in the spaces message route; shared parser in `packages/agent-sdk` (unicode handle |  | partial | 2026-12-23: the agents worker routes mentions server-side; the shared parser (packages/events) now takes names in any language. Open: the shell composer using it for hints |
 | D04.W6 | D04 | 1433 | Group host + guest presets + invite/accept + effective-access function at the action gate |  | open |  |
 | D04.W7 | D04 | 1435 | Caller-pays admission (with D10) |  | open |  |
-| D04.W8 | D04 | 1437 | Bot→bot chain caps and originator billing |  | open |  |
+| D04.W8 | D04 | 1437 | Bot→bot chain caps and originator billing |  | closed | 2026-12-23: chains stop at depth 3 and 10 replies, reservations carry originator_user_id (group-mention-run tests); the chat now says when the limit is hit. Ruling: 10 replies (M3.5), not the proposed 5 in §1.2 — one number is tested — cheap to lower |
 | D04.W9 | D04 | 1438 | Transcript cursor paging + virtualized list in `Chat.tsx` |  | partial | 2026-12-23: earlier messages load by cursor (tested). Open: list virtualization and the 100k T1 test |
 | D04.W10 | D04 | 1439 | Group live delivery via ws-gateway subscription per thread |  | open |  |
 | D04.W11 | D04 | 1440 | Group roster caching in SpaceDO thread read; drop N+1 in `resolveThreadGroup` |  | closed | 2026-12-23: bot groups read the roster with the thread (tested: one read, no per-member lookups); legacy groups read members in parallel |
