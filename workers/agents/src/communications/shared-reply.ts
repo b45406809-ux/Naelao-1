@@ -92,7 +92,7 @@ export async function replyInSharedProject(ports: SharedReplyPorts, input: Share
   const kept = await ports.spaces(await request(messagesUrl, "POST", {
     role: "assistant", content: text, agent_id: scope.performer.agent_id, client_message_id: `shared-reply:${runId}`,
     metadata: { bot_id: input.botId, bot_name: scope.performer.name },
-  }, true));
+  })); // no user header: only the platform may write as a bot
   if (!kept.ok) return refuse(503, "reply_not_saved");
   return { status: 201, body: { run_id: runId, bot_id: input.botId, text } };
 }

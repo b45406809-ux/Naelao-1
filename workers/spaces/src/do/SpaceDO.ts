@@ -7502,7 +7502,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const sharedSession = url.pathname.match(/^\/sessions\/([^/]+)(?:\/.*)?$/)?.[1];
       const sharedThread = sharedSession ? queryOne<{ project_id: string }>(this.ctx.storage.sql as never,
         "SELECT t.project_id FROM threads t JOIN projects p ON p.id = t.project_id WHERE t.session_id = ? AND p.entity_type = 'shared_project'", sharedSession) : null;
-      if (sharedThread && !queryOne(this.ctx.storage.sql as never,
+      // A bot's reply is written back by the platform, which carries no caller (P24.07); it checks membership first.
+      const platformReply = request.method === "POST" && url.pathname.endsWith("/messages")
+        && !request.headers.has("x-naelao-user-id") && !request.headers.has("x-naelao-role");
+      if (sharedThread && !platformReply && !queryOne(this.ctx.storage.sql as never,
         "SELECT 1 AS member FROM shared_project_memberships WHERE project_id = ? AND principal_type = 'human' AND principal_id = ? AND status = 'active'",
         sharedThread.project_id, request.headers.get("x-naelao-user-id") ?? "")) {
         return Response.json({ error_code: "not_found" }, { status: 404 });

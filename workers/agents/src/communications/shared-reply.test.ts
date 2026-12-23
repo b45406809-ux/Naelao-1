@@ -40,6 +40,7 @@ describe("a bot's reply in a shared Project", () => {
     expect(paths(f.calls)).toEqual(["run-authority", "messages", "reserve", "settle", "run-authority", "messages"]);
     expect(f.calls[1]!.user).toBe("alex");
     expect(f.calls[2]!.body).toMatchObject({ payer_user_id: "alex", originator_user_id: "alex", chat_id: "s1", project_id: "p" });
+    expect(f.calls[5]!.user).toBeNull();
     expect(f.calls[5]!.body).toMatchObject({ role: "assistant", content: "Friday.", agent_id: "a1", metadata: { bot_name: "Bit" } });
   });
 

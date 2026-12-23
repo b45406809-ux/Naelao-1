@@ -74,6 +74,10 @@ describe("shared Project chat visibility", () => {
     await post("/sessions", { id: "s-sam", space_id: "s1", tenant_id: "t", end_user_id: "sam", thread_id: made.thread_id });
     const read = async (suffix: string) => (await space.fetch(new Request(`https://space/sessions/s-sam${suffix}?end_user_id=sam`, { headers: { "x-naelao-user-id": "sam" } }))).status;
     expect([await read(""), await read("/messages")]).toEqual([200, 200]);
+    // A bot's reply is written by the platform, with no caller; a person who is not a member still cannot write.
+    const write = async (headers: Record<string, string>) => (await space.fetch(new Request("https://space/sessions/s-sam/messages", { method: "POST", headers,
+      body: JSON.stringify({ role: headers["x-naelao-user-id"] ? "user" : "assistant", content: "hello" }) }))).status;
+    expect([await write({}), await write({ "x-naelao-user-id": "eve" })]).toEqual([201, 404]);
     await post(`/shared-projects/${made.id}/memberships/${invited.id}/remove?space_id=s1&actor_id=alex`, { revision: 2 });
     expect([await read(""), await read("/messages"), await read("/state")]).toEqual([404, 404, 404]);
   });
