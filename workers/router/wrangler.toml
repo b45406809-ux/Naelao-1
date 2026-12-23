@@ -99,6 +99,10 @@ service = "naelao-portal-router"
 binding = "SANDBOXES_WORKER"
 service = "naelao-sandboxes"
 
+[[services]]
+binding = "WS_GATEWAY"
+service = "naelao-ws-gateway"
+
 [env.staging]
 name = "naelao-router-staging"
 vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "router", PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", CORS_ALLOWLIST = "https://staging-dash.naelao.com,https://staging-portal.naelao.com,https://staging-app.naelao.com,https://naelao-marketplace-staging.pages.dev,https://naelao-dashboard-staging.pages.dev,https://naelao-shell-staging.pages.dev", PRODUCT_SHELL_URL = "https://staging-app.naelao.com" }
@@ -204,6 +208,10 @@ service = "naelao-billing-staging"
 binding = "SANDBOXES_WORKER"
 service = "naelao-sandboxes-staging"
 
+[[env.staging.services]]
+binding = "WS_GATEWAY"
+service = "naelao-ws-gateway-staging"
+
 
 [[env.staging.services]]
 binding = "MARKETPLACE_WORKER"
@@ -307,6 +315,10 @@ service = "naelao-portal-router-production"
 [[env.production.services]]
 binding = "SANDBOXES_WORKER"
 service = "naelao-sandboxes-production"
+
+[[env.production.services]]
+binding = "WS_GATEWAY"
+service = "naelao-ws-gateway-production"
 
 [env.staging.observability]
 enabled = true

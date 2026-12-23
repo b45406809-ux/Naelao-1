@@ -1,3 +1,4 @@
+import { socketMayReceive } from "./audience";
 import { describe, expect, it, vi } from "vitest";
 import { WsHubDO } from "./index";
 
@@ -121,5 +122,27 @@ describe("sample-audit UI action delegation", () => {
       } as RequestInit)
     );
     expect(response.status).toBe(413);
+  });
+});
+
+describe("D04.W10 receive-only sockets", () => {
+  it("drops an action sent over the public channel", () => {
+    const agentWorker = { fetch: vi.fn() };
+    const ws = { close: vi.fn(), send: vi.fn(), deserializeAttachment: () => ({ tenantId: "t", spaceId: "s", userId: "u", agentId: "a", sessionId: "c", receiveOnly: true }) };
+    const gateway = new WsHubDO({ storage: { sql: { exec: () => [] } }, getTags: () => [] } as never,
+      { ENVIRONMENT: "development", PLATFORM_SECRET: "test-secret", WS_HUB: {} as never, AGENTS_WORKER: agentWorker as never });
+    gateway.webSocketMessage(ws as never, JSON.stringify({ type: "mcp.ui_action", action: "template.run_sample_audit", projectId: "p" }));
+    expect(agentWorker.fetch).not.toHaveBeenCalled();
+    expect(ws.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("D04.W10 public socket audience", () => {
+  const meta = { tenantId: "t", spaceId: "s", userId: "u", receiveOnly: true };
+  it("gets only events addressed to its own user", () => {
+    expect(socketMayReceive(meta, "s", { kind: "space" })).toBe(false);
+    expect(socketMayReceive(meta, "s", { kind: "chat_participants", userIds: ["other"] })).toBe(false);
+    expect(socketMayReceive(meta, "s", { kind: "chat_participants", userIds: ["u"] })).toBe(true);
+    expect(socketMayReceive(meta, "other", { kind: "chat_participants", userIds: ["u"] })).toBe(false);
   });
 });

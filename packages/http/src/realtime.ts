@@ -33,11 +33,13 @@ export async function broadcastSpaceEvent(
   tenantId: string,
   spaceId: string,
   event: string,
-  data: unknown
+  data: unknown,
+  /** Who may receive it (ws-gateway audience); absent means everyone in the Space. */
+  audience?: { kind: "chat_participants"; userIds: string[] }
 ): Promise<void> {
   if (!env.WS_GATEWAY || !tenantId || !spaceId) return;
   try {
-    const bodyText = JSON.stringify({ spaceId, event, data });
+    const bodyText = JSON.stringify({ spaceId, event, data, ...(audience ? { audience } : {}) });
     const token = await mintInternalTokenV2(env.PLATFORM_SECRET, {
       tenantId,
       userId: "",

@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 648,
+    "rows": 651,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -112,6 +112,7 @@
     {"from":"router","scope":"production","binding":"PORTAL_ROUTER","to":"naelao-portal-router-production"},
     {"from":"router","scope":"production","binding":"SANDBOXES_WORKER","to":"naelao-sandboxes-production"},
     {"from":"router","scope":"production","binding":"SPACES_WORKER","to":"naelao-spaces-production"},
+    {"from":"router","scope":"production","binding":"WS_GATEWAY","to":"naelao-ws-gateway-production"},
     {"from":"router","scope":"staging","binding":"AGENTS_WORKER","to":"naelao-agents-staging"},
     {"from":"router","scope":"staging","binding":"ANALYTICS_WORKER","to":"naelao-analytics-staging"},
     {"from":"router","scope":"staging","binding":"AUTH_WORKER","to":"naelao-auth-staging"},
@@ -123,6 +124,7 @@
     {"from":"router","scope":"staging","binding":"PORTAL_ROUTER","to":"naelao-portal-router-staging"},
     {"from":"router","scope":"staging","binding":"SANDBOXES_WORKER","to":"naelao-sandboxes-staging"},
     {"from":"router","scope":"staging","binding":"SPACES_WORKER","to":"naelao-spaces-staging"},
+    {"from":"router","scope":"staging","binding":"WS_GATEWAY","to":"naelao-ws-gateway-staging"},
     {"from":"router","scope":"top-level","binding":"AGENTS_WORKER","to":"naelao-agents"},
     {"from":"router","scope":"top-level","binding":"ANALYTICS_WORKER","to":"naelao-analytics"},
     {"from":"router","scope":"top-level","binding":"AUTH_WORKER","to":"naelao-auth"},
@@ -134,6 +136,7 @@
     {"from":"router","scope":"top-level","binding":"PORTAL_ROUTER","to":"naelao-portal-router"},
     {"from":"router","scope":"top-level","binding":"SANDBOXES_WORKER","to":"naelao-sandboxes"},
     {"from":"router","scope":"top-level","binding":"SPACES_WORKER","to":"naelao-spaces"},
+    {"from":"router","scope":"top-level","binding":"WS_GATEWAY","to":"naelao-ws-gateway"},
     {"from":"sandboxes","scope":"production","binding":"AGENTPORT_WORKER","to":"agentport-api-production"},
     {"from":"sandboxes","scope":"production","binding":"AGENTS_WORKER","to":"naelao-agents-production"},
     {"from":"sandboxes","scope":"staging","binding":"AGENTPORT_WORKER","to":"agentport-api-staging"},
@@ -606,6 +609,7 @@
     {"worker":"router","scope":"production","kind":"service","binding":"PORTAL_ROUTER","target":"naelao-portal-router-production"},
     {"worker":"router","scope":"production","kind":"service","binding":"SANDBOXES_WORKER","target":"naelao-sandboxes-production"},
     {"worker":"router","scope":"production","kind":"service","binding":"SPACES_WORKER","target":"naelao-spaces-production"},
+    {"worker":"router","scope":"production","kind":"service","binding":"WS_GATEWAY","target":"naelao-ws-gateway-production"},
     {"worker":"router","scope":"staging","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-staging","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
     {"worker":"router","scope":"staging","kind":"durable_object","binding":"INTERNAL_NONCES","target":"NonceStoreDO","detail":{"script_name":"naelao-analytics-staging"}},
     {"worker":"router","scope":"staging","kind":"durable_object","binding":"RATE_LIMIT_DO","target":"RateLimitDO"},
@@ -624,6 +628,7 @@
     {"worker":"router","scope":"staging","kind":"service","binding":"PORTAL_ROUTER","target":"naelao-portal-router-staging"},
     {"worker":"router","scope":"staging","kind":"service","binding":"SANDBOXES_WORKER","target":"naelao-sandboxes-staging"},
     {"worker":"router","scope":"staging","kind":"service","binding":"SPACES_WORKER","target":"naelao-spaces-staging"},
+    {"worker":"router","scope":"staging","kind":"service","binding":"WS_GATEWAY","target":"naelao-ws-gateway-staging"},
     {"worker":"router","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
     {"worker":"router","scope":"top-level","kind":"do_migration","binding":"v1","target":null,"detail":{"new_sqlite_classes":["RateLimitDO"]}},
     {"worker":"router","scope":"top-level","kind":"durable_object","binding":"RATE_LIMIT_DO","target":"RateLimitDO"},
@@ -642,6 +647,7 @@
     {"worker":"router","scope":"top-level","kind":"service","binding":"PORTAL_ROUTER","target":"naelao-portal-router"},
     {"worker":"router","scope":"top-level","kind":"service","binding":"SANDBOXES_WORKER","target":"naelao-sandboxes"},
     {"worker":"router","scope":"top-level","kind":"service","binding":"SPACES_WORKER","target":"naelao-spaces"},
+    {"worker":"router","scope":"top-level","kind":"service","binding":"WS_GATEWAY","target":"naelao-ws-gateway"},
     {"worker":"sandboxes","scope":"production","kind":"analytics_engine","binding":"ANALYTICS","target":"naelao_agent_events"},
     {"worker":"sandboxes","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
     {"worker":"sandboxes","scope":"production","kind":"service","binding":"AGENTPORT_WORKER","target":"agentport-api-production"},

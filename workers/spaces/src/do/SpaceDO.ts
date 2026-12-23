@@ -9693,9 +9693,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     // Best-effort: a session with no linked thread (Home/assistant sessions, the common case)
     // simply finds nothing and this is a no-op.
     try {
-      const linkedThread = queryOne<{ project_id: string | null }>(
+      const linkedThread = queryOne<{ project_id: string | null; id: string; space_id: string }>(
         this.ctx.storage.sql as never,
-        "SELECT project_id FROM threads WHERE session_id = ?",
+        "SELECT project_id, id, space_id FROM threads WHERE session_id = ?",
         sessionId
       );
       if (!isQaSeedWrite && linkedThread?.project_id) {
@@ -9708,6 +9708,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
     } catch {
       /* recency ordering is a nicety, never blocks a real message write */
+    }
+
+    // D04.W10: tell the other people in a group chat that there is something new. Only ids travel; each
+    // reads the message through the usual checks.
+    try {
+      await this.announceGroupMessage(sessionId, request.headers.get("x-naelao-tenant-id") ?? "");
+    } catch {
+      /* live delivery is best effort; the chat also re-reads on its own */
     }
 
     return Response.json(
@@ -15701,6 +15709,19 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   /** Product users may read/post on a shared group session when they own an accepted, active bot.
    * This does not grant access to session settings, approvals, private files, or arbitrary runs. */
+  private async announceGroupMessage(sessionId: string, tenantId: string): Promise<void> {
+    if (!this.env.WS_GATEWAY || !tenantId) return;
+    const thread = queryOne<{ id: string; space_id: string }>(this.ctx.storage.sql as never,
+      "SELECT id, space_id FROM threads WHERE session_id = ? AND status = 'active'", sessionId);
+    if (!thread) return;
+    const userIds = queryAll<{ bot_owner_user_id: string }>(this.ctx.storage.sql as never,
+      "SELECT DISTINCT bot_owner_user_id FROM bot_group_memberships WHERE group_thread_id = ? AND status = 'accepted'", thread.id)
+      .map((row) => row.bot_owner_user_id)
+      .filter((userId) => this.hasActiveAcceptedGroupSessionAccess(thread.id, userId));
+    if (userIds.length === 0) return;
+    await broadcastSpaceEvent(this.env, tenantId, thread.space_id, "chat.message", { thread_id: thread.id, session_id: sessionId }, { kind: "chat_participants", userIds });
+  }
+
   private hasActiveAcceptedGroupSessionAccess(threadId: string, userId: string): boolean {
     const host = this.currentGroupHost(threadId);
     if (!host || !userId || !this.hasLiveSpaceMembership(host.space_id, host.owner_user_id)) return false;

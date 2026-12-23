@@ -4,6 +4,8 @@ export interface WsSessionMeta {
   userId?: string;
   agentId?: string;
   sessionId?: string;
+  /** Opened through the public router path: may receive events, never send actions. */
+  receiveOnly?: boolean;
 }
 
 /** Restore durable socket identity after a Durable Object hibernation wake. */

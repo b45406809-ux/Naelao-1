@@ -203,7 +203,9 @@ export class WsHubDO extends DurableObject<Env> {
       }
     }
     const url = new URL(request.url);
-    const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
+    // A browser cannot set headers on a WebSocket, so an upgrade may name its tenant in the query. Either
+    // way the signed ticket below is what is trusted.
+    const tenantId = request.headers.get("x-naelao-tenant-id") ?? (url.pathname === "/ws" ? url.searchParams.get("tenantId") ?? "" : "");
 
     if (url.pathname === "/ws") {
       // WebSocket upgrade
@@ -245,7 +247,9 @@ export class WsHubDO extends DurableObject<Env> {
       const userId = url.searchParams.get("userId") ?? undefined;
       const agentId = url.searchParams.get("agentId") ?? undefined;
       const sessionId = url.searchParams.get("sessionId") ?? undefined;
-      const meta: WsSessionMeta = { tenantId, ...(spaceId !== undefined ? { spaceId } : {}), ...(userId ? { userId } : {}), ...(agentId ? { agentId } : {}), ...(sessionId ? { sessionId } : {}) };
+      // Set by the router on its public path: that socket only receives.
+      const receiveOnly = request.headers.get("x-naelao-ws-receive-only") === "1";
+      const meta: WsSessionMeta = { tenantId, ...(spaceId !== undefined ? { spaceId } : {}), ...(userId ? { userId } : {}), ...(agentId ? { agentId } : {}), ...(sessionId ? { sessionId } : {}), ...(receiveOnly ? { receiveOnly } : {}) };
       this.sessions.set(server, meta);
       server.serializeAttachment(meta);
       const lastSeqParam = url.searchParams.get("lastSeq");
@@ -350,6 +354,7 @@ export class WsHubDO extends DurableObject<Env> {
         ws.send(JSON.stringify({ type: "pong" }));
         return;
       }
+      if (this.restoreSession(ws)?.receiveOnly) return;
       if (parsed !== null && typeof parsed === "object" && (parsed as { type?: unknown }).type === "presence.update") {
         const meta = this.restoreSession(ws);
         const body = parsed as { file_path?: unknown; cursor_line?: unknown; cursor_col?: unknown };
@@ -398,7 +403,8 @@ export default {
       );
     }
 
-    const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
+    const url = new URL(request.url);
+    const tenantId = request.headers.get("x-naelao-tenant-id") ?? (url.pathname === "/ws" ? url.searchParams.get("tenantId") ?? "" : "");
 
     if (!tenantId) {
       return new Response(

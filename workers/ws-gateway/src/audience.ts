@@ -44,6 +44,8 @@ export function parseBroadcastAudience(raw: unknown): AudienceParseResult {
 /** True when a socket with `meta` may receive an event for `spaceId` addressed to `audience`. */
 export function socketMayReceive(meta: WsSessionMeta | undefined, spaceId: string, audience: BroadcastAudience): boolean {
   if (!meta || meta.spaceId !== spaceId) return false;
+  // A socket opened from the public router path only gets what is addressed to its own user by name.
+  if (meta?.receiveOnly && audience.kind === "space") return false;
   if (audience.kind === "space") return true;
   if (!meta.userId) return false;
   switch (audience.kind) {

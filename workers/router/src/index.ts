@@ -14,6 +14,7 @@ import { signWsTicket, WS_TICKET_TTL_SECONDS } from "./ws-ticket";
 export { RateLimitDO } from "./RateLimitDO";
 
 export interface Env {
+  WS_GATEWAY?: Fetcher;
   ENVIRONMENT: string;
   JWT_SECRET: string;
   PLATFORM_SECRET: string;
@@ -135,6 +136,17 @@ function validateEnv(env: Env): void {
 }
 
 const app = new Hono<{ Bindings: Env }>();
+
+// D04.W10: the browser's live channel. Registered before every middleware because none of them may rewrite a
+// 101 response. ws-gateway checks the signed ticket and the origin; a socket opened here only receives.
+app.get("/v1/realtime", async (c) => {
+  if (c.req.header("upgrade")?.toLowerCase() !== "websocket") return c.json({ error_code: "upgrade_required" }, 426);
+  if (!c.env.WS_GATEWAY) return c.json({ error_code: "realtime_unavailable" }, 503);
+  const headers = new Headers(c.req.raw.headers);
+  for (const name of [...headers.keys()]) if (name.startsWith("x-naelao-")) headers.delete(name);
+  headers.set("x-naelao-ws-receive-only", "1");
+  return c.env.WS_GATEWAY.fetch(new Request(`http://ws-gateway/ws${new URL(c.req.url).search}`, { headers }));
+});
 
 // Security audit follow-up: CORS_ALLOWLIST was one static platform-wide env var — fine for the
 // two fixed platform frontends (dashboard, portal) but can't scale to arbitrary Space
@@ -914,6 +926,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/projects(\/[^/]+)?$/,
   // The Shell ensures the Space bot project on load; Spaces requires current Space membership.
   /^\/spaces\/([^/]+)\/space-bot$/,
+  // D04.W10: a ticket for the receive-only live channel; the route checks Space membership itself.
+  /^\/spaces\/([^/]+)\/ws-ticket$/,
   // Part 24: shared Projects. Spaces requires current Space membership and takes the owner from the caller.
   /^\/spaces\/([^/]+)\/shared-projects(?:\/[^/]+\/(?:members|invitations|lead|memberships\/[^/]+\/(?:accept|decline|remove)))?$/,
   // The Project Bot review card panel is member-visible; Spaces rechecks current Space membership
@@ -1815,7 +1829,7 @@ api.post("/spaces/:spaceId/ws-ticket", async (c) => {
   if (!member) return c.json({ error_code: "forbidden", message: "Not a member of this Space" }, 403);
   const expiresAt = Math.floor(Date.now() / 1000) + WS_TICKET_TTL_SECONDS;
   const ticket = await signWsTicket(c.env.PLATFORM_SECRET, { tenantId: claims.tid, spaceId, userId: claims.sub }, expiresAt);
-  return c.json({ ticket, expires_at: expiresAt });
+  return c.json({ ticket, expires_at: expiresAt, tenant_id: claims.tid });
 });
 api.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   const claims = c.get("claims");

@@ -94,3 +94,20 @@ describe("D14-01b router ws-ticket minter", () => {
     expect(await verifyWsTicket(SECRET, body.ticket, { tenantId: "tenant-1", spaceId: "space-1", userId: "user-1" }, body.expires_at + 1)).toBe(false);
   });
 });
+
+describe("D04.W10 public live channel", () => {
+  it("forwards only an upgrade, marked receive-only, without caller-supplied naelao headers", async () => {
+    const gateway = vi.fn(async (_request: Request) => new Response("forwarded"));
+    const { env } = makeEnv({ member: true });
+    const withGateway = { ...env, WS_GATEWAY: { fetch: gateway } } as unknown as Env;
+    expect((await app.request("/v1/realtime?spaceId=space-1", {}, withGateway)).status).toBe(426);
+    await app.request("/v1/realtime?spaceId=space-1&ticket=abc", {
+      headers: { upgrade: "websocket", "x-naelao-tenant-id": "forged", "x-naelao-ws-receive-only": "0" },
+    }, withGateway);
+    const forwarded = gateway.mock.calls[0]![0];
+    expect(new URL(forwarded.url).pathname).toBe("/ws");
+    expect(new URL(forwarded.url).searchParams.get("ticket")).toBe("abc");
+    expect(forwarded.headers.get("x-naelao-tenant-id")).toBeNull();
+    expect(forwarded.headers.get("x-naelao-ws-receive-only")).toBe("1");
+  });
+});
