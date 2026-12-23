@@ -27,6 +27,7 @@ function makeEnv(opts: { spaceRole?: string | null; credentialsOk?: boolean } = 
       PLATFORM_SECRET: SECRET,
       PUBLIC_AGENTS_URL: "https://agents.example.com",
       PLATFORM_DB: {
+        batch: async (statements: Array<{ run: () => Promise<unknown> }>) => Promise.all(statements.map((statement) => statement.run())),
         prepare: (sql: string) => ({
           bind: (...args: unknown[]) => ({
             first: async () => sql.includes("JOIN space_members")
@@ -40,7 +41,7 @@ function makeEnv(opts: { spaceRole?: string | null; credentialsOk?: boolean } = 
                 });
               } else if (sql.includes("UPDATE channel_links")) {
                 const found = links.find((l) => l.space_id === String(args[1]) && l.channel === String(args[2]));
-                if (found) found.enabled = Number(args[0]);
+                if (found) found.enabled = sql.includes("enabled = 1") ? 1 : 0;
               }
               return { success: true };
             },

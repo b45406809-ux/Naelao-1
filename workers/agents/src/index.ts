@@ -134,6 +134,7 @@ import {
   isPairableChannel, issuePairingToken, consumePairingToken, buildPairing,
   extractPairingToken, PAIRING_TTL_SECONDS, type PairableChannel,
 } from "./launchpad/channel-pairing.js";
+import { disconnectChannelStatements } from "./launchpad/channel-disconnect.js";
 import { PREBUILT_SCRIPTS } from "./script-engine/prebuilt/index.js";
 import { projectJournal } from "./script-engine/prebuilt/project-journal.js";
 import type { PrebuiltOpContext } from "./script-engine/prebuilt/index.js";
@@ -12310,12 +12311,12 @@ app.post("/spaces/:spaceId/assistant/channels", async (c) => {
   if (action === "disconnect" || action === "enable") {
     // Deliberately does NOT delete the vaulted signing secret: disabling is reversible and a
     // re-enable shouldn't force the owner back through their provider's dashboard to re-copy it.
-    const updateChannel = c.env.PLATFORM_DB.prepare(
-      "UPDATE channel_links SET enabled = ? WHERE space_id = ? AND channel = ?"
-    ).bind(action === "enable" ? 1 : 0, spaceId, channel);
-    if (channel === "whatsapp" && action === "disconnect") {
+    if (action === "enable") {
+      await c.env.PLATFORM_DB.prepare("UPDATE channel_links SET enabled = 1 WHERE tenant_id = ? AND space_id = ? AND channel = ?")
+        .bind(tenantId, spaceId, channel).run();
+    } else if (channel === "whatsapp") {
       const changedAt = new Date().toISOString();
-      await c.env.PLATFORM_DB.batch([updateChannel,
+      await c.env.PLATFORM_DB.batch([...disconnectChannelStatements(c.env.PLATFORM_DB, tenantId, spaceId, channel),
         c.env.PLATFORM_DB.prepare(`UPDATE assistant_channel_member_customer_test_sessions
           SET status='revoked',ended_at=?,ended_reason='access_changed',updated_at=?
           WHERE tenant_id=? AND space_id=? AND channel='whatsapp' AND status='active'`)
@@ -12324,7 +12325,7 @@ app.post("/spaces/:spaceId/assistant/channels", async (c) => {
           WHERE tenant_id=? AND space_id=? AND channel='whatsapp' AND consumed_at IS NULL`)
           .bind(changedAt, tenantId, spaceId),
       ]);
-    } else await updateChannel.run();
+    } else await c.env.PLATFORM_DB.batch(disconnectChannelStatements(c.env.PLATFORM_DB, tenantId, spaceId, channel));
     return c.json({ channel, enabled: action === "enable" });
   }
 

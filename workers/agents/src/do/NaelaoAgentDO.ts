@@ -10643,7 +10643,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId),
               "x-naelao-user-id": verifiedChannelMemberId!, "x-naelao-role": "product_end_user",
             },
-            body: JSON.stringify({ goal: `A message arrived on your connected ${norm.channel} channel: ${norm.text.slice(0, 8_000)}. Reply to the sender directly.`,
+            body: JSON.stringify({ goal: `The person sent this on ${norm.channel}: ${norm.text.slice(0, 8_000)}\n\nYour final answer is delivered to them there exactly as written. Write only the reply to them, and do not send it with a tool.`,
               ...(projectId ? { project_id: projectId } : {}), ...(body.model ? { model: body.model } : {}) }),
           },
         ), this.env.PLATFORM_SECRET));

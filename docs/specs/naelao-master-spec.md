@@ -5269,6 +5269,26 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
 - *Code*: `ChannelConnect.tsx` (1,859 lines, untested).
 - *Tests*: T2 Playwright per channel with fixture providers; split the component into per-channel files (lever).
 
+**D12.M9.2 Each bot has its own Telegram bot** (owner, 2026-12-23)
+- *Contract*: the Space bot and every project bot can each connect its own Telegram bot, so each is a separate chat with its
+  own name. The owner or an admin creates it in BotFather and pastes its token into a secure form (vaulted; never in chat).
+  Connecting registers that bot's webhook and gives a one-time link that pairs the person's Telegram account to that bot
+  only. Messages, replies and media use that bot's token and reach that bot's conversation and tools; a verified owner or
+  admin gets the owner's chat, anyone else the bot's customer path. One person can be paired with several bots at once.
+  Turning a bot's channel off removes its webhook, its pairings and, on disconnect, its stored token.
+- *Today*: one Telegram link per Space (`channel_links` key `(space_id, channel)`) and one pairing per chat account
+  (`channel_pairings` key `(channel, external_id)`) on the platform bot, so a person reaches one bot only. A Telegram
+  extension connection can use its own bot, but runs the extension's handler for customers, not the bot itself.
+- *Code*: additive schema keyed by bot (no destructive migration of the two tables); `claimPairedChannel`,
+  `platform-inbound` routing, `ChannelConnect.tsx`; finding 3 (media token) is part of this.
+- *Tests*: T0 two bots, one person → two sessions, each reply sent with its own token; T0 a token already used by another
+  Space is refused; T0 disconnect one bot leaves the other working; T2 two test bots on staging answer as their own bot.
+
+**D12.M9.3 Turning a channel off removes paired accounts** (owner, 2026-12-23; done)
+- *Contract*: turning a channel off deletes the chat accounts paired with it, so turning it on again does not restore
+  anyone's access; the person connects again with a new one-time link.
+- *Code*: `launchpad/channel-disconnect.ts`. *Tests*: `channel-disconnect.test.ts`.
+
 **D12.3 Competitors and inspirations**
 
 | Name | URL | What to read / claim | Scenario to match or beat |
@@ -5330,6 +5350,7 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
 12. Remove stale AI Gateway comments in channel paths. Accept: grep `NAELAO_AIG_TOKEN` in channels returns 0.
 13. Split `ChannelConnect.tsx` per channel and add Playwright tests.
 14. Run B6–B9, record in `docs/quality/` results.
+15. One Telegram bot per Naelao bot. Accept: D12.M9.2 tests.
 
 ---
 

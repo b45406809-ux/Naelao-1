@@ -32,7 +32,7 @@
   "workers/agents/src/communications/telnyx-live-calls.ts": 10,
   "workers/agents/src/communications/telnyx-webhook.ts": 3,
   "workers/agents/src/communications/verification.ts": 7,
-  "workers/agents/src/index.ts": 36,
+  "workers/agents/src/index.ts": 35,
   "workers/agents/src/project-steward-dispatch.ts": 2,
   "workers/agents/src/sandboxes/workspace-bridge.ts": 14,
   "workers/agents/src/scheduled-job-consumer.ts": 3,

@@ -1106,7 +1106,10 @@ export async function runScriptLoop(
     const judge = env.toolResultJudge;
     if (rehearsal || !judge || !result.ok || result.output === undefined) return result;
     const text = typeof result.output === "string" ? result.output : JSON.stringify(result.output) ?? "";
-    const verdict = await classifyToolResult(text, judge);
+    // Our own tool list reads as instructions to an agent, which is what it is: the judge withheld it from
+    // ordinary chats. App tools are the one part written by someone else, so with those it is still judged.
+    const ownToolList = !env.appTools?.length && (name === "tools.search" || name === "tools.describe" || (name === "Discover" && params["kind"] === "tools"));
+    const verdict = await classifyToolResult(text, ownToolList ? async () => false : judge);
     if (verdict.by === "judge_unavailable") notes.push(`safety check unavailable for '${name}'; pattern check only`);
     if (!verdict.flagged) return result;
     notes.push(`safety check withheld the result of '${name}' (${verdict.by})`);
