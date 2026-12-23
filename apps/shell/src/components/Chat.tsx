@@ -8,6 +8,7 @@
 // /dashboard/chat page — Artifacts stays a real "coming soon" (no backend for generated
 // deliverables exists yet, unlike the rest of this list).
 
+import { mergeNewest } from "@/lib/group-refresh";
 import { liveStepStatus } from "./live/chat/live-step-status";
 import { CHAT_KINDS, botShouldAnswer, chatKind, type ChatKind } from "@/lib/chat-kinds";
 import { botChatHref } from "@/lib/bot-routes";
@@ -1731,6 +1732,15 @@ export function Chat({
   // asking and then answering their own question. groupDelegations pairs them; `delegationReplyIds`
   // is what stops the reply ALSO rendering as its own bubble below the card.
   const visibleMessages = messages.filter((m) => m.role !== "system" && m.role !== "tool");
+  // D04.W10 interim: no live channel reaches the browser yet, so a group chat on screen re-reads itself.
+  React.useEffect(() => {
+    if (!group || !chatSessionId || isLoading) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void getMessages(spaceId, chatSessionId, session).then((newest) => setMessages((current) => mergeNewest(current, newest))).catch(() => {});
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [Boolean(group), chatSessionId, isLoading, spaceId, session.sessionToken]);
   // D04.M2.2: a full first page may have older messages behind it.
   const [historyStart, setHistoryStart] = React.useState<string | null>(null);
   const [loadingEarlier, setLoadingEarlier] = React.useState(false);
