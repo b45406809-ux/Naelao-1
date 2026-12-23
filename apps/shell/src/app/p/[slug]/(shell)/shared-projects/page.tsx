@@ -4,7 +4,7 @@ import * as React from "react";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
 import { listBotGroupCandidates, listSpaceMembers, type BotGroupCandidate, type SpaceMember } from "@/lib/api";
-import { actOnSharedMembership, createSharedProject, inviteToSharedProject, listSharedMembers, listSharedProjects,
+import { actOnSharedMembership, createSharedProject, inviteToSharedProject, listSharedMembers, listSharedProjects, setSharedProjectArchived,
   type SharedInvitation, type SharedMember, type SharedPreset, type SharedProject } from "@/lib/api/shared-projects";
 import "@/app/live-pages.css";
 import "@/app/live-bots.css";
@@ -103,7 +103,10 @@ export default function SharedProjectsPage() {
       {projects.length === 0 && <p className="lp-bx-muted">No shared projects yet.</p>}
       {projects.map((project) => <section key={project.id} aria-label={project.title} className="lp-bx-card lp-bx-sub">
         <div className="lp-bx-line">
-          <strong>{project.title}</strong>
+          <strong>{project.title}{project.status === "archived" && " · archived"}</strong>
+          {project.status === "archived"
+            ? button("Restore", () => void act(() => setSharedProjectArchived(activeSpaceId, session, project.id, false)))
+            : project.created_by === me && openId === project.id && button("Archive", () => void act(() => setSharedProjectArchived(activeSpaceId, session, project.id, true)))}
           <button type="button" className="lp-bx-btn lp-bx-btn-sm" aria-expanded={openId === project.id}
             onClick={() => { setMembers([]); setInvitee(""); setOpenId(openId === project.id ? null : project.id); }}>Members</button>
         </div>

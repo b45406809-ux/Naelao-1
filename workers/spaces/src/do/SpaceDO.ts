@@ -1,4 +1,4 @@
-import { changePreset, suspendBotGrants, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, type SharedResult } from "./shared-project-members.js";
+import { setArchived, changePreset, suspendBotGrants, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, type SharedResult } from "./shared-project-members.js";
 import { isOrigamiDropKey, pickOrigamiDropKey } from "@naelao/types";
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
 import { buildBotTotals, buildDailyBotSeries, parseAnalyticsWindowDays, type BotTotalsRow, type DailyBotRow } from "./analytics-rollup.js";
@@ -7791,7 +7791,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       if (url.pathname === "/shared-projects" && method === "GET") return this.listSharedProjects(url.searchParams);
       if (url.pathname === "/shared-projects" && method === "POST") return this.createSharedProject(request);
-      const sharedMembersMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/(members|invitations|lead|run-authority|memberships\/([^/]+)\/(accept|decline|remove|preset|offer-ownership|accept-ownership))$/);
+      const sharedMembersMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/(members|invitations|lead|run-authority|archive|restore|memberships\/([^/]+)\/(accept|decline|remove|preset|offer-ownership|accept-ownership))$/);
       if (sharedMembersMatch?.[1]) return this.sharedMembership(request, url.searchParams, sharedMembersMatch[1], sharedMembersMatch[2]!, sharedMembersMatch[3], sharedMembersMatch[4]);
       // POST /projects — create a project (idempotent on (space_id, name))
       if (method === "POST" && url.pathname === "/projects") {
@@ -10594,6 +10594,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (!spaceId || !actorId) return Response.json({ error_code: "not_found" }, { status: 404 });
     const result = this.ctx.storage.transactionSync((): SharedResult | null => {
       if (path === "members" && request.method === "GET") return listMembers(sql, spaceId, projectId, actorId);
+      if ((path === "archive" || path === "restore") && request.method === "POST") return setArchived(sql, spaceId, projectId, actorId, path === "archive");
       if (path === "invitations" && request.method === "POST") return invite(sql, spaceId, projectId, actorId, body);
       if (path === "run-authority" && request.method === "POST") return resolveRunAuthority(sql, spaceId, projectId, actorId, body.bot_id, body.thread_id);
       if (path === "lead" && request.method === "PUT") return setLead(sql, spaceId, projectId, actorId, (body as { bot_id?: unknown }).bot_id ?? null);
@@ -10612,8 +10613,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       this.ctx.storage.sql as never,
       `SELECT p.id, p.name AS title, p.status, p.created_by, p.created_at,
           (SELECT t.id FROM threads t WHERE t.project_id = p.id AND t.thread_kind = 'primary' ORDER BY t.created_at LIMIT 1) AS thread_id
-        FROM projects p WHERE p.space_id = ? AND p.entity_type = 'shared_project' AND p.status != 'archived'
-          AND EXISTS (SELECT 1 FROM shared_project_memberships m WHERE m.project_id = p.id AND m.principal_type = 'human' AND m.principal_id = ? AND m.status = 'active')
+        FROM projects p WHERE p.space_id = ? AND p.entity_type = 'shared_project'
+          AND EXISTS (SELECT 1 FROM shared_project_memberships m WHERE m.project_id = p.id AND m.principal_type = 'human' AND m.principal_id = ? AND m.status = 'active'
+            AND (p.status != 'archived' OR m.role = 'owner'))
         ORDER BY p.created_at DESC LIMIT 200`, spaceId, viewerId) : [];
     // What waits for this person: their own invitations, and those for bots they own (including a wider grant asked later).
     const invitations = viewerId ? queryAll<{ id: string }>(this.ctx.storage.sql as never,
@@ -13411,6 +13413,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (!projectId || !queryOne(sql, "SELECT id FROM projects WHERE id=?", projectId))
       return Response.json({ error_code: "not_found" }, { status: 404 });
     markProjectDeleted(sql, projectId, Date.now());
+    // P24.18: a deleted bot loses its access to shared Projects; a restored one is accepted again.
+    suspendBotGrants(sql, projectId, new Date().toISOString());
     const tenantId = params.get("erase_tenant_id") ?? "";
     const spaceId = params.get("erase_space_id") ?? "";
     const restorableUntil = tenantId && spaceId ? scheduleBotErasure(sql, { projectId, tenantId, spaceId, nowMs: Date.now() }) : undefined;

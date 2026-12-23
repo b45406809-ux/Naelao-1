@@ -28,3 +28,5 @@ export const inviteToSharedProject = (spaceId: string, session: SessionCredentia
 export const actOnSharedMembership = (spaceId: string, session: SessionCredentials, projectId: string, membershipId: string,
   action: "accept" | "decline" | "remove" | "preset" | "offer-ownership" | "accept-ownership", body: { revision: number; preset?: SharedPreset }) =>
   post(`${base(spaceId)}/${encodeURIComponent(projectId)}/memberships/${encodeURIComponent(membershipId)}/${action}`, session, body);
+export const setSharedProjectArchived = (spaceId: string, session: SessionCredentials, projectId: string, archived: boolean) =>
+  post(`${base(spaceId)}/${encodeURIComponent(projectId)}/${archived ? "archive" : "restore"}`, session, {});

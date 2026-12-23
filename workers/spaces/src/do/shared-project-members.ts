@@ -99,6 +99,7 @@ export function decide(sql: Sql, spaceId: string, projectId: string, membershipI
   if (row.role === "owner") return fail(409, "owner_cannot_leave");
   const now = new Date().toISOString(), revision = row.revision + 1;
   if (action === "accept") {
+    if (project(sql, spaceId, projectId)!.status !== "active") return fail(409, "project_archived");
     // An active bot can also accept: that is how its owner agrees to a wider grant asked later.
     const widerAsked = row.status === "active" && row.principal_type === "bot" && (row.requested_preset !== row.accepted_preset || row.requested_target !== row.accepted_target);
     if (row.status !== "pending" && !widerAsked) return fail(409, "not_pending");
@@ -220,4 +221,15 @@ export function transferOwnership(sql: Sql, spaceId: string, projectId: string, 
 export function suspendBotGrants(sql: Sql, botId: string, now: string): void {
   execute(sql, `UPDATE shared_project_memberships SET status='pending', role='participant', accepted_preset=NULL, accepted_target=NULL,
     accepting_owner_id=NULL, revision=revision+1, updated_at=? WHERE principal_type='bot' AND principal_id=? AND status='active'`, now, botId);
+}
+
+/** P24.18: only the owner archives or restores. Nothing is erased; an archived Project takes no new grants. */
+export function setArchived(sql: Sql, spaceId: string, projectId: string, actorId: string, archived: boolean): SharedResult {
+  if (!project(sql, spaceId, projectId)) return notFound();
+  const actor = humanRole(sql, projectId, actorId);
+  if (!actor) return notFound();
+  if (actor !== "owner") return fail(403, "forbidden");
+  const status = archived ? "archived" : "active";
+  execute(sql, "UPDATE projects SET status = ? WHERE id = ? AND space_id = ?", status, projectId, spaceId);
+  return { status: 200, body: { id: projectId, status } };
 }

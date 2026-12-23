@@ -114,4 +114,17 @@ describe("P24.04/05 shared Project membership", () => {
     const roles = (await call("sam", `${id}/members`)).body.data.map((m: { principal_id: string; role: string }) => [m.principal_id, m.role]).sort();
     expect(roles).toEqual([["alex", "admin"], ["sam", "owner"]]);
   });
+
+  it("lets only the owner archive and restore, and grants nothing while archived", async () => {
+    const { call, create } = setup();
+    const id = await create();
+    const invited = await call("alex", `${id}/invitations`, { principal_type: "human", principal_id: "sam" });
+    await call("sam", `${id}/memberships/${invited.body.id}/accept`, { revision: 1 });
+    const bot = await call("alex", `${id}/invitations`, { principal_type: "bot", principal_id: "bot1" });
+    expect((await call("sam", `${id}/archive`, {})).status).toBe(403);
+    expect((await call("alex", `${id}/archive`, {})).body.status).toBe("archived");
+    expect((await call("bob", `${id}/memberships/${bot.body.id}/accept`, { revision: 1 })).body.error_code).toBe("project_archived");
+    expect((await call("alex", `${id}/restore`, {})).body.status).toBe("active");
+    expect((await call("bob", `${id}/memberships/${bot.body.id}/accept`, { revision: 1 })).status).toBe(200);
+  });
 });
