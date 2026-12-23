@@ -2,7 +2,7 @@
 // Dashboard clients connect to receive live session/agent events.
 import { verifyWsTicket } from "./ws-ticket.js";
 import { DurableObject } from "cloudflare:workers";
-import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError, verifyInternalTokenV2, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
+import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError, verifyInternalTokenV2, takeNonce, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { restoreWsSessionMeta, type WsSessionMeta } from "./session-meta";
 import { blocksNodeEdit } from "./node-lease-gate";
 import { parseBroadcastAudience, socketMayReceive } from "./audience";
@@ -278,7 +278,7 @@ export class WsHubDO extends DurableObject<Env> {
         },
         this.env.PLATFORM_SECRET,
       );
-      if (!authorized) {
+      if (!authorized || !await takeNonce(request, request.headers.get("x-naelao-internal-token") ?? "")) {
         return new Response(JSON.stringify({ error: "forbidden" }), {
           status: 403,
           headers: { "Content-Type": "application/json" },

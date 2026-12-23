@@ -19,7 +19,7 @@ database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
 # GLM 5.3 Flash (openrouter/z-ai/glm-5.3-flash) when unset.
 
 [env.staging]
-vars = { INTERNAL_TOKEN_V1 = "reject", ENVIRONMENT = "staging" }
+vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "eval", ENVIRONMENT = "staging" }
 
 [[env.staging.services]]
 binding = "AGENTS_WORKER"
@@ -57,3 +57,9 @@ enabled = true
 
 [env.production.observability]
 enabled = true
+
+# D14-07: single-use internal token nonces (packages/http/src/nonce-store.ts), hosted by analytics.
+[[env.staging.durable_objects.bindings]]
+name = "INTERNAL_NONCES"
+class_name = "NonceStoreDO"
+script_name = "naelao-analytics-staging"

@@ -76,7 +76,7 @@ QA_SEED_ENABLED = "false"
 [env.staging]
 # wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
 # entirely; any var added above must be repeated per environment.
-vars = { INTERNAL_TOKEN_V1 = "reject", PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", ALLOW_DEV_CHECKOUTS = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false", CREDIT_WALLET_ENABLED = "false", QA_SEED_ENABLED = "true" }
+vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "billing", PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", ALLOW_DEV_CHECKOUTS = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false", CREDIT_WALLET_ENABLED = "false", QA_SEED_ENABLED = "true" }
 
 [[env.staging.services]]
 binding = "AGENTS_WORKER"
@@ -206,3 +206,9 @@ enabled = true
 
 [env.production.observability]
 enabled = true
+
+# D14-07: single-use internal token nonces (packages/http/src/nonce-store.ts), hosted by analytics.
+[[env.staging.durable_objects.bindings]]
+name = "INTERNAL_NONCES"
+class_name = "NonceStoreDO"
+script_name = "naelao-analytics-staging"

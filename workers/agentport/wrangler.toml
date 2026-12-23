@@ -30,7 +30,7 @@ AGENTPORT_ORG_LINK_ENABLED = "false"
 # wrangler secret put AGENTPORT_JWT_SECRET; wrangler secret put PLATFORM_SECRET
 
 [env.staging]
-vars = { INTERNAL_TOKEN_V1 = "reject", PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", AGENTPORT_ISSUER = "https://agentport-staging.naelao.com", EMAIL_PROVISIONING_ENABLED = "false", AGENTPORT_ORG_LINK_ENABLED = "false" }
+vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "agentport", PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", AGENTPORT_ISSUER = "https://agentport-staging.naelao.com", EMAIL_PROVISIONING_ENABLED = "false", AGENTPORT_ORG_LINK_ENABLED = "false" }
 [env.staging.triggers]
 crons = ["* * * * *"]
 [[env.staging.d1_databases]]
@@ -70,3 +70,9 @@ enabled = true
 
 [env.production.observability]
 enabled = true
+
+# D14-07: single-use internal token nonces (packages/http/src/nonce-store.ts), hosted by analytics.
+[[env.staging.durable_objects.bindings]]
+name = "INTERNAL_NONCES"
+class_name = "NonceStoreDO"
+script_name = "naelao-analytics-staging"

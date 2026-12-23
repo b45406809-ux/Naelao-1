@@ -43,7 +43,7 @@ service = "agentport-api"
 # ([[d1_databases]], [[services]]) DO inherit from the top level, so they don't.
 [env.staging]
 name = "naelao-auth-staging"
-vars = { INTERNAL_TOKEN_V1 = "reject", ENVIRONMENT = "staging", JWT_EXPIRY_SECONDS = "3600", BUILDER_DASHBOARD_URL = "https://staging-dash.naelao.com", QA_SEED_ENABLED = "true" }
+vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "auth", ENVIRONMENT = "staging", JWT_EXPIRY_SECONDS = "3600", BUILDER_DASHBOARD_URL = "https://staging-dash.naelao.com", QA_SEED_ENABLED = "true" }
 
 [env.staging.triggers]
 crons = ["*/5 * * * *"]
@@ -108,3 +108,9 @@ enabled = true
 
 [env.production.observability]
 enabled = true
+
+# D14-07: single-use internal token nonces (packages/http/src/nonce-store.ts), hosted by analytics.
+[[env.staging.durable_objects.bindings]]
+name = "INTERNAL_NONCES"
+class_name = "NonceStoreDO"
+script_name = "naelao-analytics-staging"

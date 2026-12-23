@@ -3,8 +3,8 @@ import { deriveSubkey } from "./key-separation.js";
 
 // D14-07 internal token v2. The MAC binds tenant, user, role, method, path (with query), a SHA-256 of the body and
 // a random nonce, and uses the HKDF "internal" subkey (D14-08). Header: `t=<ms>,n=<32 hex>,v2=<64 hex>`.
-// Spec: docs/specs/naelao-master-spec.md line 5699. Single-use enforcement of the nonce needs a shared store and
-// is not done here (see the report); the nonce is bound so a captured token cannot be edited to another request.
+// Spec: docs/specs/naelao-master-spec.md line 5699. The nonce is bound so a captured token
+// cannot be edited to another request; nonce-store.ts takes it once per receiving worker.
 
 export const INTERNAL_TOKEN_WINDOW_MS = 60_000;
 

@@ -101,7 +101,7 @@ service = "naelao-sandboxes"
 
 [env.staging]
 name = "naelao-router-staging"
-vars = { INTERNAL_TOKEN_V1 = "reject", PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", CORS_ALLOWLIST = "https://staging-dash.naelao.com,https://staging-portal.naelao.com,https://staging-app.naelao.com,https://naelao-marketplace-staging.pages.dev,https://naelao-dashboard-staging.pages.dev,https://naelao-shell-staging.pages.dev", PRODUCT_SHELL_URL = "https://staging-app.naelao.com" }
+vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "router", PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", CORS_ALLOWLIST = "https://staging-dash.naelao.com,https://staging-portal.naelao.com,https://staging-app.naelao.com,https://naelao-marketplace-staging.pages.dev,https://naelao-dashboard-staging.pages.dev,https://naelao-shell-staging.pages.dev", PRODUCT_SHELL_URL = "https://staging-app.naelao.com" }
 # B11: public API hostname. Left commented because a Custom Domain needs the zone to be active in this
 # account (the DNS record and certificate are created by Cloudflare on deploy) and the health probe in
 # infra/release/deployment-manifest.json (healthProbes.apiBaseUrl) pins this exact host. Uncomment after
@@ -313,3 +313,9 @@ enabled = true
 
 [env.production.observability]
 enabled = true
+
+# D14-07: single-use internal token nonces (packages/http/src/nonce-store.ts), hosted by analytics.
+[[env.staging.durable_objects.bindings]]
+name = "INTERNAL_NONCES"
+class_name = "NonceStoreDO"
+script_name = "naelao-analytics-staging"

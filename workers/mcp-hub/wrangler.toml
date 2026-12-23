@@ -52,7 +52,7 @@ ENVIRONMENT = "development"
 # Remember the wrangler vars-replacement trap (item 41): repeated per env block below, not merged.
 
 [env.staging]
-vars = { INTERNAL_TOKEN_V1 = "reject", ENVIRONMENT = "staging" }
+vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "mcp-hub", ENVIRONMENT = "staging" }
 
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
@@ -133,3 +133,9 @@ class_name = "McpSessionDO"
 [[env.production.migrations]]
 tag = "v1-mcp-sessions"
 new_sqlite_classes = ["McpSessionDO"]
+
+# D14-07: single-use internal token nonces (packages/http/src/nonce-store.ts), hosted by analytics.
+[[env.staging.durable_objects.bindings]]
+name = "INTERNAL_NONCES"
+class_name = "NonceStoreDO"
+script_name = "naelao-analytics-staging"

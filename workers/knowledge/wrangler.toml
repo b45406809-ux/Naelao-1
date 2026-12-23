@@ -74,7 +74,7 @@ binding = "EVENTS_QUEUE"
 queue = "naelao-events"
 
 [env.staging]
-vars = { INTERNAL_TOKEN_V1 = "reject", ENVIRONMENT = "staging", QA_SEED_ENABLED = "true", RETRIEVAL_POLICY_VERSION = "1", RETRIEVAL_CONFIDENCE_THRESHOLD = "0.85", KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false", KNOWLEDGE_WEBSITE_REFRESH_SCHEDULE_ENABLED = "false", KNOWLEDGE_WEBSITE_CRAWL_ENABLED = "false", KNOWLEDGE_IMAGE_PARSE_ENABLED = "false" }
+vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "knowledge", ENVIRONMENT = "staging", QA_SEED_ENABLED = "true", RETRIEVAL_POLICY_VERSION = "1", RETRIEVAL_CONFIDENCE_THRESHOLD = "0.85", KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false", KNOWLEDGE_WEBSITE_REFRESH_SCHEDULE_ENABLED = "false", KNOWLEDGE_WEBSITE_CRAWL_ENABLED = "false", KNOWLEDGE_IMAGE_PARSE_ENABLED = "false" }
 
 [env.staging.triggers]
 crons = ["*/5 * * * *"]
@@ -191,3 +191,9 @@ enabled = true
 
 [env.production.observability]
 enabled = true
+
+# D14-07: single-use internal token nonces (packages/http/src/nonce-store.ts), hosted by analytics.
+[[env.staging.durable_objects.bindings]]
+name = "INTERNAL_NONCES"
+class_name = "NonceStoreDO"
+script_name = "naelao-analytics-staging"

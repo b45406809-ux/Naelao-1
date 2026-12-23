@@ -359,6 +359,8 @@ export async function queue(
 
 // ── Default export ────────────────────────────────────────────────────────────
 
+export { NonceStoreDO } from "@naelao/http";
+
 export default {
   fetch: app.fetch,
   queue: queue as ExportedHandlerQueueHandler<AnalyticsEnv>,

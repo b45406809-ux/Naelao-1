@@ -1,3 +1,4 @@
+import { takeNonce } from "./nonce-store.js";
 import { AuthError, verifyJwt } from "@naelao/auth";
 import { signHmac, verifyHmac } from "@naelao/crypto";
 import type { NaelaoJwtClaims } from "@naelao/types";
@@ -141,7 +142,7 @@ export async function verifyInternalRequest(
   const unsigned = hasUnsignedBody(token);
   if (request.bodyUsed && !unsigned) return false;
   const url = new URL(request.url);
-  return verifyInternalTokenV2(
+  const signed = await verifyInternalTokenV2(
     token,
     {
       tenantId,
@@ -153,6 +154,7 @@ export async function verifyInternalRequest(
     },
     secret
   );
+  return signed && await takeNonce(request, token!);
 }
 
 /** D14-07: returns the request carrying a v2 token bound to its own method, path, identity headers and body.

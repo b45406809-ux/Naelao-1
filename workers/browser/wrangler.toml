@@ -36,7 +36,7 @@ database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
 migrations_dir = "../../infra/migrations"
 
 [env.staging]
-vars = { INTERNAL_TOKEN_V1 = "reject", ENVIRONMENT = "staging" }
+vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "browser", ENVIRONMENT = "staging" }
 browser = { binding = "BROWSER" }
 
 [[env.staging.d1_databases]]
@@ -134,3 +134,9 @@ class_name = "BrowserLiveIndexDO"
 [[env.production.durable_objects.bindings]]
 name = "BROWSER_LIVE_INDEX_DO"
 class_name = "BrowserLiveIndexDO"
+
+# D14-07: single-use internal token nonces (packages/http/src/nonce-store.ts), hosted by analytics.
+[[env.staging.durable_objects.bindings]]
+name = "INTERNAL_NONCES"
+class_name = "NonceStoreDO"
+script_name = "naelao-analytics-staging"

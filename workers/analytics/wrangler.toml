@@ -37,7 +37,7 @@ CF_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3"
 # wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
 # entirely, so CF_ACCOUNT_ID must be repeated here; CF_ANALYTICS_API_TOKEN is a secret only (a same-named var blocks the secret) or they're undefined
 # in staging. Override CF_ANALYTICS_API_TOKEN via `wrangler secret put ... --env staging`.
-vars = { INTERNAL_TOKEN_V1 = "reject", ENVIRONMENT = "staging", CF_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3" }
+vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "analytics", ENVIRONMENT = "staging", CF_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3" }
 
 [env.production]
 # See [env.staging]'s comment above — same wrangler vars-replacement gotcha.
@@ -99,3 +99,12 @@ enabled = true
 
 [env.production.observability]
 enabled = true
+
+# D14-07: single-use internal token nonces (packages/http/src/nonce-store.ts), hosted by analytics.
+[[env.staging.durable_objects.bindings]]
+name = "INTERNAL_NONCES"
+class_name = "NonceStoreDO"
+
+[[env.staging.migrations]]
+tag = "v1-internal-nonces"
+new_sqlite_classes = ["NonceStoreDO"]

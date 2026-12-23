@@ -12,7 +12,7 @@ import { spawnSync } from "node:child_process";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SCRIPT = join(ROOT, "infra/scripts/deploy-all-workers.sh");
 const WORKERS = [
-  "email", "ws-gateway", "analytics", "portal-router", "agentport", "spaces", "billing", "credentials",
+  "analytics", "email", "ws-gateway", "portal-router", "agentport", "spaces", "billing", "credentials",
   "notifications", "knowledge", "browser", "mcp-hub", "sandboxes", "eval", "marketplace", "auth",
   "provisioner", "workflows", "router", "artifact", "agents",
 ];
@@ -77,14 +77,14 @@ describe("D21-01 deploy-all-workers.sh", () => {
   it("rolls back the already-deployed workers newest first, excluding the failed one", () => {
     const r = run(["staging"], { FAKE_FAIL_DEPLOY: "agentport" });
     const rollbacks = r.calls.filter((c) => c.startsWith("rollback"));
-    expect(rollbacks).toEqual(["rollback portal-router staging", "rollback analytics staging",
-      "rollback ws-gateway staging", "rollback email staging"]);
+    expect(rollbacks).toEqual(["rollback portal-router staging", "rollback ws-gateway staging",
+      "rollback email staging", "rollback analytics staging"]);
     expect(rollbacks.some((c) => c.includes("agentport"))).toBe(false);
     expect(r.stdout + r.stderr).toContain("Failed workers: agentport");
   });
 
   it("keeps rolling back the others when one rollback fails, and still exits 1", () => {
-    const r = run(["staging"], { FAKE_FAIL_DEPLOY: "analytics", FAKE_FAIL_ROLLBACK: "ws-gateway" });
+    const r = run(["staging"], { FAKE_FAIL_DEPLOY: "portal-router", FAKE_FAIL_ROLLBACK: "ws-gateway" });
     expect(r.code).toBe(1);
     expect(r.calls).toContain("rollback ws-gateway staging");
     expect(r.calls).toContain("rollback email staging");

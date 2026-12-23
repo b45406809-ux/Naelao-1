@@ -15,8 +15,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 DEPLOY_WORKER="${NAELAO_DEPLOY_WORKER:-$ROOT/infra/scripts/deploy-worker.sh}"
 ROLLBACK_WORKER="${NAELAO_ROLLBACK_WORKER:-$ROOT/infra/scripts/rollback-worker.sh}"
-# email first: agentport and agents bind it as a service. artifact before agents (service cycle).
-WORKERS=(email ws-gateway analytics portal-router agentport spaces billing credentials notifications
+# analytics first: it hosts the internal token nonce store the others bind. Then email: agentport and agents bind it as a service. artifact before agents (service cycle).
+WORKERS=(analytics email ws-gateway portal-router agentport spaces billing credentials notifications
          knowledge browser mcp-hub sandboxes eval marketplace auth provisioner workflows router artifact agents)
 deployed=()
 
