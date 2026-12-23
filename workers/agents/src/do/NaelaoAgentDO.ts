@@ -1765,6 +1765,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const url = new URL(request.url);
     const method = request.method;
 
+    if (url.pathname === "/keep-awake") return new Response(null, { status: 204 });
+
     // WebSocket upgrade
     if (request.headers.get("Upgrade") === "websocket") {
       return this.handleWebSocket(request);
@@ -10442,7 +10444,22 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   }
 
   /** One planner run in a channel chat, as the verified person it belongs to. */
+  /** An object with no incoming requests is shut down after about 70 seconds, even while it waits on its
+   *  own call: a chat reply that took longer was lost. A request to itself every 20 seconds keeps it up. */
+  private async stayAwake<T>(work: Promise<T>): Promise<T> {
+    const namespace = this.env.NAELAO_AGENT_DO;
+    if (!namespace) return work;
+    const timer = setInterval(() => {
+      void namespace.get(this.ctx.id).fetch("http://agent-do/keep-awake").catch(() => undefined);
+    }, 20_000);
+    try { return await work; } finally { clearInterval(timer); }
+  }
+
   private async runChannelPlanner(input: { tenantId: string; spaceId: string; sessionId: string; userId: string; projectId?: string | undefined; model?: string | undefined; goal: string }): Promise<{ output: string; status: number }> {
+    return this.stayAwake(this.askChannelPlanner(input));
+  }
+
+  private async askChannelPlanner(input: { tenantId: string; spaceId: string; sessionId: string; userId: string; projectId?: string | undefined; model?: string | undefined; goal: string }): Promise<{ output: string; status: number }> {
     const response = await this.env.AGENTS_WORKER!.fetch(await signInternalRequest(new Request(
       `http://agents-worker/spaces/${encodeURIComponent(input.spaceId)}/sessions/${encodeURIComponent(input.sessionId)}/agent/run`,
       { method: "POST", headers: {
