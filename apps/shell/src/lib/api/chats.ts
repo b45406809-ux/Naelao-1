@@ -337,6 +337,18 @@ export async function getMessages(spaceId: string, sessionId: string, session: S
   return res.data ?? res.messages ?? [];
 }
 
+export const MESSAGE_PAGE = 200;
+
+/** D04.M2.2: the page of messages just before `beforeId`, oldest first. */
+export async function getEarlierMessages(spaceId: string, sessionId: string, beforeId: string, session: SessionCredentials): Promise<Message[]> {
+  const res = await apiFetch<{ data?: Message[]; messages?: Message[] } | Message[]>(
+    `/v1/spaces/${spaceId}/sessions/${sessionId}/messages?limit=${MESSAGE_PAGE}&before_id=${encodeURIComponent(beforeId)}`,
+    { session }
+  );
+  if (Array.isArray(res)) return res;
+  return res.data ?? res.messages ?? [];
+}
+
 /**
  * Truncate a session's transcript from `fromMessageId` onward (that message included).
  *

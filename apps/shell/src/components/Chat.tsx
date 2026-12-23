@@ -19,6 +19,8 @@ import { requiresManualRunFailureAction } from "@/lib/run-failure-policy";
 import {
   ApiError,
   getMessages,
+  getEarlierMessages,
+  MESSAGE_PAGE,
   getStreamUrl,
   getApprovalResumeStatus,
   listApprovals,
@@ -1728,6 +1730,22 @@ export function Chat({
   // asking and then answering their own question. groupDelegations pairs them; `delegationReplyIds`
   // is what stops the reply ALSO rendering as its own bubble below the card.
   const visibleMessages = messages.filter((m) => m.role !== "system" && m.role !== "tool");
+  // D04.M2.2: a full first page may have older messages behind it.
+  const [historyStart, setHistoryStart] = React.useState<string | null>(null);
+  const [loadingEarlier, setLoadingEarlier] = React.useState(false);
+  const earlierButton = chatSessionId && messages.length >= MESSAGE_PAGE && historyStart !== chatSessionId ? (
+    <button type="button" className="secondary" style={{ alignSelf: "center" }} disabled={loadingEarlier} onClick={async () => {
+      const sid = chatSessionId, first = messages[0]!.id;
+      setLoadingEarlier(true);
+      try {
+        const older = await getEarlierMessages(spaceId, sid, first, session);
+        setMessages((current) => current[0]?.id === first ? [...older, ...current] : current);
+        if (older.length < MESSAGE_PAGE) setHistoryStart(sid);
+      } finally {
+        setLoadingEarlier(false);
+      }
+    }}>{loadingEarlier ? "Loading…" : "Show earlier messages"}</button>
+  ) : null;
   // What "+" can add (desktop menu and the phone tabs sheet).
   const addableWorkspaceTabs: Array<{ key: WorkspaceTab; label: string }> = [
     ...(threadId ? [{ key: "assistant" as WorkspaceTab, label: "Assistant" }] : []),
@@ -2027,6 +2045,7 @@ export function Chat({
     <>
       <div role="status" aria-live="polite" data-testid="chat-reply-announcer" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>{replyAnnouncement}</div>
       <ChatMessageList ref={liveListRef}>
+        {earlierButton}
         {projectId && <ProjectPullRequestPanel spaceId={spaceId} projectId={projectId} session={session} />}
         {liveRows}
         {isLoading && streamingContent && (
@@ -2304,6 +2323,7 @@ export function Chat({
         {liveUi ? liveView : (<>
         <div className="chat-area">
           {projectId && <ProjectPullRequestPanel spaceId={spaceId} projectId={projectId} session={session} />}
+          {earlierButton}
           {visibleMessages
             // Already shown inside its delegation card above — never a second bubble.
             .filter((m) => !delegationReplyIds.has(m.id))
