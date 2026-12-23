@@ -15563,7 +15563,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         projectId,
         spaceId
       );
-      if (
+      // P24.06: for a shared Project, membership is the only rule, and it has no separate team room.
+      const shared = Boolean(project && queryOne(this.ctx.storage.sql as never, "SELECT 1 AS shared FROM projects WHERE id=? AND entity_type='shared_project'", projectId));
+      const sharedMember = shared && Boolean(viewerId && this.hasLiveSpaceMembership(spaceId, viewerId) && queryOne(this.ctx.storage.sql as never,
+        "SELECT 1 AS member FROM shared_project_memberships WHERE project_id=? AND principal_type='human' AND principal_id=? AND status='active'", projectId, viewerId));
+      if (shared ? !sharedMember :
         !project ||
         (legacySharingRetired
           ? (!viewerId || (project.role === "space"
@@ -15580,7 +15584,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // Every project has one durable Tier 1 team room. This also backfills projects created
       // before team rooms shipped; the tier check makes repeated list calls idempotent.
       // The Space bot has no shared team room: its chats are private per member.
-      const teamRoom = project.role === "space" ? { id: "" } : queryOne<{ id: string }>(
+      const teamRoom = shared || project!.role === "space" ? { id: "" } : queryOne<{ id: string }>(
         this.ctx.storage.sql as never,
         "SELECT id FROM threads WHERE project_id = ? AND thread_tier = 'tier_1_team' AND status = 'active' LIMIT 1",
         projectId
@@ -15653,6 +15657,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     } else {
       clauses.push("NOT EXISTS (SELECT 1 FROM bot_group_memberships gh WHERE gh.group_thread_id=threads.id AND gh.role='host' AND gh.status='accepted')");
     }
+    // P24.06: a shared Project's chats are listed only to its current members, whoever else is asking.
+    clauses.push(`NOT EXISTS (SELECT 1 FROM projects sp WHERE sp.id=threads.project_id AND sp.entity_type='shared_project'
+      AND NOT EXISTS (SELECT 1 FROM shared_project_memberships sm JOIN space_members live ON live.space_id=sm.space_id AND live.user_id=sm.principal_id
+        WHERE sm.project_id=sp.id AND sm.principal_type='human' AND sm.principal_id=? AND sm.status='active'))`);
+    args.push(viewerId);
     // An explicit parent_thread_id ask (the shell's "show what the assistant discussed with the
     // agent about this thread" panel, or the assistant's own thread.list op) is always answered
     // in full regardless of the project's show_sub_threads default — the caller named exactly
@@ -15701,7 +15710,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     // A space-wide listing must apply the same private-Project visibility checks as an exact
     // project listing. Otherwise omitting project_id would expose private project threads to
     // any Space member even though exact reads correctly hide them.
+    const sharedProjectIds = new Set(queryAll<{ id: string }>(this.ctx.storage.sql as never,
+      "SELECT id FROM projects WHERE space_id=? AND entity_type='shared_project'", spaceId).map((project) => project.id));
     const visibleRows = rows.filter((row) => {
+      // P24.06: the query already kept only shared-Project chats this viewer is a member of.
+      if (sharedProjectIds.has(String((row as { project_id?: unknown }).project_id ?? ""))) return true;
       const rowId = String(row.id ?? "");
       if (modernGroupThreadIds.has(rowId)) return Boolean(viewerId && this.hasLiveSpaceMembership(spaceId, viewerId) &&
         groupMembershipsByThread.get(rowId)?.some((member) => member.bot_owner_user_id === viewerId && member.status === "accepted"));
@@ -16890,6 +16903,13 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           row.created_by !== viewerId || row.system_internal !== 0 || row.group_project_ids !== null) {
         return Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
       }
+    }
+    // P24.06: membership alone decides for a shared Project's chats; managing the Space does not.
+    if (row.project_id && queryOne(this.ctx.storage.sql as never, "SELECT 1 AS shared FROM projects WHERE id=? AND entity_type='shared_project'", row.project_id)) {
+      const member = viewerId && this.hasLiveSpaceMembership(row.space_id, viewerId) && queryOne(this.ctx.storage.sql as never,
+        "SELECT 1 AS member FROM shared_project_memberships WHERE project_id=? AND principal_type='human' AND principal_id=? AND status='active'", row.project_id, viewerId);
+      return member ? Response.json(withGroupProjectIds(row))
+        : Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
     }
     const isBotGroup = Boolean(this.currentGroupHost(threadId));
     if (isBotGroup && (!viewerId || !this.isAcceptedGroupOwner(threadId, viewerId))) {

@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { applyMigrations, queryOne, type SqlStorage } from "@naelao/db";
+import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
+import { SpaceDO, SPACE_DO_MIGRATIONS } from "./SpaceDO.js";
+
+// P24.06: a shared Project's chat is closed to anyone who is not in it, whichever way it is asked for.
+describe("shared Project chat visibility", () => {
+  it("is absent for a Space member who was not invited, in reads and lists", async () => {
+    const storage = createDOStorage();
+    applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "p24" } as never);
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','alex','member'),('s1','eve','member'),('s1','root','admin')");
+    const made = await (await space.fetch(new Request("https://space/shared-projects", { method: "POST",
+      body: JSON.stringify({ space_id: "s1", title: "Launch", idempotency_key: "k", created_by: "alex" }) }))).json() as { id: string; thread_id: string };
+    expect(queryOne(storage.sql as never, "SELECT id FROM threads WHERE id=?", made.thread_id)).toBeTruthy();
+    const get = async (path: string) => { const r = await space.fetch(new Request(`https://space${path}`)); return { status: r.status, text: await r.text() }; };
+    for (const viewer of ["eve", "root", ""]) {
+      expect((await get(`/threads/${made.thread_id}?viewer_id=${viewer}&space_manager=${viewer === "root" ? 1 : 0}`)).status, viewer).toBe(404);
+      for (const query of [`space_id=s1&viewer_id=${viewer}`, `space_id=s1&viewer_id=${viewer}&project_id=${made.id}`]) {
+        expect((await get(`/threads?${query}`)).text, `${viewer} ${query}`).not.toContain(made.thread_id);
+      }
+    }
+  });
+
+  it("is open to an invited member once they accept, until they are removed", async () => {
+    const storage = createDOStorage();
+    applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "p24" } as never);
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','alex','member'),('s1','sam','member')");
+    const call = async (path: string, body?: unknown) => { const r = await space.fetch(new Request(`https://space${path}`, body ? { method: "POST", body: JSON.stringify(body) } : undefined));
+      return { status: r.status, body: await r.json() as Record<string, any> }; };
+    const made = (await call("/shared-projects", { space_id: "s1", title: "Launch", idempotency_key: "k", created_by: "alex" })).body;
+    const as = (actor: string) => `?space_id=s1&actor_id=${actor}`;
+    const invited = (await call(`/shared-projects/${made.id}/invitations${as("alex")}`, { principal_type: "human", principal_id: "sam" })).body;
+    const opens = async () => (await call(`/threads/${made.thread_id}?viewer_id=sam`)).status;
+    const sees = async () => (await opens()) === 200
+      && (await call("/threads?space_id=s1&viewer_id=sam")).body.data.some((t: { id: string }) => t.id === made.thread_id);
+    expect(await sees()).toBe(false);
+    await call(`/shared-projects/${made.id}/memberships/${invited.id}/accept${as("sam")}`, { revision: 1 });
+    const byProject = async () => (await call(`/threads?space_id=s1&viewer_id=sam&project_id=${made.id}`)).body.data.map((t: { id: string }) => t.id);
+    expect(await byProject()).toEqual([made.thread_id]);
+    expect(await opens()).toBe(200);
+    expect(await sees()).toBe(true);
+    await call(`/shared-projects/${made.id}/memberships/${invited.id}/remove${as("alex")}`, { revision: 2 });
+    expect(await sees()).toBe(false);
+  });
+});
