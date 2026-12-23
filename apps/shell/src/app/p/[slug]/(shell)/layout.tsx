@@ -58,6 +58,7 @@ const SIDEBAR_RECENT_PROJECT_THREADS = 15;
 const LIVE_PRIMARY_NAV: LiveNavEntry[] = [
   { key: "dashboard", icon: "grid", label: "Dashboard" },
   { key: "bots", icon: "bot", label: "Bots" },
+  { key: "shared-projects", icon: "folder", label: "Projects" },
   { key: "approvals", icon: "check", label: "Approvals" },
   { key: "sessions", icon: "chat", label: "Sessions" },
   { key: "discover", icon: "compass", label: "Discover" },
@@ -75,6 +76,7 @@ const LIVE_TITLES: Record<string, string> = {
   discover: "Discover",
   threads: "Sessions",
   projects: "Bots",
+  "shared-projects": "Projects",
   new: "New session",
   ...Object.fromEntries(LIVE_WORKSPACE.map((item) => [item.key, item.label])),
 };

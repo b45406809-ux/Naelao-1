@@ -16,6 +16,9 @@ const BOT_PAGE = "app/p/[slug]/(shell)/bots/page.tsx";
 // Empty: D03.W7 removed the recorded debt. Any user-visible "project" copy now fails the regression test.
 const BASELINE: Record<string, number> = {};
 
+// Part 24 (P24.13): shared Projects are a different thing from bots and are called Projects on their own page.
+const SHARED_PROJECT_SURFACE = "app/p/[slug]/(shell)/shared-projects/";
+
 const WORD = /\bprojects?\b/i;
 const JSX_TEXT = />([^<>{}]*)</g;
 const STRING_LITERAL = /"[^"\n]*"|'[^'\n]*'|`[^`\n]*`/g;
@@ -57,6 +60,7 @@ describe("D03.W7 copy lint: 'project' is not user-visible copy", () => {
   it("no shell file gains user-visible 'project' copy beyond its recorded baseline", () => {
     const regressions: string[] = [];
     for (const [file, n] of counts) {
+      if (file.startsWith(SHARED_PROJECT_SURFACE)) continue;
       const allowed = BASELINE[file] ?? 0;
       if (n > allowed) regressions.push(`${file}: ${n} > baseline ${allowed}`);
     }

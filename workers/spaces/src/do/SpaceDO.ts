@@ -10615,7 +10615,18 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         FROM projects p WHERE p.space_id = ? AND p.entity_type = 'shared_project' AND p.status != 'archived'
           AND EXISTS (SELECT 1 FROM shared_project_memberships m WHERE m.project_id = p.id AND m.principal_type = 'human' AND m.principal_id = ? AND m.status = 'active')
         ORDER BY p.created_at DESC LIMIT 200`, spaceId, viewerId) : [];
-    return Response.json({ data: rows, count: rows.length });
+    // What waits for this person: their own invitations, and those for bots they own (including a wider grant asked later).
+    const invitations = viewerId ? queryAll<{ id: string }>(this.ctx.storage.sql as never,
+      `SELECT m.id, m.project_id, p.name AS title, m.principal_type, m.principal_id, b.name AS bot_name, m.status, m.revision,
+          m.requested_preset, m.requested_target, m.accepted_preset
+        FROM shared_project_memberships m JOIN projects p ON p.id = m.project_id AND p.status != 'archived'
+        LEFT JOIN projects b ON m.principal_type = 'bot' AND b.id = m.principal_id AND b.space_id = m.space_id AND b.status = 'active'
+        WHERE m.space_id = ? AND (
+          (m.principal_type = 'human' AND m.principal_id = ? AND m.status = 'pending')
+          OR (m.principal_type = 'bot' AND b.created_by = ? AND (m.status = 'pending'
+            OR (m.status = 'active' AND (m.requested_preset IS NOT m.accepted_preset OR m.requested_target IS NOT m.accepted_target)))))
+        ORDER BY m.created_at DESC LIMIT 100`, spaceId, viewerId, viewerId) : [];
+    return Response.json({ data: rows, count: rows.length, invitations });
   }
 
   private listProjects(params: URLSearchParams): Response {

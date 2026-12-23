@@ -8,7 +8,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const LIB = join(ROOT, "apps/shell/src/lib");
-const DOMAINS = ["core", "auth", "chats", "approvals", "projects", "threads", "spaces", "businesses", "knowledge", "runs", "billing"];
+const DOMAINS = ["core", "auth", "chats", "approvals", "projects", "threads", "spaces", "businesses", "knowledge", "runs", "billing", "shared-projects"];
 
 describe("D22.W7 shell API client split", () => {
   it("has one module per domain and no domain module above 1,500 lines", () => {

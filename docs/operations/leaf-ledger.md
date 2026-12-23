@@ -155,7 +155,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | P24.3 | P24 | 10191 | Membership and authority |  | partial | 2026-12-23: P24.04 membership store and P24.05 invite, accept, decline, remove, leave and lead built and tested (p24-membership). P24.06 run authority (membership, grant, bot owner, thread, preset) built and tested; agents runs do not use it yet. Preset changes, ownership hand-over and suspension on Bot transfer built and tested; invite, accept, widen, narrow and stale-write checked on staging. Shared chats are listed and opened only by current members (a Space admin could list one before; fixed). Runs in shared Projects are refused until P24.07. A removed member also loses the chat session and its messages. Open: P24.06 approvals and revocation of live tickets, P24.07 trusted context in agents runs |
 | P24.4 | P24 | 10228 | Execution and isolation |  | open |  |
 | P24.5 | P24 | 10290 | Workflows, schedules and billing |  | open |  |
-| P24.6 | P24 | 10319 | Product surfaces |  | open |  |
+| P24.6 | P24 | 10319 | Product surfaces |  | partial |  | 2026-12-23: a Projects page in the menu lists shared Projects, creates one, invites people and bots, answers invitations, changes a bot's access, offers ownership, removes and leaves. Ruling: the D03 rule against the word "project" on screen does not cover this page (P24.13 names these Projects) — cost if wrong: rename the page. Open: project canvas (P24.14), a bot's own list of Projects. |
 | P24.7 | P24 | 10341 | Convert existing Groups |  | open |  |
 | P24.8 | P24 | 10369 | Lifecycle and rollout |  | open |  |
 | P24.9 | P24 | 10385 | Required end-to-end evidence |  | open |  |

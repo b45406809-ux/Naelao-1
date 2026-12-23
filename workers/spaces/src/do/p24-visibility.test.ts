@@ -67,7 +67,10 @@ describe("shared Project chat visibility", () => {
     const post = async (path: string, body: unknown) => (await space.fetch(new Request(`https://space${path}`, { method: "POST", body: JSON.stringify(body) }))).json() as Promise<Record<string, string>>;
     const made = await post("/shared-projects", { space_id: "s1", title: "Launch", idempotency_key: "k", created_by: "alex" });
     const invited = await post(`/shared-projects/${made.id}/invitations?space_id=s1&actor_id=alex`, { principal_type: "human", principal_id: "sam" });
+    const waiting = async () => (await (await space.fetch(new Request("https://space/shared-projects?space_id=s1&viewer_id=sam"))).json() as { invitations: Array<{ id: string; title: string }> }).invitations.map((i) => [i.id, i.title]);
+    expect(await waiting()).toEqual([[invited.id, "Launch"]]);
     await post(`/shared-projects/${made.id}/memberships/${invited.id}/accept?space_id=s1&actor_id=sam`, { revision: 1 });
+    expect(await waiting()).toEqual([]);
     await post("/sessions", { id: "s-sam", space_id: "s1", tenant_id: "t", end_user_id: "sam", thread_id: made.thread_id });
     const read = async (suffix: string) => (await space.fetch(new Request(`https://space/sessions/s-sam${suffix}?end_user_id=sam`, { headers: { "x-naelao-user-id": "sam" } }))).status;
     expect([await read(""), await read("/messages")]).toEqual([200, 200]);
