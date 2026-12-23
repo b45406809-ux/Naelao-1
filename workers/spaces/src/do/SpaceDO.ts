@@ -120,7 +120,7 @@ function normalizeBlueprintProjectKnowledgeSelections(blueprint: SpaceBlueprint,
 /** Agent binding for member-created bots; the same default planner the Space bot uses. */
 const DEFAULT_MEMBER_BOT_AGENT_ID = "naelao-agent";
 /** D03.W4: how long a bot ownership offer stays acceptable (see expireStaleBotOwnershipTransfers). */
-const BOT_OWNERSHIP_OFFER_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+const BOT_OWNERSHIP_OFFER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** D04.M1.1 chat kind for a thread being created. Mirrors the migration-190 mapping. */
 function chatKindForNewThread(input: { kind: string; tier: string; systemInternal: number; groupProjectIdsJson: string | null; createdBy: string | null }): "owner" | "group" | "customer" | null {
@@ -11934,7 +11934,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   /** D03.W4: an offer nobody accepts within BOT_OWNERSHIP_OFFER_TTL_MS stops being pending. The row is
    *  closed as 'canceled' with resolved_at (the status CHECK has no 'expired' value; no schema change).
-   *  Ruling: 14 days from created_at — cost if wrong: a recipient who waits longer must get a new offer. */
+   *  Spec D03.M1.2: 7 days from created_at — cost if wrong: a recipient who waits longer must get a new offer. */
   private expireStaleBotOwnershipTransfers(projectId?: string): void {
     const cutoff = new Date(Date.now() - BOT_OWNERSHIP_OFFER_TTL_MS).toISOString();
     const now = new Date().toISOString();

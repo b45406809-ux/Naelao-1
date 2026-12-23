@@ -4,7 +4,7 @@ import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.j
 import { SpaceDO, SPACE_DO_MIGRATIONS } from "./SpaceDO.js";
 
 // D03.W4 (A-D03-M1.2-2, A-D03-M1.2-4): recipient must be a Space member (409), and an offer that
-// nobody accepts within 14 days expires and stops blocking a new offer for the same bot.
+// nobody accepts within 7 days expires and stops blocking a new offer for the same bot.
 function setup() {
   const storage = createDOStorage();
   applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
@@ -30,9 +30,9 @@ describe("bot ownership transfer rules (D03.W4)", () => {
     expect(await response.json()).toMatchObject({ error_code: "recipient_not_in_space" });
   });
 
-  it("expires an unaccepted offer after 14 days: accept is refused and the owner is unchanged", async () => {
+  it("expires an unaccepted offer after 7 days: accept is refused and the owner is unchanged", async () => {
     const { call, storage } = setup();
-    storage.sql.exec("INSERT INTO bot_ownership_transfers(id,space_id,project_id,from_user_id,to_user_id,status,created_at) VALUES('t-old','space-a','bot-a','owner-a','owner-b','pending',?)", daysAgo(15));
+    storage.sql.exec("INSERT INTO bot_ownership_transfers(id,space_id,project_id,from_user_id,to_user_id,status,created_at) VALUES('t-old','space-a','bot-a','owner-a','owner-b','pending',?)", daysAgo(8));
     const accepted = await call("POST", "/bot-ownership-transfers/t-old/accept", { actor_user_id: "owner-b" });
     expect(accepted.status).toBe(409);
     expect(await accepted.json()).toMatchObject({ error_code: "ownership_transfer_expired" });

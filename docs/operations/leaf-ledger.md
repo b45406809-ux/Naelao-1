@@ -129,8 +129,8 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 |---|---|---:|---|---|---|---|
 | D03.W1 | D03 | 1218 | Add `owner_user_id` to `projects` (SpaceDO migration), backfill from `project_members.role='owner'` → `created |  | closed | local |
 | D03.W2 | D03 | 1221 | Owner authority guard |  | closed | local |
-| D03.W3 | D03 | 1223 | Retire `project_members` writes and `visibility` (keep columns read-only one release); remove `/projects/ |  | partial | server side; shell wiring open |
-| D03.W4 | D03 | 1225 | Transfer offer/accept routes + UI |  | partial | server side; shell wiring open |
+| D03.W3 | D03 | 1223 | Retire `project_members` writes and `visibility` (keep columns read-only one release); remove `/projects/ |  | partial | member writes return 410, shell calls none; blocked: making existing public bots private is a destructive data change (needs owner authorization), ACL reads stay until then |
+| D03.W4 | D03 | 1225 | Transfer offer/accept routes + UI |  | partial | routes, DO rules (7-day expiry 2026-12-23), bots-page UI; open: T2 two browsers on staging |
 | D03.W5 | D03 | 1226 | Pause state + banners + scheduler/channel hooks |  | partial | 2026-12-23: admission refuses, chat banner, schedules held and recorded once (not counted as failures), owner channel says paused. Open: configured away text to customers |
 | D03.W6 | D03 | 1227 | Name validation, plan bot-count cap, idempotency key on create |  | partial | server side; shell wiring open |
 | D03.W7 | D03 | 1228 | Bot page split + copy lint ("project" → "bot") |  | open |  |
