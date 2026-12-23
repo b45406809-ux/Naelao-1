@@ -1,4 +1,7 @@
 import { connect } from "cloudflare:sockets";
+import { picturesNote, saveInboundPictures, splitChannelReply } from "../communications/channel-media.js";
+import { readBinaryFile, writeBinaryFile } from "../script-engine/prebuilt/r2-workspace.js";
+import { base64Of } from "../shared/openrouter-media.js";
 import { generateImage } from "../script-engine/image-generate.js";
 import { clipChannelText, handoffFollowUp, runChannelHandoff } from "../communications/channel-handoff.js";
 import { JUDGE_INSTRUCTIONS } from "../script-engine/tool-result-classifier.js";
@@ -10417,6 +10420,18 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }), this.env.PLATFORM_SECRET));
   }
 
+  private async saveChannelPictures(input: { tenantId: string; spaceId: string; userId: string; projectId?: string | undefined; taskId: string }): Promise<string[]> {
+    const bucket = this.env.SCRIPTS_R2!;
+    let env: ScriptEngineEnv | null = null;
+    return saveInboundPictures({ db: this.env.PLATFORM_DB!, tenantId: input.tenantId, spaceId: input.spaceId, taskId: input.taskId },
+      async (key) => (await bucket.get(key))?.arrayBuffer() ?? null,
+      async (path, picture) => {
+        env ??= await this.buildScriptEngineEnv(input.spaceId, "naelao-agent", input.tenantId, input.userId, input.projectId);
+        if (!env) throw new Error("workspace_unavailable");
+        await writeBinaryFile({ env } as import("../script-engine/prebuilt/index.js").PrebuiltOpContext, path, picture.bytes, picture.mimeType);
+      });
+  }
+
   /** One planner run in a channel chat, as the verified person it belongs to. */
   private async runChannelPlanner(input: { tenantId: string; spaceId: string; sessionId: string; userId: string; projectId?: string | undefined; model?: string | undefined; goal: string }): Promise<{ output: string; status: number }> {
     const response = await this.env.AGENTS_WORKER!.fetch(await signInternalRequest(new Request(
@@ -10444,12 +10459,28 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     ), this.env.PLATFORM_SECRET));
   }
 
+  /** A reply's words, then its pictures (Telegram only). True when the provider accepted the words. */
+  private async sendChannelReply(input: { tenantId: string; spaceId: string; userId: string; projectId?: string | undefined; channel: string; to: string; text: string; notificationId: string; threadId?: string }): Promise<boolean> {
+    const reply = splitChannelReply(input.text);
+    const words = reply.text || (input.channel === "telegram" && reply.pictures.length ? "" : input.text);
+    const sent = words ? await this.sendChannelText({ ...input, text: clipChannelText(words) }) : true;
+    if (input.channel !== "telegram" || !reply.pictures.length) return sent;
+    const env = await this.buildScriptEngineEnv(input.spaceId, "naelao-agent", input.tenantId, input.userId, input.projectId);
+    for (const [index, picture] of reply.pictures.entries()) {
+      const bytes = env ? await readBinaryFile({ env } as import("../script-engine/prebuilt/index.js").PrebuiltOpContext, picture.path, 5 * 1024 * 1024).catch(() => null) : null;
+      if (!bytes) continue;
+      await this.sendChannelText({ ...input, text: picture.caption || "Picture", notificationId: `${input.notificationId}:picture:${index}`,
+        photo: { base64: base64Of(new Uint8Array(bytes)), filename: picture.path.split("/").pop()! } });
+    }
+    return sent;
+  }
+
   /** True when the provider accepted it. */
-  private async sendChannelText(input: { tenantId: string; spaceId: string; channel: string; to: string; text: string; notificationId: string; threadId?: string }): Promise<boolean> {
+  private async sendChannelText(input: { tenantId: string; spaceId: string; channel: string; to: string; text: string; notificationId: string; threadId?: string; photo?: { base64: string; filename: string } }): Promise<boolean> {
     const response = await this.env.NOTIFICATIONS_WORKER!.fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId },
       body: JSON.stringify({ channel: input.channel, space_id: input.spaceId, to: input.to, body: input.text,
-        notification_id: input.notificationId, ...(input.threadId ? { message_thread_id: input.threadId } : {}) }),
+        notification_id: input.notificationId, ...(input.threadId ? { message_thread_id: input.threadId } : {}), ...(input.photo ? { photo: input.photo } : {}) }),
     }), this.env.PLATFORM_SECRET));
     const result = await response.json<{ delivered?: boolean }>().catch(() => ({} as { delivered?: boolean }));
     return response.ok && result.delivered !== false;
@@ -10468,7 +10499,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (body.sourceSessionId) await this.ctx.storage.put(`handoff-source:${sessionId}`, { id: body.sourceSessionId, at: Date.now() });
     this.ctx.waitUntil(runChannelHandoff({
       run: (goal) => this.runChannelPlanner({ tenantId, spaceId: body.spaceId, sessionId, userId: body.userId, projectId: body.projectId, goal }),
-      send: (text) => this.sendChannelText({ tenantId, spaceId: body.spaceId, channel: body.channel, to: body.contact, text, notificationId: `assistant-event:${body.eventId}` }),
+      send: (text) => this.sendChannelReply({ tenantId, userId: body.userId, projectId: body.projectId, spaceId: body.spaceId, channel: body.channel, to: body.contact, text, notificationId: `assistant-event:${body.eventId}` }),
       record: async (text) => { await this.appendChannelMessage({ tenantId, spaceId: body.spaceId, sessionId, userId: body.userId, role: "assistant", content: text, clientMessageId: `handoff:${body.eventId}` }); },
       finish: async (status) => {
         await this.env.PLATFORM_DB!.prepare("UPDATE assistant_delivery_receipts SET status=?,channel=? WHERE identity_id=? AND user_id=? AND event_id=?")
@@ -10721,20 +10752,22 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
       this.ctx.waitUntil((async () => {
         if (!await memberRouteStillCurrent()) return;
-        const saved = await this.appendChannelMessage({ tenantId, spaceId, sessionId, userId: verifiedChannelMemberId!, role: "user", content: norm.text.slice(0, 8000), clientMessageId: `${norm.channel}:${norm.external_id}` });
+        const saved = await this.appendChannelMessage({ tenantId, spaceId, sessionId, userId: verifiedChannelMemberId!, role: "user", content: norm.text.slice(0, 8000) || "(sent a file)", clientMessageId: `${norm.channel}:${norm.external_id}` });
         if(!saved.ok)throw new Error("assistant_channel_transcript_unavailable");
         if (!await memberRouteStillCurrent()) return;
+        const pictures = this.env.PLATFORM_DB && this.env.SCRIPTS_R2 ? await this.saveChannelPictures({ tenantId, spaceId, userId: verifiedChannelMemberId!, projectId, taskId: norm.external_id })
+          .catch((error) => { console.error("[channels] pictures not saved:", error instanceof Error ? error.message : String(error)); return []; }) : [];
         const source = await this.ctx.storage.get<{ id: string; at: number }>(`handoff-source:${sessionId}`);
         const run = await this.runChannelPlanner({ tenantId, spaceId, sessionId, userId: verifiedChannelMemberId!, projectId, model: body.model,
           goal: `The person sent this on ${norm.channel}: ${norm.text.slice(0, 8_000)}\n\nYour final answer is delivered to them there exactly as written. Write only the reply to them, and do not send it with a tool.`
-            + (source && Date.now() - source.at < 86_400_000 ? handoffFollowUp(source.id) : "") });
+            + picturesNote(pictures) + (source && Date.now() - source.at < 86_400_000 ? handoffFollowUp(source.id) : "") });
         const reply = run.output.trim() && moderateOutboundText(run.output).allowed
-          ? clipChannelText(run.output)
+          ? run.output
           : run.status === 402
             ? "Your workspace has reached its plan's usage limit, so I can't answer until it resets or the plan is upgraded."
             : "I couldn't complete that response just now. Please continue in the Naelao app or try again shortly.";
         if (!await memberRouteStillCurrent()) return;
-        await this.sendChannelText({ tenantId, spaceId, channel: norm.channel, to: norm.recipient_id ?? norm.channel_user_id, text: reply,
+        await this.sendChannelReply({ tenantId, spaceId, userId: verifiedChannelMemberId!, projectId, channel: norm.channel, to: norm.recipient_id ?? norm.channel_user_id, text: reply,
           notificationId: await nextNotificationId(),
           ...(norm.thread_id && /^\d{1,20}$/.test(norm.thread_id) ? { threadId: norm.thread_id } : {}) });
       })().catch(error => console.error(`[channels] internal planner dispatch failed channel=${norm.channel}:`, error instanceof Error ? error.message : String(error))));

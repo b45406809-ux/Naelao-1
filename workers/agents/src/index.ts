@@ -9598,6 +9598,12 @@ function botTelegramPorts(env: AgentsEnv, requestIdValue: string): BotTelegramPo
     storeToken: async (scope, name, value) => (await storeConnectorCredential(env, { tenantId: scope.tenantId, spaceId: scope.spaceId, userId: scope.userId, name, value, description: "Telegram bot token" })).ok,
     readToken: (tenantId, spaceId, name) => resolveConnectorCredential(env, tenantId, spaceId, name),
     deleteToken: (tenantId, spaceId, name) => deleteConnectorCredentialByName(env, tenantId, spaceId, name),
+    storeMedia: async (tenantId, spaceId, raw, botToken) => {
+      const taskId = getAdapter("telegram")!.normalizeInbound(raw)?.external_id;
+      if (!taskId || !env.SCRIPTS_R2) return;
+      const files = await downloadTelegramAttachments(raw, { botToken });
+      if (files.length) await storeChannelAttachments({ db: env.PLATFORM_DB, bucket: env.SCRIPTS_R2, platformSecret: env.PLATFORM_SECRET, tenantId, spaceId, taskId, channel: "telegram", files });
+    },
     forward: async (tenantId, spaceId, body) => {
       const stub = await getAgentDOForSpace(env, tenantId, spaceId, "naelao-agent", requestIdValue);
       const response = await stub.fetch(await upgradeInternalRequest(new Request("http://agent-do/channels/telegram/inbound", {

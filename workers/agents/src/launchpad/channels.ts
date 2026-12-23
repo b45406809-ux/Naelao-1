@@ -271,7 +271,8 @@ const telegramAdapter: ChannelAdapter = {
     }
     const message = raw["message"] as Record<string, unknown> | undefined;
     if (!message) return null;
-    const text = typeof message["text"] === "string" ? message["text"] : "";
+    // A picture or file carries its words as a caption.
+    const text = typeof message["text"] === "string" ? message["text"] : typeof message["caption"] === "string" ? message["caption"] : "";
     const hasMedia = (Array.isArray(message["photo"]) && message["photo"].length > 0) || ["document", "audio", "voice", "video", "animation", "video_note", "sticker"]
       .some((kind) => message[kind] && typeof message[kind] === "object");
     if (!text.trim() && !hasMedia) return null;

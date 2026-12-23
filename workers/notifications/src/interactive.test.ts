@@ -76,6 +76,25 @@ describe("interactive mobile approval delivery", () => {
     expect(outbound).not.toHaveBeenCalled();
   });
 
+  it("sends a picture to Telegram as a photo with its caption", async () => {
+    const outbound = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe("https://api.telegram.org/bottelegram-test/sendPhoto");
+      const form = init?.body as FormData;
+      expect(form.get("chat_id")).toBe("42");
+      expect(form.get("caption")).toBe("a cat");
+      expect((form.get("photo") as unknown as Blob).size).toBe(300 * 1024);
+      return Response.json({ ok: true, result: { message_id: 7 } });
+    });
+    vi.stubGlobal("fetch", outbound);
+    const response = await worker.fetch!(new Request("https://notifications/internal/notify", {
+      method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant" },
+      body: JSON.stringify({ channel: "telegram", to: "42", message: "a cat", space_id: "s", notification_id: "picture-1", photo: { base64: btoa("x".repeat(300 * 1024)), filename: "cat.png" } }),
+    }), env(), {} as ExecutionContext);
+    const reply = await response.json();
+    expect(reply).toMatchObject({ delivered: true });
+    expect(outbound).toHaveBeenCalledOnce();
+  });
+
   it("blocks synchronous delivery for suspended tenants", async () => {
     const outbound = vi.fn();
     vi.stubGlobal("fetch", outbound);

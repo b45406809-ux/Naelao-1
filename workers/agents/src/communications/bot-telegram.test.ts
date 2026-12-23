@@ -83,6 +83,18 @@ describe("one Telegram bot per Naelao bot", () => {
     expect(busy.vault.size).toBe(0);
   });
 
+  it("keeps a picture sent to the bot before passing the message on", async () => {
+    const f = setup();
+    const storeMedia = vi.fn(async () => {});
+    f.ports.storeMedia = storeMedia;
+    const connected = await connectBotTelegram(f.ports, scope, TOKEN);
+    await f.update(`/start ${code(connected)}`);
+    const raw = { message: { chat: { id: 42, type: "private" }, message_id: 5, caption: "what is this", photo: [{ file_id: "f" }] } };
+    await receiveBotTelegram(f.ports, "s", "123456", f.secret(), raw);
+    expect(storeMedia).toHaveBeenCalledWith("t", "s", raw, TOKEN);
+    expect(f.ports.forward).toHaveBeenCalledOnce();
+  });
+
   it("disconnecting removes the pairing, the token and the way in", async () => {
     const f = setup();
     const connected = await connectBotTelegram(f.ports, scope, TOKEN);

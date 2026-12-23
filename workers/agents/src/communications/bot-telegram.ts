@@ -10,6 +10,8 @@ export interface BotTelegramPorts {
   readToken(tenantId: string, spaceId: string, name: string): Promise<string | null>;
   deleteToken(tenantId: string, spaceId: string, name: string): Promise<boolean>;
   forward(tenantId: string, spaceId: string, body: Record<string, unknown>): Promise<void>;
+  /** Keeps what was sent with a message as that message's attachments. */
+  storeMedia?(tenantId: string, spaceId: string, raw: Record<string, unknown>, botToken: string): Promise<void>;
   fetch?: typeof fetch;
   now?: () => number;
 }
@@ -148,6 +150,12 @@ export async function receiveBotTelegram(
   if (!paired) {
     await reply("This bot is private.");
     return { status: 200, body: { ok: true, skipped: true } };
+  }
+  const media = message as Record<string, unknown>;
+  if (ports.storeMedia && (media["photo"] || media["document"])) {
+    const token = await ports.readToken(row.tenant_id, row.space_id, row.credential_name);
+    // A file that cannot be kept must not cost the person their message.
+    if (token) await ports.storeMedia(row.tenant_id, row.space_id, raw, token).catch((error) => console.warn("[channels] bot media not stored:", error instanceof Error ? error.message : String(error)));
   }
   await ports.forward(row.tenant_id, row.space_id, { raw, spaceId: row.space_id, tenantId: row.tenant_id, projectId: row.project_id, telegramBotId: botId, allowExecutiveRouting: true, apiKey: "" });
   return { status: 200, body: { ok: true } };

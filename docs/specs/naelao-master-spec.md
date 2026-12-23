@@ -5283,7 +5283,7 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
   Turning a bot's channel off removes its webhook, its pairings and, on disconnect, its stored token.
 - *Built* (2026-12-23): project bots. A card on the bot's Channels tab; `communications/bot-telegram.ts`, migration 0360,
   pairings stored as `<bot id>:<chat id>` so the two old tables are unchanged. The Space bot stays on Naelao's platform
-  bot. Text only until D12.M6.1. Staging check open (needs a second BotFather token).
+  bot. Pictures: D12.M6.1. Staging check open (needs a second BotFather token).
 - *Code*: additive schema keyed by bot (no destructive migration of the two tables); `claimPairedChannel`,
   `platform-inbound` routing, `ChannelConnect.tsx`; finding 3 (media token) is part of this.
 - *Tests*: T0 two bots, one person → two sessions, each reply sent with its own token; T0 a token already used by another
@@ -5327,6 +5327,13 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
   from the catalog's input and output modalities; D12.M6 for channel media.
 - *Tests*: T0 ui.render of a workspace picture shows it, another Space's file is refused; T0 a text-only model gets the
   tool, an image model uses its own output; T2 "make me a picture and show it" on staging, in the app and on Telegram.
+- *Built (2026-12-23)*: `ui.render` image (workspace paths only, never a web address, so a model cannot leak what it
+  read through a picture URL); `image.view` (a model without image input falls back to one that has it);
+  `image.generate` (FLUX.3 Klein through OpenRouter, at most $0.02 held per call, the provider's cost charged);
+  Telegram replies send pictures as photos, and pictures sent to the bot are saved under `inbox/` with their caption.
+- *Open*: the staging check; a model that produces images itself does not yet use its own output; no price receipt id
+  is documented for the images endpoint, so a call without one keeps the held maximum; files other than pictures on
+  channels; pictures on WhatsApp, Slack and Discord replies.
 
 **D12.3 Competitors and inspirations**
 
