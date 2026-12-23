@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+import { applyMigrations, type SqlStorage } from "@naelao/db";
+import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
+import { SpaceDO, SPACE_DO_MIGRATIONS } from "./SpaceDO.js";
+
+// P24.03: an empty shared Project has a human owner and a chat, and no Bot route can address it.
+describe("P24.03 shared Projects", () => {
+  it("creates once per key, lists only to its people, survives restart and is invisible to Bot routes", async () => {
+    const storage = createDOStorage();
+    applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
+    const make = () => new SpaceDO({ storage } as never, { PLATFORM_SECRET: "p24" } as never);
+    let space = make();
+    const create = (body: unknown) => space.fetch(new Request("https://space/shared-projects", { method: "POST", body: JSON.stringify(body) }));
+    const input = { space_id: "s1", title: "Launch", idempotency_key: "k1", created_by: "u1" };
+    const first = await create(input);
+    expect(first.status).toBe(201);
+    const made = await first.json() as { id: string; thread_id: string };
+    expect(await (await create(input)).json()).toMatchObject({ id: made.id, thread_id: made.thread_id, created: false });
+    expect((await create({ ...input, title: "Other" })).status).toBe(409);
+
+    space = make();
+    const list = async (viewer: string) => (await (await space.fetch(new Request(`https://space/shared-projects?space_id=s1&viewer_id=${viewer}`))).json() as { data: unknown[] }).data;
+    expect(await list("u1")).toMatchObject([{ id: made.id, title: "Launch", thread_id: made.thread_id }]);
+    expect(await list("u2")).toEqual([]);
+    const bots = await (await space.fetch(new Request("https://space/projects?space_id=s1&viewer_id=u1"))).json() as { data: unknown[] };
+    expect(bots.data).toEqual([]);
+    expect((await space.fetch(new Request(`https://space/projects/${made.id}?viewer_id=u1`))).status).toBe(404);
+  });
+});

@@ -7727,6 +7727,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "POST" && url.pathname === "/projects/space-bot") {
         return this.ensureSpaceBot(request);
       }
+      // Part 24: shared Projects live in the same registry but have no Bot, so no Bot route may address one.
+      const sharedGuardMatch = url.pathname.match(/^\/projects\/([^/]+)(?:\/|$)/);
+      if (sharedGuardMatch?.[1] && queryOne(this.ctx.storage.sql as never,
+        "SELECT 1 AS shared FROM projects WHERE id = ? AND entity_type = 'shared_project'", sharedGuardMatch[1])) {
+        return Response.json({ error_code: "not_found", message: "Project not found" }, { status: 404 });
+      }
+      if (url.pathname === "/shared-projects" && method === "GET") return this.listSharedProjects(url.searchParams);
+      if (url.pathname === "/shared-projects" && method === "POST") return this.createSharedProject(request);
       // POST /projects — create a project (idempotent on (space_id, name))
       if (method === "POST" && url.pathname === "/projects") {
         return this.createProject(request);
@@ -10459,6 +10467,50 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   // or the space's own owner/admin (checkCrossSpace's existing owner-override precedent) —
   // 'public' projects (and every project, when no viewer_id is given — internal/legacy callers
   // that predate visibility) are unaffected.
+  /** P24.03: a shared Project with a human owner, its membership and its first chat, and no Bot. The ids come
+   *  from the owner and their key, so a retry returns the same Project. */
+  private async createSharedProject(request: Request): Promise<Response> {
+    const body = await request.json<{ space_id?: string; title?: string; idempotency_key?: string; created_by?: string }>()
+      .catch(() => ({} as { space_id?: string; title?: string; idempotency_key?: string; created_by?: string }));
+    const spaceId = body.space_id ?? "", owner = body.created_by ?? "";
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    const key = body.idempotency_key ?? "";
+    if (!spaceId || !owner || !title || title.length > 120 || typeof key !== "string" || !key || key.length > 128) {
+      return Response.json({ error_code: "invalid_shared_project" }, { status: 400 });
+    }
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([spaceId, owner, key]))));
+    const hex = [...digest.slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    const id = `shp_${hex}`, threadId = `shpt_${hex}`;
+    const sql = this.ctx.storage.sql as never;
+    const outcome = this.ctx.storage.transactionSync((): "created" | "existing" | "changed" | "name_taken" => {
+      const existing = queryOne<{ name: string }>(sql, "SELECT name FROM projects WHERE id = ? AND entity_type = 'shared_project'", id);
+      if (existing) return existing.name === title ? "existing" : "changed";
+      if (queryOne(sql, "SELECT 1 AS taken FROM projects WHERE space_id = ? AND name = ?", spaceId, title)) return "name_taken";
+      const now = new Date().toISOString();
+      execute(sql, `INSERT INTO projects (id, space_id, name, description, status, kind, created_at, visibility, created_by, entity_type)
+        VALUES (?, ?, ?, '', 'active', 'DualPane', ?, 'private', ?, 'shared_project')`, id, spaceId, title, now, owner);
+      execute(sql, "INSERT INTO project_members (project_id, user_id, role, added_at) VALUES (?, ?, 'owner', ?)", id, owner, now);
+      execute(sql, `INSERT INTO threads (id, space_id, user_id, project_id, title, status, thread_kind, created_at, updated_at, thread_tier, created_by, system_internal)
+        VALUES (?, ?, ?, ?, 'Project chat', 'active', 'primary', ?, ?, 'tier_2_task', ?, 0)`, threadId, spaceId, owner, id, now, now, owner);
+      return "created";
+    });
+    if (outcome === "changed") return Response.json({ error_code: "idempotency_conflict" }, { status: 409 });
+    if (outcome === "name_taken") return Response.json({ error_code: "name_taken", message: "That name is already used in this Space." }, { status: 409 });
+    return Response.json({ id, title, thread_id: threadId, created: outcome === "created" }, { status: outcome === "created" ? 201 : 200 });
+  }
+
+  private listSharedProjects(params: URLSearchParams): Response {
+    const spaceId = params.get("space_id") ?? "", viewerId = params.get("viewer_id") ?? "";
+    const rows = viewerId ? queryAll<{ id: string; title: string; status: string; created_by: string; created_at: string; thread_id: string | null }>(
+      this.ctx.storage.sql as never,
+      `SELECT p.id, p.name AS title, p.status, p.created_by, p.created_at,
+          (SELECT t.id FROM threads t WHERE t.project_id = p.id AND t.thread_kind = 'primary' ORDER BY t.created_at LIMIT 1) AS thread_id
+        FROM projects p WHERE p.space_id = ? AND p.entity_type = 'shared_project' AND p.status != 'archived'
+          AND (p.created_by = ? OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ?))
+        ORDER BY p.created_at DESC LIMIT 200`, spaceId, viewerId, viewerId) : [];
+    return Response.json({ data: rows, count: rows.length });
+  }
+
   private listProjects(params: URLSearchParams): Response {
     const spaceId = params.get("space_id") ?? "";
     const subspaceId = params.get("subspace_id");
@@ -10502,7 +10554,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // subthreads alike) now takes precedence over created_at, so a project an assistant just
       // consulted an agent about really does come back to the top, not just one a human typed in.
       `SELECT id, space_id, subspace_id, name, description, status, default_agent_id, max_threads, allowed_agent_ids, visibility, created_by, created_at, last_activity_at, kind, is_singleton_kind, template_mode, viewport_config, role, avatar_key
-       FROM projects WHERE space_id = ? AND (? = 1 OR status != 'archived') AND (
+       FROM projects WHERE space_id = ? AND entity_type = 'bot' AND (? = 1 OR status != 'archived') AND (
          (? IS NULL AND subspace_id IS NULL) OR
          (? IS NOT NULL AND EXISTS (SELECT 1 FROM project_subspaces ps WHERE ps.project_id=projects.id AND ps.subspace_id=?))
        ) ORDER BY (COALESCE(role, '') = 'space') DESC, COALESCE(last_activity_at, created_at) DESC`,

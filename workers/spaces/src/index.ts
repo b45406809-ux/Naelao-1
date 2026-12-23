@@ -7699,6 +7699,25 @@ app.on(["GET", "POST"], "/spaces/:spaceId/space-bot", async (c) => {
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 
+// Part 24 (P24.03): shared Projects have their own collection; the owner is always the signed-in caller.
+app.use("/spaces/:spaceId/shared-projects", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use("/spaces/:spaceId/shared-projects", requireSpaceMembership({ GET: "member", POST: "member" }));
+app.on(["GET", "POST"], "/spaces/:spaceId/shared-projects", async (c) => {
+  const spaceId = c.req.param("spaceId");
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  if (c.req.method === "GET") {
+    const list = await forwardToSpaceDO(stub, `/shared-projects?space_id=${encodeURIComponent(spaceId)}&viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
+    return new Response(list.body, { status: list.status, headers: { "content-type": "application/json" } });
+  }
+  const body = await c.req.json<{ title?: unknown; idempotency_key?: unknown }>().catch(() => ({} as { title?: unknown; idempotency_key?: unknown }));
+  const res = await forwardToSpaceDO(stub, "/shared-projects", "POST",
+    JSON.stringify({ title: body.title, idempotency_key: body.idempotency_key, space_id: spaceId, created_by: identity.userId }));
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+
 app.post("/spaces/:spaceId/projects", async (c) => {
   const spaceId = c.req.param("spaceId");
   const identity = getCallerIdentity(c);
