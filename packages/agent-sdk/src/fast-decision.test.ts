@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { DECISION_MODEL, DECIDER_MODEL, deterministicChoice, deterministicNoul, deterministicScore, resolveDecisionModel, SystemOneDecisionClient, decisionTokenBound } from "./fast-decision.js";
+import { DECISION_MODEL, DECIDER_MODEL, deterministicChoice, deterministicNoul, deterministicScore, resolveDecisionModel, SystemOneDecisionClient, decisionTokenBound, servesRequestedModel } from "./fast-decision.js";
 
 describe("typed fast decisions", () => {
   it("reserves before a billed decision and settles actual usage", async () => {
@@ -423,5 +423,23 @@ describe("decision token bound", () => {
   it("fits a real decision inside what is left of a nearly used plan", () => {
     expect(decisionTokenBound(4_100)).toBe(12_292);
     expect(decisionTokenBound(64_000)).toBeGreaterThanOrEqual(64_000);
+  });
+});
+
+describe("dated model snapshots", () => {
+  it("counts as the requested model, and nothing else does", () => {
+    expect(servesRequestedModel("typesafe/jev-1.16-20261216", "typesafe/jev-1.16")).toBe(true);
+    for (const other of ["typesafe/jev-1.16-mini", "typesafe/jev-1.17", "typesafe/jev-1.16-2026121", undefined])
+      expect(servesRequestedModel(other, "typesafe/jev-1.16")).toBe(false);
+  });
+  it("settles a billed decision answered with the snapshot name", async () => {
+    const settle = vi.fn(async () => {});
+    const client = new SystemOneDecisionClient({
+      apiKey: "k", billing: { reserve: async () => "r1", settle },
+      fetch: (async () => Response.json({ id: "gen-dec-1-abc", model: "typesafe/jev-1.16-20261216",
+        answers: { decision: { type: "noul", noul: 0.04 } }, usage: { input_tokens: 277, output_tokens: 20, cost: 0.000005817 } })) as never,
+    });
+    await client.noul({ state: { d: "hi" }, instructions: "Is this empty?" });
+    expect(settle).toHaveBeenCalledWith("r1", expect.objectContaining({ status: "confirmed", generationId: "gen-dec-1-abc" }));
   });
 });

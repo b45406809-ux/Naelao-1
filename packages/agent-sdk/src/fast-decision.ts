@@ -264,6 +264,10 @@ function usage(value: unknown): { inputTokens: number; outputTokens: number; cos
   return { inputTokens: raw!.input_tokens as number, outputTokens: raw!.output_tokens as number, ...(costUsd !== undefined ? { costUsd } : {}) };
 }
 
+/** OpenRouter answers a model slug with its dated snapshot (`typesafe/jev-1.16-20261216`). */
+export function servesRequestedModel(served: unknown, requested: string): boolean {
+  return typeof served === "string" && (served === requested || (served.startsWith(`${requested}-`) && /^\d{8}$/.test(served.slice(requested.length + 1))));
+}
 const OPENROUTER_GENERATION_ID = /^gen-[A-Za-z0-9-]{1,124}$/;
 
 /** Strict client for Naelao's approved decision models through OpenRouter's Decisions API. */
@@ -371,12 +375,12 @@ export class SystemOneDecisionClient implements FastDecisionGateway {
     }
     const payload = await readBoundedDecisionJson(response, signal) as Partial<SystemOneResponse>;
     const actualUsage = usage(payload.usage);
-    if (typeof payload.id === "string" && OPENROUTER_GENERATION_ID.test(payload.id) && payload.model === model) {
+    if (typeof payload.id === "string" && OPENROUTER_GENERATION_ID.test(payload.id) && servesRequestedModel(payload.model, model)) {
       providerGenerationId = payload.id;
       if (actualUsage.costUsd !== undefined) providerReceipt = { generationId: payload.id, inputTokens: actualUsage.inputTokens, outputTokens: actualUsage.outputTokens, costUsd: actualUsage.costUsd };
     }
     if (typeof payload.model !== "string" || !payload.answers || typeof payload.answers !== "object") throw new Error("system_one_invalid_response");
-    if (this.billing && payload.model !== model) throw new Error("system_one_billing_model_mismatch");
+    if (this.billing && !servesRequestedModel(payload.model, model)) throw new Error("system_one_billing_model_mismatch");
     if (this.billing && !providerReceipt) throw new Error("system_one_generation_receipt_missing");
     const answer = payload.answers["decision"];
     if (!answer || typeof answer !== "object") throw new Error("system_one_missing_answer");
@@ -406,11 +410,11 @@ export class SystemOneDecisionClient implements FastDecisionGateway {
     }
     const raw = await readBoundedDecisionJson(response, signal) as { id?: string; answers?: Record<string, unknown>; model?: string; usage?: unknown };
     const usageMeta = raw.usage === undefined ? {} : { usage: usage(raw.usage) };
-    if (typeof raw.id === "string" && OPENROUTER_GENERATION_ID.test(raw.id) && raw.model === model) {
+    if (typeof raw.id === "string" && OPENROUTER_GENERATION_ID.test(raw.id) && servesRequestedModel(raw.model, model)) {
       providerGenerationId = raw.id;
       if (usageMeta.usage?.costUsd !== undefined) providerReceipt = { generationId: raw.id, inputTokens: usageMeta.usage.inputTokens, outputTokens: usageMeta.usage.outputTokens, costUsd: usageMeta.usage.costUsd };
     }
-    if (this.billing && raw.model !== model) throw new Error("system_one_billing_model_mismatch");
+    if (this.billing && !servesRequestedModel(raw.model, model)) throw new Error("system_one_billing_model_mismatch");
     if (this.billing && !providerReceipt) throw new Error("system_one_generation_receipt_missing");
     if (!raw.answers || typeof raw.answers !== "object") throw new Error("system_one_invalid_response");
     const answers: Record<string, SystemOneAnswer> = {};

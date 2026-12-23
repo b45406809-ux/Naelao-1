@@ -1,3 +1,4 @@
+import { servesRequestedModel } from "@naelao/agent-sdk";
 import { chargeMicrosFromProviderCost } from "@naelao/billing-core";
 
 export interface OpenRouterGenerationExpectation {
@@ -33,7 +34,7 @@ export function verifyOpenRouterGenerationUsage(value: unknown, expected: OpenRo
   const costUsd = data.total_cost;
   const createdAt = typeof data.created_at === "string" ? Date.parse(data.created_at) : Number.NaN;
   if (typeof generationId !== "string" || !GENERATION_ID.test(generationId) || generationId !== expected.generationId ||
-      typeof model !== "string" || model !== expected.model ||
+      !servesRequestedModel(model, expected.model) ||
       !Number.isSafeInteger(inputTokens) || (inputTokens as number) < 0 ||
       !Number.isSafeInteger(outputTokens) || (outputTokens as number) < 0 ||
       typeof costUsd !== "number" || !Number.isFinite(costUsd) || costUsd < 0 || !Number.isSafeInteger(Math.ceil(costUsd * 10_000)) ||
@@ -43,7 +44,7 @@ export function verifyOpenRouterGenerationUsage(value: unknown, expected: OpenRo
   const chargeMicros = chargeMicrosFromProviderCost(costUsd as number);
   if (!Number.isSafeInteger(tokens) || tokens > expected.maxTokens || credits > expected.maxCredits ||
       (expected.maxChargeMicros !== undefined && (!Number.isSafeInteger(expected.maxChargeMicros) || expected.maxChargeMicros < 1 || chargeMicros > expected.maxChargeMicros))) return null;
-  return { generationId, model, inputTokens: inputTokens as number, outputTokens: outputTokens as number, costUsd: costUsd as number, createdAt };
+  return { generationId, model: expected.model, inputTokens: inputTokens as number, outputTokens: outputTokens as number, costUsd: costUsd as number, createdAt };
 }
 
 export function retryDelayMs(retryAfter: string | null, attempt: number, now = Date.now()): number {
