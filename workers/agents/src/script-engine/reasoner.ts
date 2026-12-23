@@ -1074,7 +1074,7 @@ export class GatewayReasoner implements Reasoner {
     }
   }
 
-  private readonly seenVisionSteps = new WeakSet<object>();
+  private readonly visionShows = new WeakMap<object, number>();
   /** Set for exactly one nested decide() call: the unusable reply being repaired. */
   private pendingRepair: string | undefined;
 
@@ -1113,8 +1113,11 @@ export class GatewayReasoner implements Reasoner {
     const perception = preparePerception(input.priorSteps ?? []);
     const visionStep = input.priorSteps?.slice().reverse().find(step => step.name !== "system_one.loop_evaluation");
     if (perception.imageUrl && visionStep) {
-      if (this.seenVisionSteps.has(visionStep)) delete perception.imageUrl;
-      else this.seenVisionSteps.add(visionStep);
+      // A turn can be asked again before the bot does anything new (a refused answer, a smaller context). Dropping the
+      // picture then made it open the same one over and over. Kept while it is still the last thing done, three times at most.
+      const shows = this.visionShows.get(visionStep) ?? 0;
+      if (shows >= 3) delete perception.imageUrl;
+      else this.visionShows.set(visionStep, shows + 1);
     }
     let userContent = JSON.stringify({
       // Who this agent is, repeated into the payload the model is answering about.

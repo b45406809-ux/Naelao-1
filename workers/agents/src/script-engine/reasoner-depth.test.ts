@@ -279,6 +279,19 @@ describe("dynamic OpenRouter modality admission", () => {
     model, ...(openRouterCapabilityEvidence ? { openRouterCapabilityEvidence } : {}), reserveInferenceCost, fetcher,
   });
 
+  it("keeps the picture while the bot has done nothing since looking, for but not for ever", async () => {
+    const bodies: string[] = [];
+    const fetcher = vi.fn(async (_url: unknown, init?: RequestInit) => { bodies.push(String(init?.body)); return Response.json({ choices: [] }); }) as never;
+    const reasoner = new GatewayReasoner(deps(evidence(["text", "image"]), async () => true, "openrouter/vendor/model", fetcher));
+    const sent: boolean[] = [];
+    for (let turn = 0; turn < 5; turn++) {
+      bodies.length = 0;
+      await reasoner.decide(imageTurn);
+      sent.push(bodies.some((body) => body.includes("data:image/png;base64,aGVsbG8=")));
+    }
+    expect([sent[0], sent[1], sent[4]]).toEqual([true, true, false]);
+  });
+
   it("refuses a missing capability card before reservation or provider dispatch", async () => {
     const reserve = vi.fn(async () => true);
     const fetcher = vi.fn(async () => Response.json({ choices: [] }));
