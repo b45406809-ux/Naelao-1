@@ -145,6 +145,14 @@ export const OPENROUTER_DECISIONS_ENDPOINT = "https://openrouter.ai/api/alpha/de
 export const DECIDER_MODEL = "perplexity/pplx-decider-v1.2";
 /** Owner rule (CLAUDE.md): no Cloudflare models. Decisions run on TypeSafe Jev through the OpenRouter Decisions API. */
 export const DECISION_MODEL = "typesafe/jev-1.16";
+
+/** Tokens to set aside for one billed decision call. The request's bytes bound its input tokens; the rest
+ *  covers the provider's framing and the answers (a yes/no question used 20 output tokens, 2026-12-23).
+ *  It used to be the 1 MiB response ceiling, so a free plan refused every decision long before its limit.
+ *  A receipt above this bound is not settled and stays uncertain for reconciliation. */
+export function decisionTokenBound(requestBytes: number): number {
+  return Math.ceil(requestBytes) + 8_192;
+}
 /** Estimated token budgets leave room for instructions, question schemas, and provider variation. */
 export const DECISION_MAX_ESTIMATED_TOKENS = 16_000;
 export const DECIDER_MAX_ESTIMATED_TOKENS = 200_000;

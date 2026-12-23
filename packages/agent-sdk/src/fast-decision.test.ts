@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { DECISION_MODEL, DECIDER_MODEL, deterministicChoice, deterministicNoul, deterministicScore, resolveDecisionModel, SystemOneDecisionClient } from "./fast-decision.js";
+import { DECISION_MODEL, DECIDER_MODEL, deterministicChoice, deterministicNoul, deterministicScore, resolveDecisionModel, SystemOneDecisionClient, decisionTokenBound } from "./fast-decision.js";
 
 describe("typed fast decisions", () => {
   it("reserves before a billed decision and settles actual usage", async () => {
@@ -416,5 +416,12 @@ describe("typed fast decisions", () => {
   it("rejects malformed probability distributions", async () => {
     const client = new SystemOneDecisionClient({ fetch: vi.fn(async () => Response.json({ model: "perplexity/pplx-decider-v1.2", answers: { decision: { type: "choice", choice: "isolate", probabilities: { isolate: 0.9, container: 0.9 }, confidence: 0.9 } }, usage: { input_tokens: 1, output_tokens: 1 } })) as typeof fetch, maxRetries: 0 });
     await expect(client.choice({ state: "echo ok", instructions: "Choose", criteria: { isolate: null, container: null }, policyCode: "test" })).rejects.toThrow("system_one_invalid_probability_sum");
+  });
+});
+
+describe("decision token bound", () => {
+  it("fits a real decision inside what is left of a nearly used plan", () => {
+    expect(decisionTokenBound(4_100)).toBe(12_292);
+    expect(decisionTokenBound(64_000)).toBeGreaterThanOrEqual(64_000);
   });
 });
