@@ -42,7 +42,9 @@ async function harness() {
   const statusFor = async (threadId: string, viewer: Persona) => (await space.fetch(new Request(
     `http://space/threads/${threadId}?viewer_id=${viewer}`,
   ))).status;
-  return { statusFor };
+  const get = (path: string, userId?: string) => space.fetch(new Request(`http://space${path}`, userId ? { headers: { "x-naelao-user-id": userId } } : undefined));
+  const seedSession = (id: string, owner: string) => storage.sql.exec("INSERT INTO sessions(id,space_id,tenant_id,end_user_id,metadata,created_at,updated_at) VALUES(?,'space','t',?,'{}','2026-01-01','2026-01-01')", id, owner);
+  return { statusFor, get, seedSession };
 }
 
 const personas: Persona[] = ["alice", "bob", "carol"];
@@ -58,6 +60,27 @@ describe("D04 visibility probe: GET /threads/:id per chat kind and persona (D04.
         expect(status === 200).toBe(want);
       };
       it(name, run);
+    }
+  }
+});
+
+// The same rule on the thread list and on the transcript read behind each chat.
+describe("D04 visibility probe: the thread list and session messages per chat kind and persona (D04.W4)", () => {
+  for (const kind of kinds) {
+    for (const persona of personas) {
+      const want = expected[kind.id]?.[persona];
+      if (want === undefined) continue;
+      it(`${kind.id} as ${persona}: list ${want ? "shows" : "hides"} it, messages ${want ? "may" : "may not"} be read`, async () => {
+        const { get, seedSession } = await harness();
+        seedSession(`${kind.id}-session`, "alice");
+        const listed = await get(`/threads?space_id=space&viewer_id=${persona}&project_id=project`);
+        expect(listed.status).toBe(200);
+        const ids = ((await listed.json()) as { data: Array<{ id: string }> }).data.map((thread) => thread.id);
+        if (!want) expect(ids).not.toContain(kind.id);
+        // The router sends the verified caller as end_user_id; the session belongs to alice.
+        const messages = await get(`/sessions/${kind.id}-session/messages?end_user_id=${persona}`, persona);
+        expect(messages.status === 200).toBe(persona === "alice");
+      });
     }
   }
 });

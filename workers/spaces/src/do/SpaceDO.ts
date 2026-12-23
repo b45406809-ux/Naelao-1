@@ -15463,6 +15463,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // D04.M1.2: an owner-private (tier 4) chat is listed only to its creator, never to other members or managers.
       clauses.push("(thread_tier IS NOT 'tier_4_scratchpad' OR created_by = ?)");
       args.push(viewerId);
+      // D04.M1.3, as getThread applies it: an owner chat is listed only to its creator and a customer chat only to
+      // the bot's owner. Accepted bot groups keep their own membership rule above.
+      clauses.push(`(EXISTS (SELECT 1 FROM bot_group_memberships gk WHERE gk.group_thread_id=threads.id AND gk.role='host' AND gk.status='accepted')
+        OR ((chat_kind IS NOT 'owner' OR created_by = ?)
+          AND (chat_kind IS NOT 'customer' OR EXISTS (SELECT 1 FROM projects p WHERE p.id=threads.project_id AND p.space_id=threads.space_id AND (p.created_by = ? OR (p.role = 'space' AND threads.created_by = ?))))))`);
+      args.push(viewerId, viewerId, viewerId);
     } else {
       clauses.push("NOT EXISTS (SELECT 1 FROM bot_group_memberships gh WHERE gh.group_thread_id=threads.id AND gh.role='host' AND gh.status='accepted')");
     }

@@ -135,10 +135,10 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D03.W6 | D03 | 1227 | Name validation, plan bot-count cap, idempotency key on create |  | closed | local 2026-12-23: 1-80 NFC names; 500 bots per owner per Space (Ruling: safety cap, plan tiers are a pricing decision); a repeated create by name returns the one bot (no separate idempotency key) |
 | D03.W7 | D03 | 1228 | Bot page split + copy lint ("project" → "bot") |  | partial | copy lint passes with an empty baseline; open: split the 2,354-line bot page; Lighthouse on staging |
 | D03.W8 | D03 | 1229 | Delete with 30-day soft delete + erasure verification job |  | open |  |
-| D04.W1 | D04 | 1421 | Fail-closed `createThread` default (owner/private) + T0 tests A-D04-M1.2-1 |  | partial | server side; shell wiring open |
+| D04.W1 | D04 | 1421 | Fail-closed `createThread` default (owner/private) + T0 tests A-D04-M1.2-1 |  | closed | 2026-12-23: untiered threads are owner-private (thread-chat-kind tests); shell reads chat kinds |
 | D04.W2 | D04 | 1423 | Delete `workers/threads` (worker, wrangler, tests, catalog row; close D-035 part) |  | closed | 2026-12-23: worker, deploy entries, resource map and tests removed. The already-deployed naelao-threads scripts stay in Cloudflare until the owner asks to delete them |
-| D04.W3 | D04 | 1425 | Add `chat_kind` column + migration mapping + `ChatKind = owner/group/customer` in `packages/types`; update `ch |  | partial | server side; shell wiring open |
-| D04.W4 | D04 | 1427 | Visibility probe suite generated from `routes.json` |  | open |  |
+| D04.W3 | D04 | 1425 | Add `chat_kind` column + migration mapping + `ChatKind = owner/group/customer` in `packages/types`; update `ch |  | closed | 2026-12-23: chat_kind column, migration mapping, ChatKind in packages/types, shell chat-kinds |
+| D04.W4 | D04 | 1427 | Visibility probe suite generated from `routes.json` |  | partial | 2026-12-23: probes thread get, list and session messages per kind and persona; the list leaked owner chat titles to members and admins (fixed). Open: probes generated from routes.json |
 | D04.W5 | D04 | 1429 | Server-side mention routing in the spaces message route; shared parser in `packages/agent-sdk` (unicode handle |  | open |  |
 | D04.W6 | D04 | 1433 | Group host + guest presets + invite/accept + effective-access function at the action gate |  | open |  |
 | D04.W7 | D04 | 1435 | Caller-pays admission (with D10) |  | open |  |
