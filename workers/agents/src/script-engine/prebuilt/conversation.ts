@@ -221,6 +221,30 @@ function queryText(args: Record<string, unknown>): string {
   return String(args["query"] ?? args["text"] ?? "").trim().slice(0, 2_000);
 }
 
+/** Another session of the same person (or a heartbeat run, which every member can already open), newest messages last. */
+async function read(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
+  const id = String(args["session_id"] ?? "").trim();
+  if (!/^[A-Za-z0-9._:-]{1,160}$/.test(id)) throw new Error("conversation.read requires 'session_id'");
+  if (!ctx.env.userId || !ctx.env.spacesWorker) return { ok: false, reason: "conversation.read needs a signed-in person." };
+  const base = `http://spaces-worker/spaces/${encodeURIComponent(ctx.env.spaceId)}/sessions/${encodeURIComponent(id)}`;
+  const get = async (url: string) => ctx.env.spacesWorker!.fetch(await upgradeInternalRequest(new Request(url, {
+    headers: readHeaders(ctx, await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId)),
+  }), ctx.env.platformSecret ?? ""));
+  const missing = { ok: false, reason: "No session of yours has that id." };
+  const found = await get(base);
+  if (!found.ok) return missing;
+  const session = await readBoundedResponseJson<{ end_user_id?: string | null; metadata?: string | null }>(found, 64 * 1024);
+  let heartbeat = false;
+  try { heartbeat = (JSON.parse(session.metadata ?? "{}") as { session_kind?: string }).session_kind === "heartbeat"; } catch { /* unlabeled */ }
+  if (session.end_user_id !== ctx.env.userId && !(heartbeat && !session.end_user_id)) return missing;
+  const limit = parseBoundedInteger(String(args["limit"] ?? 20), 20, 1, 50);
+  const page = await get(`${base}/messages?limit=${limit}`);
+  if (!page.ok) return { ok: false, reason: `Transcript service returned ${page.status}.` };
+  const body = await readBoundedResponseJson<{ data?: StoredMessage[]; messages?: StoredMessage[] }>(page, 2 * 1024 * 1024);
+  return { ok: true, session_id: id, messages: (body.data ?? body.messages ?? []).slice(-limit)
+    .map((message) => ({ role: message.role, content: (message.content ?? "").slice(0, 2_000) })) };
+}
+
 async function search(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
   const query = queryText(args);
   if (!query) throw new Error("conversation.search requires 'query' — what are you looking for?");
@@ -288,9 +312,13 @@ export const conversation: PrebuiltScript = {
   },
   paramHints: {
     "conversation.search": "{query, session_id, limit?:1..20, scan_limit?:50..10000, before_id?:next_cursor} — scans a bounded transcript page; pass next_cursor as before_id to continue into older messages.",
+    "conversation.read": "{session_id, limit?:1..50} — read another session of this person.",
     "conversation.research": "{query, session_id, limit?:1..20, scan_limit?:50..10000, before_id?, process?:'summarize'|'extract'|'compress', entities?} — search one bounded page, then optionally send only matched excerpts to document processing; extract requires entity descriptions.",
   },
   operations: {
+    async "conversation.read"(args, ctx) {
+      return read(args, ctx);
+    },
     async "conversation.search"(args, ctx) {
       return search(args, ctx);
     },

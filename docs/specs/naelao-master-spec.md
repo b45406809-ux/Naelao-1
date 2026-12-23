@@ -5301,14 +5301,15 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
 
 **D12.M9.5 Reaching the owner through a channel** (owner, 2026-12-23)
 - *Delivery* (done): a paired owner or admin is a contact for `notify.owner` and approval messages.
-- *Contract* (not built): a session that needs the owner (another chat, a heartbeat, a schedule, a helper) does not send
+- *Contract* (built 2026-12-23: `communications/channel-handoff.ts`, `conversation.read`): a session that needs the owner (another chat, a heartbeat, a schedule, a helper) does not send
   the text itself. It hands the job to the owner's channel session, like delegating to a sub-agent, with what it needs
   said, the source session id and instructions; then it carries on. The channel session wakes, reads the source session
   with a session-reading tool if it needs more, and writes to the owner in its own chat, so the message and the reply are
   in one history. Which channel: the owner's delivery preferences; a failed or unconfirmed send is reported back to the
   source session.
-- *Today*: `notify.owner` sends straight to the provider; nothing is added to the channel chat, and `conversation.search`
-  reads only the current conversation.
+- *Built*: `notify.owner` hands Telegram and WhatsApp messages to the channel chat; if the chat cannot run, the original
+  words are sent and recorded there. Email, web push and voice are sent as before. `conversation.read` covers the
+  person's own sessions and heartbeat runs. Staging check open.
 - *Code*: a `channel.delegate` path beside `notify.owner` (`communications/delivery-policy.ts`), a read tool for another
   session limited to sessions the owner may open.
 - *Tests*: T0 heartbeat hands off → channel chat holds the message with its source → owner's reply run can read the

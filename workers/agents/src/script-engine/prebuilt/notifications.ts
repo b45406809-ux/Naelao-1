@@ -91,11 +91,11 @@ export const notifications: PrebuiltScript = {
     "notify.owner":async(a,c)=>{
       if(!c.env.userId){
         if(!c.env.agentsWorker||c.env.airGappedOnly)throw new Error("notification_route_unavailable");
-        const response=await c.env.agentsWorker.fetch(await signInternalRequest(new Request("http://agents/internal/assistant-background-notification",{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":c.env.tenantId,"x-naelao-internal-token":await mintInternalToken(c.env.platformSecret??"",c.env.tenantId)},body:JSON.stringify({spaceId:c.env.spaceId,projectId:c.env.projectId,event_id:a["event_id"],message:a["message"],urgency:a["urgency"]})}), c.env.platformSecret??""));
+        const response=await c.env.agentsWorker.fetch(await signInternalRequest(new Request("http://agents/internal/assistant-background-notification",{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":c.env.tenantId,"x-naelao-internal-token":await mintInternalToken(c.env.platformSecret??"",c.env.tenantId)},body:JSON.stringify({spaceId:c.env.spaceId,projectId:c.env.projectId,event_id:a["event_id"],message:a["message"],urgency:a["urgency"],source_session_id:c.env.currentSessionId})}), c.env.platformSecret??""));
         return response.json();
       }
       const {callAssistantCommunication}=await import("./assistant-mail.js");
-      return callAssistantCommunication(c,"notify-owner",{event_id:a["event_id"],message:a["message"],urgency:a["urgency"]});
+      return callAssistantCommunication(c,"notify-owner",{event_id:a["event_id"],message:a["message"],urgency:a["urgency"],source_session_id:c.env.currentSessionId});
     },
     "notify.email": async (a, c) => {
       const to = typeof a["to"] === "string" && a["to"].trim() ? (a["to"] as string) : await resolveOwnerEmail(c);

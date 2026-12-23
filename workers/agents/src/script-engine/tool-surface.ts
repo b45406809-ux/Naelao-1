@@ -171,6 +171,7 @@ const CORE_OPERATIONS = new Set<string>([
   "mail.identity",
   "notify.email",         // notifications.ts
   "conversation.search",  // conversation.ts
+  "conversation.read",    // conversation.ts — another of the same person's sessions
   "conversation.research", // conversation.ts — bounded excerpt + specialist chain
   // Claude-Code-shaped REPL primitives (r2-workspace.ts / code-exec.ts) — kept visible even under
   // reduced disclosure since these are the most-used verbs in any multi-step run, mirroring how a

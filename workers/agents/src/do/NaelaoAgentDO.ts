@@ -1,4 +1,5 @@
 import { connect } from "cloudflare:sockets";
+import { clipChannelText, handoffFollowUp, runChannelHandoff } from "../communications/channel-handoff.js";
 import { JUDGE_INSTRUCTIONS } from "../script-engine/tool-result-classifier.js";
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
@@ -1896,6 +1897,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (method === "POST" && url.pathname === "/cancel") {
         return this.handleCancelAll();
       }
+      if (method === "POST" && url.pathname === "/channels/handoff") return this.handleChannelHandoff(request);
       // POST /goal-credit-ceiling — MS-18. Authorization is done by the Agents Worker route
       // (owning-Space owner/admin or Project owner); a flag-off DO answers like an unknown path.
       if (method === "POST" && url.pathname === "/goal-credit-ceiling") {
@@ -10396,6 +10398,68 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       providerRouteKey: test.provider_route_key, installationId: test.installation_id, handlerSha256: test.handler_sha256 } : null;
   }
 
+  private async appendChannelMessage(input: { tenantId: string; spaceId: string; sessionId: string; userId: string; role: "user" | "assistant"; content: string; clientMessageId: string }): Promise<Response> {
+    return this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces/spaces/${input.spaceId}/sessions/${input.sessionId}/messages`, {
+      method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId, "x-naelao-user-id": input.userId, "x-naelao-role": "product_end_user",
+        "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, input.tenantId) },
+      body: JSON.stringify({ role: input.role, content: input.content, client_message_id: input.clientMessageId }),
+    }), this.env.PLATFORM_SECRET));
+  }
+
+  /** One planner run in a channel chat, as the verified person it belongs to. */
+  private async runChannelPlanner(input: { tenantId: string; spaceId: string; sessionId: string; userId: string; projectId?: string | undefined; model?: string | undefined; goal: string }): Promise<{ output: string; status: number }> {
+    const response = await this.env.AGENTS_WORKER!.fetch(await signInternalRequest(new Request(
+      `http://agents-worker/spaces/${encodeURIComponent(input.spaceId)}/sessions/${encodeURIComponent(input.sessionId)}/agent/run`,
+      { method: "POST", headers: {
+          "content-type": "application/json", prefer: "respond-sync",
+          "x-naelao-tenant-id": input.tenantId, "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, input.tenantId),
+          "x-naelao-user-id": input.userId, "x-naelao-role": "product_end_user",
+        },
+        body: JSON.stringify({ goal: input.goal, ...(input.projectId ? { project_id: input.projectId } : {}), ...(input.model ? { model: input.model } : {}) }),
+      },
+    ), this.env.PLATFORM_SECRET));
+    if (!response.ok) return { output: "", status: response.status };
+    const result = await readBoundedResponseJson<{ result?: { output?: unknown }; final_answer?: unknown }>(response, 2 * 1024 * 1024)
+      .catch(() => ({} as { result?: { output?: unknown }; final_answer?: unknown }));
+    const output = typeof result.final_answer === "string" ? result.final_answer : typeof result.result?.output === "string" ? result.result.output : "";
+    return { output, status: response.status };
+  }
+
+  /** True when the provider accepted it. */
+  private async sendChannelText(input: { tenantId: string; spaceId: string; channel: string; to: string; text: string; notificationId: string; threadId?: string }): Promise<boolean> {
+    const response = await this.env.NOTIFICATIONS_WORKER!.fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
+      method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId },
+      body: JSON.stringify({ channel: input.channel, space_id: input.spaceId, to: input.to, body: input.text,
+        notification_id: input.notificationId, ...(input.threadId ? { message_thread_id: input.threadId } : {}) }),
+    }), this.env.PLATFORM_SECRET));
+    const result = await response.json<{ delivered?: boolean }>().catch(() => ({} as { delivered?: boolean }));
+    return response.ok && result.delivered !== false;
+  }
+
+  /** D12.M9.5: another session asked for the owner; their channel chat writes to them in the background. */
+  private async handleChannelHandoff(request: Request): Promise<Response> {
+    const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
+    const body = await request.json<{ spaceId: string; userId: string; projectId?: string; channel: "telegram" | "whatsapp"; contact: string; message: string;
+      sourceSessionId?: string; eventId: string; identityId: string }>();
+    if (!this.env.AGENTS_WORKER || !this.env.NOTIFICATIONS_WORKER || !this.env.SPACES_WORKER) return Response.json({ error_code: "internal_channel_runtime_unavailable" }, { status: 503 });
+    const { channelConversation } = await import("../communications/conversations.js");
+    const scope = { tenantId, spaceId: body.spaceId, userId: body.userId, role: "product_end_user", ...(body.projectId ? { projectId: body.projectId } : {}) };
+    const sessionId = await channelConversation(this.env as unknown as import("../index.js").AgentsEnv, scope, body.channel);
+    if (body.sourceSessionId) await this.ctx.storage.put(`handoff-source:${sessionId}`, { id: body.sourceSessionId, at: Date.now() });
+    this.ctx.waitUntil(runChannelHandoff({
+      run: (goal) => this.runChannelPlanner({ tenantId, spaceId: body.spaceId, sessionId, userId: body.userId, projectId: body.projectId, goal }),
+      send: (text) => this.sendChannelText({ tenantId, spaceId: body.spaceId, channel: body.channel, to: body.contact, text, notificationId: `assistant-event:${body.eventId}` }),
+      record: async (text) => { await this.appendChannelMessage({ tenantId, spaceId: body.spaceId, sessionId, userId: body.userId, role: "assistant", content: text, clientMessageId: `handoff:${body.eventId}` }); },
+      finish: async (status) => {
+        await this.env.PLATFORM_DB!.prepare("UPDATE assistant_delivery_receipts SET status=?,channel=? WHERE identity_id=? AND user_id=? AND event_id=?")
+          .bind(status, body.channel, body.identityId, body.userId, body.eventId).run();
+      },
+    }, { channel: body.channel, message: body.message, sourceSessionId: body.sourceSessionId })
+      .catch((error) => console.error("[channels] hand-off failed:", error instanceof Error ? error.message : String(error))));
+    return Response.json({ accepted: true, session_id: sessionId }, { status: 202 });
+  }
+
   private async handleChannelInbound(type: string, request: Request): Promise<Response> {
     if (!isChannelType(type)) return Response.json({ error: "unknown_channel" }, { status: 400 });
     const adapter = getAdapter(type);
@@ -10633,38 +10697,22 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
       this.ctx.waitUntil((async () => {
         if (!await memberRouteStillCurrent()) return;
-        const saved=await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces/spaces/${spaceId}/sessions/${sessionId}/messages`,{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":tenantId,"x-naelao-user-id":verifiedChannelMemberId!,"x-naelao-role":"product_end_user","x-naelao-internal-token":await mintInternalToken(this.env.PLATFORM_SECRET,tenantId)},body:JSON.stringify({role:"user",content:norm.text.slice(0,8000),client_message_id:`${norm.channel}:${norm.external_id}`})}), this.env.PLATFORM_SECRET));
+        const saved = await this.appendChannelMessage({ tenantId, spaceId, sessionId, userId: verifiedChannelMemberId!, role: "user", content: norm.text.slice(0, 8000), clientMessageId: `${norm.channel}:${norm.external_id}` });
         if(!saved.ok)throw new Error("assistant_channel_transcript_unavailable");
         if (!await memberRouteStillCurrent()) return;
-        const response = await this.env.AGENTS_WORKER!.fetch(await signInternalRequest(new Request(
-          `http://agents-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/agent/run`,
-          { method: "POST", headers: {
-              "content-type": "application/json", prefer: "respond-sync",
-              "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId),
-              "x-naelao-user-id": verifiedChannelMemberId!, "x-naelao-role": "product_end_user",
-            },
-            body: JSON.stringify({ goal: `The person sent this on ${norm.channel}: ${norm.text.slice(0, 8_000)}\n\nYour final answer is delivered to them there exactly as written. Write only the reply to them, and do not send it with a tool.`,
-              ...(projectId ? { project_id: projectId } : {}), ...(body.model ? { model: body.model } : {}) }),
-          },
-        ), this.env.PLATFORM_SECRET));
-        let output = "";
-        if (response.ok) {
-          const result = await readBoundedResponseJson<{ result?: { output?: unknown }; final_answer?: unknown }>(response, 2 * 1024 * 1024)
-            .catch(() => ({} as { result?: { output?: unknown }; final_answer?: unknown }));
-          output = typeof result.final_answer === "string" ? result.final_answer : typeof result.result?.output === "string" ? result.result.output : "";
-        }
-        const reply = output.trim() && moderateOutboundText(output).allowed
-          ? (output.length > 3500 ? `${output.slice(0, 3500)}…` : output)
-          : response.status === 402
+        const source = await this.ctx.storage.get<{ id: string; at: number }>(`handoff-source:${sessionId}`);
+        const run = await this.runChannelPlanner({ tenantId, spaceId, sessionId, userId: verifiedChannelMemberId!, projectId, model: body.model,
+          goal: `The person sent this on ${norm.channel}: ${norm.text.slice(0, 8_000)}\n\nYour final answer is delivered to them there exactly as written. Write only the reply to them, and do not send it with a tool.`
+            + (source && Date.now() - source.at < 86_400_000 ? handoffFollowUp(source.id) : "") });
+        const reply = run.output.trim() && moderateOutboundText(run.output).allowed
+          ? clipChannelText(run.output)
+          : run.status === 402
             ? "Your workspace has reached its plan's usage limit, so I can't answer until it resets or the plan is upgraded."
             : "I couldn't complete that response just now. Please continue in the Naelao app or try again shortly.";
         if (!await memberRouteStillCurrent()) return;
-        await this.env.NOTIFICATIONS_WORKER!.fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
-          method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
-          body: JSON.stringify({ channel: norm.channel, space_id: spaceId, to: norm.recipient_id ?? norm.channel_user_id, body: reply,
-            notification_id: await nextNotificationId(),
-            ...(norm.thread_id && /^\d{1,20}$/.test(norm.thread_id) ? { message_thread_id: norm.thread_id } : {}) }),
-        }), this.env.PLATFORM_SECRET));
+        await this.sendChannelText({ tenantId, spaceId, channel: norm.channel, to: norm.recipient_id ?? norm.channel_user_id, text: reply,
+          notificationId: await nextNotificationId(),
+          ...(norm.thread_id && /^\d{1,20}$/.test(norm.thread_id) ? { threadId: norm.thread_id } : {}) });
       })().catch(error => console.error(`[channels] internal planner dispatch failed channel=${norm.channel}:`, error instanceof Error ? error.message : String(error))));
       return Response.json({ session_id: sessionId, queued: true, internal: true });
     }

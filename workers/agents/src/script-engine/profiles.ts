@@ -339,7 +339,7 @@ export const LAUNCHPAD_ASSISTANT_PROFILE = DEFAULT_NAELAO_AGENT;
 /** Read-only and run-local operations that do not create external side effects. */
 export const DEFAULT_NAELAO_AGENT_AUTO_APPROVED: string[] = [
   "project.list", "agent.list", "mcp.list_servers", "mcp.list_tools", "memory.recall",
-  "conversation.search", "project_journal.read", "thread.list", "thread.read", "thread.search",
+  "conversation.search", "conversation.read", "project_journal.read", "thread.list", "thread.read", "thread.search",
   "plan.set", "plan.add_step", "plan.complete_step", "plan.status", "plan.clear", "task.list",
 ];
 

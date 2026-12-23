@@ -34,6 +34,38 @@ async function setup() {
 }
 afterEach(() => vi.useRealTimers());
 describe("host assistant delivery policy", () => {
+  it("hands a Telegram message to the channel chat, and sends it directly when the chat asked or cannot take it", async () => {
+    const f = await setup();
+    await f.db.prepare("UPDATE assistant_delivery_preferences SET policy_json=? WHERE identity_id=?")
+      .bind(JSON.stringify({ ...DEFAULT_DELIVERY_POLICY, channels: ["telegram"], quietStart: 0, quietEnd: 0, dailyLimit: 100 }), f.identity.id).run();
+    const spaces = f.env.SPACES_WORKER;
+    f.env.SPACES_WORKER = { fetch: async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/executive/contacts")) return Response.json({ data: [{ user_id: scope.userId, channel: "telegram", contact_id: "42" }] });
+      if (path.endsWith("/assistant-channels")) return Response.json({ preferences: { enabled: { telegram: true } } });
+      return spaces.fetch(request);
+    } } as unknown as Fetcher;
+    const handed: Array<Record<string, unknown>> = [];
+    let answer = 202;
+    f.env.NAELAO_AGENT_DO = { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => {
+      handed.push(await request.json());
+      return new Response("{}", { status: answer });
+    } }) } as unknown as typeof f.env.NAELAO_AGENT_DO;
+    const deliver = (event_id: string, source_session_id: string) =>
+      deliverAssistantEvent(f.env, scope, f.identity, { event_id, message: "Ready", source_session_id });
+
+    expect(await deliver("hand:1", "session-a")).toEqual({ status: "handed_off", channel: "telegram" });
+    expect(handed[0]).toMatchObject({ channel: "telegram", contact: "42", message: "Ready", sourceSessionId: "session-a", eventId: "hand:1" });
+    expect(f.send).not.toHaveBeenCalled();
+    expect(await deliver("hand:1", "session-a")).toMatchObject({ status: "sending", deduplicated: true });
+
+    expect(await deliver("hand:2", "channel-telegram-abc")).toMatchObject({ status: "delivered" });
+    expect(handed).toHaveLength(1);
+
+    answer = 503;
+    expect(await deliver("hand:3", "session-a")).toMatchObject({ status: "delivered" });
+    expect(f.send).toHaveBeenCalledTimes(2);
+  });
   it("validates settings and handles overnight quiet hours in the selected timezone", () => {
     expect(
       isQuiet(

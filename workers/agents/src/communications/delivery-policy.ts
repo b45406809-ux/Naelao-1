@@ -8,6 +8,7 @@ import {
 } from "./core.js";
 import { storeBody, readBody } from "./core.js";
 import { coordinationHash } from "./approval-decisions.js";
+import { getDOName } from "@naelao/crypto";
 export const DELIVERY_CHANNELS = [
   "voice",
   "web_push",
@@ -108,7 +109,7 @@ export async function deliverAssistantEvent(
   env: AgentsEnv,
   scope: CommunicationScope,
   identity: CommunicationIdentity,
-  input: { event_id: unknown; message: unknown; urgency?: unknown }
+  input: { event_id: unknown; message: unknown; urgency?: unknown; source_session_id?: unknown }
 ) {
   if (
     identity.tenant_id !== scope.tenantId ||
@@ -126,6 +127,8 @@ export async function deliverAssistantEvent(
     !(await scopeAccess(env, scope, false))
   )
     throw new Error("invalid_assistant_notification");
+  const source = typeof input.source_session_id === "string" && /^[A-Za-z0-9._:-]{1,160}$/.test(input.source_session_id)
+    ? input.source_session_id : undefined;
   const policy = await readDeliveryPolicy(env, identity.id, scope.userId),
     now = Date.now();
   const hash = await coordinationHash(
@@ -180,7 +183,7 @@ export async function deliverAssistantEvent(
         (await coordinationHash(
           JSON.stringify([scope.userId, input.event_id])
         )),
-      { message: input.message, urgency: input.urgency ?? "normal" }
+      { message: input.message, urgency: input.urgency ?? "normal", ...(source ? { source } : {}) }
     );
     await env.PLATFORM_DB.prepare(
       "UPDATE assistant_delivery_receipts SET message_key=? WHERE identity_id=? AND user_id=? AND event_id=?"
@@ -337,6 +340,23 @@ export async function deliverAssistantEvent(
         return { status: "held", channel };
       }
     }
+    // The chat that is asking is already the channel chat: it sends its own words. Anyone else hands the job to it.
+    if ((channel === "telegram" || channel === "whatsapp") && env.NAELAO_AGENT_DO && !source?.startsWith(`channel-${channel}-`)) {
+      try {
+        const name = await getDOName("agent", `${scope.spaceId}:naelao-agent`, scope.tenantId, env.PLATFORM_SECRET);
+        const handed = await env.NAELAO_AGENT_DO.get(env.NAELAO_AGENT_DO.idFromName(name)).fetch(
+          await upgradeInternalRequest(new Request("http://agent-do/channels/handoff", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ spaceId: scope.spaceId, userId: scope.userId, ...(scope.projectId ? { projectId: scope.projectId } : {}),
+              channel, contact: to, message: input.message, ...(source ? { sourceSessionId: source } : {}),
+              eventId: input.event_id, identityId: identity.id }),
+          }), env.PLATFORM_SECRET)
+        );
+        // The chat records the outcome on the receipt when it has sent.
+        if (handed.status === 202) return { status: "handed_off", channel };
+      } catch { /* not accepted: send the words directly below */ }
+    }
     if (!env.NOTIFICATIONS_WORKER) continue;
     try {
       const response = await env.NOTIFICATIONS_WORKER.fetch(
@@ -454,6 +474,7 @@ export async function sweepAssistantDelivery(env: AgentsEnv) {
         event_id: row.event_id,
         message: body.message,
         urgency: body.urgency,
+        source_session_id: (body as { source?: string }).source,
       });
     } catch {
       /* A failed membership/provider check never broadens the destination or retries an uncertain send. */

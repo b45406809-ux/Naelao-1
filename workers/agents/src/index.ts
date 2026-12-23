@@ -6110,7 +6110,7 @@ app.put("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/reject", asy
 app.post("/internal/assistant-background-notification",async c=>{
   const tenant=c.req.header("x-naelao-tenant-id")??"";
   if(!tenant||!await verifyInternalRequest(c.req.raw, tenant,c.env.PLATFORM_SECRET))return c.json({error_code:"forbidden"},403);
-  const body=JSON.parse(await readBoundedRequestText(c.req.raw,8192)) as {spaceId:string;projectId?:string;event_id:string;message:string;urgency?:string};
+  const body=JSON.parse(await readBoundedRequestText(c.req.raw,8192)) as {spaceId:string;projectId?:string;event_id:string;message:string;urgency?:string;source_session_id?:string};
   if(!await isActiveTenantSpace(c.env,body.spaceId,tenant))return c.json({error_code:"space_inactive"},403);
   const owner=await c.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces/internal/spaces/${encodeURIComponent(body.spaceId)}/owner-contact`,{headers:{"x-naelao-tenant-id":tenant,"x-naelao-internal-token":await mintInternalToken(c.env.PLATFORM_SECRET,tenant)}}), c.env.PLATFORM_SECRET));
   const result=owner.ok?await readBoundedResponseJson<{user_id?:string}>(owner,4096):null;

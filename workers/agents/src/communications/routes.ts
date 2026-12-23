@@ -693,6 +693,7 @@ async function handle(c: C, agent: boolean) {
           event_id: body.event_id,
           message: body.message,
           urgency: body.urgency,
+          source_session_id: body.source_session_id,
         })
       );
     } catch (error) {
