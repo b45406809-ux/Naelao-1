@@ -232,7 +232,7 @@ export class AgentPortClient {
   constructor(private readonly options: AgentPortOptions) {
     if (!options.apiKey && !options.accessToken) throw new Error("AgentPort apiKey or OAuth accessToken is required");
     this.baseUrl = (options.baseUrl ?? "https://agentport.naelao.com").replace(/\/$/, "");
-    this.requestFetch = options.fetch ?? fetch;
+    this.requestFetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   }
   async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);

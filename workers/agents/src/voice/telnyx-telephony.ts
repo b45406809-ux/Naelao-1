@@ -22,7 +22,7 @@ export type { TelnyxEvent };
 /** Fixed Telnyx v2 resources. No automatic mutation retries or provider failover:
  * a lost response can mean a real call/message already exists. */
 export class TelnyxTelephony {
-  constructor(private credentials: TelnyxCredentials, private fetcher: typeof fetch = fetch) {
+  constructor(private credentials: TelnyxCredentials, private fetcher: typeof fetch = ((input, init) => globalThis.fetch(input, init))) {
     if (!/^[A-Za-z0-9_-]{16,512}$/.test(credentials.apiKey)) throw new Error("telnyx_credentials_invalid");
     decode(credentials.publicKey, 32);
   }

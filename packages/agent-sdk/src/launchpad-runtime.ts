@@ -510,7 +510,7 @@ export class ContainerVirtualDisplay implements VirtualDisplay {
 
   constructor(
     endpointUrl: string,
-    private readonly fetchImpl: typeof fetch = fetch
+    private readonly fetchImpl: typeof fetch = ((input, init) => globalThis.fetch(input, init))
   ) {
     this.baseUrl = endpointUrl.replace(/\/+$/, "");
   }

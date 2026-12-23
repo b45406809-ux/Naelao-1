@@ -72,7 +72,7 @@ export class Agent37Provider implements SandboxProvider {
   constructor(
     private readonly credentials: Agent37Credentials,
     private readonly template: Agent37Template | null,
-    private readonly fetcher: typeof fetch = fetch
+    private readonly fetcher: typeof fetch = ((input, init) => globalThis.fetch(input, init))
   ) {
     if (!credentials.apiKey || !credentials.instanceKey)
       throw new Error("agent37_credentials_required");

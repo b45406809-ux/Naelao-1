@@ -288,7 +288,9 @@ export class SystemOneDecisionClient implements FastDecisionGateway {
     this.apiKey = options.apiKey;
     resolveDecisionModel(options.model, options.legacyProvider); // Validate deployment override; Decider is only ever selected on context overflow.
     this.longContextModel = DECIDER_MODEL;
-    this.fetcher = options.fetch ?? globalThis.fetch;
+    // Never store the bare global: `this.fetcher(...)` calls it with this client as `this`, which Workers
+    // reject ("Illegal invocation"). Every deployed decision failed that way while Node tests passed.
+    this.fetcher = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.maxRetries = Number.isSafeInteger(options.maxRetries)
       ? Math.max(0, Math.min(2, options.maxRetries!))
       : 2;
@@ -387,6 +389,8 @@ export class SystemOneDecisionClient implements FastDecisionGateway {
     if (reservation !== undefined) { settlementStarted = true; await this.billing!.settle(reservation, { status: "confirmed", ...providerReceipt! }); }
     return { answer, meta: { provider: this.provider, model: payload.model, latencyMs: Date.now() - started, usage: actualUsage } };
     } catch (error) {
+      // Callers treat a failed decision as "no decision"; our own codes carry no prompt text.
+      if (error instanceof Error && error.message.startsWith("system_one_")) console.warn(JSON.stringify({ event: "system_one_decision_failed", reason: error.message, model }));
       if (reservation !== undefined && !settlementStarted) {
         settlementStarted = true;
         await this.billing!.settle(reservation, providerReceipt ? { status: "confirmed", ...providerReceipt } : { status: "uncertain", ...(providerGenerationId ? { generationId: providerGenerationId } : {}) });
@@ -430,6 +434,8 @@ export class SystemOneDecisionClient implements FastDecisionGateway {
     }
     return { answers, meta: { provider: this.provider, ...(typeof raw.model === "string" ? { model: raw.model } : { model }), latencyMs: Date.now() - started, ...usageMeta } };
     } catch (error) {
+      // Callers treat a failed decision as "no decision"; our own codes carry no prompt text.
+      if (error instanceof Error && error.message.startsWith("system_one_")) console.warn(JSON.stringify({ event: "system_one_decision_failed", reason: error.message, model }));
       if (reservation !== undefined && !settlementStarted) {
         settlementStarted = true;
         await this.billing!.settle(reservation, providerReceipt ? { status: "confirmed", ...providerReceipt } : { status: "uncertain", ...(providerGenerationId ? { generationId: providerGenerationId } : {}) });

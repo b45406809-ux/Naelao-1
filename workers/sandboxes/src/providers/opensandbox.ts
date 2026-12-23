@@ -17,7 +17,7 @@ export class OpenSandboxProvider implements SandboxProvider {
   readonly kind = "opensandbox" as const;
   constructor(
     private readonly config: OpenSandboxConfig,
-    private readonly fetcher: typeof fetch = fetch
+    private readonly fetcher: typeof fetch = ((input, init) => globalThis.fetch(input, init))
   ) {
     let url: URL;
     try { url = new URL(config.baseUrl); }

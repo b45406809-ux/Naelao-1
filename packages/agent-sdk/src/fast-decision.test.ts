@@ -443,3 +443,16 @@ describe("dated model snapshots", () => {
     expect(settle).toHaveBeenCalledWith("r1", expect.objectContaining({ status: "confirmed", generationId: "gen-dec-1-abc" }));
   });
 });
+
+describe("default fetch", () => {
+  it("is not called with the client as its receiver, which Workers reject", async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async function (this: unknown) {
+      if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+      return Response.json({ model: "typesafe/jev-1.16", answers: { decision: { type: "noul", noul: 0.9 } }, usage: { input_tokens: 1, output_tokens: 1 } });
+    }) as typeof fetch;
+    try {
+      await expect(new SystemOneDecisionClient({ apiKey: "k" }).noul({ state: { d: "x" }, instructions: "?" })).resolves.toMatchObject({ value: true });
+    } finally { globalThis.fetch = real; }
+  });
+});

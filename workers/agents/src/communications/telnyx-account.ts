@@ -61,7 +61,7 @@ export async function telnyxAccountStatus(env: AgentsEnv, identity: Communicatio
 /** Called only after host authorization, phone enablement and egress checks. This stores
  * a verified account candidate; it never changes a number's callbacks or active carrier. */
 export async function configureTelnyxAccount(env: AgentsEnv, scope: CommunicationScope, identity: CommunicationIdentity,
-  body: Record<string, unknown>, fetcher: typeof fetch = fetch) {
+  body: Record<string, unknown>, fetcher: typeof fetch = ((input, init) => globalThis.fetch(input, init))) {
   if (!env.CREDENTIALS_WORKER) throw new Error("credential_vault_unavailable");
   if (typeof body.api_key !== "string" || typeof body.public_key !== "string" || typeof body.number_id !== "string")
     throw new Error("telnyx_account_input_invalid");
