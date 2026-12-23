@@ -129,7 +129,7 @@ export async function reserveScheduledRunAllowance(
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
       body: JSON.stringify({
         reservation_id: reservationId, run_id: input.runId, space_id: input.row.space_id, payer_id: tenantId,
-        project_id: input.row.project_id,
+        ...(input.row.project_id ? { project_id: input.row.project_id } : {}),
         estimated_tokens: Math.max(1, estimatedInputTokens + SCHEDULED_RUN_ALLOWANCE_OUTPUT_TOKENS),
         expires_in_seconds: SCHEDULED_RUN_ALLOWANCE_LEASE_SECONDS,
         ...(input.serviceIdentityId ? { service_identity_id: input.serviceIdentityId, service_authorization_revision: input.row.updated_at } : {}),

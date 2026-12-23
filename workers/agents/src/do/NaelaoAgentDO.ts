@@ -124,7 +124,7 @@ import { createNamedTunnelGateway } from "../tunnels/host.js";
 import { reserveWorkflowBudget, finalizeWorkflowBudget } from "../workflows/report-infra-usage.js";
 import { validPhoneExtensionEvent } from "../communications/phone-extension-event.js";
 import { verifyHeartbeatSession } from "../communications/heartbeat-scope.js";
-import { scheduledJobActionDecision } from "../scheduled-job-consumer.js";
+import { reserveScheduledRunAllowance, scheduledJobActionDecision } from "../scheduled-job-consumer.js";
 import { connectorPollIsCurrent, reconcileScheduledServiceResumeContext, scheduledDirectScriptGrantConfig, scheduledGoalIsCurrent,
   scheduledGoalGrantConfig } from "../scheduled-direct-authorization.js";
 import { parseSessionSpendStatus } from "../session-spend-status.js";
@@ -11873,6 +11873,25 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
     const resumedRunId = typeof row["resumed_run_id"] === "string" && row["resumed_run_id"]
       ? row["resumed_run_id"] : crypto.randomUUID();
+    // D10.8.6: a scheduled run that paused for approval settled its plan hold when it paused, so the
+    // continuation needs its own before it may run.
+    let resumeAllowance: ScheduledRunAllowanceHold | undefined;
+    const scheduled = !row["caller_role"] && resumeContext?.["trigger"] === "scheduled_job"
+      && typeof resumeContext["service_identity_id"] === "string";
+    if (scheduled) {
+      const allowance = await reserveScheduledRunAllowance(this.env as unknown as import("../index.js").AgentsEnv, {
+        runId: resumedRunId,
+        row: { id: resumedRunId, space_id: row["space_id"] ?? "", tenant_id: row["tenant_id"] ?? "", project_id: row["project_id"] ?? "",
+          goal: row["goal"] ?? "", script_name: "scheduled_job", updated_at: String(resumeContext!["authorization_revision"] ?? "") },
+        serviceIdentityId: String(resumeContext!["service_identity_id"]),
+        requestedBy: row["user_id"] ?? undefined,
+      });
+      if (!allowance.ok) {
+        this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=?`, approvalId);
+        return Response.json({ resumed: false, reason: allowance.errorCode }, { status: allowance.refused ? 402 : 503 });
+      }
+      resumeAllowance = { runId: resumedRunId, tenantId: row["tenant_id"] ?? "", reservationId: allowance.reservationId, settled: false };
+    }
     const resumeBody = {
       goal: row["goal"] ?? "",
       spaceId: row["space_id"] ?? "",
@@ -11906,7 +11925,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       resumeBody.runId, approvalId
     );
 
-    const resp = await this.handleScriptRun(
+    let resp: Response;
+    try { resp = await this.handleScriptRun(
       new Request("http://agent-do/script/run", {
         method: "POST",
         headers: {
@@ -11922,8 +11942,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ...(row["run_id"] ? { ledgerKey: row["run_id"] } : {}),
         resumeSteps: steps as Array<{ name: string; params: Record<string, unknown>; ok: boolean; output?: unknown; error?: string }>,
         deliberationRound: Math.max(0, Math.min(2, Number(row["deliberation_round"] ?? 0))),
-      }
-    );
+      },
+      resumeAllowance,
+    ); } finally {
+      // As on the first pass: an exit that never reached settlement releases the hold.
+      if (resumeAllowance && !resumeAllowance.settled) await this.releaseLlmTokenReservation(resumeAllowance.tenantId, resumeAllowance.runId);
+    }
 
     const result = await readBoundedResponseJson<Record<string, unknown>>(resp, 2 * 1024 * 1024);
     if (resp.status === 202 && result.status === "running") {
