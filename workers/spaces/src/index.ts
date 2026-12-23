@@ -7718,6 +7718,19 @@ app.on(["GET", "POST"], "/spaces/:spaceId/shared-projects", async (c) => {
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 
+// P24.15: a read-only report for the Space's owner and admins before any Group is converted.
+app.use("/spaces/:spaceId/group-conversion-preview", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use("/spaces/:spaceId/group-conversion-preview", requireSpaceMembership({ GET: "admin" }));
+app.get("/spaces/:spaceId/group-conversion-preview", async (c) => {
+  const spaceId = c.req.param("spaceId");
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/group-conversion-preview?space_id=${encodeURIComponent(spaceId)}`, "GET");
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+});
+
 // P24.04/05: membership of one shared Project. The acting person is always the signed-in caller.
 app.use("/spaces/:spaceId/shared-projects/*", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.use("/spaces/:spaceId/shared-projects/*", requireSpaceMembership({ GET: "member", POST: "member", PUT: "member" }));

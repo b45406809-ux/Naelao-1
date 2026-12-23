@@ -156,7 +156,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | P24.4 | P24 | 10228 | Execution and isolation |  | open |  |
 | P24.5 | P24 | 10290 | Workflows, schedules and billing |  | open |  |
 | P24.6 | P24 | 10319 | Product surfaces |  | partial |  | 2026-12-23: a Projects page in the menu lists shared Projects, creates one, invites people and bots, answers invitations, changes a bot's access, offers ownership, removes and leaves. Ruling: the D03 rule against the word "project" on screen does not cover this page (P24.13 names these Projects) — cost if wrong: rename the page. Open: project canvas (P24.14), a bot's own list of Projects. |
-| P24.7 | P24 | 10341 | Convert existing Groups |  | open |  |
+| P24.7 | P24 | 10341 | Convert existing Groups |  | partial |  | 2026-12-23: a read-only preview (Space owner or admin) lists each Group as eligible or kept with the reason (P24.15). Open: copy, reconcile and cut over (P24.16, P24.17); the preview is not yet stored as a record. |
 | P24.8 | P24 | 10369 | Lifecycle and rollout |  | partial |  | 2026-12-23: the owner archives and restores a shared Project (no new grants while archived); deleting a bot ends its access until accepted again. Open: pausing schedules and revoking live sessions on archive, deletion with retention and legal hold, staged enablement per Space. |
 | P24.9 | P24 | 10385 | Required end-to-end evidence |  | open |  |
 

@@ -1,4 +1,5 @@
 import { setArchived, changePreset, suspendBotGrants, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, type SharedResult } from "./shared-project-members.js";
+import { previewGroupConversion } from "./group-conversion.js";
 import { isOrigamiDropKey, pickOrigamiDropKey } from "@naelao/types";
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
 import { buildBotTotals, buildDailyBotSeries, parseAnalyticsWindowDays, type BotTotalsRow, type DailyBotRow } from "./analytics-rollup.js";
@@ -7794,6 +7795,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (sharedGuardMatch?.[1] && queryOne(this.ctx.storage.sql as never,
         "SELECT 1 AS shared FROM projects WHERE id = ? AND entity_type = 'shared_project'", sharedGuardMatch[1])) {
         return Response.json({ error_code: "not_found", message: "Project not found" }, { status: 404 });
+      }
+      if (url.pathname === "/group-conversion-preview" && method === "GET") {
+        const data = previewGroupConversion(this.ctx.storage.sql as never, url.searchParams.get("space_id") ?? "");
+        return Response.json({ data, count: data.length });
       }
       if (url.pathname === "/shared-projects" && method === "GET") return this.listSharedProjects(url.searchParams);
       if (url.pathname === "/shared-projects" && method === "POST") return this.createSharedProject(request);
