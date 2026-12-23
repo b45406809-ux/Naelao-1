@@ -1846,7 +1846,10 @@ export async function runScriptLoop(
           // spend real money/side effects on work nobody will ever see the result of, since
           // there's no step left to report it in — so it isn't run, and the loop drops straight
           // into the summary path below with whatever already succeeded.
-          if (isFinalStep) {
+          // Showing something already made has no cost or effect, so a System One "finish now" still lets the
+          // model put it on screen; only a spent budget stops that.
+          const showsResult = decision.name === "ui.render" && systemOneFinalStep && assessment.verdict !== "final";
+          if (isFinalStep && !showsResult) {
             notes.push(`${level} chose ${decision.name} on the final step (${assessment.verdict === "final" ? assessment.reason : "worker completion"}); not run — summarising instead`);
             // Without this, the "reason" step just pushed above (carrying the model's own status
             // for THIS action, e.g. "Reading the report") is left as the segment's narration with
