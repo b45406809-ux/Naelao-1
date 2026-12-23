@@ -65,7 +65,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D10.8.8 | D10 | 4120 | Settle-after-release records usage |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
 | D10.8.9 | D10 | 4121 | Bot daily cap via reservation (enable composed limits on staging only, flag stays off in production) |  | partial | cap enforced (8/8); staging composed-limit run open (staging flag only) |
 | D10.8.11 | D10 | 4123 | Credit windows (5h/day/week) in shadow mode (spec B7) |  | partial | shadow evaluator wired; staging shadow run open |
-| D10.8.12 | D10 | 4124 | Usage summary in one unit with per-bot/per-chat; UI update |  | done | per-chat breakdown present; 2026-12-23: per-bot and per-chat totals returned by the staging usage API; 2026-12-23: usage page checked on staging; its rows showed raw ids, now bot and chat names (4c00bdcfb) |
+| D10.8.12 | D10 | 4124 | Usage summary in one unit with per-bot/per-chat; UI update |  | closed | per-chat breakdown present; 2026-12-23: per-bot and per-chat totals returned by the staging usage API; 2026-12-23: usage page checked on staging; its rows showed raw ids, now bot and chat names (4c00bdcfb) |
 | D10.8.13 | D10 | 4125 | Connector tests for Whop/Gumroad; mark write tools as side-effect ops |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
 | D10.8.14 | D10 | 4126 | Daily OpenRouter reconciliation job + alert |  | closed | cron reconciliation wired |
 
@@ -130,7 +130,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D03.W1 | D03 | 1218 | Add `owner_user_id` to `projects` (SpaceDO migration), backfill from `project_members.role='owner'` → `created |  | closed | local |
 | D03.W2 | D03 | 1221 | Owner authority guard |  | closed | local |
 | D03.W3 | D03 | 1223 | Retire `project_members` writes and `visibility` (keep columns read-only one release); remove `/projects/ |  | partial | member writes return 410, shell calls none; blocked: making existing public bots private is a destructive data change (needs owner authorization), ACL reads stay until then |
-| D03.W4 | D03 | 1225 | Transfer offer/accept routes + UI |  | done | routes, DO rules (7-day expiry 2026-12-23), bots-page UI; 2026-12-23 staging: offer and accept between two accounts, by API and by clicking in two browsers; offerer cannot accept, old owner cannot re-offer |
+| D03.W4 | D03 | 1225 | Transfer offer/accept routes + UI |  | closed | routes, DO rules (7-day expiry 2026-12-23), bots-page UI; 2026-12-23 staging: offer and accept between two accounts, by API and by clicking in two browsers; offerer cannot accept, old owner cannot re-offer |
 | D03.W5 | D03 | 1226 | Pause state + banners + scheduler/channel hooks |  | closed |  | 2026-12-23: admission refuses, chat banner, schedules held and recorded once, owner channel says paused, and the owner's away message goes to a customer once per conversation per pause (bot page field; tested locally). Not sent on a real customer channel. |
 | D03.W6 | D03 | 1227 | Name validation, plan bot-count cap, idempotency key on create |  | closed | local 2026-12-23: 1-80 NFC names; 500 bots per owner per Space (Ruling: safety cap, plan tiers are a pricing decision); a repeated create by name returns the one bot (no separate idempotency key) |
 | D03.W7 | D03 | 1228 | Bot page split + copy lint ("project" → "bot") |  | partial | copy lint passes with an empty baseline; open: split the 2,354-line bot page; Lighthouse on staging |
