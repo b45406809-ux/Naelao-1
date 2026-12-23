@@ -59,8 +59,8 @@ export function createNamedTunnelGateway(
     const runId = originalRunId ?? scope.runId();
     if (!runId) throw new Error("tunnel_run_scope_required");
     const { machine, stub } = await selected(machineName);
-    const response = await stub.fetch(new Request("https://tunnel" + path, { method: "POST", headers: await headers(),
-      body: JSON.stringify({ op, params, invocation: { actorId: scope.actorId, projectId: scope.projectId, runId, requestId, deadline: Date.now() + 60000 } }) }));
+    const response = await stub.fetch(await upgradeInternalRequest(new Request("https://tunnel" + path, { method: "POST", headers: await headers(),
+      body: JSON.stringify({ op, params, invocation: { actorId: scope.actorId, projectId: scope.projectId, runId, requestId, deadline: Date.now() + 60000 } }) }), env.PLATFORM_SECRET));
     const value = await response.json<{ ok: boolean; status?: string; request_id?: string; result?: unknown; error?: string }>();
     // A 202 is an accepted request with its durable ID, not a completed command.
     return { ...value, machine_id: machine.machineId, request_id: value.request_id ?? requestId };
@@ -71,7 +71,7 @@ export function createNamedTunnelGateway(
     exec: ({ machine, op, params, requestId }) => call(machine, "/exec", op, params, requestId),
     status: async machineName => {
       const { stub } = await selected(machineName);
-      const response = await stub.fetch(new Request("https://tunnel/status", { headers: await headers() }));
+      const response = await stub.fetch(await upgradeInternalRequest(new Request("https://tunnel/status", { headers: await headers() }), env.PLATFORM_SECRET));
       if (!response.ok) throw new Error("tunnel_status_unavailable");
       return response.json<{ connected: boolean }>();
     },

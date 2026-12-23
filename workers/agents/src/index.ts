@@ -49,7 +49,7 @@ import { canAssignChannelInboxTo } from "./channel-inbox-assignee.js";
 import { roleRankFor } from "./script-engine/project-memory-client.js";
 import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES } from "./voice/dictation-stt.js";
 import { planSttCatalog, DEFAULT_STT_MODEL } from "@naelao/billing-core";
-import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyQaSeedRequest, isQaLabTenant, deriveSubkey, verifyInternalRequest, signInternalRequest, resignForwardedRequest, upgradeInternalRequest, upgradeInternalInit } from "@naelao/http";
+import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyQaSeedRequest, isQaLabTenant, deriveSubkey, verifyInternalRequest, signInternalRequest, resignForwardedRequest, upgradeInternalRequest, upgradeInternalInit, signingFetcher } from "@naelao/http";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
 import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, isSpeedLevel, applyPlanSpeedPolicy, type EffortLevel } from "@naelao/billing-core";
 import { isValidWorkerUsageSelector } from "./worker-usage-selector.js";
@@ -847,10 +847,10 @@ async function isCurrentSpaceMemberForChannel(
 
 async function currentProjectAssistantRole(
   spacesWorker: Fetcher,
-  input: { spaceId: string; projectId: string; userId: string; headers: HeadersInit },
+  input: { spaceId: string; projectId: string; userId: string; headers: HeadersInit; secret: string },
 ): Promise<{ available: true; role: string | null } | { available: false }> {
   try {
-    const response = await spacesWorker.fetch(new Request(
+    const response = await signingFetcher(spacesWorker, input.secret).fetch(new Request(
       `http://spaces-worker/spaces/${encodeURIComponent(input.spaceId)}/projects/${encodeURIComponent(input.projectId)}/assistant-access?user_id=${encodeURIComponent(input.userId)}`,
       { headers: input.headers },
     ));
@@ -3230,9 +3230,10 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
     // in-process dispatch (this handler already verified the OUTER caller above). A caller that starts
     // several runs at once passes tokens it minted up front, so the runs start in target order.
     const dispatchToken = preMintedToken ?? await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
+    const runPath = `/spaces/${spaceId}/sessions/${sessionId}/agent/run`;
     const runResp = await app.request(
-      `/spaces/${spaceId}/sessions/${sessionId}/agent/run`,
-      {
+      runPath,
+      await upgradeInternalInit(`http://localhost${runPath}`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -3246,7 +3247,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
           prefer: "respond-sync",
         },
         body: JSON.stringify({ goal: goalText, agent_definition_id: agentId, project_id: projectId }),
-      },
+      }, c.env.PLATFORM_SECRET),
       c.env,
       c.executionCtx
     );
@@ -5233,7 +5234,7 @@ app.get("/spaces/:spaceId/sessions/:sessionId/context-usage", async (c) => {
     const member = members.data?.find((entry) => entry.user_id === userId);
     if (!member) throw forbidden("Space membership is required for session usage");
     if (scope.project_id) {
-      const projectAccess = await currentProjectAssistantRole(c.env.SPACES_WORKER, { spaceId, projectId: scope.project_id, userId, headers });
+      const projectAccess = await currentProjectAssistantRole(c.env.SPACES_WORKER, { spaceId, projectId: scope.project_id, userId, secret: c.env.PLATFORM_SECRET, headers });
       if (!projectAccess.available) return c.json({ error_code: "project_membership_unavailable" }, 503);
       if (!projectAccess.role) throw forbidden("Project membership is required for session usage");
     }
@@ -5354,7 +5355,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/compact", async (c) => {
     const member = members.data?.find((entry) => entry.user_id === userId);
     if (!member) throw forbidden("Space membership is required for compaction");
     if (scope.project_id) {
-      const projectAccess = await currentProjectAssistantRole(c.env.SPACES_WORKER, { spaceId, projectId: scope.project_id, userId, headers });
+      const projectAccess = await currentProjectAssistantRole(c.env.SPACES_WORKER, { spaceId, projectId: scope.project_id, userId, secret: c.env.PLATFORM_SECRET, headers });
       if (!projectAccess.available) return c.json({ error_code: "project_membership_unavailable" }, 503);
       if (!projectAccess.role) throw forbidden("Project membership is required for compaction");
     }
@@ -7334,7 +7335,7 @@ async function projectMainRuntimeImageProfiles(env: AgentsEnv): Promise<Eligible
 async function projectDecisionReviewAccess(c: Context<{ Bindings: AgentsEnv }>, spaceId: string, projectId: string, tenantId: string, userId: string) {
   if (!c.env.SPACES_WORKER) throw new Error("project_decision_authority_unavailable");
   const token = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
-  const access = await currentProjectAssistantRole(c.env.SPACES_WORKER, { spaceId, projectId, userId,
+  const access = await currentProjectAssistantRole(c.env.SPACES_WORKER, { spaceId, projectId, userId, secret: c.env.PLATFORM_SECRET,
     headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-role": getCallerIdentity(c).role, "x-naelao-internal-token": token } });
   if (!access.available) throw new Error("project_decision_authority_unavailable");
   const projectRole = access.role;
@@ -12065,7 +12066,7 @@ app.post("/spaces/:spaceId/assistant/channels", async (c) => {
     if (projectId) {
       await requireProjectAccessForManagedProfile(c, spaceId, projectId, false);
       if (!c.env.SPACES_WORKER) return c.json({ error_code: "project_membership_unavailable" }, 503);
-      const targetAccess = await currentProjectAssistantRole(c.env.SPACES_WORKER, { spaceId, projectId, userId: targetUserId,
+      const targetAccess = await currentProjectAssistantRole(c.env.SPACES_WORKER, { spaceId, projectId, userId: targetUserId, secret: c.env.PLATFORM_SECRET,
         headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId,
           "x-naelao-role": getCallerIdentity(c).role,
           "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } });

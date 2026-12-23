@@ -1,7 +1,7 @@
 name = "agentport-api"
 main = "src/index.ts"
 compatibility_date = "2026-09-29"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
 workers_dev = false
 
 [[d1_databases]]
@@ -30,7 +30,7 @@ AGENTPORT_ORG_LINK_ENABLED = "false"
 # wrangler secret put AGENTPORT_JWT_SECRET; wrangler secret put PLATFORM_SECRET
 
 [env.staging]
-vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", AGENTPORT_ISSUER = "https://agentport-staging.naelao.com", EMAIL_PROVISIONING_ENABLED = "false", AGENTPORT_ORG_LINK_ENABLED = "false" }
+vars = { INTERNAL_TOKEN_V1 = "reject", PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", AGENTPORT_ISSUER = "https://agentport-staging.naelao.com", EMAIL_PROVISIONING_ENABLED = "false", AGENTPORT_ORG_LINK_ENABLED = "false" }
 [env.staging.triggers]
 crons = ["* * * * *"]
 [[env.staging.d1_databases]]

@@ -1,7 +1,7 @@
 name = "naelao-analytics"
 main = "src/index.ts"
 compatibility_date = "2024-12-01"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
 
 # B1 fix: this worker must never be reachable directly — naelao-router is the only public
 # API surface. Identity headers (x-naelao-tenant-id/role/user-id) are trusted as-is by
@@ -37,7 +37,7 @@ CF_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3"
 # wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
 # entirely, so CF_ACCOUNT_ID must be repeated here; CF_ANALYTICS_API_TOKEN is a secret only (a same-named var blocks the secret) or they're undefined
 # in staging. Override CF_ANALYTICS_API_TOKEN via `wrangler secret put ... --env staging`.
-vars = { ENVIRONMENT = "staging", CF_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3" }
+vars = { INTERNAL_TOKEN_V1 = "reject", ENVIRONMENT = "staging", CF_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3" }
 
 [env.production]
 # See [env.staging]'s comment above — same wrangler vars-replacement gotcha.

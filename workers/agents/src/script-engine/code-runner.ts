@@ -187,8 +187,8 @@ async function runBrowser(
     };
     const headers = { "content-type": "application/json", "x-naelao-tenant-id": params.tenantId,
       "x-naelao-internal-token": await mintInternalToken(opts.platformSecret, params.tenantId) };
-    const send = (method: string, signal?: AbortSignal) => opts.browserWorker!.fetch(new Request("http://browser/v1/browser/" + method, {
-      method: "POST", headers, body: JSON.stringify(body), ...(signal ? { signal } : {}) }));
+    const send = async (method: string, signal?: AbortSignal) => opts.browserWorker!.fetch(await upgradeInternalRequest(new Request("http://browser/v1/browser/" + method, {
+      method: "POST", headers, body: JSON.stringify(body), ...(signal ? { signal } : {}) }), opts.platformSecret));
     sessions.set(key, scope);
     const cancel = () => { aborted = true; void send("cancel").catch(() => undefined); };
     params.signal?.throwIfAborted();

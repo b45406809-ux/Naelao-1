@@ -1,7 +1,7 @@
 // G-I17: MCP Tool Server Registry — registers MCP servers per Space and proxies tool calls
 import { disclosureForTools } from "./tool-search.js";
 import { Hono } from "hono";
-import { errorResponse, requestId, requireInternalHmac, mintInternalToken, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError, signInternalRequest, resignForwardedRequest, upgradeInternalRequest } from "@naelao/http";
+import { errorResponse, requestId, requireInternalHmac, mintInternalToken, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError, signInternalRequest, resignForwardedRequest, upgradeInternalRequest, upgradeInternalInit } from "@naelao/http";
 import { checkSsrf, isSpaceNetworkEgressDenied, scanAndScrubEgress } from "@naelao/security";
 import { missingToolScopes } from "./connector-policy";
 import type { ConnectorScope } from "./connector-policy";
@@ -50,6 +50,10 @@ export interface Env {
 
 /** Built-in connector shims are reachable through MCP Hub only. User-owned MCP servers never
  * receive this inter-worker proof. */
+/** D14-07: signs calls to Naelao's own connector workers per request; other servers get the request as is. */
+const signedBoundaryFetch = (secret: string) => async (url: string, init?: RequestInit): Promise<Response> =>
+  globalThis.fetch(url, await upgradeInternalInit(url, init ?? {}, secret));
+
 async function addManagedConnectorBoundaryHeaders(
   headers: Record<string, string>,
   serverUrl: string,
@@ -708,7 +712,7 @@ app.get("/v1/spaces/:spaceId/mcp-servers/:serverId/tools", async (c) => {
 
   // D11.M2.1/M2.2: initialize a Streamable HTTP session, follow tools/list cursors (bounded).
   try {
-    const listed = await listAllMcpTools(server.url, headers, undefined, sessionStoreFor(c.env, server.id, tenantId, spaceId, c.req.header("x-naelao-user-id") || null));
+    const listed = await listAllMcpTools(server.url, headers, signedBoundaryFetch(c.env.PLATFORM_SECRET), sessionStoreFor(c.env, server.id, tenantId, spaceId, c.req.header("x-naelao-user-id") || null));
     // D11.8.14: above 30 tools, `?q=` returns only the best matches (disclosure "search"); otherwise the full list.
     // A tool without a string name is invalid MCP and is dropped. A missing description is optional in MCP and becomes "".
     const named = listed
@@ -1013,7 +1017,7 @@ app.post("/v1/spaces/:spaceId/mcp-servers/:serverId/tools/call", async (c) => {
 
   // D11.M2.3: a tool result with isError stays a result for the caller; protocol errors map to 422/502.
   try {
-    return c.json({ result: await callMcpTool(server.url, headers, body.tool_name, body.input, undefined, sessionStoreFor(c.env, server.id, tenantId, spaceId, c.req.header("x-naelao-user-id") || null)) });
+    return c.json({ result: await callMcpTool(server.url, headers, body.tool_name, body.input, signedBoundaryFetch(c.env.PLATFORM_SECRET), sessionStoreFor(c.env, server.id, tenantId, spaceId, c.req.header("x-naelao-user-id") || null)) });
   } catch (error) {
     if (error instanceof McpProtocolError && error.code === "tool_error") return c.json({ error_code: "tool_error", message: error.message }, 422);
     console.error("[mcp-hub] tools/call failed:", error);

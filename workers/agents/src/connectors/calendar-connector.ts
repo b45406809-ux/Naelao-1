@@ -51,7 +51,7 @@ export class PrimaryCalendarConnector {
       const bookingId = String(input["bookingId"] ?? "");
       request = new Request(`http://spaces-worker/internal/primary-calendar/bookings/${encodeURIComponent(bookingId)}?space_id=${encodeURIComponent(spaceId)}`, { method: "DELETE", headers });
     }
-    const response = await this.services.spacesWorker.fetch(request);
+    const response = await this.services.spacesWorker.fetch(await upgradeInternalRequest(request, this.services.platformSecret));
     const result = await response.json<unknown>();
     if (!response.ok) throw new Error(`primary_calendar edge fallback failed: ${response.status}`);
     return result;

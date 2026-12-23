@@ -1,7 +1,7 @@
 name = "naelao-email"
 main = "src/index.ts"
 compatibility_date = "2026-09-29"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
 # Public surface is the email() ingress and (later) a service binding; no routes or custom domains.
 workers_dev = false
 
@@ -35,7 +35,7 @@ NAELAO_EMAIL_BOUNCE_ADDRESS = ""
 # NEMAIL_WEBHOOK_KEY (>= 32 chars; encrypts webhook signing secrets) is set with: wrangler secret put NEMAIL_WEBHOOK_KEY
 
 [env.staging]
-vars = { ENVIRONMENT = "staging", NAELAO_EMAIL_ENABLED = "false", NAELAO_EMAIL_DOMAINS = "", NAELAO_EMAIL_BOUNCE_ADDRESS = "" }
+vars = { INTERNAL_TOKEN_V1 = "reject", ENVIRONMENT = "staging", NAELAO_EMAIL_ENABLED = "false", NAELAO_EMAIL_DOMAINS = "", NAELAO_EMAIL_BOUNCE_ADDRESS = "" }
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
 database_name = "naelao-platform-staging"

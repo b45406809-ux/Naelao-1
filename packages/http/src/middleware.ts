@@ -126,12 +126,15 @@ export async function verifyInternalRequest(
   if (!tenantId) return false;
   if (!isInternalTokenV2(token)) {
     const accepted = await verifyInternalToken(token, tenantId, secret);
+    // An environment that has finished moving to v2 refuses v1 (INTERNAL_TOKEN_V1="reject"; a wrangler var,
+    // read from process.env through the nodejs_compat_populate_process_env flag).
+    const rejectV1 = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.INTERNAL_TOKEN_V1 === "reject";
     // D14-07: which senders still use v1. Path only, no query, ids replaced, never the token.
     if (accepted) {
       const path = new URL(request.url).pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}|[^/]{24,}/gi, ":id");
-      console.log(JSON.stringify({ event: "internal_token_v1_accepted", method: request.method, path }));
+      console.log(JSON.stringify({ event: rejectV1 ? "internal_token_v1_rejected" : "internal_token_v1_accepted", method: request.method, path }));
     }
-    return accepted;
+    return accepted && !rejectV1;
   }
   // A body that was already read cannot be checked, so the request is refused. An unsigned-body token
   // has nothing to check, and its upload is not buffered here.
@@ -197,6 +200,11 @@ export async function upgradeInternalRequest(request: Request, secret: string | 
     signed = await signInternalRequest(signed, secret, headerName);
   }
   return signed;
+}
+
+/** A binding that signs whatever is sent through it, for callers that hand their headers to another module. */
+export function signingFetcher(binding: { fetch(request: any): Promise<any> }, secret: string): { fetch(request: Request): Promise<Response> } {
+  return { fetch: async (request: Request) => binding.fetch(await upgradeInternalRequest(request, secret)) };
 }
 
 /** The same for a `fetch(url, init)` call: returns init with the signed headers. Stream bodies are left as is. */

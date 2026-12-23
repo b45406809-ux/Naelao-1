@@ -1,7 +1,7 @@
 name = "naelao-router"
 main = "src/index.ts"
 compatibility_date = "2024-12-01"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
 
 # NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
 # Smart Placement: run this Worker near its D1 database (ENAM) instead of near the caller, so the
@@ -101,7 +101,7 @@ service = "naelao-sandboxes"
 
 [env.staging]
 name = "naelao-router-staging"
-vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", CORS_ALLOWLIST = "https://staging-dash.naelao.com,https://staging-portal.naelao.com,https://staging-app.naelao.com,https://naelao-marketplace-staging.pages.dev,https://naelao-dashboard-staging.pages.dev,https://naelao-shell-staging.pages.dev", PRODUCT_SHELL_URL = "https://staging-app.naelao.com" }
+vars = { INTERNAL_TOKEN_V1 = "reject", PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", CORS_ALLOWLIST = "https://staging-dash.naelao.com,https://staging-portal.naelao.com,https://staging-app.naelao.com,https://naelao-marketplace-staging.pages.dev,https://naelao-dashboard-staging.pages.dev,https://naelao-shell-staging.pages.dev", PRODUCT_SHELL_URL = "https://staging-app.naelao.com" }
 # B11: public API hostname. Left commented because a Custom Domain needs the zone to be active in this
 # account (the DNS record and certificate are created by Cloudflare on deploy) and the health probe in
 # infra/release/deployment-manifest.json (healthProbes.apiBaseUrl) pins this exact host. Uncomment after

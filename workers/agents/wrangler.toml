@@ -1,7 +1,7 @@
 name = "naelao-agents"
 main = "src/index.ts"
 compatibility_date = "2026-09-29"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
 
 # Optional Cloudflare Email Service outbound path. The code uses it only when
 # EMAIL_SENDING_DOMAIN names a domain onboarded for Email Sending in this account.
@@ -445,6 +445,8 @@ workers_dev = false
 # wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
 # entirely, so repeat any plain var an environment needs.
 [env.staging.vars]
+# D14-07: every sender on staging signs v2, so v1 is refused here.
+INTERNAL_TOKEN_V1 = "reject"
 PLATFORM_APEX = "naelao.com"
 PORTAL_APEX = "naelao.app"
 KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false"

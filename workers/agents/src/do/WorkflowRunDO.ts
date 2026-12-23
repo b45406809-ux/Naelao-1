@@ -1,3 +1,4 @@
+import { upgradeInternalRequest } from "@naelao/http";
 import { DurableObject } from "cloudflare:workers";
 import { wrapWorkflowBinding } from "@cloudflare/dynamic-workflows";
 import { WORKFLOW_CLASS_POLICIES, isTerminalWorkflow, validateDurableWorkflowIdentity, validateWorkflowPointer,
@@ -191,9 +192,9 @@ export class WorkflowRunDO extends DurableObject<DurableWorkflowHostEnv> {
       if (!resolvedKnowledge) throw new Error("workflow_knowledge_resource_request_invalid");
       approvedKnowledgeGrant = await resolveApprovedKnowledgeGrant(grant.installation, requirementId, operationId, resolvedKnowledge.publicationId);
       if (!approvedKnowledgeGrant) throw new Error("workflow_knowledge_resource_owner_grant_required");
-      const publications = await this.env.KNOWLEDGE_WORKER?.fetch(new Request(
+      const publications = await this.env.KNOWLEDGE_WORKER?.fetch(await upgradeInternalRequest(new Request(
         `http://knowledge-worker/internal/spaces/${encodeURIComponent(identity.spaceId)}/kb/projects/${encodeURIComponent(identity.projectId ?? "")}/external-publications`,
-        { headers: await workflowHeaders(this.env, identity.tenantId, identity.actorId) }));
+        { headers: await workflowHeaders(this.env, identity.tenantId, identity.actorId) }), this.env.PLATFORM_SECRET));
       if (!publications?.ok) throw new Error("workflow_knowledge_publication_unavailable");
       const directory = await readBoundedResponseText(publications, 64 * 1024).then(value => JSON.parse(value) as { publications?: Array<{ id?: unknown; revision?: unknown }> });
       const current = directory.publications?.find(item => item.id === resolvedKnowledge!.publicationId);
@@ -254,10 +255,10 @@ export class WorkflowRunDO extends DurableObject<DurableWorkflowHostEnv> {
     const started = Date.now();
     try {
       if (!this.env.AGENTS_WORKER) throw new Error("workflow_effect_host_unavailable");
-      const response = await this.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/workflows/effect", {
+      const response = await this.env.AGENTS_WORKER.fetch(await upgradeInternalRequest(new Request("http://agents-worker/internal/workflows/effect", {
         method: "POST", headers: await workflowHeaders(this.env, identity.tenantId, identity.actorId),
         body: JSON.stringify({ identity, key, operation, params: effectParams, idempotencyKey: runId + ":" + key }),
-      }));
+      }), this.env.PLATFORM_SECRET));
       if (!response.ok) throw new Error("workflow_effect_failed:" + response.status);
       let result: unknown;
       try { result = JSON.parse(await readBoundedResponseText(response, 4 * 1024 * 1024)); }

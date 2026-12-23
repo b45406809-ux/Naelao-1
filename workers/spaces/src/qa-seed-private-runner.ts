@@ -1,5 +1,5 @@
 import { getDOName } from "@naelao/crypto";
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, upgradeInternalRequest, signingFetcher } from "@naelao/http";
 import { createSpaceRecord, type CreateSpaceEnv } from "./create-space.js";
 import { getQaSeedRunMode, QA_SEED_TICK_MS, runQaSeedBatch } from "./qa-seed-smoke.js";
 import { runPrivateChatSeedFixture } from "./qa-seed-private-chat.js";
@@ -75,7 +75,7 @@ export async function runPrivateStagingSeedSmoke(env: RunnerEnv, scheduledTime: 
     "x-naelao-qa-seed-secret": env.QA_SEED_SECRET,
   };
   const request = (worker: Fetcher, path: string, body: Record<string, unknown>) =>
-    worker.fetch(new Request("https://qa-seed.internal" + path, {
+    signingFetcher(worker, env.PLATFORM_SECRET!).fetch(new Request("https://qa-seed.internal" + path, {
       method: "POST", headers, redirect: "manual", body: JSON.stringify(body),
     }));
 

@@ -1,7 +1,7 @@
 name = "naelao-billing"
 main = "src/index.ts"
 compatibility_date = "2024-12-01"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
 
 # F20 / A1.16.8 fix: this worker must never be reachable directly — naelao-router is the only
 # public API surface. /internal/* routes below are additionally gated with requireInternalHmac,
@@ -76,7 +76,7 @@ QA_SEED_ENABLED = "false"
 [env.staging]
 # wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
 # entirely; any var added above must be repeated per environment.
-vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", ALLOW_DEV_CHECKOUTS = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false", CREDIT_WALLET_ENABLED = "false", QA_SEED_ENABLED = "true" }
+vars = { INTERNAL_TOKEN_V1 = "reject", PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", ALLOW_DEV_CHECKOUTS = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false", CREDIT_WALLET_ENABLED = "false", QA_SEED_ENABLED = "true" }
 
 [[env.staging.services]]
 binding = "AGENTS_WORKER"

@@ -83,3 +83,15 @@ describe("unsigned-body token for large uploads", () => {
     expect(await verifyInternalRequest(new Request("https://w/up", { method: "POST", headers: stripped, body: "data" }), "t", "s")).toBe(false);
   });
 });
+
+describe("an environment that has moved to v2", () => {
+  it("refuses a v1 token and still takes the same request once signed", async () => {
+    const env = process.env.INTERNAL_TOKEN_V1;
+    process.env.INTERNAL_TOKEN_V1 = "reject";
+    try {
+      const request = new Request("https://x/internal/y", { headers: { "x-naelao-tenant-id": "t1", "x-naelao-internal-token": await mintInternalToken("s", "t1") } });
+      expect(await verifyInternalRequest(request, "t1", "s")).toBe(false);
+      expect(await verifyInternalRequest(await upgradeInternalRequest(request, "s"), "t1", "s")).toBe(true);
+    } finally { if (env === undefined) delete process.env.INTERNAL_TOKEN_V1; else process.env.INTERNAL_TOKEN_V1 = env; }
+  });
+});

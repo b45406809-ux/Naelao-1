@@ -1,7 +1,7 @@
 name = "naelao-artifact"
 main = "src/index.ts"
 compatibility_date = "2024-12-01"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
 
 # B1 fix: this worker must never be reachable directly — naelao-router is the only public
 # API surface. Identity headers (x-naelao-tenant-id/role/user-id) are trusted as-is by
@@ -48,7 +48,7 @@ UNIFIED_WORKSPACE_ENABLED = "false"
 WORKSPACE_DUAL_READ_ENABLED = "false"
 
 [env.staging]
-vars = { ENVIRONMENT = "staging", QA_SEED_ENABLED = "true", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false" }
+vars = { INTERNAL_TOKEN_V1 = "reject", ENVIRONMENT = "staging", QA_SEED_ENABLED = "true", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false" }
 
 [[d1_databases]]
 binding = "PLATFORM_DB"

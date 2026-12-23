@@ -1,7 +1,7 @@
 name = "naelao-sandboxes"
 main = "src/index.ts"
 compatibility_date = "2026-09-29"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
 
 # B7: /health returns `env: c.env.ENVIRONMENT` and the router's /health/dependencies requires it to equal the
 # router's own ENVIRONMENT. Vars do not inherit into [env.*], so every block must define it.
@@ -36,6 +36,8 @@ workers_dev = false
 name = "naelao-sandboxes-staging"
 
 [env.staging.vars]
+# D14-07: every sender on staging signs v2, so v1 is refused here.
+INTERNAL_TOKEN_V1 = "reject"
 ENVIRONMENT = "staging"
 DATA_JURISDICTION = "global"
 

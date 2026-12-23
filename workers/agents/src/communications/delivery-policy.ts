@@ -257,7 +257,7 @@ export async function deliverAssistantEvent(
         const result = await env.OWNER_VOICE_AGENT.get(
           env.OWNER_VOICE_AGENT.idFromName(live.agent_name)
         ).fetch(
-          new Request("http://voice/internal/voice-notification", {
+          await upgradeInternalRequest(new Request("http://voice/internal/voice-notification", {
             method: "POST",
             headers,
             body: JSON.stringify({
@@ -268,7 +268,7 @@ export async function deliverAssistantEvent(
               eventId: input.event_id,
               message: input.message,
             }),
-          })
+          }), env.PLATFORM_SECRET)
         );
         if (result.ok) {
           await finish("delivered", channel);

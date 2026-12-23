@@ -1,7 +1,7 @@
 name = "naelao-mcp-hub"
 main = "src/index.ts"
 compatibility_date = "2024-12-01"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
 
 # B1 fix: this worker must never be reachable directly — naelao-router is the only public
 # API surface. Identity headers (x-naelao-tenant-id/role/user-id) are trusted as-is by
@@ -52,7 +52,7 @@ ENVIRONMENT = "development"
 # Remember the wrangler vars-replacement trap (item 41): repeated per env block below, not merged.
 
 [env.staging]
-vars = { ENVIRONMENT = "staging" }
+vars = { INTERNAL_TOKEN_V1 = "reject", ENVIRONMENT = "staging" }
 
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"

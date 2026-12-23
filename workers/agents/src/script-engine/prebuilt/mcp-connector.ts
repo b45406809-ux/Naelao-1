@@ -24,7 +24,7 @@
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { getConnector } from "../../connectors/catalogue.js";
 import { botAppDecision, botAppRefusal, connectorActionKind, isAppOfferedToBot } from "../../connectors/bot-app-grants.js";
-import { mintInternalToken, signInternalRequest } from "@naelao/http";
+import { mintInternalToken, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 
 interface HubServer {
   id: string;
@@ -112,11 +112,11 @@ export async function hubFetch(
   extraHeaders?: Record<string, string>
 ): Promise<unknown> {
   const resp = await hub(ctx).fetch(
-    new Request(`http://mcp-hub/v1/spaces/${ctx.env.spaceId}${path}`, {
+    await upgradeInternalRequest(new Request(`http://mcp-hub/v1/spaces/${ctx.env.spaceId}${path}`, {
       method: init.method,
       headers: { ...(await hubHeaders(ctx, connectorRef)), ...extraHeaders },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-    })
+    }), ctx.env.platformSecret)
   );
   const json = await resp.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
   if (!resp.ok) {

@@ -16,7 +16,7 @@
  */
 
 import { Hono } from "hono";
-import { errorResponse, requestId, mintInternalToken, readBoundedResponseJson, readBoundedResponseText, signInternalRequest } from "@naelao/http";
+import { errorResponse, requestId, mintInternalToken, readBoundedResponseJson, readBoundedResponseText, signInternalRequest, signingFetcher } from "@naelao/http";
 import { checkSsrf } from "@naelao/security";
 import {
   writeAgentConfig,
@@ -110,7 +110,7 @@ export async function installLaunchpadAgents(
   // Provisioning is a multi-file write and must fail closed if the shared lock service binding
   // is absent. It is never acceptable to install an agent bundle without its mutex.
   if (!env.AGENTS_WORKER) throw new Error("agent_config_lock_unavailable");
-  const lockGateway = createRemoteAgentConfigLockGateway(env.AGENTS_WORKER, lockHeaders, spaceId);
+  const lockGateway = createRemoteAgentConfigLockGateway(signingFetcher(env.AGENTS_WORKER, env.PLATFORM_SECRET) as unknown as Fetcher, lockHeaders, spaceId);
   await writeAgentConfig(
     env.SCRIPTS_R2,
     spaceId,

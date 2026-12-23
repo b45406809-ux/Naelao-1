@@ -1,6 +1,6 @@
 import { traceparentFor, withTrace } from "@naelao/tracing";
 import { Hono, type Context } from "hono";
-import { requestId, jwtAuth, errorResponse, unauthorized, mintInternalToken, readDeskSession, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
+import { requestId, jwtAuth, errorResponse, unauthorized, mintInternalToken, readDeskSession, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { isInactiveBillingRouteAllowed } from "./inactive-billing-access.js";
 import { signHmac } from "@naelao/crypto";
 import type { NaelaoJwtClaims } from "@naelao/types";
@@ -1753,10 +1753,10 @@ api.all("/spaces/:spaceId/kb/*", async (c) => {
     const endUserId = claims.sub;
     const token = await mintInternalToken(c.env.PLATFORM_SECRET, claims.tid);
     const res = await c.env.SPACES_WORKER.fetch(
-      new Request(`http://spaces/internal/space-role?spaceId=${encodeURIComponent(spaceId)}&endUserId=${encodeURIComponent(endUserId)}`, {
+      await upgradeInternalRequest(new Request(`http://spaces/internal/space-role?spaceId=${encodeURIComponent(spaceId)}&endUserId=${encodeURIComponent(endUserId)}`, {
         method: "GET",
         headers: { "x-naelao-tenant-id": claims.tid, "x-naelao-internal-token": token },
-      })
+      }), c.env.PLATFORM_SECRET)
     );
     if (!res.ok) {
       return c.json({ error_code: "forbidden", message: "Not a member of this business" }, 403);

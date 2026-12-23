@@ -1,5 +1,5 @@
 import { validateExtensionManifest, type ExtensionManifest, type WorkflowClass, type WorkflowContract } from "@naelao/agent-sdk";
-import { readBoundedResponseJson } from "@naelao/http";
+import { readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 import type { OrchestrationHooks } from "../script-engine/types.js";
 import type { ScriptToolSurface } from "../script-engine/tool-surface.js";
 import { readWorkflowGrant, startDurableWorkflow, workflowHash, workflowHeaders, workflowRunStub, type DurableWorkflowHostEnv } from "./workflow-host.js";
@@ -19,9 +19,9 @@ export function createWorkflowHooks(env: DurableWorkflowHostEnv, scope: { tenant
       // Re-check the caller's membership and active project scope before exposing any package
       // ids; possession of a signed internal token alone is not a project membership grant.
       await readWorkflowGrant(env, { tenantId: scope.tenantId, spaceId: scope.spaceId, actorId, agentId: scope.agentId, ...(scope.projectId ? { projectId: scope.projectId } : {}) });
-      const response = await env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(scope.spaceId)}/container-installations${scope.projectId ? `?project_id=${encodeURIComponent(scope.projectId)}` : ""}`, {
+      const response = await env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(scope.spaceId)}/container-installations${scope.projectId ? `?project_id=${encodeURIComponent(scope.projectId)}` : ""}`, {
         headers: await workflowHeaders(env, scope.tenantId, actorId),
-      }));
+      }), env.PLATFORM_SECRET));
       if (!response.ok) throw new Error("extension_workflow_inventory_unavailable");
       const result = await readBoundedResponseJson<{ installations?: WorkflowInventoryRow[] }>(response, 2 * 1024 * 1024);
       return (result.installations ?? []).flatMap(item => {
@@ -50,12 +50,12 @@ export function createWorkflowHooks(env: DurableWorkflowHostEnv, scope: { tenant
         actorId, agentId: scope.agentId, installationId: input.installationId });
       const path = `/spaces/${encodeURIComponent(scope.spaceId)}/projects/${encodeURIComponent(scope.projectId)}`
         + `/extension-installations/${encodeURIComponent(input.installationId)}/settings-proposals`;
-      const response = await env.SPACES_WORKER.fetch(new Request(`http://spaces-worker${path}`, {
+      const response = await env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request(`http://spaces-worker${path}`, {
         method: input.action === "status" ? "GET" : "POST",
         headers: { ...await workflowHeaders(env, scope.tenantId, actorId), "x-naelao-role": callerGrant.role, "x-naelao-agent-id": scope.agentId },
         ...(input.action === "propose" ? { body: JSON.stringify({ expected_active_revision: input.expectedActiveRevision,
           expected_draft_revision: input.expectedDraftRevision, changes: input.changes }) } : {}),
-      }));
+      }), env.PLATFORM_SECRET));
       if (!response.ok) {
         const error = await response.json<{ error_code?: string }>().catch(() => null);
         throw new Error(error?.error_code ?? `workflow_extension_settings_failed:${response.status}`);
@@ -84,10 +84,10 @@ export function createWorkflowHooks(env: DurableWorkflowHostEnv, scope: { tenant
     workflowSchedule: async (name, cron) => {
       actor();
       if (!scope.projectId) throw new Error("workflow_schedule_project_required");
-      const response = await env.SPACES_WORKER.fetch(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/scheduled-jobs", {
+      const response = await env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/scheduled-jobs", {
         method: "POST", headers: await workflowHeaders(env, scope.tenantId, actor()),
         body: JSON.stringify({ name: "workflow:" + name, cron_expression: cron, script_name: name, agent_id: scope.agentId, project_id: scope.projectId, created_by: actor() }),
-      }));
+      }), env.PLATFORM_SECRET));
       if (!response.ok) throw new Error("workflow_schedule_failed:" + response.status);
       return readBoundedResponseJson<{ id: string }>(response, 64 * 1024);
     },

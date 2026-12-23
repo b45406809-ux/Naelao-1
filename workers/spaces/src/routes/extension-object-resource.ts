@@ -82,8 +82,8 @@ export function registerExtensionObjectResourceRoutes(app: Hono<{ Bindings: Env 
     const internalHeaders = { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) };
     const releaseAll = async () => {
-      if (leaseId) await stub.fetch(new Request("http://space-do/extension-resource-operation/release", { method: "POST", headers: internalHeaders,
-        body: JSON.stringify({ tenantId, spaceId, projectId, instanceId: installationId, leaseId }) })).catch(() => undefined);
+      if (leaseId) await stub.fetch(await upgradeInternalRequest(new Request("http://space-do/extension-resource-operation/release", { method: "POST", headers: internalHeaders,
+        body: JSON.stringify({ tenantId, spaceId, projectId, instanceId: installationId, leaseId }) }), c.env.PLATFORM_SECRET)).catch(() => undefined);
       await extensionRuntimeWork(c.env, { action: "release", tenantId, spaceId, projectId, installationId, workId, workKind: "gadget" });
     };
     try {

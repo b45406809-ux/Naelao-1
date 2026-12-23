@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { verifyInternalToken } from "./middleware.js";
+import { verifyInternalRequest } from "./middleware.js";
 
 export interface QaSeedEnvironment {
   environment: string;
@@ -24,7 +24,7 @@ export async function verifyQaSeedRequest(
   const qaSecret = environment.secret ?? "";
   if (environment.environment !== "staging" || environment.enabled !== "true" || !qaSecret || !tenantId
     || request.headers.get("x-naelao-tenant-id") !== tenantId) return false;
-  return await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, environment.platformSecret)
+  return await verifyInternalRequest(request, tenantId, environment.platformSecret)
     && equalSecret(qaSecret, request.headers.get("x-naelao-qa-seed-secret") ?? "");
 }
 
