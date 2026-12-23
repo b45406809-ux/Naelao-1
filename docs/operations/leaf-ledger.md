@@ -132,7 +132,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D03.W3 | D03 | 1223 | Retire `project_members` writes and `visibility` (keep columns read-only one release); remove `/projects/ |  | partial | member writes return 410, shell calls none; blocked: making existing public bots private is a destructive data change (needs owner authorization), ACL reads stay until then |
 | D03.W4 | D03 | 1225 | Transfer offer/accept routes + UI |  | partial | routes, DO rules (7-day expiry 2026-12-23), bots-page UI; open: T2 two browsers on staging |
 | D03.W5 | D03 | 1226 | Pause state + banners + scheduler/channel hooks |  | partial | 2026-12-23: admission refuses, chat banner, schedules held and recorded once (not counted as failures), owner channel says paused. Open: configured away text to customers |
-| D03.W6 | D03 | 1227 | Name validation, plan bot-count cap, idempotency key on create |  | partial | server side; shell wiring open |
+| D03.W6 | D03 | 1227 | Name validation, plan bot-count cap, idempotency key on create |  | closed | local 2026-12-23: 1-80 NFC names; 500 bots per owner per Space (Ruling: safety cap, plan tiers are a pricing decision); a repeated create by name returns the one bot (no separate idempotency key) |
 | D03.W7 | D03 | 1228 | Bot page split + copy lint ("project" → "bot") |  | open |  |
 | D03.W8 | D03 | 1229 | Delete with 30-day soft delete + erasure verification job |  | open |  |
 | D04.W1 | D04 | 1421 | Fail-closed `createThread` default (owner/private) + T0 tests A-D04-M1.2-1 |  | partial | server side; shell wiring open |

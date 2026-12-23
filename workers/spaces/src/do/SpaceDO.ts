@@ -120,6 +120,8 @@ function normalizeBlueprintProjectKnowledgeSelections(blueprint: SpaceBlueprint,
 /** Agent binding for member-created bots; the same default planner the Space bot uses. */
 const DEFAULT_MEMBER_BOT_AGENT_ID = "naelao-agent";
 /** D03.W4: how long a bot ownership offer stays acceptable (see expireStaleBotOwnershipTransfers). */
+/** Ruling: a safety cap, not a plan tier; plan-specific limits are a pricing decision the owner has not made. */
+const MAX_BOTS_PER_OWNER = 500;
 const BOT_OWNERSHIP_OFFER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** D04.M1.1 chat kind for a thread being created. Mirrors the migration-190 mapping. */
@@ -10825,6 +10827,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       subspaceId,
       body.name
     );
+    // D03.M2.1: one person cannot own an unbounded number of bots in a Space.
+    if (!alreadyExisted && body.created_by && !featureKind && (queryOne<{ n: number }>(this.ctx.storage.sql as never,
+      "SELECT COUNT(*) AS n FROM projects WHERE space_id=? AND created_by=? AND status='active'", body.space_id, body.created_by)?.n ?? 0) >= MAX_BOTS_PER_OWNER) {
+      return Response.json({ error_code: "bot_limit_reached", message: `You already have ${MAX_BOTS_PER_OWNER} bots in this Space. Archive one to make room.` }, { status: 402 });
+    }
     // Space collaboration (A1.8): before creating a genuinely new project, check for a
     // likely-duplicate among the space's existing active projects (name similarity, not just
     // exact match). This is a HEADS-UP, never a block — the member's project is still created;
