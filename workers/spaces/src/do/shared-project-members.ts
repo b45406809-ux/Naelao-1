@@ -1,0 +1,135 @@
+import { execute, queryAll, queryOne } from "@naelao/db";
+
+// Part 24 (P24.04, P24.05): one grant per shared Project and principal. Every change bumps the revision, and
+// history stays: an ended grant keeps its row and a new invitation adds another.
+
+type Sql = Parameters<typeof queryOne>[0];
+const PRESETS = ["read_only", "shared_files", "edit_named_target", "full"] as const;
+type Preset = typeof PRESETS[number];
+
+export interface SharedMembership {
+  id: string; space_id: string; project_id: string; principal_type: "human" | "bot"; principal_id: string;
+  role: "owner" | "admin" | "member" | "participant" | "lead"; status: "pending" | "active" | "declined" | "revoked";
+  requested_preset: Preset | null; requested_target: string | null; accepted_preset: Preset | null; accepted_target: string | null;
+  accepting_owner_id: string | null; inviter_id: string; revision: number; created_at: string; updated_at: string;
+}
+
+export interface SharedResult { status: number; body: Record<string, unknown> }
+const fail = (status: number, error_code: string): SharedResult => ({ status, body: { error_code } });
+const notFound = () => fail(404, "not_found");
+
+const isPreset = (value: unknown): value is Preset => PRESETS.includes(value as Preset);
+const rank = (preset: Preset) => PRESETS.indexOf(preset);
+/** A named-target preset needs a safe relative file path; no other preset carries one. */
+function validTarget(preset: Preset, target: unknown): boolean {
+  if (preset !== "edit_named_target") return target === undefined || target === null;
+  return typeof target === "string" && target.length > 0 && target.length <= 200
+    && target.split("/").every((part) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(part));
+}
+
+function project(sql: Sql, spaceId: string, projectId: string) {
+  return queryOne<{ created_by: string; status: string }>(sql,
+    "SELECT created_by, status FROM projects WHERE id = ? AND space_id = ? AND entity_type = 'shared_project'", projectId, spaceId);
+}
+const botOwner = (sql: Sql, spaceId: string, botId: string) => queryOne<{ created_by: string | null }>(sql,
+  "SELECT created_by FROM projects WHERE id = ? AND space_id = ? AND entity_type = 'bot' AND status = 'active'", botId, spaceId)?.created_by ?? null;
+const live = (sql: Sql, projectId: string, type: string, principalId: string) => queryOne<SharedMembership>(sql,
+  "SELECT * FROM shared_project_memberships WHERE project_id = ? AND principal_type = ? AND principal_id = ? AND status IN ('pending','active')",
+  projectId, type, principalId);
+const humanRole = (sql: Sql, projectId: string, userId: string) => {
+  const row = live(sql, projectId, "human", userId);
+  return row?.status === "active" ? row.role : null;
+};
+const manages = (role: string | null) => role === "owner" || role === "admin";
+
+export function addOwnerMembership(sql: Sql, spaceId: string, projectId: string, ownerId: string, now: string): void {
+  execute(sql, `INSERT INTO shared_project_memberships(id,space_id,project_id,principal_type,principal_id,role,status,accepting_owner_id,inviter_id,revision,created_at,updated_at)
+    VALUES(?,?,?,'human',?,'owner','active',?,?,1,?,?)`, crypto.randomUUID(), spaceId, projectId, ownerId, ownerId, ownerId, now, now);
+}
+
+/** Members see everyone and their grants. Someone only invited, or a bot owner deciding, sees that invitation alone. */
+export function listMembers(sql: Sql, spaceId: string, projectId: string, actorId: string): SharedResult {
+  if (!project(sql, spaceId, projectId)) return notFound();
+  const all = queryAll<SharedMembership>(sql,
+    "SELECT * FROM shared_project_memberships WHERE project_id = ? AND status IN ('pending','active') ORDER BY created_at, id", projectId);
+  if (humanRole(sql, projectId, actorId)) return { status: 200, body: { data: all } };
+  const own = all.filter((row) => row.principal_type === "human" ? row.principal_id === actorId : botOwner(sql, spaceId, row.principal_id) === actorId);
+  return own.length ? { status: 200, body: { data: own } } : notFound();
+}
+
+export function invite(sql: Sql, spaceId: string, projectId: string, actorId: string, input: {
+  principal_type?: unknown; principal_id?: unknown; role?: unknown; preset?: unknown; target?: unknown;
+}): SharedResult {
+  const found = project(sql, spaceId, projectId);
+  const actor = found ? humanRole(sql, projectId, actorId) : null;
+  if (!found || !actor) return notFound();
+  if (!manages(actor)) return fail(403, "forbidden");
+  if (found.status !== "active") return fail(409, "project_archived");
+  const type = input.principal_type, principalId = input.principal_id;
+  if ((type !== "human" && type !== "bot") || typeof principalId !== "string" || !principalId || principalId.length > 128) return fail(400, "invalid_invitation");
+  let role: SharedMembership["role"] = "participant", preset: Preset | null = null, target: string | null = null;
+  if (type === "human") {
+    if (input.role !== undefined && input.role !== "admin" && input.role !== "member") return fail(400, "invalid_invitation");
+    role = input.role === "admin" ? "admin" : "member";
+  } else {
+    preset = input.preset === undefined ? "read_only" : isPreset(input.preset) ? input.preset : null;
+    if (!preset || !validTarget(preset, input.target)) return fail(400, "invalid_invitation");
+    target = preset === "edit_named_target" ? input.target as string : null;
+    if (!botOwner(sql, spaceId, principalId)) return fail(404, "bot_not_found");
+  }
+  if (live(sql, projectId, type, principalId)) return fail(409, "already_member_or_invited");
+  const id = crypto.randomUUID(), now = new Date().toISOString();
+  execute(sql, `INSERT INTO shared_project_memberships(id,space_id,project_id,principal_type,principal_id,role,status,requested_preset,requested_target,inviter_id,revision,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,'pending',?,?,?,1,?,?)`, id, spaceId, projectId, type, principalId, role, preset, target, actorId, now, now);
+  return { status: 201, body: { id, revision: 1, status: "pending" } };
+}
+
+export function decide(sql: Sql, spaceId: string, projectId: string, membershipId: string, actorId: string, action: "accept" | "decline" | "remove", input: {
+  revision?: unknown; accepted_preset?: unknown; accepted_target?: unknown;
+}): SharedResult {
+  if (!project(sql, spaceId, projectId)) return notFound();
+  const row = queryOne<SharedMembership>(sql, "SELECT * FROM shared_project_memberships WHERE id = ? AND project_id = ?", membershipId, projectId);
+  if (!row || (row.status !== "pending" && row.status !== "active")) return notFound();
+  // A bot is answered for by whoever owns it now, not by whoever owned it when invited.
+  const own = row.principal_type === "human" ? row.principal_id === actorId : botOwner(sql, spaceId, row.principal_id) === actorId;
+  const manager = manages(humanRole(sql, projectId, actorId));
+  if (action === "remove" ? !own && !manager : !own) return own || manager || humanRole(sql, projectId, actorId) ? fail(403, "forbidden") : notFound();
+  if (input.revision !== row.revision) return fail(409, "stale_revision");
+  if (row.role === "owner") return fail(409, "owner_cannot_leave");
+  const now = new Date().toISOString(), revision = row.revision + 1;
+  if (action === "accept") {
+    if (row.status !== "pending") return fail(409, "not_pending");
+    let preset: Preset | null = null, target: string | null = null;
+    if (row.principal_type === "bot") {
+      const asked = row.requested_preset!;
+      const chosen = input.accepted_preset === undefined ? asked : isPreset(input.accepted_preset) ? input.accepted_preset : null;
+      if (!chosen) return fail(400, "invalid_preset");
+      // The owner may narrow what was asked, never widen it.
+      preset = rank(chosen) > rank(asked) ? asked : chosen;
+      if (preset === "edit_named_target") {
+        target = asked === "edit_named_target" ? row.requested_target : typeof input.accepted_target === "string" ? input.accepted_target : null;
+        if (!validTarget(preset, target)) return fail(400, "invalid_target");
+      }
+    }
+    execute(sql, "UPDATE shared_project_memberships SET status='active', accepted_preset=?, accepted_target=?, accepting_owner_id=?, revision=?, updated_at=? WHERE id=?",
+      preset, target, actorId, revision, now, row.id);
+    return { status: 200, body: { id: row.id, revision, status: "active", accepted_preset: preset } };
+  }
+  if (action === "decline" && row.status !== "pending") return fail(409, "not_pending");
+  const status = action === "decline" ? "declined" : "revoked";
+  execute(sql, "UPDATE shared_project_memberships SET status=?, revision=?, updated_at=? WHERE id=?", status, revision, now, row.id);
+  return { status: 200, body: { id: row.id, revision, status } };
+}
+
+/** The lead is one accepted bot, or none. It coordinates; it gains no access beyond its own grant. */
+export function setLead(sql: Sql, spaceId: string, projectId: string, actorId: string, botId: unknown): SharedResult {
+  if (!project(sql, spaceId, projectId)) return notFound();
+  const actor = humanRole(sql, projectId, actorId);
+  if (!actor) return notFound();
+  if (!manages(actor)) return fail(403, "forbidden");
+  if (botId !== null && (typeof botId !== "string" || live(sql, projectId, "bot", botId)?.status !== "active")) return fail(404, "bot_not_a_member");
+  const now = new Date().toISOString();
+  execute(sql, "UPDATE shared_project_memberships SET role='participant', revision=revision+1, updated_at=? WHERE project_id=? AND role='lead' AND status='active'", now, projectId);
+  if (botId !== null) execute(sql, "UPDATE shared_project_memberships SET role='lead', revision=revision+1, updated_at=? WHERE project_id=? AND principal_type='bot' AND principal_id=? AND status='active'", now, projectId, botId);
+  return { status: 200, body: { lead_bot_id: botId } };
+}

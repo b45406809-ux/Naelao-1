@@ -7718,6 +7718,24 @@ app.on(["GET", "POST"], "/spaces/:spaceId/shared-projects", async (c) => {
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 
+// P24.04/05: membership of one shared Project. The acting person is always the signed-in caller.
+app.use("/spaces/:spaceId/shared-projects/*", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use("/spaces/:spaceId/shared-projects/*", requireSpaceMembership({ GET: "member", POST: "member", PUT: "member" }));
+app.on(["GET", "POST", "PUT"], "/spaces/:spaceId/shared-projects/:projectId/:rest{.+}", async (c) => {
+  const { spaceId, projectId, rest } = c.req.param();
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  const body: Record<string, unknown> | null = c.req.method === "GET" ? null : await c.req.json<Record<string, unknown>>().catch(() => ({}));
+  // A person is invited only if they belong to this Space.
+  if (rest === "invitations" && body?.principal_type === "human" && (typeof body.principal_id !== "string"
+    || !await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, body.principal_id, tenantId))) return c.json({ error_code: "member_not_found" }, 404);
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const path = `/shared-projects/${encodeURIComponent(projectId)}/${rest.split("/").map(encodeURIComponent).join("/")}?space_id=${encodeURIComponent(spaceId)}&actor_id=${encodeURIComponent(identity.userId)}`;
+  const res = await forwardToSpaceDO(stub, path, c.req.method, body ? JSON.stringify(body) : undefined);
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+});
+
 app.post("/spaces/:spaceId/projects", async (c) => {
   const spaceId = c.req.param("spaceId");
   const identity = getCallerIdentity(c);

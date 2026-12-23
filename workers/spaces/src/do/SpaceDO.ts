@@ -1,3 +1,4 @@
+import { addOwnerMembership, decide, invite, listMembers, setLead, type SharedResult } from "./shared-project-members.js";
 import { isOrigamiDropKey, pickOrigamiDropKey } from "@naelao/types";
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
 import { buildBotTotals, buildDailyBotSeries, parseAnalyticsWindowDays, type BotTotalsRow, type DailyBotRow } from "./analytics-rollup.js";
@@ -4165,6 +4166,24 @@ const MIGRATIONS: Migration[] = [
     description: "session_activity.required_role_rank: board rows follow the writer's role rank (D07.P15.d.1)",
     up: SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQL,
   },
+  {
+    // P24.04: one live grant per shared Project and principal; ended grants stay as history.
+    version: 197,
+    description: "shared_project_memberships: humans and Bots granted access to shared Projects",
+    up: `CREATE TABLE shared_project_memberships (
+        id TEXT PRIMARY KEY, space_id TEXT NOT NULL, project_id TEXT NOT NULL,
+        principal_type TEXT NOT NULL CHECK (principal_type IN ('human','bot')), principal_id TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('owner','admin','member','participant','lead')),
+        status TEXT NOT NULL CHECK (status IN ('pending','active','declined','revoked')),
+        requested_preset TEXT CHECK (requested_preset IS NULL OR requested_preset IN ('read_only','shared_files','edit_named_target','full')),
+        requested_target TEXT,
+        accepted_preset TEXT CHECK (accepted_preset IS NULL OR accepted_preset IN ('read_only','shared_files','edit_named_target','full')),
+        accepted_target TEXT, accepting_owner_id TEXT, inviter_id TEXT NOT NULL, revision INTEGER NOT NULL,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+      );
+      CREATE UNIQUE INDEX idx_shared_project_memberships_live ON shared_project_memberships(project_id, principal_type, principal_id) WHERE status IN ('pending','active');
+      CREATE INDEX idx_shared_project_memberships_principal ON shared_project_memberships(principal_type, principal_id, status);`,
+  },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -7735,6 +7754,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       if (url.pathname === "/shared-projects" && method === "GET") return this.listSharedProjects(url.searchParams);
       if (url.pathname === "/shared-projects" && method === "POST") return this.createSharedProject(request);
+      const sharedMembersMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/(members|invitations|lead|memberships\/([^/]+)\/(accept|decline|remove))$/);
+      if (sharedMembersMatch?.[1]) return this.sharedMembership(request, url.searchParams, sharedMembersMatch[1], sharedMembersMatch[2]!, sharedMembersMatch[3], sharedMembersMatch[4]);
       // POST /projects — create a project (idempotent on (space_id, name))
       if (method === "POST" && url.pathname === "/projects") {
         return this.createProject(request);
@@ -10489,7 +10510,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const now = new Date().toISOString();
       execute(sql, `INSERT INTO projects (id, space_id, name, description, status, kind, created_at, visibility, created_by, entity_type)
         VALUES (?, ?, ?, '', 'active', 'DualPane', ?, 'private', ?, 'shared_project')`, id, spaceId, title, now, owner);
-      execute(sql, "INSERT INTO project_members (project_id, user_id, role, added_at) VALUES (?, ?, 'owner', ?)", id, owner, now);
+      addOwnerMembership(sql, spaceId, id, owner, now);
       execute(sql, `INSERT INTO threads (id, space_id, user_id, project_id, title, status, thread_kind, created_at, updated_at, thread_tier, created_by, system_internal)
         VALUES (?, ?, ?, ?, 'Project chat', 'active', 'primary', ?, ?, 'tier_2_task', ?, 0)`, threadId, spaceId, owner, id, now, now, owner);
       return "created";
@@ -10499,6 +10520,21 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     return Response.json({ id, title, thread_id: threadId, created: outcome === "created" }, { status: outcome === "created" ? 201 : 200 });
   }
 
+  private async sharedMembership(request: Request, params: URLSearchParams, projectId: string, path: string, membershipId?: string, action?: string): Promise<Response> {
+    const body = request.method === "GET" ? {} : await request.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
+    const spaceId = params.get("space_id") ?? "", actorId = params.get("actor_id") ?? "";
+    const sql = this.ctx.storage.sql as never;
+    if (!spaceId || !actorId) return Response.json({ error_code: "not_found" }, { status: 404 });
+    const result = this.ctx.storage.transactionSync((): SharedResult | null => {
+      if (path === "members" && request.method === "GET") return listMembers(sql, spaceId, projectId, actorId);
+      if (path === "invitations" && request.method === "POST") return invite(sql, spaceId, projectId, actorId, body);
+      if (path === "lead" && request.method === "PUT") return setLead(sql, spaceId, projectId, actorId, (body as { bot_id?: unknown }).bot_id ?? null);
+      if (membershipId && action && request.method === "POST") return decide(sql, spaceId, projectId, membershipId, actorId, action as "accept" | "decline" | "remove", body);
+      return null;
+    });
+    return result ? Response.json(result.body, { status: result.status }) : Response.json({ error_code: "not_found" }, { status: 404 });
+  }
+
   private listSharedProjects(params: URLSearchParams): Response {
     const spaceId = params.get("space_id") ?? "", viewerId = params.get("viewer_id") ?? "";
     const rows = viewerId ? queryAll<{ id: string; title: string; status: string; created_by: string; created_at: string; thread_id: string | null }>(
@@ -10506,8 +10542,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       `SELECT p.id, p.name AS title, p.status, p.created_by, p.created_at,
           (SELECT t.id FROM threads t WHERE t.project_id = p.id AND t.thread_kind = 'primary' ORDER BY t.created_at LIMIT 1) AS thread_id
         FROM projects p WHERE p.space_id = ? AND p.entity_type = 'shared_project' AND p.status != 'archived'
-          AND (p.created_by = ? OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ?))
-        ORDER BY p.created_at DESC LIMIT 200`, spaceId, viewerId, viewerId) : [];
+          AND EXISTS (SELECT 1 FROM shared_project_memberships m WHERE m.project_id = p.id AND m.principal_type = 'human' AND m.principal_id = ? AND m.status = 'active')
+        ORDER BY p.created_at DESC LIMIT 200`, spaceId, viewerId) : [];
     return Response.json({ data: rows, count: rows.length });
   }
 
