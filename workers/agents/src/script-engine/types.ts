@@ -1045,6 +1045,8 @@ export interface ScriptEngineEnv {
   fastDecision?: import("@naelao/agent-sdk").FastDecisionGateway;
   /** D12.M6.1: the billed picture call, set by the host when pictures can be made. */
   generateImage?: (prompt: string) => Promise<import("./image-generate.js").GeneratedImage>;
+  /** Files of the pictures this run made, so its answer can show them. */
+  madePictures?: string[];
   /** Test-only Decisions adapter, consumed only by the host goal-evidence verifier. It must not
    * influence planning, routing, or any other system decision. */
   testGoalVerificationDecision?: import("@naelao/agent-sdk").FastDecisionGateway;

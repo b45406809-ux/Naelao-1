@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { picturesNote, saveInboundPictures, splitChannelReply } from "./channel-media.js";
+import { picturesNote, saveInboundPictures, splitChannelReply, appendMadePictures } from "./channel-media.js";
 
 const block = (render: unknown) => `\`\`\`naelao-ui\n${JSON.stringify(render)}\n\`\`\``;
 
@@ -22,5 +22,13 @@ describe("pictures on channels", () => {
     expect(await saveInboundPictures({ db, tenantId: "t", spaceId: "s", taskId: "m" }, async () => new ArrayBuffer(3), async () => { throw conflict; })).toEqual(paths);
     expect(picturesNote(paths)).toContain("image.view");
     expect(picturesNote([])).toBe("");
+  });
+});
+
+describe("pictures the run made", () => {
+  it("are sent with the reply even when the bot only talked about them, once each", () => {
+    const answer = appendMadePictures("Here's a red panda!", ["images/a.png"]);
+    expect(splitChannelReply(answer)).toEqual({ text: "Here's a red panda!", pictures: [{ path: "images/a.png", caption: "" }] });
+    expect(appendMadePictures(answer, ["/workspace/images/a.png"])).toBe(answer);
   });
 });

@@ -1,5 +1,5 @@
 /** D12.M6.1: pictures on chat channels, both ways. */
-import { splitUiBlocks } from "@naelao/agent-sdk";
+import { appendUiBlocks, splitUiBlocks } from "@naelao/agent-sdk";
 
 const PICTURE_LIMIT = 3;
 
@@ -15,6 +15,15 @@ export function splitChannelReply(output: string): { text: string; pictures: Arr
     } else words.push(`(There is a ${segment.render.component} to see in the Naelao app.)`);
   }
   return { text: words.filter(Boolean).join("\n\n"), pictures };
+}
+
+/** A picture the run made is part of its answer, whether or not the bot also chose to show it. */
+export function appendMadePictures(answer: string, paths: readonly string[]): string {
+  const clean = (path: string) => path.replace(/^\/?(workspace\/)?/, "");
+  const shown = new Set(splitUiBlocks(answer).flatMap((segment) =>
+    segment.type === "ui" && segment.render.component === "image" ? [clean(segment.render.props.path)] : []));
+  return appendUiBlocks(answer, paths.filter((path) => !shown.has(clean(path)))
+    .map((path) => ({ component: "image" as const, props: { path: clean(path) } })));
 }
 
 export interface SentPicture { name: string; mimeType: string; bytes: ArrayBuffer }

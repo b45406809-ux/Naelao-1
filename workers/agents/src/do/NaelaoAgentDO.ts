@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-import { picturesNote, saveInboundPictures, splitChannelReply } from "../communications/channel-media.js";
+import { picturesNote, saveInboundPictures, splitChannelReply, appendMadePictures } from "../communications/channel-media.js";
 import { readBinaryFile, writeBinaryFile } from "../script-engine/prebuilt/r2-workspace.js";
 import { base64Of } from "../shared/openrouter-media.js";
 import { generateImage } from "../script-engine/image-generate.js";
@@ -2426,6 +2426,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const openRouterDecisionKey = this.env.OPENROUTER_API_KEY;
     const imageBilling = this.env.BILLING_WORKER;
     if (!airGappedOnly && openRouterDecisionKey && imageBilling) {
+      env.madePictures = [];
       env.generateImage = async (prompt) => generateImage({
         apiKey: openRouterDecisionKey,
         runId: env.runId ?? env.rootRunId ?? env.taskId ?? "unscoped-image",
@@ -3217,7 +3218,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           }));
           if (!createResp.ok) return { questionId: "", reason: `questionnaire_unavailable: ${createResp.status}` };
           const { approval_id } = await readBoundedResponseJson<{ approval_id: string }>(createResp, 2 * 1024 * 1024);
-          this.ctx.waitUntil(this.notifyApprovalRequested(spaceId, tenantId, agentId, approval_id, "AskUser", params.question));
+          // In a chat-app conversation the question is the reply itself; a second notice would repeat it.
+          if (!params.sessionId?.startsWith("channel-")) this.ctx.waitUntil(this.notifyApprovalRequested(spaceId, tenantId, agentId, approval_id, "AskUser", params.question));
           const deadline = Date.now() + APPROVAL_INLINE_WAIT_MS;
           while (Date.now() < deadline) {
             await new Promise<void>((r) => setTimeout(r, 2_000));
@@ -9744,6 +9746,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (result.result?.ok && typeof result.result.output === "string") {
         const renders = uiRendersFromSteps(result.trace ?? []);
         if (renders.length) result.result.output = appendUiBlocks(result.result.output, renders);
+        result.result.output = appendMadePictures(String(result.result.output), engineEnv.madePictures ?? []);
       }
 
       // §A1 Phase HX1 — persist the structured trace this run just produced (see loop.ts's
@@ -12158,14 +12161,18 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     description: string,
     recipientUserId?: string
   ): Promise<void> {
+    // A question is not something to approve: no tool names, ids or approve buttons.
+    const question = actionName === "AskUser";
+    const title = question ? "Your bot has a question" : `Approval needed: '${agentId}' wants to ${actionName}`;
+    const note = question ? description : `${description}\n\nApproval id: ${approvalId}.`;
     if (recipientUserId) {
       // Guest actions outside the accepted preset belong to the bot owner. Keep this strictly
       // in-app and recipient-scoped; the caller and Space executives must not see or decide it.
       void this.logAgentActivity(spaceId, tenantId, agentId, "approval_requested", { summary: "Guest bot requested an owner decision" });
       void this.createSpaceNotification(spaceId, tenantId, {
         kind: "approval_requested",
-        title: `Approval needed: '${agentId}' wants to ${actionName}`,
-        body: `${description}\n\nApproval id: ${approvalId}.`,
+        title,
+        body: note,
         severity: "warning",
         sourceAgentId: agentId,
         relatedId: approvalId,
@@ -12180,8 +12187,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     void this.logAgentActivity(spaceId, tenantId, agentId, "approval_requested", { summary: `${actionName}: ${description}`.slice(0, 500) });
     void this.createSpaceNotification(spaceId, tenantId, {
       kind: "approval_requested",
-      title: `Approval needed: '${agentId}' wants to ${actionName}`,
-      body: `${description}\n\nApproval id: ${approvalId}.`,
+      title,
+      body: note,
       severity: "warning",
       sourceAgentId: agentId,
       relatedId: approvalId,
@@ -12201,13 +12208,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // viewer in the space must not hide an urgent approval from its owner or admin.
       const executivePresent = await Promise.all(mobileContacts.map(contact => this.isUserCurrentlyPresent(spaceId, tenantId, contact.user_id)));
       if (executivePresent.some(Boolean)) return;
-      const approvalText = `Approval needed: agent '${agentId}' wants to ${actionName}. ${description}\n\nOpen Naelao Approvals to review. Approval id: ${approvalId}.`;
+      const approvalText = question ? `Your bot has a question: ${description}\n\nOpen Naelao to answer it.`
+        : `Approval needed: agent '${agentId}' wants to ${actionName}. ${description}\n\nOpen Naelao Approvals to review. Approval id: ${approvalId}.`;
       for (const contact of mobileContacts) {
-        const decision=await issueApprovalDecisions(this.env as unknown as import("../index.js").AgentsEnv,tenantId,spaceId,approvalId,contact);
+        const decision=question?{actions:[],summary:""}:await issueApprovalDecisions(this.env as unknown as import("../index.js").AgentsEnv,tenantId,spaceId,approvalId,contact);
         const sent = await this.env.NOTIFICATIONS_WORKER.fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
           method: "POST",
           headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
-          body: JSON.stringify({ channel: contact.channel, space_id: spaceId, to: contact.contact_id, body: decision.summary?`${approvalText.slice(0,180)}\n${decision.summary}`:approvalText, actions: decision.actions.length?decision.actions:[{id:`review:${approvalId}`,label:"Review approval"}], notification_id: `approval:${approvalId}:${contact.user_id}:${contact.channel}` }),
+          body: JSON.stringify({ channel: contact.channel, space_id: spaceId, to: contact.contact_id, body: decision.summary?`${approvalText.slice(0,180)}\n${decision.summary}`:approvalText, ...(question?{}:{actions:decision.actions.length?decision.actions:[{id:`review:${approvalId}`,label:"Review approval"}]}), notification_id: `approval:${approvalId}:${contact.user_id}:${contact.channel}` }),
         }), this.env.PLATFORM_SECRET));
         const result = await sent.json<{ delivered?: boolean; outcome?: string }>().catch(() => ({} as { delivered?: boolean; outcome?: string }));
         if (sent.ok && result.delivered === true && result.outcome === "provider_accepted") return;
@@ -12227,8 +12235,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
         body: JSON.stringify({ channel: "email", space_id: spaceId, to: contact.email,
-          subject: `Approval needed: agent '${agentId}' wants to ${actionName}`,
-          body: `${approvalText} Review and approve or reject it from your authenticated Naelao dashboard.`,
+          subject: question ? title : `Approval needed: agent '${agentId}' wants to ${actionName}`,
+          body: question ? approvalText : `${approvalText} Review and approve or reject it from your authenticated Naelao dashboard.`,
           notification_id: `approval:${approvalId}:email` }),
       }), this.env.PLATFORM_SECRET));
     } catch {
