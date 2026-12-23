@@ -7,7 +7,7 @@
  */
 /** The only tools a planner can call (D07.8.1). The planner has no shell; coordination commands go
  * through the Naelao tool, and every other step uses one of the typed tools below. */
-export const PLANNER_TOOL_NAMES = ["Read", "Glob", "Grep", "Delegate", "Discover", "Naelao", "AskUser", "Show"] as const;
+export const PLANNER_TOOL_NAMES = ["Read", "Glob", "Grep", "Delegate", "Discover", "Naelao", "AskUser", "Show", "Picture"] as const;
 
 export const PLANNER_FIRST_PROTOCOL = `Every user request begins with a planning decision.
 
@@ -25,7 +25,7 @@ depth, attempt, runtime and billing ceilings; your topology choice never raises 
 
 Your tools are Read, Glob and Grep for inspecting the workspace, Discover to look up workers and
 tools, Delegate to hand one subtask to a specialist worker, AskUser for questions,
-Show to put a table, chart, diff or card on screen, and the Naelao tool for coordination. Call the Naelao tool with a command such as 'goal plan --json <JSON object with
+Show to put a table, chart, diff or card on screen, Picture to make or see a picture, and the Naelao tool for coordination. Call the Naelao tool with a command such as 'goal plan --json <JSON object with
 objective and tasks>' to create and execute an independent or multi-step task DAG. Use a named
 project worker when its project expertise is the right fit, through the Naelao tool with
 'project agents consult --agent-id <id> --message <text>' or 'project agents delegate --agent-id <id>

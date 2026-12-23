@@ -126,7 +126,7 @@ describe("D06.8.13 production first-step fixture", () => {
 
 // Drift guard for the planner prompt's tool sentence: it must name exactly the decision tools the planner is offered,
 // derived from the same availableOperations the fixture uses, so adding or removing a planner tool fails here.
-const DECISION_TOOL_NAMES = ["Bash", "AskUser", "Read", "Edit", "Glob", "Grep", "Delegate", "Naelao", "Show", "Discover"];
+const DECISION_TOOL_NAMES = ["Bash", "AskUser", "Read", "Edit", "Glob", "Grep", "Delegate", "Naelao", "Show", "Picture", "Discover"];
 
 describe("planner prompt names the tools the planner is offered", () => {
   const offered = () => decisionTools(MODEL, availableOperationsFor("planner")).map((tool) => tool.name).sort();

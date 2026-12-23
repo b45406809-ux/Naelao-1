@@ -4,10 +4,10 @@ import { decisionTools } from "./reasoner";
 // D06.8.13: each decision tool's description says when to use it and when not to, in one or two short sentences.
 // The model chooses from these strings, so a bare two-word description leaves the choice to the tool name alone.
 describe("decision tool descriptions say when to use each tool and when not to", () => {
-  const tools = decisionTools(undefined, ["Bash", "Read", "Edit", "Glob", "Grep", "Delegate", "Naelao", "ui.render", "Discover", "AskUser"]);
+  const tools = decisionTools(undefined, ["Bash", "Read", "Edit", "Glob", "Grep", "Delegate", "Naelao", "ui.render", "image.generate", "Discover", "AskUser"]);
 
   it("offers every decision tool with a description under 200 characters", () => {
-    expect(tools.map((tool) => tool.name)).toEqual(["Bash", "AskUser", "Read", "Edit", "Glob", "Grep", "Delegate", "Naelao", "Show", "Discover"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["Bash", "AskUser", "Read", "Edit", "Glob", "Grep", "Delegate", "Naelao", "Show", "Picture", "Discover"]);
     for (const tool of tools) {
       expect(tool.description.length, tool.name).toBeLessThan(200);
     }

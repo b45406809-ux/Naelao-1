@@ -724,12 +724,17 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
       parameters: { type: "object", properties: { component: { type: "string", enum: ["table", "chart", "progress", "metrics", "diff", "file", "image"] }, props: { type: "object" }, doing: DOING_PARAM }, required: ["component", "props", "doing"] },
     },
     {
+      name: "Picture",
+      description: "Make a new picture from a description, or open a picture file to see it. Not for charts or tables, which use Show.",
+      parameters: { type: "object", properties: { prompt: { type: "string", description: "What to draw. Give this to make a picture." }, path: { type: "string", description: "Workspace file: where to save it, or the picture to open." }, doing: DOING_PARAM }, required: ["doing"] },
+    },
+    {
       name: "Discover",
       description: "Look up available workers, tools, skills, connectors or MCP servers. Not for running them.",
       parameters: { type: "object", properties: { kind: { type: "string", enum: ["workers", "tools", "skills"] }, query: { type: "string" }, id: { type: "string" }, doing: DOING_PARAM }, required: ["kind", "doing"] },
     },
   ].filter((tool) => tool.name === "AskUser" || !availableOperations
-    || availableOperations.includes(tool.name === "Show" ? "ui.render" : tool.name));
+    || availableOperations.includes(tool.name === "Show" ? "ui.render" : tool.name === "Picture" ? "image.generate" : tool.name));
 }
 
 /**
@@ -814,6 +819,10 @@ export function decisionFromToolCall(call: ToolCall): ReasonDecision | null {
       const { component, props, doing, say, ...flat } = readParams(call.arguments);
       const body = props && typeof props === "object" && !Array.isArray(props) ? props : flat;
       return { action: "run", name: "ui.render", params: { component, props: body, ...(doing !== undefined ? { doing } : {}), ...(say !== undefined ? { say } : {}) } };
+    }
+    case "Picture": {
+      const args = readParams(call.arguments);
+      return { action: "run", name: typeof args["prompt"] === "string" && args["prompt"].trim() ? "image.generate" : "image.view", params: args };
     }
     case "Read":
     case "Edit":
