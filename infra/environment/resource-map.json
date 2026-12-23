@@ -103,10 +103,6 @@
       "sha256": "8cb7d8b950ee06d7e8548d0ae05c0b20f90e058fb5bc36b5b34b31d4fb5e3d61"
     },
     {
-      "path": "workers/threads/wrangler.toml",
-      "sha256": "71c3c827e22aef2ddbc219e9a3437ea7580a928cfc456bcf6dbb8c762c565e75"
-    },
-    {
       "path": "workers/workflows/wrangler.toml",
       "sha256": "66bd3da2412985392f117c5c71c8dc2f849cb3799903ea39035b561d17858fce"
     },
@@ -147,7 +143,6 @@
               "workers/spaces/wrangler.toml",
               "workers/sweeper/wrangler.toml",
               "workers/synthetics/wrangler.toml",
-              "workers/threads/wrangler.toml",
               "workers/workflows/wrangler.toml"
             ]
           }
@@ -179,7 +174,6 @@
               "workers/spaces/wrangler.toml",
               "workers/sweeper/wrangler.toml",
               "workers/synthetics/wrangler.toml",
-              "workers/threads/wrangler.toml",
               "workers/workflows/wrangler.toml"
             ]
           }
@@ -3968,62 +3962,6 @@
           "name": "PLATFORM_API_URL",
           "hostnames": [
             "api.staging.naelao.com"
-          ]
-        }
-      ],
-      "jurisdiction": null,
-      "d1_jurisdictions": [
-        {
-          "binding": "PLATFORM_DB",
-          "jurisdiction": null
-        }
-      ],
-      "external_secret_values_included": false,
-      "provider_callbacks_verified": false
-    },
-    {
-      "worker": "naelao-threads",
-      "environment": "production",
-      "worker_target": "naelao-threads-production",
-      "source": "workers/threads/wrangler.toml",
-      "routes": [],
-      "variable_names": [
-        "ENVIRONMENT",
-        "LLM_GATEWAY_URL"
-      ],
-      "endpoint_variables": [
-        {
-          "name": "LLM_GATEWAY_URL",
-          "hostnames": [
-            "llm.naelao.com"
-          ]
-        }
-      ],
-      "jurisdiction": null,
-      "d1_jurisdictions": [
-        {
-          "binding": "PLATFORM_DB",
-          "jurisdiction": null
-        }
-      ],
-      "external_secret_values_included": false,
-      "provider_callbacks_verified": false
-    },
-    {
-      "worker": "naelao-threads",
-      "environment": "staging",
-      "worker_target": "naelao-threads-staging",
-      "source": "workers/threads/wrangler.toml",
-      "routes": [],
-      "variable_names": [
-        "ENVIRONMENT",
-        "LLM_GATEWAY_URL"
-      ],
-      "endpoint_variables": [
-        {
-          "name": "LLM_GATEWAY_URL",
-          "hostnames": [
-            "llm.naelao.com"
           ]
         }
       ],

@@ -71,7 +71,6 @@
             "sandboxes",
             "sweeper",
             "synthetics",
-            "threads",
             "workflows",
             "ws-gateway"
           ]
@@ -211,7 +210,6 @@
             "spaces",
             "sweeper",
             "synthetics",
-            "threads",
             "workflows",
             "ws-gateway"
           ]

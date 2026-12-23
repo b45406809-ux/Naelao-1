@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 488,
+    "rows": 481,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -468,13 +468,6 @@
     {"worker":"synthetics","scope":"staging","kind":"var","name":"PLATFORM_API_URL","class":"url","value":"https://api.staging.naelao.com"},
     {"worker":"synthetics","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
     {"worker":"synthetics","scope":"top-level","kind":"var","name":"PLATFORM_API_URL","class":"url","value":"https://api.naelao.com"},
-    {"worker":"threads","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":false,"source":"Env interface (heuristic): workers/threads/src/index.ts:7"},
-    {"worker":"threads","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
-    {"worker":"threads","scope":"production","kind":"var","name":"LLM_GATEWAY_URL","class":"url","value":"https://llm.naelao.com"},
-    {"worker":"threads","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
-    {"worker":"threads","scope":"staging","kind":"var","name":"LLM_GATEWAY_URL","class":"url","value":"https://llm.naelao.com"},
-    {"worker":"threads","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
-    {"worker":"threads","scope":"top-level","kind":"var","name":"LLM_GATEWAY_URL","class":"url","value":"http://localhost:8788"},
     {"worker":"workflows","scope":"any","kind":"secret_candidate","name":"CF_API_TOKEN","optional":false,"source":"Env interface (heuristic): workers/workflows/src/env.ts:13"},
     {"worker":"workflows","scope":"any","kind":"secret_declared","name":"PLATFORM_SECRET","source":"wrangler.toml comments (wrangler secret put)"},
     {"worker":"workflows","scope":"production","kind":"var","name":"CF_ACCOUNT_ID","class":"id"},

@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "source": "regex over workers/{admin,agentport,agents,analytics,artifact,assistant,auth,billing,browser,connector-gumroad,connector-whop,credentials,email,eval,knowledge,marketplace,mcp-hub,notifications,portal-router,provisioner,router,sandboxes,spaces,sweeper,synthetics,threads,workflows,ws-gateway}/src non-test .ts: <var>.<method>(\"/path\")",
+    "source": "regex over workers/{admin,agentport,agents,analytics,artifact,assistant,auth,billing,browser,connector-gumroad,connector-whop,credentials,email,eval,knowledge,marketplace,mcp-hub,notifications,portal-router,provisioner,router,sandboxes,spaces,sweeper,synthetics,workflows,ws-gateway}/src non-test .ts: <var>.<method>(\"/path\")",
     "counts": {
       "admin": 13,
       "agentport": 68,
@@ -27,11 +27,10 @@
       "spaces": 406,
       "sweeper": 0,
       "synthetics": 0,
-      "threads": 7,
       "workflows": 0,
       "ws-gateway": 0
     },
-    "total": 1094,
+    "total": 1087,
     "limitations": ["manual pathname dispatch (non-Hono) is listed separately under manual_dispatch (method unknown)","dynamic paths (loops over arrays, template strings) are not captured","mount prefixes resolved heuristically (in-file router var or imported router file)","middleware chain, principal, rate-limit key, upstream and public-router reachability are not derived (NQA05)"],
     "hints_are_heuristic": true
   },
@@ -1597,13 +1596,6 @@
     {"worker":"spaces","method":"POST","path":"/spaces/:spaceId/website-connections","router_var":"app","file":"workers/spaces/src/routes/website-connections.ts","line":211,"hints":[]},
     {"worker":"spaces","method":"GET","path":"/spaces/:spaceId/workflow-installations/:instanceId","router_var":"app","file":"workers/spaces/src/index.ts","line":5216,"hints":[]},
     {"worker":"spaces","method":"POST","path":"/spaces/:spaceId/workspace-cleanup-status","router_var":"app","file":"workers/spaces/src/index.ts","line":8565,"hints":[]},
-    {"worker":"spaces","method":"POST","path":"/spaces/:spaceId/workspace-events","router_var":"app","file":"workers/spaces/src/index.ts","line":11657,"hints":[]},
-    {"worker":"threads","method":"GET","path":"/v1/threads","router_var":"app","file":"workers/threads/src/index.ts","line":56,"hints":[]},
-    {"worker":"threads","method":"POST","path":"/v1/threads","router_var":"app","file":"workers/threads/src/index.ts","line":98,"hints":[]},
-    {"worker":"threads","method":"DELETE","path":"/v1/threads/:id","router_var":"app","file":"workers/threads/src/index.ts","line":249,"hints":[]},
-    {"worker":"threads","method":"GET","path":"/v1/threads/:id","router_var":"app","file":"workers/threads/src/index.ts","line":79,"hints":[]},
-    {"worker":"threads","method":"POST","path":"/v1/threads/:id/sessions","router_var":"app","file":"workers/threads/src/index.ts","line":127,"hints":[]},
-    {"worker":"threads","method":"POST","path":"/v1/threads/:id/summarize","router_var":"app","file":"workers/threads/src/index.ts","line":215,"hints":[]},
-    {"worker":"threads","method":"PATCH","path":"/v1/threads/sessions/:sessionId","router_var":"app","file":"workers/threads/src/index.ts","line":171,"hints":[]}
+    {"worker":"spaces","method":"POST","path":"/spaces/:spaceId/workspace-events","router_var":"app","file":"workers/spaces/src/index.ts","line":11657,"hints":[]}
   ]
 }

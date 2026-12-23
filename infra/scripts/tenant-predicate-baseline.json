@@ -93,7 +93,6 @@
   "workers/spaces/src/space-ownership-transfer.ts": 1,
   "workers/spaces/src/website-connection-erasure.ts": 3,
   "workers/sweeper/src/index.ts": 12,
-  "workers/threads/src/index.ts": 1,
   "workers/workflows/src/workflows/DataErasureWorkflow.ts": 3,
   "workers/workflows/src/workflows/erasure-cleanup.ts": 17
 }

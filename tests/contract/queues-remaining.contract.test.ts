@@ -354,10 +354,4 @@ describe("queue topology: every produced queue has a consumer; dead-letter queue
     const prod = rows.find((r) => r.queue === "naelao-channel-sessions-production" && r.role === "consumer");
     expect(prod?.dead_letter_queue).toBe("naelao-dlq-production");
   });
-
-  it("threads has no unused SESSIONS_QUEUE producer binding", () => {
-    const sources = read("workers/threads/wrangler.toml");
-    expect(sources).not.toContain('binding = "SESSIONS_QUEUE"');
-    expect(read("workers/threads/src/index.ts")).not.toContain("SESSIONS_QUEUE");
-  });
 });

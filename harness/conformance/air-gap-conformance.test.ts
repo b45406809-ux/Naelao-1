@@ -10,7 +10,6 @@ const SPACE_EGRESS_BOUNDARIES = [
   "workers/knowledge/src/index.ts",
   "workers/credentials/src/index.ts",
   "workers/spaces/src/product-end-user-routes.ts",
-  "workers/threads/src/index.ts",
 ] as const;
 
 describe("space air-gap boundary wiring", () => {
