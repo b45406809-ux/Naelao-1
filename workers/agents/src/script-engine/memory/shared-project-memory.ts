@@ -14,8 +14,13 @@ export function sharedProjectMemory(project: MemoryStore): MemoryStore {
       return [...matched, ...latest.filter((fact) => !matched.some((other) => other.id === fact.id))];
     },
     // The shared store keeps facts only, so a plain note becomes one, named by its own first words.
-    remember: (entry) => project.remember(entry.entity && entry.relation && entry.attribute ? entry
-      : { ...entry, entity: entry.text.trim().slice(0, 80), relation: "note", attribute: entry.text.trim().slice(0, 1000) }),
+    remember: async (entry) => {
+      const saved = await project.remember(entry.entity && entry.relation && entry.attribute ? entry
+        : { ...entry, entity: entry.text.trim().slice(0, 80), relation: "note", attribute: entry.text.trim().slice(0, 1000) });
+      // An empty id is a refused write; the bot must not tell the chat it was saved.
+      if (!saved.id) throw new Error("project_memory_not_saved");
+      return saved;
+    },
     // Members add to the Project's memory through the bot; only the Project's owner removes from it.
     forget: async () => {},
   };

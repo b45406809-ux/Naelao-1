@@ -36,3 +36,11 @@ describe("shared Project recall", () => {
     expect((await memory.recall({ text: "what should I say at the door?" })).map((fact) => fact.text)).toEqual(["code note PELICAN"]);
   });
 });
+
+describe("shared Project save", () => {
+  it("fails out loud when the Project's store refuses the note", async () => {
+    const memory = sharedProjectMemory(buildProjectMemoryStore({ spacesWorker: { fetch: async () => Response.json({}, { status: 404 }) } as unknown as Fetcher,
+      platformSecret: "s", mintInternalToken: async () => "t", spaceId: "sp", tenantId: "t", projectId: "shp", roleRank: () => 0 }));
+    await expect(memory.remember({ text: "We ship on Friday" })).rejects.toThrow("project_memory_not_saved");
+  });
+});
