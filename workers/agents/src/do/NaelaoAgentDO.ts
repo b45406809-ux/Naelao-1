@@ -238,6 +238,7 @@ import { framePlannerFirstGoal } from "../script-engine/planner-first.js";
 import { isNamedProjectSpecialist as isProjectSpecialistFromRoster, UNIVERSAL_AGENT_BASELINE_PREBUILTS, UNIVERSAL_PLANNER_PREBUILTS } from "../script-engine/agent-topology.js";
 import { prioritizeWorkerSkillNames, selectDefaultWorkerCapabilities } from "../script-engine/worker-capabilities.js";
 import { constrainRosterCapabilities, findRosterWorker } from "../script-engine/worker-roster.js";
+import { customWorkerPrebuilts } from "../script-engine/custom-worker.js";
 import {
   sanitizeSubAgentOutput,
   safeJsonParse,
@@ -5724,14 +5725,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           const requestedWorkerToolSet = new Set(requestedWorkerTools ?? []);
           const configuredWorkerPrebuilts = (runtimeEnv?.workerPrebuiltCapabilities ?? [])
             .filter(name => !(UNIVERSAL_PLANNER_PREBUILTS as readonly string[]).includes(name));
-          const customAllowedPrebuilts = !assignedWorkerRole.startsWith("custom:") && requestedWorkerTools === undefined ? undefined : configuredWorkerPrebuilts.filter(name => {
-            const script = PREBUILT_SCRIPTS[name];
-            if (!script) return false;
-            if (requestedWorkerToolSet.has(name) || Object.keys(script.operations).some(operation => requestedWorkerToolSet.has(operation))) return true;
-            if ((requestedWorkerToolSet.has("Read") || requestedWorkerToolSet.has("Write") || requestedWorkerToolSet.has("Edit"))
-              && ["file-manager", "r2-workspace", "workspace", "artifacts"].includes(name)) return true;
-            return requestedWorkerToolSet.has("Bash") && name === "code-exec";
-          });
+          const customAllowedPrebuilts = !assignedWorkerRole.startsWith("custom:") && requestedWorkerTools === undefined ? undefined
+            : customWorkerPrebuilts(configuredWorkerPrebuilts, requestedWorkerToolSet, (name) => PREBUILT_SCRIPTS[name]?.operations);
           let workerCapabilities: DelegationContract["workerCapabilities"];
           let workerCapabilityReceipt: { bundles: string[]; provider: string; fallback: string; tool_count: number; skill_count: number } | undefined;
           if (savedConfiguration?.workerCapabilities && typeof savedConfiguration.workerCapabilities === "object") {
@@ -5768,10 +5763,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             });
             workerCapabilities = constrainRosterCapabilities(assignedWorkerRole, { enabledPrebuilts: selected.enabledPrebuilts, selectedSkills: selected.selectedSkills });
             if (requestedWorkerTools !== undefined) {
-              const allowed = new Set(customAllowedPrebuilts ?? []);
+              // The tools were named, so the worker gets them all; a guess from the task text could leave it none.
               workerCapabilities = {
                 ...workerCapabilities,
-                enabledPrebuilts: workerCapabilities.enabledPrebuilts.filter(name => allowed.has(name)),
+                enabledPrebuilts: customAllowedPrebuilts ?? [],
                 selectedSkills: workerCapabilities.selectedSkills.filter(name => requestedWorkerSkills?.includes(name)),
               };
             }
