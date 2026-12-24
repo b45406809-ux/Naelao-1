@@ -133,6 +133,8 @@ export async function verifyExtensionArtifactSet(bucket: R2Bucket, input: { spac
     const page = await bucket.list({ prefix, ...(cursor ? { cursor } : {}), limit: 256 });
     if (entries.length + page.objects.length > 256) return false;
     for (const item of page.objects) {
+      // The publisher's original files are kept beside the release for later review; the digest covers only what runs.
+      if (item.key.startsWith(`${prefix}.publisher-source/`)) continue;
       if (!Number.isSafeInteger(item.size) || item.size < 0 || totalBytes + item.size > 2_000_000) return false;
       const object = await bucket.get(item.key);
       if (!object || object.size !== item.size) return false;
