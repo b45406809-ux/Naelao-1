@@ -913,6 +913,9 @@ const MAX_TRANSIENT_RETRIES = 2;
 
 /** A Reasoner backed directly by OpenRouter's chat completions endpoint. Only `openrouter/...`
  *  models are dispatched; there is no Workers AI or gateway fallback. */
+/** The picture travels beside the step result, not inside it, so the model is told what it is looking at. */
+const PICTURE_NOTE = "Attached below is the picture your last viewing step opened. You can see it: read any words and describe it from what you see. Do not say you only received bytes.";
+
 export class GatewayReasoner implements Reasoner {
   /** Usage from the most recently completed decide() call (Reasoner.lastUsage contract) —
    *  real per-token accounting read by the loop's budget/credit tracking, not a proxy. */
@@ -1305,7 +1308,10 @@ export class GatewayReasoner implements Reasoner {
     const tailMessage = {
       role: "user",
       content: perception.imageUrl
-        ? [{ type: "text" as const, text: JSON.stringify(boundedPayload) }, { type: "image_url" as const, image_url: { url: perception.imageUrl } }]
+        ? [{ type: "text" as const, text: JSON.stringify(boundedPayload) },
+          // Without this a model reported that the viewer "returned bytes" it could not read (staging 2026-12-24).
+          { type: "text" as const, text: PICTURE_NOTE },
+          { type: "image_url" as const, image_url: { url: perception.imageUrl } }]
         : JSON.stringify(boundedPayload),
     };
     const requestMessages = !appendOnly

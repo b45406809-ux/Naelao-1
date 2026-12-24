@@ -2,7 +2,7 @@
 // Draws a bot's ui.render output (a naelao-ui block in a message) with Naelao's own components. Props were
 // validated against the whitelist in @naelao/agent-sdk before reaching here; nothing is rendered as HTML.
 import * as React from "react";
-import { readAssistantFile, readWorkspaceFile, type SessionCredentials } from "@/lib/api";
+import { readAssistantFile, readWorkspaceFile, type SessionCredentials, listProjects } from "@/lib/api";
 import type { ImageProps, ChartProps, DiffProps, FileProps, FormProps, MetricsProps, ProgressProps, TableProps, UiRender } from "@naelao/agent-sdk";
 
 type OnAction = (widgetId: string, value: unknown) => void;
@@ -211,17 +211,35 @@ export function UiMetrics({ props }: { props: MetricsProps }) {
 /** Where a chat's files live. The chat provides it; pictures are fetched with the reader's own access. */
 export const ChatFilesContext = React.createContext<{ spaceId: string; projectId?: string | undefined; session: SessionCredentials } | null>(null);
 
+/** A picture's path as a model gives it: relative, or the whole storage path with the bot's id in it. */
+export function pictureLocation(raw: string): { path: string; projectId?: string } {
+  const stored = /^\/?spaces\/[^/]+\/projects\/([^/]+)\/workspace\/(.+)$/.exec(raw);
+  return stored ? { projectId: stored[1]!, path: stored[2]! } : { path: raw.replace(/^\/?(workspace\/)?/, "") };
+}
+
+/** A chat that names no bot keeps its files with the Space bot. */
+async function readChatPicture(spaceId: string, projectId: string | undefined, path: string, session: SessionCredentials) {
+  if (projectId) return readWorkspaceFile(spaceId, projectId, path, session);
+  try { return await readAssistantFile(spaceId, path, session); }
+  catch (error) {
+    const spaceBot = (await listProjects(spaceId, session)).find((project) => project.role === "space");
+    if (!spaceBot) throw error;
+    return readWorkspaceFile(spaceId, spaceBot.id, path, session);
+  }
+}
+
 export function UiImage({ props }: { props: ImageProps }) {
   const files = React.useContext(ChatFilesContext);
   const [src, setSrc] = React.useState<string | null>(null);
   const [failed, setFailed] = React.useState(false);
-  const path = props.path.replace(/^\/?(workspace\/)?/, "");
-  const spaceId = files?.spaceId, projectId = files?.projectId, token = files?.session.sessionToken, endUserId = files?.session.endUserId;
+  const located = pictureLocation(props.path);
+  const path = located.path;
+  const spaceId = files?.spaceId, projectId = located.projectId ?? files?.projectId, token = files?.session.sessionToken, endUserId = files?.session.endUserId;
   React.useEffect(() => {
     let current = true;
     if (!spaceId || !token || !endUserId) return;
     const session = { sessionToken: token, endUserId };
-    (projectId ? readWorkspaceFile(spaceId, projectId, path, session) : readAssistantFile(spaceId, path, session))
+    readChatPicture(spaceId, projectId, path, session)
       .then((file) => {
         if (!current) return;
         const type = file.content_type ?? "";
