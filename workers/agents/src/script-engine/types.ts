@@ -1045,6 +1045,8 @@ export interface ScriptEngineEnv {
   fastDecision?: import("@naelao/agent-sdk").FastDecisionGateway;
   /** D12.M6.1: the billed picture call, set by the host when pictures can be made. */
   generateImage?: (prompt: string) => Promise<import("./image-generate.js").GeneratedImage>;
+  /** Speech to text, admitted and settled like dictation. */
+  transcribeAudio?: (bytes: Uint8Array, mimeType: string) => Promise<{ ok: true; text: string } | { ok: false; reason: string }>;
   /** Files of the pictures this run made, so its answer can show them. */
   madePictures?: string[];
   /** Test-only Decisions adapter, consumed only by the host goal-evidence verifier. It must not

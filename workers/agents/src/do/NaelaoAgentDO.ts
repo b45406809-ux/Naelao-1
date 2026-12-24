@@ -2434,6 +2434,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       throw new Error(JSON.stringify({error_code:result.status,diagnostic_id:result.diagnosticId,diagnostics:result.diagnostics,correction_attempts:result.correctionAttempts}));
     };
     env.memoryRoleRank = memoryRoleRank;
+    if (!airGappedOnly) {
+      env.transcribeAudio = async (bytes, mimeType) => {
+        const heard = await this.transcribeSound({ tenantId, spaceId, projectId, userId, bytes, mimeType });
+        return heard.ok ? { ok: true, text: heard.body.text } : { ok: false, reason: heard.body.message };
+      };
+    }
     const openRouterDecisionKey = this.env.OPENROUTER_API_KEY;
     const imageBilling = this.env.BILLING_WORKER;
     if (!airGappedOnly && openRouterDecisionKey && imageBilling) {
@@ -10563,21 +10569,29 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const audio = files.filter((file) => file.mimeType.startsWith("audio/"));
     result.paths = files.filter((file) => !audio.includes(file)).map((file) => file.path);
     if (!audio.length) return result;
-    const [space, org] = await Promise.all([
-      this.env.PLATFORM_DB!.prepare("SELECT config_json FROM spaces WHERE id = ? AND tenant_id = ? AND status != 'deleted'").bind(input.spaceId, input.tenantId).first<{ config_json: string | null }>().catch(() => null),
-      this.env.PLATFORM_DB!.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(input.tenantId).first<{ plan_tier: string | null }>().catch(() => null),
-    ]);
     for (const [index, file] of audio.entries()) {
       // One transcription per delivered file: the run id is what billing and a redelivery recognise.
-      const heard = await transcribeDictation(this.env, {
-        tenantId: input.tenantId, spaceId: input.spaceId, plan: normalizeCatalogPlan(org?.plan_tier), configJson: space?.config_json,
-        projectId: input.projectId ?? null, originatorUserId: input.userId, bytes: new Uint8Array(file.bytes), contentType: file.mimeType,
-        runId: `stt:${input.channel}:${input.taskId}:${index}`.replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 120), loadByokKey: async () => null,
-      }).catch((error) => { console.error("[channels] voice not transcribed:", error instanceof Error ? error.message : String(error)); return null; });
+      const heard = await this.transcribeSound({ tenantId: input.tenantId, spaceId: input.spaceId, projectId: input.projectId, userId: input.userId,
+        bytes: new Uint8Array(file.bytes), mimeType: file.mimeType,
+        runId: `stt:${input.channel}:${input.taskId}:${index}`.replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 120) })
+        .catch((error) => { console.error("[channels] voice not transcribed:", error instanceof Error ? error.message : String(error)); return null; });
       if (heard?.ok && heard.body.text.trim()) result.heard.push(heard.body.text);
       else { result.unheard.push(file.path); if (heard && !heard.ok) console.warn(`[channels] voice not transcribed: ${heard.body.error_code}`); }
     }
     return result;
+  }
+
+  /** Speech to text for a sound the bot holds, through the billed dictation path. */
+  private async transcribeSound(input: { tenantId: string; spaceId: string; projectId?: string | undefined; userId?: string | undefined; bytes: Uint8Array; mimeType: string; runId?: string }) {
+    const [space, org] = await Promise.all([
+      this.env.PLATFORM_DB!.prepare("SELECT config_json FROM spaces WHERE id = ? AND tenant_id = ? AND status != 'deleted'").bind(input.spaceId, input.tenantId).first<{ config_json: string | null }>().catch(() => null),
+      this.env.PLATFORM_DB!.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(input.tenantId).first<{ plan_tier: string | null }>().catch(() => null),
+    ]);
+    return transcribeDictation(this.env, {
+      tenantId: input.tenantId, spaceId: input.spaceId, plan: normalizeCatalogPlan(org?.plan_tier), configJson: space?.config_json,
+      projectId: input.projectId ?? null, originatorUserId: input.userId ?? null, bytes: input.bytes, contentType: input.mimeType,
+      ...(input.runId ? { runId: input.runId } : {}), loadByokKey: async () => null,
+    });
   }
 
   /** One planner run in a channel chat, as the verified person it belongs to. */

@@ -5337,8 +5337,10 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
 - *Built (2026-12-24)*: voice notes and audio sent on Telegram or WhatsApp-style channels are kept in the bot's files
   and turned into words through the billed dictation path, so a spoken message is answered like a typed one; other files
   are kept and named to the bot.
-- *Open*: `audio.transcribe` and `model.ask` as commands; the preinstalled media skill; letting an owner's own skill
-  replace the default handling of incoming media; video; spoken replies.
+- *Built too*: `audio.transcribe {path}` as a command the bot and its code can use; a preinstalled `media-and-code`
+  skill that says which command does what and to write a program when none does.
+- *Open*: `model.ask` (a billed model call with a file, from code); letting an owner's own skill replace the default
+  handling of incoming media; video; spoken replies.
 - *Tests*: T0 a voice note reaches the run as words and is billed once; T0 a bot's own saved command handles a file;
   T2 send a voice note on Telegram and get an answer.
 

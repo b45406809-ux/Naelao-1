@@ -1,6 +1,7 @@
 /**
  * image — make a picture and look at picture files. A model that can read pictures sees what `image.view`
- * returns (see perception.ts); the person sees one through ui.render {component:"image"}.
+ * returns (see perception.ts); the person sees one through ui.render {component:"image"}. Sound files are
+ * turned into words here too.
  */
 import type { PrebuiltOpContext, PrebuiltScript } from "./index.js";
 import { readBinaryFile, writeBinaryFile } from "./r2-workspace.js";
@@ -32,17 +33,33 @@ async function view(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
   return { ok: true, path, mime_type: type, image_base64: btoa(binary) };
 }
 
+const SOUND: Record<string, string> = { ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", mp3: "audio/mpeg", mpeg: "audio/mpeg", m4a: "audio/mp4", mp4: "audio/mp4", wav: "audio/wav", webm: "audio/webm", flac: "audio/flac", aac: "audio/aac" };
+const MAX_SOUND_BYTES = 4 * 1024 * 1024;
+
+async function transcribe(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
+  if (!ctx.env.transcribeAudio) return { ok: false, reason: "Speech to text is not available in this run." };
+  const path = String(args["path"] ?? "").trim();
+  const type = SOUND[path.split(".").pop()?.toLowerCase() ?? ""];
+  if (!type) throw new Error("audio.transcribe needs the path of an ogg, mp3, m4a, mp4, wav, webm, flac or aac file");
+  const bytes = await readBinaryFile(ctx, path, MAX_SOUND_BYTES);
+  if (!bytes) return { ok: false, reason: `No sound file at ${path} (or it is over 4 MB).` };
+  const heard = await ctx.env.transcribeAudio(new Uint8Array(bytes), type);
+  return heard.ok ? { ok: true, path, text: heard.text } : { ok: false, reason: heard.reason };
+}
+
 export const image: PrebuiltScript = {
   name: "image",
-  description: "Make a picture from a description, and look at picture files.",
+  description: "Make a picture from a description, look at picture files, and turn sound files into words.",
   domain: "filesystem",
   requires_tier: 1,
   paramHints: {
     "image.generate": "{prompt, path?} — make a picture and save it in your files (costs about 1 cent).",
     "image.view": "{path} — look at a picture in your files. You see it yourself on your next step, words included: never delegate it or look for an OCR tool.",
+    "audio.transcribe": "{path} — the words spoken in a sound file in your files (up to 4 MB, 5 minutes; billed as dictation).",
   },
   operations: {
     async "image.generate"(args, ctx) { return generate(args, ctx); },
     async "image.view"(args, ctx) { return view(args, ctx); },
+    async "audio.transcribe"(args, ctx) { return transcribe(args, ctx); },
   },
 };
