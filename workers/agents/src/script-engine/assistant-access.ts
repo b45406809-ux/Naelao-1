@@ -203,3 +203,11 @@ export function resolveAssistantApprovalPlan(
     approvalMode: "gate_unless_listed",
   };
 }
+
+/** Actions already granted to a run: dropped from a gated list, added to a trusted one. */
+export function withGranted(plan: ReturnType<typeof resolveAssistantApprovalPlan>, granted: readonly string[]): ReturnType<typeof resolveAssistantApprovalPlan> {
+  if (granted.length === 0) return plan;
+  return { ...plan, requiresApprovalFor: plan.approvalMode === "gate_listed"
+    ? plan.requiresApprovalFor.filter((action) => !granted.includes(action))
+    : [...new Set([...plan.requiresApprovalFor, ...granted])] };
+}

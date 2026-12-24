@@ -194,7 +194,7 @@ import { applyDurableObjectJurisdiction, issueDelegationClaim, verifyDelegationC
 import { routeMentionsWithSentry } from "../script-engine/mention-router.js";
 import { GatewayReasoner, OpenRouterEmbedder } from "../script-engine/reasoner.js";
 import { readVisibleSpaceCoordinationFacts, renderSpaceCoordinationContext } from "../script-engine/prebuilt/space-coordination.js";
-import { resolveAssistantApprovalPlan, restrictAutonomousServiceApprovalPlan, type AssistantEffectiveRole } from "../script-engine/assistant-access.js";
+import { resolveAssistantApprovalPlan, restrictAutonomousServiceApprovalPlan, withGranted, type AssistantEffectiveRole } from "../script-engine/assistant-access.js";
 import { resolveGroupGuestFileAccess } from "../group-guest-access.js";
 import { buildCodeRunner, type WorkerLoaderBinding } from "../script-engine/code-runner.js";
 import { SkillLibrary } from "../script-engine/skill-library.js";
@@ -8924,9 +8924,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const script = PREBUILT_SCRIPTS[name];
       return script ? Object.keys(script.operations) : [];
     });
+    // P24.07: in a shared Project the accepted preset is the permission. A reply has nowhere to pause, and these writes
+    // reach only the Project's own memory and files.
+    const sharedGranted = !sharedRun ? [] : ["memory.remember", ...(sharedRun.preset === "read_only" ? [] : ["Write", "Edit"])];
     const approvalPlanForRun = (plan: ReturnType<typeof resolveAssistantApprovalPlan>) =>
-      restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun, scheduledReadSafeActions,
-        scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : []);
+      withGranted(restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun, scheduledReadSafeActions,
+        scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : []), sharedGranted);
 
     // Approval policy. A project-bound Naelao Agent keeps the ordinary allowlist-of-gated
     // actions (spec §11, appendix A1.16.1). The Space Assistant (no projectId) is different:
