@@ -1196,6 +1196,22 @@ remain baseline and are not attributed to this change. Local browser dependencie
 
 **NQA10 checkpoint — observational probe enum deployed; failure correlated again (2026-12-05):** Commit `025ba52d` is pushed and remote-verified. It renames the stage to `space_do_authority_unmarked_404_probe_unmatched`, updates sanitizer/workflow allowlists and tests, and removes unsupported runtime-version claims. `git diff --check` and workflow YAML parsing pass. CI `47480795461`: lint and full TypeScript pass; focused `group-workspace-authority-route.test.ts` 6/6 and Agents diagnostic suite 5/5 pass. Broad suites remain red: root unit/integration 376 failed/3,024 passed; cross-layer contracts 2 failed/176 passed; package/worker 29 failed/5,411 passed/7 skipped; native Node 1 failed/60 passed; conformance 4/4 passed; quality inventory is stale. Staging deploy `47480795470` succeeded through schema checks, Workers, Pages and health probe. The live GLM 5.3 Flash run `7ff527ba-c66f-4be9-88fa-d101e850bf8b` (session `e851ec27-f9f4-4d23-9889-902a43926784`, thread `01e0c104-1577-448e-8a2f-11a9773d3ba0`, request `qa-5522f246-a00a-488e-8485-4fced841e0fd`) again ended `failed` with `group_authority_unavailable`, zero trace steps and no assistant message. Capture `47481525459` matched that request: downstream 404 `not_found`, stage `space_do_authority_unmarked_404_probe_unmatched`; thus the follow-up GET returned the `unmatched` marker, while the original POST remains unmarked. No root cause is established. **Ruling:** add fixed, request-correlated entry/exit events inside the exact SpaceDO authority handler and capture them via a read-only staging-only workflow — distinguishes handler reachability from a downstream response without logging tenant/user/session/body data; cost if wrong: another staging deploy/capture may still leave the platform boundary ambiguous. **Next action:** add the sanitized DO entry/exit events and tests plus a `workflow_dispatch`-only log capture that emits only event, request ID, status and timing; then run focused CI, push, deploy staging, and make one bounded captured tiny GLM retry. Keep access fail-closed and do not change quota or create accounts.
 
+## Checkpoint 2026-12-24 — W3, Part 24 (not finished)
+
+Done and checked on staging: a bot posts in a shared project and tells its other chats (P24.13b/c); a viewed
+picture reaches the model (it was cut by the step size limit); eligible Groups convert to Projects (P24.16/17).
+Pushed, not confirmed on real Telegram: live progress messages, formatting, reply to an update, picture reading.
+
+Next action: P24.07, so a project's bot can use tools and files instead of replying with text only.
+1. Spaces: `compact-scope` answers for a shared Project only on the run path and only to an active member.
+2. Agents run route: resolve `run-authority`; resource = the shared Project, performer = the bot, payer = the caller.
+3. Agent DO: re-verify, then the group-guest limits (viewer role, preset-bound files in the Project's own space,
+   no private workspace, memory or apps without the bot owner's approval). Trace every use of `projectId` there
+   first: much of it assumes a bot. Test swapped tenant, performer and session.
+
+Then: P24.08/09, P24.05, P24.18, P24.20; D10.8.6/9/10; D04.W6 staging check, D04.W9; D03.W7/W8.
+Blocked: D03.W3, making existing public bots private needs owner approval (changes existing data).
+
 ## Paused task — QA plan and D-048 provider reasoning metadata fix
 
 The bots/groups plan implementation is complete and staging-deployed. Host-funded group-pool and cross-owner billing acceptance is blocked on an authorized second staging owner and natural quota; P7.2.3 has the same identity gate. P7.3.2's historical 500 correlation is blocked on authenticated builder access or request-correlated read-only staging logs; no auth bypass or extra account. See `docs/quality/benchmarks/evidence/p732-space-read-correlation-2026-12-05.json`.
