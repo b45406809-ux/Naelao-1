@@ -1213,6 +1213,10 @@ P24.20 partial (storage level, `p24-five-projects.test.ts`): five Projects, one 
 pending invite, swapped chat, archive, removal and pause stay per Project. Open: live overlap, private status, edit
 races, scheduled resume, duplicate callbacks, settlement, tenant swaps, Group conversion twice.
 
+Owner confirmed on real Telegram (2026-12-24): sent pictures, formatting and the other Telegram checks pass.
+P24.11 project schedules: stored with the Project, run as their creator through the typed-message checks, paused when
+access ends (`p24-schedules.test.ts`). Open: the Projects page list and a staging run.
+
 Next, open: P24.09b compute and 09e delivery checks; P24.08 cancel/approval/stream scope tests; P24.10-12 project
 workflows, schedules and billing; P24.19 staged switches; P24.20 five-client end-to-end; D10.8.6b settle, D10.8.9/10;
 D04.W9 virtualized list (paging is built); D04.W6 staging check (needs a model).

@@ -106,7 +106,7 @@ import {
 import type { SpaceModelPolicy } from "@naelao/agent-sdk";
 import { airGappedOnlyFromConfig, validateModelForSpacePolicy } from "./model-policy.js";
 import { resolveRunModel } from "./shared/run-model.js";
-import { authorizeEgressUrl, readSpaceEgressPolicy, checkRequestBodyByteLimit } from "@naelao/security";
+import { authorizeEgressUrl, readSpaceEgressPolicy, checkRequestBodyByteLimit, writeAudit } from "@naelao/security";
 import { OwnerVoiceAgent } from "./voice/owner-voice-agent.js";
 import { mintOwnerVoiceTicket, verifyOwnerVoiceTicket } from "./voice/voice-ticket.js";
 export { validateModelForSpacePolicy } from "./model-policy.js";
@@ -5338,6 +5338,17 @@ app.get("/spaces/:spaceId/sessions/:sessionId/context-usage", async (c) => {
 // memory-maintenance pass remains space-wide for builder members; product end users can compact
 // only their own conversation and never trigger shared memory maintenance.
 // P24.07: ask a bot that joined a shared Project to answer in its chat. Membership is decided by Spaces.
+async function sharedReply(env: AgentsEnv, input: Parameters<typeof replyInSharedProject>[1]) {
+  const plan = await env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(input.tenantId).first<{ plan_tier: string | null }>();
+  const spaceRole = input.callerRole === "product_end_user" ? await resolveEndUserSpaceRole(env.PLATFORM_DB, input.spaceId, input.userId) : undefined;
+  return replyInSharedProject({
+    spaces: (request) => env.SPACES_WORKER.fetch(request),
+    agent: async (sessionId, agentId, request) => (await getAgentDO(env, input.tenantId, `${sessionId}:${agentId}`)).fetch(request),
+    secret: env.PLATFORM_SECRET,
+    model: platformCandidateForModel(SHARED_REPLY_MODEL, normalizeCatalogPlan(plan?.plan_tier), platformModelPricing(SHARED_REPLY_MODEL)),
+  }, { ...input, ...(spaceRole ? { spaceRole } : {}) });
+}
+
 app.post("/spaces/:spaceId/shared-projects/:projectId/reply", async (c) => {
   const tenantId = await requireVerifiedTenant(c);
   const { spaceId, projectId } = c.req.param();
@@ -5345,15 +5356,26 @@ app.post("/spaces/:spaceId/shared-projects/:projectId/reply", async (c) => {
   const body = await c.req.json<{ bot_id?: unknown; thread_id?: unknown; text?: unknown }>().catch(() => ({} as { bot_id?: unknown; thread_id?: unknown; text?: unknown }));
   if (!userId || typeof body.thread_id !== "string") return c.json({ error_code: "bad_request" }, 400);
   if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
-  const plan = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>();
-  const spaceRole = callerRole === "product_end_user" ? await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId) : undefined;
-  const result = await replyInSharedProject({
-    spaces: (request) => c.env.SPACES_WORKER.fetch(request),
-    agent: async (sessionId, agentId, request) => (await getAgentDO(c.env, tenantId, `${sessionId}:${agentId}`)).fetch(request),
-    secret: c.env.PLATFORM_SECRET,
-    model: platformCandidateForModel(SHARED_REPLY_MODEL, normalizeCatalogPlan(plan?.plan_tier), platformModelPricing(SHARED_REPLY_MODEL)),
-  }, { tenantId, spaceId, projectId, userId, callerRole, ...(spaceRole ? { spaceRole } : {}), threadId: body.thread_id,
+  const result = await sharedReply(c.env, { tenantId, spaceId, projectId, userId, callerRole, threadId: body.thread_id,
     ...(typeof body.bot_id === "string" ? { botId: body.bot_id } : {}), ...(typeof body.text === "string" ? { text: body.text.slice(0, 8_000) } : {}) });
+  return c.json(result.body, result.status as 201);
+});
+
+// P24.11: a due project schedule, sent by its SpaceDO. The same run, checks and charge as a typed message.
+app.post("/internal/spaces/:spaceId/shared-projects/:projectId/scheduled-reply", async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  const { spaceId, projectId } = c.req.param();
+  const body = await c.req.json<{ user_id?: unknown; caller_role?: unknown; thread_id?: unknown; bot_id?: unknown; text?: unknown }>().catch(() => ({} as Record<string, unknown>));
+  const { user_id: userId, caller_role: callerRole, thread_id: threadId, bot_id: botId, text } = body;
+  if (typeof userId !== "string" || typeof callerRole !== "string" || typeof threadId !== "string" || typeof botId !== "string" || typeof text !== "string")
+    return c.json({ error_code: "bad_request" }, 400);
+  if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
+  const result = await sharedReply(c.env, { tenantId, spaceId, projectId, userId, callerRole, threadId, botId, text });
+  // A run made in someone's name while they are away leaves a record, without the message.
+  await writeAudit(c.env.PLATFORM_DB, { tenantId, eventType: "shared_project.scheduled_reply", actorId: userId, actorRole: callerRole,
+    resourceType: "shared_project", resourceId: projectId, action: "run", metadata: { space_id: spaceId, bot_id: botId, status: result.status } })
+    .catch((error) => console.error("[project-schedule] audit failed:", error instanceof Error ? error.message : String(error)));
   return c.json(result.body, result.status as 201);
 });
 

@@ -1,3 +1,4 @@
+import { changeSchedule, claimDueSchedules, createSchedule, listSchedules, nextScheduleAt, pauseBrokenSchedules, pauseSchedule, settleSchedule } from "./shared-project-schedules.js";
 import { setArchived, changePreset, suspendBotGrants, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, type SharedResult } from "./shared-project-members.js";
 import { convertGroup, previewGroupConversion } from "./group-conversion.js";
 import { isOrigamiDropKey, pickOrigamiDropKey } from "@naelao/types";
@@ -4217,6 +4218,16 @@ const MIGRATIONS: Migration[] = [
       source_thread_id TEXT PRIMARY KEY, space_id TEXT NOT NULL, project_id TEXT NOT NULL, owner_user_id TEXT NOT NULL,
       source_revision TEXT NOT NULL, group_members_json TEXT NOT NULL, converted_by TEXT NOT NULL, created_at TEXT NOT NULL);`,
   },
+  {
+    version: 202,
+    description: "shared_project_schedules (P24.11)",
+    up: `CREATE TABLE shared_project_schedules (
+      id TEXT PRIMARY KEY, space_id TEXT NOT NULL, tenant_id TEXT NOT NULL, project_id TEXT NOT NULL, thread_id TEXT NOT NULL,
+      bot_id TEXT NOT NULL, created_by TEXT NOT NULL, caller_role TEXT NOT NULL, text TEXT NOT NULL, every_minutes INTEGER,
+      next_at INTEGER, status TEXT NOT NULL CHECK (status IN ('active','paused','done')), reason TEXT,
+      failures INTEGER NOT NULL DEFAULT 0, last_run_at INTEGER, created_at TEXT NOT NULL);
+      CREATE INDEX idx_shared_project_schedules_due ON shared_project_schedules(status, next_at);`,
+  },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -7832,6 +7843,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       if (url.pathname === "/shared-projects" && method === "GET") return this.listSharedProjects(url.searchParams);
       if (url.pathname === "/shared-projects" && method === "POST") return this.createSharedProject(request);
+      const scheduleMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/schedules(?:\/([^/]+)\/(pause|resume|delete))?$/);
+      if (scheduleMatch?.[1]) return this.sharedSchedules(request, url.searchParams, scheduleMatch[1], scheduleMatch[2], scheduleMatch[3]);
       const sharedMembersMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/(members|invitations|lead|run-authority|archive|restore|memberships\/([^/]+)\/(accept|decline|remove|preset|offer-ownership|accept-ownership))$/);
       if (sharedMembersMatch?.[1]) return this.sharedMembership(request, url.searchParams, sharedMembersMatch[1], sharedMembersMatch[2]!, sharedMembersMatch[3], sharedMembersMatch[4]);
       // POST /projects — create a project (idempotent on (space_id, name))
@@ -10284,6 +10297,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     // Shared chats stay for the others: only this person's own messages go, and the chat stops being "theirs".
     const sharedSessions = new Set(queryAll<{ session_id: string }>(this.ctx.storage.sql as never, SHARED_CHAT_SESSIONS).map((row) => row.session_id));
     execute(this.ctx.storage.sql as never, `DELETE FROM messages WHERE author_id = ? AND session_id IN (${SHARED_CHAT_SESSIONS})`, userId);
+    execute(this.ctx.storage.sql as never, "DELETE FROM shared_project_schedules WHERE created_by = ?", userId);
     execute(this.ctx.storage.sql as never, `UPDATE sessions SET end_user_id = NULL WHERE end_user_id = ? AND id IN (${SHARED_CHAT_SESSIONS})`, userId);
 
     for (const session of sessions.filter((entry) => !sharedSessions.has(entry.id))) {
@@ -10655,7 +10669,57 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (membershipId && action && request.method === "POST") return decide(sql, spaceId, projectId, membershipId, actorId, action as "accept" | "decline" | "remove", body);
       return null;
     });
+    if (result?.status === 200 && (path === "archive" || action === "remove" || action === "preset")) pauseBrokenSchedules(sql, spaceId, projectId);
     return result ? Response.json(result.body, { status: result.status }) : Response.json({ error_code: "not_found" }, { status: 404 });
+  }
+
+  /** P24.11: create, list, pause, resume and delete a shared Project's schedules. */
+  private async sharedSchedules(request: Request, params: URLSearchParams, projectId: string, scheduleId?: string, action?: string): Promise<Response> {
+    const body = request.method === "POST" ? await request.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>)) : {};
+    const spaceId = params.get("space_id") ?? "", actorId = params.get("actor_id") ?? "";
+    const sql = this.ctx.storage.sql as never;
+    if (!spaceId || !actorId) return Response.json({ error_code: "not_found" }, { status: 404 });
+    const result = this.ctx.storage.transactionSync((): SharedResult | null => {
+      if (!scheduleId && request.method === "GET") return listSchedules(sql, spaceId, projectId, actorId);
+      if (!scheduleId && request.method === "POST") return createSchedule(sql, spaceId, projectId, actorId, body, Date.now());
+      if (scheduleId && request.method === "POST") return changeSchedule(sql, spaceId, projectId, actorId, scheduleId, action as "pause" | "resume" | "delete", Date.now());
+      return null;
+    });
+    await this.armScheduleAlarm();
+    return result ? Response.json(result.body, { status: result.status }) : Response.json({ error_code: "not_found" }, { status: 404 });
+  }
+
+  private async armScheduleAlarm(): Promise<void> {
+    const at = nextScheduleAt(this.ctx.storage.sql as never);
+    if (at !== null) await this.armProjectMemoryAlarm(at);
+  }
+
+  /** P24.11: post the scheduled message as its creator, then ask the bot, through the same checks as a typed one. */
+  private async runDueSchedules(): Promise<void> {
+    const sql = this.ctx.storage.sql as never;
+    if (!this.env.AGENTS_WORKER) return;
+    for (const due of claimDueSchedules(sql, Date.now(), 3)) {
+      try {
+        const authority = resolveRunAuthority(sql, due.space_id, due.project_id, due.created_by, due.bot_id, due.thread_id);
+        const sessionId = authority.status === 200 ? authority.body.session_id as string | null : null;
+        if (!sessionId) { pauseSchedule(sql, due.id, authority.status === 200 ? "chat_not_started" : String(authority.body.error_code)); continue; }
+        const posted = await this.fetch(new Request(`http://space-do/sessions/${encodeURIComponent(sessionId)}/messages?end_user_id=${encodeURIComponent(due.created_by)}`, {
+          method: "POST", headers: { "x-naelao-user-id": due.created_by },
+          body: JSON.stringify({ role: "user", content: due.text, client_message_id: `schedule:${due.id}:${due.due_at}` }),
+        }));
+        if (!posted.ok) { settleSchedule(sql, due.id, "message_not_posted"); continue; }
+        const reply = await withTrace(this.env.AGENTS_WORKER, { traceId: generateTraceId() }).fetch(await signInternalRequest(new Request(
+          `http://agents-worker/internal/spaces/${encodeURIComponent(due.space_id)}/shared-projects/${encodeURIComponent(due.project_id)}/scheduled-reply`, {
+            method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": due.tenant_id },
+            body: JSON.stringify({ user_id: due.created_by, caller_role: due.caller_role, thread_id: due.thread_id, bot_id: due.bot_id, text: due.text }),
+          }), this.env.PLATFORM_SECRET));
+        const answer = reply.ok ? null : (await readBoundedResponseJson<{ error_code?: string }>(reply, 16 * 1024).catch(() => ({} as { error_code?: string }))).error_code ?? "no_reply";
+        settleSchedule(sql, due.id, answer);
+      } catch (error) {
+        console.error("[project-schedule] run failed:", error instanceof Error ? error.message : String(error));
+        settleSchedule(sql, due.id, "run_failed");
+      }
+    }
   }
 
   private listSharedProjects(params: URLSearchParams): Response {
@@ -13591,8 +13655,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (result.rows || result.projects) console.log(`[project-memory-retention] projects=${result.projects} rows=${result.rows}`);
     }
     if (await this.eraseDeletedBotFiles()) more = true;
+    await this.runDueSchedules();
     if (more) await this.armProjectMemoryAlarm(Date.now() + 60_000);
     else if (hasPendingProjectMemoryTombstones(sql) || hasPendingBotErasures(sql)) await this.armProjectMemoryAlarm(Date.now() + 86_400_000);
+    await this.armScheduleAlarm();
   }
 
   /** D03.M2.5: one bounded step of file erasure for each bot deleted more than 30 days ago. True when more is waiting. */

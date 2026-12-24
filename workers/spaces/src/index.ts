@@ -7765,6 +7765,8 @@ app.on(["GET", "POST", "PUT"], "/spaces/:spaceId/shared-projects/:projectId/:res
     || !await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, body.principal_id, tenantId))) return c.json({ error_code: "member_not_found" }, 404);
   // Run authority is asked by the agents worker, never by a browser.
   if (rest === "run-authority") return c.json({ error_code: "not_found" }, 404);
+  // A schedule runs later as this caller, so who they are comes from the request's identity, never its body.
+  if (rest === "schedules" && body) Object.assign(body, { tenant_id: tenantId, caller_role: identity.role });
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const path = `/shared-projects/${encodeURIComponent(projectId)}/${rest.split("/").map(encodeURIComponent).join("/")}?space_id=${encodeURIComponent(spaceId)}&actor_id=${encodeURIComponent(identity.userId)}`;
   const res = await forwardToSpaceDO(stub, path, c.req.method, body ? JSON.stringify(body) : undefined);
