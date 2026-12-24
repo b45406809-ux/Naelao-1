@@ -37,7 +37,8 @@ async function setup() {
   const change = (actor: string, id: string, action: string) => call(`${base}/schedules/${id}/${action}${as(actor)}`, {});
   const messages = () => queryAll<{ content: string; author_id: string }>(storage.sql as never, "SELECT content, author_id FROM messages ORDER BY created_at");
   const startChat = () => call("/sessions", { id: "sess", space_id: "s1", tenant_id: "t", end_user_id: "alex", thread_id: made.thread_id });
-  return { space, call, create, list, change, messages, startChat, replies, base, as, sam, refuse: () => { answer = 502; } };
+  const restart = () => new SpaceDO({ storage } as never, { PLATFORM_SECRET: "p24", AGENTS_WORKER: { fetch: agents } } as never);
+  return { restart, space, call, create, list, change, messages, startChat, replies, base, as, sam, refuse: () => { answer = 502; } };
 }
 
 describe("P24.11 project schedules", () => {
@@ -89,6 +90,19 @@ describe("P24.11 project schedules", () => {
       await space.alarm();
       expect(replies).toHaveLength(1);
       expect(messages()).toEqual([{ content: "Post the plan", author_id: "sam" }]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("runs once after a restart, with one message", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-24T10:00:00Z") });
+    try {
+      const { restart, create, messages, replies } = await setup();
+      await create("sam");
+      vi.setSystemTime(Date.now() + HOUR + 60_000);
+      await restart().alarm();
+      await restart().alarm();
+      expect(replies).toHaveLength(1);
+      expect(messages()).toHaveLength(1);
     } finally { vi.useRealTimers(); }
   });
 

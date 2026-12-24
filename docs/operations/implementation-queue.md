@@ -1236,11 +1236,14 @@ last run hit the daily spending limit). Video is not built.
 
 P24.09b (2026-12-24): a Project reply runs Python (no files, no network); checked on staging.
 
+P24.20 (2026-12-24): a restart around a due schedule gives one run and one message (`p24-schedules.test.ts`).
+
 Next, open: P24.08 visible queuing and fair scheduling (scope: removal closes every session route, tested; a Project reply
 parks no approval, offers no cancel or stream, and its messages are not broadcast); P24.10-12 project
 workflows, schedules and billing; P24.20 five-client end-to-end; (D10.8.6 settle is built; D10.8.9's bot daily cap is enforced on staging;
 Ruling: D10.8.10's bot-owner payer is superseded by the owner's "sender pays as usual" — cost if wrong: a guest pays where the owner meant to);
-D04.W9 virtualized list (paging is built); D04.W6 staging check (needs a model).
+D04.W6 staging check (needs a model).
+D04.W9 is built (cursor paging and `content-visibility` rows; a DOM node count target is not measured).
 Already built (listed as open before): D03.W7 copy lint, D03.W8 bot delete and restore, P24.18 archive/restore.
 Blocked: D03.W3, making existing public bots private needs owner approval (changes existing data).
 
