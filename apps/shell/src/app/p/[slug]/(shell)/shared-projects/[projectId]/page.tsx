@@ -6,6 +6,7 @@ import * as React from "react";
 import { useParams } from "next/navigation";
 import { Chat } from "@/components/Chat";
 import { ChatCanvas } from "@/components/live/ChatCanvas";
+import { ProjectFilesCard } from "../ProjectFilesCard";
 import { ProjectSchedulesCard } from "../ProjectSchedulesCard";
 import { listProjects } from "@/lib/api";
 import { botColor, initialOf } from "@/lib/bot-color";
@@ -84,6 +85,8 @@ export default function SharedProjectChatPage() {
               Count other people&apos;s bots against {nameOf(lead.principal_id)}&apos;s daily limit
             </label>}
             {funding.error && <p className="lp-cv-note" role="alert">{funding.error}</p>}
+            <p className="lp-cv-eyebrow">Files</p>
+            <ProjectFilesCard spaceId={activeSpaceId} session={creds} projectId={project.id} />
             <p className="lp-cv-eyebrow">Schedules</p>
             <ProjectSchedulesCard spaceId={activeSpaceId} session={creds} projectId={project.id} threadId={project.thread_id} viewerId={creds.endUserId} />
           </div> },

@@ -1,5 +1,5 @@
 import { changeSchedule, claimDueSchedules, createSchedule, listSchedules, nextScheduleAt, pauseBrokenSchedules, pauseSchedule, settleSchedule } from "./shared-project-schedules.js";
-import { setArchived, changePreset, suspendBotGrants, extensionAuthority, isSharedProjectThread, projectBots, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, setFunding, type SharedResult } from "./shared-project-members.js";
+import { setArchived, changePreset, suspendBotGrants, extensionAuthority, isSharedProjectThread, projectBots, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, setFunding, memberOnly, type SharedResult } from "./shared-project-members.js";
 import { convertGroup, previewGroupConversion } from "./group-conversion.js";
 import { isOrigamiDropKey, pickOrigamiDropKey } from "@naelao/types";
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
@@ -7857,7 +7857,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (url.pathname === "/shared-projects" && method === "POST") return this.createSharedProject(request);
       const scheduleMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/schedules(?:\/([^/]+)\/(pause|resume|delete))?$/);
       if (scheduleMatch?.[1]) return this.sharedSchedules(request, url.searchParams, scheduleMatch[1], scheduleMatch[2], scheduleMatch[3]);
-      const sharedMembersMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/(members|invitations|lead|funding|run-authority|archive|restore|memberships\/([^/]+)\/(accept|decline|remove|preset|offer-ownership|accept-ownership))$/);
+      const sharedMembersMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/(members|invitations|lead|funding|files-access|run-authority|archive|restore|memberships\/([^/]+)\/(accept|decline|remove|preset|offer-ownership|accept-ownership))$/);
       if (sharedMembersMatch?.[1]) return this.sharedMembership(request, url.searchParams, sharedMembersMatch[1], sharedMembersMatch[2]!, sharedMembersMatch[3], sharedMembersMatch[4]);
       // POST /projects — create a project (idempotent on (space_id, name))
       if (method === "POST" && url.pathname === "/projects") {
@@ -10675,6 +10675,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (path === "invitations" && request.method === "POST") return invite(sql, spaceId, projectId, actorId, body);
       if (path === "run-authority" && request.method === "POST") return resolveRunAuthority(sql, spaceId, projectId, actorId, body.bot_id, body.thread_id, (body as { text?: unknown }).text);
       if (path === "lead" && request.method === "PUT") return setLead(sql, spaceId, projectId, actorId, (body as { bot_id?: unknown }).bot_id ?? null);
+      if (path === "files-access" && request.method === "GET") return memberOnly(sql, spaceId, projectId, actorId);
       if (path === "funding" && request.method === "PUT") return setFunding(sql, spaceId, projectId, actorId, (body as { enabled?: unknown }).enabled);
       if (membershipId && action === "preset" && request.method === "POST") return changePreset(sql, spaceId, projectId, membershipId, actorId, body);
       if (membershipId && (action === "offer-ownership" || action === "accept-ownership") && request.method === "POST")

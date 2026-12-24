@@ -165,3 +165,17 @@ describe("P24.12 optional shared funding", () => {
     expect((await run("bot1")).body.funding_bot_id).toBeUndefined();
   });
 });
+
+describe("P24.09e shared Project files", () => {
+  it("open to a current member only, never to an invitation", async () => {
+    const { call, create } = setup();
+    const id = await create();
+    const look = async (actor: string) => (await call(actor, `${id}/files-access`)).status;
+    expect(await look("alex")).toBe(200);
+    const invited = await call("alex", `${id}/invitations`, { principal_type: "human", principal_id: "sam" });
+    expect(await look("sam")).toBe(404);
+    await call("sam", `${id}/memberships/${invited.body.id}/accept`, { revision: 1 });
+    expect(await look("sam")).toBe(200);
+    expect(await look("eve")).toBe(404);
+  });
+});

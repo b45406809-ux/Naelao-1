@@ -53,3 +53,9 @@ export const createSharedSchedule = (spaceId: string, session: SessionCredential
   post<SharedSchedule>(schedules(spaceId, projectId), session, body);
 export const actOnSharedSchedule = (spaceId: string, session: SessionCredentials, projectId: string, id: string, action: "pause" | "resume" | "delete") =>
   post(`${schedules(spaceId, projectId)}/${encodeURIComponent(id)}/${action}`, session, {});
+
+/** The files the Project's bots have written; only its members can read them. */
+export const listSharedFiles = (spaceId: string, session: SessionCredentials, projectId: string) =>
+  apiFetch<{ data: Array<{ path: string; size: number }> }>(`${base(spaceId)}/${encodeURIComponent(projectId)}/files`, { session, cache: "no-store" });
+export const readSharedFile = (spaceId: string, session: SessionCredentials, projectId: string, path: string) =>
+  apiFetch<{ content?: string; encoding?: string; too_large?: boolean }>(`${base(spaceId)}/${encodeURIComponent(projectId)}/files/${path.split("/").map(encodeURIComponent).join("/")}`, { session, cache: "no-store" });

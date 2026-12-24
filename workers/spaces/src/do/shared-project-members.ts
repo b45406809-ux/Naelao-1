@@ -138,6 +138,11 @@ export function setLead(sql: Sql, spaceId: string, projectId: string, actorId: s
   return { status: 200, body: { lead_bot_id: botId } };
 }
 
+/** 200 only for a current human member: an invitation alone opens nothing. */
+export function memberOnly(sql: Sql, spaceId: string, projectId: string, actorId: string): SharedResult {
+  return project(sql, spaceId, projectId) && humanRole(sql, projectId, actorId) ? { status: 200, body: {} } : notFound();
+}
+
 /** The bot whose daily spending limit covers other people's bots here, while everything it was switched on with still holds. */
 export function fundingBot(sql: Sql, spaceId: string, projectId: string): { bot_id: string; owner_id: string } | null {
   return queryOne<{ bot_id: string; owner_id: string }>(sql,

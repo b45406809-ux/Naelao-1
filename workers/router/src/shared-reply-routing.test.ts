@@ -7,5 +7,7 @@ describe("P24.07 shared Project reply routing", () => {
     expect(allowed("/spaces/s1/shared-projects/p1/reply")).toBe(true);
     expect(allowed("/spaces/s1/shared-projects/p1/run-authority")).toBe(false);
     expect(allowed("/spaces/s1/shared-projects/p1/funding")).toBe(true);
+    expect(allowed("/spaces/s1/shared-projects/p1/files/outbox/a.md")).toBe(true);
+    expect(allowed("/spaces/s1/shared-projects/p1/files-access")).toBe(false);
   });
 });
