@@ -1253,8 +1253,10 @@ belong to bots and legacy groups), then a host path that runs the declared opera
 P24.10 (2026-12-24, built): a bot's own installed extension workflow runs in a shared Project it joined. Authority is
 the Project membership (`extensionAuthority`), effects are `group.read/post/members` against the Project chat, and a reply
 offers `ListWorkflows`/`RunWorkflow`. Ruling: only the bot's owner starts one — a workflow charges its starter — cost if
-wrong: other members cannot trigger it. Not live-checked: no extension with a `group.*` workflow is installed on staging.
-Not built: a Project install screen (the bot's installation is used), and a file operation for workflows.
+wrong: other members cannot trigger it. Not live-checked: it needs a test extension with a `group.*` workflow published by a registered publisher on staging.
+Ruling: no separate Project install screen — the installation is the bot's own, made on the bot's page — cost if wrong: an owner
+cannot give one Project an extension the bot lacks elsewhere. `group.write_file` adds files (never overwrites).
+Owner check (2026-12-24, Telegram): voice reply arrived and the Approve button worked.
 
 Next, open: P24.08 visible queuing and fair scheduling (scope: removal closes every session route, tested; a Project reply
 parks no approval, offers no cancel or stream, and its messages are not broadcast); P24.10-12 project
