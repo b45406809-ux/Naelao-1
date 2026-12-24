@@ -1234,7 +1234,9 @@ Media (2026-12-24): a skill named `incoming-media` takes over incoming media; `a
 staging (a helper made the clip live; its arrival in the bot's answer and on Telegram is tested only locally; the
 last run hit the daily spending limit). Video is not built.
 
-Next, open: P24.09b compute and 09e delivery checks; P24.08 visible queuing and fair scheduling (scope: removal closes every session route, tested; a Project reply
+P24.09b (2026-12-24): a Project reply runs Python (no files, no network); checked on staging.
+
+Next, open: P24.08 visible queuing and fair scheduling (scope: removal closes every session route, tested; a Project reply
 parks no approval, offers no cancel or stream, and its messages are not broadcast); P24.10-12 project
 workflows, schedules and billing; P24.20 five-client end-to-end; (D10.8.6 settle is built; D10.8.9's bot daily cap is enforced on staging;
 Ruling: D10.8.10's bot-owner payer is superseded by the owner's "sender pays as usual" — cost if wrong: a guest pays where the owner meant to);
