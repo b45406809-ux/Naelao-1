@@ -1303,6 +1303,8 @@ export interface ScriptEngineEnv {
   groupWorkspaceId?: string;
   /** P24.09d: the run's memory store is the shared Project's own, so the bot may add to and read it. */
   sharedProjectMemory?: boolean;
+  /** P24.10: this shared Project reply may start the bot's installed extension workflows. */
+  sharedProjectWorkflows?: boolean;
   /** Cross-owner invocations are limited to the shared transcript/group workspace and public web reads. */
   groupMemberInvocationReadOnly?: boolean;
   /** Guest-only capability derived from current Spaces group authority. Every mutation stays in

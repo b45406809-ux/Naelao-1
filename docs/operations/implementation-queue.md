@@ -1250,12 +1250,11 @@ host cannot pay for guests in a Project.
 P24.10 is open and is the large remaining piece: a shared Project needs its own extension install path (today installs
 belong to bots and legacy groups), then a host path that runs the declared operations under the bot's accepted preset.
 
-P24.10 plan (looked 2026-12-24, not started): legacy groups install two built-in add-ons with group.read/post/members
-(`bot_group_extension_installations`, `resolveGroupWorkflowBinding`); nothing is installable into a shared Project. Slices:
-(1) Space: project installation rows with a generation, owner/admin install and remove, authority = `resolveRunAuthority`
-plus `presetAllows` per declared operation; (2) agents: a shared binding in `workflow-host.ts` next to the group one;
-(3) the workflow's tool calls run under the shared-run scope; (4) install UI. Accept: a permitted file operation runs, an
-undeclared connector and an old generation do not.
+P24.10 (2026-12-24, built): a bot's own installed extension workflow runs in a shared Project it joined. Authority is
+the Project membership (`extensionAuthority`), effects are `group.read/post/members` against the Project chat, and a reply
+offers `ListWorkflows`/`RunWorkflow`. Ruling: only the bot's owner starts one — a workflow charges its starter — cost if
+wrong: other members cannot trigger it. Not live-checked: no extension with a `group.*` workflow is installed on staging.
+Not built: a Project install screen (the bot's installation is used), and a file operation for workflows.
 
 Next, open: P24.08 visible queuing and fair scheduling (scope: removal closes every session route, tested; a Project reply
 parks no approval, offers no cancel or stream, and its messages are not broadcast); P24.10-12 project

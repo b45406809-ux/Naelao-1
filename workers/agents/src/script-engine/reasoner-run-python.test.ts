@@ -17,3 +17,12 @@ describe("a voice answer where there is no shell", () => {
     expect(names(["Bash", "audio.speak"])).not.toContain("Speak");
   });
 });
+
+describe("workflows from a shared Project reply", () => {
+  it("has tools only where there is no shell, and always runs an installed extension's workflow", () => {
+    const names = (operations: string[]) => decisionTools(undefined, operations).map((tool) => tool.name);
+    expect(names(["workflow.run", "workflow.extensions"])).toEqual(expect.arrayContaining(["ListWorkflows", "RunWorkflow"]));
+    expect(names(["Bash", "workflow.run"])).not.toContain("RunWorkflow");
+    expect(names(["Read"])).not.toContain("RunWorkflow");
+  });
+});

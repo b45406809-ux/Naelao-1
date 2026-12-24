@@ -89,6 +89,9 @@ export const dynamicWorkflow: PrebuiltScript = {
         args.workflow_class ?? "ephemeral_task"
       ) as WorkflowClass;
       const extensionId = extensionIdFromArgs(args.extension_id);
+      // Every other class runs with the bot's whole tool set; only an installed extension's workflow is held to the Project.
+      if (ctx.env.sharedProjectWorkflows && (workflowClass !== "vertical_extension" || typeof args.installation_id !== "string"))
+        throw new Error("shared_project_extension_workflow_only: pass workflow_class vertical_extension and the installation_id from workflow.extensions");
       const route = routeWorkflow({
         workflowClass,
         spaceId: ctx.env.spaceId,

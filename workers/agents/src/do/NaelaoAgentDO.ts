@@ -8779,6 +8779,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
     if (sharedRun && body.sharedProject && this.env.SPACES_WORKER) {
       engineEnv.sharedProjectMemory = true;
+      // P24.10: a workflow is charged to whoever starts it, so only the bot's owner starts one (sender pays).
+      if (sharedRun.performer.bot_owner_id === userId) engineEnv.sharedProjectWorkflows = true;
       engineEnv.memoryStore = sharedProjectMemory(buildProjectMemoryStore({
         spacesWorker: this.env.SPACES_WORKER, platformSecret: this.env.PLATFORM_SECRET, mintInternalToken,
         spaceId, tenantId, projectId: body.sharedProject.project_id, roleRank: () => roleRankFor("viewer"), sharedRun: true,
@@ -8944,7 +8946,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     });
     // P24.07: in a shared Project the accepted preset is the permission. A reply has nowhere to pause, and these writes
     // reach only the Project's own memory and files.
-    const sharedGranted = !sharedRun ? [] : ["memory.remember", "code.execute_python", ...(sharedRun.preset === "read_only" ? [] : ["Write", "Edit"])];
+    const sharedGranted = !sharedRun ? [] : ["memory.remember", "code.execute_python", ...(engineEnv.sharedProjectWorkflows ? ["workflow.run"] : []), ...(sharedRun.preset === "read_only" ? [] : ["Write", "Edit"])];
     const approvalPlanForRun = (plan: ReturnType<typeof resolveAssistantApprovalPlan>) =>
       withGranted(restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun, scheduledReadSafeActions,
         scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : []), sharedGranted);
@@ -9021,7 +9023,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     engineEnv.orchestration = this.buildOrchestrationHooks(spaceId, agentId, tenantId, body.apiKey ?? "", continuation?.goalResume?.parentRunId ?? runId, sessionId, projectId, tools, userId, consultLog, body.model, body.effort, engineEnv,
       body.signedGroupMentionDispatch === true && verifiedGroupWorkspaceId && projectId && verifiedGroupBotOwnerId
         ? { threadId: verifiedGroupWorkspaceId, sessionId, botId: projectId, ownerId: verifiedGroupBotOwnerId }
-        : undefined, scheduledRunCreditCeiling);
+        : engineEnv.sharedProjectWorkflows && body.sharedProject && sessionId && projectId && userId
+          ? { threadId: body.sharedProject.thread_id, sessionId, botId: projectId, ownerId: userId }
+          : undefined, scheduledRunCreditCeiling);
     if (delegation && this.env.TASK_BLACKBOARD_ENABLED === "true" && this.env.NAELAO_AGENT_DO && /^[a-f0-9]{64}:/.test(delegation.workerId)) {
       const parent = this.env.NAELAO_AGENT_DO.get(this.env.NAELAO_AGENT_DO.idFromString(delegation.parentDoId));
       engineEnv.orchestration.taskBlackboard = async (action, input) => {

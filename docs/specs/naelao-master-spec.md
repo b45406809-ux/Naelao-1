@@ -10955,6 +10955,10 @@ charge the lead Bot by inference. Check pool exhaustion, concurrent reservations
 cancellation and duplicate settlement. A single effect yields one charge, visible in
 both authorized views without doubling aggregate spend.
 
+**Built 2026-12-24 (P24.10).** The installation is the bot's own; Project membership is the permission. Declared
+operations are the existing `group.read`, `group.post` and `group.members`; only the bot's owner starts a run. A file
+operation and a Project install screen are not built.
+
 ### 24.6 Product surfaces
 
 **P24.13 — Navigation.** In `apps/shell/src` start with the Bots and Sessions pages,
