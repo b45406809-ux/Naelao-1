@@ -43,7 +43,8 @@ describe("browser push subscription request bounds and per-user cap", () => {
     expect(db.db.prepare("SELECT COUNT(*) AS count FROM web_push_subscriptions WHERE tenant_id='tenant-a' AND user_id='user-a'").get())
       .toEqual({ count: 20 });
 
-    const refresh = await subscribe(0);
+    // Any one of the 21 can be the one turned away, so refresh one that was saved.
+    const refresh = await subscribe(responses.findIndex((response) => response.status === 200));
     expect(refresh.status).toBe(200);
     expect(db.db.prepare("SELECT COUNT(*) AS count FROM web_push_subscriptions WHERE tenant_id='tenant-a' AND user_id='user-a'").get())
       .toEqual({ count: 20 });
