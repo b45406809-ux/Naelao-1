@@ -1077,6 +1077,8 @@ export interface ScriptEngineEnv {
     revision: number; sha256: string | null; bytes: Uint8Array | null; contentType?: string; deleted: boolean;
   } | null>;
   /** D07.P15.d.1: the activity-board rows this person may see, read at call time. Null when the board cannot be read. */
+  /** P24.13c: sends a note to the person's other sessions of this bot ("all" or one id). */
+  tellSessions?: (wanted: string, message: string, stop: boolean) => Promise<Array<{ session_id: string; delivered: boolean; working: boolean; stopped: boolean }>>;
   projectSessionsRead?: () => Promise<Array<import("./session-notifications.js").NoticeRow> | null>;
   /** Trusted per-run reservation for a bounded persistent-planner excerpt response. */
   /** D07.P15.e: one billed, tool-free summary of another session's stored messages. */

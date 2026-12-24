@@ -11,6 +11,7 @@ import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
+import { drainSessionNotes, noteTargets, receiveSessionNote } from "../script-engine/session-notes.js";
 import { createContainerWorkspaceGateway } from "../script-engine/container-workspace.js";
 import { scheduledRunAllowanceHoldFromRequest, scheduledRunAllowanceSettlement, type ScheduledRunAllowanceHold } from "../scheduled-run-allowance.js";
 import { estimateByteTokens } from "../script-engine/token-estimate.js";
@@ -1906,6 +1907,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return this.handleCancelAll();
       }
       if (method === "POST" && url.pathname === "/channels/handoff") return this.handleChannelHandoff(request);
+      // P24.13c: a note from another of the same person's sessions of this bot.
+      if (method === "POST" && url.pathname === "/session-note") return this.handleSessionNote(request);
       // POST /goal-credit-ceiling — MS-18. Authorization is done by the Agents Worker route
       // (owning-Space owner/admin or Project owner); a flag-off DO answers like an unknown path.
       if (method === "POST" && url.pathname === "/goal-credit-ceiling") {
@@ -8677,6 +8680,21 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ? Math.min(requestedWorkerBudget, MAX_SUB_AGENT_BUDGET_TOKENS)
       : getPlanLimits("free").max_worker_tokens;
     if (boardForRun) engineEnv.projectSessionsRead = boardForRun;
+    if (boardForRun && sessionId && this.env.NAELAO_AGENT_DO && !verifiedGroupExecution) {
+      const agents = this.env.NAELAO_AGENT_DO;
+      engineEnv.tellSessions = async (wanted, message, stop) => {
+        const targets = noteTargets(await boardForRun() ?? [], wanted);
+        return Promise.all(targets.map(async (row) => {
+          const stub = agents.get(agents.idFromName(await getDOName("agent", row.session_id, tenantId, this.env.PLATFORM_SECRET)));
+          const response = await stub.fetch(await signInternalRequest(new Request("http://agent-do/session-note", {
+            method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+            body: JSON.stringify({ sessionId: row.session_id, from: sessionId.slice(0, 40), message, stop }),
+          }), this.env.PLATFORM_SECRET));
+          const result = await response.json<{ delivered?: boolean; working?: boolean; stopped?: boolean }>().catch(() => ({} as { delivered?: boolean; working?: boolean; stopped?: boolean }));
+          return { session_id: row.session_id, delivered: response.ok && result.delivered === true, working: result.working === true, stopped: result.stopped === true };
+        }));
+      };
+    }
     engineEnv.runId = runId;
     const executionController = new AbortController();
     this.executionControllers.set(runId, executionController);
@@ -9469,7 +9487,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (boardNotice) memoryContext = memoryContext ? `${memoryContext}\n\n${boardNotice}` : boardNotice;
       const goalResume = rehearsalRecorder ? undefined : continuation?.goalResume;
       const result: LoopResult = goalResume ? await this.runBudgetResumedGoal(engineEnv, goalResume) : await runScriptLoop(engineEnv, tools, reasoner, config.scripts.prebuilt, {
-        goal: body.goal + attachmentContext,
+        goal: body.goal + attachmentContext + (sessionId && !isLeaf ? (await drainSessionNotes(this.ctx.storage, sessionId)).map((note) => `\n\n${note}`).join("") : ""),
         startupObserve: config.scripts.startup_observe,
         ...(conversation ? { conversation } : {}),
         ...(memoryContext ? { memoryContext } : {}),
@@ -9555,7 +9573,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             if(!await this.ctx.storage.get<boolean>("worker:paused")||this.isCancelRequested(runId))return instructions;
             await new Promise(resolve=>setTimeout(resolve,500));
           }while(true);
-        }}: sessionId?.startsWith("channel-") ? { pollSteering: async () => this.channelTurns.notices(sessionId) } : {}),
+        }}: sessionId ? { pollSteering: async () => [...(sessionId.startsWith("channel-") ? this.channelTurns.notices(sessionId) : []),
+          ...await drainSessionNotes(this.ctx.storage, sessionId)] } : {}),
         ...(this.env.PLATFORM_DB ? { shouldStopForTenant: () => this.tenantSpaceSuspended(tenantId, spaceId) } : {}),
         ...(verifiedGroupExecution || verifiedGroupMemberInvocation ? { shouldStopForGroupAuthority: async () =>
           !(verifiedGroupExecution ? await groupGuestAuthorityStillCurrent() : await groupMemberInvocationStillCurrent()) } : {}),
@@ -10524,6 +10543,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }), this.env.PLATFORM_SECRET));
     const result = await response.json<{ delivered?: boolean }>().catch(() => ({} as { delivered?: boolean }));
     return response.ok && result.delivered !== false;
+  }
+
+  private async handleSessionNote(request: Request): Promise<Response> {
+    const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
+    const note = await request.json<{ sessionId: string; from: string; message: string; stop?: boolean }>();
+    await receiveSessionNote(this.ctx.storage, note.sessionId, { from: note.from, message: note.message.slice(0, 500), stop: note.stop === true });
+    const active = this.findActiveRunForSession(note.sessionId);
+    return Response.json({ delivered: true, working: Boolean(active), stopped: note.stop && active ? this.requestCancel(active.run_id) : false });
   }
 
   /** D12.M9.5: another session asked for the owner; their channel chat writes to them in the background. */
