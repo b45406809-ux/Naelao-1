@@ -1,6 +1,7 @@
 import { connect } from "cloudflare:sockets";
 import { ChannelTurns, readReplyMarks } from "../communications/channel-turns.js";
 import { channelProgressReporter, signChannelUpdates, verifiedChannelUpdates } from "../communications/channel-progress.js";
+import type { ChannelUpdates } from "../communications/channel-progress.js";
 import { picturesNote, messageWithPictures, saveInboundPictures, splitChannelReply, appendMadePictures, saveInboundFiles, messageWithVoice, filesNote, INCOMING_MEDIA_SKILL } from "../communications/channel-media.js";
 import { transcribeDictation } from "../voice/dictation-stt.js";
 import { readBinaryFile, writeBinaryFile } from "../script-engine/prebuilt/r2-workspace.js";
@@ -1445,6 +1446,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // The app tools a paused run had, so the resumed run can still call them.
     try { this.ctx.storage.sql.exec(`ALTER TABLE suspended_runs ADD COLUMN app_tools_json TEXT`); } catch { /* exists */ }
     try { this.ctx.storage.sql.exec(`ALTER TABLE suspended_runs ADD COLUMN group_authority_json TEXT`); } catch { /* exists */ }
+    try { this.ctx.storage.sql.exec(`ALTER TABLE suspended_runs ADD COLUMN channel_json TEXT`); } catch { /* exists */ }
     try { this.ctx.storage.sql.exec(`ALTER TABLE interrupted_runs ADD COLUMN payer_evidence_json TEXT`); } catch { /* exists */ }
     try { this.ctx.storage.sql.exec(`ALTER TABLE interrupted_runs ADD COLUMN deliberation_round INTEGER NOT NULL DEFAULT 0`); } catch { /* exists */ }
 
@@ -9739,7 +9741,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       for (const parked of result.deferred_approvals ?? []) {
         this.persistSuspendedRun(parked, {
           runId, spaceId, tenantId, agentId, sessionId, projectId, userId, callerRole,
-          model: body.model, goal: body.goal, deliberationRound: result.deliberation_round,
+          model: body.model, goal: body.goal, deliberationRound: result.deliberation_round, channelUpdates,
           approvalPolicyFingerprint: currentApprovalPolicyFingerprint, payerEvidence: body.openRouterCapabilityEvidence,
           ...(engineEnv.appTools?.length ? { appTools: { tools: engineEnv.appTools, source: engineEnv.appToolSource ?? "ag-ui" } } : {}),
           ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
@@ -9756,7 +9758,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (result.pending_approval) {
         if (!this.persistSuspendedRun(result.pending_approval, {
           runId, spaceId, tenantId, agentId, sessionId, projectId, userId, callerRole,
-          model: body.model, goal: body.goal, deliberationRound: result.deliberation_round,
+          model: body.model, goal: body.goal, deliberationRound: result.deliberation_round, channelUpdates,
           approvalPolicyFingerprint: currentApprovalPolicyFingerprint, payerEvidence: body.openRouterCapabilityEvidence,
           ...(engineEnv.appTools?.length ? { appTools: { tools: engineEnv.appTools, source: engineEnv.appToolSource ?? "ag-ui" } } : {}),
           ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
@@ -9785,7 +9787,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (result.pending_question) {
         if (!this.persistSuspendedRun(result.pending_question, {
           runId, spaceId, tenantId, agentId, sessionId, projectId, userId, callerRole,
-          model: body.model, goal: body.goal, deliberationRound: result.deliberation_round,
+          model: body.model, goal: body.goal, deliberationRound: result.deliberation_round, channelUpdates,
           approvalPolicyFingerprint: currentApprovalPolicyFingerprint, payerEvidence: body.openRouterCapabilityEvidence,
           ...(engineEnv.appTools?.length ? { appTools: { tools: engineEnv.appTools, source: engineEnv.appToolSource ?? "ag-ui" } } : {}),
           ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
@@ -10646,6 +10648,17 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`,
       { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }), body: JSON.stringify(body) },
     ), this.env.PLATFORM_SECRET));
+  }
+
+  /** The chat turn ended when the run paused, so the answer it reaches afterwards is sent from here. */
+  private async sendResumedAnswer(channel: ChannelUpdates, approvalId: string, row: Record<string, string | null>, result: Record<string, unknown>): Promise<void> {
+    const output = (result["result"] as { output?: unknown } | undefined)?.output ?? result["final_answer"];
+    const text = readReplyMarks(typeof output === "string" ? output : "").text;
+    // Paused again: the next approval is asked for on its own, and this route now waits on that one.
+    if (!text || result["pending_approval"] || result["pending_question"] || !moderateOutboundText(text).allowed) return;
+    await this.sendChannelReply({ tenantId: row["tenant_id"] ?? "", spaceId: row["space_id"] ?? "", userId: row["user_id"] ?? "",
+      projectId: row["project_id"] ?? undefined, channel: channel.channel, to: channel.to, text, notificationId: `channel-resumed:${approvalId}`,
+      ...(channel.threadId ? { threadId: channel.threadId } : {}) });
   }
 
   /** A reply's words, then its pictures (Telegram only). True when the provider accepted the words. */
@@ -11541,6 +11554,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       delegation?: DelegationContract;
       payerEvidence?: OpenRouterModelCandidate | undefined;
       appTools?: { tools: unknown[]; source: string };
+      /** The chat app this run answers in; kept so the answer after an approval reaches it. */
+      channelUpdates?: ChannelUpdates | undefined;
       groupExecution?: {
         group_thread_id: string; space_id: string; host_bot_id: string; guest_bot_id: string;
         guest_owner_user_id: string; guest_agent_id: string;
@@ -11574,6 +11589,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         new Date().toISOString(),
         payerEvidenceJson(ctx.payerEvidence, ctx.model)
       );
+      if (ctx.channelUpdates) this.ctx.storage.sql.exec(`UPDATE suspended_runs SET channel_json = ? WHERE approval_id = ?`, JSON.stringify(ctx.channelUpdates), approvalId);
       if (ctx.appTools) this.ctx.storage.sql.exec(`UPDATE suspended_runs SET app_tools_json = ? WHERE approval_id = ?`, JSON.stringify(ctx.appTools), approvalId);
       if (ctx.groupExecution) this.ctx.storage.sql.exec(`UPDATE suspended_runs SET group_authority_json = ? WHERE approval_id = ?`, JSON.stringify(ctx.groupExecution), approvalId);
       return true;
@@ -12114,7 +12130,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }
       resumeAllowance = { runId: resumedRunId, tenantId: row["tenant_id"] ?? "", reservationId: allowance.reservationId, settled: false };
     }
+    // Signed when the chat turn started; the continuation verifies it again.
+    const channel = typeof row["channel_json"] === "string" ? JSON.parse(row["channel_json"]) as ChannelUpdates : undefined;
     const resumeBody = {
+      ...(channel ? { channelUpdates: channel } : {}),
       goal: row["goal"] ?? "",
       spaceId: row["space_id"] ?? "",
       agentId: row["agent_id"] ?? "naelao-agent",
@@ -12176,6 +12195,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return Response.json({ resumed: false, reason: "resume already running", run_id: resumeBody.runId }, { status: 202 });
     }
     this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status = 'resumed' WHERE approval_id = ? AND status='resuming'`, approvalId);
+    if (channel) await this.sendResumedAnswer(channel, approvalId, row, result);
     if (resumeDelegation) {
       const loopResult = result as Record<string, unknown>;
       const runResult = loopResult["result"] as Record<string, unknown> | undefined;

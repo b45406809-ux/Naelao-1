@@ -1256,7 +1256,8 @@ offers `ListWorkflows`/`RunWorkflow`. Ruling: only the bot's owner starts one �
 wrong: other members cannot trigger it. Not live-checked: it needs a test extension with a `group.*` workflow published by a registered publisher on staging.
 Ruling: no separate Project install screen — the installation is the bot's own, made on the bot's page — cost if wrong: an owner
 cannot give one Project an extension the bot lacks elsewhere. `group.write_file` adds files (never overwrites).
-Owner check (2026-12-24, Telegram): voice reply arrived and the Approve button worked.
+Owner check (2026-12-24, Telegram): voice reply arrived and the Approve button worked. Fixed after it: a run resumed by an
+approval now sends its progress and answer back to the Telegram chat that started it (the answer used to stay in the web chat).
 
 Next, open: P24.08 visible queuing and fair scheduling (scope: removal closes every session route, tested; a Project reply
 parks no approval, offers no cancel or stream, and its messages are not broadcast); P24.10-12 project
