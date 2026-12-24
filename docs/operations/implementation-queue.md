@@ -1238,6 +1238,10 @@ P24.09b (2026-12-24): a Project reply runs Python (no files, no network); checke
 
 P24.20 (2026-12-24): a restart around a due schedule gives one run and one message (`p24-schedules.test.ts`).
 
+Voice and approvals (2026-12-24): the bot without a shell has a Speak tool; live on staging it made
+`outbox/3e535650.mp3` with no approval. Telegram approval messages now keep their Approve and Deny buttons
+(the sender had dropped them). Not yet pressed by a person.
+
 Next, open: P24.08 visible queuing and fair scheduling (scope: removal closes every session route, tested; a Project reply
 parks no approval, offers no cancel or stream, and its messages are not broadcast); P24.10-12 project
 workflows, schedules and billing; P24.20 five-client end-to-end; (D10.8.6 settle is built; D10.8.9's bot daily cap is enforced on staging;
