@@ -1253,7 +1253,10 @@ belong to bots and legacy groups), then a host path that runs the declared opera
 P24.10 (2026-12-24, built): a bot's own installed extension workflow runs in a shared Project it joined. Authority is
 the Project membership (`extensionAuthority`), effects are `group.read/post/members` against the Project chat, and a reply
 offers `ListWorkflows`/`RunWorkflow`. Ruling: only the bot's owner starts one — a workflow charges its starter — cost if
-wrong: other members cannot trigger it. Not live-checked: it needs a test extension with a `group.*` workflow published by a registered publisher on staging.
+wrong: other members cannot trigger it. Live-checked 2026-12-24 on staging: a signed test extension installed on a bot, run from a shared Project reply, wrote
+workflow-note.md into the Project's files. The check found and fixed five faults that had kept any such workflow from
+running: the install route refused `group.*`; the bot handed the run to a helper with no Project access; the release check
+hashed the kept publisher sources; and workflow identity and billing refused installation ids over 160 and 128 characters.
 Ruling: no separate Project install screen — the installation is the bot's own, made on the bot's page — cost if wrong: an owner
 cannot give one Project an extension the bot lacks elsewhere. `group.write_file` adds files (never overwrites).
 Owner check (2026-12-24, Telegram): voice reply arrived and the Approve button worked. Fixed after it: a run resumed by an
