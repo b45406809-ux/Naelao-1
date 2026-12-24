@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 481,
+    "rows": 484,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -110,6 +110,7 @@
     {"worker":"agents","scope":"staging","kind":"var","name":"QA_SEED_ENABLED","class":"public","flag":true,"value":"true"},
     {"worker":"agents","scope":"staging","kind":"var","name":"REASONER_MESSAGE_LAYOUT","class":"public","value":"append_only"},
     {"worker":"agents","scope":"staging","kind":"var","name":"RUN_LOG_RETENTION_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"agents","scope":"staging","kind":"var","name":"SHARED_PROJECT_RUN_ENABLED","class":"public","flag":true,"value":"true"},
     {"worker":"agents","scope":"staging","kind":"var","name":"TELNYX_EXTENSION_AUDIO_MAX_COST_USD","class":"public","value":"0.25"},
     {"worker":"agents","scope":"staging","kind":"var","name":"TELNYX_EXTENSION_STREAMING_ACCEPTED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"TELNYX_EXTENSION_STREAMING_ENABLED","class":"public","flag":true,"value":"false"},
@@ -428,6 +429,7 @@
     {"worker":"spaces","scope":"production","kind":"var","name":"WORKSPACE_VERSIONS_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"GOOGLE_OAUTH_REDIRECT_URI","class":"url","value":"https://naelao-shell-staging.pages.dev/auth/google/callback"},
+    {"worker":"spaces","scope":"staging","kind":"var","name":"GROUP_CONVERSION_ENABLED","class":"public","flag":true,"value":"true"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"INTERNAL_RECEIVER","class":"public","value":"spaces"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"INTERNAL_TOKEN_REPLAY","class":"public","value":"log"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"INTERNAL_TOKEN_V1","class":"public","value":"reject"},
@@ -438,6 +440,7 @@
     {"worker":"spaces","scope":"staging","kind":"var","name":"PRODUCT_SHELL_URL","class":"url","value":"https://naelao-shell-staging.pages.dev"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"PROJECT_MEMORY_RETENTION_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"QA_SEED_ENABLED","class":"public","flag":true,"value":"true"},
+    {"worker":"spaces","scope":"staging","kind":"var","name":"SHARED_PROJECT_CREATE_ENABLED","class":"public","flag":true,"value":"true"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"SUBSPACE_RESOURCE_LINKS_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"TEMPLATE_RUNTIME_PROFILE_ENABLED","class":"public","flag":true,"value":"false"},

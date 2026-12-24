@@ -1224,9 +1224,15 @@ the safety check; project schedules have a list beside the Project chat and ran 
 Open: an owner's own skill replacing the default media handling; video; spoken replies.
 Owner ruling: bots are never marked completed (done, SpaceDO migration 203).
 
+P24.12 (2026-12-24): one asked message is one run and one charge; checked on staging (one `usage_events` row, payer and
+originator the asker, run id `shp:{project}:{message}:{bot}`). Open: a shared-funding pool for Projects.
+
+P24.19: separate switches, off unless "true", on in staging: `SHARED_PROJECT_CREATE_ENABLED` and
+`GROUP_CONVERSION_ENABLED` (spaces), `SHARED_PROJECT_RUN_ENABLED` (agents). Reads and access checks are unaffected.
+
 Next, open: P24.09b compute and 09e delivery checks; P24.08 visible queuing and fair scheduling (scope: removal closes every session route, tested; a Project reply
 parks no approval, offers no cancel or stream, and its messages are not broadcast); P24.10-12 project
-workflows, schedules and billing; P24.19 staged switches; P24.20 five-client end-to-end; D10.8.6b settle, D10.8.9/10;
+workflows, schedules and billing; P24.20 five-client end-to-end; D10.8.6b settle, D10.8.9/10;
 D04.W9 virtualized list (paging is built); D04.W6 staging check (needs a model).
 Already built (listed as open before): D03.W7 copy lint, D03.W8 bot delete and restore, P24.18 archive/restore.
 Blocked: D03.W3, making existing public bots private needs owner approval (changes existing data).

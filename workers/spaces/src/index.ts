@@ -138,6 +138,9 @@ export interface Env {
   NAELAO_DASHBOARD_TENANT_ID?: string;
   DATA_JURISDICTION?: "eu";
   UNIFIED_WORKSPACE_ENABLED?: string;
+  /** P24.19: new shared Projects, and converting Groups, only when "true". Reading stays on. */
+  SHARED_PROJECT_CREATE_ENABLED?: string;
+  GROUP_CONVERSION_ENABLED?: string;
   SUBSPACE_RESOURCE_LINKS_ENABLED?: string;
   /** MS-44: template resource requirements (preview options, pending proposals, owner approval). Off by default. */
   TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED?: string;
@@ -7712,6 +7715,7 @@ app.on(["GET", "POST"], "/spaces/:spaceId/shared-projects", async (c) => {
     const list = await forwardToSpaceDO(stub, `/shared-projects?space_id=${encodeURIComponent(spaceId)}&viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
     return new Response(list.body, { status: list.status, headers: { "content-type": "application/json" } });
   }
+  if (c.env.SHARED_PROJECT_CREATE_ENABLED !== "true") return c.json({ error_code: "not_enabled" }, 403);
   const body = await c.req.json<{ title?: unknown; idempotency_key?: unknown }>().catch(() => ({} as { title?: unknown; idempotency_key?: unknown }));
   const res = await forwardToSpaceDO(stub, "/shared-projects", "POST",
     JSON.stringify({ title: body.title, idempotency_key: body.idempotency_key, space_id: spaceId, created_by: identity.userId }));
@@ -7744,6 +7748,7 @@ app.get("/spaces/:spaceId/group-conversion-preview", async (c) => {
 app.post("/spaces/:spaceId/group-conversion", async (c) => {
   const caller = await groupConversionCaller(c);
   if (!caller) return c.json({ error_code: "unauthorized" }, 401);
+  if (c.env.GROUP_CONVERSION_ENABLED !== "true") return c.json({ error_code: "not_enabled" }, 403);
   const body: { thread_id?: unknown } = await c.req.json<{ thread_id?: unknown }>().catch(() => ({}));
   if (typeof body.thread_id !== "string" || !body.thread_id) return c.json({ error_code: "invalid_request" }, 400);
   const res = await forwardToSpaceDO(caller.stub, "/group-conversion", "POST",

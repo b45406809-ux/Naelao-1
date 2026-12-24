@@ -434,6 +434,8 @@ export interface AgentsEnv extends Cloudflare.Env {
   OPENROUTER_API_KEY?: string;
   SYSTEM_ONE_MODEL?: string;
   TOOL_RESULT_CLASSIFIER_ENABLED?: string;
+  /** P24.19: a bot answers in a shared Project only when "true". */
+  SHARED_PROJECT_RUN_ENABLED?: string;
   SYSTEM_ONE_PROVIDER?: "jev" | "laya" | "clef" | "openrouter";
   PLATFORM_SECRET: string;
   /** Test-environment-only mock LLM endpoint. NaelaoAgentDO ignores this binding outside ENVIRONMENT=test. */
@@ -5339,6 +5341,7 @@ app.get("/spaces/:spaceId/sessions/:sessionId/context-usage", async (c) => {
 // only their own conversation and never trigger shared memory maintenance.
 // P24.07: ask a bot that joined a shared Project to answer in its chat. Membership is decided by Spaces.
 async function sharedReply(env: AgentsEnv, input: Parameters<typeof replyInSharedProject>[1]) {
+  if (env.SHARED_PROJECT_RUN_ENABLED !== "true") return { status: 403, body: { error_code: "not_enabled" } };
   const plan = await env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(input.tenantId).first<{ plan_tier: string | null }>();
   const spaceRole = input.callerRole === "product_end_user" ? await resolveEndUserSpaceRole(env.PLATFORM_DB, input.spaceId, input.userId) : undefined;
   return replyInSharedProject({
