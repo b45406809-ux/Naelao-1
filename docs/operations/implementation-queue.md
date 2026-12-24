@@ -1215,16 +1215,17 @@ races, scheduled resume, duplicate callbacks, settlement, tenant swaps, Group co
 
 Owner confirmed on real Telegram (2026-12-24): sent pictures, formatting and the other Telegram checks pass.
 P24.11 project schedules: stored with the Project, run as their creator through the typed-message checks, paused when
-access ends (`p24-schedules.test.ts`). Open: the Projects page list and a staging run.
+access ends (`p24-schedules.test.ts`). Staging run passed 2026-12-24: a schedule opened an unused Project chat, ran once and finished.
 
 Voice, media and code (owner, 2026-12-24; D12.M6.3): voice notes and files now reach the bot (owner resend pending);
 `audio.transcribe`, `model.ask` and the `media-and-code` skill are on staging; helper answers are no longer withheld by
-the safety check; project schedules have a list beside the Project chat (staging run pending).
+the safety check; project schedules have a list beside the Project chat and ran on staging.
 `model.ask` works end to end on staging through a helper (2026-12-24: tools, shell, media group and hold size fixed).
 Open: an owner's own skill replacing the default media handling; video; spoken replies.
 Owner ruling: bots are never marked completed (done, SpaceDO migration 203).
 
-Next, open: P24.09b compute and 09e delivery checks; P24.08 cancel/approval/stream scope tests; P24.10-12 project
+Next, open: P24.09b compute and 09e delivery checks; P24.08 visible queuing and fair scheduling (scope: removal closes every session route, tested; a Project reply
+parks no approval, offers no cancel or stream, and its messages are not broadcast); P24.10-12 project
 workflows, schedules and billing; P24.19 staged switches; P24.20 five-client end-to-end; D10.8.6b settle, D10.8.9/10;
 D04.W9 virtualized list (paging is built); D04.W6 staging check (needs a model).
 Already built (listed as open before): D03.W7 copy lint, D03.W8 bot delete and restore, P24.18 archive/restore.
