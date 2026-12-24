@@ -935,7 +935,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/group-conversion$/,
   // P24.07: a bot's reply. Agents asks Spaces whether this member may, before anything is read or charged.
   /^\/spaces\/([^/]+)\/shared-projects\/[^/]+\/reply$/,
-  /^\/spaces\/([^/]+)\/shared-projects(?:\/[^/]+\/(?:members|invitations|lead|archive|restore|schedules(?:\/[^/]+\/(?:pause|resume|delete))?|memberships\/[^/]+\/(?:accept|decline|remove|preset|offer-ownership|accept-ownership)))?$/,
+  /^\/spaces\/([^/]+)\/shared-projects(?:\/[^/]+\/(?:members|invitations|lead|funding|archive|restore|schedules(?:\/[^/]+\/(?:pause|resume|delete))?|memberships\/[^/]+\/(?:accept|decline|remove|preset|offer-ownership|accept-ownership)))?$/,
   // The Project Bot review card panel is member-visible; Spaces rechecks current Space membership
   // before reading the SpaceDO cards, and the card list is scoped to the requested project.
   /^\/spaces\/([^/]+)\/pull-request-cards$/,

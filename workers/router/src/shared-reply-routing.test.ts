@@ -6,5 +6,6 @@ describe("P24.07 shared Project reply routing", () => {
     const allowed = (path: string) => PRODUCT_END_USER_PATH_PATTERNS.some((pattern) => pattern.test(path));
     expect(allowed("/spaces/s1/shared-projects/p1/reply")).toBe(true);
     expect(allowed("/spaces/s1/shared-projects/p1/run-authority")).toBe(false);
+    expect(allowed("/spaces/s1/shared-projects/p1/funding")).toBe(true);
   });
 });
