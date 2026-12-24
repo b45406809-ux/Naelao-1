@@ -1209,6 +1209,10 @@ Live checks resumed 2026-12-24: the owner added $1.00 to the key and allowed up 
 $3.00). Checked on staging: a project bot creates a file and reads it back; a question it cannot ask goes into its
 reply, with no notification. P24.09e also covered by tests: no request is parked for a project reply, and the bot's
 activity log carries none of the Project's words.
+P24.20 partial (storage level, `p24-five-projects.test.ts`): five Projects, one Bot; lists, run authority, notes,
+pending invite, swapped chat, archive, removal and pause stay per Project. Open: live overlap, private status, edit
+races, scheduled resume, duplicate callbacks, settlement, tenant swaps, Group conversion twice.
+
 Next, open: P24.09b compute and 09e delivery checks; P24.08 cancel/approval/stream scope tests; P24.10-12 project
 workflows, schedules and billing; P24.19 staged switches; P24.20 five-client end-to-end; D10.8.6b settle, D10.8.9/10;
 D04.W9 virtualized list (paging is built); D04.W6 staging check (needs a model).
