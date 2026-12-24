@@ -150,10 +150,26 @@ export function presetAllows(preset: Preset, target: string | null, action: Shar
 
 /** P24.06: the one answer to "may this Bot act in this Project for this person now". Read again before every
  *  effect: it reflects current membership, ownership and revisions, and refuses when any of them is missing. */
-export function resolveRunAuthority(sql: Sql, spaceId: string, projectId: string, actorId: string, botId: unknown, threadId: unknown): SharedResult {
+/** One bot answers a message: the one @mentioned, else the lead, else the first that joined. */
+export function pickResponder(sql: Sql, projectId: string, text: string): string | null {
+  const bots = queryAll<{ id: string; name: string; role: string }>(sql,
+    `SELECT b.id, b.name, m.role FROM shared_project_memberships m JOIN projects b ON b.id = m.principal_id AND b.status = 'active'
+     WHERE m.project_id = ? AND m.principal_type = 'bot' AND m.status = 'active' ORDER BY m.created_at, b.id`, projectId);
+  const said = text.normalize("NFC").toLowerCase();
+  // Longest name first, so "@Ann Marie" is not taken for "@Ann".
+  const mentioned = [...bots].sort((a, b) => b.name.length - a.name.length).find((bot) => {
+    const handle = bot.name.normalize("NFC").toLowerCase();
+    return [handle, handle.replace(/\s+/g, "")].some((name) => said.split(`@${name}`).slice(1).some((after) => !/^[\p{L}\p{N}_]/u.test(after)));
+  });
+  return (mentioned ?? bots.find((bot) => bot.role === "lead") ?? bots[0])?.id ?? null;
+}
+
+export function resolveRunAuthority(sql: Sql, spaceId: string, projectId: string, actorId: string, requestedBotId: unknown, threadId: unknown, text?: unknown): SharedResult {
   const found = project(sql, spaceId, projectId);
   const actor = found ? live(sql, projectId, "human", actorId) : null;
-  if (!found || found.status !== "active" || !actor || actor.status !== "active" || typeof botId !== "string") return notFound();
+  if (!found || found.status !== "active" || !actor || actor.status !== "active") return notFound();
+  const botId = requestedBotId ?? pickResponder(sql, projectId, typeof text === "string" ? text : "");
+  if (typeof botId !== "string") return fail(409, "no_bot_in_project");
   const grant = live(sql, projectId, "bot", botId);
   const bot = queryOne<{ created_by: string | null; default_agent_id: string | null; bot_paused: number; name: string; description: string | null }>(sql,
     "SELECT created_by, default_agent_id, bot_paused, name, description FROM projects WHERE id = ? AND space_id = ? AND entity_type = 'bot' AND status = 'active'", botId, spaceId);

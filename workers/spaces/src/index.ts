@@ -11177,11 +11177,11 @@ app.post("/internal/spaces/:spaceId/shared-projects/:projectId/run-authority", a
   const { spaceId, projectId } = c.req.param();
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
-  const body = await c.req.json<{ actor_user_id?: string; bot_id?: string; thread_id?: string }>().catch(() => ({} as Record<string, never>));
-  if (!body.actor_user_id || !body.bot_id || !body.thread_id) return c.json({ error_code: "bad_request" }, 400);
+  const body = await c.req.json<{ actor_user_id?: string; bot_id?: string; thread_id?: string; text?: string }>().catch(() => ({} as Record<string, never>));
+  if (!body.actor_user_id || !body.thread_id) return c.json({ error_code: "bad_request" }, 400);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const res = await forwardToSpaceDO(stub, `/shared-projects/${encodeURIComponent(projectId)}/run-authority?space_id=${encodeURIComponent(spaceId)}&actor_id=${encodeURIComponent(body.actor_user_id)}`,
-    "POST", JSON.stringify({ bot_id: body.bot_id, thread_id: body.thread_id }));
+    "POST", JSON.stringify({ bot_id: body.bot_id, thread_id: body.thread_id, text: body.text }));
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 });
 

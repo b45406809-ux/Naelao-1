@@ -6,7 +6,7 @@ import { useSessionCredentials } from "@/lib/auth-provider";
 import { listBotGroupCandidates, listSpaceMembers, type BotGroupCandidate, type SpaceMember } from "@/lib/api";
 import { actOnSharedMembership, createSharedProject, inviteToSharedProject, listSharedMembers, listSharedProjects, setSharedProjectArchived,
   type SharedInvitation, type SharedMember, type SharedPreset, type SharedProject } from "@/lib/api/shared-projects";
-import { SharedChat } from "./SharedChat";
+import Link from "next/link";
 import "@/app/live-pages.css";
 import "@/app/live-bots.css";
 
@@ -16,7 +16,6 @@ const presetName = (preset: SharedPreset | null) => PRESETS.find(([value]) => va
 export default function SharedProjectsPage() {
   const { activeSpaceId } = useActiveSpace();
   const session = useSessionCredentials();
-  const [chatId, setChatId] = React.useState<string | null>(null);
   const [projects, setProjects] = React.useState<SharedProject[]>([]);
   const [invitations, setInvitations] = React.useState<SharedInvitation[]>([]);
   const [people, setPeople] = React.useState<SpaceMember[]>([]);
@@ -74,7 +73,7 @@ export default function SharedProjectsPage() {
   return (
     <div className="page-view lp-page lp-bx">
       <div className="lp-bx-inner">
-      <header className="lp-bx-head"><h1>Shared projects</h1><span className="lp-bx-tagline">People and bots working on the same thing. A bot replies when you ask it to.</span></header>
+      <header className="lp-bx-head"><h1>Shared projects</h1><span className="lp-bx-tagline">People and bots working on the same thing. One bot answers each message: the lead, or the one you @mention.</span></header>
       {error && <p role="alert" className="lp-bx-muted">{error}</p>}
 
       {invitations.length > 0 && <section aria-label="Invitations" className="lp-bx-card lp-bx-sub" style={{ padding: "4px 16px" }}>
@@ -112,11 +111,7 @@ export default function SharedProjectsPage() {
           <button type="button" className="lp-bx-btn lp-bx-btn-sm" aria-expanded={openId === project.id}
             onClick={() => { setMembers([]); setInvitee(""); setOpenId(openId === project.id ? null : project.id); }}>Members</button>
         </div>
-        {project.status !== "archived" && <details onToggle={(event) => setChatId(event.currentTarget.open ? project.id : null)}>
-          <summary>Chat</summary>
-          {chatId === project.id && <SharedChat spaceId={activeSpaceId} session={session} project={project}
-            bots={(project.bot_ids ?? []).map((id) => ({ id, name: botName(id) }))} />}
-        </details>}
+        {project.status !== "archived" && <Link className="lp-bx-btn lp-bx-btn-sm" href={`/shared-projects/${encodeURIComponent(project.id)}`}>Open chat</Link>}
         {openId === project.id && <>
           {members.map((member) => {
             const change = (action: "remove" | "preset" | "offer-ownership" | "accept-ownership", next?: SharedPreset) =>

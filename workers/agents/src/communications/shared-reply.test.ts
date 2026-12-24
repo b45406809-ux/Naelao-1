@@ -18,7 +18,7 @@ function setup(options: { quota?: number; changed?: boolean; denied?: boolean } 
         if (options.denied) return Response.json({ error_code: "not_found" }, { status: 404 });
         const revision = options.changed && ++authorizations > 1 ? 3 : 2;
         return Response.json({ session_id: "s1", authority_revision: 1, membership: { id: "m1", revision },
-          performer: { agent_id: "a1", bot_owner_id: "bob", name: "Bit", instructions: "plan launches" } });
+          performer: { acting_bot_id: "bot1", agent_id: "a1", bot_owner_id: "bob", name: "Bit", instructions: "plan launches" } });
       }
       return request.method === "GET" ? Response.json({ data: [{ role: "user", content: "when do we ship?" }] }) : Response.json({ id: "msg" }, { status: 201 });
     },

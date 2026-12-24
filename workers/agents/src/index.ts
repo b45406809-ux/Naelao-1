@@ -5340,13 +5340,14 @@ app.post("/spaces/:spaceId/shared-projects/:projectId/reply", async (c) => {
   const tenantId = await requireVerifiedTenant(c);
   const { spaceId, projectId } = c.req.param();
   const { userId } = getCallerIdentity(c);
-  const body = await c.req.json<{ bot_id?: unknown; thread_id?: unknown }>().catch(() => ({} as { bot_id?: unknown; thread_id?: unknown }));
-  if (!userId || typeof body.bot_id !== "string" || typeof body.thread_id !== "string") return c.json({ error_code: "bad_request" }, 400);
+  const body = await c.req.json<{ bot_id?: unknown; thread_id?: unknown; text?: unknown }>().catch(() => ({} as { bot_id?: unknown; thread_id?: unknown; text?: unknown }));
+  if (!userId || typeof body.thread_id !== "string") return c.json({ error_code: "bad_request" }, 400);
   if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
   const result = await replyInSharedProject({
     spaces: (request) => c.env.SPACES_WORKER.fetch(request), billing: (request) => c.env.BILLING_WORKER!.fetch(request),
     secret: c.env.PLATFORM_SECRET, apiKey: c.env.OPENROUTER_API_KEY,
-  }, { tenantId, spaceId, projectId, userId, botId: body.bot_id, threadId: body.thread_id });
+  }, { tenantId, spaceId, projectId, userId, threadId: body.thread_id,
+    ...(typeof body.bot_id === "string" ? { botId: body.bot_id } : {}), ...(typeof body.text === "string" ? { text: body.text.slice(0, 8_000) } : {}) });
   return c.json(result.body, result.status as 201);
 });
 

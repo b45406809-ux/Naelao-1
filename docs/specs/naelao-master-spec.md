@@ -10928,6 +10928,19 @@ authorized migration mapping. Do not globally replace internal group keys or unr
 uses of “group”. Show a Bot's authorized Projects, roles, pending invitations, running
 work, schedules and approvals. Separate pending invites from active work.
 
+**P24.13a — One chat, one answerer (owner, 2026-12-24).** Projects replace Groups. A Project
+chat is the same chat screen as a bot chat, never a separate one. One Bot answers each message:
+the one @mentioned, else the lead, else the first that joined. Whatever that Bot calls on
+(workers, helpers) reports back to it, and it gives the single answer. Payment is unchanged:
+the person who sends the message is charged as in any bot chat, also for another person's Bot.
+
+**P24.13b — Act in another chat (owner, 2026-12-24).** From any of their Bot chats a person can ask
+that Bot, through the sessions tool, to say or do something in another chat: a shared Project,
+its current or recent active session, or a new one. Allowed only where both the person and that
+Bot are members, checked at delivery. Saying posts one message as that Bot, marked with who asked;
+doing starts that Bot there and reports back to the asking chat. The asker pays. Nothing from the
+asking chat is carried over beyond the request.
+
 **P24.14 — Project canvas.** Reuse `ProjectCanvas.tsx` and `live/ChatCanvas.tsx`.
 Open on Chat with Tasks and Members immediately available. Keep mentions, shared board,
 votes, invitations and accessible phone switching. Provide Workspace, Files, Computer,

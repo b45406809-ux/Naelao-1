@@ -17,12 +17,12 @@ export interface SharedReplyPorts {
   apiKey: string | undefined;
   fetcher?: typeof globalThis.fetch;
 }
-export interface SharedReplyInput { tenantId: string; spaceId: string; projectId: string; userId: string; botId: string; threadId: string }
+export interface SharedReplyInput { tenantId: string; spaceId: string; projectId: string; userId: string; botId?: string; threadId: string; text?: string }
 export interface SharedReplyResult { status: number; body: Record<string, unknown> }
 
 interface RunScope {
   session_id: string | null;
-  performer: { agent_id: string; bot_owner_id: string; name: string; instructions: string };
+  performer: { acting_bot_id: string; agent_id: string; bot_owner_id: string; name: string; instructions: string };
   authority_revision: number;
   membership: { id: string; revision: number };
 }
@@ -37,13 +37,15 @@ export async function replyInSharedProject(ports: SharedReplyPorts, input: Share
       "x-naelao-internal-token": await mintInternalToken(ports.secret, tenantId) },
   }), ports.secret);
   const space = `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}`;
+  let botId = input.botId;
   const authorize = async () => ports.spaces(await request(
     `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/shared-projects/${encodeURIComponent(projectId)}/run-authority`,
-    "POST", { actor_user_id: userId, bot_id: input.botId, thread_id: input.threadId }));
+    "POST", { actor_user_id: userId, bot_id: botId, thread_id: input.threadId, text: input.text }));
 
   const authority = await authorize();
   if (!authority.ok) return { status: authority.status, body: await authority.json() as Record<string, unknown> };
   const scope = await authority.json() as RunScope;
+  botId = scope.performer.acting_bot_id; // the second check must be for the same bot
   if (!scope.session_id) return refuse(409, "chat_not_started");
   const messagesUrl = `${space}/sessions/${encodeURIComponent(scope.session_id)}/messages`;
   const listed = await ports.spaces(await request(`${messagesUrl}?limit=30`, "GET", undefined, true));
@@ -91,8 +93,8 @@ export async function replyInSharedProject(ports: SharedReplyPorts, input: Share
   }
   const kept = await ports.spaces(await request(messagesUrl, "POST", {
     role: "assistant", content: text, agent_id: scope.performer.agent_id, client_message_id: `shared-reply:${runId}`,
-    metadata: { bot_id: input.botId, bot_name: scope.performer.name },
+    metadata: { bot_id: botId, bot_name: scope.performer.name },
   })); // no user header: only the platform may write as a bot
   if (!kept.ok) return refuse(503, "reply_not_saved");
-  return { status: 201, body: { run_id: runId, bot_id: input.botId, text } };
+  return { status: 201, body: { run_id: runId, bot_id: botId, text } };
 }

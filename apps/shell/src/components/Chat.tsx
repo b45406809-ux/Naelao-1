@@ -59,6 +59,7 @@ import {
   getShellManifest,
   submitAppToolResult,
 } from "@/lib/api";
+import { replyInProjectChat } from "@/lib/api/shared-projects";
 import { pendingAppToolCall, runAppToolCall } from "@/lib/app-tools";
 import type { SessionCredentials } from "@/lib/api";
 import type { Project } from "@/lib/api";
@@ -158,6 +159,7 @@ export function Chat({
   slug,
   group,
   canvasMode = false,
+  sharedProject,
 }: {
   spaceId: string;
   session: SessionCredentials;
@@ -195,6 +197,8 @@ export function Chat({
   /** Mounted inside the Live plan chat canvas card: the workspace panel starts closed and opens
    *  as an "All tools" overlay over the card (styles in app/live-canvas.css). */
   canvasMode?: boolean;
+  /** A shared project's chat: one bot answers each message, chosen by the server. */
+  sharedProject?: { id: string; botNames: Record<string, string> };
 }) {
   // Only used to label/scope the composer dock. Compared against the space this Chat was actually
   // given: the dock's member stack must never describe a DIFFERENT space than the conversation
@@ -1495,6 +1499,22 @@ export function Chat({
     setLiveActivity([]);
     const optimistic: Message = { id: `optimistic_${Date.now()}`, role: "user", content: trimmed, created_at: new Date().toISOString() };
     setMessages((prev) => [...prev, optimistic]);
+    if (sharedProject && threadId) {
+      let posted = false;
+      try {
+        const sid = await ensureSessionId();
+        await postUserMessage(spaceId, sid, trimmed, session);
+        posted = true;
+        if (Object.keys(sharedProject.botNames).length) await replyInProjectChat(spaceId, session, sharedProject.id, threadId, trimmed);
+        setMessages(await getMessages(spaceId, sid, session));
+      } catch (err) {
+        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? "Failed to get a bot reply" : "Failed to send message");
+        setError(posted ? `Message posted. ${detail}` : detail);
+        if (!posted) setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
+      }
+      setIsLoading(false);
+      return;
+    }
     if (group && threadId && projectId) {
       let sid: string | undefined;
       let posted = false;
@@ -1578,7 +1598,7 @@ export function Chat({
         setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
       }
     }
-  }, [isLoading, pendingUploads, inspectedElement, ensureSessionId, spaceId, sessionKey, session, attachToRun, selectedModel, modelIsExplicit, selectedEffort, selectedSpeed, selectedReasoningLevel, selectedAgentId, sessionId, projectId, group, threadId, chatSessionId, threadChatKind, mentionNames, messages]);
+  }, [isLoading, pendingUploads, inspectedElement, ensureSessionId, spaceId, sessionKey, session, attachToRun, selectedModel, modelIsExplicit, selectedEffort, selectedSpeed, selectedReasoningLevel, selectedAgentId, sessionId, projectId, group, threadId, chatSessionId, threadChatKind, mentionNames, messages, sharedProject]);
 
   /**
    * A message typed while the agent is still working.
@@ -1852,7 +1872,7 @@ export function Chat({
     }
     // A one-bot chat always speaks as its bot; authorLabel's id-derived fallback ("Agent P Iva")
     // is only useful when several agents share a thread.
-    const name = (!group && project?.name) || (m ? authorLabel(m, group?.names) : null) || project?.name || "Assistant";
+    const name = (!group && project?.name) || (m ? authorLabel(m, group?.names ?? sharedProject?.botNames) : null) || project?.name || "Assistant";
     return { name, color: canvasColor.hex, rgb: canvasColor.rgb, role: "bot" };
   };
   const livePersonFor = (m: Message): LiveAuthor => {
@@ -2366,7 +2386,7 @@ export function Chat({
                   {/* Only for a NAMED agent. The Space Assistant is the default voice of this
                       surface and labelling every one of its replies is noise; a project agent
                       speaking in the same thread is the case worth distinguishing. */}
-                  {authorLabel(m, group?.names) && (
+                  {authorLabel(m, group?.names ?? sharedProject?.botNames) && (
                     <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 3 }}>
                       <span
                         aria-hidden
@@ -2384,10 +2404,10 @@ export function Chat({
                           flexShrink: 0,
                         }}
                       >
-                        {authorLabel(m, group?.names)!.slice(0, 1)}
+                        {authorLabel(m, group?.names ?? sharedProject?.botNames)!.slice(0, 1)}
                       </span>
                       <span style={{ fontSize: 11.5, color: "var(--text3)", fontWeight: 600 }}>
-                        {authorLabel(m, group?.names)}
+                        {authorLabel(m, group?.names ?? sharedProject?.botNames)}
                       </span>
                     </div>
                   )}
