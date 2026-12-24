@@ -5772,6 +5772,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               allowRemoteDecision: !runtimeEnv.airGappedOnly && !runtimeEnv.localModelMachine,
             });
             workerCapabilities = constrainRosterCapabilities(assignedWorkerRole, { enabledPrebuilts: selected.enabledPrebuilts, selectedSkills: selected.selectedSkills });
+            // A named role gets its role's tools: a guess from the task text left the browser helper with no way
+            // to reach a browser operation, so it could only ask a question.
+            if (rosterWorker) workerCapabilities = { ...workerCapabilities, enabledPrebuilts: workerPrebuilts };
             if (requestedWorkerTools !== undefined) {
               // The tools were named, so the worker gets them all; a guess from the task text could leave it none.
               workerCapabilities = {

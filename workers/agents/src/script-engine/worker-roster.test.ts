@@ -23,6 +23,14 @@ describe("specialist roster capability limits", () => {
     }
   });
 
+  it("gives every worker that is told to use the shell a shell", () => {
+    for (const worker of WORKER_ROSTER) {
+      const usesShell = worker.shell.length > 0 || worker.tools.some(name => !["Read", "Edit"].includes(name));
+      if (usesShell) expect(worker.prebuilts, `${worker.id} has no shell`).toContain("code-exec");
+    }
+    expect(PREBUILT_SCRIPTS["code-exec"]?.operations).toHaveProperty("Bash");
+  });
+
   it("instructs researchers to verify changeable facts and cite fetched source URLs", () => {
     const researcher = findRosterWorker("researcher")!;
     const brief = workerBrief(researcher, "What are today's opening hours?");

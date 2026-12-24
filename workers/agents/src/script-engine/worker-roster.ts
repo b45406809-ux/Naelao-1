@@ -38,11 +38,11 @@ export const WORKER_ROSTER: readonly RosterWorker[] = [
     tools: ["Bash", "Read", "code.execute_python", "write_file"], shell: ["sqlite3", "python3", "jq", "yq", "awk", "sort"], skills: [], prebuilts: ["attachments", "document-processing", "code-exec", "file-manager", "r2-workspace"], tier: "economy",
     tips: "Read and write CSV with Python's csv module (csv.DictReader/DictWriter), never by splitting on commas: values often contain commas. Do the whole transformation in one python3 script, print the result, then answer." },
   { id: "browser", title: "Browser operator", use_for: "operate websites: log in, click, fill forms, screenshot",
-    tools: ["browser.navigate", "browser.click", "browser.screenshot"], shell: ["browse", "see"], skills: [], prebuilts: ["browser-use", "browser-demonstrations", "web-search"], tier: "standard" },
+    tools: ["browser.navigate", "browser.click", "browser.screenshot"], shell: ["browse", "see"], skills: [], prebuilts: ["browser-use", "browser-demonstrations", "web-search", "code-exec"], tier: "standard" },
   { id: "comms", title: "Communications", use_for: "draft and send email, SMS or calls (sending always needs approval)",
-    tools: ["mail.draft", "mail.send", "phone.draft", "phone.send"], shell: ["mail", "phone"], skills: [], prebuilts: ["assistant-mail", "assistant-phone", "notifications"], tier: "economy" },
+    tools: ["mail.draft", "mail.send", "phone.draft", "phone.send"], shell: ["mail", "phone"], skills: [], prebuilts: ["assistant-mail", "assistant-phone", "notifications", "code-exec"], tier: "economy" },
   { id: "writer", title: "Writer", use_for: "documents, reports, canvases and deliverables in the workspace",
-    tools: ["Read", "Edit", "document.summarize", "document.extract", "write_file"], shell: ["cat", "pandoc"], skills: [], prebuilts: ["document-processing", "knowledge-base", "file-manager", "r2-workspace", "artifacts"], tier: "standard",
+    tools: ["Read", "Edit", "document.summarize", "document.extract", "write_file"], shell: ["cat", "pandoc"], skills: [], prebuilts: ["document-processing", "knowledge-base", "file-manager", "r2-workspace", "artifacts", "code-exec"], tier: "standard",
     tips: "Your source material is in this task text (dependency results included); do not search the workspace for it. When the task names an output file, write the complete file with Write before answering, then answer with its path and a short summary." },
 ];
 
