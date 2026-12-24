@@ -638,7 +638,7 @@ const SAY_PARAM = {
  * The currently advertised action space. Legacy action envelopes are decoded separately below
  * for compatibility with in-flight prompts; they are intentionally not exposed to new requests.
  */
-const SHELL_LESS_TOOLS: Record<string, string> = { Remember: "memory.remember", Recall: "memory.recall", CreateFile: "Write" };
+const SHELL_LESS_TOOLS: Record<string, string> = { Remember: "memory.remember", Recall: "memory.recall", CreateFile: "Write", RunPython: "code.execute_python" };
 
 export function decisionTools(_model: string | undefined, availableOperations?: readonly string[]): ToolSpec[] {
   return [
@@ -750,6 +750,11 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
       description: "Create a file in this project with the given contents. Change an existing file with Edit instead.",
       parameters: { type: "object", properties: { path: { type: "string" }, content: { type: "string" }, doing: DOING_PARAM }, required: ["path", "content", "doing"] },
     },
+    {
+      name: "RunPython",
+      description: "Run a short Python program to work something out (sums, sorting, converting text or data). It has no files and no network: put what it needs in the code, and print or return the result.",
+      parameters: { type: "object", properties: { code: { type: "string" }, doing: DOING_PARAM }, required: ["code", "doing"] },
+    },
   ].filter((tool) => {
     const operation = SHELL_LESS_TOOLS[tool.name];
     // These have their own tools only for a run with no shell or coordination command to reach them through.
@@ -767,7 +772,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
  */
 const DECISION_ACTIONS = new Set([
   ...decisionTools(undefined).map((t) => t.name),
-  "Remember", "Recall", "CreateFile", "run", "distill", "patch", "answer", "give_up",
+  "Remember", "Recall", "CreateFile", "RunPython", "run", "distill", "patch", "answer", "give_up",
 ]);
 
 /**
@@ -848,6 +853,7 @@ export function decisionFromToolCall(call: ToolCall): ReasonDecision | null {
     }
     case "Remember":
     case "Recall":
+    case "RunPython":
       return { action: "run", name: SHELL_LESS_TOOLS[call.name]!, params: readParams(call.arguments) };
     case "CreateFile":
       // No hash means a new file; an existing one is refused by the writer rather than overwritten.

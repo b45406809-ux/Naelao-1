@@ -8944,7 +8944,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     });
     // P24.07: in a shared Project the accepted preset is the permission. A reply has nowhere to pause, and these writes
     // reach only the Project's own memory and files.
-    const sharedGranted = !sharedRun ? [] : ["memory.remember", ...(sharedRun.preset === "read_only" ? [] : ["Write", "Edit"])];
+    const sharedGranted = !sharedRun ? [] : ["memory.remember", "code.execute_python", ...(sharedRun.preset === "read_only" ? [] : ["Write", "Edit"])];
     const approvalPlanForRun = (plan: ReturnType<typeof resolveAssistantApprovalPlan>) =>
       withGranted(restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun, scheduledReadSafeActions,
         scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : []), sharedGranted);

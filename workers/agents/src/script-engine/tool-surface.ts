@@ -659,6 +659,8 @@ export class ScriptToolSurface {
     if (this.env.groupMemberInvocationReadOnly === true) {
       // Set only for a shared Project grant that includes files; the writer below it confines the path.
       if (this.env.sharedProjectMemory && (name === "memory.remember" || name === "memory.recall")) return true;
+      // P24.09b: a Project reply may compute. The isolate has no files and no network, so nothing is shared with it.
+      if (this.env.sharedProjectMemory && name === "code.execute_python") return true;
       return GROUP_MEMBER_READ_ONLY_OPERATIONS.has(name) || (Boolean(this.env.groupGuestFileAccess) && (name === "Write" || (name === "Edit" && this.env.groupGuestFileAccess !== "shared_files_add_only")));
     }
     if (isReadSafeOperation(name)) return true;
