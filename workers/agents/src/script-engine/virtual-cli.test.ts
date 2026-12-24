@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { interceptPlatformCli, VirtualCliDispatcher } from "./virtual-cli.js";
+import { keepHelperMedia } from "./tool-surface.js";
 
 describe("VirtualCliDispatcher", () => {
   it("routes an exact operation name with object params through the guarded dispatcher", () => {
@@ -319,5 +320,13 @@ describe("an operation written by its name", () => {
     for (const command of ['naelao audio.speak {"text":"Good morning!"}', "naelao audio.speak --params '{\"text\":\"Good morning!\"}'"]) {
       expect(interceptPlatformCli(command)).toEqual({ operation: "audio.speak", params: { text: "Good morning!" } });
     }
+  });
+});
+
+describe("media a helper made", () => {
+  it("joins the bot's own answer", () => {
+    const env = { madePictures: [] as string[], madeSounds: [] as string[] };
+    keepHelperMedia(env, { worker_answer: 'Done.\n```naelao-ui\n{"component":"audio","props":{"path":"outbox/a.mp3"}}\n```' });
+    expect(env).toEqual({ madePictures: [], madeSounds: ["outbox/a.mp3"] });
   });
 });

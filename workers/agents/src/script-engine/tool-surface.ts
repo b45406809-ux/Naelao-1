@@ -38,7 +38,7 @@ import { enforceWriteGuardWithSentry } from "@naelao/agent-sdk";
 import { directGoalPlanCommand, interceptPlatformCli } from "./virtual-cli.js";
 import { isLegacyShellSyntaxError } from "./shell-parser.js";
 import { validProviderUsage, type UniversalAgentRole } from "@naelao/agent-sdk";
-import { appToolHint, appToolOperation } from "@naelao/agent-sdk";
+import { appToolHint, appToolOperation, splitUiBlocks } from "@naelao/agent-sdk";
 import { isToolAllowedForRole } from "./agent-firewall.js";
 import { isPlannerOperationAllowed, type AssistantInteractionRole, type PlannerScope } from "./agent-topology.js";
 import { WORKER_ROSTER, type RosterWorker } from "./worker-roster.js";
@@ -453,6 +453,19 @@ export function delegationView(output: unknown): unknown {
     ...(typeof result.error_code === "string" ? { error_code: result.error_code } : {}),
     ...(result.terminal === true ? { terminal: true } : {}),
   };
+}
+
+/** A picture or voice clip a helper made is part of the bot's own answer, so it reaches the chat and its channel. */
+export function keepHelperMedia(env: { madePictures?: string[]; madeSounds?: string[] }, view: unknown): unknown {
+  const answer = (view as { worker_answer?: unknown } | null)?.worker_answer;
+  if (typeof answer !== "string") return view;
+  for (const segment of splitUiBlocks(answer)) {
+    if (segment.type !== "ui") continue;
+    const list = segment.render.component === "image" ? env.madePictures : segment.render.component === "audio" ? env.madeSounds : undefined;
+    const path = (segment.render.props as { path?: string }).path;
+    if (list && path && !list.includes(path)) list.push(path);
+  }
+  return view;
 }
 
 const MAX_GOAL_PLAN_INVOCATIONS_PER_RUN = 2;
@@ -1511,7 +1524,7 @@ export class ScriptToolSurface {
         : await this.run("workers.delegate", { worker: args["worker"] ?? "coder", task }, { codeResult: true });
       // Lead with what the worker said: the raw dispatch receipt is mostly the plan, ids and timing,
       // and the step budget truncates observations (~2k chars), which cut the results off (staging).
-      return asResult(result.ok, delegationView(result.output), result.error);
+      return asResult(result.ok, keepHelperMedia(this.env, delegationView(result.output)), result.error);
     });
     /** Coordination CLI without a shell: one `naelao|skill|tool` command, no pipes/redirection/substitution. */
     op("Naelao", async (args) => {
@@ -1522,7 +1535,7 @@ export class ScriptToolSurface {
       const goalPlan = directGoalPlanCommand(full);
       if (goalPlan) {
         const planned = await this.run("engine.plan_and_delegate_goal", goalPlan, { plannerInternal: true, codeResult: true });
-        return asResult(planned.ok, delegationView(planned.output), planned.error);
+        return asResult(planned.ok, keepHelperMedia(this.env, delegationView(planned.output)), planned.error);
       }
       // Judge only what the shell would see: a `;` or `(` inside a quoted --json value is data, and
       // rejecting it refused every goal plan whose text had one (staging, twice in one run).
