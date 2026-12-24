@@ -1220,8 +1220,8 @@ access ends (`p24-schedules.test.ts`). Open: the Projects page list and a stagin
 Voice, media and code (owner, 2026-12-24; D12.M6.3): voice notes and files now reach the bot (owner resend pending);
 `audio.transcribe`, `model.ask` and the `media-and-code` skill are on staging; helper answers are no longer withheld by
 the safety check; project schedules have a list beside the Project chat (staging run pending).
-Open: a helper still stops to wait on the person before `model.ask` (cause not found; no successful end-to-end answer
-yet); an owner's own skill replacing the default media handling; video; spoken replies.
+`model.ask` works end to end on staging through a helper (2026-12-24: tools, shell, media group and hold size fixed).
+Open: an owner's own skill replacing the default media handling; video; spoken replies.
 Owner ruling: bots are never marked completed (done, SpaceDO migration 203).
 
 Next, open: P24.09b compute and 09e delivery checks; P24.08 cancel/approval/stream scope tests; P24.10-12 project
