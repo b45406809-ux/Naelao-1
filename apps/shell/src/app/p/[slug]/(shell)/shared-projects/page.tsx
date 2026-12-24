@@ -4,13 +4,18 @@ import * as React from "react";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
 import { listBotGroupCandidates, listSpaceMembers, type BotGroupCandidate, type SpaceMember } from "@/lib/api";
-import { actOnSharedMembership, createSharedProject, inviteToSharedProject, listSharedMembers, listSharedProjects, setSharedProjectArchived,
+import { actOnSharedMembership, convertGroupToProject, createSharedProject, listConvertibleGroups, type ConvertibleGroup, inviteToSharedProject, listSharedMembers, listSharedProjects, setSharedProjectArchived,
   type SharedInvitation, type SharedMember, type SharedPreset, type SharedProject } from "@/lib/api/shared-projects";
 import Link from "next/link";
 import "@/app/live-pages.css";
 import "@/app/live-bots.css";
 
 const PRESETS: Array<[SharedPreset, string]> = [["read_only", "Read only"], ["shared_files", "Shared files"], ["full", "Full access"]];
+const KEPT_AS_GROUP: Record<string, string> = {
+  no_accepted_host: "it has no host bot", several_hosts: "it has more than one host", stale_host_ownership: "the host bot changed owner",
+  owner_not_in_space: "the owner has left this Space", stale_guest_ownership: "a guest bot changed owner",
+  guest_without_accepted_access: "a guest bot has no accepted access", shared_funding_needs_review: "it shares funding, which needs review first",
+};
 const presetName = (preset: SharedPreset | null) => PRESETS.find(([value]) => value === preset)?.[1] ?? "No access yet";
 
 export default function SharedProjectsPage() {
@@ -20,6 +25,7 @@ export default function SharedProjectsPage() {
   const [invitations, setInvitations] = React.useState<SharedInvitation[]>([]);
   const [people, setPeople] = React.useState<SpaceMember[]>([]);
   const [bots, setBots] = React.useState<BotGroupCandidate[]>([]);
+  const [groups, setGroups] = React.useState<ConvertibleGroup[]>([]);
   const [openId, setOpenId] = React.useState<string | null>(null);
   const [members, setMembers] = React.useState<SharedMember[]>([]);
   const [title, setTitle] = React.useState("");
@@ -44,6 +50,7 @@ export default function SharedProjectsPage() {
   React.useEffect(() => {
     if (!session || !activeSpaceId) return;
     // Names only: the page still works if either list is refused.
+    listConvertibleGroups(activeSpaceId, session).then((found) => setGroups(found.data)).catch(() => setGroups([]));
     listSpaceMembers(activeSpaceId, session).then(setPeople).catch(() => setPeople([]));
     listBotGroupCandidates(activeSpaceId, session).then(setBots).catch(() => setBots([]));
   }, [activeSpaceId, session]);
@@ -100,6 +107,18 @@ export default function SharedProjectsPage() {
         <input aria-label="New project name" style={{ flex: 1, padding: "8px 14px", borderRadius: 999, border: "1px solid rgba(0,0,0,.15)", font: "inherit" }} placeholder="New project name" maxLength={80} value={title} onChange={(event) => setTitle(event.target.value)} />
         <button type="submit" className="lp-bx-btn lp-bx-btn-sm" disabled={busy || !title.trim()}>New project</button>
       </form>
+
+      {groups.length > 0 && <section aria-label="Your groups" className="lp-bx-card lp-bx-sub" style={{ padding: "4px 16px" }}>
+        <h3>Your groups</h3>
+        {groups.map((group) => <div key={group.source_thread_id} className="lp-bx-line">
+          <span><strong>{group.title || "Group"}</strong> · {group.phase === "eligible"
+            ? `${group.counts.messages} messages move with it` : `stays a group: ${KEPT_AS_GROUP[group.reason ?? ""] ?? "it needs review"}`}</span>
+          {group.phase === "eligible" && button("Turn into a project", () => void act(async () => {
+            await convertGroupToProject(activeSpaceId, session, group.source_thread_id);
+            setGroups((current) => current.filter((entry) => entry.source_thread_id !== group.source_thread_id));
+          }))}
+        </div>)}
+      </section>}
 
       {projects.length === 0 && <p className="lp-bx-muted">No shared projects yet.</p>}
       {projects.map((project) => <section key={project.id} aria-label={project.title} className="lp-bx-card lp-bx-sub" style={{ padding: "4px 16px" }}>
