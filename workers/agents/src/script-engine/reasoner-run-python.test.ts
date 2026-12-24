@@ -9,3 +9,11 @@ describe("running code where there is no shell", () => {
     expect(names(["Read"])).not.toContain("RunPython");
   });
 });
+
+describe("a voice answer where there is no shell", () => {
+  it("has its own tool; a shell uses the shell", () => {
+    const names = (operations: string[]) => decisionTools(undefined, operations).map((tool) => tool.name);
+    expect(names(["audio.speak"])).toContain("Speak");
+    expect(names(["Bash", "audio.speak"])).not.toContain("Speak");
+  });
+});

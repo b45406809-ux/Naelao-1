@@ -638,7 +638,7 @@ const SAY_PARAM = {
  * The currently advertised action space. Legacy action envelopes are decoded separately below
  * for compatibility with in-flight prompts; they are intentionally not exposed to new requests.
  */
-const SHELL_LESS_TOOLS: Record<string, string> = { Remember: "memory.remember", Recall: "memory.recall", CreateFile: "Write", RunPython: "code.execute_python" };
+const SHELL_LESS_TOOLS: Record<string, string> = { Remember: "memory.remember", Recall: "memory.recall", CreateFile: "Write", RunPython: "code.execute_python", Speak: "audio.speak" };
 
 export function decisionTools(_model: string | undefined, availableOperations?: readonly string[]): ToolSpec[] {
   return [
@@ -755,10 +755,17 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
       description: "Run a short Python program to work something out (sums, sorting, converting text or data). It has no files and no network: put what it needs in the code, and print or return the result.",
       parameters: { type: "object", properties: { code: { type: "string" }, doing: DOING_PARAM }, required: ["code", "doing"] },
     },
+    {
+      name: "Speak",
+      description: "Say something to the person as a voice message, delivered with your answer. Use it whenever they ask for voice.",
+      parameters: { type: "object", properties: { text: { type: "string", description: "The words to say, up to 1500 characters." }, doing: DOING_PARAM }, required: ["text", "doing"] },
+    },
   ].filter((tool) => {
     const operation = SHELL_LESS_TOOLS[tool.name];
     // These have their own tools only for a run with no shell or coordination command to reach them through.
-    if (operation) return Boolean(availableOperations?.includes(operation) && !availableOperations.includes("Bash") && !availableOperations.includes("Naelao"));
+    if (operation) // Speaking takes free text, so it gets a tool whenever there is no shell, coordination command or not.
+    if (operation) return Boolean(availableOperations?.includes(operation) && !availableOperations.includes("Bash")
+      && (tool.name === "Speak" || !availableOperations.includes("Naelao")));
     return tool.name === "AskUser" || !availableOperations
       || availableOperations.includes(tool.name === "Show" ? "ui.render" : tool.name === "Picture" ? "image.generate" : tool.name);
   });
@@ -772,7 +779,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
  */
 const DECISION_ACTIONS = new Set([
   ...decisionTools(undefined).map((t) => t.name),
-  "Remember", "Recall", "CreateFile", "RunPython", "run", "distill", "patch", "answer", "give_up",
+  "Remember", "Recall", "CreateFile", "RunPython", "Speak", "run", "distill", "patch", "answer", "give_up",
 ]);
 
 /**
@@ -854,6 +861,7 @@ export function decisionFromToolCall(call: ToolCall): ReasonDecision | null {
     case "Remember":
     case "Recall":
     case "RunPython":
+    case "Speak":
       return { action: "run", name: SHELL_LESS_TOOLS[call.name]!, params: readParams(call.arguments) };
     case "CreateFile":
       // No hash means a new file; an existing one is refused by the writer rather than overwritten.

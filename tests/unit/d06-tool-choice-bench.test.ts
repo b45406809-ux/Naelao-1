@@ -168,7 +168,7 @@ describe("D06.8.13 tool-choice dataset v2", () => {
     expect(Object.keys(fixtures).sort()).toEqual(["planner", "worker"]);
     expect(fixtures.worker.system).toContain("Role: worker");
     expect(fixtures.planner.system).toContain("Role: planner");
-    expect(roleTools.planner).toEqual(["AskUser", "Read", "Glob", "Grep", "Delegate", "Naelao", "Show", "Picture", "Discover"]);
+    expect(roleTools.planner).toEqual(["AskUser", "Read", "Glob", "Grep", "Delegate", "Naelao", "Show", "Picture", "Discover", "Speak"]);
     expect(roleTools.worker).toEqual(["Bash", "AskUser", "Read", "Edit", "Glob", "Grep"]);
     expect(fixtures.planner.framing.template).toContain("<planner_first_contract>");
     expect(fixtures.worker.framing.template).toContain("<worker_execution_contract>");
@@ -287,7 +287,7 @@ describe("D06.8.13 tool-choice dataset v2", () => {
   });
 
   it("exposes the decision tool list the bench knows, and the role list", () => {
-    expect(DECISION_TOOLS).toEqual(["Bash", "AskUser", "Read", "Edit", "Glob", "Grep", "Delegate", "Naelao", "Show", "Picture", "Discover"]);
+    expect(DECISION_TOOLS).toEqual(["Bash", "AskUser", "Read", "Edit", "Glob", "Grep", "Delegate", "Naelao", "Show", "Picture", "Discover", "Speak"]);
     expect(ROLES).toEqual(["planner", "worker"]);
   });
 });
