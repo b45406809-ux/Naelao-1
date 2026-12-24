@@ -9563,7 +9563,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             const policyPlan = approvalPlanForRun(resolveAssistantApprovalPlan(latestPolicy, callerRole, spaceRole));
             const policyVersion = `${latestPolicy?.updated_at ?? "missing"}:${policyFiles[0]?.etag ?? "missing"}:${policyFiles[0]?.customMetadata?.["updatedAt"] ?? "legacy"}:${policyFiles[1]?.etag ?? "missing"}:${policyFiles[1]?.customMetadata?.["updatedAt"] ?? "legacy"}`;
             if (!latestConfig) {
-              const failClosed = resolveAssistantApprovalPlan(null, callerRole, spaceRole);
+              const failClosed = withGranted(resolveAssistantApprovalPlan(null, callerRole, spaceRole), sharedGranted);
               requiresApprovalFor = failClosed.requiresApprovalFor;
               approvalMode = failClosed.approvalMode;
               alwaysGatedActions = [];

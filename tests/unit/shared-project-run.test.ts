@@ -17,22 +17,25 @@ async function run(authority: unknown, extra: Record<string, unknown> = {}) {
       asked.push(await request.json() as Record<string, unknown>);
       return authority ? Response.json(authority) : Response.json({ error_code: "not_found" }, { status: 404 });
     }
+    if (request.method === "POST" && new URL(request.url).pathname.endsWith("/memory/facts")) notes.push(await request.json());
     if (request.url.includes("/assistant-access")) return Response.json({ effective_role: "owner" });
     return Response.json({});
   } } as unknown as Fetcher;
-  const kept = new Map<string, unknown>();
-  const env = { PLATFORM_SECRET: "test", OPENROUTER_API_KEY: "k", SPACES_WORKER: spaces,
+  const kept = new Map<string, unknown>(), hitl: string[] = [];
+  const notes: unknown[] = [];
+  const env = { PLATFORM_SECRET: "test", OPENROUTER_API_KEY: "k", BILLING_WORKER: { fetch: async () => Response.json({ plan_tier: "free", allowed: true }) },
+    HITL_APPROVAL_DO: { idFromName: () => "h", get: () => ({ fetch: async (url: Request | string, init?: RequestInit) => { const request = new Request(url, init); if (request.method === "POST") hitl.push((await request.clone().text()).slice(0, 600)); return Response.json({ status: "rejected", id: "r" }); } }) }, SPACES_WORKER: spaces,
     SCRIPTS_R2: { get: async () => null, put: async () => ({}), head: async () => null, list: async () => ({ objects: [], truncated: false }), delete: async () => undefined } as unknown as R2Bucket };
   const agent = new NaelaoAgentDO({ id: { toString: () => "do" }, waitUntil: () => undefined, storage: { sql: createDOSqlStorage(), async setAlarm() {}, async deleteAlarm() {}, async getAlarm() { return null; },
     async get(key: string) { return kept.get(key); }, async put(key: string, value: unknown) { kept.set(key, value); },
     async delete(key: string) { return kept.delete(key); }, async list() { return new Map(); } } } as never, env as never);
   await writeAgentConfig(env.SCRIPTS_R2, "space1", "naelao-agent", { agentsMd: "# Agent", systemPrompt: "You are an assistant.",
-    scripts: { prebuilt: ["r2-workspace"], agent_scripts: "auto", startup_observe: "observe_filesystem" }, skills: { skills: [] } });
+    scripts: { prebuilt: ["r2-workspace", "memory"], agent_scripts: "auto", startup_observe: "observe_filesystem" }, skills: { skills: [] } });
   const response = await agent.fetch(new Request("http://agent-do/script/run", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ goal: "hello", spaceId: "space1", agentId: "naelao-agent", tenantId: "tenant1", userId: "alex", projectId: "bot1",
       sessionId: "sess-1", sharedProject: { project_id: "shp", thread_id: "th" }, apiKey: "", ...extra }) }));
   const body = await response.json() as { error_code?: string };
-  return { status: response.status, error: body.error_code, body: JSON.stringify(body), asked, paths };
+  return { status: response.status, error: body.error_code, body: JSON.stringify(body), asked, paths, hitl, notes };
 }
 
 describe("shared Project run authority", () => {
@@ -47,6 +50,17 @@ describe("shared Project run authority", () => {
   });
 
   afterEach(() => vi.unstubAllGlobals());
+
+  it("saves a note without asking anyone to approve it", async () => {
+    let turn = 0;
+    const note = { action: "run", name: "memory.remember", params: { text: "code word PELICAN" } };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ choices: [{ message: { content: turn++ ? "OK." : JSON.stringify(note) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } })));
+    const result = await run(granted, { model: "openrouter/z-ai/glm-5.3-flash",
+      openRouterCapabilityEvidence: platformCandidateForModel("openrouter/z-ai/glm-5.3-flash", "free", platformModelPricing("openrouter/z-ai/glm-5.3-flash")) });
+    expect(result.body).not.toContain("needed approval");
+    expect(result.hitl.filter((filed) => filed.includes("memory.remember"))).toEqual([]);
+    expect(result.notes).toEqual([expect.objectContaining({ attribute: "code word PELICAN", relation: "note" })]);
+  });
 
   it("asks Spaces about the acting person, bot and thread, and admits an exact match", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ choices: [{ message: { content: "Friday." } }], usage: { prompt_tokens: 1, completion_tokens: 1 } })));
