@@ -1,7 +1,7 @@
 import { apiFetch, type SessionCredentials } from "./core";
 
 export type SharedPreset = "read_only" | "shared_files" | "edit_named_target" | "full";
-export type SharedProject = { id: string; title: string; status: string; created_by: string; created_at: string; thread_id: string | null; session_id?: string | null; bot_ids?: string[]; bot_names?: Record<string, string> };
+export type SharedProject = { id: string; title: string; status: string; created_by: string; created_at: string; thread_id: string | null; session_id?: string | null; bot_ids?: string[] };
 export type SharedInvitation = {
   id: string; project_id: string; title: string; principal_type: "human" | "bot"; principal_id: string; bot_name: string | null;
   status: "pending" | "active"; revision: number; requested_preset: SharedPreset | null; accepted_preset: SharedPreset | null;

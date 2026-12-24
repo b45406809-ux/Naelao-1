@@ -6895,6 +6895,20 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     // This also ignores a caller's attempted ownership override because the proxy always replaces
     // this query parameter from the verified product-session claim.
     const sessionOwnerMatch = url.pathname.match(/^\/sessions\/([^/]+)(?:\/|$)/);
+    // P24.06: every member reads and writes a shared chat, not only whoever opened it; nobody truncates it.
+    const member = sessionOwnerMatch?.[1] ? request.headers.get("x-naelao-user-id") : null;
+    if (member && queryOne(this.ctx.storage.sql as never,
+      `SELECT 1 AS found FROM threads t JOIN projects p ON p.id = t.project_id AND p.entity_type = 'shared_project'
+        JOIN shared_project_memberships m ON m.project_id = p.id AND m.principal_type = 'human' AND m.principal_id = ? AND m.status = 'active'
+        WHERE t.session_id = ?`, member, sessionOwnerMatch![1]!)) {
+      if (method === "DELETE") return Response.json({ error_code: "shared_chat_history_kept" }, { status: 403 });
+      if (method === "POST" && url.pathname.endsWith("/messages")) {
+        const limit = this.checkUserRateLimit(member);
+        if (!limit.allowed) return Response.json({ error_code: "rate_limited", retry_after_ms: limit.retryAfterMs }, { status: 429 });
+        url.searchParams.delete("end_user_id");
+      }
+      if (method === "GET") url.searchParams.delete("end_user_id");
+    }
     const sessionOwnerId = url.searchParams.get("end_user_id");
     if (sessionOwnerMatch?.[1] && sessionOwnerId) {
       const ownedSession = queryOne<{ end_user_id: string | null }>(
@@ -7509,16 +7523,6 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         "SELECT 1 AS member FROM shared_project_memberships WHERE project_id = ? AND principal_type = 'human' AND principal_id = ? AND status = 'active'",
         sharedThread.project_id, request.headers.get("x-naelao-user-id") ?? "")) {
         return Response.json({ error_code: "not_found" }, { status: 404 });
-      }
-      // Every member reads and writes the shared chat, not only whoever opened it; nobody truncates it.
-      if (sharedThread && !platformReply) {
-        const posting = request.method === "POST" && url.pathname.endsWith("/messages");
-        if (request.method === "DELETE") return Response.json({ error_code: "shared_chat_history_kept" }, { status: 403 });
-        if (posting) {
-          const limit = this.checkUserRateLimit(request.headers.get("x-naelao-user-id")!);
-          if (!limit.allowed) return Response.json({ error_code: "rate_limited", retry_after_ms: limit.retryAfterMs }, { status: 429 });
-        }
-        if (posting || request.method === "GET") url.searchParams.delete("end_user_id");
       }
       // GET /sessions/:id
       const sessionMatch = url.pathname.match(/^\/sessions\/([^/]+)$/);
@@ -10645,11 +10649,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
             AND (p.status != 'archived' OR m.role = 'owner'))
         ORDER BY p.created_at DESC LIMIT 200`, spaceId, viewerId) : [];
     // Which bots are in each one, so a bot's page can list its shared Projects.
-    const botIds = rows.length ? queryAll<{ project_id: string; principal_id: string; agent_id: string | null; name: string | null }>(this.ctx.storage.sql as never,
-      `SELECT m.project_id, m.principal_id, b.default_agent_id AS agent_id, b.name FROM shared_project_memberships m
-        LEFT JOIN projects b ON b.id = m.principal_id AND b.space_id = m.space_id
-        WHERE m.space_id = ? AND m.principal_type = 'bot' AND m.status = 'active'
-        AND m.project_id IN (${rows.map(() => "?").join(",")})`, spaceId, ...rows.map((row) => row.id)) : [];
+    const botIds = rows.length ? queryAll<{ project_id: string; principal_id: string }>(this.ctx.storage.sql as never,
+      `SELECT project_id, principal_id FROM shared_project_memberships WHERE space_id = ? AND principal_type = 'bot' AND status = 'active'
+        AND project_id IN (${rows.map(() => "?").join(",")})`, spaceId, ...rows.map((row) => row.id)) : [];
     // What waits for this person: their own invitations, and those for bots they own (including a wider grant asked later).
     const invitations = viewerId ? queryAll<{ id: string }>(this.ctx.storage.sql as never,
       `SELECT m.id, m.project_id, p.name AS title, m.principal_type, m.principal_id, b.name AS bot_name, m.status, m.revision,

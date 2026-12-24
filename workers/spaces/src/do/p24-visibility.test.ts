@@ -59,6 +59,22 @@ describe("shared Project chat visibility", () => {
     expect((await space.fetch(new Request("https://space/sessions/s-alex/compact-scope?end_user_id=alex", { headers: { "x-naelao-user-id": "alex" } }))).status).toBe(404);
   });
 
+  it("lets every member read and write a chat someone else opened, and nobody truncate it", async () => {
+    const storage = createDOStorage();
+    applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "p24" } as never);
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','alex','member'),('s1','sam','member')");
+    const post = async (path: string, body: unknown) => (await space.fetch(new Request(`https://space${path}`, { method: "POST", body: JSON.stringify(body) }))).json() as Promise<Record<string, string>>;
+    const made = await post("/shared-projects", { space_id: "s1", title: "Launch", idempotency_key: "k", created_by: "alex" });
+    const invited = await post(`/shared-projects/${made.id}/invitations?space_id=s1&actor_id=alex`, { principal_type: "human", principal_id: "sam" });
+    await post(`/shared-projects/${made.id}/memberships/${invited.id}/accept?space_id=s1&actor_id=sam`, { revision: 1 });
+    await post("/sessions", { id: "s-alex", space_id: "s1", tenant_id: "t", end_user_id: "alex", thread_id: made.thread_id });
+    const sam = async (suffix: string, method = "GET", body?: unknown) => (await space.fetch(new Request(`https://space/sessions/s-alex${suffix}?end_user_id=sam`,
+      { method, headers: { "x-naelao-user-id": "sam" }, ...(body ? { body: JSON.stringify(body) } : {}) }))).status;
+    expect([await sam(""), await sam("/messages"), await sam("/messages", "POST", { role: "user", content: "hi" }), await sam("/messages", "DELETE")])
+      .toEqual([200, 200, 201, 403]);
+  });
+
   it("closes the chat session to a member once removed", async () => {
     const storage = createDOStorage();
     applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);

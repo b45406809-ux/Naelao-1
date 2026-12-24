@@ -37,9 +37,8 @@ export default function SharedProjectChatPage() {
       sessionKey={project.thread_id}
       title={project.title}
       threadId={project.thread_id}
-      sharedProject={{ id: project.id, botNames: project.bot_names ?? {} }}
+      sharedProject={{ id: project.id, hasBots: Boolean(project.bot_ids?.length) }}
       supportContact={supportContact}
-      canvasMode
       {...(project.session_id ? { sessionId: project.session_id } : {})}
     />
   );

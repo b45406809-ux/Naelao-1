@@ -198,7 +198,7 @@ export function Chat({
    *  as an "All tools" overlay over the card (styles in app/live-canvas.css). */
   canvasMode?: boolean;
   /** A shared project's chat: one bot answers each message, chosen by the server. */
-  sharedProject?: { id: string; botNames: Record<string, string> };
+  sharedProject?: { id: string; hasBots: boolean };
 }) {
   // Only used to label/scope the composer dock. Compared against the space this Chat was actually
   // given: the dock's member stack must never describe a DIFFERENT space than the conversation
@@ -1505,7 +1505,7 @@ export function Chat({
         const sid = await ensureSessionId();
         await postUserMessage(spaceId, sid, trimmed, session);
         posted = true;
-        if (Object.keys(sharedProject.botNames).length) await replyInProjectChat(spaceId, session, sharedProject.id, threadId, trimmed);
+        if (sharedProject.hasBots) await replyInProjectChat(spaceId, session, sharedProject.id, threadId, trimmed);
         setMessages(await getMessages(spaceId, sid, session));
       } catch (err) {
         const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? "Failed to get a bot reply" : "Failed to send message");
@@ -1872,7 +1872,7 @@ export function Chat({
     }
     // A one-bot chat always speaks as its bot; authorLabel's id-derived fallback ("Agent P Iva")
     // is only useful when several agents share a thread.
-    const name = (!group && project?.name) || (m ? authorLabel(m, group?.names ?? sharedProject?.botNames) : null) || project?.name || "Assistant";
+    const name = (!group && project?.name) || (m ? authorLabel(m, group?.names) : null) || project?.name || "Assistant";
     return { name, color: canvasColor.hex, rgb: canvasColor.rgb, role: "bot" };
   };
   const livePersonFor = (m: Message): LiveAuthor => {
@@ -2386,7 +2386,7 @@ export function Chat({
                   {/* Only for a NAMED agent. The Space Assistant is the default voice of this
                       surface and labelling every one of its replies is noise; a project agent
                       speaking in the same thread is the case worth distinguishing. */}
-                  {authorLabel(m, group?.names ?? sharedProject?.botNames) && (
+                  {authorLabel(m, group?.names) && (
                     <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 3 }}>
                       <span
                         aria-hidden
@@ -2404,10 +2404,10 @@ export function Chat({
                           flexShrink: 0,
                         }}
                       >
-                        {authorLabel(m, group?.names ?? sharedProject?.botNames)!.slice(0, 1)}
+                        {authorLabel(m, group?.names)!.slice(0, 1)}
                       </span>
                       <span style={{ fontSize: 11.5, color: "var(--text3)", fontWeight: 600 }}>
-                        {authorLabel(m, group?.names ?? sharedProject?.botNames)}
+                        {authorLabel(m, group?.names)}
                       </span>
                     </div>
                   )}

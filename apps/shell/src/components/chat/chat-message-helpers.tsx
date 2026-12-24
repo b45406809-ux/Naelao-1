@@ -11,6 +11,9 @@ export function providerForModel(model: string): string {
  *  in an ordinary two-party chat is clutter. The case this exists for is a thread where a named
  *  project agent has also spoken — there, "who said this" is real information. */
 export function authorLabel(m: Message, names?: Record<string, string>): string | null {
+  // A shared project's reply records which bot wrote it; bots can share one agent id.
+  const botName = (m.metadata as { bot_name?: unknown } | undefined)?.bot_name;
+  if (m.role === "assistant" && typeof botName === "string" && botName) return botName;
   if (m.agent_id && m.role === "assistant") {
     return names?.[m.agent_id] ?? names?.[m.agent_id.replace(/^[^:]*:/, "")] ?? m.agent_id.replace(/^[^:]*:/, "").replace(/^launchpad-/, "").replace(/-v\d+$/, "").replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
   }
