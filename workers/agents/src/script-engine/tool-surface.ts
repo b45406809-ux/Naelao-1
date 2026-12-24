@@ -614,7 +614,7 @@ export class ScriptToolSurface {
       return Boolean(descriptor && isToolAllowedForRole(this.role, operation, descriptor.prebuilt.requires_tier)
         && (env.maxTier === undefined || descriptor.prebuilt.requires_tier <= env.maxTier)
         && (env.effectiveRole !== "viewer" || this.isViewerOperationAllowed(operation))
-        && (!this.plannerScope || isPlannerOperationAllowed(this.plannerScope, operation)));
+        && (!this.plannerScope || this.plannerAllows(operation)));
     };
     env.codeDispatch = async (scope, capability, input, signal) => {
       if (signal.aborted || !await env.codeAuthorize!(scope, capability)) throw new Error("code_capability_denied");
@@ -628,6 +628,13 @@ export class ScriptToolSurface {
   }
 
   /** Operations a parent may either see or call without capability delegation. */
+  /** A planner starts no worker operations itself, except a shared Project's workflows: only the bot's
+   *  own run carries the Project's authority, so a helper could not start them (P24.10). */
+  private plannerAllows(name: string): boolean {
+    return !this.plannerScope || isPlannerOperationAllowed(this.plannerScope, name)
+      || this.env.sharedProjectWorkflows === true && (name === "workflow.run" || name === "workflow.extensions");
+  }
+
   private isPlannerVisible(name: string): boolean {
     // Effective Project viewer access also limits discovery. Dispatch already blocks these
     // operations, but exposing their names, descriptions and parameter hints can reveal
@@ -637,7 +644,7 @@ export class ScriptToolSurface {
     if (!this.plannerScope) return true;
     // A persistent planner sees the stable Bash/REPL surface. Coordination remains executable
     // only after virtual-cli has parsed an explicit `naelao ...` command into a typed dispatch.
-    return !PLANNER_INTERNAL_OPERATIONS.has(name) && (approvedGroupConnector || isPlannerOperationAllowed(this.plannerScope, name));
+    return !PLANNER_INTERNAL_OPERATIONS.has(name) && (approvedGroupConnector || this.plannerAllows(name));
   }
 
   /** A planner cannot call worker operations itself, so tools.search and tools.describe hid them
@@ -1152,7 +1159,7 @@ export class ScriptToolSurface {
     // spilled tool result); nothing that changes state crosses the planner boundary this way.
     const plannerInternalRead = invocation.plannerInternal === true && isReadSafeOperation(name);
     const approvedGroupConnector = this.env.groupGuestOwnerApprovalRequired === true && name === "mcp.call";
-    if (this.plannerScope && !invocation.delegatedByCabinet && !plannerInternalRead && !approvedGroupConnector && !isPlannerOperationAllowed(this.plannerScope, name)) {
+    if (this.plannerScope && !invocation.delegatedByCabinet && !plannerInternalRead && !approvedGroupConnector && !this.plannerAllows(name)) {
       return {
         ok: false,
         error: `planner_capability_boundary: delegate '${name}' to a worker instead of running it from the ${this.plannerScope} planner`,
@@ -1276,7 +1283,7 @@ export class ScriptToolSurface {
             }
             const installed = this.ops.get(resource.name);
             if (installed) return isToolAllowedForRole(this.role, resource.name, installed.prebuilt.requires_tier)
-              && (!this.plannerScope || isPlannerOperationAllowed(this.plannerScope, resource.name));
+              && (!this.plannerScope || this.plannerAllows(resource.name));
             if (this.plannerScope) return PLANNER_SHELL_COMMANDS.has(resource.name);
             return isToolAllowedForRole(this.role, "Bash");
           },
