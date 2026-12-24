@@ -235,7 +235,7 @@ import type { SpaceContext } from "../launchpad/space-context.js";
 import type { TemplateMode, UniversalAgentManifest, UniversalAgentRole } from "@naelao/agent-sdk";
 import { composeUniversalPrompt } from "../script-engine/index.js";
 import { framePlannerFirstGoal } from "../script-engine/planner-first.js";
-import { isNamedProjectSpecialist as isProjectSpecialistFromRoster, UNIVERSAL_AGENT_BASELINE_PREBUILTS, UNIVERSAL_PLANNER_PREBUILTS } from "../script-engine/agent-topology.js";
+import { isNamedProjectSpecialist as isProjectSpecialistFromRoster, PLANNER_ONLY_PREBUILTS, UNIVERSAL_AGENT_BASELINE_PREBUILTS } from "../script-engine/agent-topology.js";
 import { prioritizeWorkerSkillNames, selectDefaultWorkerCapabilities } from "../script-engine/worker-capabilities.js";
 import { constrainRosterCapabilities, findRosterWorker } from "../script-engine/worker-roster.js";
 import { customWorkerPrebuilts } from "../script-engine/custom-worker.js";
@@ -5724,7 +5724,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             : Array.isArray(t["worker_skills"]) ? (t["worker_skills"] as unknown[]).filter((name): name is string => typeof name === "string") : undefined;
           const requestedWorkerToolSet = new Set(requestedWorkerTools ?? []);
           const configuredWorkerPrebuilts = (runtimeEnv?.workerPrebuiltCapabilities ?? [])
-            .filter(name => !(UNIVERSAL_PLANNER_PREBUILTS as readonly string[]).includes(name));
+            .filter(name => !PLANNER_ONLY_PREBUILTS.includes(name));
           const customAllowedPrebuilts = !assignedWorkerRole.startsWith("custom:") && requestedWorkerTools === undefined ? undefined
             : customWorkerPrebuilts(configuredWorkerPrebuilts, requestedWorkerToolSet, (name) => PREBUILT_SCRIPTS[name]?.operations);
           let workerCapabilities: DelegationContract["workerCapabilities"];
@@ -8909,7 +8909,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     engineEnv.workerPrebuiltCapabilities = config.scripts.prebuilt.slice(0, 128);
     const enabledPrebuilts = executionTurn
       ? config.scripts.prebuilt.filter((name) =>
-          !(UNIVERSAL_PLANNER_PREBUILTS as readonly string[]).includes(name)
+          !PLANNER_ONLY_PREBUILTS.includes(name)
           && (delegation?.workerCapabilities === undefined || delegation.workerCapabilities.enabledPrebuilts.includes(name)))
       : config.scripts.prebuilt;
     if (isLeaf && delegation && this.env.TASK_BLACKBOARD_ENABLED === "true" && /^[a-f0-9]{64}:/.test(delegation.workerId) && !enabledPrebuilts.includes("task-blackboard")) enabledPrebuilts.push("task-blackboard");
