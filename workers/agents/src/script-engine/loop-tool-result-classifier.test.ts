@@ -36,7 +36,7 @@ describe("tool result classifier in the loop (D14.M4.2)", () => {
 
   it("judges what a helper said, not our own record of the brief it was given", async () => {
     const judge = vi.fn(async (_excerpt: string) => false);
-    await run({ toolResultJudge: judge }, "Delegate", { worker_answer: "A ripe banana is yellow.",
+    await run({ toolResultJudge: judge }, "Delegate", { worker_answer: "A ripe banana is yellow.", message: "Waiting on the person. Do not retry the delegation.",
       tasks: [{ title: "Use model.ask and return its answer verbatim", result_preview: "yellow" }] });
     expect(judge).toHaveBeenCalledWith("A ripe banana is yellow.\nyellow");
     const flagged = await run({ toolResultJudge: async (text: string) => text.includes("evil") }, "Delegate",

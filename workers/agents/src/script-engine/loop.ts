@@ -56,12 +56,12 @@ import { resolveServer } from "./prebuilt/mcp-connector.js";
 
 /** Approval subject for a shell script that reaches Naelao platform or registered commands other
  *  than a single recognized one. It is not default-trusted, so it asks unless the owner trusts it. */
-/** What a helper itself said in a delegation result. The rest is our own record of the task, whose brief reads
- *  as an order to an agent: judging it withheld the helper's answers. */
+/** What a helper itself said in a delegation result. The rest is our own record of the task: its brief and status
+ *  line read as orders to an agent, and judging them withheld the helper's answers. */
 function helperWords(output: unknown): unknown {
-  const view = output as { worker_answer?: unknown; message?: unknown; tasks?: Array<{ error?: unknown; result_preview?: unknown }> } | null;
+  const view = output as { worker_answer?: unknown; tasks?: Array<{ error?: unknown; result_preview?: unknown }> } | null;
   if (!view || !Array.isArray(view.tasks)) return output;
-  return [view.worker_answer, view.message, ...view.tasks.flatMap((task) => [task.error, task.result_preview])]
+  return [view.worker_answer, ...view.tasks.flatMap((task) => [task.error, task.result_preview])]
     .filter((part): part is string => typeof part === "string" && part.length > 0).join("\n");
 }
 
