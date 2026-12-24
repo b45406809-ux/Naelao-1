@@ -63,3 +63,43 @@ export const messageWithPictures = (words: string, paths: readonly string[]): st
 export const picturesNote = (paths: readonly string[]): string => paths.length
   ? `\n\nThey sent ${paths.length === 1 ? "a picture" : "pictures"}, saved in your files: ${paths.join(", ")}. Look with image.view before answering.`
   : "";
+
+export interface SentFile { path: string; mimeType: string; bytes: ArrayBuffer }
+
+/** Everything else sent with one message (voice notes, audio, video, documents), copied into the bot's files. */
+export async function saveInboundFiles(
+  query: InboundPictureQuery,
+  read: (objectKey: string) => Promise<ArrayBuffer | null>,
+  save: (path: string, file: SentPicture) => Promise<void>,
+): Promise<SentFile[]> {
+  const { results } = await query.db.prepare(
+    `SELECT id, object_key, filename, mime_type FROM channel_attachments
+     WHERE tenant_id=? AND space_id=? AND task_id=? AND mime_type NOT LIKE 'image/%' AND expires_at>? ORDER BY id LIMIT ${PICTURE_LIMIT}`,
+  ).bind(query.tenantId, query.spaceId, query.taskId, new Date().toISOString())
+    .all<{ id: string; object_key: string; filename: string; mime_type: string }>();
+  const saved: SentFile[] = [];
+  for (const row of results) {
+    const bytes = await read(row.object_key);
+    if (!bytes) continue;
+    const mimeType = row.mime_type.toLowerCase().split(";")[0]!.trim();
+    const extension = /\.([a-z0-9]{1,8})$/i.exec(row.filename)?.[1] ?? /^(?:audio|video)\/([a-z0-9]{1,8})$/.exec(mimeType)?.[1] ?? "bin";
+    const path = `inbox/${row.id.slice(3, 15)}.${extension.toLowerCase()}`;
+    try { await save(path, { name: row.filename, mimeType, bytes }); } catch (error) {
+      if (!(error instanceof Error && error.name === "ConflictError")) throw error;
+    }
+    saved.push({ path, mimeType, bytes });
+  }
+  return saved;
+}
+
+/** What a spoken message is kept as in the chat: the words, marked as heard rather than typed. */
+export const messageWithVoice = (words: string, transcripts: readonly string[]): string =>
+  [words, ...transcripts.map((heard) => `🎤 ${heard.trim()}`)].filter(Boolean).join("\n");
+
+export function filesNote(paths: readonly string[], unheard: readonly string[], heard: number): string {
+  const lines: string[] = [];
+  if (heard) lines.push("The 🎤 lines are what they said aloud, turned into text by a machine that can mishear. Answer it like a typed message.");
+  if (unheard.length) lines.push(`Their voice message is saved in your files as ${unheard.join(", ")}, but it could not be turned into text. Say so plainly, or try another way with your tools.`);
+  if (paths.length) lines.push(`They sent ${paths.length === 1 ? "a file" : "files"}, saved in your files: ${paths.join(", ")}.`);
+  return lines.length ? `\n\n${lines.join("\n")}` : "";
+}

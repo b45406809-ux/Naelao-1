@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { picturesNote, saveInboundPictures, splitChannelReply, appendMadePictures } from "./channel-media.js";
+import { picturesNote, saveInboundPictures, splitChannelReply, appendMadePictures, saveInboundFiles, messageWithVoice, filesNote } from "./channel-media.js";
 
 const block = (render: unknown) => `\`\`\`naelao-ui\n${JSON.stringify(render)}\n\`\`\``;
 
@@ -30,5 +30,19 @@ describe("pictures the run made", () => {
     const answer = appendMadePictures("Here's a red panda!", ["images/a.png"]);
     expect(splitChannelReply(answer)).toEqual({ text: "Here's a red panda!", pictures: [{ path: "images/a.png", caption: "" }] });
     expect(appendMadePictures(answer, ["/workspace/images/a.png"])).toBe(answer);
+  });
+});
+
+describe("voice notes and files on channels", () => {
+  it("keeps what was sent in the bot's files and shows a spoken message as words", async () => {
+    const rows = [{ id: "ca_0123456789abcdef", object_key: "k1", filename: "voice-AgAD", mime_type: "audio/ogg" },
+      { id: "ca_fedcba9876543210", object_key: "k2", filename: "Plan.PDF", mime_type: "application/pdf" }];
+    const db = { prepare: () => ({ bind: () => ({ all: async () => ({ results: rows }) }) }) } as unknown as D1Database;
+    const files = await saveInboundFiles({ db, tenantId: "t", spaceId: "s", taskId: "m" }, async () => new ArrayBuffer(3), async () => {});
+    expect(files.map((file) => [file.path, file.mimeType])).toEqual([["inbox/0123456789ab.ogg", "audio/ogg"], ["inbox/fedcba987654.pdf", "application/pdf"]]);
+    expect(messageWithVoice("", ["What time is it? "])).toBe("🎤 What time is it?");
+    expect(filesNote(["inbox/a.pdf"], [], 1)).toContain("inbox/a.pdf");
+    expect(filesNote([], ["inbox/b.ogg"], 0)).toContain("could not be turned into text");
+    expect(filesNote([], [], 0)).toBe("");
   });
 });

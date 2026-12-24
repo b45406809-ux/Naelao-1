@@ -5324,6 +5324,24 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
   (the messages stay in the chat history). Open: the check on real Telegram; tagging the bot's own earlier messages
   beyond the one the person replies to.
 
+**D12.M6.3 Media handling as skills the owner can change** (owner, 2026-12-24)
+- *Contract*: pictures, voice, audio, video and files are handled by preinstalled skills and extensions, not by rules
+  buried in the product. An owner can read them, change them and write their own. The bot knows it can write and run code
+  when no tool does the job (a model call to transcribe or describe, a conversion, a new command it saves for next time),
+  and it prefers one composed program (code mode, D08) over many separate tool calls. Long or repeated work uses dynamic
+  workflows; isolated code uses dynamic workers. Model calls from code go through the SDK with the same billing, model
+  and permission checks as any other call. No Cloudflare models.
+- *Primitives the code needs* (scoped to the bot's files, billed, never a raw key in code): read a picture
+  (`image.view`), make a picture (`image.generate`), speech to text (`audio.transcribe`), then a general model call that
+  accepts a file (`model.ask`), and speech out.
+- *Built (2026-12-24)*: voice notes and audio sent on Telegram or WhatsApp-style channels are kept in the bot's files
+  and turned into words through the billed dictation path, so a spoken message is answered like a typed one; other files
+  are kept and named to the bot.
+- *Open*: `audio.transcribe` and `model.ask` as commands; the preinstalled media skill; letting an owner's own skill
+  replace the default handling of incoming media; video; spoken replies.
+- *Tests*: T0 a voice note reaches the run as words and is billed once; T0 a bot's own saved command handles a file;
+  T2 send a voice note on Telegram and get an answer.
+
 **D12.M6.1 Pictures and files in every chat** (owner, 2026-12-23)
 - *Contract*: a bot can make pictures, show pictures and files it has, and read ones it is sent, in the app and on
   channels. If the chosen model can do it itself (accepts or produces images), use the model; if not, the bot uses a tool

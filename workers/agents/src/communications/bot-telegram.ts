@@ -152,7 +152,7 @@ export async function receiveBotTelegram(
     return { status: 200, body: { ok: true, skipped: true } };
   }
   const media = message as Record<string, unknown>;
-  if (ports.storeMedia && (media["photo"] || media["document"])) {
+  if (ports.storeMedia && ["photo", "document", "voice", "audio", "video", "video_note", "animation"].some((kind) => media[kind])) {
     const token = await ports.readToken(row.tenant_id, row.space_id, row.credential_name);
     // A file that cannot be kept must not cost the person their message.
     if (token) await ports.storeMedia(row.tenant_id, row.space_id, raw, token).catch((error) => console.warn("[channels] bot media not stored:", error instanceof Error ? error.message : String(error)));

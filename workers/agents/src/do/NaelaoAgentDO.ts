@@ -1,7 +1,8 @@
 import { connect } from "cloudflare:sockets";
 import { ChannelTurns, readReplyMarks } from "../communications/channel-turns.js";
 import { channelProgressReporter, signChannelUpdates, verifiedChannelUpdates } from "../communications/channel-progress.js";
-import { picturesNote, messageWithPictures, saveInboundPictures, splitChannelReply, appendMadePictures } from "../communications/channel-media.js";
+import { picturesNote, messageWithPictures, saveInboundPictures, splitChannelReply, appendMadePictures, saveInboundFiles, messageWithVoice, filesNote } from "../communications/channel-media.js";
+import { transcribeDictation } from "../voice/dictation-stt.js";
 import { readBinaryFile, writeBinaryFile } from "../script-engine/prebuilt/r2-workspace.js";
 import { base64Of } from "../shared/openrouter-media.js";
 import { generateImage } from "../script-engine/image-generate.js";
@@ -142,7 +143,7 @@ import { createActionLimitCheck } from "../script-engine/action-limit-host.js";
 import { renderExtensionVoiceResponse } from "../communications/voice-response.js";
 import { moderateInput } from "@naelao/llm-gateway";
 import { moderateOutboundText } from "@naelao/moderation";
-import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, tokenChargeMicrosAtPrice, tokenChargeMicros, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
+import { isPlatformPaidModel, evaluatePlanModelAccess, normalizeCatalogPlan, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, tokenChargeMicrosAtPrice, tokenChargeMicros, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
 import { channelConnectorCallUsageEvent, chargeMicrosFromCredits, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage.js";
@@ -10545,6 +10546,40 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       });
   }
 
+  /** Saves what else came with a channel message and turns its voice notes and audio into words, billed as dictation. */
+  private async saveChannelFiles(input: { tenantId: string; spaceId: string; userId: string; projectId?: string | undefined; taskId: string; channel: string }):
+    Promise<{ paths: string[]; heard: string[]; unheard: string[] }> {
+    const bucket = this.env.SCRIPTS_R2!;
+    let env: ScriptEngineEnv | null = null;
+    const files = await saveInboundFiles({ db: this.env.PLATFORM_DB!, tenantId: input.tenantId, spaceId: input.spaceId, taskId: input.taskId },
+      async (key) => (await bucket.get(key))?.arrayBuffer() ?? null,
+      async (path, file) => {
+        env ??= await this.channelFilesEnv(input);
+        if (!env) throw new Error("workspace_unavailable");
+        await writeBinaryFile({ env } as import("../script-engine/prebuilt/index.js").PrebuiltOpContext, path, file.bytes, file.mimeType);
+      });
+    const result = { paths: [] as string[], heard: [] as string[], unheard: [] as string[] };
+    if (!files.length) return result;
+    const audio = files.filter((file) => file.mimeType.startsWith("audio/"));
+    result.paths = files.filter((file) => !audio.includes(file)).map((file) => file.path);
+    if (!audio.length) return result;
+    const [space, org] = await Promise.all([
+      this.env.PLATFORM_DB!.prepare("SELECT config_json FROM spaces WHERE id = ? AND tenant_id = ? AND status != 'deleted'").bind(input.spaceId, input.tenantId).first<{ config_json: string | null }>().catch(() => null),
+      this.env.PLATFORM_DB!.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(input.tenantId).first<{ plan_tier: string | null }>().catch(() => null),
+    ]);
+    for (const [index, file] of audio.entries()) {
+      // One transcription per delivered file: the run id is what billing and a redelivery recognise.
+      const heard = await transcribeDictation(this.env, {
+        tenantId: input.tenantId, spaceId: input.spaceId, plan: normalizeCatalogPlan(org?.plan_tier), configJson: space?.config_json,
+        projectId: input.projectId ?? null, originatorUserId: input.userId, bytes: new Uint8Array(file.bytes), contentType: file.mimeType,
+        runId: `stt:${input.channel}:${input.taskId}:${index}`.replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 120), loadByokKey: async () => null,
+      }).catch((error) => { console.error("[channels] voice not transcribed:", error instanceof Error ? error.message : String(error)); return null; });
+      if (heard?.ok && heard.body.text.trim()) result.heard.push(heard.body.text);
+      else { result.unheard.push(file.path); if (heard && !heard.ok) console.warn(`[channels] voice not transcribed: ${heard.body.error_code}`); }
+    }
+    return result;
+  }
+
   /** One planner run in a channel chat, as the verified person it belongs to. */
   /** An object with no incoming requests is shut down after about 70 seconds, even while it waits on its
    *  own call: a chat reply that took longer was lost. A request to itself every 20 seconds keeps it up. */
@@ -10893,8 +10928,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // Pictures are saved first, so the message kept in the chat can show them.
         const pictures = this.env.PLATFORM_DB && this.env.SCRIPTS_R2 ? await this.saveChannelPictures({ tenantId, spaceId, userId: verifiedChannelMemberId!, projectId, taskId: norm.external_id })
           .catch((error) => { console.error("[channels] pictures not saved:", error instanceof Error ? error.message : String(error)); return []; }) : [];
+        const sent = this.env.PLATFORM_DB && this.env.SCRIPTS_R2 ? await this.saveChannelFiles({ tenantId, spaceId, userId: verifiedChannelMemberId!, projectId, taskId: norm.external_id, channel: norm.channel })
+          .catch((error) => { console.error("[channels] files not saved:", error instanceof Error ? error.message : String(error)); return { paths: [], heard: [], unheard: [] }; }) : { paths: [], heard: [], unheard: [] };
+        const words = messageWithVoice(norm.text, sent.heard);
         if (!await memberRouteStillCurrent()) return;
-        const saved = await this.appendChannelMessage({ tenantId, spaceId, sessionId, userId: verifiedChannelMemberId!, role: "user", content: messageWithPictures(norm.text, pictures) || "(sent a file)", clientMessageId: `${norm.channel}:${norm.external_id}` });
+        const saved = await this.appendChannelMessage({ tenantId, spaceId, sessionId, userId: verifiedChannelMemberId!, role: "user", content: messageWithPictures(words, pictures) || "(sent a file)", clientMessageId: `${norm.channel}:${norm.external_id}` });
         if(!saved.ok)throw new Error("assistant_channel_transcript_unavailable");
         if (!await memberRouteStillCurrent()) return;
         // The channel's own message id, so the bot can tag this message or the one it replies to.
@@ -10913,8 +10951,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           const run = await this.runChannelPlanner({ tenantId, spaceId, sessionId, userId: verifiedChannelMemberId!, projectId, model: body.model,
             ...(norm.channel === "telegram" ? { updates: { channel: "telegram" as const, to: norm.recipient_id ?? norm.channel_user_id,
               ...(norm.thread_id && /^\d{1,20}$/.test(norm.thread_id) ? { threadId: norm.thread_id } : {}) } } : {}),
-            goal: `The person sent this on ${norm.channel}: ${norm.text.slice(0, 8_000)}\n\nYour final answer is delivered to them there exactly as written. Write only the reply to them, and do not send it with a tool.`
-              + context + picturesNote(pictures) + (source && Date.now() - source.at < 86_400_000 ? handoffFollowUp(source.id) : "") });
+            goal: `The person sent this on ${norm.channel}: ${words.slice(0, 8_000)}\n\nYour final answer is delivered to them there exactly as written. Write only the reply to them, and do not send it with a tool.`
+              + context + picturesNote(pictures) + filesNote(sent.paths, sent.unheard, sent.heard.length) + (source && Date.now() - source.at < 86_400_000 ? handoffFollowUp(source.id) : "") });
           const marks = readReplyMarks(run.output);
           this.channelTurns.handled(sessionId, marks.handled);
           const reply = marks.text && moderateOutboundText(marks.text).allowed
@@ -10931,7 +10969,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             notificationId: await nextNotificationId(), ...(replyTo && norm.channel === "telegram" ? { replyTo } : {}),
             ...(norm.thread_id && /^\d{1,20}$/.test(norm.thread_id) ? { threadId: norm.thread_id } : {}) });
         };
-        if (norm.channel === "telegram") await this.channelTurns.submit(sessionId, { id: messageId, text: (norm.text || "(sent a file)") + picturesNote(pictures), run: answer });
+        if (norm.channel === "telegram") await this.channelTurns.submit(sessionId, { id: messageId, text: (words || "(sent a file)") + picturesNote(pictures) + filesNote(sent.paths, sent.unheard, sent.heard.length), run: answer });
         else await answer(false);
       })().catch(error => console.error(`[channels] internal planner dispatch failed channel=${norm.channel}:`, error instanceof Error ? error.message : String(error))));
       return Response.json({ session_id: sessionId, queued: true, internal: true });
