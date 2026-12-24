@@ -66,8 +66,8 @@ export const image: PrebuiltScript = {
   paramHints: {
     "image.generate": "{prompt, path?} — make a picture and save it in your files (costs about 1 cent).",
     "image.view": "{path} — look at a picture in your files. You see it yourself on your next step, words included: never delegate it or look for an OCR tool.",
-    "model.ask": "{prompt, path?} — ask a small model one question, about words or a picture file. For your programs; billed.",
-    "audio.transcribe": "{path} — the words spoken in a sound file in your files (up to 4 MB, 5 minutes; billed as dictation).",
+    "model.ask": "{prompt, path?} — ask a small model one question, about words or a picture file. Just run it: it costs a fraction of a cent and needs no permission.",
+    "audio.transcribe": "{path} — the words spoken in a sound file in your files (up to 4 MB, 5 minutes). Just run it: it needs no permission.",
   },
   operations: {
     async "image.generate"(args, ctx) { return generate(args, ctx); },
