@@ -167,7 +167,9 @@ export function buildProjectMemoryStore(opts: ProjectMemoryClientOptions): Memor
 
     async recall(query) {
       const roleRank = roleRankFor(opts.roleRank?.());
-      const resp = await callSpacesWorker(opts, `/memory/facts?q=${encodeURIComponent(query.text)}&limit=${query.limit ?? 5}&role_rank=${roleRank}${actorQuery(opts)}`, "GET");
+      // No words to match asks for the latest facts themselves; there is nothing to judge their relevance against.
+      const latest = !query.text.trim();
+      const resp = await callSpacesWorker(opts, `/memory/facts?q=${encodeURIComponent(query.text)}&limit=${query.limit ?? 5}&role_rank=${roleRank}${latest ? "&list=true" : ""}${actorQuery(opts)}`, "GET");
       if (!resp.ok) return [];
       const { data } = await resp.json<{ data: Array<{ id: string; entity: string; relation: string; attribute: string; trust_score: number; relevance_score?: number; required_role_rank?: number; updated_at?: string }> }>();
       const candidates = data.map((r): MemoryRecallResult => ({
@@ -179,7 +181,7 @@ export function buildProjectMemoryStore(opts: ProjectMemoryClientOptions): Memor
         ...(r.required_role_rank !== undefined ? { required_role_rank: r.required_role_rank } : {}),
         ...(r.relevance_score !== undefined ? { relevance_score: r.relevance_score } : {}),
       }));
-      return gateStructuredFacts(query.text, candidates, opts.fastDecision);
+      return latest ? candidates.map((candidate) => ({ ...candidate, gated: true as const })) : gateStructuredFacts(query.text, candidates, opts.fastDecision);
     },
 
     async forget(id) {

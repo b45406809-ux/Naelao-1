@@ -17,11 +17,22 @@ describe("shared Project memory", () => {
     await memory.recall({ userId: "alex", text: "ship" });
     await memory.forget("f1", "alex");
 
-    expect(calls.map((call) => call.method)).toEqual(["POST", "GET"]);
+    expect(calls.map((call) => call.method)).toEqual(["POST", "GET", "GET"]);
+    expect(calls[2]!.url.searchParams.get("list")).toBe("true");
     for (const call of calls) {
       expect(call.url.pathname).toBe("/spaces/sp/projects/shp/memory/facts");
       expect(call.url.searchParams.has("user_id")).toBe(false);
     }
     expect(calls[0]!.body).toEqual({ entity: "We ship on Friday", relation: "note", attribute: "We ship on Friday" });
+  });
+});
+
+describe("shared Project recall", () => {
+  it("returns the latest notes even when none shares a word with the question", async () => {
+    const spacesWorker = { fetch: async (request: Request) => Response.json({ data: new URL(request.url).searchParams.get("list") === "true"
+      ? [{ id: "f1", entity: "code", relation: "note", attribute: "PELICAN", trust_score: 1, relevance_score: 1 }] : [] }) } as unknown as Fetcher;
+    const memory = sharedProjectMemory(buildProjectMemoryStore({ spacesWorker, platformSecret: "s", mintInternalToken: async () => "t",
+      spaceId: "sp", tenantId: "t", projectId: "shp", roleRank: () => 0 }));
+    expect((await memory.recall({ text: "what should I say at the door?" })).map((fact) => fact.text)).toEqual(["code note PELICAN"]);
   });
 });
