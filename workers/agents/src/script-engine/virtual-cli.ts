@@ -113,8 +113,24 @@ function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispat
       if (typeof sessionId !== "string" || !sessionId || !question.trim()) throw new Error("usage: naelao project sessions ask <session-id> --question <text>");
       return { operation: "project_journal.ask_session", params: { session_id: sessionId, question } };
     }
-    if ((words[3] ?? "list") !== "list" || words.length > 4) throw new Error("usage: naelao project sessions list | ask <session-id> --question <text>");
+    if (words[3] === "tell") {
+      const rest = words.slice(4);
+      const { positional, body } = bodyAndFlags(rest.filter((word) => word !== "--stop"));
+      const sessionId = positional[0] ?? body.session_id ?? body.session;
+      const message = typeof body.message === "string" ? body.message : positional.slice(1).join(" ");
+      if (typeof sessionId !== "string" || !sessionId || !message.trim()) throw new Error("usage: naelao project sessions tell <session-id|all> --message <text> [--stop]");
+      return { operation: "project_journal.tell_session", params: { session_id: sessionId, message, ...(rest.includes("--stop") ? { stop: true } : {}) } };
+    }
+    if ((words[3] ?? "list") !== "list" || words.length > 4) throw new Error("usage: naelao project sessions list | ask <session-id> --question <text> | tell <session-id|all> --message <text> [--stop]");
     return { operation: "project_journal.list_sessions", params: {} };
+  }
+
+  if (words[1] === "project" && words[2] === "say") {
+    const { positional, body } = bodyAndFlags(words.slice(3));
+    const project = positional[0] ?? body.project;
+    const message = typeof body.message === "string" ? body.message : positional.slice(1).join(" ");
+    if (typeof project !== "string" || !project || !message.trim()) throw new Error("usage: naelao project say <project name> --message <text>");
+    return { operation: "project_journal.say_in_project", params: { project, message } };
   }
 
   if (words[1] === "project" && words[2] === "decision") {
@@ -156,7 +172,7 @@ function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispat
     };
   }
 
-  throw new Error("usage: naelao project agents list|consult|delegate, naelao project sessions list or naelao worker <worker_id> <operation>");
+  throw new Error("usage: naelao project agents list|consult|delegate, naelao project sessions list|ask|tell, naelao project say or naelao worker <worker_id> <operation>");
 }
 
 /** Recover JSON flags before shell tokenization removes JSON's inner quotes. */

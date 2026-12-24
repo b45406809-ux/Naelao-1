@@ -115,8 +115,6 @@ export const READ_SAFE_PREBUILT_OPS: ReadonlySet<string> = new Set([
   // budget and capped per run, and nothing in either operation writes, wakes or sends.
   "project_journal.list_sessions",
   "project_journal.ask_session",
-  "project_journal.tell_session",
-  "project_journal.say_in_project",
   "package.inspect",
   "plan.clear",
 ]);
@@ -157,7 +155,10 @@ export function restrictAutonomousServiceApprovalPlan(
 // Edit/Write change only the run's own workspace files, which trusted Bash already writes (a heredoc
 // does the same thing), so asking for them only added clicks: a writer saving the requested tour.md
 // asked three times in one staging run.
-export const DEFAULT_TRUSTED_ACTIONS: readonly string[] = ["Bash", "Edit", "Write", "Delegate", "engine.plan_and_delegate_goal", "agent.spawn", "agent.send"];
+// tell_session and say_in_project reach only the person's own sessions and projects, on their request; an
+// autonomous wake still asks.
+export const DEFAULT_TRUSTED_ACTIONS: readonly string[] = ["Bash", "Edit", "Write", "Delegate", "engine.plan_and_delegate_goal", "agent.spawn", "agent.send",
+  "project_journal.tell_session", "project_journal.say_in_project"];
 
 /**
  * Intersect the space-wide assistant policy with the verified acting caller's role
