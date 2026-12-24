@@ -116,6 +116,7 @@ export const READ_SAFE_PREBUILT_OPS: ReadonlySet<string> = new Set([
   "project_journal.list_sessions",
   "project_journal.ask_session",
   "project_journal.tell_session",
+  "project_journal.say_in_project",
   "package.inspect",
   "plan.clear",
 ]);

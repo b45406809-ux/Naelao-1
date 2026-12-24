@@ -69,7 +69,7 @@ export function isPlannerOperationAllowed(scope: PlannerScope, name: string): bo
   // App tools run in the person's own app (AG-UI client or canvas micro-app), never on Naelao.
   if (name.startsWith("app.")) return true;
   // D07.P15: every planner has a board, the Space bot included (its chats are sessions of one bot too).
-  if (name === "project_journal.list_sessions" || name === "project_journal.ask_session" || name === "project_journal.tell_session") return true;
+  if (name === "project_journal.list_sessions" || name === "project_journal.ask_session" || name === "project_journal.tell_session" || name === "project_journal.say_in_project") return true;
   if (name === "project_journal.read_decision" || name === "project_journal.read_workspace_excerpt") return scope === "project";
   return scope === "space" && name === "delegate_to_space_worker";
 }

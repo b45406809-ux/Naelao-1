@@ -11,6 +11,7 @@ import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
+import { postInProjectChat } from "../communications/project-chat-post.js";
 import { drainSessionNotes, noteTargets, receiveSessionNote } from "../script-engine/session-notes.js";
 import { createContainerWorkspaceGateway } from "../script-engine/container-workspace.js";
 import { scheduledRunAllowanceHoldFromRequest, scheduledRunAllowanceSettlement, type ScheduledRunAllowanceHold } from "../scheduled-run-allowance.js";
@@ -8680,6 +8681,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ? Math.min(requestedWorkerBudget, MAX_SUB_AGENT_BUDGET_TOKENS)
       : getPlanLimits("free").max_worker_tokens;
     if (boardForRun) engineEnv.projectSessionsRead = boardForRun;
+    if (userId && projectId && this.env.SPACES_WORKER && !verifiedGroupExecution && !verifiedGroupMemberInvocation) {
+      engineEnv.sayInProject = (project, message) => postInProjectChat({ tenantId, spaceId, userId, botId: projectId, project, message,
+        secret: this.env.PLATFORM_SECRET, spaces: (request) => signingFetcher(this.env.SPACES_WORKER, this.env.PLATFORM_SECRET).fetch(request) });
+    }
     if (boardForRun && sessionId && this.env.NAELAO_AGENT_DO && !verifiedGroupExecution) {
       const agents = this.env.NAELAO_AGENT_DO;
       engineEnv.tellSessions = async (wanted, message, stop) => {
