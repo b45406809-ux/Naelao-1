@@ -27,6 +27,8 @@ export { memoryRankScore, rankMemoryResults } from "./memory/rank.js";
 import { projectFactRelevance, type FastDecisionGateway } from "@naelao/agent-sdk";
 
 export interface ProjectMemoryClientOptions {
+  /** Set only for a shared Project run whose authority was verified. */
+  sharedRun?: boolean;
   spacesWorker: Fetcher;
   platformSecret: string;
   spaceId: string;
@@ -140,6 +142,8 @@ async function callSpacesWorker(
   body?: unknown
 ): Promise<Response> {
   const token = await opts.mintInternalToken(opts.platformSecret, opts.tenantId);
+  // SpaceDO opens a shared Project's memory only to a run that Spaces itself authorized for it.
+  if (opts.sharedRun) path += `${path.includes("?") ? "&" : "?"}shared_run=1`;
   return opts.spacesWorker.fetch(await upgradeInternalRequest(new Request(
     `http://spaces-worker/spaces/${opts.spaceId}/projects/${opts.projectId}${path}`,
     {

@@ -32,9 +32,10 @@ describe("P24.03 shared Projects", () => {
 
     // P24.09d: what its bot notes is kept under the Project and read back; nothing else of the Bot routes opens.
     const facts = `https://space/projects/${made.id}/memory/facts`;
-    const saved = await space.fetch(new Request(`${facts}?role_rank=0`, { method: "POST", body: JSON.stringify({ entity: "code word", relation: "note", attribute: "PELICAN" }) }));
+    expect((await space.fetch(new Request(`${facts}?q=&list=true&role_rank=0`))).status).toBe(404);
+    const saved = await space.fetch(new Request(`${facts}?role_rank=0&shared_run=1`, { method: "POST", body: JSON.stringify({ entity: "code word", relation: "note", attribute: "PELICAN" }) }));
     expect(saved.status).toBe(201);
-    const recalled = await (await space.fetch(new Request(`${facts}?q=&list=true&limit=8&role_rank=0`))).json() as { data: Array<{ attribute: string }> };
+    const recalled = await (await space.fetch(new Request(`${facts}?q=&list=true&limit=8&role_rank=0&shared_run=1`))).json() as { data: Array<{ attribute: string }> };
     expect(recalled.data.map((fact) => fact.attribute)).toEqual(["PELICAN"]);
     expect((await space.fetch(new Request(`${facts}/anything`, { method: "DELETE" }))).status).toBe(404);
     expect((await space.fetch(new Request(`https://space/projects/${made.id}/learnings?viewer_id=u1`))).status).toBe(404);

@@ -11,7 +11,7 @@ describe("shared Project memory", () => {
       return Response.json(request.method === "GET" ? { data: [] } : { id: "f1" });
     }) } as unknown as Fetcher;
     const memory = sharedProjectMemory(buildProjectMemoryStore({ spacesWorker, platformSecret: "s", mintInternalToken: async () => "t",
-      spaceId: "sp", tenantId: "t", projectId: "shp", roleRank: () => 0 }));
+      spaceId: "sp", tenantId: "t", projectId: "shp", roleRank: () => 0, sharedRun: true }));
 
     await memory.remember({ userId: "alex", text: "We ship on Friday" });
     await memory.recall({ userId: "alex", text: "ship" });
@@ -20,6 +20,7 @@ describe("shared Project memory", () => {
     expect(calls.map((call) => call.method)).toEqual(["POST", "GET", "GET"]);
     expect(calls[2]!.url.searchParams.get("list")).toBe("true");
     for (const call of calls) {
+      expect(call.url.searchParams.get("shared_run")).toBe("1");
       expect(call.url.pathname).toBe("/spaces/sp/projects/shp/memory/facts");
       expect(call.url.searchParams.has("user_id")).toBe(false);
     }

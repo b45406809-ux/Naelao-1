@@ -7817,8 +7817,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       // Part 24: shared Projects live in the same registry but have no Bot, so no Bot route may address one.
       const sharedGuardMatch = url.pathname.match(/^\/projects\/([^/]+)(?:\/|$)/);
-      // Its own memory is the exception (P24.09d): facts and run digests, reached only by the agents worker.
-      const ownMemory = /^\/projects\/[^/]+\/memory\/(facts|fabric(\/brief)?)$/.test(url.pathname) && (method === "GET" || method === "POST");
+      // Its own memory is the exception (P24.09d): facts and run digests, for a verified shared run only, so a private bot
+      // handed this Project's id still finds nothing.
+      const ownMemory = /^\/projects\/[^/]+\/memory\/(facts|fabric(\/brief)?)$/.test(url.pathname) && (method === "GET" || method === "POST")
+        && url.searchParams.get("shared_run") === "1";
       if (!ownMemory && sharedGuardMatch?.[1] && queryOne(this.ctx.storage.sql as never,
         "SELECT 1 AS shared FROM projects WHERE id = ? AND entity_type = 'shared_project'", sharedGuardMatch[1])) {
         return Response.json({ error_code: "not_found", message: "Project not found" }, { status: 404 });

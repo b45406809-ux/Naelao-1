@@ -8763,7 +8763,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       engineEnv.sharedProjectMemory = true;
       engineEnv.memoryStore = sharedProjectMemory(buildProjectMemoryStore({
         spacesWorker: this.env.SPACES_WORKER, platformSecret: this.env.PLATFORM_SECRET, mintInternalToken,
-        spaceId, tenantId, projectId: body.sharedProject.project_id, roleRank: () => roleRankFor("viewer"),
+        spaceId, tenantId, projectId: body.sharedProject.project_id, roleRank: () => roleRankFor("viewer"), sharedRun: true,
         ...(engineEnv.fastDecision ? { fastDecision: engineEnv.fastDecision } : {}),
       }));
     }
