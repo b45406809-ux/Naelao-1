@@ -56,6 +56,10 @@ export async function saveInboundPictures(
   return saved;
 }
 
+/** The person's chat message as it is kept: their words, then one line per picture so the app can show it. */
+export const messageWithPictures = (words: string, paths: readonly string[]): string =>
+  [words.slice(0, 7_800), ...paths.map((path) => `![picture](${path})`)].filter(Boolean).join("\n");
+
 export const picturesNote = (paths: readonly string[]): string => paths.length
   ? `\n\nThey sent ${paths.length === 1 ? "a picture" : "pictures"}, saved in your files: ${paths.join(", ")}. Look with image.view before answering.`
   : "";

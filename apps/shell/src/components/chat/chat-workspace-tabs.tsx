@@ -1,11 +1,24 @@
 import * as React from "react";
+import { UiImage } from "@/components/GenerativeUi";
 import type { MentionTarget } from "../live/chat/mention-highlight";
 import { splitMentionText } from "../live/chat/mention-highlight";
 import type { SidePanelTab } from "../AssistantSidePanels";
 
 export type WorkspaceTab = "stats" | "assistant" | "threads" | "messages" | "model" | "connectors" | "members" | SidePanelTab | `canvas:${string}`;
 
-export function renderUserMessage(text: string, mentionTargets: MentionTarget[]) {
+/** A picture someone sent from a chat app is recorded on its own line: `![picture](inbox/name.jpg)`. */
+export function splitSentPictures(text: string): { words: string; pictures: string[] } {
+  const pictures: string[] = [];
+  const words = text.replace(/^!\[picture\]\((inbox\/[\w-]+\.(?:jpg|png|webp|gif))\)$\n?/gm, (_line, path: string) => { pictures.push(path); return ""; });
+  return { words: pictures.length ? words.trim() : text, pictures };
+}
+
+export function renderUserMessage(text: string, mentionTargets: MentionTarget[]): React.ReactNode {
+  const sent = splitSentPictures(text);
+  if (sent.pictures.length) return <>
+    {sent.words ? renderUserMessage(sent.words, mentionTargets) : null}
+    {sent.pictures.map((path) => <UiImage key={path} props={{ path, alt: "Picture you sent" }} />)}
+  </>;
   if (mentionTargets.length === 0) return text;
   return splitMentionText(text, mentionTargets).map((segment, index) => segment.target
     ? <span key={index} className="lpc-mention-text" style={{ "--mention-color": segment.target.color.hex, "--mention-rgb": segment.target.color.rgb } as React.CSSProperties}>{segment.text}</span>

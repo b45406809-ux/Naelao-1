@@ -1,7 +1,7 @@
 import { connect } from "cloudflare:sockets";
 import { ChannelTurns, readReplyMarks } from "../communications/channel-turns.js";
 import { channelProgressReporter, signChannelUpdates, verifiedChannelUpdates } from "../communications/channel-progress.js";
-import { picturesNote, saveInboundPictures, splitChannelReply, appendMadePictures } from "../communications/channel-media.js";
+import { picturesNote, messageWithPictures, saveInboundPictures, splitChannelReply, appendMadePictures } from "../communications/channel-media.js";
 import { readBinaryFile, writeBinaryFile } from "../script-engine/prebuilt/r2-workspace.js";
 import { base64Of } from "../shared/openrouter-media.js";
 import { generateImage } from "../script-engine/image-generate.js";
@@ -10873,11 +10873,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
       this.ctx.waitUntil((async () => {
         if (!await memberRouteStillCurrent()) return;
-        const saved = await this.appendChannelMessage({ tenantId, spaceId, sessionId, userId: verifiedChannelMemberId!, role: "user", content: norm.text.slice(0, 8000) || "(sent a file)", clientMessageId: `${norm.channel}:${norm.external_id}` });
-        if(!saved.ok)throw new Error("assistant_channel_transcript_unavailable");
-        if (!await memberRouteStillCurrent()) return;
+        // Pictures are saved first, so the message kept in the chat can show them.
         const pictures = this.env.PLATFORM_DB && this.env.SCRIPTS_R2 ? await this.saveChannelPictures({ tenantId, spaceId, userId: verifiedChannelMemberId!, projectId, taskId: norm.external_id })
           .catch((error) => { console.error("[channels] pictures not saved:", error instanceof Error ? error.message : String(error)); return []; }) : [];
+        if (!await memberRouteStillCurrent()) return;
+        const saved = await this.appendChannelMessage({ tenantId, spaceId, sessionId, userId: verifiedChannelMemberId!, role: "user", content: messageWithPictures(norm.text, pictures) || "(sent a file)", clientMessageId: `${norm.channel}:${norm.external_id}` });
+        if(!saved.ok)throw new Error("assistant_channel_transcript_unavailable");
+        if (!await memberRouteStillCurrent()) return;
         // The channel's own message id, so the bot can tag this message or the one it replies to.
         const [chatId, messageId = ""] = norm.external_id.split(":");
         const tagged = norm.reply_to;
