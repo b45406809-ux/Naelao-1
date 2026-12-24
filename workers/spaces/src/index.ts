@@ -6409,6 +6409,7 @@ app.use("/spaces/:spaceId/extension-resource-capabilities", requireSpaceMembersh
 app.get("/spaces/:spaceId/extension-resource-capabilities", c => c.json({ schemaVersion: "1.0", capabilities: EXTENSION_RESOURCE_CAPABILITIES }, 200,
   { "cache-control": "private, no-store" }));
 
+const PROJECT_WORKFLOW_CAPABILITIES = ["group.read", "group.post", "group.members", "group.write_file"];
 app.use("/spaces/:spaceId/projects/:projectId/extensions", requireInternalHmac(c => c.env.PLATFORM_SECRET ?? ""));
 app.use("/spaces/:spaceId/projects/:projectId/extensions", requireSpaceMembership({ POST: "admin" }));
 app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
@@ -6427,7 +6428,7 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
   const requiredCapabilities = new Set<string>();
   let manifest: ReturnType<typeof validateExtensionManifest>;
   try {
-    manifest = validateExtensionManifest(body.manifest, { gatekeeperCapabilities: ["extension.project_canvas", "extension.gadget.read", "extension.gadget.business_action", "extension.workflow", "channel.invoke", "events.subscribe"] });
+    manifest = validateExtensionManifest(body.manifest, { gatekeeperCapabilities: ["extension.project_canvas", "extension.gadget.read", "extension.gadget.business_action", "extension.workflow", "channel.invoke", "events.subscribe", ...PROJECT_WORKFLOW_CAPABILITIES] });
     const bundle = manifest.bundle;
     const primitives = bundle?.primitives ?? [];
     if (!bundle || !primitives.length || primitives.some(item => !["canvas", "gadget", "channel", "workflow"].includes(item.kind))
@@ -6438,6 +6439,9 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions", async c => {
     if (bundle.primitives.some(item => item.kind === "canvas" && (item.gadgetReads?.length ?? 0) > 0)) requiredCapabilities.add("extension.gadget.read");
     if (bundle.primitives.some(item => item.kind === "gadget" && (item.businessActions?.length ?? 0) > 0)) requiredCapabilities.add("extension.gadget.business_action");
     if (bundle.primitives.some(item => item.kind === "workflow")) requiredCapabilities.add("extension.workflow");
+    // What a workflow may do in a shared Project is declared by name, so the installer approves each one.
+    for (const item of bundle.primitives) if (item.kind === "workflow")
+      for (const name of item.toolNames) if (PROJECT_WORKFLOW_CAPABILITIES.includes(name)) requiredCapabilities.add(name);
     if (bundle.primitives.some(item => item.kind === "channel")) requiredCapabilities.add("channel.invoke");
     if (manifest.widgetSubscriptions?.length) requiredCapabilities.add("events.subscribe");
     if (manifest.capabilityRequirements.length !== requiredCapabilities.size || manifest.capabilityRequirements.some(item => !requiredCapabilities.has(item)))
