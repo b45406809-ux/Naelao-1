@@ -183,6 +183,15 @@ describe("shared R2 compare-and-swap", () => {
     expect(assertGroupGuestAuthorityCurrent).toHaveBeenCalledTimes(3);
   });
 
+  it("writes the one file outside the target that the owner approved, and nothing else", async () => {
+    const bucket = fakeBucket();
+    const env = { spaceId: "s", groupWorkspaceId: "g", groupGuestTargetPath: "website", groupGuestApprovedPath: "notes.md",
+      groupGuestFileAccess: "edit_named_target" as const, assertGroupGuestAuthorityCurrent: vi.fn(async () => undefined) };
+    const write = (path: string) => publishWorkspaceBytesCas(env, bucket, `spaces/s/groups/g/workspace/${path}`, new TextEncoder().encode("x"), null);
+    await expect(write("notes.md")).resolves.toBeTruthy();
+    await expect(write("other.md")).rejects.toThrow("group_guest_named_target_scope_mismatch");
+  });
+
   it("keeps read_only guests and non-group keys denied at the CAS boundary", async () => {
     const bucket = fakeBucket();
     const env = { spaceId: "s", projectId: "guest-bot", groupWorkspaceId: "g", groupGuestFileAccess: "read_only" as const };

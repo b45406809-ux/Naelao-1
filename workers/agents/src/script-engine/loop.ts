@@ -415,6 +415,18 @@ export async function hitlGate(
   return { verdict: "denied", ...(reason ? { reason } : {}) };
 }
 
+/** D04.M3.3: a guest bot writing outside the file its owner allowed asks that owner, instead of failing. */
+export function groupGuestOverreach(env: { groupGuestFileAccess?: string; groupGuestTargetPath?: string }, name: string,
+  params: Record<string, unknown>): { path: string; reason: string } | undefined {
+  const target = env.groupGuestTargetPath;
+  if (env.groupGuestFileAccess !== "edit_named_target" || !target || (name !== "Write" && name !== "Edit")) return undefined;
+  const raw = typeof params.path === "string" ? params.path : "";
+  const path = raw.replace(/^(\.?\/)+/, "");
+  if (!path || path.split("/").some((part) => !part || part === "." || part === "..")) return undefined;
+  if (path === target || path.startsWith(`${target}/`)) return undefined;
+  return { path, reason: `This bot wants to change '${path}' in the group's files. You only allowed it to change '${target}'.` };
+}
+
 /** The user-facing reason a gated action didn't run.
  *
  * "HITL rejected" alone is genuinely ambiguous, and that ambiguity cost real debugging time: a
@@ -1052,8 +1064,11 @@ export async function runScriptLoop(
     };
     const appGrantApproval = await appGrantApprovalReason(env, name, params);
     if (!appGrantApproval && tools.isPlannerReadOnlyOperation?.(name) && !alwaysGatedActions.has(name)) return { verdict: "proceed" };
-    const standingAllowed = appGrantApproval ? false : await checkStanding();
-    const outcome: GateOutcome = standingAllowed ? { verdict:"proceed" } : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval);
+    const overreach = groupGuestOverreach(env, name, params);
+    delete env.groupGuestApprovedPath;
+    const standingAllowed = appGrantApproval || overreach ? false : await checkStanding();
+    const outcome: GateOutcome = standingAllowed ? { verdict:"proceed" } : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason);
+    if (overreach && outcome.verdict === "proceed") env.groupGuestApprovedPath = overreach.path;
     // D14-04: the answer to a `Bash.network` request covers the hosts written in that command, this once.
     if (name === BASH_NETWORK_SUBJECT && outcome.verdict === "proceed") {
       const command = params.commands ?? params.command ?? params.cmd;

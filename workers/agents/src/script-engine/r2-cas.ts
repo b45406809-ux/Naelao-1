@@ -8,6 +8,7 @@ interface WorkspaceCasEnv {
   groupWorkspaceId?: string;
   groupGuestFileAccess?: "read_only" | "shared_files_add_only" | "edit_named_target" | "full";
   groupGuestTargetPath?: string;
+  groupGuestApprovedPath?: string;
   assertGroupGuestAuthorityCurrent?: () => Promise<void>;
   withProjectWorkspaceMutation?<T>(operation: () => Promise<T>): Promise<T>;
   workspaceManifestRead?: () => Promise<unknown>;
@@ -60,7 +61,7 @@ function requireGroupGuestMutation(env: WorkspaceCasEnv, key: string, expectedHa
   }
   if (env.groupGuestFileAccess === "edit_named_target") {
     const target = env.groupGuestTargetPath;
-    if (!target || (relativePath !== target && !relativePath.startsWith(`${target}/`))) {
+    if (relativePath !== env.groupGuestApprovedPath && (!target || (relativePath !== target && !relativePath.startsWith(`${target}/`)))) {
       throw new Error("group_guest_named_target_scope_mismatch");
     }
     if (operation !== "write") throw new Error("group_guest_named_target_operation_denied");

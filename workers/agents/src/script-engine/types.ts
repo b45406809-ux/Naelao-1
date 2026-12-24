@@ -1297,6 +1297,8 @@ export interface ScriptEngineEnv {
    * the isolated group workspace; named-target mode is further restricted to its accepted path. */
   groupGuestFileAccess?: "read_only" | "shared_files_add_only" | "edit_named_target" | "full";
   groupGuestTargetPath?: string;
+  /** One file outside that target that the guest bot's owner approved for this call (D04.M3.3). */
+  groupGuestApprovedPath?: string;
   /** Fresh server-side membership check required immediately before guest group R2 mutation. */
   assertGroupGuestAuthorityCurrent?: () => Promise<void>;
   /** Group guests may discover connected-app calls, but dispatch requires a one-use owner approval. */
