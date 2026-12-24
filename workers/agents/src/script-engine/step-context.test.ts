@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { compactSteps, renderStepsForReasoner, summarizeStep, STEP_COMPACTION_BLOCK_SIZE, estimateTokens as estimateStepTokens } from "./step-context.js";
+import { compactSteps, renderStepsForReasoner, summarizeStep, STEP_COMPACTION_BLOCK_SIZE, estimateTokens as estimateStepTokens, stepLimitsForModel } from "./step-context.js";
+import { preparePerception } from "./perception.js";
 
 describe("untrusted tool observations", () => {
   it("quarantines recognized injection text before recent results and digests reach the model", () => {
@@ -209,5 +210,14 @@ describe("dedupeObservations", () => {
   it("does not treat different dates as the same output", () => {
     const result = compactSteps([okStep("clock", {}, new Date(0)), okStep("clock", {}, new Date(1_000))], on);
     expect(result.recent[1]!.output).toEqual(new Date(1_000));
+  });
+});
+
+describe("a viewed picture", () => {
+  it("survives the size budget whole, so the model is really shown it", () => {
+    const image_base64 = "A".repeat(200_000);
+    const { recent } = compactSteps([{ name: "image.view", params: { path: "a.png" }, ok: true, output: { ok: true, mime_type: "image/png", image_base64 } }], stepLimitsForModel(128_000));
+    expect((recent[0]!.output as { image_base64: string }).image_base64).toBe(image_base64);
+    expect(preparePerception(recent).imageUrl).toBe(`data:image/png;base64,${image_base64}`);
   });
 });

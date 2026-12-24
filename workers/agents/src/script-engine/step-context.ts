@@ -87,6 +87,14 @@ export function estimateTokens(text: string): number {
   return estimateUtf8Tokens(text);
 }
 
+/** A picture travels to the model beside the text (see perception.ts). Cut with the text, it arrived as
+ *  unreadable base64 and the model was never shown it. */
+function splitPicture(output: unknown): { rest: unknown; picture?: { image_base64: string; mime_type: unknown } } {
+  if (!output || typeof output !== "object" || Array.isArray(output)) return { rest: output };
+  const { image_base64, ...rest } = output as Record<string, unknown>;
+  return typeof image_base64 === "string" ? { rest, picture: { image_base64, mime_type: rest["mime_type"] } } : { rest: output };
+}
+
 function asText(value: unknown): string {
   if (value === undefined || value === null) return "";
   return typeof value === "string" ? value : safeStringify(value);
@@ -180,7 +188,8 @@ function dedupeRepeatedObservations(steps: LoopStep[]): LoopStep[] {
   return steps.map((step, i) => {
     if (!step.ok) return step;
     const index = i + 1;
-    const output = canonicalJson(step.output);
+    // A repeated picture is still sent again: the model cannot see "same as step 1".
+    const output = splitPicture(step.output).picture ? undefined : canonicalJson(step.output);
     const print = output === undefined ? undefined : fingerprint(output);
 
     let marker: string | undefined;
@@ -204,7 +213,7 @@ function dedupeRepeatedObservations(steps: LoopStep[]): LoopStep[] {
 
 /** What one step costs in the payload, including the structural overhead of its own JSON. */
 export function estimateStepTokens(step: LoopStep, maxObservationChars: number): number {
-  const body = step.ok ? truncate(safeObservationText(asText(step.output)), maxObservationChars) : safeObservationText(String(step.error ?? "failed")).slice(0, 500);
+  const body = step.ok ? truncate(safeObservationText(asText(splitPicture(step.output).rest)), maxObservationChars) : safeObservationText(String(step.error ?? "failed")).slice(0, 500);
   return estimateTokens(step.name) + estimateTokens(safeStringify(step.params)) + estimateTokens(body) + 12;
 }
 
@@ -220,9 +229,11 @@ function truncateStepOutput(step: LoopStep, maxChars: number): LoopStep {
     const error = safeObservationText(String(step.error ?? "failed")).slice(0, 500);
     return error === step.error ? step : { ...step, error };
   }
-  const text = safeObservationText(asText(step.output));
-  if (text === asText(step.output) && text.length <= maxChars) return step;
-  return { ...step, output: truncate(text, maxChars) };
+  const { rest, picture } = splitPicture(step.output);
+  const text = safeObservationText(asText(rest));
+  if (text === asText(rest) && text.length <= maxChars) return step;
+  const cut = truncate(text, maxChars);
+  return { ...step, output: picture ? { note: cut, ...picture } : cut };
 }
 
 /**
@@ -240,7 +251,7 @@ export function summarizeStep(step: LoopStep, index: number): string {
     const err = safeObservationText(String(step.error ?? "failed"));
     return `${index}. ${step.name}(${args}) → FAILED: ${err.length > 160 ? `${err.slice(0, 160)}…` : err}`;
   }
-  const out = safeObservationText(asText(step.output)).replace(/\s+/g, " ").trim();
+  const out = safeObservationText(asText(splitPicture(step.output).rest)).replace(/\s+/g, " ").trim();
   if (!out) return `${index}. ${step.name}(${args}) → ok`;
   return `${index}. ${step.name}(${args}) → ok: ${out.length > 160 ? `${out.slice(0, 160)}…` : out}`;
 }
