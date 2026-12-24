@@ -1198,18 +1198,20 @@ remain baseline and are not attributed to this change. Local browser dependencie
 
 ## Checkpoint 2026-12-24 — W3, Part 24 (not finished)
 
-Done and checked on staging: a bot posts in a shared project and tells its other chats (P24.13b/c); a viewed
-picture reaches the model (it was cut by the step size limit); eligible Groups convert to Projects (P24.16/17).
-Pushed, not confirmed on real Telegram: live progress messages, formatting, reply to an update, picture reading.
+Done and checked on staging: a bot posts in a shared project and tells its other chats (P24.13b/c); eligible Groups
+convert to Projects (P24.16/17); a project's bot answers through the same run as any bot (P24.07), and remembers and
+recalls facts in that project (P24.09d). Confirmed by the owner on real Telegram: progress messages, replying to the
+tagged message, reading a picture.
+Deployed, not checked on staging: a project bot granted files can create one (P24.09a, dc519a114).
+Not confirmed by the owner: sent pictures showing in web chat, quote and italic formatting.
 
-Next action: P24.07, so a project's bot can use tools and files instead of replying with text only.
-1. Spaces: `compact-scope` answers for a shared Project only on the run path and only to an active member.
-2. Agents run route: resolve `run-authority`; resource = the shared Project, performer = the bot, payer = the caller.
-3. Agent DO: re-verify, then the group-guest limits (viewer role, preset-bound files in the Project's own space,
-   no private workspace, memory or apps without the bot owner's approval). Trace every use of `projectId` there
-   first: much of it assumes a bot. Test swapped tenant, performer and session.
+Blocked: live model checks — the staging OpenRouter key has used its whole $3.00 limit (403 "Key limit exceeded"), so
+no bot on staging can reply. The spend ledger records $1.94 of the $2.00 test budget (estimates). Resume when the owner
+raises the key limit and allows more test spend; first rerun the create-and-read file check in a fresh project.
+Model-free work continues.
 
-Then: P24.08/09, P24.05, P24.18, P24.20; D10.8.6/9/10; D04.W6 staging check, D04.W9; D03.W7/W8.
+Next: P24.09 other rows (compute, delivery), P24.08 session isolation, P24.5, P24.8/9, P24.18, P24.20; D10.8.6/9/10;
+D04.W9 (D04.W6 staging check needs a model); D03.W7/W8.
 Blocked: D03.W3, making existing public bots private needs owner approval (changes existing data).
 
 ## Paused task — QA plan and D-048 provider reasoning metadata fix

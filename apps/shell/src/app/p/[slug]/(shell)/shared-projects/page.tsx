@@ -110,7 +110,7 @@ export default function SharedProjectsPage() {
 
       {groups.length > 0 && <section aria-label="Your groups" className="lp-bx-card lp-bx-sub" style={{ padding: "4px 16px" }}>
         <h3>Your groups</h3>
-        <p className="lp-bx-muted">The chat and its messages move over. For now a project’s bot only replies in text: it can’t use tools or files there.</p>
+        <p className="lp-bx-muted">The chat and its messages move over. A project’s bot can remember things and read the project’s files there, and can create or change them if you give it file access. It can’t run code or use apps there yet.</p>
         {groups.map((group) => <div key={group.source_thread_id} className="lp-bx-line">
           <span><strong>{group.title || "Group"}</strong> · {group.phase === "eligible"
             ? `${group.counts.messages} ${group.counts.messages === 1 ? "message moves" : "messages move"} with it` : `stays a group: ${KEPT_AS_GROUP[group.reason ?? ""] ?? "it needs review"}`}</span>
