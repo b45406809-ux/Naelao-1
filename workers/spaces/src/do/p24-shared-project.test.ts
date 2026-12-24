@@ -25,5 +25,14 @@ describe("P24.03 shared Projects", () => {
     const bots = await (await space.fetch(new Request("https://space/projects?space_id=s1&viewer_id=u1"))).json() as { data: unknown[] };
     expect(bots.data).toEqual([]);
     expect((await space.fetch(new Request(`https://space/projects/${made.id}?viewer_id=u1`))).status).toBe(404);
+
+    // P24.09d: what its bot notes is kept under the Project and read back; nothing else of the Bot routes opens.
+    const facts = `https://space/projects/${made.id}/memory/facts`;
+    const saved = await space.fetch(new Request(`${facts}?role_rank=0`, { method: "POST", body: JSON.stringify({ entity: "code word", relation: "note", attribute: "PELICAN" }) }));
+    expect(saved.status).toBe(201);
+    const recalled = await (await space.fetch(new Request(`${facts}?q=&list=true&limit=8&role_rank=0`))).json() as { data: Array<{ attribute: string }> };
+    expect(recalled.data.map((fact) => fact.attribute)).toEqual(["PELICAN"]);
+    expect((await space.fetch(new Request(`${facts}/anything`, { method: "DELETE" }))).status).toBe(404);
+    expect((await space.fetch(new Request(`https://space/projects/${made.id}/learnings?viewer_id=u1`))).status).toBe(404);
   });
 });
