@@ -5,15 +5,20 @@
 import * as React from "react";
 import { useParams } from "next/navigation";
 import { Chat } from "@/components/Chat";
+import { ChatCanvas } from "@/components/live/ChatCanvas";
+import { listProjects } from "@/lib/api";
+import { botColor, initialOf } from "@/lib/bot-color";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
-import { listSharedProjects, type SharedProject } from "@/lib/api/shared-projects";
+import { listSharedMembers, listSharedProjects, type SharedMember, type SharedProject } from "@/lib/api/shared-projects";
 
 export default function SharedProjectChatPage() {
   const params = useParams<{ projectId: string }>();
   const { activeSpaceId, supportContact } = useActiveSpace();
   const { session } = useProductAuth();
   const [project, setProject] = React.useState<SharedProject | null | undefined>(undefined);
+  const [members, setMembers] = React.useState<SharedMember[]>([]);
+  const [botNames, setBotNames] = React.useState<Record<string, string>>({});
   const creds = session ? { sessionToken: session.session_token, endUserId: session.end_user_id } : null;
 
   React.useEffect(() => {
@@ -23,6 +28,10 @@ export default function SharedProjectChatPage() {
     void listSharedProjects(activeSpaceId, creds)
       .then((all) => { if (!cancelled) setProject(all.data.find((item) => item.id === params.projectId) ?? null); })
       .catch(() => { if (!cancelled) setProject(null); });
+    // Who is here, for the members card; the chat works without it.
+    void Promise.all([listSharedMembers(activeSpaceId, creds, params.projectId), listProjects(activeSpaceId, creds, { includeSubspaces: true })])
+      .then(([listed, bots]) => { if (!cancelled) { setMembers(listed.data); setBotNames(Object.fromEntries(bots.map((bot) => [bot.id, bot.name]))); } })
+      .catch(() => undefined);
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSpaceId, params.projectId, session]);
@@ -30,7 +39,7 @@ export default function SharedProjectChatPage() {
   if (!creds) return null;
   if (project === undefined) return <div className="page-view">Loading…</div>;
   if (!project?.thread_id) return <div className="page-view">This chat is not available to you.</div>;
-  return (
+  const chat = (
     <Chat
       spaceId={activeSpaceId}
       session={creds}
@@ -39,7 +48,34 @@ export default function SharedProjectChatPage() {
       threadId={project.thread_id}
       sharedProject={{ id: project.id, hasBots: Boolean(project.bot_ids?.length) }}
       supportContact={supportContact}
+      canvasMode
       {...(project.session_id ? { sessionId: project.session_id } : {})}
     />
+  );
+  const active = members.filter((member) => member.status === "active");
+  const bots = active.filter((member) => member.principal_type === "bot");
+  const people = active.length - bots.length;
+  const nameOf = (id: string) => botNames[id] ?? "A bot";
+  return (
+    <div className="bot-workspace bot-workspace-flat" data-testid="project-workspace">
+      <ChatCanvas
+        kind="group"
+        ownerId={project.thread_id}
+        colorSeedId={project.bot_ids?.[0] ?? project.id}
+        title={project.title}
+        subtitle={bots.length ? `Project · ${bots.map((bot) => nameOf(bot.principal_id)).join(", ")}` : "Project"}
+        cards={{
+          chat: { title: "Chat", bare: true, body: chat },
+          members: { title: "Here", body: <div className="lp-cv-members">
+            <p className="lp-cv-note">{people === 1 ? "You" : `You and ${people - 1} more`}</p>
+            {bots.map((bot) => <div key={bot.id} className="lp-cv-member">
+              <span style={{ background: botColor(bot.principal_id).hex }}>{initialOf(nameOf(bot.principal_id))}</span>
+              <div><strong>{nameOf(bot.principal_id)}</strong><small>{bot.role === "lead" ? "Lead bot" : "Bot"}</small></div>
+            </div>)}
+          </div> },
+        }}
+        renderTab={() => <p className="lp-cv-note">Not available in projects yet.</p>}
+      />
+    </div>
   );
 }
