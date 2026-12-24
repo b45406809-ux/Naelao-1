@@ -8666,7 +8666,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       engineEnv.hitlGateway = {
         ...engineEnv.hitlGateway,
         requestApproval: async () => ({ approvalId: "", approved: false, reason }),
-        requestQuestion: async () => ({ questionId: "", reason }),
+        // Answered at once, so the run goes on and the bot puts its question in the chat instead.
+        requestQuestion: async () => ({ questionId: "", answer: "Nobody can be asked from here. Put your question in your reply, in the chat." }),
         requestAppTool: async () => ({ reason }),
       };
     }

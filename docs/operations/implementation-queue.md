@@ -1209,6 +1209,8 @@ Blocked: live model checks — the staging OpenRouter key has used its whole $3.
 no bot on staging can reply. The spend ledger records $1.94 of the $2.00 test budget (estimates). Resume when the owner
 raises the key limit and allows more test spend; first rerun the create-and-read file check in a fresh project.
 Model-free work continues.
+Resumed 2026-12-24: the owner added $1.00 to the key and allowed up to $1.00 more test spend, so the test budget is
+now $3.00 (recorded so far $1.94, estimates).
 
 Next, open: P24.09b compute and 09e delivery checks; P24.08 cancel/approval/stream scope tests; P24.10-12 project
 workflows, schedules and billing; P24.19 staged switches; P24.20 five-client end-to-end; D10.8.6b settle, D10.8.9/10;

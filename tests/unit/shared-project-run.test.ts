@@ -109,6 +109,7 @@ describe("shared Project run authority", () => {
     // Only the housekeeping call reaches the approval store: no request carrying the question.
     expect(result.hitl.join()).not.toContain("HERON");
     expect(JSON.parse(result.body).pending_question).toBeUndefined();
+    expect(JSON.parse(result.body).result).toMatchObject({ ok: true, output: "The HERON plan ships Friday." });
     await vi.waitFor(() => expect(result.outside.length).toBeGreaterThan(0));
     expect(result.outside.join()).not.toContain("HERON");
   });
