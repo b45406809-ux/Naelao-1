@@ -121,16 +121,19 @@ export interface DurableWorkflowRecord {
   updatedAt: number; attempt: number; result?: WorkflowCheckpointPointer; error?: string;
 }
 const IDENTITY_TOKEN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/;
+/** An installation id spells out tenant, extension, Space and bot, so it is longer than any one of them. */
+const INSTALLATION_TOKEN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,399}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 const TERMINAL_WORKFLOW_STATUSES = new Set<DurableWorkflowStatus>(["succeeded", "failed", "cancelled", "expired"]);
 export function isTerminalWorkflow(status: DurableWorkflowStatus): boolean { return TERMINAL_WORKFLOW_STATUSES.has(status); }
 export function validateDurableWorkflowIdentity(identity: DurableWorkflowIdentity, now = Date.now()): void {
   if (identity.schema !== 1) throw new Error("workflow_schema_unsupported");
   for (const value of [identity.runId, identity.tenantId, identity.spaceId, identity.actorId, identity.agentId, identity.grantVersion, identity.startKey,
-    ...(identity.projectId ? [identity.projectId] : []), ...(identity.installationId ? [identity.installationId] : []),
+    ...(identity.projectId ? [identity.projectId] : []),
     ...(identity.groupBinding ? [identity.groupBinding.threadId, identity.groupBinding.sessionId, identity.groupBinding.botId] : [])]) {
     if (!IDENTITY_TOKEN.test(value)) throw new Error("workflow_invalid_identity");
   }
+  if (identity.installationId && !INSTALLATION_TOKEN.test(identity.installationId)) throw new Error("workflow_invalid_identity");
   if (identity.groupBinding && (identity.workflowClass !== "vertical_extension" || !identity.projectId || !identity.installationId
     || identity.groupBinding.botId !== identity.projectId || !Number.isSafeInteger(identity.groupBinding.installationGeneration)
     || identity.groupBinding.installationGeneration < 1 || !identity.capabilities.some(capability => ["group.read", "group.post", "group.members", "group.write_file"].includes(capability))))

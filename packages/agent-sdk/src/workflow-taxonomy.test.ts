@@ -46,6 +46,12 @@ describe("workflow routing", () => {
       codeKey: "workflow-code/tenant/space/" + "a".repeat(64) + ".js", startKey: "same-start", expiresAt: Date.now() + 60_000,
       workflowClass: "vertical_extension", capabilities: ["group.read"], groupBinding: binding };
     expect(() => validateDurableWorkflowIdentity(identity)).not.toThrow();
+    // The host's real installation ids name tenant, extension, Space and bot: longer than any one id.
+    const uuid = "0e3090cf-75be-4008-bb60-558b18bca17c";
+    const installationId = `installation:${uuid}:ext_qa_note_83b401:space:${uuid}:project:${uuid}:bound`;
+    expect(installationId.length).toBeGreaterThan(160);
+    expect(() => validateDurableWorkflowIdentity({ ...identity, installationId })).not.toThrow();
+    expect(() => validateDurableWorkflowIdentity({ ...identity, installationId: `${installationId}/..` })).toThrow("workflow_invalid_identity");
     expect(() => validateDurableWorkflowIdentity({ ...identity, groupBinding: { ...binding, installationGeneration: 0 } })).toThrow("workflow_group_binding_invalid");
     expect(() => validateDurableWorkflowIdentity({ ...identity, workflowClass: "ephemeral_task" })).toThrow("workflow_group_binding_invalid");
   });
