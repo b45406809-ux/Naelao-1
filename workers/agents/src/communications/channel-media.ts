@@ -4,26 +4,29 @@ import { appendUiBlocks, splitUiBlocks } from "@naelao/agent-sdk";
 const PICTURE_LIMIT = 3;
 
 /** A reply as a channel can carry it: its words, then its pictures. Other on-screen cards stay in the app. */
-export function splitChannelReply(output: string): { text: string; pictures: Array<{ path: string; caption: string }> } {
+export function splitChannelReply(output: string): { text: string; pictures: Array<{ path: string; caption: string }>; sounds: string[] } {
   const words: string[] = [];
   const pictures: Array<{ path: string; caption: string }> = [];
+  const sounds: string[] = [];
   for (const segment of splitUiBlocks(output)) {
     if (segment.type === "text") words.push(segment.text.trim());
+    else if (segment.render.component === "audio" && sounds.length < PICTURE_LIMIT) sounds.push(segment.render.props.path.replace(/^\/?(workspace\/)?/, ""));
     else if (segment.render.component === "image" && pictures.length < PICTURE_LIMIT) {
       const { path, alt, title } = segment.render.props;
       pictures.push({ path: path.replace(/^\/?(workspace\/)?/, ""), caption: (title ?? alt ?? "").slice(0, 900) });
     } else words.push(`(There is a ${segment.render.component} to see in the Naelao app.)`);
   }
-  return { text: words.filter(Boolean).join("\n\n"), pictures };
+  return { text: words.filter(Boolean).join("\n\n"), pictures, sounds };
 }
 
 /** A picture the run made is part of its answer, whether or not the bot also chose to show it. */
-export function appendMadePictures(answer: string, paths: readonly string[]): string {
+export function appendMadePictures(answer: string, paths: readonly string[], sounds: readonly string[] = []): string {
   const clean = (path: string) => path.replace(/^\/?(workspace\/)?/, "");
   const shown = new Set(splitUiBlocks(answer).flatMap((segment) =>
     segment.type === "ui" && segment.render.component === "image" ? [clean(segment.render.props.path)] : []));
-  return appendUiBlocks(answer, paths.filter((path) => !shown.has(clean(path)))
-    .map((path) => ({ component: "image" as const, props: { path: clean(path) } })));
+  return appendUiBlocks(answer, [...paths.filter((path) => !shown.has(clean(path)))
+    .map((path) => ({ component: "image" as const, props: { path: clean(path) } })),
+    ...sounds.map((path) => ({ component: "audio" as const, props: { path: clean(path) } }))]);
 }
 
 export interface SentPicture { name: string; mimeType: string; bytes: ArrayBuffer }

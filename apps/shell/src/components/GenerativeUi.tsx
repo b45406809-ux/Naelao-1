@@ -3,7 +3,7 @@
 // validated against the whitelist in @naelao/agent-sdk before reaching here; nothing is rendered as HTML.
 import * as React from "react";
 import { readAssistantFile, readWorkspaceFile, type SessionCredentials, listProjects } from "@/lib/api";
-import type { ImageProps, ChartProps, DiffProps, FileProps, FormProps, MetricsProps, ProgressProps, TableProps, UiRender } from "@naelao/agent-sdk";
+import type { AudioProps, ImageProps, ChartProps, DiffProps, FileProps, FormProps, MetricsProps, ProgressProps, TableProps, UiRender } from "@naelao/agent-sdk";
 
 type OnAction = (widgetId: string, value: unknown) => void;
 
@@ -228,11 +228,12 @@ async function readChatPicture(spaceId: string, projectId: string | undefined, p
   }
 }
 
-export function UiImage({ props }: { props: ImageProps }) {
+/** A file from the chat's own workspace as a data address; `failed` when it is not there or not that kind. */
+function useChatFile(filePath: string, kind: "image" | "audio") {
   const files = React.useContext(ChatFilesContext);
   const [src, setSrc] = React.useState<string | null>(null);
   const [failed, setFailed] = React.useState(false);
-  const located = pictureLocation(props.path);
+  const located = pictureLocation(filePath);
   const path = located.path;
   const spaceId = files?.spaceId, projectId = located.projectId ?? files?.projectId, token = files?.session.sessionToken, endUserId = files?.session.endUserId;
   React.useEffect(() => {
@@ -243,20 +244,34 @@ export function UiImage({ props }: { props: ImageProps }) {
       .then((file) => {
         if (!current) return;
         const type = file.content_type ?? "";
-        if (!type.startsWith("image/") || !file.content) { setFailed(true); return; }
+        if (!type.startsWith(`${kind}/`) || !file.content) { setFailed(true); return; }
         setSrc(file.encoding === "base64" ? `data:${type};base64,${file.content}` : `data:${type};charset=utf-8,${encodeURIComponent(file.content)}`);
       })
       .catch(() => { if (current) setFailed(true); });
     return () => { current = false; };
-  }, [spaceId, projectId, token, endUserId, path]);
+  }, [spaceId, projectId, token, endUserId, path, kind]);
+  return { src, path, unavailable: failed || !files };
+}
+
+export function UiImage({ props }: { props: ImageProps }) {
+  const { src, path, unavailable } = useChatFile(props.path, "image");
   return <figure style={box} className="gen-ui gen-ui-image">
     <Title text={props.title} />
     {src
       ? <img src={src} alt={props.alt ?? props.title ?? path} style={{ maxWidth: "100%", height: "auto", borderRadius: 4 }} />
-      : <p style={{ margin: 0, fontSize: 13, opacity: 0.75 }}>{failed || !files ? `Picture not available: ${path}` : "Loading picture…"}</p>}
+      : <p style={{ margin: 0, fontSize: 13, opacity: 0.75 }}>{unavailable ? `Picture not available: ${path}` : "Loading picture…"}</p>}
   </figure>;
 }
 
+export function UiAudio({ props }: { props: AudioProps }) {
+  const { src, path, unavailable } = useChatFile(props.path, "audio");
+  return <figure style={box} className="gen-ui gen-ui-audio">
+    <Title text={props.title} />
+    {src
+      ? <audio controls src={src} aria-label={props.title ?? path} style={{ maxWidth: "100%" }} />
+      : <p style={{ margin: 0, fontSize: 13, opacity: 0.75 }}>{unavailable ? `Sound not available: ${path}` : "Loading sound…"}</p>}
+  </figure>;
+}
 /** The component registry: one renderer per whitelisted component. */
 export function GenerativeUi({ render, onAction }: { render: UiRender; onAction?: OnAction | undefined }): React.ReactElement {
   switch (render.component) {
@@ -268,5 +283,6 @@ export function GenerativeUi({ render, onAction }: { render: UiRender; onAction?
     case "file": return <UiFile props={render.props} />;
     case "metrics": return <UiMetrics props={render.props} />;
     case "image": return <UiImage props={render.props} />;
+    case "audio": return <UiAudio props={render.props} />;
   }
 }

@@ -5346,6 +5346,9 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
 - *Tests*: T0 a voice note reaches the run as words and is billed once; T0 a bot's own saved command handles a file;
   T2 send a voice note on Telegram and get an answer.
 
+**Spoken replies (built 2026-12-24).** `audio.speak {text, path?}` makes an MP3 (`qwen/qwen-audio-3.1-tts-flash`, one
+fixed voice, billed like `model.ask`); it plays in the web chat and goes to Telegram as a voice message.
+
 **Own handling (built 2026-12-24).** A skill named `incoming-media` in the Space replaces the default handling: voice is not
 transcribed first, files are saved as sent, and the channel run is told to read the skill and follow it.
 

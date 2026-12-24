@@ -5,7 +5,7 @@ import { picturesNote, messageWithPictures, saveInboundPictures, splitChannelRep
 import { transcribeDictation } from "../voice/dictation-stt.js";
 import { readBinaryFile, writeBinaryFile } from "../script-engine/prebuilt/r2-workspace.js";
 import { base64Of } from "../shared/openrouter-media.js";
-import { generateImage, askModel, type ImagePorts } from "../script-engine/image-generate.js";
+import { generateImage, askModel, speak, type ImagePorts } from "../script-engine/image-generate.js";
 import { clipChannelText, handoffFollowUp, runChannelHandoff } from "../communications/channel-handoff.js";
 import { JUDGE_INSTRUCTIONS } from "../script-engine/tool-result-classifier.js";
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
@@ -2445,6 +2445,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const imageBilling = this.env.BILLING_WORKER;
     if (!airGappedOnly && openRouterDecisionKey && imageBilling) {
       env.madePictures = [];
+      env.madeSounds = [];
       const mediaPorts = (): ImagePorts => ({
         apiKey: openRouterDecisionKey,
         runId: env.runId ?? env.rootRunId ?? env.taskId ?? "unscoped-image",
@@ -2457,6 +2458,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       });
       env.generateImage = async (prompt) => generateImage(mediaPorts(), prompt);
       env.askModel = async (prompt, picture) => askModel(mediaPorts(), prompt, picture);
+      env.speak = async (text) => speak(mediaPorts(), text);
     }
     if (!airGappedOnly && openRouterDecisionKey) {
       env.fastDecision = new SystemOneDecisionClient({
@@ -9847,7 +9849,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (result.result?.ok && typeof result.result.output === "string") {
         const renders = uiRendersFromSteps(result.trace ?? []);
         if (renders.length) result.result.output = appendUiBlocks(result.result.output, renders);
-        result.result.output = appendMadePictures(String(result.result.output), engineEnv.madePictures ?? []);
+        result.result.output = appendMadePictures(String(result.result.output), engineEnv.madePictures ?? [], engineEnv.madeSounds ?? []);
       }
 
       // §A1 Phase HX1 — persist the structured trace this run just produced (see loop.ts's
@@ -10639,9 +10641,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   /** A reply's words, then its pictures (Telegram only). True when the provider accepted the words. */
   private async sendChannelReply(input: { tenantId: string; spaceId: string; userId: string; projectId?: string | undefined; channel: string; to: string; text: string; notificationId: string; threadId?: string; replyTo?: string }): Promise<boolean> {
     const reply = splitChannelReply(input.text);
-    const words = reply.text || (input.channel === "telegram" && reply.pictures.length ? "" : input.text);
+    const media = reply.pictures.length + reply.sounds.length;
+    const words = reply.text || (input.channel === "telegram" && media ? "" : input.text);
     const sent = words ? await this.sendChannelText({ ...input, text: clipChannelText(words) }) : true;
-    if (input.channel !== "telegram" || !reply.pictures.length) return sent;
+    if (input.channel !== "telegram" || !media) return sent;
     const env = await this.channelFilesEnv(input);
     for (const [index, picture] of reply.pictures.entries()) {
       const bytes = env ? await readBinaryFile({ env } as import("../script-engine/prebuilt/index.js").PrebuiltOpContext, picture.path, 5 * 1024 * 1024).catch(() => null) : null;
@@ -10649,15 +10652,21 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       await this.sendChannelText({ ...input, text: picture.caption || "Picture", notificationId: `${input.notificationId}:picture:${index}`,
         photo: { base64: base64Of(new Uint8Array(bytes)), filename: picture.path.split("/").pop()! } });
     }
+    for (const [index, path] of reply.sounds.entries()) {
+      const bytes = env ? await readBinaryFile({ env } as import("../script-engine/prebuilt/index.js").PrebuiltOpContext, path, 5 * 1024 * 1024).catch(() => null) : null;
+      if (!bytes) continue;
+      await this.sendChannelText({ ...input, text: "", notificationId: `${input.notificationId}:sound:${index}`,
+        voice: { base64: base64Of(new Uint8Array(bytes)), filename: path.split("/").pop()! } });
+    }
     return sent;
   }
 
   /** True when the provider accepted it. */
-  private async sendChannelText(input: { tenantId: string; spaceId: string; channel: string; to: string; text: string; notificationId: string; threadId?: string; replyTo?: string; photo?: { base64: string; filename: string } }): Promise<boolean> {
+  private async sendChannelText(input: { tenantId: string; spaceId: string; channel: string; to: string; text: string; notificationId: string; threadId?: string; replyTo?: string; photo?: { base64: string; filename: string }; voice?: { base64: string; filename: string } }): Promise<boolean> {
     const response = await this.env.NOTIFICATIONS_WORKER!.fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId },
       body: JSON.stringify({ channel: input.channel, space_id: input.spaceId, to: input.to, body: input.text,
-        notification_id: input.notificationId, ...(input.threadId ? { message_thread_id: input.threadId } : {}), ...(input.replyTo ? { reply_to_message_id: input.replyTo } : {}), ...(input.photo ? { photo: input.photo } : {}) }),
+        notification_id: input.notificationId, ...(input.threadId ? { message_thread_id: input.threadId } : {}), ...(input.replyTo ? { reply_to_message_id: input.replyTo } : {}), ...(input.photo ? { photo: input.photo } : {}), ...(input.voice ? { voice: input.voice } : {}) }),
     }), this.env.PLATFORM_SECRET));
     const result = await response.json<{ delivered?: boolean }>().catch(() => ({} as { delivered?: boolean }));
     return response.ok && result.delivered !== false;

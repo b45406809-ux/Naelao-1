@@ -21,6 +21,17 @@ async function generate(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
   return { ok: true, path };
 }
 
+async function say(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
+  if (!ctx.env.speak) return { ok: false, reason: "Voice messages are not available in this run." };
+  const requested = typeof args["path"] === "string" ? args["path"].trim() : "";
+  if (requested && !/\.mp3$/i.test(requested)) throw new Error("audio.speak saves an mp3: give a path ending .mp3");
+  const bytes = await ctx.env.speak(String(args["text"] ?? ""));
+  const path = requested || `outbox/${crypto.randomUUID().slice(0, 8)}.mp3`;
+  await writeBinaryFile(ctx, path, bytes, "audio/mpeg");
+  ctx.env.madeSounds?.push(path);
+  return { ok: true, path };
+}
+
 async function ask(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
   if (!ctx.env.askModel) return { ok: false, reason: "Asking a model is not available in this run." };
   let picture: { base64: string; mimeType: string } | undefined;
@@ -60,13 +71,14 @@ async function transcribe(args: Record<string, unknown>, ctx: PrebuiltOpContext)
 
 export const image: PrebuiltScript = {
   name: "image",
-  description: "Make a picture from a description, look at picture files, and turn sound files into words.",
+  description: "Make a picture from a description, look at picture files, turn sound files into words and words into a voice message.",
   domain: "filesystem",
   requires_tier: 1,
   paramHints: {
     "image.generate": "{prompt, path?} — make a picture and save it in your files (costs about 1 cent).",
     "image.view": "{path} — look at a picture in your files. You see it yourself on your next step, words included: never delegate it or look for an OCR tool.",
     "model.ask": "{prompt, path?} — ask a small model one question, about words or a picture file. Just run it: it costs a fraction of a cent and needs no permission.",
+    "audio.speak": "{text, path?} — say words aloud as a voice message (up to 1500 characters). It is delivered with your answer. Just run it: it needs no permission.",
     "audio.transcribe": "{path} — the words spoken in a sound file in your files (up to 4 MB, 5 minutes). Just run it: it needs no permission.",
   },
   operations: {
@@ -74,5 +86,6 @@ export const image: PrebuiltScript = {
     async "image.view"(args, ctx) { return view(args, ctx); },
     async "model.ask"(args, ctx) { return ask(args, ctx); },
     async "audio.transcribe"(args, ctx) { return transcribe(args, ctx); },
+    async "audio.speak"(args, ctx) { return say(args, ctx); },
   },
 };

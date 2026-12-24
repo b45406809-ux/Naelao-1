@@ -121,3 +121,35 @@ export async function askModel(ports: ImagePorts, prompt: string, picture?: { ba
   await hold.confirm(response.headers.get("x-generation-id") ?? body.id ?? "", { inputTokens, outputTokens: body.usage?.completion_tokens ?? 0, costUsd: costOf(body.usage?.cost) });
   return answer;
 }
+
+const SPEECH_MODEL = "qwen/qwen-audio-3.1-tts-flash";
+const SPEECH_VOICE = "longanhuan_v3.1";
+const SPEECH_MAX_CHARS = 1500;
+
+/** `audio.speak`: words as an MP3 in one fixed voice, held by their length and settled on the provider's own cost. */
+export async function speak(ports: ImagePorts, words: string): Promise<ArrayBuffer> {
+  const text = words.trim();
+  if (!text || text.length > SPEECH_MAX_CHARS) throw new Error(`audio.speak needs text of 1-${SPEECH_MAX_CHARS} characters`);
+  const maxTokens = text.length * 4 + 500;
+  const hold = await holdCall(ports, { kind: "model", model: SPEECH_MODEL, maxCostUsd: maxTokens * 0.000003, maxTokens,
+    refused: "This bot's daily spending limit does not allow another voice message.", unavailable: "Speech billing is unavailable right now." });
+  let response: Response;
+  let bytes: ArrayBuffer;
+  try {
+    response = await (ports.fetch ?? fetch)("https://openrouter.ai/api/v1/audio/speech", {
+      method: "POST", headers: { authorization: `Bearer ${ports.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: SPEECH_MODEL, input: text, voice: SPEECH_VOICE, response_format: "mp3" }), signal: AbortSignal.timeout(90_000),
+    });
+    bytes = await response.arrayBuffer();
+  } catch (error) { await hold.uncertain(); throw error; }
+  if (!response.ok || !(response.headers.get("content-type") ?? "").startsWith("audio/") || !bytes.byteLength || bytes.byteLength > MAX_IMAGE_BYTES) {
+    await hold.uncertain();
+    throw new Error(`The voice message could not be made (${response.status}).`);
+  }
+  const id = response.headers.get("x-generation-id") ?? "";
+  // The cost appears a moment after the audio; if it is not there yet the held amount stands.
+  const cost = await (ports.fetch ?? fetch)(`https://openrouter.ai/api/v1/generation?id=${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${ports.apiKey}` }, signal: AbortSignal.timeout(10_000) })
+    .then(async (found) => found.ok ? costOf((await found.json() as { data?: { total_cost?: unknown } }).data?.total_cost) : null).catch(() => null);
+  await hold.confirm(id, { inputTokens: text.length, outputTokens: maxTokens - text.length, costUsd: cost });
+  return bytes;
+}

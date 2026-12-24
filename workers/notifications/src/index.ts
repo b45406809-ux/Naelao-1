@@ -219,12 +219,12 @@ async function resolveBotTelegramToken(env: NotificationsEnv, tenantId: string, 
 }
 
 /** One reply, out to a chat channel. Returns why it didn't go rather than throwing. */
-type ChatSendOptions = { photo?: { base64: string; filename: string } | undefined; channel: string; tenantId: string; spaceId: string; to: string; message: string; actions?: Array<{ id: string; label: string }> | undefined; installationId?: string; providerConnectionId?: string; threadTs?: string; messageThreadId?: number; replyToMessageId?: number };
+type ChatSendOptions = { voice?: { base64: string; filename: string } | undefined; photo?: { base64: string; filename: string } | undefined; channel: string; tenantId: string; spaceId: string; to: string; message: string; actions?: Array<{ id: string; label: string }> | undefined; installationId?: string; providerConnectionId?: string; threadTs?: string; messageThreadId?: number; replyToMessageId?: number };
 
 /** D12.M5.1: every chat channel with a provider length limit sends its text in ordered parts within that limit.
  *  Buttons go on the last part. A failed part stops the sequence and reports how many parts were already accepted. */
 async function sendChatMessage(env: NotificationsEnv, opts: ChatSendOptions): Promise<{ delivered: boolean; reason?: string; status?: number; providerReceiptId?: string }> {
-  if (opts.photo || !(opts.channel in CHANNEL_MAX_LENGTH)) return sendChatMessageOnce(env, opts);
+  if (opts.photo || opts.voice || !(opts.channel in CHANNEL_MAX_LENGTH)) return sendChatMessageOnce(env, opts);
   const parts = splitForChannel(opts.message, opts.channel as OutboundChannel);
   if (parts.length <= 1) return sendChatMessageOnce(env, { ...opts, message: parts[0] ?? opts.message });
   let last: Awaited<ReturnType<typeof sendChatMessageOnce>> = { delivered: false, reason: "no parts" };
@@ -241,7 +241,7 @@ async function sendChatMessageOnce(
   opts: ChatSendOptions
 ): Promise<{ delivered: boolean; reason?: string; status?: number; providerReceiptId?: string }> {
   const { channel, to, message } = opts;
-  if (opts.photo && channel !== "telegram") return { delivered: false, reason: `no picture path for channel '${channel}'` };
+  if ((opts.photo || opts.voice) && channel !== "telegram") return { delivered: false, reason: `no file path for channel '${channel}'` };
   const actions = opts.actions?.filter(action => /^review:[a-zA-Z0-9_-]{1,48}$/.test(action.id) && typeof action.label === "string" && action.label.length > 0 && action.label.length <= 20).slice(0, 3) ?? [];
   const credName = CHANNEL_SEND_CREDENTIAL[channel];
   if (!credName) return { delivered: false, reason: `no send path for channel '${channel}'` };
@@ -289,6 +289,11 @@ async function sendChatMessageOnce(
       form.set("caption", message.slice(0, 1024));
       form.set("photo", new Blob([Uint8Array.from(atob(opts.photo.base64), (char) => char.charCodeAt(0))]), opts.photo.filename);
       resp = await chatFetch(`https://api.telegram.org/bot${cred}/sendPhoto`, { method: "POST", body: form, redirect: "manual", signal: AbortSignal.timeout(CHANNEL_SEND_TIMEOUT_MS) });
+    } else if (channel === "telegram" && opts.voice) {
+      const form = new FormData();
+      form.set("chat_id", own ? own[2]! : to);
+      form.set("voice", new Blob([Uint8Array.from(atob(opts.voice.base64), (char) => char.charCodeAt(0))], { type: "audio/mpeg" }), opts.voice.filename);
+      resp = await chatFetch(`https://api.telegram.org/bot${cred}/sendVoice`, { method: "POST", body: form, redirect: "manual", signal: AbortSignal.timeout(CHANNEL_SEND_TIMEOUT_MS) });
     } else if (channel === "telegram") {
       // `to` is the chat id the message came from, not a username.
       resp = await chatFetch(`https://api.telegram.org/bot${cred}/sendMessage`, {
@@ -1474,11 +1479,12 @@ app.post("/internal/notify", async (c) => {
     /** Optional catalogue kind (D18.M1.1). Unknown kinds are refused before any claim or egress. */
     kind?: string;
     photo?: { base64?: unknown; filename?: unknown };
+    voice?: { base64?: unknown; filename?: unknown };
   };
   try {
     const raw = await readBoundedRequestText(c.req.raw, MAX_NOTIFY_PHOTO_BYTES);
     const parsed: unknown = JSON.parse(raw);
-    if (raw.length > MAX_NOTIFY_REQUEST_BYTES && !(parsed as { photo?: unknown } | null)?.photo) throw new RequestBodyTooLargeError();
+    if (raw.length > MAX_NOTIFY_REQUEST_BYTES && !(parsed as { photo?: unknown } | null)?.photo && !(parsed as { voice?: unknown } | null)?.voice) throw new RequestBodyTooLargeError();
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("invalid_request_body");
     body = parsed as typeof body;
   } catch (error) {
@@ -1632,6 +1638,7 @@ app.post("/internal/notify", async (c) => {
         message: String(body.message ?? body.body ?? ""),
         ...(body.actions ? { actions: body.actions } : {}),
         ...(typeof body.photo?.base64 === "string" && typeof body.photo.filename === "string" ? { photo: { base64: body.photo.base64, filename: body.photo.filename } } : {}),
+        ...(typeof body.voice?.base64 === "string" && typeof body.voice.filename === "string" ? { voice: { base64: body.voice.base64, filename: body.voice.filename } } : {}),
         ...(typeof body.installation_id === "string" ? { installationId: body.installation_id } : {}),
         ...(typeof body.provider_connection_id === "string" ? { providerConnectionId: body.provider_connection_id } : {}),
         ...(typeof body.thread_ts === "string" && /^\d{1,20}\.\d{1,10}$/.test(body.thread_ts) ? { threadTs: body.thread_ts } : {}),

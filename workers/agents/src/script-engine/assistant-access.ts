@@ -68,6 +68,7 @@ export const READ_SAFE_PREBUILT_OPS: ReadonlySet<string> = new Set([
   "ui.render",
   "image.generate",
   "image.view",
+  "audio.speak",
   "audio.transcribe",
   "model.ask",
   // web-search (bare op names — SSRF-guarded reads of the public web via the knowledge worker)

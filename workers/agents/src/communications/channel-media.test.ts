@@ -28,7 +28,7 @@ describe("pictures on channels", () => {
 describe("pictures the run made", () => {
   it("are sent with the reply even when the bot only talked about them, once each", () => {
     const answer = appendMadePictures("Here's a red panda!", ["images/a.png"]);
-    expect(splitChannelReply(answer)).toEqual({ text: "Here's a red panda!", pictures: [{ path: "images/a.png", caption: "" }] });
+    expect(splitChannelReply(answer)).toEqual({ text: "Here's a red panda!", pictures: [{ path: "images/a.png", caption: "" }], sounds: [] });
     expect(appendMadePictures(answer, ["/workspace/images/a.png"])).toBe(answer);
   });
 });
@@ -45,5 +45,10 @@ describe("voice notes and files on channels", () => {
     expect(filesNote([], ["inbox/b.ogg"], 0)).toContain("could not be turned into text");
     expect(filesNote([], [], 0)).toBe("");
     expect(filesNote(["inbox/b.ogg"], [], 0, true)).toContain("skill read incoming-media");
+  });
+
+  it("carries a voice message the bot made to the chat and to the channel", () => {
+    const reply = splitChannelReply(appendMadePictures("Here it is.", [], ["outbox/a.mp3"]));
+    expect(reply).toMatchObject({ text: "Here it is.", sounds: ["outbox/a.mp3"], pictures: [] });
   });
 });

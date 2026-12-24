@@ -1050,6 +1050,9 @@ export interface ScriptEngineEnv {
   transcribeAudio?: (bytes: Uint8Array, mimeType: string) => Promise<{ ok: true; text: string } | { ok: false; reason: string }>;
   /** Files of the pictures this run made, so its answer can show them. */
   madePictures?: string[];
+  /** Voice messages this run made, delivered with its answer. */
+  madeSounds?: string[];
+  speak?: (text: string) => Promise<ArrayBuffer>;
   /** Test-only Decisions adapter, consumed only by the host goal-evidence verifier. It must not
    * influence planning, routing, or any other system decision. */
   testGoalVerificationDecision?: import("@naelao/agent-sdk").FastDecisionGateway;

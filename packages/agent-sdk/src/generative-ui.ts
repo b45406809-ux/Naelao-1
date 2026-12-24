@@ -11,7 +11,7 @@
 //
 // Live runs stream the same renders as AG-UI CUSTOM events named "naelao.ui" (see ag-ui.ts).
 
-export const UI_COMPONENTS = ["table", "chart", "form", "progress", "diff", "file", "metrics", "image"] as const;
+export const UI_COMPONENTS = ["table", "chart", "form", "progress", "diff", "file", "metrics", "image", "audio"] as const;
 export type UiComponent = (typeof UI_COMPONENTS)[number];
 
 export type UiCell = string | number | boolean | null;
@@ -24,6 +24,8 @@ export interface DiffProps { path?: string; before: string; after: string }
 export interface FileProps { name: string; path?: string; url?: string; size?: number; mime?: string }
 /** A picture from the bot's own files. Only a workspace path: a model-chosen web address could leak what the bot has read. */
 export interface ImageProps { path: string; alt?: string; title?: string }
+/** A sound from the bot's own files, played where it is shown. */
+export interface AudioProps { path: string; title?: string }
 export interface MetricsProps { title?: string; items: Array<{ label: string; value: string | number; delta?: string }> }
 
 export type UiRender =
@@ -34,7 +36,8 @@ export type UiRender =
   | { component: "diff"; props: DiffProps }
   | { component: "file"; props: FileProps }
   | { component: "metrics"; props: MetricsProps }
-  | { component: "image"; props: ImageProps };
+  | { component: "image"; props: ImageProps }
+  | { component: "audio"; props: AudioProps };
 
 export const UI_RENDER_MAX_BYTES = 64 * 1024;
 export const UI_BLOCK_LANGUAGE = "naelao-ui";
@@ -91,6 +94,9 @@ function check(component: UiComponent, p: Record<string, unknown>): string | nul
       if (p.size !== undefined && (typeof p.size !== "number" || !Number.isFinite(p.size) || p.size < 0)) return "file size must be a number of bytes";
       return null;
     }
+    case "audio":
+      if (!str(p.path, 1000) || !/^(?!\/\/)\/?[^:?#\\]+\.(mp3|m4a|ogg|wav)$/i.test(p.path) || p.path.split("/").includes("..")) return "audio needs the path of a mp3, m4a, ogg or wav file in your files";
+      return optStr(p.title) ? null : "audio title must be short text";
     case "image": {
       if (!str(p.path, 1000) || !/^(?!\/\/)\/?[^:?#\\]+\.(png|jpe?g|gif|webp|svg)$/i.test(p.path) || p.path.split("/").includes("..")) return "image needs the path of a png, jpg, gif, webp or svg file in your files";
       return optStr(p.alt, 300) && optStr(p.title) ? null : "image alt and title must be short text";

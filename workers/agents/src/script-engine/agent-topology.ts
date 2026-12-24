@@ -59,6 +59,7 @@ const PLANNER_OPERATIONS = new Set([
   "ui.render",
   "image.generate",
   "image.view",
+  "audio.speak",
   "audio.transcribe",
   "model.ask",
 ]);
