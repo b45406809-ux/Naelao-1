@@ -1210,8 +1210,10 @@ no bot on staging can reply. The spend ledger records $1.94 of the $2.00 test bu
 raises the key limit and allows more test spend; first rerun the create-and-read file check in a fresh project.
 Model-free work continues.
 
-Next: P24.09 other rows (compute, delivery), P24.08 session isolation, P24.5, P24.8/9, P24.18, P24.20; D10.8.6/9/10;
-D04.W9 (D04.W6 staging check needs a model); D03.W7/W8.
+Next, open: P24.09b compute and 09e delivery checks; P24.08 cancel/approval/stream scope tests; P24.10-12 project
+workflows, schedules and billing; P24.19 staged switches; P24.20 five-client end-to-end; D10.8.6b settle, D10.8.9/10;
+D04.W9 virtualized list (paging is built); D04.W6 staging check (needs a model).
+Already built (listed as open before): D03.W7 copy lint, D03.W8 bot delete and restore, P24.18 archive/restore.
 Blocked: D03.W3, making existing public bots private needs owner approval (changes existing data).
 
 ## Paused task — QA plan and D-048 provider reasoning metadata fix

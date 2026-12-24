@@ -37,6 +37,17 @@ describe("P24.03 shared Projects", () => {
     expect(saved.status).toBe(201);
     const recalled = await (await space.fetch(new Request(`${facts}?q=&list=true&limit=8&role_rank=0&shared_run=1`))).json() as { data: Array<{ attribute: string }> };
     expect(recalled.data.map((fact) => fact.attribute)).toEqual(["PELICAN"]);
+
+    // P24.09d isolation: the same note name in a second Project stays there, and in neither does it reach the other.
+    const birch = await (await create({ ...input, title: "Birch", idempotency_key: "k2" })).json() as { id: string };
+    const birchFacts = `https://space/projects/${birch.id}/memory/facts`;
+    await space.fetch(new Request(`${birchFacts}?role_rank=0&shared_run=1`, { method: "POST", body: JSON.stringify({ entity: "code word", relation: "note", attribute: "HERON" }) }));
+    for (const [url, only] of [[facts, "PELICAN"], [birchFacts, "HERON"]] as const) {
+      for (const query of ["q=&list=true", "q=code+word"]) {
+        const found = await (await space.fetch(new Request(`${url}?${query}&limit=8&role_rank=0&shared_run=1`))).json() as { data: Array<{ attribute: string }> };
+        expect(found.data.map((fact) => fact.attribute)).toEqual([only]);
+      }
+    }
     expect((await space.fetch(new Request(`${facts}/anything`, { method: "DELETE" }))).status).toBe(404);
     expect((await space.fetch(new Request(`https://space/projects/${made.id}/learnings?viewer_id=u1`))).status).toBe(404);
   });
