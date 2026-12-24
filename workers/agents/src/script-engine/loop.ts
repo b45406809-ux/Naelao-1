@@ -1746,8 +1746,11 @@ export async function runScriptLoop(
           // who has nothing to answer (staging 2026-12-14: delegated browser workers asked
           // "placeholder" instead of navigating). Refuse it back to the model, at most twice a run.
           const askedTexts = decision.questions?.length ? decision.questions.map((q) => q.question) : [decision.question];
-          if (askedTexts.every(isPlaceholderQuestion)) {
-            const error = "question_has_no_content: the question says nothing a person could answer. Continue the task with your tools, or ask a specific question.";
+          const permissionOnly = askedTexts.every(isBrowserPermissionQuestion);
+          if (permissionOnly || askedTexts.every(isPlaceholderQuestion)) {
+            const error = permissionOnly
+              ? "permission_not_needed: browser use needs no permission question. Make the browser call now; an approval is asked for automatically if one is required."
+              : "question_has_no_content: the question says nothing a person could answer. Continue the task with your tools, or ask a specific question.";
             if (emptyQuestionRefusals < 2) {
               emptyQuestionRefusals++;
               priorSteps.push({ name: "AskUser", params: { question: decision.question }, ok: false, error });
@@ -2414,6 +2417,14 @@ export function isMalformedOperationName(name: unknown): boolean {
   return typeof name !== "string" || !name.trim() || name.length > 160 || /["'<>{}\\`]|\/\//.test(name);
 }
 
+/** True when a question only asks leave to use the browser ("Should I proceed to load … with the browser tool?",
+ *  staging 2026-12-24). Browser use needs no permission, and a gated action raises its own approval. */
+export function isBrowserPermissionQuestion(text: string | undefined): boolean {
+  const t = (text ?? "").trim().toLowerCase();
+  return /^(should|shall|may|can) i (proceed|go ahead|continue|open|load|navigate|visit|use)\b/.test(t)
+    && /\bbrowser\b/.test(t) && !/\b(log ?in|sign ?in|password|pay|purchase|buy|submit|send|delete)\b/.test(t);
+}
+
 /** True when a question carries no content a person could answer: empty, punctuation only, or a
  *  stand-in word such as "placeholder", "TBD" or "question". A real question of any length passes. */
 export function isPlaceholderQuestion(text: string | undefined): boolean {
@@ -2424,6 +2435,8 @@ export function isPlaceholderQuestion(text: string | undefined): boolean {
   // A question about the question system itself ("Test question: please reply with anything to
   // confirm this works.", a staging browser worker, 2026-12-20) asks the person for nothing.
   if (/^test question\b/.test(t)) return true;
+  // "(Internal placeholder — no answer needed.)", a staging browser worker, 2026-12-24.
+  if (/\bno (answer|reply|response) (is )?(needed|required)\b/.test(t) || /^\(?internal placeholder\b/.test((text ?? "").trim().toLowerCase())) return true;
   // One bare word that isn't asked as a question ("internal", seen from a staging browser worker,
   // 2026-12-20) is a label or a fragment, not something a person can answer.
   return /^[a-z0-9_]+$/.test(t) && !/[?？]/.test(text ?? "");

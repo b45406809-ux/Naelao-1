@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { isPlaceholderQuestion, runScriptLoop } from "./loop.js";
+import { isBrowserPermissionQuestion, isPlaceholderQuestion, runScriptLoop } from "./loop.js";
 
 // Staging 2026-12-14: delegated browser workers parked their runs on questions whose whole text was
 // "placeholder", so the person was asked nothing and the page was never opened.
@@ -67,5 +67,15 @@ describe("placeholder questions", () => {
     await runScriptLoop({ hitlGateway: { requestApproval: vi.fn(), requestQuestion } } as never, surface() as never, reasoner as never, [], { goal: "x", maxSteps: 5 });
     expect(requestQuestion).toHaveBeenCalledTimes(1);
     expect(requestQuestion.mock.calls[0]?.[0]).toMatchObject({ question: "Which date?" });
+  });
+});
+
+describe("questions that only ask leave to use the browser", () => {
+  it("catches the staging ones and keeps real questions", () => {
+    expect(isPlaceholderQuestion("(Internal placeholder — no answer needed.)")).toBe(true);
+    expect(isBrowserPermissionQuestion("Should I proceed to load the homepage at https://agentusecases.ai with the browser tool?")).toBe(true);
+    for (const text of ["Which account should I use to log in?", "Should I proceed to submit the order in the browser?", "Which browser do you use?"]) {
+      expect(isBrowserPermissionQuestion(text), text).toBe(false);
+    }
   });
 });

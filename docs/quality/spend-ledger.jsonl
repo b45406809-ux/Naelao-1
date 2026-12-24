@@ -259,3 +259,5 @@
 {"type":"reservation","id":"p24-12-funding-live1-2026-12-25","date":"2026-12-25T00:40:00Z","estimated_usd":0.02,"model":"openrouter/z-ai/glm-5.3-flash","purpose":"P24.12 shared funding, one tiny reply on staging","provider":"openrouter"}
 {"type":"settlement","id":"d14-m42-browse-live1-2026-12-25","date":"2026-12-25T01:05:00Z","actual_usd":0.05,"note":"estimate: five staging browse/fetch runs; one 429 before any model call; over the 0.03 reservation"}
 {"type":"settlement","id":"p24-12-funding-live1-2026-12-25","date":"2026-12-25T01:20:00Z","actual_usd":0.02,"note":"estimate: nine tiny glm-5.3-flash replies on staging"}
+{"type":"reservation","id":"d08-browser-helper-live1-2026-12-25","date":"2026-12-25T02:00:00Z","estimated_usd":0.03,"model":"openrouter/z-ai/glm-5.3-flash","purpose":"browser helper opens one page on staging","provider":"openrouter"}
+{"type":"settlement","id":"d08-browser-helper-live1-2026-12-25","date":"2026-12-25T02:20:00Z","actual_usd":0.02,"note":"estimate: one delegated browser run on glm-5.3-flash"}
