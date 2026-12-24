@@ -10,6 +10,11 @@ export function providerForModel(model: string): string {
  *  Deliberately silent for the Space Assistant and for the person typing: labelling every bubble
  *  in an ordinary two-party chat is clutter. The case this exists for is a thread where a named
  *  project agent has also spoken — there, "who said this" is real information. */
+/** `[reply_to:12]` and `[handled:12]` tell a chat app which message to tag; people never need to see them. */
+export function hideReplyMarks(text: string): string {
+  return text.replace(/[ \t]*\[(?:reply_to|handled):\s*\d{1,20}\]/g, "").trimEnd();
+}
+
 export function authorLabel(m: Message, names?: Record<string, string>): string | null {
   // A shared project's reply records which bot wrote it; bots can share one agent id.
   const botName = (m.metadata as { bot_name?: unknown } | undefined)?.bot_name;

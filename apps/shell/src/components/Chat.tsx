@@ -134,7 +134,7 @@ import { PersistedActivitySequence } from "./chat/PersistedActivitySequence";
 import { ChatMessageList } from "./chat/ChatMessageList";
 import { ChatComposerFrame } from "./chat/ChatComposerFrame";
 import { GroupMemberBar } from "./chat/GroupMemberBar";
-import { authorLabel, consultThreadSummary, messagePreview, providerForModel } from "./chat/chat-message-helpers";
+import { authorLabel, hideReplyMarks, consultThreadSummary, messagePreview, providerForModel } from "./chat/chat-message-helpers";
 import { isWorkspaceTab, renderUserMessage, workspaceTabIcon, type WorkspaceTab } from "./chat/chat-workspace-tabs";
 import { BILLING_ERROR_CODES, POLL_INTERVAL_MS, STALL_TIMEOUT_MS, nextPollDeadline } from "@/lib/run-poll-progress";
 
@@ -1766,7 +1766,9 @@ export function Chat({
   // drew, belong together: rendered as two adjacent left-aligned bubbles they read as one speaker
   // asking and then answering their own question. groupDelegations pairs them; `delegationReplyIds`
   // is what stops the reply ALSO rendering as its own bubble below the card.
-  const visibleMessages = messages.filter((m) => m.role !== "system" && m.role !== "tool");
+  // A chat app's live updates were for that app; its reply marks are internal.
+  const visibleMessages = messages.filter((m) => m.role !== "system" && m.role !== "tool" && !(m.metadata as { channel_update?: boolean } | undefined)?.channel_update)
+    .map((m) => { const content = hideReplyMarks(m.content); return content === m.content ? m : { ...m, content }; });
   const earlierButton = chatSessionId && messages.length >= MESSAGE_PAGE && historyStart !== chatSessionId ? (
     <button type="button" className="secondary" style={{ alignSelf: "center" }} disabled={loadingEarlier} onClick={async () => {
       const sid = chatSessionId, first = messages[0]!.id;

@@ -1,5 +1,6 @@
 import { connect } from "cloudflare:sockets";
 import { ChannelTurns, readReplyMarks } from "../communications/channel-turns.js";
+import { channelProgressReporter, signChannelUpdates, verifiedChannelUpdates } from "../communications/channel-progress.js";
 import { picturesNote, saveInboundPictures, splitChannelReply, appendMadePictures } from "../communications/channel-media.js";
 import { readBinaryFile, writeBinaryFile } from "../script-engine/prebuilt/r2-workspace.js";
 import { base64Of } from "../shared/openrouter-media.js";
@@ -9379,7 +9380,17 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const maxTokensFromContext = body.context?.["max_tokens"];
       const deadlineMsFromContext = body.context?.["deadline_ms"];
       const longRunning = body.context?.["long_running"] === true;
+      // Live updates go to the chat app as messages of their own; they are kept in the history, so a reply to one is understood.
+      const channelUpdates = sessionId ? await verifiedChannelUpdates(this.env.PLATFORM_SECRET, tenantId, sessionId, (body as { channelUpdates?: unknown }).channelUpdates) : undefined;
       const onProgress = this.composeProgressReporters([
+        channelUpdates && userId ? channelProgressReporter((text, index) => this.keepAlive((async () => {
+          await this.sendChannelText({ tenantId, spaceId, channel: channelUpdates.channel, to: channelUpdates.to, text, notificationId: `channel-update:${runId}:${index}`,
+            ...(channelUpdates.threadId ? { threadId: channelUpdates.threadId } : {}) });
+          await withTrace(this.env.SPACES_WORKER, { traceId: generateTraceId() }).fetch(await signInternalRequest(new Request(`http://spaces/spaces/${spaceId}/sessions/${sessionId}/messages`, {
+            method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+            body: JSON.stringify({ role: "assistant", content: text, agent_id: agentId, client_message_id: `channel-update:${runId}:${index}`, metadata: { channel_update: true } }),
+          }), this.env.PLATFORM_SECRET));
+        })().catch((error) => console.error("[channels] update not sent:", error instanceof Error ? error.message : String(error))))) : undefined,
         // sessionId is what makes this run findable again from a tab that was never open for it.
         this.buildLiveProgressReporter(runId, sessionId),
         this.buildSubAgentProgressReporter(body.context),
@@ -10457,11 +10468,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     try { return await work; } finally { clearInterval(timer); }
   }
 
-  private async runChannelPlanner(input: { tenantId: string; spaceId: string; sessionId: string; userId: string; projectId?: string | undefined; model?: string | undefined; goal: string }): Promise<{ output: string; status: number }> {
+  private async runChannelPlanner(input: { tenantId: string; spaceId: string; sessionId: string; userId: string; projectId?: string | undefined; model?: string | undefined; goal: string; updates?: { channel: "telegram"; to: string; threadId?: string } }): Promise<{ output: string; status: number }> {
     return this.stayAwake(this.askChannelPlanner(input));
   }
 
-  private async askChannelPlanner(input: { tenantId: string; spaceId: string; sessionId: string; userId: string; projectId?: string | undefined; model?: string | undefined; goal: string }): Promise<{ output: string; status: number }> {
+  private async askChannelPlanner(input: { tenantId: string; spaceId: string; sessionId: string; userId: string; projectId?: string | undefined; model?: string | undefined; goal: string; updates?: { channel: "telegram"; to: string; threadId?: string } }): Promise<{ output: string; status: number }> {
     const response = await this.env.AGENTS_WORKER!.fetch(await signInternalRequest(new Request(
       `http://agents-worker/spaces/${encodeURIComponent(input.spaceId)}/sessions/${encodeURIComponent(input.sessionId)}/agent/run`,
       { method: "POST", headers: {
@@ -10469,7 +10480,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           "x-naelao-tenant-id": input.tenantId, "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, input.tenantId),
           "x-naelao-user-id": input.userId, "x-naelao-role": "product_end_user",
         },
-        body: JSON.stringify({ goal: input.goal, ...(input.projectId ? { project_id: input.projectId } : {}), ...(input.model ? { model: input.model } : {}) }),
+        body: JSON.stringify({ goal: input.goal, ...(input.projectId ? { project_id: input.projectId } : {}), ...(input.model ? { model: input.model } : {}),
+          ...(input.updates ? { channel_updates: await signChannelUpdates(this.env.PLATFORM_SECRET, input.tenantId, input.sessionId, input.updates) } : {}) }),
       },
     ), this.env.PLATFORM_SECRET));
     if (!response.ok) return { output: "", status: response.status };
@@ -10799,6 +10811,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           if (!await memberRouteStillCurrent()) return;
           const source = await this.ctx.storage.get<{ id: string; at: number }>(`handoff-source:${sessionId}`);
           const run = await this.runChannelPlanner({ tenantId, spaceId, sessionId, userId: verifiedChannelMemberId!, projectId, model: body.model,
+            ...(norm.channel === "telegram" ? { updates: { channel: "telegram" as const, to: norm.recipient_id ?? norm.channel_user_id,
+              ...(norm.thread_id && /^\d{1,20}$/.test(norm.thread_id) ? { threadId: norm.thread_id } : {}) } } : {}),
             goal: `The person sent this on ${norm.channel}: ${norm.text.slice(0, 8_000)}\n\nYour final answer is delivered to them there exactly as written. Write only the reply to them, and do not send it with a tool.`
               + context + picturesNote(pictures) + (source && Date.now() - source.at < 86_400_000 ? handoffFollowUp(source.id) : "") });
           const marks = readReplyMarks(run.output);
