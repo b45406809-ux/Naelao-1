@@ -1205,13 +1205,10 @@ tagged message, reading a picture.
 Deployed, not checked on staging: a project bot granted files can create one (P24.09a, dc519a114).
 Not confirmed by the owner: sent pictures showing in web chat, quote and italic formatting.
 
-Blocked: live model checks — the staging OpenRouter key has used its whole $3.00 limit (403 "Key limit exceeded"), so
-no bot on staging can reply. The spend ledger records $1.94 of the $2.00 test budget (estimates). Resume when the owner
-raises the key limit and allows more test spend; first rerun the create-and-read file check in a fresh project.
-Model-free work continues.
-Resumed 2026-12-24: the owner added $1.00 to the key and allowed up to $1.00 more test spend, so the test budget is
-now $3.00 (recorded so far $1.94, estimates).
-
+Live checks resumed 2026-12-24: the owner added $1.00 to the key and allowed up to $1.00 more test spend (budget now
+$3.00). Checked on staging: a project bot creates a file and reads it back; a question it cannot ask goes into its
+reply, with no notification. P24.09e also covered by tests: no request is parked for a project reply, and the bot's
+activity log carries none of the Project's words.
 Next, open: P24.09b compute and 09e delivery checks; P24.08 cancel/approval/stream scope tests; P24.10-12 project
 workflows, schedules and billing; P24.19 staged switches; P24.20 five-client end-to-end; D10.8.6b settle, D10.8.9/10;
 D04.W9 virtualized list (paging is built); D04.W6 staging check (needs a model).
