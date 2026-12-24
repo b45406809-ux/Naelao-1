@@ -44,5 +44,6 @@ describe("voice notes and files on channels", () => {
     expect(filesNote(["inbox/a.pdf"], [], 1)).toContain("inbox/a.pdf");
     expect(filesNote([], ["inbox/b.ogg"], 0)).toContain("could not be turned into text");
     expect(filesNote([], [], 0)).toBe("");
+    expect(filesNote(["inbox/b.ogg"], [], 0, true)).toContain("skill read incoming-media");
   });
 });

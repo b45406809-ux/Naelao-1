@@ -5346,6 +5346,9 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
 - *Tests*: T0 a voice note reaches the run as words and is billed once; T0 a bot's own saved command handles a file;
   T2 send a voice note on Telegram and get an answer.
 
+**Own handling (built 2026-12-24).** A skill named `incoming-media` in the Space replaces the default handling: voice is not
+transcribed first, files are saved as sent, and the channel run is told to read the skill and follow it.
+
 **D12.M6.1 Pictures and files in every chat** (owner, 2026-12-23)
 - *Contract*: a bot can make pictures, show pictures and files it has, and read ones it is sent, in the app and on
   channels. If the chosen model can do it itself (accepts or produces images), use the model; if not, the bot uses a tool

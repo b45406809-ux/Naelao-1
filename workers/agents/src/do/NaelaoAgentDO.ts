@@ -1,7 +1,7 @@
 import { connect } from "cloudflare:sockets";
 import { ChannelTurns, readReplyMarks } from "../communications/channel-turns.js";
 import { channelProgressReporter, signChannelUpdates, verifiedChannelUpdates } from "../communications/channel-progress.js";
-import { picturesNote, messageWithPictures, saveInboundPictures, splitChannelReply, appendMadePictures, saveInboundFiles, messageWithVoice, filesNote } from "../communications/channel-media.js";
+import { picturesNote, messageWithPictures, saveInboundPictures, splitChannelReply, appendMadePictures, saveInboundFiles, messageWithVoice, filesNote, INCOMING_MEDIA_SKILL } from "../communications/channel-media.js";
 import { transcribeDictation } from "../voice/dictation-stt.js";
 import { readBinaryFile, writeBinaryFile } from "../script-engine/prebuilt/r2-workspace.js";
 import { base64Of } from "../shared/openrouter-media.js";
@@ -10551,7 +10551,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   /** Saves what else came with a channel message and turns its voice notes and audio into words, billed as dictation. */
   private async saveChannelFiles(input: { tenantId: string; spaceId: string; userId: string; projectId?: string | undefined; taskId: string; channel: string }):
-    Promise<{ paths: string[]; heard: string[]; unheard: string[] }> {
+    Promise<{ paths: string[]; heard: string[]; unheard: string[]; ownSkill: boolean }> {
     const bucket = this.env.SCRIPTS_R2!;
     let env: ScriptEngineEnv | null = null;
     const files = await saveInboundFiles({ db: this.env.PLATFORM_DB!, tenantId: input.tenantId, spaceId: input.spaceId, taskId: input.taskId },
@@ -10561,9 +10561,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if (!env) throw new Error("workspace_unavailable");
         await writeBinaryFile({ env } as import("../script-engine/prebuilt/index.js").PrebuiltOpContext, path, file.bytes, file.mimeType);
       });
-    const result = { paths: [] as string[], heard: [] as string[], unheard: [] as string[] };
+    // Their own skill takes over from the default handling: the bot gets the files as sent and follows it.
+    const ownSkill = Boolean(await new SkillLibrary(bucket, input.spaceId).readMetadata(INCOMING_MEDIA_SKILL).catch(() => null));
+    const result = { paths: [] as string[], heard: [] as string[], unheard: [] as string[], ownSkill };
     if (!files.length) return result;
-    const audio = files.filter((file) => file.mimeType.startsWith("audio/"));
+    const audio = ownSkill ? [] : files.filter((file) => file.mimeType.startsWith("audio/"));
     result.paths = files.filter((file) => !audio.includes(file)).map((file) => file.path);
     if (!audio.length) return result;
     for (const [index, file] of audio.entries()) {
@@ -10940,7 +10942,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const pictures = this.env.PLATFORM_DB && this.env.SCRIPTS_R2 ? await this.saveChannelPictures({ tenantId, spaceId, userId: verifiedChannelMemberId!, projectId, taskId: norm.external_id })
           .catch((error) => { console.error("[channels] pictures not saved:", error instanceof Error ? error.message : String(error)); return []; }) : [];
         const sent = this.env.PLATFORM_DB && this.env.SCRIPTS_R2 ? await this.saveChannelFiles({ tenantId, spaceId, userId: verifiedChannelMemberId!, projectId, taskId: norm.external_id, channel: norm.channel })
-          .catch((error) => { console.error("[channels] files not saved:", error instanceof Error ? error.message : String(error)); return { paths: [], heard: [], unheard: [] }; }) : { paths: [], heard: [], unheard: [] };
+          .catch((error) => { console.error("[channels] files not saved:", error instanceof Error ? error.message : String(error)); return { paths: [], heard: [], unheard: [], ownSkill: false }; }) : { paths: [], heard: [], unheard: [], ownSkill: false };
         const words = messageWithVoice(norm.text, sent.heard);
         if (!await memberRouteStillCurrent()) return;
         const saved = await this.appendChannelMessage({ tenantId, spaceId, sessionId, userId: verifiedChannelMemberId!, role: "user", content: messageWithPictures(words, pictures) || "(sent a file)", clientMessageId: `${norm.channel}:${norm.external_id}` });
@@ -10963,7 +10965,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             ...(norm.channel === "telegram" ? { updates: { channel: "telegram" as const, to: norm.recipient_id ?? norm.channel_user_id,
               ...(norm.thread_id && /^\d{1,20}$/.test(norm.thread_id) ? { threadId: norm.thread_id } : {}) } } : {}),
             goal: `The person sent this on ${norm.channel}: ${words.slice(0, 8_000)}\n\nYour final answer is delivered to them there exactly as written. Write only the reply to them, and do not send it with a tool.`
-              + context + picturesNote(pictures) + filesNote(sent.paths, sent.unheard, sent.heard.length) + (source && Date.now() - source.at < 86_400_000 ? handoffFollowUp(source.id) : "") });
+              + context + picturesNote(pictures) + filesNote(sent.paths, sent.unheard, sent.heard.length, sent.ownSkill && sent.paths.length + pictures.length > 0) + (source && Date.now() - source.at < 86_400_000 ? handoffFollowUp(source.id) : "") });
           const marks = readReplyMarks(run.output);
           this.channelTurns.handled(sessionId, marks.handled);
           const reply = marks.text && moderateOutboundText(marks.text).allowed
@@ -10980,7 +10982,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             notificationId: await nextNotificationId(), ...(replyTo && norm.channel === "telegram" ? { replyTo } : {}),
             ...(norm.thread_id && /^\d{1,20}$/.test(norm.thread_id) ? { threadId: norm.thread_id } : {}) });
         };
-        if (norm.channel === "telegram") await this.channelTurns.submit(sessionId, { id: messageId, text: (words || "(sent a file)") + picturesNote(pictures) + filesNote(sent.paths, sent.unheard, sent.heard.length), run: answer });
+        if (norm.channel === "telegram") await this.channelTurns.submit(sessionId, { id: messageId, text: (words || "(sent a file)") + picturesNote(pictures) + filesNote(sent.paths, sent.unheard, sent.heard.length, sent.ownSkill && sent.paths.length + pictures.length > 0), run: answer });
         else await answer(false);
       })().catch(error => console.error(`[channels] internal planner dispatch failed channel=${norm.channel}:`, error instanceof Error ? error.message : String(error))));
       return Response.json({ session_id: sessionId, queued: true, internal: true });

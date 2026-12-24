@@ -96,10 +96,14 @@ export async function saveInboundFiles(
 export const messageWithVoice = (words: string, transcripts: readonly string[]): string =>
   [words, ...transcripts.map((heard) => `🎤 ${heard.trim()}`)].filter(Boolean).join("\n");
 
-export function filesNote(paths: readonly string[], unheard: readonly string[], heard: number): string {
+/** A skill of this name, saved by the person, replaces the default handling of what they send. */
+export const INCOMING_MEDIA_SKILL = "incoming-media";
+
+export function filesNote(paths: readonly string[], unheard: readonly string[], heard: number, ownSkill = false): string {
   const lines: string[] = [];
   if (heard) lines.push("The 🎤 lines are what they said aloud, turned into text by a machine that can mishear. Answer it like a typed message.");
   if (unheard.length) lines.push(`Their voice message is saved in your files as ${unheard.join(", ")}, but it could not be turned into text. Say so plainly, or try another way with your tools.`);
   if (paths.length) lines.push(`They sent ${paths.length === 1 ? "a file" : "files"}, saved in your files: ${paths.join(", ")}.`);
+  if (ownSkill) lines.push(`This Space has its own skill for what people send. Run \`skill read ${INCOMING_MEDIA_SKILL}\` and follow it.`);
   return lines.length ? `\n\n${lines.join("\n")}` : "";
 }
