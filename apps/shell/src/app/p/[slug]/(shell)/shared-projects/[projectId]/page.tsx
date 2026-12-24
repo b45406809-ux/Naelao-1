@@ -6,6 +6,7 @@ import * as React from "react";
 import { useParams } from "next/navigation";
 import { Chat } from "@/components/Chat";
 import { ChatCanvas } from "@/components/live/ChatCanvas";
+import { ProjectSchedulesCard } from "../ProjectSchedulesCard";
 import { listProjects } from "@/lib/api";
 import { botColor, initialOf } from "@/lib/bot-color";
 import { useProductAuth } from "@/lib/auth-provider";
@@ -72,6 +73,8 @@ export default function SharedProjectChatPage() {
               <span style={{ background: botColor(bot.principal_id).hex }}>{initialOf(nameOf(bot.principal_id))}</span>
               <div><strong>{nameOf(bot.principal_id)}</strong><small>{bot.role === "lead" ? "Lead bot" : "Bot"}</small></div>
             </div>)}
+            <p className="lp-cv-eyebrow">Schedules</p>
+            <ProjectSchedulesCard spaceId={activeSpaceId} session={creds} projectId={project.id} threadId={project.thread_id} viewerId={creds.endUserId} />
           </div> },
         }}
         renderTab={() => <p className="lp-cv-note">Not available in projects yet.</p>}

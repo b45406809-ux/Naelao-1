@@ -40,3 +40,13 @@ export const listConvertibleGroups = (spaceId: string, session: SessionCredentia
   apiFetch<{ data: ConvertibleGroup[] }>(`/v1/spaces/${encodeURIComponent(spaceId)}/group-conversion-preview`, { session, cache: "no-store" });
 export const convertGroupToProject = (spaceId: string, session: SessionCredentials, threadId: string) =>
   post<{ id: string }>(`/v1/spaces/${encodeURIComponent(spaceId)}/group-conversion`, session, { thread_id: threadId });
+
+/** A message a member's schedule sends to the Project's bot, as that member, at set times. */
+export type SharedSchedule = { id: string; text: string; every_minutes: number | null; next_at: number | null; status: "active" | "paused" | "done"; reason: string | null; created_by: string };
+const schedules = (spaceId: string, projectId: string) => `${base(spaceId)}/${encodeURIComponent(projectId)}/schedules`;
+export const listSharedSchedules = (spaceId: string, session: SessionCredentials, projectId: string) =>
+  apiFetch<{ data: SharedSchedule[] }>(schedules(spaceId, projectId), { session, cache: "no-store" });
+export const createSharedSchedule = (spaceId: string, session: SessionCredentials, projectId: string, body: { text: string; every_minutes: number; thread_id: string }) =>
+  post<SharedSchedule>(schedules(spaceId, projectId), session, body);
+export const actOnSharedSchedule = (spaceId: string, session: SessionCredentials, projectId: string, id: string, action: "pause" | "resume" | "delete") =>
+  post(`${schedules(spaceId, projectId)}/${encodeURIComponent(id)}/${action}`, session, {});

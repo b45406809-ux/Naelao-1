@@ -746,3 +746,10 @@
   flex: 1 1 auto;
   min-height: 0;
 }
+
+/* Project schedules card. */
+.lp-cv-members form { display: flex; flex-wrap: wrap; gap: 8px; }
+.lp-cv-members textarea { flex: 1 1 100%; resize: vertical; padding: 8px 10px; border: 1px solid var(--lp-line, #e3e4e8); border-radius: 10px; font: inherit; background: transparent; color: inherit; }
+.lp-cv-members select, .lp-cv-members button { min-height: 32px; padding: 0 10px; border: 1px solid var(--lp-line, #e3e4e8); border-radius: 8px; background: transparent; color: inherit; font-size: 12px; cursor: pointer; }
+.lp-cv-members button:disabled { opacity: 0.5; cursor: default; }
+.lp-cv-member > div:has(+ button) { flex: 1; }
