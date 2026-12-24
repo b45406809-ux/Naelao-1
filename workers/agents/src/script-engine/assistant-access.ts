@@ -161,7 +161,9 @@ export function restrictAutonomousServiceApprovalPlan(
 // tell_session and say_in_project reach only the person's own sessions and projects, on their request; an
 // autonomous wake still asks.
 export const DEFAULT_TRUSTED_ACTIONS: readonly string[] = ["Bash", "Edit", "Write", "Delegate", "engine.plan_and_delegate_goal", "agent.spawn", "agent.send",
-  "project_journal.tell_session", "project_journal.say_in_project"];
+  "project_journal.tell_session", "project_journal.say_in_project",
+  // Browser use needs no approval (owner, 2026-12-24); a user opts back in via `ask_before_actions`, and autonomous wakes still ask.
+  ...["connections", "navigate", "observe", "click", "type", "select", "scroll", "press", "extract", "screenshot", "see", "reflex", "close"].map((operation) => "browser." + operation)];
 
 /**
  * Intersect the space-wide assistant policy with the verified acting caller's role

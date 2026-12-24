@@ -18,4 +18,8 @@ describe("media made through the shell", () => {
     expect(subject("naelao skill list | grep web && naelao tool help search")).toBe("Bash");
     expect(subject("naelao skill create mine | head")).toBe("Bash.platform_commands");
   });
+
+  it("reads command help without asking", () => {
+    expect(approvalSubjectForAction("Bash", { commands: "naelao help web-search" }).name).toBe("Bash");
+  });
 });

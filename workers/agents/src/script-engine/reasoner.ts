@@ -641,7 +641,7 @@ const SAY_PARAM = {
 const SHELL_LESS_TOOLS: Record<string, string> = { Remember: "memory.remember", Recall: "memory.recall", CreateFile: "Write", RunPython: "code.execute_python", Speak: "audio.speak",
   ListWorkflows: "workflow.extensions", RunWorkflow: "workflow.run" };
 
-export function decisionTools(_model: string | undefined, availableOperations?: readonly string[]): ToolSpec[] {
+export function decisionTools(_model: string | undefined, availableOperations?: readonly string[], projectWorkflows = false): ToolSpec[] {
   return [
     {
       name: "Bash",
@@ -774,9 +774,10 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
   ].filter((tool) => {
     const operation = SHELL_LESS_TOOLS[tool.name];
     // These have their own tools only for a run with no shell or coordination command to reach them through.
-    if (operation) // Speaking takes free text, so it gets a tool whenever there is no shell, coordination command or not.
+    // Speaking takes free text, and a shared Project's workflows must be run by the bot itself, so those
+    // get a tool whenever there is no shell, coordination command or not.
     if (operation) return Boolean(availableOperations?.includes(operation) && !availableOperations.includes("Bash")
-      && (tool.name === "Speak" || !availableOperations.includes("Naelao")));
+      && (tool.name === "Speak" || projectWorkflows && operation.startsWith("workflow.") || !availableOperations.includes("Naelao")));
     return tool.name === "AskUser" || !availableOperations
       || availableOperations.includes(tool.name === "Show" ? "ui.render" : tool.name === "Picture" ? "image.generate" : tool.name);
   });
@@ -1309,7 +1310,7 @@ export class GatewayReasoner implements Reasoner {
     const systemPrompt = this.systemPromptForRun ??= this.deps.manifest
       ? composeUniversalPrompt({ manifest: this.deps.manifest, planner: this.deps.planner === true, ...(this.deps.spaceContext ? { spaceContext: this.deps.spaceContext } : {}), protocol: DECISION_INSTRUCTIONS, ...(input.activeCatalog ? { activeCatalog: input.activeCatalog } : {}) })
       : composeSystemPrompt(this.deps.agentPrompt, this.deps.spaceContext, this.deps.founderDirectives, input.activeCatalog);
-    const tools = this.toolsForRun ??= decisionTools(queryModel, input.availableOperations);
+    const tools = this.toolsForRun ??= decisionTools(queryModel, input.availableOperations, input.projectWorkflows);
     const boundRequest = () => {
       const priorProviderTurn = priorProviderReplay?.message;
       const priorProviderToolResults = priorProviderReplay?.toolResults ?? [];

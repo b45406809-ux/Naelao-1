@@ -783,6 +783,11 @@ export class ScriptToolSurface {
     return [...this.ops.keys()].filter((name) => this.isPlannerVisible(name));
   }
 
+  /** True in a shared Project turn whose bot may run its own workflows; a helper it delegates to may not. */
+  projectWorkflows(): boolean {
+    return this.env.sharedProjectWorkflows === true;
+  }
+
   /** Compact zero-turn index. Fetches metadata and object names only, never code.ts bodies. */
   async activeCatalog(): Promise<string> {
     return this.activeCatalogCache ??= this.buildActiveCatalog();

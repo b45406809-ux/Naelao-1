@@ -1258,6 +1258,9 @@ Ruling: no separate Project install screen — the installation is the bot's own
 cannot give one Project an extension the bot lacks elsewhere. `group.write_file` adds files (never overwrites).
 Owner check (2026-12-24, Telegram): voice reply arrived and the Approve button worked. Fixed after it: a run resumed by an
 approval now sends its progress and answer back to the Telegram chat that started it (the answer used to stay in the web chat).
+Ruling: browser use is approved by default (owner, 2026-12-24) — `ask_before_actions` turns asking back on and autonomous wakes
+still ask — cost if wrong: a bot submits a website form nobody looked at. Command help and skill reads never ask.
+The shared-project workflow is installed and run by the bot itself (a helper has no Project access).
 
 Next, open: P24.08 visible queuing and fair scheduling (scope: removal closes every session route, tested; a Project reply
 parks no approval, offers no cancel or stream, and its messages are not broadcast); P24.10-12 project

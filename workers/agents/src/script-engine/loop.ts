@@ -75,7 +75,7 @@ const CURL_CREDENTIAL_FLAG = /(?:^|[\s;&|(])curl(?=\s)[^\n]*?(?:\s-[a-zA-Z]*u(?=
 const READ_ONLY_PLATFORM_WORDS = new Set(["fetch-md", "skill", "tool", "see", "lsp", "knowledge", "document", "attachment"]);
 
 /** Making the bot's own media, and reading what commands and skills there are, never needs a person's answer. */
-const QUIET_SHELL_OPS = /\b(?:naelao|avos)\s+(?:(?:op\s+)?(?:audio\.speak|audio\.transcribe|image\.generate|image\.view|model\.ask)|skills?\s+(?:list|read|search)|tool\s+(?:help|search))(?=[\s;&|)]|$)/g;
+const QUIET_SHELL_OPS = /\b(?:naelao|avos)\s+(?:(?:op\s+)?(?:audio\.speak|audio\.transcribe|image\.generate|image\.view|model\.ask)|skills?\s+(?:list|read|search)|tool\s+(?:help|search)|help)(?=[\s;&|)]|$)/g;
 /** `--params "$(cat file)"` only reads a file into an argument; it runs nothing the scan needs to see. */
 const PARAMS_FROM_FILE = /(--params[= ]+)"\$\(cat\s+[A-Za-z0-9_./-]+\)"/g;
 
@@ -507,6 +507,7 @@ export interface Reasoner {
     snapshot: ObserveSnapshot;
     candidates: FindCandidate[];
     availableOperations: string[];
+    projectWorkflows?: boolean;
     /**
      * The same operations as `availableOperations`, grouped by owning prebuilt script with that
      * script's own description — see ScriptToolSurface.availableOperationsGrouped's doc for why
@@ -1380,6 +1381,7 @@ export async function runScriptLoop(
         snapshot,
         candidates,
         availableOperations: tools.availableOperations(),
+        ...(tools.projectWorkflows?.() ? { projectWorkflows: true } : {}),
           operationGroups: tools.disclosureGroups(),
         activeCatalog: await tools.activeCatalog(),
         ...(opts.conversation ? { conversation: opts.conversation } : {}),
@@ -1631,6 +1633,7 @@ export async function runScriptLoop(
           snapshot,
           candidates,
           availableOperations: tools.availableOperations(),
+          ...(tools.projectWorkflows?.() ? { projectWorkflows: true } : {}),
           operationGroups: tools.disclosureGroups(),
           activeCatalog: await tools.activeCatalog(),
           ...(opts.conversation ? { conversation: opts.conversation } : {}),
@@ -2149,6 +2152,7 @@ export async function runScriptLoop(
             snapshot,
             candidates,
             availableOperations: tools.availableOperations(),
+            ...(tools.projectWorkflows?.() ? { projectWorkflows: true } : {}),
           operationGroups: tools.disclosureGroups(),
         activeCatalog: await tools.activeCatalog(),
             ...(opts.conversation ? { conversation: opts.conversation } : {}),
