@@ -24,12 +24,14 @@ export async function recheckPlatformModelPlan(input: {
   model: string;
   evidence: OpenRouterModelCandidate;
 }): Promise<boolean> {
-  try {
-    const response = await input.fetchBilling(new Request("http://billing-worker/internal/usage/llm-tokens/check", { headers: input.headers }));
-    if (!response.ok) return false;
-    const body = await response.json() as { plan_tier?: unknown };
-    return typeof body.plan_tier === "string" && platformModelAllowedForCurrentPlan(input.model, input.evidence, body.plan_tier);
-  } catch {
-    return false;
+  // Asked twice: one failed billing request used to end a working run as "model_not_in_plan".
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await input.fetchBilling(new Request("http://billing-worker/internal/usage/llm-tokens/check", { headers: input.headers }));
+      if (!response.ok) continue;
+      const body = await response.json() as { plan_tier?: unknown };
+      return typeof body.plan_tier === "string" && platformModelAllowedForCurrentPlan(input.model, input.evidence, body.plan_tier);
+    } catch { /* the second attempt decides */ }
   }
+  return false;
 }

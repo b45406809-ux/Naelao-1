@@ -39,7 +39,7 @@ export const image: PrebuiltScript = {
   requires_tier: 1,
   paramHints: {
     "image.generate": "{prompt, path?} — make a picture and save it in your files (costs about 1 cent).",
-    "image.view": "{path} — look at a picture in your files.",
+    "image.view": "{path} — look at a picture in your files. You see it yourself on your next step, words included: never delegate it or look for an OCR tool.",
   },
   operations: {
     async "image.generate"(args, ctx) { return generate(args, ctx); },

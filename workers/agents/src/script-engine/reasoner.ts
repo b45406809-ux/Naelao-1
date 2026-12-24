@@ -914,7 +914,7 @@ const MAX_TRANSIENT_RETRIES = 2;
 /** A Reasoner backed directly by OpenRouter's chat completions endpoint. Only `openrouter/...`
  *  models are dispatched; there is no Workers AI or gateway fallback. */
 /** The picture travels beside the step result, not inside it, so the model is told what it is looking at. */
-const PICTURE_NOTE = "Attached below is the picture your last viewing step opened. You can see it: read any words and describe it from what you see. Do not say you only received bytes.";
+const PICTURE_NOTE = "Attached below is the picture your last viewing step opened. You can see it: read any words in it and describe it yourself, now. No OCR tool, document tool or helper is needed, and do not say you only received bytes.";
 
 export class GatewayReasoner implements Reasoner {
   /** Usage from the most recently completed decide() call (Reasoner.lastUsage contract) —

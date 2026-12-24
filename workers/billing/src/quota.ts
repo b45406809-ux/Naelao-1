@@ -204,7 +204,8 @@ async function getCurrentUsage(
   }
 
   // Populate cache with the fresh value
-  await kv.put(key, String(count), { expirationTtl: QUOTA_TTL_SECONDS });
+  // Only a cache: KV refuses a second write to a key within a second, and that must not fail the check.
+  await kv.put(key, String(count), { expirationTtl: QUOTA_TTL_SECONDS }).catch(() => {});
   return count;
 }
 
@@ -410,7 +411,8 @@ async function getCurrentUsageForWindow(
     if (!Number.isNaN(parsed)) return parsed;
   }
   const count = await getUsageForWindow(db, orgId, metric, window);
-  await kv.put(key, String(count), { expirationTtl: QUOTA_TTL_SECONDS });
+  // Only a cache: KV refuses a second write to a key within a second, and that must not fail the check.
+  await kv.put(key, String(count), { expirationTtl: QUOTA_TTL_SECONDS }).catch(() => {});
   return count;
 }
 
