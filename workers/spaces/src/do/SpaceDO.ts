@@ -7510,6 +7510,16 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         sharedThread.project_id, request.headers.get("x-naelao-user-id") ?? "")) {
         return Response.json({ error_code: "not_found" }, { status: 404 });
       }
+      // Every member reads and writes the shared chat, not only whoever opened it; nobody truncates it.
+      if (sharedThread && !platformReply) {
+        const posting = request.method === "POST" && url.pathname.endsWith("/messages");
+        if (request.method === "DELETE") return Response.json({ error_code: "shared_chat_history_kept" }, { status: 403 });
+        if (posting) {
+          const limit = this.checkUserRateLimit(request.headers.get("x-naelao-user-id")!);
+          if (!limit.allowed) return Response.json({ error_code: "rate_limited", retry_after_ms: limit.retryAfterMs }, { status: 429 });
+        }
+        if (posting || request.method === "GET") url.searchParams.delete("end_user_id");
+      }
       // GET /sessions/:id
       const sessionMatch = url.pathname.match(/^\/sessions\/([^/]+)$/);
       if (method === "GET" && sessionMatch?.[1]) {
@@ -10651,12 +10661,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           OR (m.principal_type = 'bot' AND b.created_by = ? AND (m.status = 'pending'
             OR (m.status = 'active' AND (m.requested_preset IS NOT m.accepted_preset OR m.requested_target IS NOT m.accepted_target)))))
         ORDER BY m.created_at DESC LIMIT 100`, spaceId, viewerId, viewerId) : [];
-    return Response.json({ data: rows.map((row) => {
-      const bots = botIds.filter((bot) => bot.project_id === row.id);
-      // Replies are stored under the bot's agent, so the chat needs that agent's bot name.
-      return { ...row, bot_ids: bots.map((bot) => bot.principal_id),
-        bot_names: Object.fromEntries(bots.filter((bot) => bot.agent_id && bot.name).map((bot) => [bot.agent_id, bot.name])) };
-    }), count: rows.length, invitations });
+    return Response.json({ data: rows.map((row) => ({ ...row, bot_ids: botIds.filter((bot) => bot.project_id === row.id).map((bot) => bot.principal_id) })), count: rows.length, invitations });
   }
 
   private listProjects(params: URLSearchParams): Response {
