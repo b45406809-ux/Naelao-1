@@ -1138,7 +1138,8 @@ export async function runScriptLoop(
     if (verdict.by === "judge_unavailable") notes.push(`safety check unavailable for '${name}'; pattern check only`);
     if (!verdict.flagged) return result;
     notes.push(`safety check withheld the result of '${name}' (${verdict.by})`);
-    pushTrace({ phase: "verify", name, ok: false, detail: "result withheld: it contained instructions aimed at the agent" });
+    // The run's owner can see what was held back and by which check; the model never reads the trace.
+    pushTrace({ phase: "verify", name, ok: false, detail: "result withheld: it contained instructions aimed at the agent", output: `(withheld from the bot, by ${verdict.by}) ${text.slice(0, 500)}` });
     return { ...result, output: QUARANTINED_RESULT };
   };
   const runLedgered = async (name: string, params: Record<string, unknown>): Promise<ScriptRunResult> => {
