@@ -81,7 +81,12 @@ export async function generateImage(ports: ImagePorts, prompt: string): Promise<
   return { bytes, contentType: /^image\/(png|jpeg|webp)$/.test(image.media_type ?? "") ? image.media_type! : "image/png", model, costUsd: cost };
 }
 
-const ASK_MAX_COST_USD = 0.01;
+/** Held per token, well above what either fixed model charges. The hold follows the question, so a small one fits a
+ *  small daily cap. */
+const ASK_HOLD_USD_PER_TOKEN = 0.000001;
+const ASK_PICTURE_TOKENS = 6000;
+/** What the provider counts around the question itself. */
+const ASK_OVERHEAD_TOKENS = 200;
 const ASK_MAX_TOKENS = 40_000;
 const ASK_MAX_CHARS = 60_000;
 const ASK_MAX_OUTPUT = 2_000;
@@ -91,7 +96,8 @@ export async function askModel(ports: ImagePorts, prompt: string, picture?: { ba
   const text = prompt.trim();
   if (!text || text.length > ASK_MAX_CHARS) throw new Error(`model.ask needs a prompt of 1-${ASK_MAX_CHARS} characters`);
   const model = picture ? DEFAULT_VISION_MODEL : GLM_5_3_FLASH_MODEL;
-  const hold = await holdCall(ports, { kind: "model", model, maxCostUsd: ASK_MAX_COST_USD, maxTokens: ASK_MAX_TOKENS,
+  const maxTokens = Math.min(ASK_MAX_TOKENS, Math.ceil(text.length / 2) + ASK_OVERHEAD_TOKENS + (picture ? ASK_PICTURE_TOKENS : 0) + ASK_MAX_OUTPUT);
+  const hold = await holdCall(ports, { kind: "model", model, maxCostUsd: maxTokens * ASK_HOLD_USD_PER_TOKEN, maxTokens,
     refused: "This bot's daily spending limit does not allow another model call.", unavailable: "Model billing is unavailable right now." });
   let response: Response;
   let body: { id?: string; choices?: Array<{ message?: { content?: unknown } }>; usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number } };
@@ -111,7 +117,7 @@ export async function askModel(ports: ImagePorts, prompt: string, picture?: { ba
     await hold.uncertain();
     throw new Error(`The model did not answer (${response.status}).`);
   }
-  const inputTokens = Math.min(body.usage?.prompt_tokens ?? 0, ASK_MAX_TOKENS - ASK_MAX_OUTPUT);
+  const inputTokens = Math.min(body.usage?.prompt_tokens ?? 0, maxTokens - ASK_MAX_OUTPUT);
   await hold.confirm(response.headers.get("x-generation-id") ?? body.id ?? "", { inputTokens, outputTokens: body.usage?.completion_tokens ?? 0, costUsd: costOf(body.usage?.cost) });
   return answer;
 }

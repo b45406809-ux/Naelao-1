@@ -49,6 +49,7 @@ describe("model.ask billing", () => {
     const provider = f.ports.fetch!;
     f.ports.fetch = (async (url: string, init: RequestInit) => { sent = JSON.parse(String(init.body)); return provider(url, init); }) as unknown as typeof fetch;
     expect(await askModel(f.ports, "2+2?")).toBe("four");
+    expect(f.billing[0]![1]).toMatchObject({ max_credits: 23, max_tokens: 2202 });
     expect(sent).toMatchObject({ model: "z-ai/glm-5.3-flash", provider: { sort: "price" } });
     expect(f.billing.map(([action]) => action)).toEqual(["reserve", "settle"]);
     expect(f.billing[1]![1]).toMatchObject({ outcome: "confirmed", input_tokens: 12, output_tokens: 1, cost_usd: 0.000002 });
