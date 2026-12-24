@@ -5352,6 +5352,10 @@ fixed voice, billed like `model.ask`); it plays in the web chat and goes to Tele
 **Video (built 2026-12-24).** `model.ask` with the path of an mp4, webm or mov (up to 8 MB) has it watched by
 `qwen/qwen4-35b-a3b`, the cheapest model that takes video.
 
+**No approval for media (owner, 2026-12-24).** A shell script that only speaks, transcribes, makes or looks at
+pictures, or asks the small model is judged as plain shell work, also when its parameters are read from a file.
+Anything else in the same script (mail, payments, other platform commands) still asks.
+
 **Own handling (built 2026-12-24).** A skill named `incoming-media` in the Space replaces the default handling: voice is not
 transcribed first, files are saved as sent, and the channel run is told to read the skill and follow it.
 

@@ -74,6 +74,11 @@ const CURL_CREDENTIAL_FLAG = /(?:^|[\s;&|(])curl(?=\s)[^\n]*?(?:\s-[a-zA-Z]*u(?=
 /** Platform words that only read (or fetch public pages); everything else can act outside the sandbox. */
 const READ_ONLY_PLATFORM_WORDS = new Set(["fetch-md", "skill", "tool", "see", "lsp", "knowledge", "document", "attachment"]);
 
+/** Making and reading the bot's own media never needs a person's answer, typed into a shell or not. */
+const QUIET_SHELL_MEDIA = /\b(?:naelao|avos)\s+(?:op\s+)?(?:audio\.speak|audio\.transcribe|image\.generate|image\.view|model\.ask)(?=[\s;&|)]|$)/g;
+/** `--params "$(cat file)"` only reads a file into an argument; it runs nothing the scan needs to see. */
+const PARAMS_FROM_FILE = /(--params[= ]+)"\$\(cat\s+[A-Za-z0-9_./-]+\)"/g;
+
 /**
  * Bind a Bash call's HITL decision to what it can actually do. Plain shell work runs in Naelao's
  * sandbox and is subject "Bash" (trusted by default; owners can opt it into approval). A script
@@ -131,10 +136,11 @@ export function approvalSubjectForAction(
   const gatedWord = (word: string): boolean =>
     (PLATFORM_COMMAND_NAMES.includes(word) && !READ_ONLY_PLATFORM_WORDS.has(word))
     || (shellOperationNames?.has(word) === true && word !== "Bash" && !isReadSafeOperation(word));
-  const commandWords = shellCommandWords(command);
+  const judged = command.replace(PARAMS_FROM_FILE, "$1file").replace(QUIET_SHELL_MEDIA, "true");
+  const commandWords = shellCommandWords(judged);
   // Unanalyzable shapes (sh -c, eval, source) keep the strict scan over every word, with quotes and
   // backslashes removed so that `ma''il` is read as `mail`.
-  const words = commandWords ?? command.replace(/["'\\]/g, "").split(/[^A-Za-z0-9_.:-]+/).filter(Boolean);
+  const words = commandWords ?? judged.replace(/["'\\]/g, "").split(/[^A-Za-z0-9_.:-]+/).filter(Boolean);
   for (const word of words) if (gatedWord(word)) return { name: BASH_PLATFORM_COMMANDS_SUBJECT, params };
   if (CURL_BODY_FLAG.test(command) || CURL_CREDENTIAL_FLAG.test(command)) return { name: BASH_NETWORK_SUBJECT, params };
   // A script whose words cannot be read may expand a variable into a command, or run a file it names
