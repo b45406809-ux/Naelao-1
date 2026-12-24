@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { generateImage, type ImagePorts } from "./image-generate.js";
+import { generateImage, askModel, type ImagePorts } from "./image-generate.js";
 
 function setup(provider: () => Response, billingStatus = 200) {
   const billing: Array<[string, Record<string, unknown>]> = [];
@@ -41,3 +41,22 @@ describe("image.generate billing", () => {
     expect(unreceipted.billing.at(-1)![1]).toMatchObject({ outcome: "uncertain" });
   });
 });
+
+describe("model.ask billing", () => {
+  it("holds first, asks a fixed model and charges the provider's cost", async () => {
+    let sent: Record<string, unknown> = {};
+    const f = setup(() => Response.json({ id: "gen-ask", choices: [{ message: { content: "four" } }], usage: { prompt_tokens: 12, completion_tokens: 1, cost: 0.000002 } }));
+    const provider = f.ports.fetch!;
+    f.ports.fetch = (async (url: string, init: RequestInit) => { sent = JSON.parse(String(init.body)); return provider(url, init); }) as unknown as typeof fetch;
+    expect(await askModel(f.ports, "2+2?")).toBe("four");
+    expect(sent).toMatchObject({ model: "z-ai/glm-5.3-flash", provider: { sort: "price" } });
+    expect(f.billing.map(([action]) => action)).toEqual(["reserve", "settle"]);
+    expect(f.billing[1]![1]).toMatchObject({ outcome: "confirmed", input_tokens: 12, output_tokens: 1, cost_usd: 0.000002 });
+  });
+
+  it("asks nothing when the plan limit is reached", async () => {
+    const f = setup(() => { throw new Error("must not be called"); }, 402);
+    await expect(askModel(f.ports, "x")).rejects.toThrow("usage limit");
+  });
+});
+

@@ -5339,7 +5339,9 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
   are kept and named to the bot.
 - *Built too*: `audio.transcribe {path}` as a command the bot and its code can use; a preinstalled `media-and-code`
   skill that says which command does what and to write a program when none does.
-- *Open*: `model.ask` (a billed model call with a file, from code); letting an owner's own skill replace the default
+- *Built too*: `model.ask {prompt, path?}`, one billed question to a small model about words or a picture, at most
+  $0.01 a call.
+- *Open*: letting an owner's own skill replace the default
   handling of incoming media; video; spoken replies.
 - *Tests*: T0 a voice note reaches the run as words and is billed once; T0 a bot's own saved command handles a file;
   T2 send a voice note on Telegram and get an answer.

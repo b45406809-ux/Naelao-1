@@ -1,8 +1,11 @@
+import { GLM_5_3_FLASH_MODEL } from "@naelao/billing-core";
+import { OPENROUTER_CHAT_COMPLETIONS_URL, openRouterChatRouting, openRouterModelId } from "../shared/ai-client.js";
+import { DEFAULT_MEDIA_MODELS } from "../shared/media-models.js";
 /** D12.M6.1: one picture from a text prompt, billed like any other model call. The most a call can cost is held
  *  before it is made, and the provider's own cost is what gets charged. */
+const DEFAULT_VISION_MODEL = DEFAULT_MEDIA_MODELS.visionModel;
 export const DEFAULT_IMAGE_MODEL = "black-forest-labs/flux-3-image-klein"; // $0.009 for 1k on 2026-12-23
 const MAX_COST_USD = 0.02;
-const MAX_CREDITS = Math.ceil(MAX_COST_USD * 10_000);
 const MAX_TOKENS = 10_000;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
@@ -20,27 +23,44 @@ export interface ImagePorts {
 
 export interface GeneratedImage { bytes: ArrayBuffer; contentType: string; model: string; costUsd: number | null }
 
+/** Holds the most one call can cost before it is made. `uncertain` keeps that hold; `confirm` charges the
+ *  provider's own cost, and falls back to the hold when there is no receipt for it. */
+async function holdCall(ports: ImagePorts, call: { kind: "image" | "model"; model: string; maxCostUsd: number; maxTokens: number; refused: string; unavailable: string }) {
+  const maxCredits = Math.ceil(call.maxCostUsd * 10_000);
+  const reservationId = `${ports.runId}:${call.kind}:${crypto.randomUUID()}`;
+  if (ports.projectSpend) {
+    const held = await ports.projectSpend({ action: "reserve", reservation_id: reservationId, run_id: ports.runId, credits: maxCredits });
+    if (!held.ok) throw new Error(call.refused);
+  }
+  const price = call.maxCostUsd / call.maxTokens;
+  const reserved = await ports.billing("reserve", { reservation_id: reservationId, run_id: ports.runId, ...ports.attribution, model_id: call.model,
+    price_snapshot: new Date().toISOString(), input_usd_per_token: price, output_usd_per_token: price, max_tokens: call.maxTokens, max_credits: maxCredits });
+  if (!reserved.ok) {
+    await ports.projectSpend?.({ action: "release_reservation", reservation_id: reservationId, run_id: ports.runId });
+    throw new Error(reserved.status === 402 ? "The workspace has reached its plan's usage limit." : call.unavailable);
+  }
+  // From here the provider may have charged, so an unknown outcome keeps the held maximum.
+  const uncertain = async () => { await ports.billing("settle", { reservation_id: reservationId, outcome: "uncertain", model_id: call.model }); };
+  const confirm = async (generationId: string, usage: { inputTokens: number; outputTokens: number; costUsd: number | null }) => {
+    const { inputTokens, outputTokens, costUsd } = usage;
+    const settled = costUsd !== null && /^gen-[A-Za-z0-9-]{1,124}$/.test(generationId) && (await ports.billing("settle", {
+      reservation_id: reservationId, outcome: "confirmed", model_id: call.model, generation_id: generationId, evidence_source: "openrouter_response",
+      input_tokens: inputTokens, output_tokens: Math.min(outputTokens, call.maxTokens - inputTokens), cost_usd: costUsd,
+    })).ok;
+    if (settled) await ports.projectSpend?.({ action: "settle_reservation", reservation_id: reservationId, run_id: ports.runId, credits: Math.min(Math.ceil(costUsd! * 10_000), maxCredits) });
+    else await uncertain();
+  };
+  return { uncertain, confirm };
+}
+
+const costOf = (value: unknown): number | null => typeof value === "number" && value >= 0 ? value : null;
+
 export async function generateImage(ports: ImagePorts, prompt: string): Promise<GeneratedImage> {
   const text = prompt.trim();
   if (!text || text.length > 4000) throw new Error("image.generate needs a prompt of 1-4000 characters");
   const model = ports.model ?? DEFAULT_IMAGE_MODEL;
-  const reservationId = `${ports.runId}:image:${crypto.randomUUID()}`;
-  if (ports.projectSpend) {
-    const held = await ports.projectSpend({ action: "reserve", reservation_id: reservationId, run_id: ports.runId, credits: MAX_CREDITS });
-    if (!held.ok) throw new Error("This bot's daily spending limit does not allow another picture.");
-  }
-  const projectSettle = async (credits: number) => {
-    await ports.projectSpend?.({ action: "settle_reservation", reservation_id: reservationId, run_id: ports.runId, credits });
-  };
-  const price = MAX_COST_USD / MAX_TOKENS;
-  const reserved = await ports.billing("reserve", { reservation_id: reservationId, run_id: ports.runId, ...ports.attribution, model_id: model,
-    price_snapshot: new Date().toISOString(), input_usd_per_token: price, output_usd_per_token: price, max_tokens: MAX_TOKENS, max_credits: MAX_CREDITS });
-  if (!reserved.ok) {
-    await ports.projectSpend?.({ action: "release_reservation", reservation_id: reservationId, run_id: ports.runId });
-    throw new Error(reserved.status === 402 ? "The workspace has reached its plan's usage limit." : "Picture billing is unavailable right now.");
-  }
-  // From here the provider may have charged, so an unknown outcome keeps the held maximum.
-  const uncertain = async () => { await ports.billing("settle", { reservation_id: reservationId, outcome: "uncertain", model_id: model }); };
+  const hold = await holdCall(ports, { kind: "image", model, maxCostUsd: MAX_COST_USD, maxTokens: MAX_TOKENS,
+    refused: "This bot's daily spending limit does not allow another picture.", unavailable: "Picture billing is unavailable right now." });
   let response: Response;
   let body: { id?: string; data?: Array<{ b64_json?: string; media_type?: string }>; usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number } };
   try {
@@ -49,20 +69,49 @@ export async function generateImage(ports: ImagePorts, prompt: string): Promise<
       body: JSON.stringify({ model, prompt: text }), signal: AbortSignal.timeout(90_000),
     });
     body = await response.json() as typeof body;
-  } catch (error) { await uncertain(); throw error; }
+  } catch (error) { await hold.uncertain(); throw error; }
   const image = body.data?.[0];
   if (!response.ok || !image?.b64_json || image.b64_json.length > MAX_IMAGE_BYTES * 4 / 3) {
-    await uncertain();
+    await hold.uncertain();
     throw new Error(`The picture could not be made (${response.status}).`);
   }
   const bytes = Uint8Array.from(atob(image.b64_json), (char) => char.charCodeAt(0)).buffer as ArrayBuffer;
-  const cost = typeof body.usage?.cost === "number" && body.usage.cost >= 0 ? body.usage.cost : null;
-  const generationId = response.headers.get("x-generation-id") ?? body.id ?? "";
-  const settled = cost !== null && /^gen-[A-Za-z0-9-]{1,124}$/.test(generationId) && (await ports.billing("settle", {
-    reservation_id: reservationId, outcome: "confirmed", model_id: model, generation_id: generationId, evidence_source: "openrouter_response",
-    input_tokens: 0, output_tokens: Math.min(body.usage?.completion_tokens ?? 0, MAX_TOKENS), cost_usd: cost,
-  })).ok;
-  if (settled) await projectSettle(Math.min(Math.ceil(cost! * 10_000), MAX_CREDITS));
-  else await uncertain();
+  const cost = costOf(body.usage?.cost);
+  await hold.confirm(response.headers.get("x-generation-id") ?? body.id ?? "", { inputTokens: 0, outputTokens: Math.min(body.usage?.completion_tokens ?? 0, MAX_TOKENS), costUsd: cost });
   return { bytes, contentType: /^image\/(png|jpeg|webp)$/.test(image.media_type ?? "") ? image.media_type! : "image/png", model, costUsd: cost };
+}
+
+const ASK_MAX_COST_USD = 0.01;
+const ASK_MAX_TOKENS = 40_000;
+const ASK_MAX_CHARS = 60_000;
+const ASK_MAX_OUTPUT = 2_000;
+
+/** `model.ask`: one question to a model from the bot or its code, about words or a picture, on a fixed cheap model. */
+export async function askModel(ports: ImagePorts, prompt: string, picture?: { base64: string; mimeType: string }): Promise<string> {
+  const text = prompt.trim();
+  if (!text || text.length > ASK_MAX_CHARS) throw new Error(`model.ask needs a prompt of 1-${ASK_MAX_CHARS} characters`);
+  const model = picture ? DEFAULT_VISION_MODEL : GLM_5_3_FLASH_MODEL;
+  const hold = await holdCall(ports, { kind: "model", model, maxCostUsd: ASK_MAX_COST_USD, maxTokens: ASK_MAX_TOKENS,
+    refused: "This bot's daily spending limit does not allow another model call.", unavailable: "Model billing is unavailable right now." });
+  let response: Response;
+  let body: { id?: string; choices?: Array<{ message?: { content?: unknown } }>; usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number } };
+  try {
+    response = await (ports.fetch ?? fetch)(OPENROUTER_CHAT_COMPLETIONS_URL, {
+      method: "POST", headers: { authorization: `Bearer ${ports.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: openRouterModelId(model), max_tokens: ASK_MAX_OUTPUT, usage: { include: true }, ...openRouterChatRouting(),
+        messages: [{ role: "user", content: picture
+          ? [{ type: "text", text }, { type: "image_url", image_url: { url: `data:${picture.mimeType};base64,${picture.base64}` } }]
+          : text }] }),
+      signal: AbortSignal.timeout(90_000),
+    });
+    body = await response.json() as typeof body;
+  } catch (error) { await hold.uncertain(); throw error; }
+  const answer = body.choices?.[0]?.message?.content;
+  if (!response.ok || typeof answer !== "string") {
+    await hold.uncertain();
+    throw new Error(`The model did not answer (${response.status}).`);
+  }
+  const inputTokens = Math.min(body.usage?.prompt_tokens ?? 0, ASK_MAX_TOKENS - ASK_MAX_OUTPUT);
+  await hold.confirm(response.headers.get("x-generation-id") ?? body.id ?? "", { inputTokens, outputTokens: body.usage?.completion_tokens ?? 0, costUsd: costOf(body.usage?.cost) });
+  return answer;
 }

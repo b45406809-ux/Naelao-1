@@ -21,6 +21,17 @@ async function generate(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
   return { ok: true, path };
 }
 
+async function ask(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
+  if (!ctx.env.askModel) return { ok: false, reason: "Asking a model is not available in this run." };
+  let picture: { base64: string; mimeType: string } | undefined;
+  if (args["path"] !== undefined) {
+    const seen = await view(args, ctx);
+    if (!seen.ok) return seen;
+    picture = { base64: seen.image_base64!, mimeType: seen.mime_type! };
+  }
+  return { ok: true, answer: await ctx.env.askModel(String(args["prompt"] ?? ""), picture) };
+}
+
 async function view(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
   const path = String(args["path"] ?? "").trim();
   const type = TYPE[path.split(".").pop()?.toLowerCase() ?? ""];
@@ -55,11 +66,13 @@ export const image: PrebuiltScript = {
   paramHints: {
     "image.generate": "{prompt, path?} — make a picture and save it in your files (costs about 1 cent).",
     "image.view": "{path} — look at a picture in your files. You see it yourself on your next step, words included: never delegate it or look for an OCR tool.",
+    "model.ask": "{prompt, path?} — ask a small model one question, about words or a picture file. For your programs; billed.",
     "audio.transcribe": "{path} — the words spoken in a sound file in your files (up to 4 MB, 5 minutes; billed as dictation).",
   },
   operations: {
     async "image.generate"(args, ctx) { return generate(args, ctx); },
     async "image.view"(args, ctx) { return view(args, ctx); },
+    async "model.ask"(args, ctx) { return ask(args, ctx); },
     async "audio.transcribe"(args, ctx) { return transcribe(args, ctx); },
   },
 };

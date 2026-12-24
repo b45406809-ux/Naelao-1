@@ -5,7 +5,7 @@ import { picturesNote, messageWithPictures, saveInboundPictures, splitChannelRep
 import { transcribeDictation } from "../voice/dictation-stt.js";
 import { readBinaryFile, writeBinaryFile } from "../script-engine/prebuilt/r2-workspace.js";
 import { base64Of } from "../shared/openrouter-media.js";
-import { generateImage } from "../script-engine/image-generate.js";
+import { generateImage, askModel, type ImagePorts } from "../script-engine/image-generate.js";
 import { clipChannelText, handoffFollowUp, runChannelHandoff } from "../communications/channel-handoff.js";
 import { JUDGE_INSTRUCTIONS } from "../script-engine/tool-result-classifier.js";
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
@@ -2444,7 +2444,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const imageBilling = this.env.BILLING_WORKER;
     if (!airGappedOnly && openRouterDecisionKey && imageBilling) {
       env.madePictures = [];
-      env.generateImage = async (prompt) => generateImage({
+      const mediaPorts = (): ImagePorts => ({
         apiKey: openRouterDecisionKey,
         runId: env.runId ?? env.rootRunId ?? env.taskId ?? "unscoped-image",
         attribution: { space_id: spaceId, project_id: projectId ?? null, payer_id: tenantId, ...(userId ? { originator_user_id: userId } : {}) },
@@ -2453,7 +2453,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         }), this.env.PLATFORM_SECRET)),
         ...(projectId ? { projectSpend: (body: Record<string, unknown>) => this.projectSpend(tenantId, spaceId, projectId,
           { ...body, ...(scheduledServiceIdentity ? { service_identity_id: scheduledServiceIdentity.id, service_authorization_revision: scheduledServiceIdentity.authorizationRevision } : {}) }) } : {}),
-      }, prompt);
+      });
+      env.generateImage = async (prompt) => generateImage(mediaPorts(), prompt);
+      env.askModel = async (prompt, picture) => askModel(mediaPorts(), prompt, picture);
     }
     if (!airGappedOnly && openRouterDecisionKey) {
       env.fastDecision = new SystemOneDecisionClient({
