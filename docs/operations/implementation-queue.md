@@ -1261,7 +1261,8 @@ Next, open: P24.08 visible queuing and fair scheduling (scope: removal closes ev
 parks no approval, offers no cancel or stream, and its messages are not broadcast); P24.10-12 project
 workflows, schedules and billing; P24.20 five-client end-to-end; (D10.8.6 settle is built; D10.8.9's bot daily cap is enforced on staging;
 Ruling: D10.8.10's bot-owner payer is superseded by the owner's "sender pays as usual" — cost if wrong: a guest pays where the owner meant to);
-D04.W6 staging check (needs a model).
+D04.W6 staging check done (2026-12-24): a `read_only` guest bot in a group answered and its write was refused. The answer
+also showed a card for the unwritten file; `ui.render` now refuses a path with no file.
 D04.W9 is built (cursor paging and `content-visibility` rows; a DOM node count target is not measured).
 Already built (listed as open before): D03.W7 copy lint, D03.W8 bot delete and restore, P24.18 archive/restore.
 Blocked: D03.W3, making existing public bots private needs owner approval (changes existing data).

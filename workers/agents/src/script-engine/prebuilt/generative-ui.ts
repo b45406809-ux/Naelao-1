@@ -7,6 +7,7 @@
 
 import { UI_COMPONENTS, validateUiRender } from "@naelao/agent-sdk";
 import type { PrebuiltScript } from "./index.js";
+import { workspaceFileExists } from "./r2-workspace.js";
 
 export const generativeUi: PrebuiltScript = {
   name: "generative-ui",
@@ -22,9 +23,13 @@ export const generativeUi: PrebuiltScript = {
       + "Use it when the answer is data a person would rather scan than read; still write a one-line summary in your answer.",
   },
   operations: {
-    async "ui.render"(args) {
+    async "ui.render"(args, ctx) {
       const checked = validateUiRender(args);
       if (!checked.ok) throw new Error(`ui.render: ${checked.error}`);
+      // A card for a file that was never written tells the person it exists.
+      const shown = checked.render;
+      const path = shown.component === "file" || shown.component === "image" || shown.component === "audio" ? shown.props.path : undefined;
+      if (path && !await workspaceFileExists(ctx, path)) throw new Error(`ui.render: there is no file at ${path}; create it first, or leave it out`);
       return { shown: true, component: checked.render.component };
     },
   },

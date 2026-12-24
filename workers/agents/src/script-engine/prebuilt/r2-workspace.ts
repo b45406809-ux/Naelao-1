@@ -169,6 +169,11 @@ export async function writeBinaryFile(ctx: PrebuiltOpContext, path: string, byte
   await copyBinaryImpl(ctx, path, bytes, null, contentType);
 }
 
+export async function workspaceFileExists(ctx: PrebuiltOpContext, path: string): Promise<boolean> {
+  const head = await bucket(ctx).head(key(ctx, path));
+  return Boolean(head) && head?.customMetadata?.["deleted"] !== "true";
+}
+
 export async function readBinaryFile(ctx: PrebuiltOpContext, path: string, maxBytes: number): Promise<ArrayBuffer | null> {
   const object = await bucket(ctx).get(key(ctx, path));
   if (!object || object.size > maxBytes || object.customMetadata?.["deleted"] === "true") return null;
