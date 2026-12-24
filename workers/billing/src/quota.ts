@@ -273,14 +273,16 @@ export async function recordUsageEvent(
   orgId: string,
   metric: QuotaMetric
 ): Promise<void> {
-  const deletes = [kv.delete(kvKey(orgId, metric))];
+  // KV refuses a second write to a key within a second. The entry then expires by itself; the recorded use stands.
+  const drop = (key: string) => kv.delete(key).catch(() => {});
+  const deletes = [drop(kvKey(orgId, metric))];
   // Phase 4 (money): also drop the day/week windowed cache entries for this metric so
   // checkWindowedQuota is forced back through a fresh D1 read too, not just the monthly one.
   if (metric === "api_calls" || metric === "llm_tokens" || metric === "infra_credits") {
     deletes.push(
-      kv.delete(kvWindowKey(orgId, metric, "day")),
-      kv.delete(kvWindowKey(orgId, metric, "week")),
-      kv.delete(kvWindowKey(orgId, metric, "month"))
+      drop(kvWindowKey(orgId, metric, "day")),
+      drop(kvWindowKey(orgId, metric, "week")),
+      drop(kvWindowKey(orgId, metric, "month"))
     );
   }
   await Promise.all(deletes);
@@ -297,8 +299,8 @@ export async function invalidateQuotaCache(
   const windowedMetrics: WindowedMetric[] = ["api_calls", "llm_tokens", "infra_credits"];
   const windows: UsageWindow[] = ["day", "week", "month"];
   await Promise.all([
-    ...metrics.map((m) => kv.delete(kvKey(orgId, m))),
-    ...windowedMetrics.flatMap((m) => windows.map((w) => kv.delete(kvWindowKey(orgId, m, w)))),
+    ...metrics.map((m) => kv.delete(kvKey(orgId, m)).catch(() => {})),
+    ...windowedMetrics.flatMap((m) => windows.map((w) => kv.delete(kvWindowKey(orgId, m, w)).catch(() => {}))),
   ]);
 }
 

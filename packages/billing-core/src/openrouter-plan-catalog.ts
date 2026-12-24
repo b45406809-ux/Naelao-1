@@ -38,6 +38,12 @@ export interface PlanCatalogModel extends PlanCatalogEntry {
   isDefault: boolean;
 }
 
+/** Plan-catalog models whose OpenRouter entry lists no image input (checked 2026-12-24); every other one reads pictures. */
+const TEXT_ONLY_PLAN_MODELS = new Set(["inclusionai/ling-3.1-flash", "z-ai/glm-5.3"]);
+export function planModelReadsImages(model: string): boolean {
+  return !TEXT_ONLY_PLAN_MODELS.has(model.replace(/^openrouter\//, ""));
+}
+
 export const OPENROUTER_MODEL_PREFIX = "openrouter/";
 export const PLAN_CATALOG_SNAPSHOT = PLAN_CATALOG_SNAPSHOT_DATE;
 

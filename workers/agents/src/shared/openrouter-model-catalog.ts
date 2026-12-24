@@ -1,3 +1,4 @@
+import { planModelReadsImages } from "@naelao/billing-core";
 import { validatePriceSchedule, type PriceSchedule, type PriceTier } from "@naelao/billing-core";
 
 /** Bounded OpenRouter key validation and public catalog adapter. Catalog membership is a
@@ -506,7 +507,7 @@ export function platformCandidateForModel(model: string, plan: string, pricing: 
     id: model.slice("openrouter/".length), model, name: pricing.label,
     contextLength: pricing.contextLength,
     promptPriceUsdPerToken: pricing.inputUsdPerToken, completionPriceUsdPerToken: pricing.outputUsdPerToken,
-    inputModalities: ["text"], outputModalities: ["text"], supportedParameters: ["tools", "tool_choice"],
+    inputModalities: planModelReadsImages(model) ? ["text", "image"] : ["text"], outputModalities: ["text"], supportedParameters: ["tools", "tool_choice"],
     catalogObservedAt: new Date(now).toISOString(), payer: "platform", payerPlan: plan,
   };
 }
