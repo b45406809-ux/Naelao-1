@@ -9162,7 +9162,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }), this.env.PLATFORM_SECRET)).catch(() => undefined);
     };
     const planMetered = callerRole === "product_end_user" || BUILDER_CALLER_ROLES.has(callerRole ?? "");
-    if (verifiedGroupExecution?.host_pool_enabled && !planMetered) throw new Error("group_pool_caller_plan_required");
+    // The bot whose daily limit stands behind this run: a Group's host, or a shared Project's funding bot.
+    const hostPoolBotId = verifiedGroupExecution?.host_pool_enabled === true ? verifiedGroupExecution.host_bot_id : sharedRun?.funding_bot_id;
+    if (hostPoolBotId && !planMetered) throw new Error("group_pool_caller_plan_required");
     if (!engineEnv.airGappedOnly && !engineEnv.localModelMachine && !requestedModel.startsWith("local/") && !requestedModel.startsWith("custom/")) {
       let documentCalls = 0;
       const processDocument = async <K extends keyof DocumentProcessingGateway>(operation: K, input: Parameters<DocumentProcessingGateway[K]>[0]) => {
@@ -9329,11 +9331,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           body.openRouterCapabilityEvidence = verifiedGroupGuestFallback.evidence;
           if (fallbackModelPricing) modelPricing = fallbackModelPricing;
         };
-        const hostPoolEnabled = verifiedGroupExecution?.host_pool_enabled === true;
         let hostPoolReservationId: string | undefined;
-        if (hostPoolEnabled && (!verifiedGroupExecution || !this.env.SPACES_WORKER)) throw new Error("group_pool_reservation_unavailable");
-        if (hostPoolEnabled && verifiedGroupExecution && this.env.SPACES_WORKER) {
-          const hostProjectId = verifiedGroupExecution.host_bot_id;
+        if (hostPoolBotId && !this.env.SPACES_WORKER) throw new Error("group_pool_reservation_unavailable");
+        if (hostPoolBotId && this.env.SPACES_WORKER) {
+          const hostProjectId = hostPoolBotId;
           const reservationId = `${runId}:pool:${++reservationSequence}`;
           await reserveGroupPoolForInference(true, async () => this.env.SPACES_WORKER!.fetch(await signInternalRequest(new Request(
             `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(hostProjectId)}/spend`,
@@ -9347,9 +9348,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           });
         }
         const releaseCurrentPoolHold = async (): Promise<void> => {
-          if (!hostPoolReservationId || !verifiedGroupExecution) return;
+          if (!hostPoolReservationId || !hostPoolBotId) return;
           await releaseTrackedGroupPoolReservation(hostPoolReservationId, groupPoolReservations, pendingGroupPoolReservationIds,
-            () => releaseGroupPoolReservation(hostPoolReservationId!, verifiedGroupExecution.host_bot_id));
+            () => releaseGroupPoolReservation(hostPoolReservationId!, hostPoolBotId));
         };
         // The monthly plan quota applies to every platform-paid run by a person, inside a project
         // or not. It used to apply only outside projects — and every Space chat runs in the Space
@@ -9388,12 +9389,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           llmQuotaReserved = true;
           lastPlanReservationId = `${runId}:${reservationSequence}`;
           // A project's own spend cap still applies on top of the plan quota.
-          if (hostPoolEnabled || !(projectId && hasSpendCap)) {
+          if (hostPoolBotId || !(projectId && hasSpendCap)) {
             applyGuestFallback();
             return true;
           }
         }
-        if (hostPoolEnabled) {
+        if (hostPoolBotId) {
           applyGuestFallback();
           return true;
         }
@@ -9427,7 +9428,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         applyGuestFallback();
         return true;
       } } : {}),
-      ...(planMetered || verifiedGroupExecution?.host_pool_enabled ? { inferenceCompleted: async (usage: { input_tokens: number; output_tokens: number }) => {
+      ...(planMetered || hostPoolBotId ? { inferenceCompleted: async (usage: { input_tokens: number; output_tokens: number }) => {
         // Shrink the call's worst-case hold (one token per byte plus the output cap) to what it
         // used, so a long run and its parallel workers stop stacking ~5x their real use against
         // the plan's daily window. Settlement at the end of the run is unchanged.
@@ -9691,7 +9692,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         }
         await this.settleRunBilling({
         spaceId, tenantId, projectId, userId, callerRole,
-        hasSpendCap: verifiedGroupExecution?.host_pool_enabled ? false : hasSpendCap, runId,
+        hasSpendCap: hostPoolBotId ? false : hasSpendCap, runId,
         tokensUsed: result.result?.tokens_used ?? 0,
         inputTokens: result.result?.input_tokens ?? 0,
         outputTokens: result.result?.output_tokens ?? 0,

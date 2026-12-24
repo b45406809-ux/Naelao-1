@@ -37,7 +37,7 @@ export function previewGroupConversion(sql: Sql, spaceId: string): GroupConversi
       : !queryOne(sql, "SELECT 1 AS live FROM space_members WHERE space_id = ? AND user_id = ?", spaceId, host.bot_owner_user_id) ? "owner_not_in_space"
       : accepted.some((member) => !ownsNow(member)) ? "stale_guest_ownership"
       : accepted.some((member) => !member.accepted_preset) ? "guest_without_accepted_access"
-      : host.group_pool_enabled === 1 ? "shared_funding_needs_review"
+      : host.group_pool_enabled === 1 && !queryOne(sql, "SELECT 1 AS capped FROM projects WHERE id = ? AND daily_spend_cap_credits > 0", host.member_bot_id) ? "shared_funding_needs_review"
       : null;
     return {
       source_thread_id: thread.id, destination_project_id: reason ? null : `shp_from_${thread.id}`, title: thread.title,
@@ -94,6 +94,11 @@ export function convertGroup(sql: Sql, spaceId: string, threadId: string, actorI
     } else if (member.status === "pending") {
       add("bot", member.member_bot_id, "participant", "pending", [member.requested_preset, member.requested_target], [null, null], null, member.invited_by ?? owner);
     }
+  }
+  // A Group whose host paid for guests keeps that: the same bot's daily limit stands behind the Project.
+  if (members.some((member) => member.role === "host" && member.status === "accepted" && member.group_pool_enabled === 1)) {
+    const host = members.find((member) => member.role === "host" && member.status === "accepted")!;
+    execute(sql, "INSERT INTO shared_project_funding(project_id,space_id,bot_id,enabled_by,created_at) VALUES(?,?,?,?,?)", id, spaceId, host.member_bot_id, host.bot_owner_user_id, now);
   }
   execute(sql, "INSERT INTO shared_project_conversions(source_thread_id,space_id,project_id,owner_user_id,source_revision,group_members_json,converted_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
     threadId, spaceId, id, owner, found.source_revision, JSON.stringify(members), actorId, now);

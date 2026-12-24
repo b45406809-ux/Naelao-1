@@ -139,3 +139,29 @@ describe("P24.04/05 shared Project membership", () => {
     expect(await list()).toEqual(["bot1"]);
   });
 });
+
+describe("P24.12 optional shared funding", () => {
+  it("is off until the lead bot's owner switches it on, and covers only other people's bots", async () => {
+    const { call, create, storage } = setup();
+    storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id,created_by,created_at,entity_type) VALUES('host','s1','Lead','private','active','a2','alex','2026-01-01','bot')");
+    storage.sql.exec("UPDATE projects SET entity_type='bot' WHERE id='bot1'");
+    const id = await create();
+    const thread = queryOne<{ id: string }>(storage.sql as never, "SELECT id FROM threads WHERE project_id=?", id)!.id;
+    for (const [bot, owner] of [["host", "alex"], ["bot1", "bob"]] as const) {
+      const invited = await call("alex", `${id}/invitations`, { principal_type: "bot", principal_id: bot, preset: "read_only" });
+      await call(owner, `${id}/memberships/${invited.body.id}/accept`, { revision: 1 });
+    }
+    const set = (actor: string) => call(actor, `${id}/funding`, { enabled: true }, "PUT");
+    const run = (bot: string) => call("alex", `${id}/run-authority`, { bot_id: bot, thread_id: thread });
+    await call("alex", `${id}/lead`, { bot_id: "host" }, "PUT");
+    expect((await set("alex")).body.error_code).toBe("bot_daily_limit_required");
+    storage.sql.exec("UPDATE projects SET daily_spend_cap_credits=100 WHERE id='host'");
+    expect((await run("bot1")).body.funding_bot_id).toBeUndefined();
+    expect((await set("bob")).status).toBe(404);
+    expect((await set("alex")).body).toEqual({ funding_bot_id: "host" });
+    expect((await run("bot1")).body.funding_bot_id).toBe("host");
+    expect((await run("host")).body.funding_bot_id).toBeUndefined();
+    storage.sql.exec("UPDATE projects SET created_by='carol' WHERE id='host'"); // the lead bot changed hands
+    expect((await run("bot1")).body.funding_bot_id).toBeUndefined();
+  });
+});

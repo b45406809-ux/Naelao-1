@@ -21,13 +21,16 @@ export const listSharedProjects = (spaceId: string, session: SessionCredentials)
 export const createSharedProject = (spaceId: string, session: SessionCredentials, title: string, idempotencyKey: string) =>
   post<SharedProject>(base(spaceId), session, { title, idempotency_key: idempotencyKey });
 export const listSharedMembers = (spaceId: string, session: SessionCredentials, projectId: string) =>
-  apiFetch<{ data: SharedMember[] }>(`${base(spaceId)}/${encodeURIComponent(projectId)}/members`, { session, cache: "no-store" });
+  apiFetch<{ data: SharedMember[]; funding_bot_id?: string | null }>(`${base(spaceId)}/${encodeURIComponent(projectId)}/members`, { session, cache: "no-store" });
 export const inviteToSharedProject = (spaceId: string, session: SessionCredentials, projectId: string,
   body: { principal_type: "human" | "bot"; principal_id: string; preset?: SharedPreset }) =>
   post(`${base(spaceId)}/${encodeURIComponent(projectId)}/invitations`, session, body);
 export const actOnSharedMembership = (spaceId: string, session: SessionCredentials, projectId: string, membershipId: string,
   action: "accept" | "decline" | "remove" | "preset" | "offer-ownership" | "accept-ownership", body: { revision: number; preset?: SharedPreset }) =>
   post(`${base(spaceId)}/${encodeURIComponent(projectId)}/memberships/${encodeURIComponent(membershipId)}/${action}`, session, body);
+/** Other people's bots then count against the lead bot's daily limit. Only that bot's owner can switch it on. */
+export const setSharedProjectFunding = (spaceId: string, session: SessionCredentials, projectId: string, enabled: boolean) =>
+  apiFetch<{ funding_bot_id: string | null }>(`${base(spaceId)}/${encodeURIComponent(projectId)}/funding`, { method: "PUT", session, body: JSON.stringify({ enabled }) });
 export const setSharedProjectArchived = (spaceId: string, session: SessionCredentials, projectId: string, archived: boolean) =>
   post(`${base(spaceId)}/${encodeURIComponent(projectId)}/${archived ? "archive" : "restore"}`, session, {});
 /** The bot that answers is chosen by the server: the one @mentioned in `text`, else the lead. */

@@ -53,7 +53,7 @@ export function listMembers(sql: Sql, spaceId: string, projectId: string, actorI
   if (!project(sql, spaceId, projectId)) return notFound();
   const all = queryAll<SharedMembership>(sql,
     "SELECT * FROM shared_project_memberships WHERE project_id = ? AND status IN ('pending','active') ORDER BY created_at, id", projectId);
-  if (humanRole(sql, projectId, actorId)) return { status: 200, body: { data: all } };
+  if (humanRole(sql, projectId, actorId)) return { status: 200, body: { data: all, funding_bot_id: fundingBot(sql, spaceId, projectId)?.bot_id ?? null } };
   const own = all.filter((row) => row.principal_type === "human" ? row.principal_id === actorId : botOwner(sql, spaceId, row.principal_id) === actorId);
   return own.length ? { status: 200, body: { data: own } } : notFound();
 }
@@ -138,6 +138,38 @@ export function setLead(sql: Sql, spaceId: string, projectId: string, actorId: s
   return { status: 200, body: { lead_bot_id: botId } };
 }
 
+/** The bot whose daily spending limit covers other people's bots here, while everything it was switched on with still holds. */
+export function fundingBot(sql: Sql, spaceId: string, projectId: string): { bot_id: string; owner_id: string } | null {
+  return queryOne<{ bot_id: string; owner_id: string }>(sql,
+    `SELECT f.bot_id, f.enabled_by AS owner_id FROM shared_project_funding f
+       JOIN projects b ON b.id = f.bot_id AND b.space_id = f.space_id AND b.entity_type = 'bot' AND b.status = 'active'
+         AND b.created_by = f.enabled_by AND b.daily_spend_cap_credits > 0
+       JOIN shared_project_memberships m ON m.project_id = f.project_id AND m.principal_type = 'bot' AND m.principal_id = f.bot_id AND m.status = 'active'
+      WHERE f.project_id = ? AND f.space_id = ?`, projectId, spaceId) ?? null;
+}
+
+/** P24.12: optional shared funding, off unless switched on. The sender still pays; only the daily limit a run counts
+ *  against changes. Only a manager of the Project who owns the lead bot may put that bot's limit behind it. */
+export function setFunding(sql: Sql, spaceId: string, projectId: string, actorId: string, enabled: unknown): SharedResult {
+  if (!project(sql, spaceId, projectId)) return notFound();
+  const actor = humanRole(sql, projectId, actorId);
+  if (!actor) return notFound();
+  if (!manages(actor) || typeof enabled !== "boolean") return fail(403, "forbidden");
+  if (!enabled) {
+    execute(sql, "DELETE FROM shared_project_funding WHERE project_id = ?", projectId);
+    return { status: 200, body: { funding_bot_id: null } };
+  }
+  const lead = queryOne<{ id: string; created_by: string | null; cap: number | null }>(sql,
+    `SELECT b.id, b.created_by, b.daily_spend_cap_credits AS cap FROM shared_project_memberships m
+       JOIN projects b ON b.id = m.principal_id AND b.space_id = m.space_id AND b.status = 'active'
+      WHERE m.project_id = ? AND m.principal_type = 'bot' AND m.role = 'lead' AND m.status = 'active'`, projectId);
+  if (!lead || lead.created_by !== actorId) return fail(409, "lead_bot_of_yours_required");
+  if (!((lead.cap ?? 0) > 0)) return fail(409, "bot_daily_limit_required");
+  execute(sql, "INSERT OR REPLACE INTO shared_project_funding(project_id,space_id,bot_id,enabled_by,created_at) VALUES(?,?,?,?,?)",
+    projectId, spaceId, lead.id, actorId, new Date().toISOString());
+  return { status: 200, body: { funding_bot_id: lead.id } };
+}
+
 export type SharedAction = { kind: "read" } | { kind: "add_shared_file" } | { kind: "write_file"; path: string } | { kind: "other_effect" };
 
 /** Whether an accepted preset covers an action. Anything not named here is refused. */
@@ -180,7 +212,10 @@ export function resolveRunAuthority(sql: Sql, spaceId: string, projectId: string
   const thread = typeof threadId === "string" ? queryOne<{ session_id: string | null }>(sql,
     "SELECT session_id FROM threads WHERE id = ? AND project_id = ? AND space_id = ? AND status = 'active'", threadId, projectId, spaceId) : null;
   if (!thread) return notFound();
+  const funding = fundingBot(sql, spaceId, projectId);
   return { status: 200, body: {
+    // The funder's own bots already count against the funder's limits.
+    ...(funding && funding.owner_id !== bot.created_by ? { funding_bot_id: funding.bot_id } : {}),
     space_id: spaceId, project_id: projectId, entity_type: "shared_project", thread_id: threadId,
     session_id: thread.session_id,
     performer: { kind: "bot", acting_bot_id: botId, agent_id: bot.default_agent_id, bot_owner_id: bot.created_by,

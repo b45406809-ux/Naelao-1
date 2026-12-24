@@ -1225,7 +1225,7 @@ Open: an owner's own skill replacing the default media handling; video; spoken r
 Owner ruling: bots are never marked completed (done, SpaceDO migration 203).
 
 P24.12 (2026-12-24): one asked message is one run and one charge; checked on staging (one `usage_events` row, payer and
-originator the asker, run id `shp:{project}:{message}:{bot}`). Open: a shared-funding pool for Projects.
+originator the asker, run id `shp:{project}:{message}:{bot}`). Shared funding: built as an opt-in (below).
 
 P24.19: separate switches, off unless "true", on in staging: `SHARED_PROJECT_CREATE_ENABLED` and
 `GROUP_CONVERSION_ENABLED` (spaces), `SHARED_PROJECT_RUN_ENABLED` (agents). Reads and access checks are unaffected.
@@ -1245,8 +1245,8 @@ Voice and approvals (2026-12-24): the bot without a shell has a Speak tool; live
 P24.20 (2026-12-24): five Projects answer at once, each with its own chat and run (`shared-reply.test.ts`, provider-free).
 Ruling: nothing to queue for Project replies (P24.08) — each chat has its own agent instance and no run cap exists — cost if wrong: a
 burst hits the model provider's rate limit and replies fail instead of waiting.
-Ruling: no Project funding pool in W3 — the owner said the sender pays as usual, and P24.12 calls pools optional — cost if wrong: a
-host cannot pay for guests in a Project.
+Ruling: Project funding is what Groups had — off by default, the lead bot's daily limit covers other people's bots, the sender
+still pays — P24.12 keeps optional funded pools — cost if wrong: a host expected to pay the sender's tokens, which Groups never did.
 P24.10 is open and is the large remaining piece: a shared Project needs its own extension install path (today installs
 belong to bots and legacy groups), then a host path that runs the declared operations under the bot's accepted preset.
 

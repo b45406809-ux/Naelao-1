@@ -11,7 +11,7 @@ import { listProjects } from "@/lib/api";
 import { botColor, initialOf } from "@/lib/bot-color";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
-import { listSharedMembers, listSharedProjects, type SharedMember, type SharedProject } from "@/lib/api/shared-projects";
+import { listSharedMembers, listSharedProjects, setSharedProjectFunding, type SharedMember, type SharedProject } from "@/lib/api/shared-projects";
 
 export default function SharedProjectChatPage() {
   const params = useParams<{ projectId: string }>();
@@ -19,6 +19,7 @@ export default function SharedProjectChatPage() {
   const { session } = useProductAuth();
   const [project, setProject] = React.useState<SharedProject | null | undefined>(undefined);
   const [members, setMembers] = React.useState<SharedMember[]>([]);
+  const [funding, setFunding] = React.useState<{ bot: string | null; error: string | null }>({ bot: null, error: null });
   const [botNames, setBotNames] = React.useState<Record<string, string>>({});
   const creds = session ? { sessionToken: session.session_token, endUserId: session.end_user_id } : null;
 
@@ -31,7 +32,7 @@ export default function SharedProjectChatPage() {
       .catch(() => { if (!cancelled) setProject(null); });
     // Who is here, for the members card; the chat works without it.
     void Promise.all([listSharedMembers(activeSpaceId, creds, params.projectId), listProjects(activeSpaceId, creds, { includeSubspaces: true })])
-      .then(([listed, bots]) => { if (!cancelled) { setMembers(listed.data); setBotNames(Object.fromEntries(bots.map((bot) => [bot.id, bot.name]))); } })
+      .then(([listed, bots]) => { if (!cancelled) { setMembers(listed.data); setFunding({ bot: listed.funding_bot_id ?? null, error: null }); setBotNames(Object.fromEntries(bots.map((bot) => [bot.id, bot.name]))); } })
       .catch(() => undefined);
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -57,6 +58,11 @@ export default function SharedProjectChatPage() {
   const bots = active.filter((member) => member.principal_type === "bot");
   const people = active.length - bots.length;
   const nameOf = (id: string) => botNames[id] ?? "A bot";
+  const lead = bots.find((bot) => bot.role === "lead");
+  const manages = active.some((member) => member.principal_id === creds.endUserId && (member.role === "owner" || member.role === "admin"));
+  const toggleFunding = (enabled: boolean) => void setSharedProjectFunding(activeSpaceId, creds, project.id, enabled)
+    .then((result) => setFunding({ bot: result.funding_bot_id, error: null }))
+    .catch(() => setFunding((now) => ({ ...now, error: "Choose a lead bot of yours that has a daily limit." })));
   return (
     <div className="bot-workspace bot-workspace-flat" data-testid="project-workspace">
       <ChatCanvas
@@ -73,6 +79,11 @@ export default function SharedProjectChatPage() {
               <span style={{ background: botColor(bot.principal_id).hex }}>{initialOf(nameOf(bot.principal_id))}</span>
               <div><strong>{nameOf(bot.principal_id)}</strong><small>{bot.role === "lead" ? "Lead bot" : "Bot"}</small></div>
             </div>)}
+            {manages && lead && <label className="lp-cv-note">
+              <input type="checkbox" checked={funding.bot !== null} onChange={(event) => toggleFunding(event.target.checked)} />{" "}
+              Count other people&apos;s bots against {nameOf(lead.principal_id)}&apos;s daily limit
+            </label>}
+            {funding.error && <p className="lp-cv-note" role="alert">{funding.error}</p>}
             <p className="lp-cv-eyebrow">Schedules</p>
             <ProjectSchedulesCard spaceId={activeSpaceId} session={creds} projectId={project.id} threadId={project.thread_id} viewerId={creds.endUserId} />
           </div> },

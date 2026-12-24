@@ -10962,6 +10962,9 @@ both authorized views without doubling aggregate spend.
 **Built 2026-12-24 (P24.10).** The installation is the bot's own; Project membership is the permission. Declared
 operations are the existing `group.read`, `group.post` and `group.members`; only the bot's owner starts a run. A file
 operation and a Project install screen are not built.
+Later the same day: `group.write_file` adds (never overwrites) a Project file within the bot's preset, and the install stays
+the bot's own (no separate screen). P24.12 optional funding is built: off by default; a manager who owns the lead bot can
+put that bot's daily limit behind other people's bots. The sender still pays. A pooled Group keeps this on conversion.
 
 ### 24.6 Product surfaces
 

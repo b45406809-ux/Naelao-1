@@ -24,6 +24,8 @@ export interface SharedRunScope {
   performer: { acting_bot_id: string; agent_id: string; bot_owner_id: string; name: string };
   preset: "read_only" | "shared_files" | "edit_named_target" | "full";
   target: string | null;
+  /** Set when shared funding is on: the run counts against this bot's daily spending limit instead of its own. */
+  funding_bot_id?: string;
 }
 
 const refuse = (status: number, errorCode: string): SharedReplyResult => ({ status, body: { error_code: errorCode } });
