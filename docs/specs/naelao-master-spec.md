@@ -3702,6 +3702,8 @@ Leaves:
 **D08.M6.b Trust defaults**
 - *Contract*: Bash/Edit/Write run without approval by default; `ask_before_actions` re-gates; platform side-effect
   commands inside Bash still gated.
+  Built 2026-12-24 (owner): browser use (`browser.*`) is also approved by default; `ask_before_actions` re-gates it and
+  autonomous wakes still ask.
 - *Tests*: existing; T0 `echo hi; naelao mail send` → gated.
 
 **D08.M6.c Teaching errors**
