@@ -12,6 +12,7 @@ import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
 import type { SharedRunScope } from "../communications/shared-reply.js";
+import { sharedProjectMemory } from "../script-engine/memory/shared-project-memory.js";
 import { postInProjectChat } from "../communications/project-chat-post.js";
 import { drainSessionNotes, noteTargets, receiveSessionNote } from "../script-engine/session-notes.js";
 import { createContainerWorkspaceGateway } from "../script-engine/container-workspace.js";
@@ -8758,6 +8759,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       engineEnv.groupWorkspaceId = verifiedGroupWorkspaceId;
       delete engineEnv.memoryStore;
     }
+    if (sharedRun && body.sharedProject && this.env.SPACES_WORKER) {
+      engineEnv.sharedProjectMemory = true;
+      engineEnv.memoryStore = sharedProjectMemory(buildProjectMemoryStore({
+        spacesWorker: this.env.SPACES_WORKER, platformSecret: this.env.PLATFORM_SECRET, mintInternalToken,
+        spaceId, tenantId, projectId: body.sharedProject.project_id, roleRank: () => roleRankFor("viewer"),
+        ...(engineEnv.fastDecision ? { fastDecision: engineEnv.fastDecision } : {}),
+      }));
+    }
     if (verifiedGroupExecution || verifiedGroupMemberInvocation) {
       engineEnv.assertGroupGuestAuthorityCurrent = async () => {
         const current = verifiedGroupExecution
@@ -9977,7 +9986,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // promotion threshold `runMemoryMaintenance` uses to surface something into a wiki
         // article) — a background trail the model can recall on demand, not something that forces
         // itself into every future prompt. Best-effort, same posture as the Fabric write above.
-        try {
+        if (!sharedRun) try {
           await engineEnv.memoryStore.remember({
             ...(userId ? { userId } : {}),
             text: `Goal: ${userGoal.slice(0, 300)}\nOutcome: ${result.result.output.slice(0, 500)}`,

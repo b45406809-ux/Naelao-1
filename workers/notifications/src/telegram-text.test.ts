@@ -10,3 +10,11 @@ describe("telegramText", () => {
     expect(telegramText("2 < 3 & *not* bold")).toEqual({ text: "2 < 3 & *not* bold" });
   });
 });
+
+describe("Telegram quotes and italics", () => {
+  it("turns quoted lines into one quote and single stars into italics, leaving arithmetic alone", () => {
+    expect(telegramText("It says:\n> **Big** news\n>\n> from *ycomai*\nDone.").text)
+      .toBe("It says:\n<blockquote><b>Big</b> news\n\nfrom <i>ycomai</i></blockquote>\nDone.");
+    expect(telegramText("2 * 3 * 4 and a*b*c")).toEqual({ text: "2 * 3 * 4 and a*b*c" });
+  });
+});

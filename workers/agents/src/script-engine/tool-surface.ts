@@ -622,6 +622,7 @@ export class ScriptToolSurface {
   private isViewerOperationAllowed(name: string): boolean {
     if (this.env.groupMemberInvocationReadOnly === true) {
       // Set only for a shared Project grant that includes files; the writer below it confines the path.
+      if (this.env.sharedProjectMemory && (name === "memory.remember" || name === "memory.recall")) return true;
       return GROUP_MEMBER_READ_ONLY_OPERATIONS.has(name) || (Boolean(this.env.groupGuestFileAccess) && (name === "Write" || (name === "Edit" && this.env.groupGuestFileAccess !== "shared_files_add_only")));
     }
     if (isReadSafeOperation(name)) return true;

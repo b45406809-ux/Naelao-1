@@ -1295,6 +1295,8 @@ export interface ScriptEngineEnv {
   tierOneShellState?: { runId: string; cwd: string; environment: Record<string, string> };
   /** Server-verified group thread. When set, workspace operations use an isolated group R2 prefix instead of the bot's private project workspace. */
   groupWorkspaceId?: string;
+  /** P24.09d: the run's memory store is the shared Project's own, so the bot may add to and read it. */
+  sharedProjectMemory?: boolean;
   /** Cross-owner invocations are limited to the shared transcript/group workspace and public web reads. */
   groupMemberInvocationReadOnly?: boolean;
   /** Guest-only capability derived from current Spaces group authority. Every mutation stays in

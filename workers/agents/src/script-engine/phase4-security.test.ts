@@ -59,6 +59,15 @@ describe("public tool surface", () => {
     for (const denied of ["Bash", "mcp.call", "delete_file", "project_journal.tell_session", "project_journal.say_in_project"]) expect(of("full")).not.toContain(denied);
   });
 
+  it("adds only memory write and read when the run's memory is the shared Project's own", () => {
+    const ops = new ScriptToolSurface({ scriptsBucket: bucket, spaceId: "s", agentId: "a", tenantId: "t", effectiveRole: "viewer",
+      groupWorkspaceId: "g", groupMemberInvocationReadOnly: true, sharedProjectMemory: true }, ["r2-workspace", "memory"]).availableOperations();
+    expect(ops).toContain("memory.remember");
+    expect(ops).toContain("memory.recall");
+    expect(ops).not.toContain("memory.forget");
+    expect(ops).not.toContain("memory.compact");
+  });
+
   it("exposes named-target edits and full group-file operations without shell or private workspace access", () => {
     const namedTarget = new ScriptToolSurface({ scriptsBucket: bucket, spaceId: "s", agentId: "a", tenantId: "t",
       effectiveRole: "viewer", groupWorkspaceId: "g", groupGuestFileAccess: "edit_named_target", groupGuestTargetPath: "website/homepage" },
