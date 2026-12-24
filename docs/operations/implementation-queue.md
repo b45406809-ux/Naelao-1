@@ -1217,6 +1217,15 @@ Owner confirmed on real Telegram (2026-12-24): sent pictures, formatting and the
 P24.11 project schedules: stored with the Project, run as their creator through the typed-message checks, paused when
 access ends (`p24-schedules.test.ts`). Open: the Projects page list and a staging run.
 
+Voice, media and code (owner, 2026-12-24; D12.M6.3): voice notes and files now reach the bot (owner resend pending);
+`audio.transcribe`, `model.ask` and the `media-and-code` skill are on staging; helper answers are no longer withheld by
+the safety check; project schedules have a list beside the Project chat (staging run pending).
+Open: a helper still stops to wait on the person before `model.ask` (cause not found; no successful end-to-end answer
+yet); an owner's own skill replacing the default media handling; video; spoken replies.
+Owner question: a bot whose helper task finishes is marked HIBERNATED_COMPLETED (`lifecycle` defaults to `finite`),
+which also removes it from shared Projects. Ruling: left as is until answered — changing it alters product behavior —
+cost if wrong: bots keep being marked completed.
+
 Next, open: P24.09b compute and 09e delivery checks; P24.08 cancel/approval/stream scope tests; P24.10-12 project
 workflows, schedules and billing; P24.19 staged switches; P24.20 five-client end-to-end; D10.8.6b settle, D10.8.9/10;
 D04.W9 virtualized list (paging is built); D04.W6 staging check (needs a model).
