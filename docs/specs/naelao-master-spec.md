@@ -5349,6 +5349,9 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
 **Spoken replies (built 2026-12-24).** `audio.speak {text, path?}` makes an MP3 (`qwen/qwen-audio-3.1-tts-flash`, one
 fixed voice, billed like `model.ask`); it plays in the web chat and goes to Telegram as a voice message.
 
+**Video (built 2026-12-24).** `model.ask` with the path of an mp4, webm or mov (up to 8 MB) has it watched by
+`qwen/qwen4-35b-a3b`, the cheapest model that takes video.
+
 **Own handling (built 2026-12-24).** A skill named `incoming-media` in the Space replaces the default handling: voice is not
 transcribed first, files are saved as sent, and the channel run is told to read the skill and follow it.
 

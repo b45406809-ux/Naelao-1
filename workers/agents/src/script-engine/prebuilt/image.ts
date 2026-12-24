@@ -35,7 +35,12 @@ async function say(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
 async function ask(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
   if (!ctx.env.askModel) return { ok: false, reason: "Asking a model is not available in this run." };
   let picture: { base64: string; mimeType: string } | undefined;
-  if (args["path"] !== undefined) {
+  const clip = VIDEO[String(args["path"] ?? "").trim().split(".").pop()?.toLowerCase() ?? ""];
+  if (clip) {
+    const bytes = await readBinaryFile(ctx, String(args["path"]).trim(), MAX_VIEW_BYTES * 2);
+    if (!bytes) return { ok: false, reason: `No video at ${String(args["path"])} (or it is over 8 MB).` };
+    picture = { base64: base64Of(new Uint8Array(bytes)), mimeType: clip };
+  } else if (args["path"] !== undefined) {
     const seen = await view(args, ctx);
     if (!seen.ok) return seen;
     picture = { base64: seen.image_base64!, mimeType: seen.mime_type! };
@@ -49,11 +54,16 @@ async function view(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
   if (!type) throw new Error("image.view needs the path of a png, jpg, webp or gif file");
   const bytes = await readBinaryFile(ctx, path, MAX_VIEW_BYTES);
   if (!bytes) return { ok: false, reason: `No picture at ${path} (or it is over 4 MB).` };
-  let binary = "";
-  const view = new Uint8Array(bytes);
-  for (let offset = 0; offset < view.length; offset += 0x8000) binary += String.fromCharCode(...view.subarray(offset, offset + 0x8000));
-  return { ok: true, path, mime_type: type, image_base64: btoa(binary) };
+  return { ok: true, path, mime_type: type, image_base64: base64Of(new Uint8Array(bytes)) };
 }
+
+function base64Of(view: Uint8Array): string {
+  let binary = "";
+  for (let offset = 0; offset < view.length; offset += 0x8000) binary += String.fromCharCode(...view.subarray(offset, offset + 0x8000));
+  return btoa(binary);
+}
+
+const VIDEO: Record<string, string> = { mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime" };
 
 const SOUND: Record<string, string> = { ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", mp3: "audio/mpeg", mpeg: "audio/mpeg", m4a: "audio/mp4", mp4: "audio/mp4", wav: "audio/wav", webm: "audio/webm", flac: "audio/flac", aac: "audio/aac" };
 const MAX_SOUND_BYTES = 4 * 1024 * 1024;
@@ -77,7 +87,7 @@ export const image: PrebuiltScript = {
   paramHints: {
     "image.generate": "{prompt, path?} — make a picture and save it in your files (costs about 1 cent).",
     "image.view": "{path} — look at a picture in your files. You see it yourself on your next step, words included: never delegate it or look for an OCR tool.",
-    "model.ask": "{prompt, path?} — ask a small model one question, about words or a picture file. Just run it: it costs a fraction of a cent and needs no permission.",
+    "model.ask": "{prompt, path?} — ask a small model one question, about words, a picture file or a video (mp4, webm or mov, up to 8 MB). Just run it: it costs a fraction of a cent and needs no permission.",
     "audio.speak": "{text, path?} — say words aloud as a voice message (up to 1500 characters). It is delivered with your answer. Just run it: it needs no permission.",
     "audio.transcribe": "{path} — the words spoken in a sound file in your files (up to 4 MB, 5 minutes). Just run it: it needs no permission.",
   },

@@ -85,6 +85,10 @@ export async function generateImage(ports: ImagePorts, prompt: string): Promise<
  *  small daily cap. */
 const ASK_HOLD_USD_PER_TOKEN = 0.000001;
 const ASK_PICTURE_TOKENS = 6000;
+/** The cheapest model that takes video (checked 2026-12-24); its list price is a tenth of what is held per token. */
+const VIDEO_MODEL = "openrouter/qwen/qwen4-35b-a3b";
+const ASK_VIDEO_TOKENS = 30_000;
+const VIDEO_HOLD_USD_PER_TOKEN = 0.0000002;
 /** What the provider counts around the question itself. */
 const ASK_OVERHEAD_TOKENS = 200;
 const ASK_MAX_TOKENS = 40_000;
@@ -95,9 +99,10 @@ const ASK_MAX_OUTPUT = 2_000;
 export async function askModel(ports: ImagePorts, prompt: string, picture?: { base64: string; mimeType: string }): Promise<string> {
   const text = prompt.trim();
   if (!text || text.length > ASK_MAX_CHARS) throw new Error(`model.ask needs a prompt of 1-${ASK_MAX_CHARS} characters`);
-  const model = picture ? DEFAULT_VISION_MODEL : GLM_5_3_FLASH_MODEL;
-  const maxTokens = Math.min(ASK_MAX_TOKENS, Math.ceil(text.length / 2) + ASK_OVERHEAD_TOKENS + (picture ? ASK_PICTURE_TOKENS : 0) + ASK_MAX_OUTPUT);
-  const hold = await holdCall(ports, { kind: "model", model, maxCostUsd: maxTokens * ASK_HOLD_USD_PER_TOKEN, maxTokens,
+  const video = Boolean(picture?.mimeType.startsWith("video/"));
+  const model = video ? VIDEO_MODEL : picture ? DEFAULT_VISION_MODEL : GLM_5_3_FLASH_MODEL;
+  const maxTokens = Math.min(ASK_MAX_TOKENS, Math.ceil(text.length / 2) + ASK_OVERHEAD_TOKENS + (video ? ASK_VIDEO_TOKENS : picture ? ASK_PICTURE_TOKENS : 0) + ASK_MAX_OUTPUT);
+  const hold = await holdCall(ports, { kind: "model", model, maxCostUsd: maxTokens * (video ? VIDEO_HOLD_USD_PER_TOKEN : ASK_HOLD_USD_PER_TOKEN), maxTokens,
     refused: "This bot's daily spending limit does not allow another model call.", unavailable: "Model billing is unavailable right now." });
   let response: Response;
   let body: { id?: string; choices?: Array<{ message?: { content?: unknown } }>; usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number } };
@@ -106,7 +111,8 @@ export async function askModel(ports: ImagePorts, prompt: string, picture?: { ba
       method: "POST", headers: { authorization: `Bearer ${ports.apiKey}`, "content-type": "application/json" },
       body: JSON.stringify({ model: openRouterModelId(model), max_tokens: ASK_MAX_OUTPUT, usage: { include: true }, ...openRouterChatRouting(),
         messages: [{ role: "user", content: picture
-          ? [{ type: "text", text }, { type: "image_url", image_url: { url: `data:${picture.mimeType};base64,${picture.base64}` } }]
+          ? [{ type: "text", text }, video ? { type: "video_url", video_url: { url: `data:${picture.mimeType};base64,${picture.base64}` } }
+            : { type: "image_url", image_url: { url: `data:${picture.mimeType};base64,${picture.base64}` } }]
           : text }] }),
       signal: AbortSignal.timeout(90_000),
     });

@@ -61,3 +61,15 @@ describe("model.ask billing", () => {
   });
 });
 
+
+describe("model.ask on a video", () => {
+  it("sends the clip to the video model", async () => {
+    let sent: Record<string, any> = {};
+    const f = setup(() => Response.json({ id: "gen-v", choices: [{ message: { content: "Red" } }], usage: { prompt_tokens: 78, completion_tokens: 1, cost: 0.000009 } }));
+    const provider = f.ports.fetch!;
+    f.ports.fetch = (async (url: string, init: RequestInit) => { sent = JSON.parse(String(init.body)); return provider(url, init); }) as unknown as typeof fetch;
+    expect(await askModel(f.ports, "colour?", { base64: "AAAA", mimeType: "video/mp4" })).toBe("Red");
+    expect(sent.model).toBe("qwen/qwen4-35b-a3b");
+    expect(sent.messages[0].content[1].type).toBe("video_url");
+  });
+});
