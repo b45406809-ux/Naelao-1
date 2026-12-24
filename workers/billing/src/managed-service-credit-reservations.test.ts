@@ -573,6 +573,12 @@ describe.each([false, true])("managed service credit reservations (MANAGED_OFFER
     const otherInstall = await h.post("/internal/workflows/budget/reserve", { ...base,
       reservation_id: "extension-run-other", workflow_id: "extension-run-other", installation_id: "install-b", credits: 10 });
     expect(otherInstall.status).toBe(201);
+
+    // The host's real installation ids are longer than any one id in them.
+    const uuid = "0e3090cf-75be-4008-bb60-558b18bca17c";
+    const real = `installation:${uuid}:ext_qa_note_83b401:space:${uuid}:project:${uuid}:bound`;
+    expect((await h.post("/internal/workflows/budget/reserve", { ...base,
+      reservation_id: "extension-run-long", workflow_id: "extension-run-long", installation_id: real })).status).toBe(201);
   });
 
   it("serializes simultaneous installation budget reservations at the D1 admission boundary", async () => {

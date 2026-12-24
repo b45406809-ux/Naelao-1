@@ -138,6 +138,8 @@ function isOrgBillingAdmin(role: string | undefined): boolean {
 
 // ── App setup ─────────────────────────────────────────────────────────────────
 
+/** An installation id spells out tenant, extension, Space and bot, so it is longer than any one of them. */
+const MAX_INSTALLATION_ID = 400;
 const app = new Hono<{ Bindings: BillingEnv }>();
 
 async function recordPlanCreditWindowShadow(
@@ -756,7 +758,7 @@ app.post("/billing/usage", async (c) => {
     || (body.payer_id !== undefined && (typeof body.payer_id !== "string" || body.payer_id.length < 1 || body.payer_id.length > 160))
     || (body.originator_user_id !== undefined && (typeof body.originator_user_id !== "string" || body.originator_user_id.length < 1 || body.originator_user_id.length > 160))
     || ((body.payer_kind === "platform" || body.payer_kind === "plan_quota") && body.payer_id !== undefined && body.payer_id !== orgId)
-    || (body.installation_id !== undefined && body.installation_id.length > 128)
+    || (body.installation_id !== undefined && body.installation_id.length > MAX_INSTALLATION_ID)
     || (body.run_id !== undefined && body.run_id.length > 160)
     || (body.provider !== undefined && (body.provider.length < 1 || body.provider.length > 80))
     || (body.model_id !== undefined && (body.model_id.length < 1 || body.model_id.length > 160))
@@ -1531,7 +1533,7 @@ app.post("/internal/workflows/budget/reserve", async (c) => {
   if (!Number.isFinite(expiryMs) || expiryMs <= Date.now() || expiryMs > Date.now() + 91 * 86400_000) return c.json({ error_code: "bad_request", message: "Invalid workflow reservation expiry" }, 400);
   const expiry = new Date(expiryMs).toISOString().replace("T", " ").replace(/\.\d{3}Z$/, "");
   if ((body.project_id !== undefined && (typeof body.project_id !== "string" || body.project_id.length > 128))
-    || (body.installation_id !== undefined && (typeof body.installation_id !== "string" || body.installation_id.length > 128))
+    || (body.installation_id !== undefined && (typeof body.installation_id !== "string" || body.installation_id.length > MAX_INSTALLATION_ID))
     || ((body.installation_budget_credits === undefined) !== (body.installation_budget_revision === undefined))
     || (body.installation_budget_credits !== undefined && (!body.installation_id || !Number.isSafeInteger(body.installation_budget_credits)
       || body.installation_budget_credits < 1 || body.installation_budget_credits > 10_000_000 || credits! > body.installation_budget_credits))
