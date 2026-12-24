@@ -10707,8 +10707,16 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     for (const due of claimDueSchedules(sql, Date.now(), 3)) {
       try {
         const authority = resolveRunAuthority(sql, due.space_id, due.project_id, due.created_by, due.bot_id, due.thread_id);
-        const sessionId = authority.status === 200 ? authority.body.session_id as string | null : null;
-        if (!sessionId) { pauseSchedule(sql, due.id, authority.status === 200 ? "chat_not_started" : String(authority.body.error_code)); continue; }
+        if (authority.status !== 200) { pauseSchedule(sql, due.id, String(authority.body.error_code)); continue; }
+        // A Project chat nobody has typed in yet has no session, so the first run opens it as its creator.
+        let sessionId = authority.body.session_id as string | null;
+        if (!sessionId) {
+          sessionId = crypto.randomUUID();
+          const opened = await this.fetch(new Request("http://space-do/sessions", {
+            method: "POST", body: JSON.stringify({ id: sessionId, space_id: due.space_id, tenant_id: due.tenant_id, end_user_id: due.created_by, thread_id: due.thread_id }),
+          }));
+          if (!opened.ok) { settleSchedule(sql, due.id, "chat_not_started"); continue; }
+        }
         const posted = await this.fetch(new Request(`http://space-do/sessions/${encodeURIComponent(sessionId)}/messages?end_user_id=${encodeURIComponent(due.created_by)}`, {
           method: "POST", headers: { "x-naelao-user-id": due.created_by },
           body: JSON.stringify({ role: "user", content: due.text, client_message_id: `schedule:${due.id}:${due.due_at}` }),

@@ -44,13 +44,18 @@ export function createSchedule(sql: Sql, spaceId: string, projectId: string, act
   execute(sql, `INSERT INTO shared_project_schedules(id,space_id,tenant_id,project_id,thread_id,bot_id,created_by,caller_role,text,every_minutes,next_at,status,failures,created_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,'active',0,?)`, id, spaceId, input.tenant_id, projectId, input.thread_id as string, botId, actorId, input.caller_role,
     text, every as number | null, first as number, new Date(now).toISOString());
-  return { status: 201, body: { ...one(sql, id)! } };
+  return { status: 201, body: shown(one(sql, id)!) };
+}
+
+/** What a member sees: not the fields kept to run it. */
+function shown({ tenant_id: _t, caller_role: _r, ...row }: SharedSchedule): Record<string, unknown> {
+  return row;
 }
 
 export function listSchedules(sql: Sql, spaceId: string, projectId: string, actorId: string): SharedResult {
   if (!member(sql, spaceId, projectId, actorId)) return notFound();
   const data = queryAll<SharedSchedule>(sql, "SELECT * FROM shared_project_schedules WHERE project_id = ? AND space_id = ? ORDER BY created_at DESC LIMIT 50", projectId, spaceId);
-  return { status: 200, body: { data: data.map(({ tenant_id: _t, caller_role: _r, ...row }) => row), count: data.length } };
+  return { status: 200, body: { data: data.map(shown), count: data.length } };
 }
 
 /** Its creator or the Project's owner stops it; only its creator starts it again, because it runs as them. */

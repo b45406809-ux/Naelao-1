@@ -48,6 +48,7 @@ describe("P24.11 project schedules", () => {
     expect((await create("sam", { text: " " })).body.error_code).toBe("invalid_text");
     const made = await create("sam");
     expect(made.status).toBe(201);
+    expect(made.body).not.toHaveProperty("tenant_id");
     expect(made.body).toMatchObject({ created_by: "sam", bot_id: "helper", status: "active" });
     expect((await call(`${base}/schedules${as("eve")}`)).status).toBe(404);
     expect((await list("alex"))[0]).not.toHaveProperty("tenant_id");
@@ -76,6 +77,18 @@ describe("P24.11 project schedules", () => {
       for (let n = 0; n < 4; n++) { vi.setSystemTime(Date.now() + HOUR); await space.alarm(); }
       expect(replies).toHaveLength(4);
       expect((await list("sam"))[0]).toMatchObject({ status: "paused", reason: "no_reply", failures: 3 });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("opens a Project chat nobody has typed in yet, and posts there", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-24T10:00:00Z") });
+    try {
+      const { space, create, messages, replies } = await setup();
+      await create("sam");
+      vi.setSystemTime(Date.now() + HOUR + 60_000);
+      await space.alarm();
+      expect(replies).toHaveLength(1);
+      expect(messages()).toEqual([{ content: "Post the plan", author_id: "sam" }]);
     } finally { vi.useRealTimers(); }
   });
 
