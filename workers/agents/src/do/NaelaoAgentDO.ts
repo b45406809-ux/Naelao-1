@@ -8767,12 +8767,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ...(engineEnv.fastDecision ? { fastDecision: engineEnv.fastDecision } : {}),
       }));
     }
+    // One question for every check, before the run and between its steps: may this bot still act here?
+    const crossOwnerStillCurrent = (): Promise<boolean> => verifiedGroupExecution ? groupGuestAuthorityStillCurrent()
+      : sharedRun ? sharedRunStillCurrent() : groupMemberInvocationStillCurrent();
     if (verifiedGroupExecution || verifiedGroupMemberInvocation) {
       engineEnv.assertGroupGuestAuthorityCurrent = async () => {
-        const current = verifiedGroupExecution
-          ? await groupGuestAuthorityStillCurrent()
-          : sharedRun ? await sharedRunStillCurrent() : await groupMemberInvocationStillCurrent();
-        if (!current) throw new Error("group_authority_revoked");
+        if (!await crossOwnerStillCurrent()) throw new Error("group_authority_revoked");
       };
     }
     const mutationGrant = request.headers.get("x-naelao-mutation-grant") ?? body.mutationGrant;
@@ -9625,8 +9625,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         }}: sessionId ? { pollSteering: async () => [...(sessionId.startsWith("channel-") ? this.channelTurns.notices(sessionId) : []),
           ...await drainSessionNotes(this.ctx.storage, sessionId)] } : {}),
         ...(this.env.PLATFORM_DB ? { shouldStopForTenant: () => this.tenantSpaceSuspended(tenantId, spaceId) } : {}),
-        ...(verifiedGroupExecution || verifiedGroupMemberInvocation ? { shouldStopForGroupAuthority: async () =>
-          !(verifiedGroupExecution ? await groupGuestAuthorityStillCurrent() : await groupMemberInvocationStillCurrent()) } : {}),
+        ...(verifiedGroupExecution || verifiedGroupMemberInvocation ? { shouldStopForGroupAuthority: async () => !await crossOwnerStillCurrent() } : {}),
         ...(continuation?.approvedActionEvidence ? { preApprovedActions: [continuation.approvedActionEvidence] } : {}),
         ...(isLeaf ? { ledgerKey: delegation!.workerId } : continuation?.ledgerKey ? { ledgerKey: continuation.ledgerKey } : {}),
         ...(continuation?.resumeSteps?.length

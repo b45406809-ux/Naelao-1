@@ -1,30 +1,38 @@
 // P24.07: a turn in a shared Project chat runs only for the exact session and bot Spaces authorizes.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { NaelaoAgentDO } from "../../workers/agents/src/do/NaelaoAgentDO.js";
 import { writeAgentConfig } from "../../workers/agents/src/script-engine/agent-config.js";
+import { platformCandidateForModel } from "../../workers/agents/src/shared/openrouter-model-catalog.js";
+import { platformModelPricing } from "../../packages/billing-core/src/index.js";
 import { createDOSqlStorage } from "./helpers/sqlite-do-shim.js";
 
 const granted = { session_id: "sess-1", preset: "read_only", target: null,
   performer: { acting_bot_id: "bot1", agent_id: "naelao-agent", bot_owner_id: "bob", name: "Bit" } };
 
 async function run(authority: unknown, extra: Record<string, unknown> = {}) {
-  const asked: Array<Record<string, unknown>> = [];
+  const asked: Array<Record<string, unknown>> = [], paths: string[] = [];
   const spaces = { async fetch(request: Request) {
+    paths.push(new URL(request.url).pathname);
     if (new URL(request.url).pathname.endsWith("/run-authority")) {
       asked.push(await request.json() as Record<string, unknown>);
       return authority ? Response.json(authority) : Response.json({ error_code: "not_found" }, { status: 404 });
     }
+    if (request.url.includes("/assistant-access")) return Response.json({ effective_role: "owner" });
     return Response.json({});
   } } as unknown as Fetcher;
-  const env = { PLATFORM_SECRET: "test", SPACES_WORKER: spaces,
+  const kept = new Map<string, unknown>();
+  const env = { PLATFORM_SECRET: "test", OPENROUTER_API_KEY: "k", SPACES_WORKER: spaces,
     SCRIPTS_R2: { get: async () => null, put: async () => ({}), head: async () => null, list: async () => ({ objects: [], truncated: false }), delete: async () => undefined } as unknown as R2Bucket };
-  const agent = new NaelaoAgentDO({ storage: { sql: createDOSqlStorage(), async setAlarm() {}, async deleteAlarm() {} } } as never, env as never);
+  const agent = new NaelaoAgentDO({ id: { toString: () => "do" }, waitUntil: () => undefined, storage: { sql: createDOSqlStorage(), async setAlarm() {}, async deleteAlarm() {}, async getAlarm() { return null; },
+    async get(key: string) { return kept.get(key); }, async put(key: string, value: unknown) { kept.set(key, value); },
+    async delete(key: string) { return kept.delete(key); }, async list() { return new Map(); } } } as never, env as never);
   await writeAgentConfig(env.SCRIPTS_R2, "space1", "naelao-agent", { agentsMd: "# Agent", systemPrompt: "You are an assistant.",
     scripts: { prebuilt: ["r2-workspace"], agent_scripts: "auto", startup_observe: "observe_filesystem" }, skills: { skills: [] } });
   const response = await agent.fetch(new Request("http://agent-do/script/run", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ goal: "hello", spaceId: "space1", agentId: "naelao-agent", tenantId: "tenant1", userId: "alex", projectId: "bot1",
       sessionId: "sess-1", sharedProject: { project_id: "shp", thread_id: "th" }, apiKey: "", ...extra }) }));
-  return { status: response.status, error: (await response.json() as { error_code?: string }).error_code, asked };
+  const body = await response.json() as { error_code?: string };
+  return { status: response.status, error: body.error_code, body: JSON.stringify(body), asked, paths };
 }
 
 describe("shared Project run authority", () => {
@@ -38,9 +46,19 @@ describe("shared Project run authority", () => {
     expect(await run(authority, extra)).toMatchObject({ status: 403, error: "shared_project_authority_unavailable" });
   });
 
+  afterEach(() => vi.unstubAllGlobals());
+
   it("asks Spaces about the acting person, bot and thread, and admits an exact match", async () => {
-    const result = await run(granted);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ choices: [{ message: { content: "Friday." } }], usage: { prompt_tokens: 1, completion_tokens: 1 } })));
+    const result = await run(granted, { model: "openrouter/z-ai/glm-5.3-flash",
+      openRouterCapabilityEvidence: platformCandidateForModel("openrouter/z-ai/glm-5.3-flash", "free", platformModelPricing("openrouter/z-ai/glm-5.3-flash")) });
     expect(result.asked[0]).toEqual({ actor_user_id: "alex", bot_id: "bot1", thread_id: "th" });
     expect(result.error).not.toBe("shared_project_authority_unavailable");
+    // The checks between steps ask about the Project too, never about a group membership it does not have.
+    expect(result.body).not.toContain("group_authority_revoked");
+    expect(result.paths.filter((path) => path.endsWith("-workspace-authority"))).toEqual([]);
+    // Memory is read from, and the run's digest written to, the Project; never the bot.
+    expect(result.paths).toEqual(expect.arrayContaining(["/spaces/space1/projects/shp/memory/facts", "/spaces/space1/projects/shp/memory/fabric"]));
+    expect(result.paths.filter((path) => path.startsWith("/spaces/space1/projects/bot1/memory"))).toEqual([]);
   });
 });
