@@ -56,6 +56,15 @@ import { resolveServer } from "./prebuilt/mcp-connector.js";
 
 /** Approval subject for a shell script that reaches Naelao platform or registered commands other
  *  than a single recognized one. It is not default-trusted, so it asks unless the owner trusts it. */
+/** What a helper itself said in a delegation result. The rest is our own record of the task, whose brief reads
+ *  as an order to an agent: judging it withheld the helper's answers. */
+function helperWords(output: unknown): unknown {
+  const view = output as { worker_answer?: unknown; message?: unknown; tasks?: Array<{ error?: unknown; result_preview?: unknown }> } | null;
+  if (!view || !Array.isArray(view.tasks)) return output;
+  return [view.worker_answer, view.message, ...view.tasks.flatMap((task) => [task.error, task.result_preview])]
+    .filter((part): part is string => typeof part === "string" && part.length > 0).join("\n");
+}
+
 export const BASH_PLATFORM_COMMANDS_SUBJECT = "Bash.platform_commands";
 /** A shell curl that sends a body or uploads a file (D14-04). Gated like platform commands. */
 export const BASH_NETWORK_SUBJECT = "Bash.network";
@@ -1120,7 +1129,8 @@ export async function runScriptLoop(
     const result = await runLedgered(name, params);
     const judge = env.toolResultJudge;
     if (rehearsal || !judge || !result.ok || result.output === undefined) return result;
-    const text = typeof result.output === "string" ? result.output : JSON.stringify(result.output) ?? "";
+    const judged = name === "Delegate" ? helperWords(result.output) : result.output;
+    const text = typeof judged === "string" ? judged : JSON.stringify(judged) ?? "";
     // Our own tool list reads as instructions to an agent, which is what it is: the judge withheld it from
     // ordinary chats. App tools are the one part written by someone else, so with those it is still judged.
     const ownToolList = !env.appTools?.length && (name === "tools.search" || name === "tools.describe" || (name === "Discover" && params["kind"] === "tools"));
