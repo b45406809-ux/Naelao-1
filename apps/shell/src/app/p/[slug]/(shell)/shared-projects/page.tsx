@@ -80,7 +80,7 @@ export default function SharedProjectsPage() {
   return (
     <div className="page-view lp-page lp-bx">
       <div className="lp-bx-inner">
-      <header className="lp-bx-head"><h1>Shared projects</h1><span className="lp-bx-tagline">People and bots working on the same thing. One bot answers each message: the lead, or the one you @mention.</span></header>
+      <header className="lp-bx-head"><h1>Projects</h1><span className="lp-bx-tagline">People and bots working on the same thing. One bot answers each message: the lead, or the one you @mention.</span></header>
       {error && <p role="alert" className="lp-bx-muted">{error}</p>}
 
       {invitations.length > 0 && <section aria-label="Invitations" className="lp-bx-card lp-bx-sub" style={{ padding: "4px 16px" }}>
@@ -112,7 +112,7 @@ export default function SharedProjectsPage() {
         <h3>Your groups</h3>
         {groups.map((group) => <div key={group.source_thread_id} className="lp-bx-line">
           <span><strong>{group.title || "Group"}</strong> · {group.phase === "eligible"
-            ? `${group.counts.messages} messages move with it` : `stays a group: ${KEPT_AS_GROUP[group.reason ?? ""] ?? "it needs review"}`}</span>
+            ? `${group.counts.messages} ${group.counts.messages === 1 ? "message moves" : "messages move"} with it` : `stays a group: ${KEPT_AS_GROUP[group.reason ?? ""] ?? "it needs review"}`}</span>
           {group.phase === "eligible" && button("Turn into a project", () => void act(async () => {
             await convertGroupToProject(activeSpaceId, session, group.source_thread_id);
             setGroups((current) => current.filter((entry) => entry.source_thread_id !== group.source_thread_id));
