@@ -4228,6 +4228,12 @@ const MIGRATIONS: Migration[] = [
       failures INTEGER NOT NULL DEFAULT 0, last_run_at INTEGER, created_at TEXT NOT NULL);
       CREATE INDEX idx_shared_project_schedules_due ON shared_project_schedules(status, next_at);`,
   },
+  {
+    // Owner (2026-12-24): a bot is never marked completed. Undo the marks already made.
+    version: 203,
+    description: "bots are never marked completed",
+    up: `UPDATE projects SET status = 'active', execution_status = 'ACTIVE' WHERE status = 'HIBERNATED_COMPLETED';`,
+  },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -17263,46 +17269,6 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     });
   }
 
-  private async hibernateFiniteProjectIfComplete(taskId: string, tenantId = ""): Promise<void> {
-    const task = queryOne<{ project_id: string | null; space_id: string }>(this.ctx.storage.sql as never,
-      "SELECT project_id, space_id FROM tasks WHERE id = ?", taskId);
-    if (!task?.project_id) return;
-    const project = queryOne<{ lifecycle: string; status: string; name: string; default_agent_id: string | null; allowed_agent_ids: string | null }>(this.ctx.storage.sql as never,
-      "SELECT lifecycle, status, name, default_agent_id, allowed_agent_ids FROM projects WHERE id = ?", task.project_id);
-    if (!project || project.lifecycle !== "finite" || project.status === "HIBERNATED_COMPLETED") return;
-    const remaining = queryOne<{ count: number }>(this.ctx.storage.sql as never,
-      "SELECT COUNT(*) AS count FROM tasks WHERE project_id = ? AND status != 'completed' AND status != 'cancelled'", task.project_id)?.count ?? 0;
-    if (remaining !== 0) return;
-    const now = new Date().toISOString();
-    execute(this.ctx.storage.sql as never,
-      "UPDATE projects SET status = 'HIBERNATED_COMPLETED', execution_status = 'HIBERNATED_COMPLETED', last_activity_at = ? WHERE id = ?",
-      now, task.project_id);
-    execute(this.ctx.storage.sql as never,
-      `INSERT INTO notifications (id, space_id, project_id, kind, title, body, severity, related_id)
-       VALUES (?, ?, ?, 'project.hibernated', ?, ?, 'info', ?)`,
-      crypto.randomUUID(), task.space_id, task.project_id, `${project.name} completed`,
-      JSON.stringify({ event: "project.hibernated", milestone: "All project DAG tasks completed", completed_at: now }), task.project_id);
-    // The alarm belongs to the whole Space (schedules, memory upkeep): one project finishing must not cancel it.
-    await broadcastSpaceEvent(this.env, "", task.space_id, "project.hibernated", {
-      project_id: task.project_id, status: "HIBERNATED_COMPLETED", completed_at: now,
-    });
-    // Without a tenant the call cannot be signed; signing threw and failed the task update itself.
-    if (this.env.AGENTS_WORKER && tenantId) {
-      const allowed = safeJsonParseArr(project.allowed_agent_ids ?? "[]") as string[];
-      const agentIds = [...new Set([
-        ...(project.default_agent_id ? [project.default_agent_id] : []),
-        ...allowed,
-      ])];
-      const headers: Record<string, string> = { "content-type": "application/json" };
-      headers["x-naelao-tenant-id"] = tenantId;
-      headers["x-naelao-internal-token"] = await mintInternalToken(this.env.PLATFORM_SECRET, tenantId);
-      await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/projects/hibernate", {
-        method: "POST", headers,
-        body: JSON.stringify({ spaceId: task.space_id, projectId: task.project_id, agentIds }),
-      }), this.env.PLATFORM_SECRET)).catch(() => undefined);
-    }
-  }
-
   private async createTask(request: Request): Promise<Response> {
     const body = await request
       .json<{
@@ -17596,9 +17562,6 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       `UPDATE tasks SET ${sets.join(", ")} WHERE id = ?`,
       ...args
     );
-    if (body.status === "completed") {
-      await this.hibernateFiniteProjectIfComplete(taskId, request.headers.get("x-naelao-tenant-id") ?? "");
-    }
     const row = queryOne<{ dependencies: string }>(
       this.ctx.storage.sql as never,
       "SELECT * FROM tasks WHERE id = ?",

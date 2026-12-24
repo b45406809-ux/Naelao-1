@@ -10884,6 +10884,9 @@ same resource and acting Bot ID. A shared Bot run requires distinct IDs and an a
 membership. Service execution requires an explicit job grant and cannot impersonate a Bot.
 Exercise all five §24.1 rows plus swapped session, performer and tenant IDs.
 
+**Owner ruling (2026-12-24): a bot is never marked completed.** Finishing its tasks leaves it active; the earlier
+finite-project hibernation is removed and bots it had marked are restored.
+
 **P24.08 — Isolate concurrent sessions.** Partition mutable conversation state by
 tenant, Space, Project, performer, audience and session. Bind a session to one tuple at
 creation. Reject mismatched resume, stream subscription, cancel or approval. Do not use
