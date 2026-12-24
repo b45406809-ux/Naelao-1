@@ -133,7 +133,7 @@ export function validateDurableWorkflowIdentity(identity: DurableWorkflowIdentit
   }
   if (identity.groupBinding && (identity.workflowClass !== "vertical_extension" || !identity.projectId || !identity.installationId
     || identity.groupBinding.botId !== identity.projectId || !Number.isSafeInteger(identity.groupBinding.installationGeneration)
-    || identity.groupBinding.installationGeneration < 1 || !identity.capabilities.some(capability => ["group.read", "group.post", "group.members"].includes(capability))))
+    || identity.groupBinding.installationGeneration < 1 || !identity.capabilities.some(capability => ["group.read", "group.post", "group.members", "group.write_file"].includes(capability))))
     throw new Error("workflow_group_binding_invalid");
   if (!SHA256.test(identity.codeDigest)) throw new Error("workflow_invalid_code_digest");
   if (!identity.codeKey.startsWith("workflow-code/" + identity.tenantId + "/" + identity.spaceId + "/") || identity.codeKey.includes("..")) throw new Error("workflow_code_scope_mismatch");

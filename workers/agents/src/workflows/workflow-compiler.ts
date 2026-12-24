@@ -51,6 +51,7 @@ export async function compileWorkflowEntrypoint(scriptSource: string): Promise<{
     '   group:identity.groupBinding?Object.freeze({',
     '    read:(stepKey)=>{if(!identity.capabilities.includes("group.read"))throw new Error("workflow_capability_denied");return control.effect(identity.runId,stepKey,"group.read",{});},',
     '    post:(stepKey,content)=>{if(!identity.capabilities.includes("group.post"))throw new Error("workflow_capability_denied");return control.effect(identity.runId,stepKey,"group.post",{content});},',
+    '    write:(stepKey,path,content)=>{if(!identity.capabilities.includes("group.write_file"))throw new Error("workflow_capability_denied");return control.effect(identity.runId,stepKey,"group.write_file",{path,content});},',
     '    members:(stepKey)=>{if(!identity.capabilities.includes("group.members"))throw new Error("workflow_capability_denied");return control.effect(identity.runId,stepKey,"group.members",{});}',
     '   }):undefined,',
     '   storage:Object.freeze({putArtifact:(value)=>control.putArtifact(identity.runId,value),readArtifact:(pointer)=>control.readArtifact(identity.runId,pointer)})});',

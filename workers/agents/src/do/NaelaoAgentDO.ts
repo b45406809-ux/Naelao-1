@@ -207,6 +207,7 @@ import { initMemorySchema, buildMemoryStore, runMemoryMaintenance } from "../scr
 import { buildProjectMemoryStore, buildHybridMemoryStore, roleRankFor } from "../script-engine/project-memory-client.js";
 import { parseJournal, renderJournal, emptyJournal, journalKey, appendActivity, validateProjectDecisionRefs } from "../script-engine/project-journal.js";
 import { putBytesCas, putTextCas, readBytesWithHash, readTextWithHash } from "../script-engine/r2-cas.js";
+import { addProjectFile, isWorkflowFileWrite } from "../workflows/project-file.js";
 import { workspaceCoordinatorRequest } from "../workspace/workspace-client.js";
 import { handleWorkspaceCheckedPublish } from "../workspace/workspace-checked-publish-route.js";
 import { validateWorkspaceScope, validateWorkspacePath, type WorkspaceScope } from "../workspace/workspace-contract.js";
@@ -850,7 +851,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const config = this.env.SCRIPTS_R2 ? await loadAgentConfig(this.env.SCRIPTS_R2, identity.spaceId, identity.agentId) : null;
     if (!config) return Response.json({ error: "workflow_agent_unavailable" }, { status: 503 });
     if (config.requiresApprovalFor?.includes(body.operation)) return Response.json({ error: "workflow_human_approval_required" }, { status: 409 });
-    if (["group.read", "group.post", "group.members"].includes(body.operation)) {
+    if (["group.read", "group.post", "group.members", "group.write_file"].includes(body.operation)) {
       const binding = identity.groupBinding;
       const capability = body.operation;
       if (identity.workflowClass !== "vertical_extension" || !binding || !identity.projectId || !identity.installationId || !identity.definitionId
@@ -859,7 +860,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }
       const params = body.params ?? {};
       if (!params || typeof params !== "object" || Array.isArray(params)
-        || Object.keys(params).some(key => capability === "group.post" ? key !== "content" : true)
+        || Object.keys(params).some(key => capability === "group.post" ? key !== "content" : capability === "group.write_file" ? key !== "content" && key !== "path" : true)
+        || capability === "group.write_file" && !isWorkflowFileWrite(params)
         || capability === "group.post" && (typeof params.content !== "string" || !params.content.trim()
           || new TextEncoder().encode(params.content).byteLength > 131_072)) {
         return Response.json({ error_code: "workflow_group_effect_invalid" }, { status: 400 });
@@ -867,7 +869,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const authority = await this.env.SPACES_WORKER?.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/internal/spaces/${encodeURIComponent(identity.spaceId)}/groups/${encodeURIComponent(binding.threadId)}/extension-authority`,
         { method: "POST", headers: await this.internalHeaders(identity.tenantId, { "content-type": "application/json" }),
-          body: JSON.stringify({ installation_id: identity.installationId, capability }) },
+          body: JSON.stringify({ installation_id: identity.installationId, capability, ...(capability === "group.write_file" ? { path: params.path } : {}) }) },
       ), this.env.PLATFORM_SECRET));
       if (!authority?.ok) return Response.json({ error_code: "workflow_group_authority_revoked" }, { status: 403 });
       const current = await readBoundedResponseJson<{ data?: { tenant_id?: string; space_id?: string; group_thread_id?: string; session_id?: string;
@@ -877,6 +879,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         || resolved.session_id !== binding.sessionId || resolved.bot_id !== binding.botId || resolved.installation_id !== identity.installationId
         || resolved.extension_id !== grant.installation?.manifest.id || resolved.installation_generation !== binding.installationGeneration || resolved.capability !== capability) {
         return Response.json({ error_code: "workflow_group_authority_revoked" }, { status: 403 });
+      }
+      if (capability === "group.write_file") {
+        if (!this.env.SCRIPTS_R2) return Response.json({ error_code: "workflow_group_files_unavailable" }, { status: 503 });
+        return addProjectFile(this.env.SCRIPTS_R2, workspacePrefix({ spaceId: identity.spaceId, groupWorkspaceId: binding.threadId }), params as { path: string; content: string });
       }
       return this.env.SPACES_WORKER!.fetch(await signInternalRequest(new Request(
         `http://spaces-worker/internal/spaces/${encodeURIComponent(identity.spaceId)}/groups/${encodeURIComponent(binding.threadId)}/extension-effect`,

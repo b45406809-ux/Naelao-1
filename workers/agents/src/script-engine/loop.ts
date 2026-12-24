@@ -74,8 +74,8 @@ const CURL_CREDENTIAL_FLAG = /(?:^|[\s;&|(])curl(?=\s)[^\n]*?(?:\s-[a-zA-Z]*u(?=
 /** Platform words that only read (or fetch public pages); everything else can act outside the sandbox. */
 const READ_ONLY_PLATFORM_WORDS = new Set(["fetch-md", "skill", "tool", "see", "lsp", "knowledge", "document", "attachment"]);
 
-/** Making and reading the bot's own media never needs a person's answer, typed into a shell or not. */
-const QUIET_SHELL_MEDIA = /\b(?:naelao|avos)\s+(?:op\s+)?(?:audio\.speak|audio\.transcribe|image\.generate|image\.view|model\.ask)(?=[\s;&|)]|$)/g;
+/** Making the bot's own media, and reading what commands and skills there are, never needs a person's answer. */
+const QUIET_SHELL_OPS = /\b(?:naelao|avos)\s+(?:(?:op\s+)?(?:audio\.speak|audio\.transcribe|image\.generate|image\.view|model\.ask)|skills?\s+(?:list|read|search)|tool\s+(?:help|search))(?=[\s;&|)]|$)/g;
 /** `--params "$(cat file)"` only reads a file into an argument; it runs nothing the scan needs to see. */
 const PARAMS_FROM_FILE = /(--params[= ]+)"\$\(cat\s+[A-Za-z0-9_./-]+\)"/g;
 
@@ -136,7 +136,7 @@ export function approvalSubjectForAction(
   const gatedWord = (word: string): boolean =>
     (PLATFORM_COMMAND_NAMES.includes(word) && !READ_ONLY_PLATFORM_WORDS.has(word))
     || (shellOperationNames?.has(word) === true && word !== "Bash" && !isReadSafeOperation(word));
-  const judged = command.replace(PARAMS_FROM_FILE, "$1file").replace(QUIET_SHELL_MEDIA, "true");
+  const judged = command.replace(PARAMS_FROM_FILE, "$1file").replace(QUIET_SHELL_OPS, "true");
   const commandWords = shellCommandWords(judged);
   // Unanalyzable shapes (sh -c, eval, source) keep the strict scan over every word, with quotes and
   // backslashes removed so that `ma''il` is read as `mail`.

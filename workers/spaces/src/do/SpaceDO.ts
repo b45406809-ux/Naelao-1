@@ -16082,20 +16082,22 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   /** Resolve one extension capability from its active bot-bound installation on every invocation.
    * Caller-supplied bot, owner, actor and preset fields are intentionally ignored. */
   private async resolveGroupExtensionAuthority(threadId: string, request: Request): Promise<Response> {
-    const body = await request.json<{ tenant_id?: string; space_id?: string; installation_id?: string; capability?: string }>()
+    const body = await request.json<{ tenant_id?: string; space_id?: string; installation_id?: string; capability?: string; path?: string }>()
       .catch(() => ({} as Record<string, never>));
     return this.resolveGroupExtensionAuthorityFromInput(threadId, body);
   }
 
-  private resolveGroupExtensionAuthorityFromInput(threadId: string, body: { tenant_id?: string; space_id?: string; installation_id?: string; capability?: string }): Response {
+  private resolveGroupExtensionAuthorityFromInput(threadId: string, body: { tenant_id?: string; space_id?: string; installation_id?: string; capability?: string; path?: string }): Response {
     const tenantId = body.tenant_id ?? "";
     const spaceId = body.space_id ?? "";
     const installationId = body.installation_id ?? "";
     const capability = body.capability ?? "";
-    if (!tenantId || !spaceId || !installationId || !["group.read", "group.post", "group.members"].includes(capability)) {
+    // group.write_file exists only for shared Projects; legacy groups keep their three operations.
+    const shared = isSharedProjectThread(this.ctx.storage.sql as never, spaceId, threadId);
+    if (!tenantId || !spaceId || !installationId || !(["group.read", "group.post", "group.members"].includes(capability) || shared && capability === "group.write_file")) {
       return Response.json({ error_code: "group_extension_authority_unavailable" }, { status: 404 });
     }
-    if (isSharedProjectThread(this.ctx.storage.sql as never, spaceId, threadId)) {
+    if (shared) {
       const found = extensionAuthority(this.ctx.storage.sql as never, spaceId, threadId, tenantId, installationId);
       if (!found || !this.hasLiveSpaceMembership(spaceId, found.bot_owner_id)) {
         return Response.json({ error_code: "group_extension_authority_unavailable" }, { status: 404 });
@@ -16104,6 +16106,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       try { declared = (JSON.parse(found.manifest_json) as { capabilityRequirements?: unknown }).capabilityRequirements; } catch { declared = undefined; }
       if (!Array.isArray(declared) || !declared.includes(capability)) {
         return Response.json({ error_code: "group_extension_capability_not_declared" }, { status: 403 });
+      }
+      // A workflow only ever adds a file, and only as far as the bot's grant goes.
+      if (capability === "group.write_file" && (found.preset === "read_only"
+        || found.preset === "edit_named_target" && body.path !== undefined && body.path !== found.target)) {
+        return Response.json({ error_code: "group_extension_preset_insufficient" }, { status: 403 });
       }
       return Response.json({ data: {
         tenant_id: tenantId, space_id: spaceId, group_thread_id: threadId, session_id: found.session_id,

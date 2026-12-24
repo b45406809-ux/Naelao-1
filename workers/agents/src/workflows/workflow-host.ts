@@ -257,8 +257,8 @@ export async function resolveGroupWorkflowBinding(env: DurableWorkflowHostEnv, i
   const grant = await readWorkflowGrant(env, { tenantId: input.tenantId, spaceId: input.spaceId, actorId: input.actorId,
     agentId: input.agentId, projectId: input.projectId, installationId: input.installationId });
   const declaration = assertDeclaredExtensionWorkflow(grant.installation, input.name, input.extensionId);
-  const groupCapabilities = declaration?.toolNames.filter((item): item is "group.read" | "group.post" | "group.members" =>
-    item === "group.read" || item === "group.post" || item === "group.members") ?? [];
+  const groupCapabilities = declaration?.toolNames.filter((item): item is "group.read" | "group.post" | "group.members" | "group.write_file" =>
+    item === "group.read" || item === "group.post" || item === "group.members" || item === "group.write_file") ?? [];
   if (!groupCapabilities.length || groupCapabilities.length !== declaration?.toolNames.length) throw new Error("workflow_group_capabilities_only");
   let generation: number | undefined;
   for (const capability of groupCapabilities) {

@@ -193,9 +193,9 @@ export function resolveRunAuthority(sql: Sql, spaceId: string, projectId: string
 /** P24.10: may this bot's installed extension act in this shared chat? The installation is the bot's own, the
  *  permission is the Project membership, and both are read again before every effect. */
 export function extensionAuthority(sql: Sql, spaceId: string, threadId: string, tenantId: string, installationId: string) {
-  return queryOne<{ project_id: string; bot_id: string; bot_owner_id: string; session_id: string; preset: string;
+  return queryOne<{ project_id: string; bot_id: string; bot_owner_id: string; session_id: string; preset: string; target: string | null;
     extension_id: string; generation: number; manifest_json: string }>(sql,
-    `SELECT p.id AS project_id, b.id AS bot_id, b.created_by AS bot_owner_id, t.session_id, m.accepted_preset AS preset,
+    `SELECT p.id AS project_id, b.id AS bot_id, b.created_by AS bot_owner_id, t.session_id, m.accepted_preset AS preset, m.accepted_target AS target,
         i.extension_id, i.generation, man.manifest_json
        FROM threads t
        JOIN projects p ON p.id = t.project_id AND p.space_id = t.space_id AND p.entity_type = 'shared_project' AND p.status = 'active'

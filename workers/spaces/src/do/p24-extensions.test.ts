@@ -4,7 +4,7 @@ import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.j
 import { SpaceDO, SPACE_DO_MIGRATIONS } from "./SpaceDO.js";
 
 // P24.10: a bot's installed extension runs in a shared Project it joined.
-async function setup(capabilities: string[] = ["group.read", "group.post", "group.members"]) {
+async function setup(capabilities: string[] = ["group.read", "group.post", "group.members"], preset = "read_only", target?: string) {
   const storage = createDOStorage();
   applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
   const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "p24" } as never);
@@ -13,7 +13,7 @@ async function setup(capabilities: string[] = ["group.read", "group.post", "grou
   const call = (path: string, body?: unknown) => space.fetch(new Request(`https://space${path}`, body ? { method: "POST", body: JSON.stringify(body) } : undefined));
   const made = await (await call("/shared-projects", { space_id: "s1", title: "Launch", idempotency_key: "k", created_by: "alex" })).json() as { id: string; thread_id: string };
   const base = `/shared-projects/${made.id}`, as = "?space_id=s1&actor_id=alex";
-  const invited = await (await call(`${base}/invitations${as}`, { principal_type: "bot", principal_id: "helper", preset: "read_only" })).json() as { id: string };
+  const invited = await (await call(`${base}/invitations${as}`, { principal_type: "bot", principal_id: "helper", preset, ...(target ? { target } : {}) })).json() as { id: string };
   await call(`${base}/memberships/${invited.id}/accept${as}`, { revision: 1 });
   await call("/sessions", { id: "sess", space_id: "s1", tenant_id: "t", end_user_id: "alex", thread_id: made.thread_id });
   const manifest = JSON.stringify({ id: "ext_helper", type: "extension", capabilityRequirements: capabilities });
@@ -25,7 +25,8 @@ async function setup(capabilities: string[] = ["group.read", "group.post", "grou
   const resolve = (capability: string) => call(`/groups/${made.thread_id}/extension-authority`, { ...ids, capability });
   const effect = (operation: string, key: string, content?: string) => call(`/groups/${made.thread_id}/extension-effect`,
     { ...ids, capability: operation, operation, idempotency_key: key, ...(content ? { content } : {}) });
-  return { storage, call, resolve, effect, base, as, membership: invited.id };
+  const write = (path: string) => call(`/groups/${made.thread_id}/extension-authority`, { ...ids, capability: "group.write_file", path });
+  return { write, storage, call, resolve, effect, base, as, membership: invited.id };
 }
 
 describe("P24.10 a bot's extension in a shared Project", () => {
@@ -54,5 +55,14 @@ describe("P24.10 a bot's extension in a shared Project", () => {
     const removed = await setup();
     await removed.call(`${removed.base}/memberships/${removed.membership}/remove${removed.as}`, { revision: 2 });
     expect((await removed.effect("group.post", "run:9", "late")).status).toBe(404);
+  });
+
+  it("adds a file only as far as the bot's grant goes", async () => {
+    const caps = ["group.write_file"];
+    expect((await (await setup(caps)).write("notes.md")).status).toBe(403);
+    expect((await (await setup(caps, "shared_files")).write("notes.md")).status).toBe(200);
+    const named = await setup(caps, "edit_named_target", "report.md");
+    expect((await named.write("report.md")).status).toBe(200);
+    expect((await named.write("other.md")).status).toBe(403);
   });
 });

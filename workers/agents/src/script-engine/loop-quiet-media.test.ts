@@ -13,4 +13,9 @@ describe("media made through the shell", () => {
     expect(subject(`naelao op audio.speak --params "$(naelao mail send)"`)).toBe("Bash.platform_commands");
     expect(subject(`naelao op audio.speaker`)).toBe("Bash.platform_commands");
   });
+  it("asks nobody to read a skill, and still asks to change one", () => {
+    expect(subject("naelao skill read conversation-research-worker 2>&1 | head -80")).toBe("Bash");
+    expect(subject("naelao skill list | grep web && naelao tool help search")).toBe("Bash");
+    expect(subject("naelao skill create mine | head")).toBe("Bash.platform_commands");
+  });
 });
