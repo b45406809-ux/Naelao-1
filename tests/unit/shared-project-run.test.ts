@@ -53,10 +53,16 @@ describe("shared Project run authority", () => {
 
   it("saves a note without asking anyone to approve it", async () => {
     let turn = 0;
-    const note = { action: "run", name: "memory.remember", params: { text: "code word PELICAN" } };
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ choices: [{ message: { content: turn++ ? "OK." : JSON.stringify(note) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } })));
+    const offered: string[] = [];
+    const save = { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "Remember", arguments: JSON.stringify({ text: "code word PELICAN", doing: "Saving" }) } }] };
+    vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const tools = (JSON.parse(String(init?.body ?? "{}")) as { tools?: Array<{ function: { name: string } }> }).tools ?? [];
+      offered.push(...tools.map((tool) => tool.function.name));
+      return Response.json({ choices: [{ message: tools.length && !turn++ ? save : { content: "OK." } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+    }));
     const result = await run(granted, { model: "openrouter/z-ai/glm-5.3-flash",
       openRouterCapabilityEvidence: platformCandidateForModel("openrouter/z-ai/glm-5.3-flash", "free", platformModelPricing("openrouter/z-ai/glm-5.3-flash")) });
+    expect(offered).toEqual(expect.arrayContaining(["Remember", "Recall"]));
     expect(result.body).not.toContain("needed approval");
     expect(result.hitl.filter((filed) => filed.includes("memory.remember"))).toEqual([]);
     expect(result.notes).toEqual([expect.objectContaining({ attribute: "code word PELICAN", relation: "note" })]);
