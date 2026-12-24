@@ -1,5 +1,5 @@
 import { setArchived, changePreset, suspendBotGrants, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, type SharedResult } from "./shared-project-members.js";
-import { previewGroupConversion } from "./group-conversion.js";
+import { convertGroup, previewGroupConversion } from "./group-conversion.js";
 import { isOrigamiDropKey, pickOrigamiDropKey } from "@naelao/types";
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
 import { buildBotTotals, buildDailyBotSeries, parseAnalyticsWindowDays, type BotTotalsRow, type DailyBotRow } from "./analytics-rollup.js";
@@ -4209,6 +4209,14 @@ const MIGRATIONS: Migration[] = [
     description: "shared_project_memberships.owner_offered_at",
     up: `ALTER TABLE shared_project_memberships ADD COLUMN owner_offered_at TEXT;`,
   },
+  {
+    // P24.16: which Group became which shared Project, with the Group memberships as they were.
+    version: 201,
+    description: "shared_project_conversions",
+    up: `CREATE TABLE shared_project_conversions (
+      source_thread_id TEXT PRIMARY KEY, space_id TEXT NOT NULL, project_id TEXT NOT NULL, owner_user_id TEXT NOT NULL,
+      source_revision TEXT NOT NULL, group_members_json TEXT NOT NULL, converted_by TEXT NOT NULL, created_at TEXT NOT NULL);`,
+  },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -7813,6 +7821,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         "SELECT 1 AS shared FROM projects WHERE id = ? AND entity_type = 'shared_project'", sharedGuardMatch[1])) {
         return Response.json({ error_code: "not_found", message: "Project not found" }, { status: 404 });
       }
+      if (url.pathname === "/group-conversion" && method === "POST") return this.handleGroupConversion(request);
       if (url.pathname === "/group-conversion-preview" && method === "GET") {
         const data = previewGroupConversion(this.ctx.storage.sql as never, url.searchParams.get("space_id") ?? "");
         return Response.json({ data, count: data.length });
@@ -10587,6 +10596,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   // that predate visibility) are unaffected.
   /** P24.03: a shared Project with a human owner, its membership and its first chat, and no Bot. The ids come
    *  from the owner and their key, so a retry returns the same Project. */
+  private async handleGroupConversion(request: Request): Promise<Response> {
+    const body = await request.json<{ space_id?: string; thread_id?: string; actor_id?: string; manages_space?: boolean }>().catch(() => ({} as Record<string, never>));
+    if (!body.space_id || !body.thread_id || !body.actor_id) return Response.json({ error_code: "invalid_request" }, { status: 400 });
+    const sql = this.ctx.storage.sql as never;
+    const result = this.ctx.storage.transactionSync(() => convertGroup(sql, body.space_id!, body.thread_id!, body.actor_id!, body.manages_space === true));
+    return Response.json(result.body, { status: result.status });
+  }
+
   private async createSharedProject(request: Request): Promise<Response> {
     const body = await request.json<{ space_id?: string; title?: string; idempotency_key?: string; created_by?: string }>()
       .catch(() => ({} as { space_id?: string; title?: string; idempotency_key?: string; created_by?: string }));

@@ -1,4 +1,5 @@
-import { queryAll, queryOne } from "@naelao/db";
+import { execute, queryAll, queryOne } from "@naelao/db";
+import { addOwnerMembership } from "./shared-project-members.js";
 
 type Sql = Parameters<typeof queryOne>[0];
 
@@ -46,4 +47,57 @@ export function previewGroupConversion(sql: Sql, spaceId: string): GroupConversi
       counts: { accepted_guests: accepted.length, pending_guests: guests.filter((member) => member.status === "pending").length, messages },
     };
   });
+}
+
+/**
+ * P24.16/17: turns one eligible Group into a shared Project. The chat keeps its thread, session and message ids;
+ * only where the thread belongs changes. Call inside one transaction, so there is never a half-moved Group or two
+ * writable copies. Nothing of the host bot's own workspace, memory or keys moves.
+ */
+export function convertGroup(sql: Sql, spaceId: string, threadId: string, actorId: string, actorManagesSpace: boolean): { status: number; body: Record<string, unknown> } {
+  const found = previewGroupConversion(sql, spaceId).find((row) => row.source_thread_id === threadId);
+  if (!found) {
+    const done = queryOne<{ project_id: string; owner_user_id: string }>(sql,
+      "SELECT project_id, owner_user_id FROM shared_project_conversions WHERE source_thread_id = ? AND space_id = ?", threadId, spaceId);
+    return done && (done.owner_user_id === actorId || actorManagesSpace)
+      ? { status: 200, body: { id: done.project_id, converted: false } } : { status: 404, body: { error_code: "not_found" } };
+  }
+  if (found.owner_user_id !== null && found.owner_user_id !== actorId && !actorManagesSpace) return { status: 404, body: { error_code: "not_found" } };
+  if (found.phase !== "eligible") return { status: 409, body: { error_code: "group_not_eligible", reason: found.reason } };
+  const id = found.destination_project_id!, owner = found.owner_user_id!, now = new Date().toISOString();
+  const members = queryAll<Member & { requested_preset: string | null; requested_target: string | null; accepted_target: string | null; invited_by: string | null }>(sql,
+    "SELECT * FROM bot_group_memberships WHERE group_thread_id = ? AND space_id = ?", threadId, spaceId);
+  const base = (found.title ?? "").trim().slice(0, 100) || "Group";
+  let title = base;
+  for (let n = 2; queryOne(sql, "SELECT 1 AS taken FROM projects WHERE space_id = ? AND name = ?", spaceId, title); n++) title = `${base} ${n}`;
+  execute(sql, `INSERT INTO projects (id, space_id, name, description, status, kind, created_at, visibility, created_by, entity_type)
+    VALUES (?, ?, ?, '', 'active', 'DualPane', ?, 'private', ?, 'shared_project')`, id, spaceId, title, now, owner);
+  addOwnerMembership(sql, spaceId, id, owner, now);
+  const add = (type: "human" | "bot", principal: string, role: string, status: "active" | "pending", preset: [string | null, string | null],
+    accepted: [string | null, string | null], acceptingOwner: string | null, inviter: string) => execute(sql,
+    `INSERT INTO shared_project_memberships(id,space_id,project_id,principal_type,principal_id,role,status,requested_preset,requested_target,
+      accepted_preset,accepted_target,accepting_owner_id,inviter_id,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
+    crypto.randomUUID(), spaceId, id, type, principal, role, status, ...preset, ...accepted, acceptingOwner, inviter, now, now);
+  const people = new Set([owner]);
+  for (const member of members) {
+    if (member.status === "accepted") {
+      const host = member.role === "host";
+      // The host bot had its own owner's full say in the Group and accepted no grant; here it starts read-only.
+      add("bot", member.member_bot_id, host ? "lead" : "participant", "active",
+        [host ? "read_only" : member.requested_preset, host ? null : member.requested_target],
+        [host ? "read_only" : member.accepted_preset, host ? null : member.accepted_target], member.bot_owner_user_id, member.invited_by ?? owner);
+      // A guest bot's owner could read the Group; they stay able to read the Project.
+      if (!people.has(member.bot_owner_user_id)) {
+        people.add(member.bot_owner_user_id);
+        add("human", member.bot_owner_user_id, "member", "active", [null, null], [null, null], member.bot_owner_user_id, owner);
+      }
+    } else if (member.status === "pending") {
+      add("bot", member.member_bot_id, "participant", "pending", [member.requested_preset, member.requested_target], [null, null], null, member.invited_by ?? owner);
+    }
+  }
+  execute(sql, "INSERT INTO shared_project_conversions(source_thread_id,space_id,project_id,owner_user_id,source_revision,group_members_json,converted_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+    threadId, spaceId, id, owner, found.source_revision, JSON.stringify(members), actorId, now);
+  execute(sql, "DELETE FROM bot_group_memberships WHERE group_thread_id = ? AND space_id = ?", threadId, spaceId);
+  execute(sql, "UPDATE threads SET project_id = ?, group_project_ids = NULL, thread_kind = 'primary', updated_at = ? WHERE id = ? AND space_id = ?", id, now, threadId, spaceId);
+  return { status: 201, body: { id, title, thread_id: threadId, converted: true } };
 }

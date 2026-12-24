@@ -7718,16 +7718,36 @@ app.on(["GET", "POST"], "/spaces/:spaceId/shared-projects", async (c) => {
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 
-// P24.15: a read-only report for the Space's owner and admins before any Group is converted.
-app.use("/spaces/:spaceId/group-conversion-preview", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
-app.use("/spaces/:spaceId/group-conversion-preview", requireSpaceMembership({ GET: "admin" }));
-app.get("/spaces/:spaceId/group-conversion-preview", async (c) => {
-  const spaceId = c.req.param("spaceId");
-  const identity = getCallerIdentity(c);
+// P24.15-17: what each Group would become, and the conversion itself. A person sees and converts the Groups they
+// own (the host bot's owner); the Space's owner and admins see and convert every eligible one.
+async function groupConversionCaller(c: Context<{ Bindings: Env }>) {
+  const spaceId = c.req.param("spaceId") ?? "", identity = getCallerIdentity(c);
   const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
-  if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
-  const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  const res = await forwardToSpaceDO(stub, `/group-conversion-preview?space_id=${encodeURIComponent(spaceId)}`, "GET");
+  if (!tenantId || !identity.userId) return null;
+  const role = identity.role === "product_end_user" ? await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, identity.userId, tenantId) : identity.role;
+  return { spaceId, userId: identity.userId, manages: role === "owner" || role === "admin", stub: await spaceDoStub(c.env, spaceId, tenantId) };
+}
+for (const path of ["/spaces/:spaceId/group-conversion-preview", "/spaces/:spaceId/group-conversion"] as const) {
+  app.use(path, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+  app.use(path, requireSpaceMembership({ GET: "member", POST: "member" }));
+}
+app.get("/spaces/:spaceId/group-conversion-preview", async (c) => {
+  const caller = await groupConversionCaller(c);
+  if (!caller) return c.json({ error_code: "unauthorized" }, 401);
+  const res = await forwardToSpaceDO(caller.stub, `/group-conversion-preview?space_id=${encodeURIComponent(caller.spaceId)}`, "GET");
+  if (!res.ok) return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+  const all = ((await res.json()) as { data: Array<{ owner_user_id: string | null }> }).data;
+  const data = caller.manages ? all : all.filter((row) => row.owner_user_id === caller.userId);
+  c.header("cache-control", "no-store");
+  return c.json({ data, count: data.length });
+});
+app.post("/spaces/:spaceId/group-conversion", async (c) => {
+  const caller = await groupConversionCaller(c);
+  if (!caller) return c.json({ error_code: "unauthorized" }, 401);
+  const body: { thread_id?: unknown } = await c.req.json<{ thread_id?: unknown }>().catch(() => ({}));
+  if (typeof body.thread_id !== "string" || !body.thread_id) return c.json({ error_code: "invalid_request" }, 400);
+  const res = await forwardToSpaceDO(caller.stub, "/group-conversion", "POST",
+    JSON.stringify({ space_id: caller.spaceId, thread_id: body.thread_id, actor_id: caller.userId, manages_space: caller.manages }));
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 });
 
