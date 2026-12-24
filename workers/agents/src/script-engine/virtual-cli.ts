@@ -22,6 +22,15 @@ function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispat
       throw new Error("naelao op --params must be a JSON object");
     return { operation, params: params as Record<string, unknown> };
   }
+  // `naelao audio.speak {"text":"hi"}` is how a model writes an operation it was told the name of: take it as `op`.
+  if (/^[a-z][a-z0-9_-]*\.[a-z0-9_.-]+$/i.test(words[1] ?? "") && rawCommand) {
+    const rest = rawCommand.slice(rawCommand.indexOf(words[1]!) + words[1]!.length).trim().replace(/^--params\s+/, "").replace(/^'([\s\S]*)'$/, "$1");
+    if (rest.startsWith("{")) {
+      let params: unknown;
+      try { params = JSON.parse(rest); } catch { throw new Error(`usage: naelao op ${words[1]} --params '<JSON object>'`); }
+      if (params && typeof params === "object" && !Array.isArray(params)) return { operation: words[1]!, params: params as Record<string, unknown> };
+    }
+  }
   if (words[1] === "environment") {
     const action = words[2] ?? "list";
     if (!["list", "execute", "status", "artifact_publish", "artifact_restore", "artifact_import", "artifact_export"].includes(action)) throw new Error("usage: naelao environment list|execute");

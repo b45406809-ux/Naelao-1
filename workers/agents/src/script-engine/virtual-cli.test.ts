@@ -313,3 +313,11 @@ describe("environment CLI", () => {
     expect(interceptPlatformCli('naelao environment artifact_export --json \'{"machine_id":"pc","digest":"abc","path":"/home/user/output.bin","request_id":"transfer-1"}\'')).toMatchObject({ operation: "environment.artifact_export", params: { machine_id: "pc", digest: "abc", request_id: "transfer-1" } });
   });
 });
+
+describe("an operation written by its name", () => {
+  it("is the same call as naelao op", () => {
+    for (const command of ['naelao audio.speak {"text":"Good morning!"}', "naelao audio.speak --params '{\"text\":\"Good morning!\"}'"]) {
+      expect(interceptPlatformCli(command)).toEqual({ operation: "audio.speak", params: { text: "Good morning!" } });
+    }
+  });
+});
