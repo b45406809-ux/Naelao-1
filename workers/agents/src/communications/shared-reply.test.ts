@@ -4,9 +4,11 @@ import { replyInSharedProject, type SharedReplyPorts } from "./shared-reply.js";
 // P24.07: membership is decided first; the run is dispatched as the bot, for this chat only, paid by the asker.
 function setup(options: { denied?: boolean; refused?: number } = {}) {
   const runs: Array<{ session: string; agent: string; role: string | null; user: string | null; body: Record<string, any> }> = [];
+  const messages = [{ id: "m1", role: "user", content: "When?", author_id: "alex" }, { id: "m2", role: "assistant", content: "Soon." }];
   const ports: SharedReplyPorts = {
     secret: "test", model: { id: "m", model: "openrouter/z-ai/glm-5.3-flash", payer: "platform" } as never,
-    spaces: async () => options.denied ? Response.json({ error_code: "not_found" }, { status: 404 })
+    spaces: async (request) => options.denied ? Response.json({ error_code: "not_found" }, { status: 404 })
+      : request.url.includes("/messages") ? Response.json({ data: messages })
       : Response.json({ session_id: "s1", preset: "shared_files", target: null, performer: { acting_bot_id: "bot1", agent_id: "a1", bot_owner_id: "bob", name: "Bit" } }),
     agent: async (session, agent, request) => {
       runs.push({ session, agent, role: request.headers.get("x-naelao-role"), user: request.headers.get("x-naelao-user-id"), body: await request.json() as Record<string, any> });
@@ -30,5 +32,11 @@ describe("a bot's reply in a shared Project", () => {
     expect((await outsider.ask()).status).toBe(404);
     expect(outsider.runs).toEqual([]);
     expect(await setup({ refused: 402 }).ask()).toMatchObject({ status: 402, body: { error_code: "quota_exceeded" } });
+  });
+
+  it("makes one run per asked message, named after the shared Project", async () => {
+    const f = setup();
+    await f.ask(); await f.ask();
+    expect(f.runs.map((run) => run.body.runId)).toEqual(["shp:p:m1:bot1", "shp:p:m1:bot1"]);
   });
 });

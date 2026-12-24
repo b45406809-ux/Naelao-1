@@ -44,17 +44,23 @@ export async function replyInSharedProject(ports: SharedReplyPorts, input: Share
   const { acting_bot_id: botId, agent_id: agentId } = scope.performer;
   if (!scope.session_id) return refuse(409, "chat_not_started");
   let goal = input.text?.trim();
-  if (!goal) {
+  let asked: { id?: string } | undefined;
+  {
     const listed = await ports.spaces(await request(
       `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(scope.session_id)}/messages?limit=30`, "GET", undefined,
       { "x-naelao-user-id": userId }));
-    if (!listed.ok) return refuse(503, "chat_unavailable");
-    goal = ((await listed.json() as { data?: Array<{ role: string; content: string }> }).data ?? []).filter((message) => message.role === "user").at(-1)?.content.trim();
+    if (!listed.ok && !goal) return refuse(503, "chat_unavailable");
+    const typed = listed.ok ? ((await listed.json() as { data?: Array<{ id?: string; role: string; content: string; author_id?: string | null }> }).data ?? [])
+      .filter((message) => message.role === "user") : [];
+    asked = goal ? typed.filter((message) => message.content.trim() === goal && (!message.author_id || message.author_id === userId)).at(-1) : typed.at(-1);
+    goal ||= (asked as { content?: string } | undefined)?.content?.trim();
   }
   if (!goal) return refuse(409, "chat_not_started");
   if (!ports.model) return refuse(503, "model_unavailable");
 
-  const runId = crypto.randomUUID();
+  // P24.12: one asked message is one run and one charge. A repeat gets the first run's answer, and the run id names
+  // the shared Project on every usage row. ponytail: a failed run stays failed for that message; asking again is a new one.
+  const runId = asked?.id ? `shp:${projectId}:${asked.id}:${botId.slice(-8)}`.slice(0, 128) : `shp:${projectId}:${crypto.randomUUID()}`.slice(0, 128);
   const headers = { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId,
     "x-naelao-role": input.callerRole, ...(input.spaceRole ? { "x-naelao-space-role": input.spaceRole } : {}) };
   const ran = await ports.agent(scope.session_id, agentId, await upgradeInternalRequest(new Request("http://agent-do/script/run", {
@@ -62,6 +68,7 @@ export async function replyInSharedProject(ports: SharedReplyPorts, input: Share
       model: SHARED_REPLY_MODEL, openRouterCapabilityEvidence: ports.model, runId, sharedProject: { project_id: projectId, thread_id: input.threadId } }),
   }), ports.secret));
   const result = await ran.json().catch(() => ({})) as { result?: { output?: unknown }; output?: unknown; error_code?: unknown };
+  if (ran.status === 202) return refuse(409, "reply_in_progress");
   if (!ran.ok) return refuse(ran.status, typeof result.error_code === "string" ? result.error_code : "no_reply");
   const output = result.result?.output ?? result.output;
   if (typeof output !== "string" || !output.trim()) return refuse(502, "no_reply");
