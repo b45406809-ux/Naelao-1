@@ -39,4 +39,25 @@ describe("a bot's reply in a shared Project", () => {
     await f.ask(); await f.ask();
     expect(f.runs.map((run) => run.body.runId)).toEqual(["shp:p:m1:bot1", "shp:p:m1:bot1"]);
   });
+
+  it("answers five Projects at once: none waits for another, and each is its own chat and run", async () => {
+    let waiting = 0, open = () => {};
+    const gate = new Promise<void>((resolve) => { open = resolve; });
+    const runs: Array<{ session: string; run: string }> = [];
+    const ask = (project: string) => replyInSharedProject({
+      secret: "test", model: { id: "m", model: "openrouter/z-ai/glm-5.3-flash", payer: "platform" } as never,
+      spaces: async (request) => request.url.includes("/messages") ? Response.json({ data: [{ id: `ask-${project}`, role: "user", content: "When?", author_id: "alex" }] })
+        : Response.json({ session_id: `chat-${project}`, preset: "read_only", target: null, performer: { acting_bot_id: "bot1", agent_id: "a1", bot_owner_id: "alex", name: "Bit" } }),
+      agent: async (session, _agent, request) => {
+        runs.push({ session, run: ((await request.json()) as { runId: string }).runId });
+        if (++waiting === 5) open();
+        await gate; // released only once all five are running
+        return Response.json({ result: { output: project } });
+      },
+    }, { tenantId: "t", spaceId: "sp", projectId: project, userId: "alex", callerRole: "product_end_user", threadId: `th-${project}`, text: "When?" });
+    const answers = await Promise.all(["A", "B", "C", "D", "E"].map(ask));
+    expect(answers.map((answer) => answer.body.text)).toEqual(["A", "B", "C", "D", "E"]);
+    expect(new Set(runs.map((run) => run.session)).size).toBe(5);
+    expect(new Set(runs.map((run) => run.run)).size).toBe(5);
+  });
 });
