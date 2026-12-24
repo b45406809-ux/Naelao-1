@@ -17282,21 +17282,20 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
        VALUES (?, ?, ?, 'project.hibernated', ?, ?, 'info', ?)`,
       crypto.randomUUID(), task.space_id, task.project_id, `${project.name} completed`,
       JSON.stringify({ event: "project.hibernated", milestone: "All project DAG tasks completed", completed_at: now }), task.project_id);
-    await this.ctx.storage.deleteAlarm();
+    // The alarm belongs to the whole Space (schedules, memory upkeep): one project finishing must not cancel it.
     await broadcastSpaceEvent(this.env, "", task.space_id, "project.hibernated", {
       project_id: task.project_id, status: "HIBERNATED_COMPLETED", completed_at: now,
     });
-    if (this.env.AGENTS_WORKER) {
+    // Without a tenant the call cannot be signed; signing threw and failed the task update itself.
+    if (this.env.AGENTS_WORKER && tenantId) {
       const allowed = safeJsonParseArr(project.allowed_agent_ids ?? "[]") as string[];
       const agentIds = [...new Set([
         ...(project.default_agent_id ? [project.default_agent_id] : []),
         ...allowed,
       ])];
       const headers: Record<string, string> = { "content-type": "application/json" };
-      if (tenantId) {
-        headers["x-naelao-tenant-id"] = tenantId;
-        headers["x-naelao-internal-token"] = await mintInternalToken(this.env.PLATFORM_SECRET, tenantId);
-      }
+      headers["x-naelao-tenant-id"] = tenantId;
+      headers["x-naelao-internal-token"] = await mintInternalToken(this.env.PLATFORM_SECRET, tenantId);
       await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/projects/hibernate", {
         method: "POST", headers,
         body: JSON.stringify({ spaceId: task.space_id, projectId: task.project_id, agentIds }),
