@@ -10941,6 +10941,14 @@ Bot are members, checked at delivery. Saying posts one message as that Bot, mark
 doing starts that Bot there and reports back to the asking chat. The asker pays. Nothing from the
 asking chat is carried over beyond the request.
 
+**P24.13c — A Bot's sessions share a board (owner, 2026-12-24).** Several sessions of one Bot can
+work at once (like subagents). Each can use tools to see what the others are doing, and the others
+can see it. A session can tell one session or all of them something: an update, a new rule, or
+"stop, that is not allowed". A working session receives it at its next step, an idle one at its next
+run; a stop cancels the named run. A rule meant to last is also saved to the Bot so new sessions
+follow it. Messages say which session sent them and on whose behalf. They reach only sessions of the
+same Bot that the same person may see; a private chat's contents are never copied out.
+
 **P24.14 — Project canvas.** Reuse `ProjectCanvas.tsx` and `live/ChatCanvas.tsx`.
 Open on Chat with Tasks and Members immediately available. Keep mentions, shared board,
 votes, invitations and accessible phone switching. Provide Workspace, Files, Computer,
