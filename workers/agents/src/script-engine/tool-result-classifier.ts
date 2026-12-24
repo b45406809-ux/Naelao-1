@@ -42,4 +42,31 @@ export async function classifyToolResult(text: string, judge: InjectionJudge): P
   return { flagged: false, by: "judge_unavailable" };
 }
 
+export const REMOVED_PASSAGE = "[passage removed by the safety check]";
+const PASSAGES = 12;
+
+/** A flagged page is usually one or two passages in a lot of ordinary text. Each passage is judged alone and only the
+ *  flagged ones are cut. What is left must pass the same check as any result, or the whole is withheld (undefined).
+ *  Text past what was judged is dropped. */
+export async function withoutFlaggedPassages(text: string, judge: InjectionJudge): Promise<string | undefined> {
+  if (detectDisguisedInjection(text)) return undefined;
+  const size = Math.min(MAX_JUDGED, Math.max(800, Math.ceil(text.length / PASSAGES)));
+  // Lines, sentences, and the escaped line breaks of a JSON result.
+  const pieces = text.split(/(?<=\n|\\n|[.!?] )/u).flatMap((piece) => piece.match(new RegExp(`[\\s\\S]{1,${size}}`, "g")) ?? []);
+  const passages: string[] = [];
+  for (const piece of pieces) {
+    if (passages.length && passages[passages.length - 1]!.length + piece.length <= size) passages[passages.length - 1] += piece;
+    else passages.push(piece);
+  }
+  const judged = passages.slice(0, PASSAGES);
+  let flagged: boolean[];
+  try { flagged = await Promise.all(judged.map((passage) => judge(passage.replace(INVISIBLE, "")))); }
+  catch { return undefined; }
+  if (flagged.every(Boolean)) return undefined;
+  const kept = judged.map((passage, index) => flagged[index] ? `${REMOVED_PASSAGE}\n` : passage).join("")
+    + (passages.length > judged.length ? "\n[the rest was too long to check and was left out]" : "");
+  const again = await classifyToolResult(kept, judge);
+  return again.flagged || again.by === "judge_unavailable" ? undefined : kept;
+}
+
 export const QUARANTINED_RESULT = "[untrusted tool result quarantined: the safety check found instructions aimed at the agent; content withheld]";

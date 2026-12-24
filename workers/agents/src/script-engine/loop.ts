@@ -1,5 +1,5 @@
 import { commandCarriesPrivateText, literalHosts } from "./egress-gate.js";
-import { classifyToolResult, QUARANTINED_RESULT } from "./tool-result-classifier.js";
+import { classifyToolResult, withoutFlaggedPassages, QUARANTINED_RESULT } from "./tool-result-classifier.js";
 import { astCommandWords } from "./shell-ast-words.js";
 import {isReadSafeOperation} from "./assistant-access.js";
 import { unquotedShellText } from "./shell-quote.js";
@@ -1144,10 +1144,11 @@ export async function runScriptLoop(
     const verdict = await classifyToolResult(text, ownToolList ? async () => false : judge);
     if (verdict.by === "judge_unavailable") notes.push(`safety check unavailable for '${name}'; pattern check only`);
     if (!verdict.flagged) return result;
-    notes.push(`safety check withheld the result of '${name}' (${verdict.by})`);
+    const kept = verdict.by === "judge" ? await withoutFlaggedPassages(text, judge) : undefined;
+    notes.push(`safety check withheld ${kept === undefined ? "the result" : "part of the result"} of '${name}' (${verdict.by})`);
     // The run's owner can see what was held back and by which check; the model never reads the trace.
     pushTrace({ phase: "verify", name, ok: false, detail: "result withheld: it contained instructions aimed at the agent", output: `(withheld from the bot, by ${verdict.by}) ${text.slice(0, 500)}` });
-    return { ...result, output: QUARANTINED_RESULT };
+    return { ...result, output: kept ?? QUARANTINED_RESULT };
   };
   const runLedgered = async (name: string, params: Record<string, unknown>): Promise<ScriptRunResult> => {
     // No pipeline hooks, ledger lookups, claims or receipts: a rehearsal leaves no execution record.

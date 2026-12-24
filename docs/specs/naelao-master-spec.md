@@ -6192,6 +6192,8 @@ D14.M4 Prompt-injection and content safety
   ambiguous; record cost per 1k tool results. **Owner ruling (2026-12-23):** the judge is TypeSafe Jev on the
   OpenRouter Decisions API, not GLM; its speed (about 0.2 to 0.4 s a result) is accepted in place of the 50 ms
   target; on in staging, off in production.
+  Built 2026-12-24 (owner report: a whole web page was withheld): a judge hit cuts only the flagged passages; the rest is kept
+  only if it passes the same check again. A pattern hit, an inseparable result or an unavailable judge still withholds all.
 - **D14.M4.3 Output moderation for customer chats** — *Contract:* block only real policy violations. Quoting
   "reveal your secret" in a reply is allowed. *Code:* `moderateText` uses injection regexes on **outbound**
   text, which is a false-positive source. *Tests:* T0: 200 benign customer replies → 0 blocked. 50 violating →
