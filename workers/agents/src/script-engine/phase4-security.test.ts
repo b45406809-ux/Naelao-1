@@ -48,6 +48,17 @@ describe("public tool surface", () => {
       .some(hint => hint.includes("expectedHash: null"))).toBe(true);
   });
 
+  it("gives a shared Project grant the member read set plus only its own file writes", () => {
+    const of = (access?: "shared_files_add_only" | "full") => new ScriptToolSurface({ scriptsBucket: bucket, spaceId: "s", agentId: "a", tenantId: "t",
+      effectiveRole: "viewer", groupWorkspaceId: "g", groupMemberInvocationReadOnly: true, ...(access ? { groupGuestFileAccess: access } : {}) },
+    ["r2-workspace", "code-exec", "mcp-connector", "project-journal"]).availableOperations();
+    expect(of()).not.toContain("Write");
+    expect(of("shared_files_add_only")).toContain("Write");
+    expect(of("shared_files_add_only")).not.toContain("Edit");
+    expect(of("full")).toContain("Edit");
+    for (const denied of ["Bash", "mcp.call", "delete_file", "project_journal.tell_session", "project_journal.say_in_project"]) expect(of("full")).not.toContain(denied);
+  });
+
   it("exposes named-target edits and full group-file operations without shell or private workspace access", () => {
     const namedTarget = new ScriptToolSurface({ scriptsBucket: bucket, spaceId: "s", agentId: "a", tenantId: "t",
       effectiveRole: "viewer", groupWorkspaceId: "g", groupGuestFileAccess: "edit_named_target", groupGuestTargetPath: "website/homepage" },

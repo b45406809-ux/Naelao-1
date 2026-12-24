@@ -11,6 +11,7 @@ import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
+import type { SharedRunScope } from "../communications/shared-reply.js";
 import { postInProjectChat } from "../communications/project-chat-post.js";
 import { drainSessionNotes, noteTargets, receiveSessionNote } from "../script-engine/session-notes.js";
 import { createContainerWorkspaceGateway } from "../script-engine/container-workspace.js";
@@ -8113,6 +8114,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         accepted_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
         accepted_target: string | null;
       };
+      /** P24.07: a turn in a shared Project chat. Re-verified with Spaces before anything runs. */
+      sharedProject?: { project_id: string; thread_id: string };
       workspaceBranch?: string;
       context?: Record<string, unknown>;
       apiKey?: string;
@@ -8269,6 +8272,33 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }
     };
     let verifiedGroupWorkspaceId = verifiedGroupExecution?.group_thread_id;
+    // P24.07: a shared Project turn gets the cross-owner limits (below), in the Project's own file space.
+    let sharedRun: SharedRunScope | undefined;
+    const readSharedAuthority = async (): Promise<SharedRunScope | null> => {
+      const asked = body.sharedProject;
+      if (!asked || !userId || !this.env.SPACES_WORKER) return null;
+      const response = await withTrace(this.env.SPACES_WORKER, { traceId: generateTraceId() }).fetch(await signInternalRequest(new Request(
+        `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/shared-projects/${encodeURIComponent(asked.project_id)}/run-authority`,
+        { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+          body: JSON.stringify({ actor_user_id: userId, bot_id: projectId, thread_id: asked.thread_id }) },
+      ), this.env.PLATFORM_SECRET));
+      if (!response.ok) return null;
+      const scope = await readBoundedResponseJson<SharedRunScope>(response, 64 * 1024);
+      return scope.session_id === sessionId && scope.performer?.acting_bot_id === projectId && scope.performer.agent_id === agentId ? scope : null;
+    };
+    if (body.sharedProject) {
+      const scope = body.groupExecution || delegatedWorker ? null : await readSharedAuthority().catch(() => null);
+      if (!scope) return Response.json({ error_code: "shared_project_authority_unavailable" }, { status: 403 });
+      sharedRun = scope;
+      verifiedGroupWorkspaceId = body.sharedProject.thread_id;
+      verifiedGroupBotOwnerId = scope.performer.bot_owner_id;
+      verifiedGroupMemberInvocation = { group_thread_id: body.sharedProject.thread_id, bot_id: projectId,
+        bot_owner_user_id: scope.performer.bot_owner_id, agent_id: agentId };
+    }
+    const sharedRunStillCurrent = async (): Promise<boolean> => {
+      const current = await readSharedAuthority().catch(() => null);
+      return !!current && current.preset === sharedRun?.preset && current.target === sharedRun?.target;
+    };
     if (!verifiedGroupWorkspaceId && this.env.SPACES_WORKER) {
       try {
         const incomingAuthorityRequestId = request.headers.get("x-request-id") ?? undefined;
@@ -8590,7 +8620,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // workers receive an execution contract instead, otherwise they would recursively plan the
     // leaf task they were specifically dispatched to finish.
     const isLeaf = isSubAgent && !delegation?.planner;
-    const executionTurn = isLeaf || namedProjectSpecialist;
+    const executionTurn = isLeaf || namedProjectSpecialist || Boolean(sharedRun);
     // D05.8.1: keep the user's own words. Framing rewrites body.goal with the planner contract, and
     // memory recall and automatic notes must never see or store that contract.
     const userGoal = body.goal;
@@ -8631,7 +8661,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     engineEnv.runId = runId;
     const runStartedIso = new Date().toISOString();
     // D07.P15.d.1: this session's row on the project (or bot) activity board. Best-effort, never awaited by the run.
-    const boardOptions: BoardWriteOptions | null = !continuation && !isSubAgent && sessionId && this.env.SPACES_WORKER && tenantId
+    const boardOptions: BoardWriteOptions | null = !continuation && !isSubAgent && !sharedRun && sessionId && this.env.SPACES_WORKER && tenantId
       ? { spacesWorker: this.env.SPACES_WORKER, platformSecret: this.env.PLATFORM_SECRET, mintInternalToken, spaceId, tenantId,
           boardKey: projectId || agentId, sessionId, userId, trigger: body.context?.["trigger"], goal: userGoal,
           roleRank: () => engineEnv.memoryRoleRank?.value ?? 0,
@@ -8639,7 +8669,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       : null;
     const boardForRun = boardOptions ? async () => {
       const rows = await readSessionBoard(boardOptions);
-      return rows ? boardRowsForRun(rows, { sessionId, shared: !!verifiedGroupExecution }) : null;
+      return rows ? boardRowsForRun(rows, { sessionId, shared: !!verifiedGroupExecution || !!verifiedGroupMemberInvocation }) : null;
     } : null;
     let boardTrace: TraceStep[] | undefined;
     const boardRun = boardOptions ? createBoardRun(boardOptions) : null;
@@ -8732,7 +8762,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       engineEnv.assertGroupGuestAuthorityCurrent = async () => {
         const current = verifiedGroupExecution
           ? await groupGuestAuthorityStillCurrent()
-          : await groupMemberInvocationStillCurrent();
+          : sharedRun ? await sharedRunStillCurrent() : await groupMemberInvocationStillCurrent();
         if (!current) throw new Error("group_authority_revoked");
       };
     }
@@ -8783,6 +8813,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // never inherit the target bot owner's private workspace, memory, apps or side-effect tools.
       engineEnv.effectiveRole = "viewer";
       engineEnv.groupMemberInvocationReadOnly = true;
+      // A shared Project grant may add files in the Project's own space; nothing else.
+      if (sharedRun && sharedRun.preset !== "read_only") {
+        engineEnv.groupGuestFileAccess = sharedRun.preset === "shared_files" ? "shared_files_add_only" : sharedRun.preset;
+        if (sharedRun.target) engineEnv.groupGuestTargetPath = sharedRun.target;
+      }
     } else if (gate.effectiveRole !== undefined) {
       // "viewer" makes the whole run read-only — enforced structurally in ScriptToolSurface
       // (script.create/update/delete, stored scripts, and non-read-safe prebuilt ops all
@@ -9897,6 +9932,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // lets the client find it again. Cheap: runId already resolved above for the interrupted-
         // run checkpoint and billing settlement.
         answerMetadata["run_id"] = runId;
+        if (sharedRun) {
+          if (!await sharedRunStillCurrent()) return this.finishScriptFailure(runId, "access_changed", 409, "access_changed");
+          Object.assign(answerMetadata, { bot_id: projectId, bot_name: sharedRun.performer.name });
+        }
         // AWAITED, not fire-and-forget. A promise still pending when a DO handler returns may
         // never run — so this write raced the response and the reply would sometimes be on screen
         // and then simply gone after a reload ("it's like it ended the conversation there").

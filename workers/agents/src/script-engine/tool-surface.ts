@@ -621,7 +621,8 @@ export class ScriptToolSurface {
    * separately enforces group-prefix-only create semantics, so this never grants Edit or Bash. */
   private isViewerOperationAllowed(name: string): boolean {
     if (this.env.groupMemberInvocationReadOnly === true) {
-      return GROUP_MEMBER_READ_ONLY_OPERATIONS.has(name);
+      // Set only for a shared Project grant that includes files; the writer below it confines the path.
+      return GROUP_MEMBER_READ_ONLY_OPERATIONS.has(name) || (Boolean(this.env.groupGuestFileAccess) && (name === "Write" || (name === "Edit" && this.env.groupGuestFileAccess !== "shared_files_add_only")));
     }
     if (isReadSafeOperation(name)) return true;
     if (this.env.groupGuestFileAccess === "shared_files_add_only") return name === "Write";

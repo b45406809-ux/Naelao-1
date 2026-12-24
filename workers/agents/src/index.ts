@@ -81,7 +81,7 @@ import { claimProjectStewardRun, finishProjectStewardRun } from "./project-stewa
 import { enqueueExtensionJobOutbox, handleExtensionJobTick, type ExtensionJobEnvironment } from "./workflows/extension-jobs.js";
 import { rankProjectStewardReviews } from "../../spaces/src/project-steward.js";
 import { admitAutonomousWake } from "./autonomous-wake-admission.js";
-import { replyInSharedProject } from "./communications/shared-reply.js";
+import { replyInSharedProject, SHARED_REPLY_MODEL } from "./communications/shared-reply.js";
 import { REHEARSAL_PROMPT_MAX_CHARS, rehearsalBotName, summarizeRehearsal } from "./rehearsal.js";
 import type { RehearsalStep } from "./script-engine/loop.js";
 import { SkillLibrary } from "./script-engine/skill-library.js";
@@ -5341,14 +5341,18 @@ app.get("/spaces/:spaceId/sessions/:sessionId/context-usage", async (c) => {
 app.post("/spaces/:spaceId/shared-projects/:projectId/reply", async (c) => {
   const tenantId = await requireVerifiedTenant(c);
   const { spaceId, projectId } = c.req.param();
-  const { userId } = getCallerIdentity(c);
+  const { userId, role: callerRole } = getCallerIdentity(c);
   const body = await c.req.json<{ bot_id?: unknown; thread_id?: unknown; text?: unknown }>().catch(() => ({} as { bot_id?: unknown; thread_id?: unknown; text?: unknown }));
   if (!userId || typeof body.thread_id !== "string") return c.json({ error_code: "bad_request" }, 400);
   if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
+  const plan = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM organizations WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>();
+  const spaceRole = callerRole === "product_end_user" ? await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId) : undefined;
   const result = await replyInSharedProject({
-    spaces: (request) => c.env.SPACES_WORKER.fetch(request), billing: (request) => c.env.BILLING_WORKER!.fetch(request),
-    secret: c.env.PLATFORM_SECRET, apiKey: c.env.OPENROUTER_API_KEY,
-  }, { tenantId, spaceId, projectId, userId, threadId: body.thread_id,
+    spaces: (request) => c.env.SPACES_WORKER.fetch(request),
+    agent: async (sessionId, agentId, request) => (await getAgentDO(c.env, tenantId, `${sessionId}:${agentId}`)).fetch(request),
+    secret: c.env.PLATFORM_SECRET,
+    model: platformCandidateForModel(SHARED_REPLY_MODEL, normalizeCatalogPlan(plan?.plan_tier), platformModelPricing(SHARED_REPLY_MODEL)),
+  }, { tenantId, spaceId, projectId, userId, callerRole, ...(spaceRole ? { spaceRole } : {}), threadId: body.thread_id,
     ...(typeof body.bot_id === "string" ? { botId: body.bot_id } : {}), ...(typeof body.text === "string" ? { text: body.text.slice(0, 8_000) } : {}) });
   return c.json(result.body, result.status as 201);
 });
