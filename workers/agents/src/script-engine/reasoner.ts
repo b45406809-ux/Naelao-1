@@ -638,7 +638,7 @@ const SAY_PARAM = {
  * The currently advertised action space. Legacy action envelopes are decoded separately below
  * for compatibility with in-flight prompts; they are intentionally not exposed to new requests.
  */
-const MEMORY_TOOLS: Record<string, string> = { Remember: "memory.remember", Recall: "memory.recall" };
+const SHELL_LESS_TOOLS: Record<string, string> = { Remember: "memory.remember", Recall: "memory.recall", CreateFile: "Write" };
 
 export function decisionTools(_model: string | undefined, availableOperations?: readonly string[]): ToolSpec[] {
   return [
@@ -745,10 +745,15 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
       description: "Look up what this project's memory holds about something.",
       parameters: { type: "object", properties: { query: { type: "string" }, doing: DOING_PARAM }, required: ["query", "doing"] },
     },
+    {
+      name: "CreateFile",
+      description: "Create a file in this project with the given contents. Change an existing file with Edit instead.",
+      parameters: { type: "object", properties: { path: { type: "string" }, content: { type: "string" }, doing: DOING_PARAM }, required: ["path", "content", "doing"] },
+    },
   ].filter((tool) => {
-    const memory = MEMORY_TOOLS[tool.name];
-    // Memory has its own tools only for a run with no shell or coordination command to reach it through.
-    if (memory) return Boolean(availableOperations?.includes(memory) && !availableOperations.includes("Bash") && !availableOperations.includes("Naelao"));
+    const operation = SHELL_LESS_TOOLS[tool.name];
+    // These have their own tools only for a run with no shell or coordination command to reach them through.
+    if (operation) return Boolean(availableOperations?.includes(operation) && !availableOperations.includes("Bash") && !availableOperations.includes("Naelao"));
     return tool.name === "AskUser" || !availableOperations
       || availableOperations.includes(tool.name === "Show" ? "ui.render" : tool.name === "Picture" ? "image.generate" : tool.name);
   });
@@ -762,7 +767,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
  */
 const DECISION_ACTIONS = new Set([
   ...decisionTools(undefined).map((t) => t.name),
-  "Remember", "Recall", "run", "distill", "patch", "answer", "give_up",
+  "Remember", "Recall", "CreateFile", "run", "distill", "patch", "answer", "give_up",
 ]);
 
 /**
@@ -843,7 +848,10 @@ export function decisionFromToolCall(call: ToolCall): ReasonDecision | null {
     }
     case "Remember":
     case "Recall":
-      return { action: "run", name: MEMORY_TOOLS[call.name]!, params: readParams(call.arguments) };
+      return { action: "run", name: SHELL_LESS_TOOLS[call.name]!, params: readParams(call.arguments) };
+    case "CreateFile":
+      // No hash means a new file; an existing one is refused by the writer rather than overwritten.
+      return { action: "run", name: "Write", params: { ...readParams(call.arguments), expectedHash: null } };
     case "Read":
     case "Edit":
     case "Glob":

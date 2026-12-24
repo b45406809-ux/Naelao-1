@@ -26,6 +26,10 @@ describe("P24.03 shared Projects", () => {
     expect(bots.data).toEqual([]);
     expect((await space.fetch(new Request(`https://space/projects/${made.id}?viewer_id=u1`))).status).toBe(404);
 
+    // P24.09a: a file its bot writes passes through the same file checker as any project's.
+    const checked = await space.fetch(new Request("https://space/artifact-validation/check", { method: "POST", body: JSON.stringify({ space_id: "s1", project_id: made.id, path: "/workspace/plan.txt", content: "ship on Friday", work_key: "r1" }) }));
+    expect(await checked.json()).toMatchObject({ allowed: true });
+
     // P24.09d: what its bot notes is kept under the Project and read back; nothing else of the Bot routes opens.
     const facts = `https://space/projects/${made.id}/memory/facts`;
     const saved = await space.fetch(new Request(`${facts}?role_rank=0`, { method: "POST", body: JSON.stringify({ entity: "code word", relation: "note", attribute: "PELICAN" }) }));
