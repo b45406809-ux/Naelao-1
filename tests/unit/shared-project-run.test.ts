@@ -31,12 +31,13 @@ async function run(authority: unknown, extra: Record<string, unknown> = {}) {
       return authority ? Response.json(authority) : Response.json({ error_code: "not_found" }, { status: 404 });
     }
     if (new URL(request.url).pathname.endsWith("/artifact-validation/check")) return Response.json({ allowed: true, status: "PASSED" });
+    if (request.method === "POST" && /\/(agent-activity|notifications)$/.test(new URL(request.url).pathname)) outside.push(await request.clone().text());
     if (request.method === "POST" && new URL(request.url).pathname.endsWith("/memory/facts")) notes.push(await request.json());
     if (request.url.includes("/assistant-access")) return Response.json({ effective_role: "owner" });
     return Response.json({});
   } } as unknown as Fetcher;
   const kept = new Map<string, unknown>(), hitl: string[] = [];
-  const notes: unknown[] = [], files: string[] = [];
+  const notes: unknown[] = [], files: string[] = [], outside: string[] = [];
   const env = { PLATFORM_SECRET: "test", OPENROUTER_API_KEY: "k", BILLING_WORKER: { fetch: async () => Response.json({ plan_tier: "free", allowed: true }) },
     HITL_APPROVAL_DO: { idFromName: () => "h", get: () => ({ fetch: async (url: Request | string, init?: RequestInit) => { const request = new Request(url, init); if (request.method === "POST") hitl.push((await request.clone().text()).slice(0, 600)); return Response.json({ status: "rejected", id: "r" }); } }) }, SPACES_WORKER: spaces,
     CONCURRENCY_DO: { idFromName: () => "lock", get: () => ({ fetch: async () => Response.json({ acquired: true, fencingToken: 1, released: true }) }) },
@@ -50,7 +51,7 @@ async function run(authority: unknown, extra: Record<string, unknown> = {}) {
     body: JSON.stringify({ goal: "hello", spaceId: "space1", agentId: "naelao-agent", tenantId: "tenant1", userId: "alex", projectId: "bot1",
       sessionId: "sess-1", sharedProject: { project_id: "shp", thread_id: "th" }, apiKey: "", ...extra }) }));
   const body = await response.json() as { error_code?: string };
-  return { status: response.status, error: body.error_code, body: JSON.stringify(body), asked, paths, hitl, notes, files };
+  return { status: response.status, error: body.error_code, body: JSON.stringify(body), asked, paths, hitl, notes, files, outside };
 }
 
 describe("shared Project run authority", () => {
@@ -94,6 +95,22 @@ describe("shared Project run authority", () => {
       openRouterCapabilityEvidence: platformCandidateForModel("openrouter/z-ai/glm-5.3-flash", "free", platformModelPricing("openrouter/z-ai/glm-5.3-flash")) });
     expect(result.body).not.toContain("needed approval");
     expect(result.files.filter((key) => key.endsWith("plan.txt"))).toEqual(["spaces/space1/groups/th/workspace/plan.txt"]);
+  });
+
+  it("keeps the Project's words out of the bot's activity log, and never parks a question", async () => {
+    let turn = 0;
+    const ask = { role: "assistant", content: null, tool_calls: [{ id: "q1", type: "function", function: { name: "AskUser", arguments: JSON.stringify({ question: "Which HERON date?" }) } }] };
+    vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const tools = (JSON.parse(String(init?.body ?? "{}")) as { tools?: unknown[] }).tools ?? [];
+      return Response.json({ choices: [{ message: tools.length && !turn++ ? ask : { content: "The HERON plan ships Friday." } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+    }));
+    const result = await run(granted, { model: "openrouter/z-ai/glm-5.3-flash",
+      openRouterCapabilityEvidence: platformCandidateForModel("openrouter/z-ai/glm-5.3-flash", "free", platformModelPricing("openrouter/z-ai/glm-5.3-flash")) });
+    // Only the housekeeping call reaches the approval store: no request carrying the question.
+    expect(result.hitl.join()).not.toContain("HERON");
+    expect(JSON.parse(result.body).pending_question).toBeUndefined();
+    await vi.waitFor(() => expect(result.outside.length).toBeGreaterThan(0));
+    expect(result.outside.join()).not.toContain("HERON");
   });
 
   it("asks Spaces about the acting person, bot and thread, and admits an exact match", async () => {

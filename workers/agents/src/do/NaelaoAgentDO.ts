@@ -8659,6 +8659,17 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           approvalGuestBotId: verifiedGroupExecution.guest_bot_id }),
       };
     }
+    if (sharedRun && engineEnv.hitlGateway) {
+      // P24.09e: a shared Project reply cannot pause. A parked request is listed to the whole Space with its
+      // content, and resuming it would run without the Project's limits, so nothing is ever opened.
+      const reason = "Not available in a shared project chat. Say what you would need instead.";
+      engineEnv.hitlGateway = {
+        ...engineEnv.hitlGateway,
+        requestApproval: async () => ({ approvalId: "", approved: false, reason }),
+        requestQuestion: async () => ({ questionId: "", reason }),
+        requestAppTool: async () => ({ reason }),
+      };
+    }
     engineEnv.runId = runId;
     const runStartedIso = new Date().toISOString();
     // D07.P15.d.1: this session's row on the project (or bot) activity board. Best-effort, never awaited by the run.
@@ -10064,7 +10075,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // origin matters: see ScriptRunResult.failure_origin. A model give_up misclassified as
         // a self-clearing capacity failure freezes every future wake-up.
         ...(failed ? { failureKind: failureKindOf(failureText, result.result?.error_code, result.result?.failure_origin) } : {}),
-        summary: result.result?.ok
+        // P24.09e: the bot's activity log is read outside the Project, so it never carries the Project's words.
+        summary: sharedRun ? (result.result?.ok ? "Replied in a shared project" : "A reply in a shared project did not finish")
+          : result.result?.ok
           ? (typeof result.result.output === "string" ? result.result.output.slice(0, 500) : `Goal: ${body.goal.slice(0, 200)}`)
           : (failureText ? failureText.slice(0, 500) : "Run did not complete successfully"),
         tokensUsed: result.result?.tokens_used ?? null,
@@ -10087,7 +10100,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // row above still records it (a real, honest fact for the audit trail); this is only the
         // push-style notification, which would otherwise read as "your agent couldn't finish" for
         // something entirely under the person's own control.
-        if (classification.kind !== "user_cancelled") {
+        if (classification.kind !== "user_cancelled" && !sharedRun) {
           const leadUserId = projectId ? await this.resolveProjectLead(projectId, tenantId) : null;
           // Never fall back to a member-wide project broadcast. If no lead has been designated,
           // the durable activity log remains the honest record until one is configured.
@@ -10144,7 +10157,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         });
       }
       void this.logAgentActivity(spaceId, tenantId, agentId, "run_failed", {
-        projectId: projectId ?? null, threadId: sessionId, summary: errMessage.slice(0, 500),
+        projectId: projectId ?? null, threadId: sessionId,
+        summary: sharedRun ? "A reply in a shared project did not finish" : errMessage.slice(0, 500),
         sessionId, runId,
         assistantScope: isSubAgent ? "worker" : projectScoped ? "project_assistant" : "space_assistant",
         rootRunId: delegation?.rootRunId ?? (typeof body.context?.["root_run_id"] === "string" ? body.context["root_run_id"] : runId),
