@@ -157,6 +157,13 @@ describe("interactive mobile approval delivery", () => {
     if (channel === "telegram") expect(payload.reply_markup.inline_keyboard).toEqual([[{ text: "Review approval", callback_data: "review:approval-1" }]]);
     else expect(payload).toMatchObject({ type: "interactive", interactive: { type: "button", action: { buttons: [{ reply: { id: "review:approval-1" } }] } } });
   });
+  it("keeps the Approve and Deny buttons on a Telegram approval", async () => {
+    const outbound = vi.fn(async () => Response.json({ ok: true })); vi.stubGlobal("fetch", outbound);
+    const actions = [{ id: `ad_${"a".repeat(48)}`, label: "Approve" }, { id: `ad_${"b".repeat(48)}`, label: "Deny" }];
+    await worker.fetch!(new Request("https://notifications/internal/notify", { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant" }, body: JSON.stringify({ channel: "telegram", space_id: "space", to: "1", body: "Approval needed", actions }) }), env(), {} as ExecutionContext);
+    const payload = JSON.parse((outbound.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(payload.reply_markup.inline_keyboard[0].map((button: { text: string }) => button.text)).toEqual(["Approve", "Deny"]);
+  });
   it("reports provider rejection instead of claiming delivery", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("Rejected", { status: 400 })));
     const res = await worker.fetch!(new Request("https://notifications/internal/notify", { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant" }, body: JSON.stringify({ channel: "whatsapp", space_id: "space", to: "1", message: "Escalation" }) }), env(), {} as ExecutionContext);

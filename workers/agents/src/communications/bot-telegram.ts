@@ -37,6 +37,11 @@ async function telegram(ports: BotTelegramPorts, token: string, method: string, 
   return await response.json() as { ok?: boolean; result?: Record<string, unknown> };
 }
 
+/** Telegram shows a spinner on a pressed button until the press is answered. */
+export async function answerTelegramPress(token: string, pressId: string): Promise<void> {
+  await telegram({} as BotTelegramPorts, token, "answerCallbackQuery", { callback_query_id: pressId }).catch(() => {});
+}
+
 const forScope = (ports: BotTelegramPorts, scope: BotTelegramScope) => ports.db
   .prepare("SELECT * FROM bot_telegram_connections WHERE tenant_id=? AND space_id=? AND project_id=?")
   .bind(scope.tenantId, scope.spaceId, scope.projectId).first<Row>();

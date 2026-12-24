@@ -242,7 +242,7 @@ async function sendChatMessageOnce(
 ): Promise<{ delivered: boolean; reason?: string; status?: number; providerReceiptId?: string }> {
   const { channel, to, message } = opts;
   if ((opts.photo || opts.voice) && channel !== "telegram") return { delivered: false, reason: `no file path for channel '${channel}'` };
-  const actions = opts.actions?.filter(action => /^review:[a-zA-Z0-9_-]{1,48}$/.test(action.id) && typeof action.label === "string" && action.label.length > 0 && action.label.length <= 20).slice(0, 3) ?? [];
+  const actions = opts.actions?.filter(action => /^(?:review:[a-zA-Z0-9_-]{1,48}|ad_[a-f0-9]{48})$/.test(action.id) && typeof action.label === "string" && action.label.length > 0 && action.label.length <= 20).slice(0, 3) ?? [];
   const credName = CHANNEL_SEND_CREDENTIAL[channel];
   if (!credName) return { delivered: false, reason: `no send path for channel '${channel}'` };
   if (!to) return { delivered: false, reason: "missing recipient" };

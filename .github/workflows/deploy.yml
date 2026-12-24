@@ -201,6 +201,7 @@ jobs:
             # The token is part of Telegram's URL; curl reads it from stdin so it never appears in a process list or a log.
             printf 'url = "https://api.telegram.org/bot%s/setWebhook"\n' "$TELEGRAM_BOT_TOKEN" \
               | curl -sS -K - --data-urlencode "url=$TELEGRAM_WEBHOOK_URL" --data-urlencode "secret_token=$TELEGRAM_WEBHOOK_SECRET" \
+                  --data-urlencode 'allowed_updates=["message","callback_query"]' \
               | jq -r '"telegram webhook: ok=\(.ok) \(.description // "")"'
           fi
 

@@ -9581,6 +9581,8 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
   const allowWhatsappInternalRouting = channel !== "whatsapp" || channelLink.member_routing_mode !== "customer_service_only";
   if(allowWhatsappInternalRouting&&(channel==="whatsapp"||channel==="telegram")&&/^ad_[a-f0-9]{48}$/.test(inbound.text.trim())){
     const result=await (await import("./communications/approval-decisions.js")).applyApprovalDecision(c.env,{tenantId:paired.tenantId,spaceId:paired.spaceId,channel,contact:inbound.channel_user_id,token:inbound.text.trim()},promise=>c.executionCtx.waitUntil(promise));
+    const pressed=(raw["callback_query"] as {id?:unknown}|undefined)?.id;
+    if(channel==="telegram"&&typeof pressed==="string"&&c.env.TELEGRAM_BOT_TOKEN) await (await import("./communications/bot-telegram.js")).answerTelegramPress(c.env.TELEGRAM_BOT_TOKEN,pressed);
     await replyOnPlatformChannel(c.env,channel,inbound.channel_user_id,result.applied?"Your decision was recorded. The task will report its actual result.":"That decision was not applied. Open Naelao to review its current status.");
     return c.json({ok:true,...result});
   }
