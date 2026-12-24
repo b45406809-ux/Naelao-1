@@ -10965,6 +10965,8 @@ operation and a Project install screen are not built.
 Later the same day: `group.write_file` adds (never overwrites) a Project file within the bot's preset, and the install stays
 the bot's own (no separate screen). P24.12 optional funding is built: off by default; a manager who owns the lead bot can
 put that bot's daily limit behind other people's bots. The sender still pays. A pooled Group keeps this on conversion.
+As with Groups, when that limit is used up the run carries on against the sender's own quota. Live on staging: the lead
+bot's limit was reserved, then refused (402) once used up, and the replies still arrived.
 
 ### 24.6 Product surfaces
 
