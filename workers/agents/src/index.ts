@@ -5345,7 +5345,7 @@ app.post("/spaces/:spaceId/shared-projects/:projectId/reply", async (c) => {
   const body = await c.req.json<{ bot_id?: unknown; thread_id?: unknown; text?: unknown }>().catch(() => ({} as { bot_id?: unknown; thread_id?: unknown; text?: unknown }));
   if (!userId || typeof body.thread_id !== "string") return c.json({ error_code: "bad_request" }, 400);
   if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
-  const plan = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM organizations WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>();
+  const plan = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>();
   const spaceRole = callerRole === "product_end_user" ? await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId) : undefined;
   const result = await replyInSharedProject({
     spaces: (request) => c.env.SPACES_WORKER.fetch(request),
