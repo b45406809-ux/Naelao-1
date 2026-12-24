@@ -1,5 +1,5 @@
 import { changeSchedule, claimDueSchedules, createSchedule, listSchedules, nextScheduleAt, pauseBrokenSchedules, pauseSchedule, settleSchedule } from "./shared-project-schedules.js";
-import { setArchived, changePreset, suspendBotGrants, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, type SharedResult } from "./shared-project-members.js";
+import { setArchived, changePreset, suspendBotGrants, extensionAuthority, isSharedProjectThread, projectBots, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, type SharedResult } from "./shared-project-members.js";
 import { convertGroup, previewGroupConversion } from "./group-conversion.js";
 import { isOrigamiDropKey, pickOrigamiDropKey } from "@naelao/types";
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
@@ -16095,6 +16095,22 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (!tenantId || !spaceId || !installationId || !["group.read", "group.post", "group.members"].includes(capability)) {
       return Response.json({ error_code: "group_extension_authority_unavailable" }, { status: 404 });
     }
+    if (isSharedProjectThread(this.ctx.storage.sql as never, spaceId, threadId)) {
+      const found = extensionAuthority(this.ctx.storage.sql as never, spaceId, threadId, tenantId, installationId);
+      if (!found || !this.hasLiveSpaceMembership(spaceId, found.bot_owner_id)) {
+        return Response.json({ error_code: "group_extension_authority_unavailable" }, { status: 404 });
+      }
+      let declared: unknown;
+      try { declared = (JSON.parse(found.manifest_json) as { capabilityRequirements?: unknown }).capabilityRequirements; } catch { declared = undefined; }
+      if (!Array.isArray(declared) || !declared.includes(capability)) {
+        return Response.json({ error_code: "group_extension_capability_not_declared" }, { status: 403 });
+      }
+      return Response.json({ data: {
+        tenant_id: tenantId, space_id: spaceId, group_thread_id: threadId, session_id: found.session_id,
+        bot_id: found.bot_id, installation_id: installationId, extension_id: found.extension_id,
+        installation_generation: found.generation, role: "participant", accepted_preset: found.preset, capability,
+      } }, { headers: { "cache-control": "no-store" } });
+    }
     const installation = queryOne<{
       tenant_id: string; space_id: string; instance_id: string; extension_id: string; scope: string; status: string;
       project_id: string | null; generation: number; release_version: string | null; pinned_artifact_sha256: string | null;
@@ -16187,6 +16203,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       return Response.json({ data: rows }, { headers: { "cache-control": "private, no-store" } });
     }
     if (operation === "group.members") {
+      if (isSharedProjectThread(this.ctx.storage.sql as never, data.space_id, threadId)) {
+        return Response.json({ data: projectBots(this.ctx.storage.sql as never, threadId) }, { headers: { "cache-control": "private, no-store" } });
+      }
       const rows = queryAll<Record<string, unknown>>(this.ctx.storage.sql as never,
         `SELECT member_bot_id AS bot_id,role,status,accepted_preset
          FROM bot_group_memberships WHERE group_thread_id=? AND status IN ('pending','accepted')

@@ -190,6 +190,36 @@ export function resolveRunAuthority(sql: Sql, spaceId: string, projectId: string
   } };
 }
 
+/** P24.10: may this bot's installed extension act in this shared chat? The installation is the bot's own, the
+ *  permission is the Project membership, and both are read again before every effect. */
+export function extensionAuthority(sql: Sql, spaceId: string, threadId: string, tenantId: string, installationId: string) {
+  return queryOne<{ project_id: string; bot_id: string; bot_owner_id: string; session_id: string; preset: string;
+    extension_id: string; generation: number; manifest_json: string }>(sql,
+    `SELECT p.id AS project_id, b.id AS bot_id, b.created_by AS bot_owner_id, t.session_id, m.accepted_preset AS preset,
+        i.extension_id, i.generation, man.manifest_json
+       FROM threads t
+       JOIN projects p ON p.id = t.project_id AND p.space_id = t.space_id AND p.entity_type = 'shared_project' AND p.status = 'active'
+       JOIN extension_instances i ON i.instance_id = ? AND i.tenant_id = ? AND i.space_id = t.space_id AND i.scope = 'PROJECT_BOUND'
+         AND i.status = 'active' AND i.release_version IS NOT NULL
+       JOIN extension_installation_manifests man ON man.instance_id = i.instance_id AND man.tenant_id = i.tenant_id
+         AND man.space_id = i.space_id AND man.pinned_artifact_sha256 IS NOT NULL
+       JOIN projects b ON b.id = i.project_id AND b.space_id = t.space_id AND b.entity_type = 'bot' AND b.status = 'active' AND b.bot_paused = 0
+       JOIN shared_project_memberships m ON m.project_id = p.id AND m.principal_type = 'bot' AND m.principal_id = b.id
+         AND m.status = 'active' AND m.accepted_preset IS NOT NULL AND m.accepting_owner_id = b.created_by
+       JOIN shared_project_memberships h ON h.project_id = p.id AND h.principal_type = 'human' AND h.principal_id = b.created_by AND h.status = 'active'
+      WHERE t.id = ? AND t.space_id = ? AND t.status = 'active' AND t.session_id IS NOT NULL`,
+    installationId, tenantId, threadId, spaceId);
+}
+
+export const isSharedProjectThread = (sql: Sql, spaceId: string, threadId: string) => Boolean(queryOne(sql,
+  "SELECT 1 AS found FROM threads t JOIN projects p ON p.id = t.project_id WHERE t.id = ? AND t.space_id = ? AND p.entity_type = 'shared_project'", threadId, spaceId));
+
+/** Only the bots: an extension has no business with who the people are. */
+export const projectBots = (sql: Sql, threadId: string) => queryAll<Record<string, unknown>>(sql,
+  `SELECT m.principal_id AS bot_id, m.role, m.status, m.accepted_preset FROM threads t
+     JOIN shared_project_memberships m ON m.project_id = t.project_id AND m.principal_type = 'bot' AND m.status IN ('pending','active')
+    WHERE t.id = ? ORDER BY m.created_at, m.principal_id`, threadId);
+
 /** P24.05: change what a bot may do. Less takes effect at once; more, or something different, waits for its
  *  owner to accept, and it keeps only what it already had until then. */
 export function changePreset(sql: Sql, spaceId: string, projectId: string, membershipId: string, actorId: string, input: {
