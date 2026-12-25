@@ -24,4 +24,15 @@ describe("a slow chat reply is not lost", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(pinged.length).toBe(4);
   });
+
+  it("reports the spent monthly allowance as the plan limit, not as a passing fault", async () => {
+    const env = {
+      PLATFORM_SECRET: "test-secret",
+      AGENTS_WORKER: { fetch: async () => Response.json({ error_code: "quota_exceeded" }, { status: 429 }) },
+      NAELAO_AGENT_DO: { get: () => ({ fetch: async () => new Response(null, { status: 204 }) }) },
+    };
+    const agent = new NaelaoAgentDO({ storage: { sql: { exec: () => ({ toArray: () => [] }) } }, id: { toString: () => "agent-do" } } as never, env as never);
+    await expect((agent as unknown as { runChannelPlanner(input: Record<string, string>): Promise<{ status: number }> })
+      .runChannelPlanner({ tenantId: "t", spaceId: "s", sessionId: "c", userId: "u", goal: "hi" })).resolves.toMatchObject({ status: 402 });
+  });
 });

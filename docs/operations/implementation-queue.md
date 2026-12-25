@@ -1273,6 +1273,10 @@ D04.W6 staging check done (2026-12-24): a `read_only` guest bot in a group answe
 also showed a card for the unwritten file; `ui.render` now refuses a path with no file.
 D04.W9 is built (cursor paging and `content-visibility` rows; a DOM node count target is not measured).
 Already built (listed as open before): D03.W7 copy lint, D03.W8 bot delete and restore, P24.18 archive/restore.
+2026-12-25 04:30: Telegram answered every message with the generic failure: the staging org had used 18.25M tokens of the
+free 12.5M month. Set `orgs.allow_quota_overage=1` on staging (org 0e3090cf, the owner's earlier "a little bit extra for
+testing"); set it back to 0 when testing ends. Open: every user of the product shares that one allowance.
+
 Ruling: created the staging R2 bucket `naelao-workspace-erasure-backup-staging` and bound it to the agents worker — every
 workspace erasure answered 503 without it, and staging writes are authorized — one empty bucket to delete if wrong.
 Owner-gated: production (and EU) have no backup bucket either, so erasure cannot work there yet.

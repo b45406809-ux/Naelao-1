@@ -10639,7 +10639,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           ...(input.updates ? { channel_updates: await signChannelUpdates(this.env.PLATFORM_SECRET, input.tenantId, input.sessionId, input.updates) } : {}) }),
       },
     ), this.env.PLATFORM_SECRET));
-    if (!response.ok) return { output: "", status: response.status };
+    if (!response.ok) {
+      const code = await readBoundedResponseJson<{ error_code?: unknown }>(response, 64 * 1024).then((body) => String(body.error_code ?? ""), () => "");
+      console.error(`[channels] planner run refused status=${response.status} code=${code}`);
+      // The monthly allowance answers 429 here; the person is told it is the plan limit, not "try again shortly".
+      return { output: "", status: code === "quota_exceeded" ? 402 : response.status };
+    }
     const result = await readBoundedResponseJson<{ result?: { output?: unknown }; final_answer?: unknown }>(response, 2 * 1024 * 1024)
       .catch(() => ({} as { result?: { output?: unknown }; final_answer?: unknown }));
     const output = typeof result.final_answer === "string" ? result.final_answer : typeof result.result?.output === "string" ? result.result.output : "";
