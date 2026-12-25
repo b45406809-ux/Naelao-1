@@ -55,3 +55,20 @@ describe("converting a group (P24.16/17)", () => {
     expect(convertGroup(sql as never, "s1", "g", "alex", false)).toEqual({ status: 200, body: { id: "shp_from_g", converted: false } });
   });
 });
+
+describe("converting a Group whose host paid for guests", () => {
+  it("keeps the host bot's daily limit behind the Project, and waits when there is no limit", () => {
+    const storage = createDOStorage();
+    applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
+    const sql = storage.sql;
+    sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','alex','member')");
+    sql.exec("INSERT INTO projects(id,space_id,name,created_by) VALUES('a','s1','A','alex')");
+    sql.exec("INSERT INTO threads(id,space_id,project_id,title,created_at,updated_at) VALUES('g','s1','a','Paid','1','1')");
+    sql.exec(`INSERT INTO bot_group_memberships(id,group_thread_id,space_id,member_bot_id,bot_owner_user_id,role,status,created_at,updated_at,group_pool_enabled)
+      VALUES('h','g','s1','a','alex','host','accepted','1','1',1)`);
+    expect(convertGroup(sql as never, "s1", "g", "alex", false).body).toMatchObject({ reason: "shared_funding_needs_review" });
+    sql.exec("UPDATE projects SET daily_spend_cap_credits=50 WHERE id='a'");
+    expect(convertGroup(sql as never, "s1", "g", "alex", false).status).toBe(201);
+    expect(queryAll(sql as never, "SELECT project_id,bot_id,enabled_by FROM shared_project_funding")).toEqual([{ project_id: "shp_from_g", bot_id: "a", enabled_by: "alex" }]);
+  });
+});
