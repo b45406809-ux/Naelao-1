@@ -1273,6 +1273,10 @@ D04.W6 staging check done (2026-12-24): a `read_only` guest bot in a group answe
 also showed a card for the unwritten file; `ui.render` now refuses a path with no file.
 D04.W9 is built (cursor paging and `content-visibility` rows; a DOM node count target is not measured).
 Already built (listed as open before): D03.W7 copy lint, D03.W8 bot delete and restore, P24.18 archive/restore.
+Ruling: created the staging R2 bucket `naelao-workspace-erasure-backup-staging` and bound it to the agents worker — every
+workspace erasure answered 503 without it, and staging writes are authorized — one empty bucket to delete if wrong.
+Owner-gated: production (and EU) have no backup bucket either, so erasure cannot work there yet.
+
 Fixed 2026-12-25: `project_access` (D1) had no writer, so every bot's documents answered 404. The SpaceDO now copies
 each bot's current owner there (`bot-access-mirror.ts`); checked on staging. Open: the Space bot has no owner, so its
 Knowledge is still refused; who may read it needs deciding.

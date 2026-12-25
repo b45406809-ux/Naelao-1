@@ -685,6 +685,13 @@ dockerfile = "./Dockerfile.sandbox"
 binding = "SCRIPTS_R2"
 bucket_name = "naelao-agent-scripts-staging"
 
+# Workspace erasure saves a receipt here before it deletes anything; without the binding every erasure answers 503.
+# Separate from the primary bucket, and no lifecycle expiry (docs/operations/unified-workspace-phase-6.md).
+# Production needs its own bucket, and the EU one, before erasure works there.
+[[env.staging.r2_buckets]]
+binding = "WORKSPACE_ERASURE_BACKUP_R2"
+bucket_name = "naelao-workspace-erasure-backup-staging"
+
 # Vectorize index for script.find semantic search (spec §16). Optional — the engine
 # degrades to a tag/text scan when absent.
 

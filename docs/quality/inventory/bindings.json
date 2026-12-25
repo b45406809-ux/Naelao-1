@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 651,
+    "rows": 652,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -264,6 +264,7 @@
     {"worker":"agents","scope":"staging","kind":"queue_producer","binding":"AGENT_TICKS","target":"naelao-agent-ticks-staging"},
     {"worker":"agents","scope":"staging","kind":"queue_producer","binding":"CHANNEL_SESSIONS","target":"naelao-channel-sessions-staging"},
     {"worker":"agents","scope":"staging","kind":"r2","binding":"SCRIPTS_R2","target":"naelao-agent-scripts-staging"},
+    {"worker":"agents","scope":"staging","kind":"r2","binding":"WORKSPACE_ERASURE_BACKUP_R2","target":"naelao-workspace-erasure-backup-staging"},
     {"worker":"agents","scope":"staging","kind":"send_email","binding":"EMAIL","target":null},
     {"worker":"agents","scope":"staging","kind":"service","binding":"AGENTPORT_WORKER","target":"agentport-api-staging"},
     {"worker":"agents","scope":"staging","kind":"service","binding":"AGENTS_WORKER","target":"naelao-agents-staging"},
