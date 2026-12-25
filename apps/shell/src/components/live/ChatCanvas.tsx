@@ -110,6 +110,8 @@ export interface ChatCanvasProps {
   headerActions?: React.ReactNode;
   cards: Partial<Record<Exclude<CanvasSlot, "tabs">, CanvasCard>>;
   renderTab: (key: CanvasTabKey) => React.ReactNode;
+  /** The only tabs this canvas can fill; every tab when absent. */
+  tabs?: ReadonlySet<CanvasTabKey>;
 }
 
 /** The design's dot order. */
@@ -131,8 +133,10 @@ const SHEET_AVAILABLE: ReadonlySet<string> = new Set(Object.values(SHEET_KEY));
 export const CANVAS_MENU_EVENT = "naelao:canvas-menu";
 type DragItem = { type: "slot"; slot: CanvasSlot } | { type: "tab"; key: CanvasTabKey };
 
-export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, headerActions, cards, renderTab }: ChatCanvasProps) {
+export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, headerActions, cards, renderTab, tabs }: ChatCanvasProps) {
   const { layout, setLayout, color, setColor } = useCanvasPrefs(kind, ownerId, colorSeedId);
+  const offered = (key: CanvasTabKey) => !tabs || tabs.has(key);
+  const added = layout.added.filter(offered);
   const isMobile = useIsMobile();
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
@@ -312,7 +316,7 @@ export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, header
       if (isMobile && kind === "group") {
         return (
           <React.Fragment key={slot}>
-            {layout.added.map((key) => {
+            {added.map((key) => {
               const meta = tabMeta(key);
               return (
                 <section key={key} aria-label={meta.label} className="lp-cv-card lp-cv-tabcard" data-mobile-active={mobileTab === key ? "true" : undefined}>
@@ -329,7 +333,7 @@ export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, header
       }
       return (
         <div key={slot} className={["lp-cv-tabsrow", dropTarget === dropId ? "drop" : ""].filter(Boolean).join(" ")} style={style} data-slot={slot} data-mobile-active={isActiveOnMobile ? "true" : undefined} {...dropProps}>
-          {layout.added.map((key) => {
+          {added.map((key) => {
             const meta = tabMeta(key);
             const tabDrop = `tab:${key}`;
             return (
@@ -399,7 +403,7 @@ export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, header
     );
   };
 
-  const filteredTabs = CANVAS_TABS.filter((tab) => {
+  const filteredTabs = CANVAS_TABS.filter((tab) => offered(tab.key)).filter((tab) => {
     const needle = query.trim().toLowerCase();
     return !needle || tab.label.toLowerCase().includes(needle) || tab.blurb.toLowerCase().includes(needle);
   });
@@ -465,7 +469,7 @@ export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, header
   const visible = new Set([...left, ...right]);
   const mobileTabs = kind === "group" ? [
     ...(["chat", "board", "members"] as const).filter((slot) => visible.has(slot)).map((key) => ({ key, label: MOBILE_LABEL[key] })),
-    ...(visible.has("tabs") ? layout.added.map((key) => ({ key, label: tabMeta(key).label })) : []),
+    ...(visible.has("tabs") ? added.map((key) => ({ key, label: tabMeta(key).label })) : []),
   ] : [];
   const activeMobileTab = mobileTabs.find((tab) => tab.key === mobileTab);
   React.useEffect(() => {
@@ -543,8 +547,8 @@ export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, header
           onColor={setColor}
           locked={layout.locked}
           onLocked={(locked) => setLayout((current) => ({ ...current, locked }))}
-          openTabs={layout.added.flatMap((key) => (SHEET_KEY[key] ? [{ key: SHEET_KEY[key], label: tabMeta(key).label }] : []))}
-          available={SHEET_AVAILABLE}
+          openTabs={added.flatMap((key) => (SHEET_KEY[key] ? [{ key: SHEET_KEY[key], label: tabMeta(key).label }] : []))}
+          available={tabs ? new Set([...tabs].flatMap((key) => SHEET_KEY[key] ?? [])) : SHEET_AVAILABLE}
           onToggle={(key) => {
             const tab = CANVAS_KEY[key];
             if (tab) setLayout((current) => toggleTab(current, tab));

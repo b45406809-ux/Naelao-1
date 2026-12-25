@@ -15,6 +15,9 @@ import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { listSharedMembers, listSharedProjects, setSharedProjectFunding, type SharedMember, type SharedProject } from "@/lib/api/shared-projects";
 
+/** The panels a Project can fill; the rest belong to a bot. */
+const PROJECT_TABS = new Set(["files", "tasks", "sched"] as const);
+
 export default function SharedProjectChatPage() {
   const params = useParams<{ projectId: string }>();
   const { activeSpaceId, supportContact } = useActiveSpace();
@@ -69,6 +72,7 @@ export default function SharedProjectChatPage() {
     <div className="bot-workspace bot-workspace-flat" data-testid="project-workspace">
       <ChatCanvas
         kind="group"
+        tabs={PROJECT_TABS}
         ownerId={project.thread_id}
         colorSeedId={project.bot_ids?.[0] ?? project.id}
         title={project.title}
@@ -97,8 +101,7 @@ export default function SharedProjectChatPage() {
         renderTab={(key) => key === "files" ? <ProjectFilesCard spaceId={activeSpaceId} session={creds} projectId={project.id} />
           : key === "sched" ? <ProjectSchedulesCard spaceId={activeSpaceId} session={creds} projectId={project.id} threadId={project.thread_id!} viewerId={creds.endUserId}
               bots={bots.map((bot) => ({ id: bot.principal_id, name: nameOf(bot.principal_id) }))} />
-          : key === "tasks" ? <ProjectTasksCard spaceId={activeSpaceId} session={creds} projectId={project.id} />
-          : <p className="lp-cv-note">Not available in projects yet.</p>}
+          : <ProjectTasksCard spaceId={activeSpaceId} session={creds} projectId={project.id} />}
       />
     </div>
   );
