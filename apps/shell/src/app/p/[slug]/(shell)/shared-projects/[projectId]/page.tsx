@@ -17,7 +17,7 @@ import { useActiveSpace } from "@/lib/active-space-context";
 import { listSharedMembers, listSharedProjects, setSharedProjectFunding, type SharedMember, type SharedProject } from "@/lib/api/shared-projects";
 
 /** The panels a Project can fill; the rest belong to a bot. */
-const PROJECT_TABS = new Set(["files", "tasks", "sched"] as const);
+const PROJECT_TABS = new Set(["files", "knowledge", "tasks", "sched"] as const);
 
 export default function SharedProjectChatPage() {
   const params = useParams<{ projectId: string }>();
@@ -102,6 +102,7 @@ export default function SharedProjectChatPage() {
           </div> },
         }}
         renderTab={(key) => key === "files" ? <ProjectFilesCard spaceId={activeSpaceId} session={creds} projectId={project.id} />
+          : key === "knowledge" ? <ProjectKnowledgeCard spaceId={activeSpaceId} session={creds} projectId={project.id} />
           : key === "sched" ? <ProjectSchedulesCard spaceId={activeSpaceId} session={creds} projectId={project.id} threadId={project.thread_id!} viewerId={creds.endUserId}
               bots={bots.map((bot) => ({ id: bot.principal_id, name: nameOf(bot.principal_id) }))} />
           : <ProjectTasksCard spaceId={activeSpaceId} session={creds} projectId={project.id} />}

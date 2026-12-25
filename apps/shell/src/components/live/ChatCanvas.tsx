@@ -61,6 +61,7 @@ function useCanvasPrefs(kind: CanvasKind, id: string, colorSeedId: string) {
 const ICONS: Record<CanvasTabKey | "lock" | "unlock" | "plus" | "grip" | "search", React.ReactNode> = {
   files: <path d="M4 2.5h6l4 4v9H4z M10 2.5v4h4" />,
   tasks: <path d="M3.5 5l1.5 1.5L7.5 4M9.5 5.5h5M3.5 11l1.5 1.5 2.5-2.5M9.5 11.5h5" />,
+  knowledge: <path d="M3 4c2-1 4-1 6 .5 2-1.5 4-1.5 6-.5v10c-2-1-4-1-6 .5-2-1.5-4-1.5-6-.5z M9 4.5v10" />,
   memory: <path d="M9 3a4.5 4.5 0 0 0-3 7.9V14h6v-3.1A4.5 4.5 0 0 0 9 3zM7 16h4" />,
   inbox: <path d="M2.5 10l2-6h9l2 6v4.5h-13zM2.5 10h4l1 2h3l1-2h4" />,
   sched: <><circle cx="9" cy="9" r="6.5" /><path d="M9 5.5V9l2.5 1.5" /></>,
@@ -122,20 +123,22 @@ const SLOT_LABEL: Record<CanvasSlot, string> = { main: "Brief", chat: "Chat", bo
 const MOBILE_LABEL: Record<CanvasSlot, string> = { main: "Brief", chat: "Chat", board: "Tasks", members: "Members", tabs: "Tabs" };
 /** Canvas tab keys ↔ the phone sheet's catalogue keys (the sheet has no builder tabs). */
 const SHEET_KEY: Partial<Record<CanvasTabKey, string>> = {
-  files: "files", tasks: "tasks", memory: "memory", inbox: "notifications", sched: "crons",
+  files: "files", knowledge: "knowledge", tasks: "tasks", memory: "memory", inbox: "notifications", sched: "crons",
   helpers: "sub-agents", skills: "skills", channels: "channels", local: "local-machine", model: "model",
 };
 const CANVAS_KEY: Record<string, CanvasTabKey> = Object.fromEntries(
   Object.entries(SHEET_KEY).map(([canvas, sheet]) => [sheet, canvas as CanvasTabKey]),
 );
-const SHEET_AVAILABLE: ReadonlySet<string> = new Set(Object.values(SHEET_KEY));
+/** Only a Project has documents to show here; a chat that names no tabs never offers this one. */
+const PROJECT_ONLY: ReadonlySet<CanvasTabKey> = new Set(["knowledge"]);
+const SHEET_AVAILABLE: ReadonlySet<string> = new Set(Object.entries(SHEET_KEY).flatMap(([key, sheet]) => PROJECT_ONLY.has(key as CanvasTabKey) ? [] : [sheet]));
 /** Chat's phone header ⋯ in a group dispatches this to open the canvas sheet. */
 export const CANVAS_MENU_EVENT = "naelao:canvas-menu";
 type DragItem = { type: "slot"; slot: CanvasSlot } | { type: "tab"; key: CanvasTabKey };
 
 export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, headerActions, cards, renderTab, tabs }: ChatCanvasProps) {
   const { layout, setLayout, color, setColor } = useCanvasPrefs(kind, ownerId, colorSeedId);
-  const offered = (key: CanvasTabKey) => !tabs || tabs.has(key);
+  const offered = (key: CanvasTabKey) => tabs ? tabs.has(key) : !PROJECT_ONLY.has(key);
   const added = layout.added.filter(offered);
   const isMobile = useIsMobile();
   const [pickerOpen, setPickerOpen] = React.useState(false);

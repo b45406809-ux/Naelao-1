@@ -148,6 +148,12 @@ export const MOBILE_TAB_CATALOG: TabCatalogGroup[] = [
         icon: "inbox",
       },
       {
+        key: "knowledge",
+        label: "Knowledge",
+        hint: "Documents its bots can search",
+        icon: "folder",
+      },
+      {
         key: "threads",
         label: "Chats",
         hint: "Other chats with this bot",

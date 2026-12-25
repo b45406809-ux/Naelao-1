@@ -15,6 +15,7 @@ export const CANVAS_TABS = [
   { key: "files", label: "Files", blurb: "Briefs, quotes and uploads", group: "everyday" },
   { key: "tasks", label: "Tasks", blurb: "What this bot is doing next", group: "everyday" },
   { key: "memory", label: "Memory", blurb: "What it remembers about you", group: "everyday" },
+  { key: "knowledge", label: "Knowledge", blurb: "Documents its bots can search", group: "everyday" },
   { key: "inbox", label: "Inbox", blurb: "Alerts, emails and mentions", group: "everyday" },
   { key: "sched", label: "Schedules", blurb: "Daily runs and check-ins", group: "automate" },
   { key: "helpers", label: "Helpers", blurb: "Small bots it hands work to", group: "automate" },
