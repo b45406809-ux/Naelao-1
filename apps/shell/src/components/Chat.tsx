@@ -586,9 +586,10 @@ export function Chat({
   // strip, colour and the tab picker. A workspace tab fills the screen instead of a drawer. Group
   // chats keep their own Chat / Tasks / Members switcher from the canvas.
   const isPhone = useIsMobile();
-  const phoneTabs = isPhone && !group;
+  // A shared Project's chat sits on a group canvas, as a group's does.
+  const phoneTabs = isPhone && !group && !sharedProject;
   // A Live group chat on a phone uses the same MChat header; its ⋯ opens the canvas's group sheet.
-  const phoneGroupChrome = isPhone && canvasMode && !!group;
+  const phoneGroupChrome = isPhone && canvasMode && (!!group || !!sharedProject);
   const phoneChrome = phoneTabs || phoneGroupChrome;
   const [tabsSheetOpen, setTabsSheetOpen] = React.useState(false);
   const canvasBotId = projectId ?? `assistant:${spaceId}`;
