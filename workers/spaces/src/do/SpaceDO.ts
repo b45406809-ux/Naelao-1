@@ -14,6 +14,7 @@ import { SESSION_ACTIVITY_MIGRATION_SQL, SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQ
 import { applyMigrations, execute, queryAll, queryOne, validateMigrationSequence } from "@naelao/db";
 import { AUDIT_LIST_DEFAULT, AUDIT_LIST_MAX, getLimits as getWorkerLimits, getUserPreferences as getWorkerUserPreferences, listAudit as listWorkerPreferenceAudit, putLimits as putWorkerLimits, putUserPreferences as putWorkerUserPreferences, validateLimitsBody, validateUserPreferencesBody } from "./worker-preferences-store.js";
 import { clearProjectMemoryHold, getProjectMemoryHold, backfillLegacyDeletionTombstones, hasPendingProjectMemoryTombstones, markProjectDeleted, PROJECT_MEMORY_RETENTION_DAYS, setProjectMemoryHold, sweepDeletedProjectMemory } from "./project-memory-retention.js";
+import { addTask, listTasks, setTaskDone } from "./shared-project-tasks.js";
 import { retirePublicBots } from "./retire-public-bots.js";
 import { sharedProjectsPaused } from "./shared-project-switches.js";
 import { cancelSharedDeletion, deleteSharedProject, eraseSharedProject, isSharedProject } from "./shared-project-deletion.js";
@@ -7870,6 +7871,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (url.pathname === "/shared-projects" && method === "POST") return this.createSharedProject(request);
       const scheduleMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/schedules(?:\/([^/]+)\/(pause|resume|delete))?$/);
       if (scheduleMatch?.[1]) return this.sharedSchedules(request, url.searchParams, scheduleMatch[1], scheduleMatch[2], scheduleMatch[3]);
+      const taskMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/tasks(?:\/([^/]+)\/(done|reopen))?$/);
+      if (taskMatch?.[1]) return this.sharedTasks(request, url.searchParams, taskMatch[1], taskMatch[2], taskMatch[3]);
       const sharedMembersMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/(members|invitations|lead|funding|files-access|run-authority|archive|restore|deletion|memberships\/([^/]+)\/(accept|decline|remove|preset|offer-ownership|accept-ownership))$/);
       if (sharedMembersMatch?.[1]) return this.sharedMembership(request, url.searchParams, sharedMembersMatch[1], sharedMembersMatch[2]!, sharedMembersMatch[3], sharedMembersMatch[4]);
       // POST /projects — create a project (idempotent on (space_id, name))
@@ -10706,6 +10709,21 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     });
     if (result?.status === 200 && (path === "archive" || action === "remove" || action === "preset")) pauseBrokenSchedules(sql, spaceId, projectId);
     if (result?.status === 200 && path === "deletion") await this.armProjectMemoryAlarm(Date.parse(String(result.body.deletes_after)));
+    return result ? Response.json(result.body, { status: result.status }) : Response.json({ error_code: "not_found" }, { status: 404 });
+  }
+
+  /** P24.14: the Project's task board. */
+  private async sharedTasks(request: Request, params: URLSearchParams, projectId: string, taskId?: string, action?: string): Promise<Response> {
+    const body = request.method === "POST" ? await request.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>)) : {};
+    const spaceId = params.get("space_id") ?? "", actorId = params.get("actor_id") ?? "";
+    const sql = this.ctx.storage.sql as never;
+    if (!spaceId || !actorId) return Response.json({ error_code: "not_found" }, { status: 404 });
+    const result = this.ctx.storage.transactionSync((): SharedResult | null => {
+      if (!taskId && request.method === "GET") return listTasks(sql, spaceId, projectId, actorId);
+      if (!taskId && request.method === "POST") return addTask(sql, spaceId, projectId, actorId, body, Date.now());
+      if (taskId && request.method === "POST") return setTaskDone(sql, spaceId, projectId, actorId, taskId, action === "done", Date.now());
+      return null;
+    });
     return result ? Response.json(result.body, { status: result.status }) : Response.json({ error_code: "not_found" }, { status: 404 });
   }
 

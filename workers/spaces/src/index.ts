@@ -7804,7 +7804,7 @@ app.on(["GET", "POST", "PUT"], "/spaces/:spaceId/shared-projects/:projectId/:res
   if (rest === "run-authority") return c.json({ error_code: "not_found" }, 404);
   // A schedule runs later as this caller, so who they are comes from the request's identity, never its body.
   if (rest === "schedules" && body) Object.assign(body, { tenant_id: tenantId, caller_role: identity.role });
-  if (rest === "deletion" && body) Object.assign(body, { tenant_id: tenantId });
+  if ((rest === "deletion" || rest === "tasks") && body) Object.assign(body, { tenant_id: tenantId });
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const path = `/shared-projects/${encodeURIComponent(projectId)}/${rest.split("/").map(encodeURIComponent).join("/")}?space_id=${encodeURIComponent(spaceId)}&actor_id=${encodeURIComponent(identity.userId)}`;
   const res = await forwardToSpaceDO(stub, path, c.req.method, body ? JSON.stringify(body) : undefined);

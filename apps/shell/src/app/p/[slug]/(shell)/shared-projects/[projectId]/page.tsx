@@ -6,6 +6,7 @@ import * as React from "react";
 import { useParams } from "next/navigation";
 import { Chat } from "@/components/Chat";
 import { ChatCanvas } from "@/components/live/ChatCanvas";
+import { ProjectTasksCard } from "../ProjectTasksCard";
 import { ProjectFilesCard } from "../ProjectFilesCard";
 import { ProjectSchedulesCard } from "../ProjectSchedulesCard";
 import { listProjects } from "@/lib/api";
@@ -74,6 +75,7 @@ export default function SharedProjectChatPage() {
         subtitle={bots.length ? `Project · ${bots.map((bot) => nameOf(bot.principal_id)).join(", ")}` : "Project"}
         cards={{
           chat: { title: "Chat", bare: true, body: chat },
+          board: { title: "Task board", aside: "Shared by everyone here", body: <ProjectTasksCard spaceId={activeSpaceId} session={creds} projectId={project.id} /> },
           members: { title: "Here", body: <div className="lp-cv-members">
             <p className="lp-cv-note">{people === 1 ? "You" : `You and ${people - 1} more`}</p>
             {bots.map((bot) => <div key={bot.id} className="lp-cv-member">
@@ -92,7 +94,11 @@ export default function SharedProjectChatPage() {
               bots={bots.map((bot) => ({ id: bot.principal_id, name: nameOf(bot.principal_id) }))} />
           </div> },
         }}
-        renderTab={() => <p className="lp-cv-note">Not available in projects yet.</p>}
+        renderTab={(key) => key === "files" ? <ProjectFilesCard spaceId={activeSpaceId} session={creds} projectId={project.id} />
+          : key === "sched" ? <ProjectSchedulesCard spaceId={activeSpaceId} session={creds} projectId={project.id} threadId={project.thread_id!} viewerId={creds.endUserId}
+              bots={bots.map((bot) => ({ id: bot.principal_id, name: nameOf(bot.principal_id) }))} />
+          : key === "tasks" ? <ProjectTasksCard spaceId={activeSpaceId} session={creds} projectId={project.id} />
+          : <p className="lp-cv-note">Not available in projects yet.</p>}
       />
     </div>
   );

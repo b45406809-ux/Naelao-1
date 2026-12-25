@@ -53,6 +53,10 @@ export async function eraseSharedProject(sql: Sql, bucket: R2Bucket, spaceId: st
       // The thread stays as a nameless stub so records that point at it still resolve.
       execute(sql, "UPDATE threads SET title = 'Deleted chat' WHERE id = ?", thread.id);
     }
+    for (const thread of threads) {
+      for (const table of ["bot_group_board_votes", "bot_group_board_events", "bot_group_board_tasks"])
+        execute(sql, `DELETE FROM ${table} WHERE group_thread_id = ?`, thread.id);
+    }
     execute(sql, "DELETE FROM shared_project_schedules WHERE project_id = ?", projectId);
     execute(sql, "DELETE FROM shared_project_funding WHERE project_id = ?", projectId);
     execute(sql, "UPDATE projects SET name = 'Deleted project ' || id WHERE id = ?", projectId);

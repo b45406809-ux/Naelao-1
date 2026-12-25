@@ -31,6 +31,14 @@ export const actOnSharedMembership = (spaceId: string, session: SessionCredentia
 /** Other people's bots then count against the lead bot's daily limit. Only that bot's owner can switch it on. */
 export const setSharedProjectFunding = (spaceId: string, session: SessionCredentials, projectId: string, enabled: boolean) =>
   apiFetch<{ funding_bot_id: string | null }>(`${base(spaceId)}/${encodeURIComponent(projectId)}/funding`, { method: "PUT", session, body: JSON.stringify({ enabled }) });
+export type ProjectTask = { task_id: string; title: string; status: string };
+const tasks = (spaceId: string, projectId: string) => `${base(spaceId)}/${encodeURIComponent(projectId)}/tasks`;
+export const listProjectTasks = (spaceId: string, session: SessionCredentials, projectId: string) =>
+  apiFetch<{ data: ProjectTask[] }>(tasks(spaceId, projectId), { session, cache: "no-store" });
+export const addProjectTask = (spaceId: string, session: SessionCredentials, projectId: string, title: string) =>
+  post<ProjectTask>(tasks(spaceId, projectId), session, { title });
+export const setProjectTaskDone = (spaceId: string, session: SessionCredentials, projectId: string, taskId: string, done: boolean) =>
+  post(`${tasks(spaceId, projectId)}/${encodeURIComponent(taskId)}/${done ? "done" : "reopen"}`, session, {});
 export const deleteSharedProject = (spaceId: string, session: SessionCredentials, projectId: string) =>
   post(`${base(spaceId)}/${encodeURIComponent(projectId)}/deletion`, session, {});
 export const setSharedProjectArchived = (spaceId: string, session: SessionCredentials, projectId: string, archived: boolean) =>
