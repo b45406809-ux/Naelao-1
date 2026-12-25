@@ -284,12 +284,7 @@ export async function getComposioToolkit(params: {
   apiKey: string;
   slug: string;
 }): Promise<ComposioToolkit | null> {
-  const resp = await fetch(`${COMPOSIO_API_BASE}/toolkits/${encodeURIComponent(params.slug)}`, {
-    headers: { "x-api-key": params.apiKey },
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!resp.ok) return null;
-  const raw = await readBoundedResponseJson<Record<string, unknown>>(resp, MAX_COMPOSIO_RESPONSE_BYTES).catch(() => null);
+  const raw = await readToolkit(params.apiKey, params.slug);
   if (!raw) return null;
   const slug = pick(raw, "slug", "key", "name_slug") || params.slug;
   const meta = (raw["meta"] as Record<string, unknown> | undefined) ?? raw;
@@ -316,6 +311,22 @@ export async function getComposioToolkit(params: {
  * Throws (rather than returning a placeholder) when Composio has no managed app for the toolkit —
  * a real, specific failure the caller surfaces to the user, not a Connect button that dead-ends.
  */
+async function readToolkit(apiKey: string, slug: string): Promise<Record<string, unknown> | null> {
+  const resp = await fetch(`${COMPOSIO_API_BASE}/toolkits/${encodeURIComponent(slug)}`, {
+    headers: { "x-api-key": apiKey }, signal: AbortSignal.timeout(15_000),
+  });
+  if (!resp.ok) return null;
+  return readBoundedResponseJson<Record<string, unknown>>(resp, MAX_COMPOSIO_RESPONSE_BYTES).catch(() => null);
+}
+
+/** The key-style sign-in a toolkit offers, if any: one a person can complete with a secret of their own. */
+async function keyAuthScheme(apiKey: string, slug: string): Promise<string | null> {
+  const raw = await readToolkit(apiKey, slug);
+  const details = Array.isArray(raw?.["auth_config_details"]) ? raw["auth_config_details"] as Array<Record<string, unknown>> : [];
+  const offered = [...details.map((detail) => pick(detail, "mode", "auth_scheme")), ...strArray(raw?.["auth_schemes"])];
+  return ["API_KEY", "BEARER_TOKEN", "BASIC"].find((scheme) => offered.includes(scheme)) ?? null;
+}
+
 export async function ensureComposioAuthConfig(params: {
   apiKey: string;
   toolkitSlug: string;
@@ -327,20 +338,27 @@ export async function ensureComposioAuthConfig(params: {
     if (cached) return cached;
   }
 
-  const resp = await fetch(`${COMPOSIO_API_V31}/auth_configs`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-api-key": params.apiKey },
-    body: JSON.stringify({
-      toolkit: { slug: params.toolkitSlug },
-      auth_config: { type: "use_composio_managed_auth", name: `naelao-${params.toolkitSlug}` },
-    }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  const json = await readBoundedResponseJson<Record<string, unknown>>(resp, MAX_COMPOSIO_RESPONSE_BYTES).catch(() => ({} as Record<string, unknown>));
-  if (!resp.ok) {
+  const create = async (auth: Record<string, unknown>) => {
+    const resp = await fetch(`${COMPOSIO_API_V31}/auth_configs`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": params.apiKey },
+      body: JSON.stringify({ toolkit: { slug: params.toolkitSlug }, auth_config: { ...auth, name: `naelao-${params.toolkitSlug}` } }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const json = await readBoundedResponseJson<Record<string, unknown>>(resp, MAX_COMPOSIO_RESPONSE_BYTES).catch(() => ({} as Record<string, unknown>));
     const err = (json["error"] as Record<string, unknown> | undefined) ?? json;
-    throw new Error(pick(err, "message", "error") || `Composio auth-config creation failed: ${resp.status}`);
+    return { resp, json, message: resp.ok ? "" : pick(err, "message", "error") || `Composio auth-config creation failed: ${resp.status}` };
+  };
+  let made = await create({ type: "use_composio_managed_auth" });
+  if (!made.resp.ok && /managed credentials|default auth config not found/i.test(made.message)) {
+    // No ready-made sign-in. An app that takes the person's own key still connects: Composio's hosted page
+    // asks them for it, so the key never passes through Naelao.
+    const scheme = await keyAuthScheme(params.apiKey, params.toolkitSlug);
+    if (!scheme) throw new Error("This app needs its own sign-in app before it can connect. Add it under \"Custom OAuth app\".");
+    made = await create({ type: "use_custom_auth", authScheme: scheme, credentials: {} });
   }
+  const { resp, json } = made;
+  if (!resp.ok) throw new Error(made.message);
   const authConfig = (json["auth_config"] as Record<string, unknown> | undefined) ?? (json["data"] as Record<string, unknown> | undefined) ?? json;
   const id = pick(authConfig, "id", "auth_config_id", "authConfigId");
   if (!id) {

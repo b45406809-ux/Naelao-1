@@ -55,7 +55,6 @@ import "@/app/live-content.css";
 import "@/app/live-apps.css";
 
 type Tab = "popular" | "connected" | "az";
-type ProviderOverride = "auto" | "composio" | "pipedream";
 
 const TABS: Array<{ key: Tab; label: string }> = [
   { key: "popular", label: "Most used" },
@@ -75,7 +74,6 @@ export default function ConnectorsPage() {
   const [loading, setLoading] = React.useState(true);
   const [query, setQuery] = React.useState("");
   const [tab, setTab] = React.useState<Tab>("popular");
-  const [providerOverride, setProviderOverride] = React.useState<ProviderOverride>("auto");
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [manualKeyFor, setManualKeyFor] = React.useState<ConnectorInfo | null>(null);
   const [manualKeyValue, setManualKeyValue] = React.useState("");
@@ -86,7 +84,8 @@ export default function ConnectorsPage() {
   const [directoryNote, setDirectoryNote] = React.useState<string | null>(null);
   const [directoryLoading, setDirectoryLoading] = React.useState(false);
   const [directoryCursor, setDirectoryCursor] = React.useState<string | null>(null);
-  const [browsing, setBrowsing] = React.useState(false);
+  // The whole catalogue is listed from the start; "Browse apps" jumps to its search.
+  const [browsing, setBrowsing] = React.useState(true);
   const [bots, setBots] = React.useState<Project[]>([]);
 
   // The "Who can do what" columns are the space's real bots. A failure here only hides the matrix.
@@ -201,9 +200,10 @@ export default function ConnectorsPage() {
           return [...prev, ...fresh.filter((a) => !seen.has(a.slug))];
         });
         setDirectoryCursor(page.next_cursor ?? null);
-        const off = page.providers.filter((p) => !p.available);
+        // A provider this platform never set up is not a gap in the list.
+        const off = page.providers.filter((p) => !p.available && p.reason !== "not_configured");
         setDirectoryNote(
-          off.length === page.providers.length
+          page.providers.every((p) => !p.available)
             ? "The app directory isn't switched on for this platform yet."
             : off.length > 0
               ? `${off.map((p) => p.provider).join(" and ")} is unavailable right now, so this list is incomplete.`
@@ -248,14 +248,14 @@ export default function ConnectorsPage() {
     setBusyId(model.id);
     try {
       if (curated) {
-        const { needsManualKey } = await startConnectorConnect(activeSpaceId, creds, curated, window.location.href, providerOverride === "auto" ? undefined : providerOverride);
+        const { needsManualKey } = await startConnectorConnect(activeSpaceId, creds, curated, window.location.href);
         if (needsManualKey) {
           setManualKeyFor(curated);
           setManualKeyValue("");
           setBusyId(null);
         }
       } else {
-        await startDirectoryConnect(activeSpaceId, creds, model.id, window.location.href, providerOverride === "auto" ? undefined : providerOverride);
+        await startDirectoryConnect(activeSpaceId, creds, model.id, window.location.href);
       }
       // Hosted/OAuth flows: the browser is already navigating away, leave the button busy.
     } catch (err) {
@@ -562,7 +562,7 @@ export default function ConnectorsPage() {
             <span className="lca-chev" aria-hidden="true">›</span>
           </button>
           <button type="button" className="lca-own-row" onClick={browseAll}>
-            <span><strong>From the catalogue</strong><span>Thousands of apps through Composio and Pipedream</span></span>
+            <span><strong>From the catalogue</strong><span>Thousands of apps through Composio</span></span>
             <span className="lca-chev" aria-hidden="true">›</span>
           </button>
           <p className="lca-lock"><span aria-hidden="true">🔒</span> Keys stay in your Space’s encrypted vault. Bots never see the raw secret.</p>
@@ -595,11 +595,6 @@ export default function ConnectorsPage() {
               onChange={setTab}
               options={TABS.map((t) => ({ key: t.key, label: `${t.label}${t.key === "connected" && connectedCount > 0 ? ` · ${connectedCount}` : ""}` }))}
             />
-            <select className="lc-select" aria-label="Connector provider" value={providerOverride} onChange={(event) => setProviderOverride(event.target.value as ProviderOverride)}>
-              <option value="auto">Connect through: recommended</option>
-              <option value="composio">Composio</option>
-              <option value="pipedream">Pipedream</option>
-            </select>
             {directoryLoading && <span className="lc-muted" role="status">Loading…</span>}
           </div>
 
