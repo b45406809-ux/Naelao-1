@@ -50,7 +50,7 @@ describe("a bot's reply in a shared Project", () => {
     expect((await f.stop("sam")).status).toBe(404);
     expect(f.stopped).toEqual([]);
     expect(await f.stop("alex")).toMatchObject({ status: 200, body: { stopped: true } });
-    expect(f.stopped).toEqual([`/runs/${encodeURIComponent(f.runs[0]!.body.runId)}/cancel`]);
+    expect(f.stopped).toEqual([`/runs/${f.runs[0]!.body.runId}/cancel`]);
     expect(f.runs).toHaveLength(1);
   });
 

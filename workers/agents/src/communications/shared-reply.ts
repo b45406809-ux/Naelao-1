@@ -64,7 +64,8 @@ export async function replyInSharedProject(ports: SharedReplyPorts, input: Share
   if (input.stop) {
     // Only the asker's own message is matched above, so nobody can stop someone else's reply.
     if (!asked?.id) return refuse(404, "nothing_to_stop");
-    const stopped = await ports.agent(scope.session_id, agentId, new Request(`http://agent-do/runs/${encodeURIComponent(runIdFor(asked.id))}/cancel`, { method: "POST" }));
+    const stopped = await ports.agent(scope.session_id, agentId, // The agent compares the run id exactly as written in the path, so it is not percent-encoded.
+    new Request(`http://agent-do/runs/${runIdFor(asked.id)}/cancel`, { method: "POST" }));
     // 404: not started yet. The agent remembers the request and stops it when it does.
     return stopped.ok || stopped.status === 404 ? { status: 200, body: { stopped: true } } : refuse(502, "stop_failed");
   }
