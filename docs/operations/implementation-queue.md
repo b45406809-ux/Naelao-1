@@ -1278,7 +1278,9 @@ Blocked: D03.W3, making existing public bots private needs owner approval (chang
 **2026-12-25.** Fixed and live-checked: the browser helper had no shell and could only ask a question (now opens pages, no
 question cards); shared Project files are listed and opened by members only. Leaf ledger W3 reconciled: 20 of 32 closed,
 12 partial. Exact next actions: P24.14 Tasks tab on the Project page; P24.09c tools and P24.09b computer for Projects;
-D10.8.6 budget-raise and board-wake holds; D03.W7 bot page split; D03.W8 erasure run against real R2; P24.20 live run.
+D10.8.6 staging check (the two holds are built and tested); D03.W7 bot page split; D03.W8 erasure run against real R2; P24.20 live run.
+Media re-checked on staging 2026-12-25: a picture was read; a voice clip was made and transcribed back. Telegram delivery was
+not re-run (needs the owner's Telegram; last confirmed by the owner 2026-12-24).
 
 ## Paused task — QA plan and D-048 provider reasoning metadata fix
 

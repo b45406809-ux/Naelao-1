@@ -263,3 +263,7 @@
 {"type":"settlement","id":"d08-browser-helper-live1-2026-12-25","date":"2026-12-25T02:20:00Z","actual_usd":0.02,"note":"estimate: one delegated browser run on glm-5.3-flash"}
 {"type":"reservation","id":"d08-browser-helper-live2-2026-12-25","date":"2026-12-25T02:40:00Z","estimated_usd":0.03,"model":"openrouter/z-ai/glm-5.3-flash","purpose":"rerun browser helper after question guard","provider":"openrouter"}
 {"type":"settlement","id":"d08-browser-helper-live2-2026-12-25","date":"2026-12-25T02:50:00Z","actual_usd":0.02,"note":"estimate: one delegated browser run on glm-5.3-flash"}
+{"type":"reservation","id":"d12-media-recheck-2026-12-25","date":"2026-12-25T03:30:00Z","estimated_usd":0.04,"model":"openrouter/z-ai/glm-5.3-flash","purpose":"recheck picture reading and a voice clip on staging","provider":"openrouter"}
+{"type":"settlement","id":"d12-media-recheck-2026-12-25","date":"2026-12-25T03:45:00Z","actual_usd":0.03,"note":"estimate: one picture reading and one voice clip round trip"}
+{"type":"reservation","id":"d12-transcribe-recheck-2026-12-25","date":"2026-12-25T03:50:00Z","estimated_usd":0.03,"model":"openrouter/z-ai/glm-5.3-flash","purpose":"transcribe one clip on staging","provider":"openrouter"}
+{"type":"settlement","id":"d12-transcribe-recheck-2026-12-25","date":"2026-12-25T04:00:00Z","actual_usd":0.02,"note":"estimate: one clip and one transcription"}
