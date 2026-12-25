@@ -45,14 +45,14 @@ export const convertGroupToProject = (spaceId: string, session: SessionCredentia
   post<{ id: string }>(`/v1/spaces/${encodeURIComponent(spaceId)}/group-conversion`, session, { thread_id: threadId });
 
 /** A message a member's schedule sends to the Project's bot, as that member, at set times. */
-export type SharedSchedule = { id: string; text: string; every_minutes: number | null; next_at: number | null; status: "active" | "paused" | "done"; reason: string | null; created_by: string };
+export type SharedSchedule = { id: string; bot_id: string; text: string; every_minutes: number | null; next_at: number | null; status: "active" | "paused" | "done"; reason: string | null; created_by: string };
 const schedules = (spaceId: string, projectId: string) => `${base(spaceId)}/${encodeURIComponent(projectId)}/schedules`;
 export const listSharedSchedules = (spaceId: string, session: SessionCredentials, projectId: string) =>
   apiFetch<{ data: SharedSchedule[] }>(schedules(spaceId, projectId), { session, cache: "no-store" });
 export const createSharedSchedule = (spaceId: string, session: SessionCredentials, projectId: string, body: { text: string; every_minutes: number; thread_id: string }) =>
   post<SharedSchedule>(schedules(spaceId, projectId), session, body);
-export const actOnSharedSchedule = (spaceId: string, session: SessionCredentials, projectId: string, id: string, action: "pause" | "resume" | "delete") =>
-  post(`${schedules(spaceId, projectId)}/${encodeURIComponent(id)}/${action}`, session, {});
+export const actOnSharedSchedule = (spaceId: string, session: SessionCredentials, projectId: string, id: string, action: "pause" | "resume" | "delete", botId?: string) =>
+  post(`${schedules(spaceId, projectId)}/${encodeURIComponent(id)}/${action}`, session, botId ? { bot_id: botId } : {});
 
 /** The files the Project's bots have written; only its members can read them. */
 export const listSharedFiles = (spaceId: string, session: SessionCredentials, projectId: string) =>

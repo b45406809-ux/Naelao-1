@@ -88,7 +88,8 @@ export default function SharedProjectChatPage() {
             <p className="lp-cv-eyebrow">Files</p>
             <ProjectFilesCard spaceId={activeSpaceId} session={creds} projectId={project.id} />
             <p className="lp-cv-eyebrow">Schedules</p>
-            <ProjectSchedulesCard spaceId={activeSpaceId} session={creds} projectId={project.id} threadId={project.thread_id} viewerId={creds.endUserId} />
+            <ProjectSchedulesCard spaceId={activeSpaceId} session={creds} projectId={project.id} threadId={project.thread_id} viewerId={creds.endUserId}
+              bots={bots.map((bot) => ({ id: bot.principal_id, name: nameOf(bot.principal_id) }))} />
           </div> },
         }}
         renderTab={() => <p className="lp-cv-note">Not available in projects yet.</p>}

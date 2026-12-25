@@ -34,11 +34,15 @@ async function setup() {
   const create = (actor: string, more: Record<string, unknown> = {}) => call(`${base}/schedules${as(actor)}`,
     { thread_id: made.thread_id, text: "Post the plan", every_minutes: 60, tenant_id: "t", caller_role: "product_end_user", ...more });
   const list = async (actor: string) => (await call(`${base}/schedules${as(actor)}`)).body.data as Array<Record<string, any>>;
-  const change = (actor: string, id: string, action: string) => call(`${base}/schedules/${id}/${action}${as(actor)}`, {});
+  const change = (actor: string, id: string, action: string, body: Record<string, unknown> = {}) => call(`${base}/schedules/${id}/${action}${as(actor)}`, body);
   const messages = () => queryAll<{ content: string; author_id: string }>(storage.sql as never, "SELECT content, author_id FROM messages ORDER BY created_at");
   const startChat = () => call("/sessions", { id: "sess", space_id: "s1", tenant_id: "t", end_user_id: "alex", thread_id: made.thread_id });
   const restart = () => new SpaceDO({ storage } as never, { PLATFORM_SECRET: "p24", AGENTS_WORKER: { fetch: agents } } as never);
-  return { restart, space, call, create, list, change, messages, startChat, replies, base, as, sam, refuse: () => { answer = 502; } };
+  const addBot = async (id: string) => {
+    storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id,created_by) VALUES(?,'s1',?,'private','active','naelao-agent','alex')", id, id);
+    return join("bot", id, "alex");
+  };
+  return { addBot, restart, space, call, create, list, change, messages, startChat, replies, base, as, sam, refuse: () => { answer = 502; } };
 }
 
 describe("P24.11 project schedules", () => {
@@ -116,5 +120,19 @@ describe("P24.11 project schedules", () => {
     await call(`${base}/archive${as("alex")}`, {});
     await call(`${base}/restore${as("alex")}`, {});
     expect((await list("alex")).map((s) => s.status)).toEqual(["paused", "paused"]);
+  });
+});
+
+describe("P24.11 reassigning a paused job", () => {
+  it("moves it to another bot only when its creator says so, and keeps the old one if refused", async () => {
+    const { create, change, list, addBot } = await setup();
+    const made = (await create("sam")).body;
+    await change("sam", made.id, "pause");
+    expect((await change("sam", made.id, "resume", { bot_id: "stranger" })).status).not.toBe(200);
+    expect((await list("sam"))[0]).toMatchObject({ bot_id: "helper", status: "paused" });
+    await addBot("second");
+    expect((await change("alex", made.id, "resume", { bot_id: "second" })).status).toBe(403);
+    expect((await change("sam", made.id, "resume", { bot_id: "second" })).body.status).toBe("active");
+    expect((await list("sam"))[0]).toMatchObject({ bot_id: "second", status: "active" });
   });
 });

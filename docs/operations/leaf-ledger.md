@@ -10,14 +10,14 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 |---|---:|---:|---:|---:|---:|---:|---:|
 | W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
 | W2 | 49 | 44 | 2 | 3 | 0 | 0 | 90% |
-| W3 | 32 | 20 | 12 | 0 | 0 | 0 | 62% |
+| W3 | 32 | 21 | 11 | 0 | 0 | 0 | 66% |
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
 | W6 | 54 | 14 | 9 | 1 | 0 | 30 | 26% |
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 138 | 73 | 8 | 0 | 99 | 43% |
+| **All** | 318 | 139 | 72 | 8 | 0 | 99 | 44% |
 
 ## W1
 
@@ -154,7 +154,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | P24.2 | P24 | 10162 | Registry and lifecycle |  | closed | 2026-12-23: P24.02 typing and P24.03 empty Project built and tested (p24-entity-type, p24-shared-project); Bot routes, lists and counts exclude shared rows. Ruling: ids derive from owner and key, so no key table. Staging check passed (create, retry, list, members, Bot route 404). Inventory: docs/research/shared-projects-inventory.md |
 | P24.3 | P24 | 10191 | Membership and authority |  | closed | 2026-12-24: agents runs take the run authority (P24.07); removal and preset changes checked. |
 | P24.4 | P24 | 10228 | Execution and isolation |  | partial | 2026-12-25: per-chat files (members can list and open them), memory notes and Python without network. Open: project computer and browser profiles (09b), business connections and tools (09c), search/notification scoping (09e), visible queuing (P24.08). |
-| P24.5 | P24 | 10290 | Workflows, schedules and billing |  | partial | 2026-12-24: installed workflows, schedules, one charge per message and optional funding, checked on staging. Open: reassigning a paused job to another bot, settlement across restart. |
+| P24.5 | P24 | 10290 | Workflows, schedules and billing |  | closed | 2026-12-25: installed workflows, schedules (one run across a restart), one charge per message, optional funding and reassigning a paused job to another bot (p24-schedules, p24-membership); checked on staging except reassignment. |
 | P24.6 | P24 | 10319 | Product surfaces |  | partial | Projects page, one-answerer chat, members, schedules, files and funding switch. Open: the other canvas tabs in P24.14 (tasks, workflows, knowledge, settings and more), phone check. |
 | P24.7 | P24 | 10341 | Convert existing Groups |  | partial |  | 2026-12-23: a read-only preview (Space owner or admin) lists each Group as eligible or kept with the reason (P24.15). Open: copy, reconcile and cut over (P24.16, P24.17); the preview is not yet stored as a record. 2026-12-24: an eligible Group converts in one transaction from the Projects page, keeping its thread, session and messages (group-conversion tests; staging live: convert, repeat, reply). Open: Groups with shared funding, several or stale owners stay as Groups. |
 | P24.8 | P24 | 10369 | Lifecycle and rollout |  | partial |  | 2026-12-23: the owner archives and restores a shared Project (no new grants while archived); deleting a bot ends its access until accepted again. Open: pausing schedules and revoking live sessions on archive, deletion with retention and legal hold, staged enablement per Space. |

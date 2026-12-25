@@ -7,8 +7,8 @@ import { actOnSharedSchedule, createSharedSchedule, listSharedSchedules, type Sh
 const EVERY: Array<[number, string]> = [[60, "Every hour"], [1_440, "Every day"], [10_080, "Every week"]];
 const everyLabel = (minutes: number | null) => EVERY.find(([value]) => value === minutes)?.[1] ?? (minutes ? `Every ${minutes} minutes` : "Once");
 
-export function ProjectSchedulesCard({ spaceId, session, projectId, threadId, viewerId }: {
-  spaceId: string; session: SessionCredentials; projectId: string; threadId: string; viewerId: string;
+export function ProjectSchedulesCard({ spaceId, session, projectId, threadId, viewerId, bots }: {
+  spaceId: string; session: SessionCredentials; projectId: string; threadId: string; viewerId: string; bots: Array<{ id: string; name: string }>;
 }) {
   const [rows, setRows] = React.useState<SharedSchedule[] | null>(null);
   const [text, setText] = React.useState("");
@@ -41,6 +41,12 @@ export function ProjectSchedulesCard({ spaceId, session, projectId, threadId, vi
                 : row.next_at ? ` · next ${new Date(row.next_at).toLocaleString()}` : ""}
             </small>
           </div>
+          {row.status === "paused" && row.created_by === viewerId && bots.length > 1 && (
+            <select aria-label="Resume with" disabled={busy} value={row.bot_id}
+              onChange={(event) => void run(() => actOnSharedSchedule(spaceId, session, projectId, row.id, "resume", event.target.value), "That bot cannot take this on.")}>
+              {bots.map((bot) => <option key={bot.id} value={bot.id}>{bot.id === row.bot_id ? bot.name : `Resume with ${bot.name}`}</option>)}
+            </select>
+          )}
           {row.status !== "done" && (row.status === "active" || row.created_by === viewerId) && (
             <button type="button" disabled={busy} onClick={() => void run(() => actOnSharedSchedule(spaceId, session, projectId, row.id, row.status === "active" ? "pause" : "resume"), "That could not be changed.")}>
               {row.status === "active" ? "Pause" : "Resume"}

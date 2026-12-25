@@ -60,7 +60,7 @@ export function listSchedules(sql: Sql, spaceId: string, projectId: string, acto
 
 /** Its creator or the Project's owner stops it; only its creator starts it again, because it runs as them. */
 export function changeSchedule(sql: Sql, spaceId: string, projectId: string, actorId: string, scheduleId: string,
-  action: "pause" | "resume" | "delete", now: number): SharedResult {
+  action: "pause" | "resume" | "delete", now: number, botId?: unknown): SharedResult {
   const actor = member(sql, spaceId, projectId, actorId);
   const row = one(sql, scheduleId);
   if (!actor || !row || row.project_id !== projectId || row.space_id !== spaceId) return notFound();
@@ -73,10 +73,12 @@ export function changeSchedule(sql: Sql, spaceId: string, projectId: string, act
     execute(sql, "UPDATE shared_project_schedules SET status = 'paused', reason = 'paused_by_person' WHERE id = ? AND status = 'active'", row.id);
   } else {
     if (row.status !== "paused") return fail(409, "not_paused");
-    const authority = resolveRunAuthority(sql, spaceId, projectId, actorId, row.bot_id, row.thread_id);
+    // P24.11: its creator may give a paused job to another bot; it is never swapped without being asked.
+    const bot = typeof botId === "string" && botId ? botId : row.bot_id;
+    const authority = resolveRunAuthority(sql, spaceId, projectId, actorId, bot, row.thread_id);
     if (authority.status !== 200) return authority;
     const next = row.every_minutes ? nextSlot(row.next_at ?? now, row.every_minutes, now) : Math.max(row.next_at ?? now, now);
-    execute(sql, "UPDATE shared_project_schedules SET status = 'active', reason = NULL, failures = 0, next_at = ? WHERE id = ?", next, row.id);
+    execute(sql, "UPDATE shared_project_schedules SET status = 'active', reason = NULL, failures = 0, next_at = ?, bot_id = ? WHERE id = ?", next, bot, row.id);
   }
   return { status: 200, body: { id: row.id, status: one(sql, row.id)!.status } };
 }

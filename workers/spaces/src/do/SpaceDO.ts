@@ -10696,7 +10696,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const result = this.ctx.storage.transactionSync((): SharedResult | null => {
       if (!scheduleId && request.method === "GET") return listSchedules(sql, spaceId, projectId, actorId);
       if (!scheduleId && request.method === "POST") return createSchedule(sql, spaceId, projectId, actorId, body, Date.now());
-      if (scheduleId && request.method === "POST") return changeSchedule(sql, spaceId, projectId, actorId, scheduleId, action as "pause" | "resume" | "delete", Date.now());
+      if (scheduleId && request.method === "POST") return changeSchedule(sql, spaceId, projectId, actorId, scheduleId, action as "pause" | "resume" | "delete", Date.now(), body.bot_id);
       return null;
     });
     await this.armScheduleAlarm();
