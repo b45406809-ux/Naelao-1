@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createDOStorage } from "../../../tests/unit/helpers/sqlite-do-shim";
-import { llmReservationAdmission, type QuotaLimits } from "./quota.js";
+import { llmReservationAdmission, quotaScope, type QuotaLimits } from "./quota.js";
 
 describe("monthly LLM quota reservations", () => {
   it("admits against actual usage plus live holds across every configured window", () => {
@@ -99,5 +99,31 @@ describe("monthly LLM quota reservations", () => {
       expect(storage.sql.exec(`SELECT 1 WHERE ${rollup.predicate}`, ...rollup.bindings).toArray().length)
         .toBe(storage.sql.exec(`SELECT 1 WHERE ${raw.predicate}`, ...raw.bindings).toArray().length);
     }
+  });
+});
+
+describe("each product user has their own allowance", () => {
+  it("counts a person's own use, leaves product users out of the organisation's, and keeps a product ceiling", async () => {
+    const storage = createDOStorage();
+    storage.sql.exec(`CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT,event_type TEXT,quantity INTEGER,recorded_at TEXT,schema_version INTEGER NOT NULL DEFAULT 1,payer_kind TEXT,originator_user_id TEXT);
+      CREATE TABLE llm_token_reservations(org_id TEXT,status TEXT,expires_at TEXT,estimated_tokens INTEGER,created_at TEXT,originator_user_id TEXT,run_id TEXT);
+      CREATE TABLE decision_call_reservations(org_id TEXT,status TEXT,created_at TEXT,max_tokens INTEGER,originator_user_id TEXT);
+      CREATE TABLE products(id TEXT,tenant_id TEXT); CREATE TABLE product_end_users(product_space_id TEXT,end_user_id TEXT);
+      INSERT INTO products VALUES('p1','org-a'); INSERT INTO product_end_users VALUES('p1','heavy'),('p1','light');
+      INSERT INTO usage_events(id,org_id,event_type,quantity,recorded_at,originator_user_id) VALUES('h','org-a','llm_tokens',100,datetime('now'),'heavy'),('b','org-a','llm_tokens',10,datetime('now'),NULL);`);
+    const db = { prepare: (sql: string) => ({ bind: (...values: unknown[]) => ({ first: async () => storage.sql.exec(sql, ...values).toArray()[0] }) }) } as unknown as D1Database;
+    const limits: QuotaLimits = { maxSpaces: 0, maxKbDocs: 0, maxApiCallsPerMonth: 0, maxMonthlyTokens: 100, maxMonthlyInfraCredits: 0 };
+    const fits = async (who: string | undefined, tokens: number) => {
+      const gate = llmReservationAdmission("org-a", tokens, limits, false, true, await quotaScope(db, "org-a", who));
+      return storage.sql.exec(`SELECT 1 WHERE ${gate.predicate}`, ...gate.bindings).toArray().length === 1;
+    };
+    expect(await fits("heavy", 1)).toBe(false);
+    expect(await fits("light", 100)).toBe(true);
+    expect(await fits("light", 101)).toBe(false);
+    expect(await fits(undefined, 90)).toBe(true);
+    expect(await fits(undefined, 91)).toBe(false);
+    storage.sql.exec("INSERT INTO usage_events(id,org_id,event_type,quantity,recorded_at,originator_user_id) VALUES('x','org-a','llm_tokens',9885,datetime('now'),'heavy')");
+    expect(await fits("light", 10)).toBe(false);
+    expect(await quotaScope(db, "org-b", "light")).toBeUndefined();
   });
 });

@@ -1273,6 +1273,10 @@ D04.W6 staging check done (2026-12-24): a `read_only` guest bot in a group answe
 also showed a card for the unwritten file; `ui.render` now refuses a path with no file.
 D04.W9 is built (cursor paging and `content-visibility` rows; a DOM node count target is not measured).
 Already built (listed as open before): D03.W7 copy lint, D03.W8 bot delete and restore, P24.18 archive/restore.
+Owner (2026-12-25): "Yes separate allowance". Each product user now has the plan's token and dictation limits to
+themselves (`quotaScope`). Ruling: the product as a whole stops at 100x the plan's month — unlimited sign-ups must not
+mean unlimited spend — a busy launch would need it raised. Infra credits are still one shared amount.
+
 2026-12-25 04:30: Telegram answered every message with the generic failure: the staging org had used 18.25M tokens of the
 free 12.5M month. Set `orgs.allow_quota_overage=1` on staging (org 0e3090cf, the owner's earlier "a little bit extra for
 testing"); set it back to 0 when testing ends. Open: every user of the product shares that one allowance.

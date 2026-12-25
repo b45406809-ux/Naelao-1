@@ -69,29 +69,63 @@ export const PLAN_LIMITS: Record<string, QuotaLimits> = {
  *  schema-v2 rows count only when they were charged to the plan. */
 export const LLM_PLAN_USAGE_PREDICATE = "event_type IN ('llm_tokens','decision_tokens') AND (schema_version<2 OR payer_kind='plan_quota')";
 
+/** Whose usage a limit counts. A product's signed-up people each have the plan's allowance to themselves; everyone
+ *  else in the organisation (builders, system runs) shares the organisation's, which their usage is left out of.
+ *  No scope: the organisation has no product users and everything counts against it. */
+export type QuotaScope = { person: string } | { others: true };
+
+/** The product as a whole still stops here, so that unlimited sign-ups cannot mean unlimited spend. */
+export const PRODUCT_CEILING_FACTOR = 100;
+
+const PRODUCT_PEOPLE_SQL = "SELECT e.end_user_id FROM product_end_users e JOIN products p ON p.id=e.product_space_id WHERE p.tenant_id=?";
+
+export async function quotaScope(db: D1Database, orgId: string, originatorUserId: string | null | undefined): Promise<QuotaScope | undefined> {
+  const found = await db.prepare(`SELECT 1 AS found, MAX(e.end_user_id = ?) AS mine FROM product_end_users e
+      JOIN products p ON p.id=e.product_space_id WHERE p.tenant_id=?`)
+    .bind(originatorUserId ?? "", orgId).first<{ found: number; mine: number | null }>()
+    // Unreadable: count the whole organisation, the stricter limit.
+    .catch(() => null);
+  if (found?.mine) return { person: originatorUserId! };
+  return found?.mine === 0 ? { others: true } : undefined;
+}
+
+/** The extra condition a scope puts on usage and holds, and the value it binds. */
+function scopeFilter(orgId: string, scope: QuotaScope | undefined): { sql: string; bindings: string[] } {
+  if (!scope) return { sql: "", bindings: [] };
+  return "person" in scope
+    ? { sql: " AND originator_user_id=?", bindings: [scope.person] }
+    : { sql: ` AND (originator_user_id IS NULL OR originator_user_id NOT IN (${PRODUCT_PEOPLE_SQL}))`, bindings: [orgId] };
+}
+
 /** SQL gate fragments for atomically admitting an estimated LLM request beside real usage and
  * unexpired holds. Values are returned separately so the caller can append them to the D1 INSERT. */
-export function llmReservationAdmission(orgId: string, estimatedTokens: number, limits: QuotaLimits, allowOverage: boolean, useDailyRollup = false): { predicate: string; bindings: Array<string | number> } {
+export function llmReservationAdmission(orgId: string, estimatedTokens: number, limits: QuotaLimits, allowOverage: boolean, useDailyRollup = false, scope?: QuotaScope): { predicate: string; bindings: Array<string | number> } {
   if (allowOverage) return { predicate: "1=1", bindings: [] };
   const windows: Array<{ kind: "day" | "week" | "month"; start: string; limit: number | undefined }> = [
     { kind: "day", start: "datetime('now','start of day')", limit: limits.maxDailyTokens },
     { kind: "week", start: "datetime('now','-7 days')", limit: limits.maxWeeklyTokens },
     { kind: "month", start: "datetime('now','start of month')", limit: limits.maxMonthlyTokens },
   ].filter((window): window is { kind: "day" | "week" | "month"; start: string; limit: number } => typeof window.limit === "number" && window.limit > 0);
+  const filter = scopeFilter(orgId, scope);
+  // The rollup tables do not record who asked, so a scoped count reads the events themselves.
+  const rollup = useDailyRollup && !scope;
   const bindings: Array<string | number> = [];
   const predicates = windows.map(window => {
     bindings.push(estimatedTokens);
     const weekHourEnd = "CASE WHEN strftime('%M:%S',datetime('now','-7 days'))='00:00' THEN strftime('%Y-%m-%d %H:00:00',datetime('now','-7 days')) ELSE strftime('%Y-%m-%d %H:00:00',datetime('now','-7 days','+1 hour')) END";
-    const usage = useDailyRollup
+    const usage = rollup
       ? window.kind === "week"
         ? `COALESCE((SELECT SUM(total_quantity) FROM usage_quota_hourly WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND usage_hour>=(${weekHourEnd})),0) + COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND recorded_at>=strftime('%Y-%m-%dT%H:%M:%fZ',${window.start}) AND recorded_at<strftime('%Y-%m-%dT%H:00:00.000Z',${weekHourEnd}) AND (schema_version<2 OR payer_kind='plan_quota')),0) + COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND recorded_at>=${window.start} AND recorded_at<(${weekHourEnd}) AND (schema_version<2 OR payer_kind='plan_quota')),0)`
         : `COALESCE((SELECT SUM(total_quantity) FROM usage_quota_daily WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND usage_day>=date('now',${window.kind === "day" ? "'start of day'" : "'start of month'"})),0)`
-      : `COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND ${LLM_PLAN_USAGE_PREDICATE} AND recorded_at>=${window.start}),0)`;
-    bindings.push(orgId);
-    if (useDailyRollup && window.kind === "week") bindings.push(orgId, orgId);
-    bindings.push(orgId, orgId, window.limit as number);
-    return `? + ${usage} + COALESCE((SELECT SUM(estimated_tokens) FROM llm_token_reservations WHERE org_id=? AND status='held' AND julianday(expires_at)>julianday('now') AND created_at>=${window.start}),0) + COALESCE((SELECT SUM(max_tokens) FROM decision_call_reservations WHERE org_id=? AND status IN ('held','uncertain') AND created_at>=${window.start}),0) <= ?`;
+      : `COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=?${filter.sql} AND ${LLM_PLAN_USAGE_PREDICATE} AND recorded_at>=${window.start}),0)`;
+    const events = rollup && window.kind === "week" ? [orgId, orgId, orgId] : [orgId, ...filter.bindings];
+    bindings.push(...events, orgId, ...filter.bindings, orgId, ...filter.bindings, window.limit as number);
+    return `? + ${usage} + COALESCE((SELECT SUM(estimated_tokens) FROM llm_token_reservations WHERE org_id=?${filter.sql} AND status='held' AND julianday(expires_at)>julianday('now') AND created_at>=${window.start}),0) + COALESCE((SELECT SUM(max_tokens) FROM decision_call_reservations WHERE org_id=?${filter.sql} AND status IN ('held','uncertain') AND created_at>=${window.start}),0) <= ?`;
   });
+  if (scope && limits.maxMonthlyTokens > 0) {
+    bindings.push(estimatedTokens, orgId, limits.maxMonthlyTokens * PRODUCT_CEILING_FACTOR);
+    predicates.push(`? + COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND ${LLM_PLAN_USAGE_PREDICATE} AND recorded_at>=datetime('now','start of month')),0) <= ?`);
+  }
   return { predicate: predicates.length ? predicates.join(" AND ") : "1=1", bindings };
 }
 
@@ -481,16 +515,17 @@ const STT_WINDOW_START: Record<SttWindow, string> = {
 export function sttWindowLimits(limits: QuotaLimits): Record<SttWindow, number> {
   return { hour: limits.maxSttSecondsPerHour, day: limits.maxSttSecondsPerDay, week: limits.maxSttSecondsPerWeek };
 }
-const sttUsedSql = (window: SttWindow) => `COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND event_type='stt_seconds' AND recorded_at>=${STT_WINDOW_START[window]}),0) + COALESCE((SELECT SUM(estimated_tokens) FROM llm_token_reservations WHERE org_id=? AND status='held' AND run_id LIKE 'stt:%' AND julianday(expires_at)>julianday('now') AND created_at>=${STT_WINDOW_START[window]}),0)`;
+const sttUsedSql = (window: SttWindow, scope = "") => `COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=?${scope} AND event_type='stt_seconds' AND recorded_at>=${STT_WINDOW_START[window]}),0) + COALESCE((SELECT SUM(estimated_tokens) FROM llm_token_reservations WHERE org_id=?${scope} AND status='held' AND run_id LIKE 'stt:%' AND julianday(expires_at)>julianday('now') AND created_at>=${STT_WINDOW_START[window]}),0)`;
 
 /** SQL gate for atomically holding `seconds` of dictation beside real usage and live holds in every window. */
-export function sttReservationAdmission(orgId: string, seconds: number, limits: QuotaLimits, allowOverage: boolean): { predicate: string; bindings: Array<string | number> } {
+export function sttReservationAdmission(orgId: string, seconds: number, limits: QuotaLimits, allowOverage: boolean, scope?: QuotaScope): { predicate: string; bindings: Array<string | number> } {
   if (allowOverage) return { predicate: "1=1", bindings: [] };
   const bindings: Array<string | number> = [];
   const caps = sttWindowLimits(limits);
+  const filter = scopeFilter(orgId, scope);
   const predicates = (["hour", "day", "week"] as const).map((window) => {
-    bindings.push(seconds, orgId, orgId, caps[window]);
-    return `? + ${sttUsedSql(window)} <= ?`;
+    bindings.push(seconds, orgId, ...filter.bindings, orgId, ...filter.bindings, caps[window]);
+    return `? + ${sttUsedSql(window, filter.sql)} <= ?`;
   });
   return { predicate: predicates.join(" AND "), bindings };
 }

@@ -7,7 +7,7 @@ import { buildModelCatalogPreview } from "./model-cost-preview.js";
 // checkout/portal (previously the last Stripe-backed path) now runs through the same LS store as
 // every other money path. stripe.ts is deleted; /webhooks/stripe removed.
 import { Hono } from "hono";
-import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, llmReservationAdmission, sttReservationAdmission, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE } from "./quota.js";
+import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, llmReservationAdmission, sttReservationAdmission, quotaScope, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE } from "./quota.js";
 import { handleLemonSqueezyWebhook, markEventProcessedOnce, recordPlatformPlanSubscription, recordProductUserPlanSubscription, sha256Hex, unmarkEventProcessed } from "./lemon-squeezy.js";
 import { normalizePlanTier, PLANS, BILLING_CORE_RATE_CARD_VERSION, RATE_CARD_VERSION, chargeMicrosFromProviderCost, providerCostMicrosFromUsd } from "@naelao/billing-core";
 import { registerPartnerPortalRoutes } from "./partner-portal.js";
@@ -1025,7 +1025,8 @@ app.post("/internal/decisions/reservations/reserve", async (c) => {
   }
   const tier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
   const limits = PLAN_LIMITS[tier] ?? PLAN_LIMITS.free!;
-  const admission = llmReservationAdmission(orgId, body.max_tokens!, limits, await resolveAllowOverage(c.env.PLATFORM_DB, orgId), true);
+  const admission = llmReservationAdmission(orgId, body.max_tokens!, limits, await resolveAllowOverage(c.env.PLATFORM_DB, orgId), true,
+    await quotaScope(c.env.PLATFORM_DB, orgId, body.originator_user_id));
   const inserted = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO decision_call_reservations
     (id,org_id,space_id,project_id,run_id,model_id,price_snapshot,input_usd_per_token,output_usd_per_token,max_tokens,max_credits,status,payer_id,originator_user_id)
     SELECT ?,?,?,?,?,?,?,?,?,?,?,'held',?,? WHERE ${admission.predicate}`)
@@ -1186,7 +1187,7 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
   const allowOverage = await resolveAllowOverage(c.env.PLATFORM_DB, orgId);
   const limits = PLAN_LIMITS[planTier] ?? PLAN_LIMITS.free!;
-  const admission = llmReservationAdmission(orgId, tokens, limits, allowOverage, true);
+  const admission = llmReservationAdmission(orgId, tokens, limits, allowOverage, true, await quotaScope(c.env.PLATFORM_DB, orgId, body?.originator_user_id));
   const binds: unknown[] = [id, orgId, spaceId, runId, tokens, body?.max_charge_micros ?? null, body?.project_id ?? null, body?.chat_id ?? null, new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
     body?.service_identity_id ?? null, body?.service_authorization_revision ?? null,
     body?.payer_user_id ?? null, body?.bot_owner_id ?? null, body?.group_id ?? null, body?.payer_id ?? orgId, body?.originator_user_id ?? null, body?.chain_id ?? null];
@@ -1448,7 +1449,7 @@ app.post("/internal/usage/stt/reserve", async (c) => {
   const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
   const allowOverage = await resolveAllowOverage(c.env.PLATFORM_DB, orgId);
   const limits = PLAN_LIMITS[planTier] ?? PLAN_LIMITS.free!;
-  const admission = sttReservationAdmission(orgId, seconds, limits, allowOverage);
+  const admission = sttReservationAdmission(orgId, seconds, limits, allowOverage, await quotaScope(c.env.PLATFORM_DB, orgId, body.originator_user_id));
   const result = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO llm_token_reservations(id,org_id,space_id,run_id,estimated_tokens,project_id,chat_id,payer_id,originator_user_id,service_identity_id,service_authorization_revision,status,expires_at,created_at,updated_at)
     SELECT ?,?,?,?,?,?,?,?,?,?,?,'held',?,datetime('now'),datetime('now') WHERE ${admission.predicate}`)
     .bind(runId, orgId, spaceId, runId, seconds, body.project_id ?? null, body.chat_id ?? null, orgId, body.originator_user_id ?? null, body.service_identity_id ?? null, body.service_authorization_revision ?? null, new Date(Date.now() + 15 * 60_000).toISOString(), ...admission.bindings).run();

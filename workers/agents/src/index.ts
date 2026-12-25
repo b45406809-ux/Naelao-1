@@ -2447,10 +2447,13 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   monthStart.setUTCHours(0, 0, 0, 0);
   const quotaP = early(Promise.allSettled([
     (async () => new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId))(),
+    // A product's signed-up person is measured on their own use; the billing worker holds the exact limit.
     (async () => c.env.PLATFORM_DB.prepare(
       `SELECT COALESCE(SUM(quantity), 0) as total FROM usage_events
-       WHERE org_id = ? AND event_type = 'llm_tokens' AND recorded_at >= ?`
-    ).bind(tenantId, monthStart.toISOString()).first<{ total: number }>())(),
+       WHERE org_id = ? AND event_type = 'llm_tokens' AND recorded_at >= ?
+         AND (NOT EXISTS (SELECT 1 FROM product_end_users e JOIN products p ON p.id = e.product_space_id WHERE p.tenant_id = ? AND e.end_user_id = ?)
+           OR originator_user_id = ?)`
+    ).bind(tenantId, monthStart.toISOString(), tenantId, userId, userId).first<{ total: number }>())(),
     // The same per-organisation switch the billing worker honours when it admits usage past the plan.
     (async () => c.env.PLATFORM_DB.prepare("SELECT allow_quota_overage FROM orgs WHERE id = ?").bind(tenantId).first<{ allow_quota_overage: number }>())(),
   ]));

@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0360_bot_telegram_connections",
+  "requiredSchemaVersion": "0361_usage_by_person",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1443,6 +1443,10 @@
     {
       "filename": "0360_bot_telegram_connections.sql",
       "sha256": "a10746d3af06e5f82bdc5ed52ae241b49bbbac4865492df95bb13d2065656900"
+    },
+    {
+      "filename": "0361_usage_by_person.sql",
+      "sha256": "90cce440aff79d66d864ddeff379390839192f31fb620c9d5c70d4ed3caf33da"
     }
   ]
 }
