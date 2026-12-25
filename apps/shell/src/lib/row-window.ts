@@ -5,8 +5,8 @@
 
 import * as React from "react";
 
-export const ROW_WINDOW = 40;
-const STEP = 20;
+export const ROW_WINDOW = 24;
+const STEP = 12;
 const EDGE_PX = 240;
 
 /** The rows shown when `hidden` of the newest ones are scrolled past. */
@@ -38,11 +38,16 @@ export function useRowWindow(listRef: React.RefObject<HTMLElement | null>, lates
   React.useEffect(() => {
     const list = listRef.current;
     if (!list) return;
+    let last = list.scrollTop;
     const onScroll = () => {
+      // Only the way the list is moving counts: the scroll to the newest message starts at the top, and
+      // must not slide the window back on its way down.
+      const up = list.scrollTop < last, down = list.scrollTop > last;
+      last = list.scrollTop;
       const { hidden, latest } = now.current;
       const view = rowWindow(total.current, hidden);
-      const older = view.start > 0 && list.scrollTop < EDGE_PX;
-      const newer = view.hidden > 0 && list.scrollHeight - list.scrollTop - list.clientHeight < EDGE_PX;
+      const older = up && view.start > 0 && list.scrollTop < EDGE_PX;
+      const newer = down && view.hidden > 0 && list.scrollHeight - list.scrollTop - list.clientHeight < EDGE_PX;
       if ((!older && !newer) || anchor.current) return;
       const top = list.getBoundingClientRect().top;
       const row = [...list.children].find((child) => child.id && child.getBoundingClientRect().bottom > top);
