@@ -1277,6 +1277,9 @@ Owner (2026-12-25): "Yes separate allowance". Each product user now has the plan
 themselves (`quotaScope`). Ruling: the product as a whole stops at 100x the plan's month — unlimited sign-ups must not
 mean unlimited spend — a busy launch would need it raised. Infra credits are still one shared amount.
 
+Verified on staging 2026-12-25: with the org at 19.1M tokens (free month 12.5M) and `allow_quota_overage` back to 0, a
+product user's chat was answered.
+
 2026-12-25 04:30: Telegram answered every message with the generic failure: the staging org had used 18.25M tokens of the
 free 12.5M month. Set `orgs.allow_quota_overage=1` on staging (org 0e3090cf, the owner's earlier "a little bit extra for
 testing"); set it back to 0 when testing ends. Open: every user of the product shares that one allowance.
