@@ -275,3 +275,5 @@
 {"type": "settlement", "id": "p24-board-bot-2026-12-25", "date": "2026-12-25T06:50:00Z", "actual_usd": 0.05, "note": "estimate: five short Project replies while fixing the board tools"}
 {"type": "reservation", "id": "w3-staging-checks-2026-12-25", "date": "2026-12-25T09:00:00Z", "max_usd": 0.05, "note": "recorded after the fact: two can't-afford replies (one refused, no call) and two archive-mid-reply runs, GLM 5.3 Flash"}
 {"type": "settlement", "id": "w3-staging-checks-2026-12-25", "date": "2026-12-25T09:01:00Z", "actual_usd": 0.02, "note": "estimate from three short Project runs"}
+{"type": "reservation", "id": "p24-five-live-2026-12-25", "date": "2026-12-25T11:00:00Z", "max_usd": 0.05, "note": "recorded after the fact: five parallel Project replies"}
+{"type": "settlement", "id": "p24-five-live-2026-12-25", "date": "2026-12-25T11:01:00Z", "actual_usd": 0.03, "note": "estimate, five short runs with one tool call each"}
