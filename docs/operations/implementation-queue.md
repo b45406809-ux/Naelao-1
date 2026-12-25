@@ -1273,6 +1273,10 @@ D04.W6 staging check done (2026-12-24): a `read_only` guest bot in a group answe
 also showed a card for the unwritten file; `ui.render` now refuses a path with no file.
 D04.W9 is built (cursor paging and `content-visibility` rows; a DOM node count target is not measured).
 Already built (listed as open before): D03.W7 copy lint, D03.W8 bot delete and restore, P24.18 archive/restore.
+Found 2026-12-25: `project_access` (D1) has no writer, so the knowledge worker refuses every bot's documents, published
+collections and website crawl with 404 (staging has 0 rows). Next: mirror the SpaceDO owner and grants into it, with removal
+on transfer and delete, and a backfill.
+
 Owner approved (2026-12-25): "I approve making the existing public bots on staging private". Done for staging only
 (`RETIRE_PUBLIC_BOTS`); undo with the statement in `retire-public-bots.ts`. Production still needs approval.
 

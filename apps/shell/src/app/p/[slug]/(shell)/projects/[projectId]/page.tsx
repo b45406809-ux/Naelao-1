@@ -342,7 +342,8 @@ export default function ProjectDetailPage() {
     try {
       const [p, t, a, allP, projectDepartments, options] = await Promise.all([
         getProject(activeSpaceId, params.projectId, creds),
-        listThreads(activeSpaceId, creds, { projectId: params.projectId, includeSubThreads: true }),
+        // Another person's bot: its chats are theirs, but the bot itself still opens.
+        listThreads(activeSpaceId, creds, { projectId: params.projectId, includeSubThreads: true }).catch(() => []),
         listAgentDefinitions(activeSpaceId, creds).catch(() => []),
         listProjects(activeSpaceId, creds).catch(() => []),
         listProjectDepartments(activeSpaceId, params.projectId, creds).catch(() => null),
