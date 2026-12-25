@@ -272,3 +272,4 @@
 {"type": "reservation", "id": "d10-per-person-2026-12-25", "date": "2026-12-25T05:25:00Z", "estimated_usd": 0.02, "model": "openrouter/z-ai/glm-5.3-flash", "purpose": "one chat message under the per-person allowance", "provider": "openrouter"}
 {"type": "settlement", "id": "d10-per-person-2026-12-25", "date": "2026-12-25T05:30:00Z", "actual_usd": 0.005, "note": "estimate: one short reply"}
 {"type": "reservation", "id": "p24-board-bot-2026-12-25", "date": "2026-12-25T06:00:00Z", "estimated_usd": 0.03, "model": "openrouter/z-ai/glm-5.3-flash", "purpose": "one Project bot reply adding a task on staging", "provider": "openrouter"}
+{"type": "settlement", "id": "p24-board-bot-2026-12-25", "date": "2026-12-25T06:50:00Z", "actual_usd": 0.05, "note": "estimate: five short Project replies while fixing the board tools"}
