@@ -1289,8 +1289,8 @@ workspace erasure answered 503 without it, and staging writes are authorized —
 Owner-gated: production (and EU) have no backup bucket either, so erasure cannot work there yet.
 
 Fixed 2026-12-25: `project_access` (D1) had no writer, so every bot's documents answered 404. The SpaceDO now copies
-each bot's current owner there (`bot-access-mirror.ts`); checked on staging. Open: the Space bot has no owner, so its
-Knowledge is still refused; who may read it needs deciding.
+each bot's current owner there (`bot-access-mirror.ts`); checked on staging. Owner (2026-12-25): the Space's owner and admins
+read and write the Space bot's Knowledge; done.
 
 Owner approved (2026-12-25): "I approve making the existing public bots on staging private". Done for staging only
 (`RETIRE_PUBLIC_BOTS`); undo with the statement in `retire-public-bots.ts`. Production still needs approval.
