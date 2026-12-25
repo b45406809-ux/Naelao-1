@@ -11825,6 +11825,19 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private async resumeBudgetHeldGoal(record: GoalBudgetResumeRecord): Promise<void> {
     const ctx = record.context;
     const str = (key: string): string | undefined => typeof ctx[key] === "string" ? ctx[key] as string : undefined;
+    // D10.8.6: a goal no person is waiting on (automation) holds plan allowance before it runs on.
+    let hold: ScheduledRunAllowanceHold | undefined;
+    if (!str("callerRole")) {
+      const allowance = await reserveScheduledRunAllowance(this.env as unknown as import("../index.js").AgentsEnv, {
+        runId: record.resumedRunId,
+        row: { id: record.resumedRunId, space_id: str("spaceId") ?? "", tenant_id: str("tenantId") ?? "", project_id: str("projectId") ?? "",
+          goal: record.objective, script_name: "budget_resume", updated_at: "" },
+        requestedBy: str("userId"),
+      });
+      // Refused or unreachable: the goal stays held, and the next raise tries again.
+      if (!allowance.ok) return finishGoalBudgetResume(this.ctx.storage.sql, record.parentRunId, "held");
+      hold = { runId: record.resumedRunId, tenantId: str("tenantId") ?? "", reservationId: allowance.reservationId, settled: false };
+    }
     try {
       const response = await this.handleScriptRun(new Request("http://agent-do/script/run", {
         method: "POST",
@@ -11836,13 +11849,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           ...(str("model") ? { model: str("model") } : {}),
           ...(ctx["openRouterCapabilityEvidence"] && typeof ctx["openRouterCapabilityEvidence"] === "object" ? { openRouterCapabilityEvidence: ctx["openRouterCapabilityEvidence"] } : {}),
           runId: record.resumedRunId }),
-      }), { goalResume: { parentRunId: record.parentRunId, objective: record.objective, tasks: record.tasks as GoalTask[] } });
+      }), { goalResume: { parentRunId: record.parentRunId, objective: record.objective, tasks: record.tasks as GoalTask[] } }, hold);
       await response.arrayBuffer().catch(() => undefined);
       // Held again: the hook already re-recorded `held`; otherwise the resume is over.
       finishGoalBudgetResume(this.ctx.storage.sql, record.parentRunId, "resumed");
     } catch {
       // Leave the goal claimable by the next raise; the journal outbox keeps re-entry idempotent.
       finishGoalBudgetResume(this.ctx.storage.sql, record.parentRunId, "held");
+    } finally {
+      if (hold && !hold.settled) await this.releaseLlmTokenReservation(hold.tenantId, hold.runId);
     }
   }
 
@@ -12113,19 +12128,21 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         };
       } catch { return Response.json({ resumed: false, reason: "could not renew delegated worker scope" }, { status: 409 }); }
     }
+    // A board wake is system work with no job identity; its run id marks it, and keeps marking it if it pauses again.
+    const boardWake = !row["caller_role"] && String(row["run_id"] ?? "").startsWith("blackboard-");
     const resumedRunId = typeof row["resumed_run_id"] === "string" && row["resumed_run_id"]
-      ? row["resumed_run_id"] : crypto.randomUUID();
+      ? row["resumed_run_id"] : `${boardWake ? "blackboard-resume-" : ""}${crypto.randomUUID()}`;
     // D10.8.6: a scheduled run that paused for approval settled its plan hold when it paused, so the
     // continuation needs its own before it may run.
     let resumeAllowance: ScheduledRunAllowanceHold | undefined;
     const scheduled = !row["caller_role"] && resumeContext?.["trigger"] === "scheduled_job"
       && typeof resumeContext["service_identity_id"] === "string";
-    if (scheduled) {
+    if (scheduled || boardWake) {
       const allowance = await reserveScheduledRunAllowance(this.env as unknown as import("../index.js").AgentsEnv, {
         runId: resumedRunId,
         row: { id: resumedRunId, space_id: row["space_id"] ?? "", tenant_id: row["tenant_id"] ?? "", project_id: row["project_id"] ?? "",
-          goal: row["goal"] ?? "", script_name: "scheduled_job", updated_at: String(resumeContext!["authorization_revision"] ?? "") },
-        serviceIdentityId: String(resumeContext!["service_identity_id"]),
+          goal: row["goal"] ?? "", script_name: "scheduled_job", updated_at: String(resumeContext?.["authorization_revision"] ?? "") },
+        ...(scheduled ? { serviceIdentityId: String(resumeContext!["service_identity_id"]) } : {}),
         requestedBy: row["user_id"] ?? undefined,
       });
       if (!allowance.ok) {

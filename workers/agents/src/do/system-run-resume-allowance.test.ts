@@ -22,7 +22,7 @@ function fixture(billing: number, extra: Record<string, string> = {}) {
   const env = {
     PLATFORM_SECRET: "test-secret",
     BILLING_WORKER: { fetch: async (request: Request) => { paths.push(new URL(request.url).pathname.split("/").pop()!); return Response.json({ error_code: "quota_exceeded" }, { status: billing }); } },
-    HITL_APPROVAL_DO: { idFromName: (name: string) => name, get: () => ({ fetch: async () => Response.json({ status: "approved", kind: "approval", run_id: "run-a", tool_name: "mcp.call", tool_input: "{}" }) }) },
+    HITL_APPROVAL_DO: { idFromName: (name: string) => name, get: () => ({ fetch: async () => Response.json({ status: "approved", kind: "approval", run_id: extra.run_id ?? "run-a", tool_name: "mcp.call", tool_input: "{}" }) }) },
   };
   const agent = new NaelaoAgentDO({ storage: { sql, get: async () => undefined, put: async () => undefined }, id: { toString: () => "agent-do" } } as never, env as never);
   const run = vi.fn(async (..._args: unknown[]) => Response.json({ result: { ok: true } }));
@@ -47,6 +47,32 @@ describe("D10.8.6: a paused scheduled run needs a new plan hold to continue", ()
     await f.resume();
     expect(f.run.mock.calls[0]![2]).toMatchObject({ tenantId: "tenant-a", reservationId: expect.stringMatching(/:allowance$/) });
     expect(f.paths).toEqual(["reserve", "release"]);
+  });
+});
+
+describe("D10.8.6: board wakes and budget raises", () => {
+  it("holds plan allowance for a resumed board wake", async () => {
+    const f = fixture(402, { run_id: "blackboard-1", context_json: "" });
+    expect((await f.resume()).status).toBe(402);
+    expect(f.run).not.toHaveBeenCalled();
+  });
+
+  it("holds it for an automation goal resumed after a budget raise, and keeps the goal held when refused", async () => {
+    const record = { parentRunId: "p", resumedRunId: "p:budget-resume:1", objective: "report", tasks: [],
+      context: { tenantId: "tenant-a", spaceId: "space-a", projectId: "bot-a" } };
+    const resumeBudget = (f: ReturnType<typeof fixture>, context = record.context) =>
+      (f.agent as unknown as { resumeBudgetHeldGoal(r: unknown): Promise<void> }).resumeBudgetHeldGoal({ ...record, context });
+    const refused = fixture(402);
+    await resumeBudget(refused);
+    expect(refused.run).not.toHaveBeenCalled();
+    const allowed = fixture(200);
+    await resumeBudget(allowed);
+    expect(allowed.run.mock.calls[0]![2]).toMatchObject({ reservationId: "p:budget-resume:1:allowance" });
+    expect(allowed.paths).toEqual(["reserve", "release"]);
+    // A person's run is metered per model call instead.
+    const person = fixture(402);
+    await resumeBudget(person, { ...record.context, callerRole: "product_end_user" } as never);
+    expect(person.run).toHaveBeenCalled();
   });
 });
 
