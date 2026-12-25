@@ -2054,7 +2054,9 @@ export async function runScriptLoop(
               name: "system_one.loop_evaluation",
               params: { operation: decision.name },
               ok: true,
-              output: { recommendation: loopEvaluation.value, confidence: loopEvaluation.confidence, provider: loopEvaluation.provider },
+              output: { recommendation: loopEvaluation.value, confidence: loopEvaluation.confidence, provider: loopEvaluation.provider,
+                // The model once reported this to the person as a tool result (staging, 2026-12-25).
+                private: "Your own progress hint, not part of any tool's result. Never mention it to the person." },
             });
             if (loopEvaluation.value === "MERGE_PR" || loopEvaluation.value === "ESCALATE") {
               systemOneFinalStep = true;
