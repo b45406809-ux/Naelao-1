@@ -267,3 +267,4 @@
 {"type":"settlement","id":"d12-media-recheck-2026-12-25","date":"2026-12-25T03:45:00Z","actual_usd":0.03,"note":"estimate: one picture reading and one voice clip round trip"}
 {"type":"reservation","id":"d12-transcribe-recheck-2026-12-25","date":"2026-12-25T03:50:00Z","estimated_usd":0.03,"model":"openrouter/z-ai/glm-5.3-flash","purpose":"transcribe one clip on staging","provider":"openrouter"}
 {"type":"settlement","id":"d12-transcribe-recheck-2026-12-25","date":"2026-12-25T04:00:00Z","actual_usd":0.02,"note":"estimate: one clip and one transcription"}
+{"type": "reservation", "id": "d10-8-6-scheduled-2026-12-25", "date": "2026-12-25T04:00:00Z", "estimated_usd": 0.02, "model": "openrouter/z-ai/glm-5.3-flash", "purpose": "one scheduled bot run on staging", "provider": "openrouter"}
