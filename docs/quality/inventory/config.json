@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 485,
+    "rows": 487,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -106,7 +106,9 @@
     {"worker":"agents","scope":"staging","kind":"var","name":"PLAN_PROVIDER_POLICY_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"PLATFORM_APEX","class":"public","value":"naelao.com"},
     {"worker":"agents","scope":"staging","kind":"var","name":"PORTAL_APEX","class":"public","value":"naelao.app"},
+    {"worker":"agents","scope":"staging","kind":"var","name":"PRODUCT_SHELL_URL","class":"url","value":"https://naelao-shell-staging.pages.dev"},
     {"worker":"agents","scope":"staging","kind":"var","name":"PROVIDER_EVENT_MODULE_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"agents","scope":"staging","kind":"var","name":"PUBLIC_AGENTS_URL","class":"url","value":"https://naelao-router-staging.crzzphillip.workers.dev/v1"},
     {"worker":"agents","scope":"staging","kind":"var","name":"QA_SEED_ENABLED","class":"public","flag":true,"value":"true"},
     {"worker":"agents","scope":"staging","kind":"var","name":"REASONER_MESSAGE_LAYOUT","class":"public","value":"append_only"},
     {"worker":"agents","scope":"staging","kind":"var","name":"RUN_LOG_RETENTION_ENABLED","class":"public","flag":true,"value":"false"},

@@ -516,6 +516,8 @@ export interface AgentsEnv extends Cloudflare.Env {
    *  route degrades honestly when unset (a redirect_uri must be an exact match, so a guess would
    *  silently fail at Whop's end instead). */
   PUBLIC_AGENTS_URL?: string;
+  /** The Naelao app's own address where it is not under PLATFORM_APEX (staging's pages.dev). */
+  PRODUCT_SHELL_URL?: string;
   /** Platform apex (default "naelao.com") and vanity-portal apex (default "naelao.app") trusted as connector return URLs. */
   PLATFORM_APEX?: string;
   PORTAL_APEX?: string;
@@ -8509,11 +8511,12 @@ async function upsertProviderMcpServer(
   return { ok: true };
 }
 
-function isTrustedConnectorReturnUrl(raw: string, env: AgentsEnv): boolean {
+export function isTrustedConnectorReturnUrl(raw: string, env: AgentsEnv): boolean {
   try {
     const url = new URL(raw);
     if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password) return false;
     if (env.PUBLIC_AGENTS_URL && url.origin === new URL(env.PUBLIC_AGENTS_URL).origin) return true;
+    if (env.PRODUCT_SHELL_URL && url.origin === new URL(env.PRODUCT_SHELL_URL).origin) return true;
     const trustedApexes = [env.PLATFORM_APEX ?? "naelao.com", env.PORTAL_APEX ?? "naelao.app"].map((apex) => apex.trim().toLowerCase());
     if (url.protocol === "https:" && trustedApexes.some((apex) => url.hostname === apex || url.hostname.endsWith(`.${apex}`))) return true;
     return env.ENVIRONMENT === "development" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
