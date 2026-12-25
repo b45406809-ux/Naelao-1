@@ -47,6 +47,9 @@ export const setSharedProjectArchived = (spaceId: string, session: SessionCreden
 export const replyInProjectChat = (spaceId: string, session: SessionCredentials, projectId: string, threadId: string, text: string) =>
   post<{ text: string }>(`${base(spaceId)}/${encodeURIComponent(projectId)}/reply`, session, { thread_id: threadId, text });
 
+export const stopProjectReply = (spaceId: string, session: SessionCredentials, projectId: string, threadId: string, text: string) =>
+  post<{ stopped: boolean }>(`${base(spaceId)}/${encodeURIComponent(projectId)}/reply/stop`, session, { thread_id: threadId, text });
+
 export type ConvertibleGroup = { source_thread_id: string; title: string | null; phase: "eligible" | "quarantined"; reason: string | null;
   counts: { accepted_guests: number; pending_guests: number; messages: number } };
 export const listConvertibleGroups = (spaceId: string, session: SessionCredentials) =>

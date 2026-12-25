@@ -5367,6 +5367,17 @@ app.post("/spaces/:spaceId/shared-projects/:projectId/reply", async (c) => {
   return c.json(result.body, result.status as 201);
 });
 
+app.post("/spaces/:spaceId/shared-projects/:projectId/reply/stop", async (c) => {
+  const tenantId = await requireVerifiedTenant(c);
+  const { spaceId, projectId } = c.req.param();
+  const { userId, role: callerRole } = getCallerIdentity(c);
+  const body = await c.req.json<{ thread_id?: unknown; text?: unknown }>().catch(() => ({} as { thread_id?: unknown; text?: unknown }));
+  if (!userId || typeof body.thread_id !== "string" || typeof body.text !== "string") return c.json({ error_code: "bad_request" }, 400);
+  if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
+  const result = await sharedReply(c.env, { tenantId, spaceId, projectId, userId, callerRole, threadId: body.thread_id, text: body.text.slice(0, 8_000), stop: true });
+  return c.json(result.body, result.status as 200);
+});
+
 // P24.11: a due project schedule, sent by its SpaceDO. The same run, checks and charge as a typed message.
 app.post("/internal/spaces/:spaceId/shared-projects/:projectId/scheduled-reply", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";

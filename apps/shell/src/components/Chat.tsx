@@ -59,7 +59,7 @@ import {
   getShellManifest,
   submitAppToolResult,
 } from "@/lib/api";
-import { replyInProjectChat } from "@/lib/api/shared-projects";
+import { replyInProjectChat, stopProjectReply } from "@/lib/api/shared-projects";
 import { pendingAppToolCall, runAppToolCall } from "@/lib/app-tools";
 import type { SessionCredentials } from "@/lib/api";
 import type { Project } from "@/lib/api";
@@ -244,6 +244,8 @@ export function Chat({
     wasLoadingRef.current = isLoading;
   }, [isLoading]);
   const [stopping, setStopping] = React.useState(false);
+  // The Project message now being answered, so Stop can name it; `stopped` marks that the person ended it.
+  const projectAskRef = React.useRef<{ text: string; stopped: boolean } | null>(null);
   const [streamingContent, setStreamingContent] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   // A billing-gate failure (insufficient_credits / subscription_inactive / quota_exceeded /
@@ -1505,6 +1507,8 @@ export function Chat({
     setMessages((prev) => [...prev, optimistic]);
     if (sharedProject && threadId) {
       let posted = false;
+      const asked = { text: trimmed, stopped: false };
+      projectAskRef.current = asked;
       try {
         const sid = await ensureSessionId();
         await postUserMessage(spaceId, sid, trimmed, session);
@@ -1513,9 +1517,11 @@ export function Chat({
         setMessages(await getMessages(spaceId, sid, session));
       } catch (err) {
         const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? "Failed to get a bot reply" : "Failed to send message");
-        setError(posted ? `Message posted. ${detail}` : detail);
+        if (!asked.stopped) setError(posted ? `Message posted. ${detail}` : detail);
         if (!posted) setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
       }
+      projectAskRef.current = null;
+      setStopping(false);
       setIsLoading(false);
       return;
     }
@@ -1630,6 +1636,14 @@ export function Chat({
    *  button, authoritative on the server: the agent reports what it had already completed, so
    *  stopping is never the same as losing the work. */
   const handleStop = React.useCallback(async () => {
+    const projectAsk = projectAskRef.current;
+    if (sharedProject && threadId) {
+      if (!projectAsk) return;
+      projectAsk.stopped = true;
+      setStopping(true);
+      await stopProjectReply(spaceId, session, sharedProject.id, threadId, projectAsk.text).catch(() => { projectAsk.stopped = false; setStopping(false); });
+      return;
+    }
     if (!chatSessionId) return;
     // Waiting between retries: there is nothing running server-side to cancel — the run that
     // failed already terminated. Clicking Stop here ends the retry loop and shows the dialog
@@ -1647,7 +1661,7 @@ export function Chat({
       // The run may have finished in the same instant — the poll below settles it either way, so
       // there is nothing useful to show for a failed stop on an already-finished run.
     }
-  }, [lastRun, chatSessionId, spaceId, sessionKey, session, selfHealStatus, stopPendingRetry]);
+  }, [lastRun, chatSessionId, spaceId, sessionKey, session, selfHealStatus, stopPendingRetry, sharedProject, threadId]);
 
   const handleSubmit = React.useCallback(async () => {
     const trimmed = input.trim();

@@ -15,8 +15,12 @@ function setup(options: { denied?: boolean; refused?: number } = {}) {
       return options.refused ? Response.json({ error_code: "quota_exceeded" }, { status: options.refused }) : Response.json({ result: { output: "Friday." } });
     },
   };
+  const stop = (userId: string) => replyInSharedProject(ports, { tenantId: "t", spaceId: "sp", projectId: "p", userId, callerRole: "product_end_user", threadId: "th", text: "When?", stop: true });
+  const stopped: string[] = [];
+  const run = ports.agent;
+  ports.agent = async (session, agent, request) => request.url.endsWith("/cancel") ? (stopped.push(new URL(request.url).pathname), Response.json({})) : run(session, agent, request);
   const ask = () => replyInSharedProject(ports, { tenantId: "t", spaceId: "sp", projectId: "p", userId: "alex", callerRole: "product_end_user", threadId: "th", text: "When?" });
-  return { ask, runs };
+  return { ask, stop, stopped, runs };
 }
 
 describe("a bot's reply in a shared Project", () => {
@@ -38,6 +42,16 @@ describe("a bot's reply in a shared Project", () => {
     const f = setup();
     await f.ask(); await f.ask();
     expect(f.runs.map((run) => run.body.runId)).toEqual(["shp:p:m1:bot1", "shp:p:m1:bot1"]);
+  });
+
+  it("stops the reply to the asker's own message, and nobody else's", async () => {
+    const f = setup();
+    await f.ask();
+    expect((await f.stop("sam")).status).toBe(404);
+    expect(f.stopped).toEqual([]);
+    expect(await f.stop("alex")).toMatchObject({ status: 200, body: { stopped: true } });
+    expect(f.stopped).toEqual([`/runs/${encodeURIComponent(f.runs[0]!.body.runId)}/cancel`]);
+    expect(f.runs).toHaveLength(1);
   });
 
   it("answers five Projects at once: none waits for another, and each is its own chat and run", async () => {

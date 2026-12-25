@@ -16,7 +16,9 @@ export interface SharedReplyPorts {
   model: OpenRouterModelCandidate | undefined;
 }
 export interface SharedReplyInput { tenantId: string; spaceId: string; projectId: string; userId: string; callerRole: string; spaceRole?: string;
-  botId?: string; threadId: string; text?: string }
+  botId?: string; threadId: string; text?: string;
+  /** Stop the reply to this person's own message instead of asking for one. */
+  stop?: boolean }
 export interface SharedReplyResult { status: number; body: Record<string, unknown> }
 
 export interface SharedRunScope {
@@ -58,11 +60,19 @@ export async function replyInSharedProject(ports: SharedReplyPorts, input: Share
     goal ||= (asked as { content?: string } | undefined)?.content?.trim();
   }
   if (!goal) return refuse(409, "chat_not_started");
+  const runIdFor = (messageId: string) => `shp:${projectId}:${messageId}:${botId.slice(-8)}`.slice(0, 128);
+  if (input.stop) {
+    // Only the asker's own message is matched above, so nobody can stop someone else's reply.
+    if (!asked?.id) return refuse(404, "nothing_to_stop");
+    const stopped = await ports.agent(scope.session_id, agentId, new Request(`http://agent-do/runs/${encodeURIComponent(runIdFor(asked.id))}/cancel`, { method: "POST" }));
+    // 404: not started yet. The agent remembers the request and stops it when it does.
+    return stopped.ok || stopped.status === 404 ? { status: 200, body: { stopped: true } } : refuse(502, "stop_failed");
+  }
   if (!ports.model) return refuse(503, "model_unavailable");
 
   // P24.12: one asked message is one run and one charge. A repeat gets the first run's answer, and the run id names
   // the shared Project on every usage row. ponytail: a failed run stays failed for that message; asking again is a new one.
-  const runId = asked?.id ? `shp:${projectId}:${asked.id}:${botId.slice(-8)}`.slice(0, 128) : `shp:${projectId}:${crypto.randomUUID()}`.slice(0, 128);
+  const runId = asked?.id ? runIdFor(asked.id) : `shp:${projectId}:${crypto.randomUUID()}`.slice(0, 128);
   const headers = { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId,
     "x-naelao-role": input.callerRole, ...(input.spaceRole ? { "x-naelao-space-role": input.spaceRole } : {}) };
   const ran = await ports.agent(scope.session_id, agentId, await upgradeInternalRequest(new Request("http://agent-do/script/run", {
