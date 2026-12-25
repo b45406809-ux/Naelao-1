@@ -114,7 +114,7 @@ describe("GET /spaces/:spaceId/kb/search — retrieval_mode=autorag", () => {
     expect(res.status).toBe(200);
     const body = await res.json() as { retrieval_mode: string };
     expect(body.retrieval_mode).toBe("hybrid");
-    expect(vectorizeQuery).toHaveBeenCalledTimes(1);
+    expect(vectorizeQuery).toHaveBeenCalledTimes(3); // one search: one query per way of being allowed
   });
 
   it("uses AutoRAG when retrieval_mode=autorag and an instance is configured", async () => {
@@ -129,7 +129,7 @@ describe("GET /spaces/:spaceId/kb/search — retrieval_mode=autorag", () => {
     // AutoRAG lacks metadata filters and remains disabled until tenant, project, role, and
     // visibility predicates can be enforced before results are returned.
     expect(body.retrieval_mode).toBe("hybrid");
-    expect(vectorizeQuery).toHaveBeenCalledTimes(1);
+    expect(vectorizeQuery).toHaveBeenCalledTimes(3); // one search: one query per way of being allowed
     expect(autoragSearch).not.toHaveBeenCalled();
   });
 
@@ -140,7 +140,7 @@ describe("GET /spaces/:spaceId/kb/search — retrieval_mode=autorag", () => {
     expect(res.status).toBe(200);
     const body = await res.json() as { retrieval_mode: string };
     expect(body.retrieval_mode).toBe("hybrid");
-    expect(vectorizeQuery).toHaveBeenCalledTimes(1);
+    expect(vectorizeQuery).toHaveBeenCalledTimes(3); // one search: one query per way of being allowed
   });
 
   it("falls back to the legacy pipeline when the AutoRAG call itself throws", async () => {
@@ -151,7 +151,7 @@ describe("GET /spaces/:spaceId/kb/search — retrieval_mode=autorag", () => {
     expect(res.status).toBe(200);
     const body = await res.json() as { retrieval_mode: string };
     expect(body.retrieval_mode).toBe("hybrid");
-    expect(vectorizeQuery).toHaveBeenCalledTimes(1);
+    expect(vectorizeQuery).toHaveBeenCalledTimes(3); // one search: one query per way of being allowed
   });
 });
 

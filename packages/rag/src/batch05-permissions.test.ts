@@ -14,28 +14,24 @@ describe("permissioned knowledge retrieval", () => {
       userId: "user-1",
       topK: 7,
     });
-    expect(query).toHaveBeenCalledOnce();
-    expect(query.mock.calls[0]?.[1]).toEqual({
-      topK: 7,
-      returnMetadata: "indexed",
-      filter: {
-        tenant_id: { $eq: "tenant-1" },
-        space_id: { $eq: "space-1" },
-        $or: [
-          { project_id: { $eq: "project-1" } },
-          { project_id: { $eq: "_space" } },
-        ],
-        $and: [
-          {
-            $or: [
-              { visibility: { $eq: "public" } },
-              { allowed_roles: { $in: ["member"] } },
-              { allowed_user_ids: { $in: ["user-1"] } },
-            ],
-          },
-        ],
-      },
-    });
+    // One query per way of being allowed; every one keeps tenant, space and project.
+    const scope = { tenant_id: { $eq: "tenant-1" }, space_id: { $eq: "space-1" }, project_id: { $in: ["project-1", "_space"] } };
+    expect(query.mock.calls.map((call) => call[1])).toEqual([
+      { visibility: { $eq: "public" } },
+      { allowed_roles: { $in: ["member"] } },
+      { allowed_user_ids: { $in: ["user-1"] } },
+    ].map((allowed) => ({ topK: 7, returnMetadata: "indexed", filter: { ...scope, ...allowed } })));
+    // Vectorize rejects these operators, so a filter that uses one finds nothing at all.
+    expect(JSON.stringify(query.mock.calls.map((call) => call[1]))).not.toMatch(/\$or|\$and/);
+  });
+
+  it("merges the queries by score, each chunk once", async () => {
+    const query = vi.fn()
+      .mockResolvedValueOnce({ matches: [{ id: "a", score: 0.5 }, { id: "b", score: 0.4 }] })
+      .mockResolvedValueOnce({ matches: [{ id: "c", score: 0.9 }, { id: "a", score: 0.5 }] })
+      .mockResolvedValueOnce({ matches: [] });
+    const result = await searchPermissionedKnowledge({ query } as never, [0.1], { spaceId: "s", role: "member", roleMask: 2, userId: "u", topK: 2 });
+    expect(result.matches.map((match) => match.id)).toEqual(["c", "a"]);
   });
 
   it("returns no unauthorized restricted-project chunks from the engine", async () => {

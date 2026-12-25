@@ -95,7 +95,7 @@ describe("knowledge worker — GET /spaces/:spaceId/kb/search tenant isolation",
       execCtx
     );
     expect(res.status, await res.clone().text()).toBe(200);
-    expect(vectorizeQuery).toHaveBeenCalledTimes(1);
+    expect(vectorizeQuery).toHaveBeenCalledTimes(3); // one search: one query per way of being allowed
     expect(vectorizeQuery.mock.calls[0]?.[1]).toMatchObject({ filter: { space_id: { $eq: "my-space" } } });
   });
 });

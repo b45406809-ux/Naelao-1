@@ -106,7 +106,7 @@ describe("knowledge search tenant and query bounds", () => {
     const response = await worker.fetch!(await searchRequest("policy"), env as never, {} as ExecutionContext);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ retrieval_mode: "hybrid", lexical_search: "unavailable" });
-    expect(env.query).toHaveBeenCalledOnce();
+    expect(env.query).toHaveBeenCalledTimes(3); // one per way of being allowed
   });
 });
 
@@ -184,6 +184,6 @@ describe("content-free retrieval evaluation trace", () => {
     const response = await worker.fetch!(await searchRequest("revoked connector"), env as never, {} as ExecutionContext);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ data: [] });
-    expect(env.query).toHaveBeenCalledOnce();
+    expect(env.query).toHaveBeenCalledTimes(3); // one per way of being allowed
   });
 });

@@ -652,6 +652,15 @@ npx wrangler vectorize create naelao-agent-scripts-production   --dimensions=DIM
 npx wrangler vectorize create naelao-platform-docs-production   --dimensions=DIMS --metric=cosine
 npx wrangler vectorize create naelao-space-types-production     --dimensions=DIMS --metric=cosine
 ```
+Knowledge search filters on metadata, so its index also needs these fields, created **before** documents are added
+(vectors written earlier are not found through them; re-index those documents):
+
+```bash
+for f in space_id tenant_id project_id visibility; do
+  npx wrangler vectorize create-metadata-index naelao-kb-vectors-production --property-name=$f --type=string
+done
+```
+
 
 Already created with their final names and kept unchanged: queues `naelao-analytics`, `naelao-channel-sessions-dlq`, `naelao-events-production`, `naelao-events-dlq-production`, `naelao-notifications-queue-production`, `naelao-notifications-dlq-production`; R2 `naelao-browser-artifacts`, `naelao-email-raw-production`, `naelao-repository-objects`. After creating the new resources, re-run `python3 infra/scripts/validate_environment_resources.py --write-source-map` only if Wrangler TOMLs change again, then collect receipts.
 

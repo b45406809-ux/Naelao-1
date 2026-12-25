@@ -64,30 +64,24 @@ export async function searchPermissionedKnowledge(
   ) {
     throw new Error("Complete knowledge clearance is required");
   }
-  const filter: Record<string, unknown> = {
+  // Vectorize filters are a plain AND of fields: it rejects $or and $and. So "public, or my role, or me" is
+  // one query per way of being allowed, each still carrying tenant, space and project, merged by score.
+  const scope = {
     space_id: { $eq: options.spaceId },
     ...(options.tenantId ? { tenant_id: { $eq: options.tenantId } } : {}),
-    ...(options.projectId
-      ? {
-          $or: [
-            { project_id: { $eq: options.projectId } },
-            { project_id: { $eq: SPACE_WIDE_PROJECT_ID } },
-          ],
-        }
-      : { project_id: { $eq: SPACE_WIDE_PROJECT_ID } }),
-    $and: [
-      {
-        $or: [
-          { visibility: { $eq: "public" } },
-          { allowed_roles: { $in: [options.role] } },
-          { allowed_user_ids: { $in: [options.userId] } },
-        ],
-      },
-    ],
+    project_id: options.projectId ? { $in: [options.projectId, SPACE_WIDE_PROJECT_ID] } : { $eq: SPACE_WIDE_PROJECT_ID },
   };
-  return vectorize.query(queryEmbedding, {
-    topK: Math.max(1, Math.min(options.topK ?? 10, 100)),
-    filter: filter as VectorizeVectorMetadataFilter,
+  const topK = Math.max(1, Math.min(options.topK ?? 10, 100));
+  const found = await Promise.all([
+    { visibility: { $eq: "public" } },
+    { allowed_roles: { $in: [options.role] } },
+    { allowed_user_ids: { $in: [options.userId] } },
+  ].map((allowed) => vectorize.query(queryEmbedding, {
+    topK,
+    filter: { ...scope, ...allowed } as VectorizeVectorMetadataFilter,
     returnMetadata: "indexed",
-  });
+  })));
+  const matches = [...new Map(found.flatMap((result) => result.matches ?? []).map((match) => [match.id, match])).values()]
+    .sort((a, b) => b.score - a.score).slice(0, topK);
+  return { matches, count: matches.length };
 }
