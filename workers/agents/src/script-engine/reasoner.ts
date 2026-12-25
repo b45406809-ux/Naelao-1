@@ -639,7 +639,8 @@ const SAY_PARAM = {
  * for compatibility with in-flight prompts; they are intentionally not exposed to new requests.
  */
 const SHELL_LESS_TOOLS: Record<string, string> = { Remember: "memory.remember", Recall: "memory.recall", CreateFile: "Write", RunPython: "code.execute_python", Speak: "audio.speak",
-  ListWorkflows: "workflow.extensions", RunWorkflow: "workflow.run" };
+  ListWorkflows: "workflow.extensions", RunWorkflow: "workflow.run",
+  ListTasks: "project.tasks", AddTask: "project.add_task", FinishTask: "project.finish_task" };
 
 export function decisionTools(_model: string | undefined, availableOperations?: readonly string[], projectWorkflows = false): ToolSpec[] {
   return [
@@ -771,13 +772,28 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
       description: "Start one of your installed extensions' workflows. It runs in the background and posts its own result here.",
       parameters: { type: "object", properties: { name: { type: "string" }, installation_id: { type: "string" }, extension_id: { type: "string" }, doing: DOING_PARAM }, required: ["name", "installation_id", "extension_id", "doing"] },
     },
+    {
+      name: "ListTasks",
+      description: "List the tasks on this Project's task board, which its members see on the Project page.",
+      parameters: { type: "object", properties: { doing: DOING_PARAM }, required: ["doing"] },
+    },
+    {
+      name: "AddTask",
+      description: "Add a task to this Project's task board. Use this for tasks, not a file.",
+      parameters: { type: "object", properties: { title: { type: "string" }, doing: DOING_PARAM }, required: ["title", "doing"] },
+    },
+    {
+      name: "FinishTask",
+      description: "Mark a task on this Project's task board done.",
+      parameters: { type: "object", properties: { task_id: { type: "string", description: "From ListTasks." }, doing: DOING_PARAM }, required: ["task_id", "doing"] },
+    },
   ].filter((tool) => {
     const operation = SHELL_LESS_TOOLS[tool.name];
     // These have their own tools only for a run with no shell or coordination command to reach them through.
     // Speaking takes free text, and a shared Project's workflows must be run by the bot itself, so those
     // get a tool whenever there is no shell, coordination command or not.
     if (operation) return Boolean(availableOperations?.includes(operation) && !availableOperations.includes("Bash")
-      && (tool.name === "Speak" || projectWorkflows && operation.startsWith("workflow.") || !availableOperations.includes("Naelao")));
+      && (tool.name === "Speak" || operation.startsWith("project.") || projectWorkflows && operation.startsWith("workflow.") || !availableOperations.includes("Naelao")));
     return tool.name === "AskUser" || !availableOperations
       || availableOperations.includes(tool.name === "Show" ? "ui.render" : tool.name === "Picture" ? "image.generate" : tool.name);
   });
@@ -791,7 +807,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
  */
 const DECISION_ACTIONS = new Set([
   ...decisionTools(undefined).map((t) => t.name),
-  "Remember", "Recall", "CreateFile", "RunPython", "Speak", "ListWorkflows", "RunWorkflow", "run", "distill", "patch", "answer", "give_up",
+  "Remember", "Recall", "CreateFile", "RunPython", "Speak", "ListWorkflows", "RunWorkflow", "ListTasks", "AddTask", "FinishTask", "run", "distill", "patch", "answer", "give_up",
 ]);
 
 /**
@@ -875,6 +891,9 @@ export function decisionFromToolCall(call: ToolCall): ReasonDecision | null {
     case "RunPython":
     case "Speak":
     case "ListWorkflows":
+    case "ListTasks":
+    case "AddTask":
+    case "FinishTask":
       return { action: "run", name: SHELL_LESS_TOOLS[call.name]!, params: readParams(call.arguments) };
     case "RunWorkflow":
       return { action: "run", name: "workflow.run", params: { ...readParams(call.arguments), workflow_class: "vertical_extension" } };
