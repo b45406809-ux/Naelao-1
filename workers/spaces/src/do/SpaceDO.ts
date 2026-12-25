@@ -14,6 +14,7 @@ import { SESSION_ACTIVITY_MIGRATION_SQL, SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQ
 import { applyMigrations, execute, queryAll, queryOne, validateMigrationSequence } from "@naelao/db";
 import { AUDIT_LIST_DEFAULT, AUDIT_LIST_MAX, getLimits as getWorkerLimits, getUserPreferences as getWorkerUserPreferences, listAudit as listWorkerPreferenceAudit, putLimits as putWorkerLimits, putUserPreferences as putWorkerUserPreferences, validateLimitsBody, validateUserPreferencesBody } from "./worker-preferences-store.js";
 import { clearProjectMemoryHold, getProjectMemoryHold, backfillLegacyDeletionTombstones, hasPendingProjectMemoryTombstones, markProjectDeleted, PROJECT_MEMORY_RETENTION_DAYS, setProjectMemoryHold, sweepDeletedProjectMemory } from "./project-memory-retention.js";
+import { retirePublicBots } from "./retire-public-bots.js";
 import { sharedProjectsPaused } from "./shared-project-switches.js";
 import { cancelSharedDeletion, deleteSharedProject, eraseSharedProject, isSharedProject } from "./shared-project-deletion.js";
 import { dueBotErasures, eraseBotRecords, hasPendingBotErasures, listRestorableBots, recordErasureStep, restoreDeletedBot, scheduleBotErasure } from "./bot-deletion.js";
@@ -4287,6 +4288,8 @@ export interface SpaceDOEnv {
   PROJECT_MEMORY_RETENTION_ENABLED?: string;
   /** P24.19: comma list of `creation`, `execution` or `conversion`, each for every Space or as `name:space_id`. */
   SHARED_PROJECTS_PAUSED?: string;
+  /** D03.W3: owner approved making existing public bots private, on staging only (2026-12-25). */
+  RETIRE_PUBLIC_BOTS?: string;
   PLATFORM_DB?: D1Database;
   /** Optional stable, separately managed key for archive encryption. Keep stable across deploys. */
   SPACE_ARCHIVE_KEY?: string;
@@ -4438,6 +4441,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (this.initialized) return;
     validateMigrationSequence(MIGRATIONS);
     applyMigrations(this.ctx.storage as never, MIGRATIONS);
+    if (this.env.RETIRE_PUBLIC_BOTS === "true") {
+      const made = this.ctx.storage.transactionSync(() => retirePublicBots(this.ctx.storage.sql as never, Date.now()));
+      if (made.length) console.log(`[retire-public-bots] made_private=${made.join(",")}`);
+    }
     this.initialized = true;
   }
 
@@ -12955,9 +12962,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     userId: string
   ): "owner" | "editor" | "viewer" | null {
     if (!userId) return null;
-    const row = queryOne<{ role: string | null; created_by: string | null; legacy_sharing_retired: number }>(
+    const row = queryOne<{ role: string | null; created_by: string | null; owner_user_id: string | null; legacy_sharing_retired: number }>(
       this.ctx.storage.sql as never,
-      `SELECT p.created_by,pm.role,
+      `SELECT p.created_by,p.owner_user_id,pm.role,
          EXISTS(SELECT 1 FROM bot_legacy_share_retirements retired WHERE retired.space_id=p.space_id) AS legacy_sharing_retired
        FROM projects p LEFT JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=?
        WHERE p.id=?`,
@@ -12966,6 +12973,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     );
     if (!row) return null;
     if (row.legacy_sharing_retired) return row.created_by === userId ? "owner" : null;
+    // D03.W1: the owner reaches their bot with or without an old membership row.
+    if (row.owner_user_id === userId) return "owner";
     return (row?.role as "owner" | "editor" | "viewer" | undefined) ?? null;
   }
 

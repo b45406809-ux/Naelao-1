@@ -1273,7 +1273,8 @@ D04.W6 staging check done (2026-12-24): a `read_only` guest bot in a group answe
 also showed a card for the unwritten file; `ui.render` now refuses a path with no file.
 D04.W9 is built (cursor paging and `content-visibility` rows; a DOM node count target is not measured).
 Already built (listed as open before): D03.W7 copy lint, D03.W8 bot delete and restore, P24.18 archive/restore.
-Blocked: D03.W3, making existing public bots private needs owner approval (changes existing data).
+Owner approved (2026-12-25): "I approve making the existing public bots on staging private". Done for staging only
+(`RETIRE_PUBLIC_BOTS`); undo with the statement in `retire-public-bots.ts`. Production still needs approval.
 
 **2026-12-25.** Fixed and live-checked: the browser helper had no shell and could only ask a question (now opens pages, no
 question cards); shared Project files are listed and opened by members only. Leaf ledger W3 reconciled: 20 of 32 closed,

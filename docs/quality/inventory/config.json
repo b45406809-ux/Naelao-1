@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 484,
+    "rows": 485,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -440,6 +440,7 @@
     {"worker":"spaces","scope":"staging","kind":"var","name":"PRODUCT_SHELL_URL","class":"url","value":"https://naelao-shell-staging.pages.dev"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"PROJECT_MEMORY_RETENTION_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"QA_SEED_ENABLED","class":"public","flag":true,"value":"true"},
+    {"worker":"spaces","scope":"staging","kind":"var","name":"RETIRE_PUBLIC_BOTS","class":"public","flag":true,"value":"true"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"SHARED_PROJECT_CREATE_ENABLED","class":"public","flag":true,"value":"true"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"SUBSPACE_RESOURCE_LINKS_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"spaces","scope":"staging","kind":"var","name":"TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED","class":"public","flag":true,"value":"false"},

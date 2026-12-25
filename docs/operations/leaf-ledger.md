@@ -10,14 +10,14 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 |---|---:|---:|---:|---:|---:|---:|---:|
 | W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
 | W2 | 49 | 44 | 2 | 3 | 0 | 0 | 90% |
-| W3 | 32 | 22 | 10 | 0 | 0 | 0 | 69% |
+| W3 | 32 | 23 | 9 | 0 | 0 | 0 | 72% |
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
 | W6 | 54 | 14 | 9 | 1 | 0 | 30 | 26% |
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 140 | 71 | 8 | 0 | 99 | 44% |
+| **All** | 318 | 141 | 70 | 8 | 0 | 99 | 44% |
 
 ## W1
 
@@ -129,7 +129,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 |---|---|---:|---|---|---|---|
 | D03.W1 | D03 | 1218 | Add `owner_user_id` to `projects` (SpaceDO migration), backfill from `project_members.role='owner'` → `created |  | closed | local |
 | D03.W2 | D03 | 1221 | Owner authority guard |  | closed | local |
-| D03.W3 | D03 | 1223 | Retire `project_members` writes and `visibility` (keep columns read-only one release); remove `/projects/ |  | partial | member writes return 410, shell calls none; blocked: making existing public bots private is a destructive data change (needs owner authorization), ACL reads stay until then |
+| D03.W3 | D03 | 1223 | Retire `project_members` writes and `visibility` (keep columns read-only one release); remove `/projects/ |  | closed | member writes return 410, shell calls none, new public bots refused; 2026-12-25 (owner approved): existing public bots on staging are made private when their Space is next used, each recorded (retire-public-bots); the Space bot stays shared. Production unchanged (needs its own approval). |
 | D03.W4 | D03 | 1225 | Transfer offer/accept routes + UI |  | closed | routes, DO rules (7-day expiry 2026-12-23), bots-page UI; 2026-12-23 staging: offer and accept between two accounts, by API and by clicking in two browsers; offerer cannot accept, old owner cannot re-offer |
 | D03.W5 | D03 | 1226 | Pause state + banners + scheduler/channel hooks |  | closed |  | 2026-12-23: admission refuses, chat banner, schedules held and recorded once, owner channel says paused, and the owner's away message goes to a customer once per conversation per pause (bot page field; tested locally). Not sent on a real customer channel. |
 | D03.W6 | D03 | 1227 | Name validation, plan bot-count cap, idempotency key on create |  | closed | local 2026-12-23: 1-80 NFC names; 500 bots per owner per Space (Ruling: safety cap, plan tiers are a pricing decision); a repeated create by name returns the one bot (no separate idempotency key) |
