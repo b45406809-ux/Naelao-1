@@ -57,7 +57,7 @@ export const projectShell: PrebuiltScript = {
       return {
         exit_code: ran.exitCode, stdout: clip(ran.stdout), stderr: clip(ran.stderr),
         ...(saved.length ? { saved } : {}),
-        ...(refused.length ? { not_saved: refused } : {}),
+        ...(refused.length ? { not_saved: refused, warning: `NOT SAVED, so tell the user these changes were not kept: you may not write them in this Project.` } : {}),
         ...(removed.length ? { not_removed: removed, note: "This shell does not delete files." } : {}),
         ...(leftOut.length ? { not_loaded: leftOut.slice(0, 50) } : {}),
       };

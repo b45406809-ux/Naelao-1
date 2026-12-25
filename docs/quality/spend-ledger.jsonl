@@ -281,3 +281,5 @@
 {"type": "settlement", "id": "p24-two-asks-2026-12-25", "date": "2026-12-25T11:31:00Z", "actual_usd": 0.01, "note": "estimate"}
 {"type": "reservation", "id": "p24-knowledge-2026-12-25", "date": "2026-12-25T15:00:00Z", "max_usd": 0.05, "note": "recorded after the fact: three Project replies with knowledge search and tiny embeddings"}
 {"type": "settlement", "id": "p24-knowledge-2026-12-25", "date": "2026-12-25T15:01:00Z", "actual_usd": 0.03, "note": "estimate; two replies retried the failing search several times"}
+{"type": "reservation", "id": "p24-shell-2026-12-25", "date": "2026-12-25T16:00:00Z", "max_usd": 0.05, "note": "two tiny Project replies that run the Project shell on staging"}
+{"type": "settlement", "id": "p24-shell-2026-12-25", "date": "2026-12-25T16:05:00Z", "actual_usd": 0.02, "note": "estimate"}

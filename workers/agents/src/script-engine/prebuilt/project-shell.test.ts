@@ -55,6 +55,7 @@ describe("a Project's shell", () => {
     const { run, read } = context();
     const out = await run("echo x > new.txt; echo y >> notes.txt; rm notes.txt");
     expect(out.saved).toBeUndefined();
+    expect(out).toHaveProperty("warning");
     expect(read("new.txt")).toBeUndefined();
     expect(read("notes.txt")).toBe("apple\nbanana\n");
   });
