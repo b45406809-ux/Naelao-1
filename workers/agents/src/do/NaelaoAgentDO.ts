@@ -8937,6 +8937,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           && (delegation?.workerCapabilities === undefined || delegation.workerCapabilities.enabledPrebuilts.includes(name)))
       : config.scripts.prebuilt;
     if (isLeaf && delegation && this.env.TASK_BLACKBOARD_ENABLED === "true" && /^[a-f0-9]{64}:/.test(delegation.workerId) && !enabledPrebuilts.includes("task-blackboard")) enabledPrebuilts.push("task-blackboard");
+    // A Project reply carries its Project's task board, whatever the bot's own settings list.
+    if (engineEnv.projectTasks && !enabledPrebuilts.includes("project-tasks")) enabledPrebuilts.push("project-tasks");
     const fallbackRole: UniversalAgentRole = body.functionalRole ?? "worker";
     const manifest: UniversalAgentManifest = body.manifest
       ? { ...body.manifest, capabilities: { ...body.manifest.capabilities, enabledPrebuilts } }
