@@ -10,14 +10,14 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 |---|---:|---:|---:|---:|---:|---:|---:|
 | W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
 | W2 | 49 | 44 | 2 | 3 | 0 | 0 | 90% |
-| W3 | 32 | 24 | 8 | 0 | 0 | 0 | 75% |
+| W3 | 32 | 25 | 7 | 0 | 0 | 0 | 78% |
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
 | W6 | 54 | 14 | 9 | 1 | 0 | 30 | 26% |
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 142 | 69 | 8 | 0 | 99 | 45% |
+| **All** | 318 | 143 | 68 | 8 | 0 | 99 | 45% |
 
 ## W1
 
@@ -149,7 +149,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D04.W12 | D04 | 1441 | Rewrite `docs/research/collab-like-team-bots.md` Rulings that conflict with decisions 2/4/5 (Space plan pays a |  | closed | 2026-12-23: the research note now matches master spec §1.2 |
 | D10.8.1 | D10 | 4113 | Add `charge_micros`, `provider_cost_micros`, `price_status`, `payer_id`, `originator_user_id`, `chat_id` colum |  | closed | verified 2026-12-16: billing 165/165, agents D10 132/132 |
 | D10.8.4 | D10 | 4116 | Settle route writes `project_id`, `payer_id`; agents pass them |  | closed | settle attribution |
-| D10.8.6 | D10 | 4118 | Plan admission for automation runs |  | partial | 2026-12-21: reserve before dispatch + DO settles actual tokens; 2026-12-23: blackboard wakes now reserve before dispatch and settle actual tokens (they ran without a plan check); a scheduled run approved after a pause now takes a new hold first (refused: stays paused); 2026-12-25: resumed board wakes and budget-raise goals hold allowance first (system-run-resume-allowance); open: staging check |
+| D10.8.6 | D10 | 4118 | Plan admission for automation runs |  | closed | 2026-12-21: reserve before dispatch + DO settles actual tokens; 2026-12-23: blackboard wakes now reserve before dispatch and settle actual tokens (they ran without a plan check); a scheduled run approved after a pause now takes a new hold first (refused: stays paused); 2026-12-25: resumed board wakes and budget-raise goals hold allowance first (system-run-resume-allowance); open: staging check Staging 2026-12-25: a clock-fired run held its allowance before starting and settled it afterwards; it now counts against the schedule's owner. |
 | D10.8.10 | D10 | 4122 | `resolvePayer` + guest model/fallback + price/balance reply (with D04 groups) |  | partial | 2026-12-21: pure resolveChatPayer + 13 tests; wiring into index.ts blocked: spaces guest-authority must return the host bot owner, caller credit headroom and per-model estimate need a verified billing-core source, group pool awaits D04.W6/W7 2026-12-25: owner ruled the sender pays as usual, also when mentioning another person's bot, so wiring a different payer is not wanted. Guest model, fallback and the bot-chain limit are in the code. Open: the price-and-balance reply when the sender cannot afford a run, and its two-account staging check. |
 | P24.2 | P24 | 10162 | Registry and lifecycle |  | closed | 2026-12-23: P24.02 typing and P24.03 empty Project built and tested (p24-entity-type, p24-shared-project); Bot routes, lists and counts exclude shared rows. Ruling: ids derive from owner and key, so no key table. Staging check passed (create, retry, list, members, Bot route 404). Inventory: docs/research/shared-projects-inventory.md |
 | P24.3 | P24 | 10191 | Membership and authority |  | closed | 2026-12-24: agents runs take the run authority (P24.07); removal and preset changes checked. |

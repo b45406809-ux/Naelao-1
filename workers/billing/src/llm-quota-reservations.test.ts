@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createDOStorage } from "../../../tests/unit/helpers/sqlite-do-shim";
 import { llmReservationAdmission, quotaScope, type QuotaLimits } from "./quota.js";
+import { attributeScheduledRun } from "./index.js";
 
 describe("monthly LLM quota reservations", () => {
   it("admits against actual usage plus live holds across every configured window", () => {
@@ -125,5 +126,19 @@ describe("each product user has their own allowance", () => {
     storage.sql.exec("INSERT INTO usage_events(id,org_id,event_type,quantity,recorded_at,originator_user_id) VALUES('x','org-a','llm_tokens',9885,datetime('now'),'heavy')");
     expect(await fits("light", 10)).toBe(false);
     expect(await quotaScope(db, "org-b", "light")).toBeUndefined();
+  });
+});
+
+describe("a clock-fired scheduled run counts against the schedule's owner", () => {
+  it("names the owner only when nobody else is named", async () => {
+    const storage = createDOStorage();
+    storage.sql.exec("CREATE TABLE scheduled_jobs(id TEXT,tenant_id TEXT,owner_user_id TEXT); INSERT INTO scheduled_jobs VALUES('44167c3c-7871-485a-9dea-5d8bd7909926','org-a','owner')");
+    const db = { prepare: (sql: string) => ({ bind: (...values: unknown[]) => ({ first: async () => storage.sql.exec(sql, ...values).toArray()[0] ?? null }) }) } as unknown as D1Database;
+    const run_id = "scheduled-job:44167c3c-7871-485a-9dea-5d8bd7909926:499493";
+    const named = async (body: { run_id: string; originator_user_id?: string }, org = "org-a") => { await attributeScheduledRun(db, org, body); return body.originator_user_id; };
+    expect(await named({ run_id })).toBe("owner");
+    expect(await named({ run_id, originator_user_id: "asker" })).toBe("asker");
+    expect(await named({ run_id }, "org-b")).toBeUndefined();
+    expect(await named({ run_id: "chat-run" })).toBeUndefined();
   });
 });

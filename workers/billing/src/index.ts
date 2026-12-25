@@ -782,6 +782,7 @@ app.post("/billing/usage", async (c) => {
     || (body.service_identity_id !== undefined && (!/^scheduled_job:[A-Za-z0-9_-]{1,128}$/.test(body.service_identity_id)
       || typeof body.service_authorization_revision !== "string" || body.service_authorization_revision.length < 1
       || body.service_authorization_revision.length > 128))) return c.json({ error_code: "invalid_service_attribution" }, 400);
+  await attributeScheduledRun(c.env.PLATFORM_DB, orgId, body);
   const unpricedRecorded = body.cost_credits === undefined && body.charge_micros === undefined
     && body.provider_cost_micros === undefined && body.priced_in_settlement === undefined
     && UNPRICED_RECORDED_EVENT_TYPES.has(body.event_type);
@@ -1017,6 +1018,7 @@ app.post("/internal/decisions/reservations/reserve", async (c) => {
   const body = await c.req.json<{ reservation_id?: string; run_id?: string; space_id?: string; project_id?: string | null; model_id?: string; price_snapshot?: string; input_usd_per_token?: number; output_usd_per_token?: number; max_tokens?: number; max_credits?: number; payer_id?: string; originator_user_id?: string }>().catch(() => null);
   if (!orgId || !body?.reservation_id || !body.run_id || !body.space_id || !body.model_id || !body.price_snapshot || body.reservation_id.length > 200 || body.run_id.length > 128 || body.space_id.length > 160 || body.model_id.length > 160 || !Number.isFinite(Date.parse(body.price_snapshot)) || Date.now() - Date.parse(body.price_snapshot) < 0 || Date.now() - Date.parse(body.price_snapshot) > 15 * 60_000 || !Number.isFinite(body.input_usd_per_token) || (body.input_usd_per_token ?? -1) < 0 || !Number.isFinite(body.output_usd_per_token) || (body.output_usd_per_token ?? -1) < 0 || !Number.isSafeInteger(body.max_tokens) || (body.max_tokens ?? 0) < 1 || !Number.isSafeInteger(body.max_credits) || (body.max_credits ?? 0) < 1 || (body.max_credits ?? Infinity) > 10_000_000 || (body.payer_id !== undefined && body.payer_id !== orgId)
     || (body.originator_user_id !== undefined && (typeof body.originator_user_id !== "string" || !body.originator_user_id || body.originator_user_id.length > 160))) return c.json({ error_code: "bad_request" }, 400);
+  await attributeScheduledRun(c.env.PLATFORM_DB, orgId, body);
   const prior = await c.env.PLATFORM_DB.prepare("SELECT * FROM decision_call_reservations WHERE id=? AND org_id=?").bind(body.reservation_id, orgId).first<Record<string, unknown>>();
   if (prior) {
     const same = prior.run_id === body.run_id && prior.space_id === body.space_id && prior.project_id === (body.project_id ?? null) && prior.model_id === body.model_id && prior.price_snapshot === body.price_snapshot && prior.max_tokens === body.max_tokens && prior.max_credits === body.max_credits
@@ -1159,6 +1161,7 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
     || (body?.group_id !== undefined && (typeof body.group_id !== "string" || body.group_id.length < 1 || body.group_id.length > 160))
     || ((body?.bot_owner_id === undefined) !== (body?.group_id === undefined))
     || (body?.group_id !== undefined && body.payer_user_id === undefined)) return c.json({ error_code: "bad_request" }, 400);
+  await attributeScheduledRun(c.env.PLATFORM_DB, orgId, body!);
   const existing = await c.env.PLATFORM_DB.prepare("SELECT run_id,estimated_tokens,max_charge_micros,status,expires_at,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,project_id,chat_id,payer_id,originator_user_id,chain_id FROM llm_token_reservations WHERE id=? AND org_id=?").bind(id, orgId).first<{ run_id: string; estimated_tokens: number; max_charge_micros: number | null; status: string; expires_at: string; service_identity_id: string | null; service_authorization_revision: string | null; payer_user_id: string | null; bot_owner_id: string | null; group_id: string | null; project_id: string | null; chat_id: string | null; payer_id: string | null; originator_user_id: string | null; chain_id: string | null }>();
   if (existing?.status === "held" && Date.parse(existing.expires_at) <= Date.now()) return c.json({ error_code: "reservation_expired" }, 409);
   if (existing) return existing.run_id === runId && existing.estimated_tokens === tokens && existing.status === "held"
@@ -2316,6 +2319,16 @@ async function resolvePlanTier(db: D1Database, orgId: string): Promise<string> {
  *  is and, just as importantly, what it deliberately is not (not metered billing). Fails to
  *  `false` (the stricter, hard-gated default) on any read error, same posture as resolvePlanTier
  *  falling to "free" — an outage must never silently grant overage. */
+/** A scheduled run fired by the clock names no person. It counts against the schedule's owner. */
+export async function attributeScheduledRun(db: D1Database, orgId: string, body: { run_id?: unknown; originator_user_id?: string | undefined; user_id?: string | undefined }): Promise<void> {
+  if (body.originator_user_id || body.user_id || typeof body.run_id !== "string") return;
+  const job = /^scheduled-job:([0-9a-f-]{36}):/.exec(body.run_id)?.[1];
+  if (!job) return;
+  const row = await db.prepare("SELECT owner_user_id FROM scheduled_jobs WHERE id=? AND tenant_id=?").bind(job, orgId)
+    .first<{ owner_user_id: string | null }>().catch(() => null);
+  if (row?.owner_user_id) body.originator_user_id = row.owner_user_id;
+}
+
 async function resolveAllowOverage(db: D1Database, orgId: string): Promise<boolean> {
   try {
     const org = await db.prepare("SELECT allow_quota_overage FROM orgs WHERE id = ?").bind(orgId).first<{ allow_quota_overage: number }>();
