@@ -7763,19 +7763,39 @@ app.post("/spaces/:spaceId/group-conversion", async (c) => {
 // P24.04/05: membership of one shared Project. The acting person is always the signed-in caller.
 app.use("/spaces/:spaceId/shared-projects/*", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.use("/spaces/:spaceId/shared-projects/*", requireSpaceMembership({ GET: "member", POST: "member", PUT: "member" }));
+async function sharedProjectFiles(bucket: R2Bucket | undefined, prefixes: string[], path: string | null): Promise<Response> {
+  if (!bucket) return Response.json({ error_code: "unavailable" }, { status: 503 });
+  if (path !== null) {
+    const relative = decodeURIComponent(path).split("/").filter((part) => part && part !== "." && part !== "..").join("/");
+    for (const prefix of relative ? prefixes : []) {
+      const found = await bucket.get(prefix + relative);
+      if (found && found.customMetadata?.deleted !== "true") return readWorkspaceObject(found, relative);
+    }
+    return Response.json({ error_code: "not_found" }, { status: 404 });
+  }
+  const files: Array<{ path: string; size: number }> = [];
+  for (const prefix of prefixes) {
+    const list = await bucket.list({ prefix, limit: WORKSPACE_MAX_FILES });
+    for (const found of list.objects) {
+      if (!found.key.endsWith("/.keep") && found.customMetadata?.deleted !== "true") files.push({ path: found.key.slice(prefix.length), size: found.size });
+    }
+  }
+  return Response.json({ data: files.slice(0, WORKSPACE_MAX_FILES) }, { headers: { "cache-control": "no-store" } });
+}
 app.on(["GET", "POST", "PUT"], "/spaces/:spaceId/shared-projects/:projectId/:rest{.+}", async (c) => {
   const { spaceId, projectId, rest } = c.req.param();
   const identity = getCallerIdentity(c);
   const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
   if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
   const body: Record<string, unknown> | null = c.req.method === "GET" ? null : await c.req.json<Record<string, unknown>>().catch(() => ({}));
-  // A shared Project's files live here, not in the SpaceDO, and only its current members read them.
+  // A shared Project's bots write into its chat's workspace in R2; only current members read it here.
   if (c.req.method === "GET" && (rest === "files" || rest.startsWith("files/"))) {
     const member = await forwardToSpaceDO(await spaceDoStub(c.env, spaceId, tenantId),
       `/shared-projects/${encodeURIComponent(projectId)}/files-access?space_id=${encodeURIComponent(spaceId)}&actor_id=${encodeURIComponent(identity.userId)}`, "GET");
     if (!member.ok) return c.json({ error_code: "not_found" }, 404);
-    return rest === "files" ? listWorkspaceFilesResponse(c as never, tenantId, spaceId, projectId)
-      : readWorkspaceFileResponse(c as never, tenantId, spaceId, projectId, c.req.path.split(`/shared-projects/${encodeURIComponent(projectId)}/files/`)[1] ?? rest.slice("files/".length));
+    const { thread_ids: threads } = await member.json<{ thread_ids: string[] }>();
+    return sharedProjectFiles(c.env.SCRIPTS_R2, threads.map((thread) => `spaces/${spaceId}/groups/${thread}/workspace/`),
+      rest === "files" ? null : rest.slice("files/".length));
   }
   // A person is invited only if they belong to this Space.
   if (rest === "invitations" && body?.principal_type === "human" && (typeof body.principal_id !== "string"
@@ -8032,10 +8052,6 @@ app.get("/spaces/:spaceId/projects/:projectId/workspace/files", async (c) => {
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const access = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
   if (!access.ok) return new Response(access.body, { status: access.status, headers: { "content-type": "application/json" } });
-  return listWorkspaceFilesResponse(c, tenantId, spaceId, projectId);
-});
-/** The files of a Project the caller has already been let into. */
-async function listWorkspaceFilesResponse(c: Context<{ Bindings: Env }>, tenantId: string, spaceId: string, projectId: string): Promise<Response> {
   const dualRead = c.env.WORKSPACE_DUAL_READ_ENABLED === "true";
   const compat = await readWorkspaceCompat({ enabled: c.env.UNIFIED_WORKSPACE_ENABLED === "true" || dualRead, verificationOnly: dualRead && c.env.UNIFIED_WORKSPACE_ENABLED !== "true", enforcePolicy: true, agentsWorker: c.env.AGENTS_WORKER,
     platformSecret: c.env.PLATFORM_SECRET, tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" : "global" });
@@ -8071,7 +8087,7 @@ async function listWorkspaceFilesResponse(c: Context<{ Bindings: Env }>, tenantI
     cursor = list.truncated && files.length < WORKSPACE_MAX_FILES ? list.cursor : undefined;
   } while (cursor);
   return c.json({ data: files, count: files.length, truncated: files.length >= WORKSPACE_MAX_FILES });
-}
+});
 // GET one file — path is the rest after /workspace/files/. Text is returned inline; anything over
 // the byte cap or non-text is reported as too-large/binary (the UI offers a note, not the bytes).
 app.use("/spaces/:spaceId/projects/:projectId/workspace/files/*", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
@@ -8084,9 +8100,7 @@ app.get("/spaces/:spaceId/projects/:projectId/workspace/files/*", async (c) => {
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const access = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
   if (!access.ok) return new Response(access.body, { status: access.status, headers: { "content-type": "application/json" } });
-  return readWorkspaceFileResponse(c, tenantId, spaceId, projectId, c.req.path.split("/workspace/files/")[1] ?? "");
-});
-async function readWorkspaceFileResponse(c: Context<{ Bindings: Env }>, tenantId: string, spaceId: string, projectId: string, rest: string): Promise<Response> {
+  const rest = c.req.path.split("/workspace/files/")[1] ?? "";
   // Collapse any .. traversal server-side; the key must stay inside the project's own prefix.
   const relative = decodeURIComponent(rest).split("/").filter((seg) => seg && seg !== "." && seg !== "..").join("/");
   if (!relative) return c.json({ error_code: "bad_request", message: "file path required" }, 400);
@@ -8125,7 +8139,7 @@ async function readWorkspaceFileResponse(c: Context<{ Bindings: Env }>, tenantId
   const obj = await c.env.SCRIPTS_R2.get(prefix + relative);
   if (!obj || obj.customMetadata?.deleted === "true") return c.json({ error_code: "not_found", message: "File not found" }, 404);
   return readWorkspaceObject(obj, relative);
-}
+});
 
 // Existing-project import is an explicit admin action. The coordinator installs a durable
 // write barrier, verifies the legacy snapshot twice, initializes revision 1, and retains the

@@ -140,7 +140,9 @@ export function setLead(sql: Sql, spaceId: string, projectId: string, actorId: s
 
 /** 200 only for a current human member: an invitation alone opens nothing. */
 export function memberOnly(sql: Sql, spaceId: string, projectId: string, actorId: string): SharedResult {
-  return project(sql, spaceId, projectId) && humanRole(sql, projectId, actorId) ? { status: 200, body: {} } : notFound();
+  if (!project(sql, spaceId, projectId) || !humanRole(sql, projectId, actorId)) return notFound();
+  const threads = queryAll<{ id: string }>(sql, "SELECT id FROM threads WHERE project_id = ? AND space_id = ? ORDER BY updated_at DESC LIMIT 20", projectId, spaceId);
+  return { status: 200, body: { thread_ids: threads.map((thread) => thread.id) } };
 }
 
 /** The bot whose daily spending limit covers other people's bots here, while everything it was switched on with still holds. */

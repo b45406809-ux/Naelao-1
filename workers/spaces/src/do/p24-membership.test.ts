@@ -172,6 +172,7 @@ describe("P24.09e shared Project files", () => {
     const id = await create();
     const look = async (actor: string) => (await call(actor, `${id}/files-access`)).status;
     expect(await look("alex")).toBe(200);
+    expect((await call("alex", `${id}/files-access`)).body.thread_ids).toHaveLength(1);
     const invited = await call("alex", `${id}/invitations`, { principal_type: "human", principal_id: "sam" });
     expect(await look("sam")).toBe(404);
     await call("sam", `${id}/memberships/${invited.body.id}/accept`, { revision: 1 });
