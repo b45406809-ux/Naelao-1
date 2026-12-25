@@ -15,6 +15,7 @@ import { applyMigrations, execute, queryAll, queryOne, validateMigrationSequence
 import { AUDIT_LIST_DEFAULT, AUDIT_LIST_MAX, getLimits as getWorkerLimits, getUserPreferences as getWorkerUserPreferences, listAudit as listWorkerPreferenceAudit, putLimits as putWorkerLimits, putUserPreferences as putWorkerUserPreferences, validateLimitsBody, validateUserPreferencesBody } from "./worker-preferences-store.js";
 import { clearProjectMemoryHold, getProjectMemoryHold, backfillLegacyDeletionTombstones, hasPendingProjectMemoryTombstones, markProjectDeleted, PROJECT_MEMORY_RETENTION_DAYS, setProjectMemoryHold, sweepDeletedProjectMemory } from "./project-memory-retention.js";
 import { addTask, listTasks, setTaskDone } from "./shared-project-tasks.js";
+import { BOT_ACCESS_MIRROR_TABLE, mirrorBotAccess } from "./bot-access-mirror.js";
 import { retirePublicBots } from "./retire-public-bots.js";
 import { sharedProjectsPaused } from "./shared-project-switches.js";
 import { cancelSharedDeletion, deleteSharedProject, eraseSharedProject, isSharedProject } from "./shared-project-deletion.js";
@@ -4442,6 +4443,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (this.initialized) return;
     validateMigrationSequence(MIGRATIONS);
     applyMigrations(this.ctx.storage as never, MIGRATIONS);
+    execute(this.ctx.storage.sql as never, BOT_ACCESS_MIRROR_TABLE);
     if (this.env.RETIRE_PUBLIC_BOTS === "true") {
       const made = this.ctx.storage.transactionSync(() => retirePublicBots(this.ctx.storage.sql as never, Date.now()));
       if (made.length) console.log(`[retire-public-bots] made_private=${made.join(",")}`);
@@ -6898,6 +6900,23 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   }
 
   override async fetch(request: Request): Promise<Response> {
+    const response = await this.dispatch(request);
+    await this.mirrorAccess();
+    return response;
+  }
+
+  private accessMirror: Promise<void> = Promise.resolve();
+
+  /** Keeps D1's copy of bot ownership current. One at a time, so an older answer is never written after a newer one. */
+  private mirrorAccess(): Promise<void> {
+    const db = this.env.PLATFORM_DB;
+    if (!db || !this.initialized) return Promise.resolve();
+    this.accessMirror = this.accessMirror.then(() => mirrorBotAccess(this.ctx.storage.sql as never, db))
+      .catch((error) => console.error("[bot-access] not copied:", error instanceof Error ? error.message : String(error)));
+    return this.accessMirror;
+  }
+
+  private async dispatch(request: Request): Promise<Response> {
     if (request.body && request.method !== "GET" && request.method !== "HEAD") {
       try {
         const url = new URL(request.url);
@@ -13726,6 +13745,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (more) await this.armProjectMemoryAlarm(Date.now() + 60_000);
     else if (hasPendingProjectMemoryTombstones(sql) || hasPendingBotErasures(sql)) await this.armProjectMemoryAlarm(Date.now() + 86_400_000);
     await this.armScheduleAlarm();
+    await this.mirrorAccess();
   }
 
   /** D03.M2.5: one bounded step of file erasure for each bot deleted more than 30 days ago. True when more is waiting. */
