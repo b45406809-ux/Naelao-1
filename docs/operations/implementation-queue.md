@@ -1,5 +1,7 @@
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
+
+**W3 checkpoint (2026-12-25):** 27/32 closed. Closed since the last checkpoint: D10.8.10, D03.W8. Fixed: Project bots add board tasks; a phone Project menu opens its own panels; a Project canvas offers only Files, Tasks, Schedules. Left: P24.4 (project computer, browser profiles, business connections), P24.6 (Workflows, Knowledge, Settings tabs), P24.8 (production order, owner-gated), P24.9 (live five-client run, second organisation, capacity queuing), D04.W9 (spec T2 wants at most 400 DOM nodes; content-visibility ruling keeps all loaded rows in the DOM).
 > **NOTICE — owner to-do when the waves are done (owner ruling 2026-12-22).** Staging runs on broad credentials until then. Before any production rollout, make one narrow token per job and swap it in: (1) Cloudflare token with only Account Analytics: Read, as GitHub secret `CF_ANALYTICS_API_TOKEN`, used by the `workflows` worker instead of the account-wide `CF_API_TOKEN` (D14-18, `.github/workflows/deploy.yml` secret sync; overwrite the copy already on `naelao-workflows-staging`); (2) add every other scoped token or OAuth client found while closing later waves to this list.
 
 | Wave | Leaves | Closed | Partial | Blocked | Verify | Open | % closed |
