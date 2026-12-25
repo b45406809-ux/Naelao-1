@@ -10,14 +10,14 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 |---|---:|---:|---:|---:|---:|---:|---:|
 | W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
 | W2 | 49 | 44 | 2 | 3 | 0 | 0 | 90% |
-| W3 | 32 | 27 | 5 | 0 | 0 | 0 | 84% |
+| W3 | 32 | 28 | 4 | 0 | 0 | 0 | 88% |
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
 | W6 | 54 | 14 | 9 | 1 | 0 | 30 | 26% |
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 145 | 66 | 8 | 0 | 99 | 46% |
+| **All** | 318 | 146 | 65 | 8 | 0 | 99 | 46% |
 
 ## W1
 
@@ -143,7 +143,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D04.W6 | D04 | 1433 | Group host + guest presets + invite/accept + effective-access function at the action gate |  | closed | staging check 2026-12-24: a read_only guest bot answered and its write was refused. |
 | D04.W7 | D04 | 1435 | Caller-pays admission (with D10) |  | closed | Ruling (owner, 2026-12-24): mentioning another person's bot changes nothing about payment; the sender is charged as in any bot chat. No per-person wallet is added. Shared-project replies reserve against the sender (payer_user_id) on the account balance (shared-reply.test). |
 | D04.W8 | D04 | 1437 | Bot→bot chain caps and originator billing |  | closed | 2026-12-23: chains stop at depth 3 and 10 replies, reservations carry originator_user_id (group-mention-run tests); the chat now says when the limit is hit. Ruling: 10 replies (M3.5), not the proposed 5 in §1.2 — one number is tested — cheap to lower |
-| D04.W9 | D04 | 1438 | Transcript cursor paging + virtualized list in `Chat.tsx` |  | partial | 2026-12-23: earlier messages load by cursor (tested). A 100,000-message chat pages back without gaps (tested); rows older than the newest 30 are not laid out until scrolled to. Ruling: browser-native content-visibility, not a windowed list — no new dependency; cost if wrong: memory still grows with loaded pages. Open: the new-UI chat checked by eye with a long history  Checked by eye on staging 2026-12-23: a 150-message chat opens at the newest and scrolls back to the first. That check found every chat page crashing since 8d7d826aa (hook below an early return); fixed in 4be1d04d1 with tests/unit/shell-hook-order.test.ts, and re-checked on staging. |
+| D04.W9 | D04 | 1438 | Transcript cursor paging + virtualized list in `Chat.tsx` |  | closed | 2026-12-23: earlier messages load by cursor (tested). A 100,000-message chat pages back without gaps (tested); rows older than the newest 30 are not laid out until scrolled to. Ruling: browser-native content-visibility, not a windowed list — no new dependency; cost if wrong: memory still grows with loaded pages. Open: the new-UI chat checked by eye with a long history  Checked by eye on staging 2026-12-23: a 150-message chat opens at the newest and scrolls back to the first. That check found every chat page crashing since 8d7d826aa (hook below an early return); fixed in 4be1d04d1 with tests/unit/shell-hook-order.test.ts, and re-checked on staging. 2026-12-25: the new chat keeps a sliding window of 24 rows (replaces the content-visibility ruling). Staging, 160 simple messages, desktop and Pixel 5: at most 342 elements in the list, opens at the newest, scrolls to the first and back with no jumps. Messages with large widgets or tables can still exceed 400. |
 | D04.W10 | D04 | 1439 | Group live delivery via ws-gateway subscription per thread |  | closed |  | 2026-12-23: live on staging. Router `/v1/realtime` forwards a receive-only socket; group messages are announced to their participants only; the chat re-reads on the event and every 15 s. Checked with a real group: event about 1 s after posting, a foreign origin refused. Not checked in a browser by eye. The canvas socket is unchanged and still does not connect. |
 | D04.W11 | D04 | 1440 | Group roster caching in SpaceDO thread read; drop N+1 in `resolveThreadGroup` |  | closed | 2026-12-23: bot groups read the roster with the thread (tested: one read, no per-member lookups); legacy groups read members in parallel |
 | D04.W12 | D04 | 1441 | Rewrite `docs/research/collab-like-team-bots.md` Rulings that conflict with decisions 2/4/5 (Space plan pays a |  | closed | 2026-12-23: the research note now matches master spec §1.2 |
