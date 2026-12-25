@@ -1275,6 +1275,11 @@ D04.W9 is built (cursor paging and `content-visibility` rows; a DOM node count t
 Already built (listed as open before): D03.W7 copy lint, D03.W8 bot delete and restore, P24.18 archive/restore.
 Blocked: D03.W3, making existing public bots private needs owner approval (changes existing data).
 
+**2026-12-25.** Fixed and live-checked: the browser helper had no shell and could only ask a question (now opens pages, no
+question cards); shared Project files are listed and opened by members only. Leaf ledger W3 reconciled: 20 of 32 closed,
+12 partial. Exact next actions: P24.14 Tasks tab on the Project page; P24.09c tools and P24.09b computer for Projects;
+D10.8.6 budget-raise and board-wake holds; D03.W7 bot page split; D03.W8 erasure run against real R2; P24.20 live run.
+
 ## Paused task — QA plan and D-048 provider reasoning metadata fix
 
 The bots/groups plan implementation is complete and staging-deployed. Host-funded group-pool and cross-owner billing acceptance is blocked on an authorized second staging owner and natural quota; P7.2.3 has the same identity gate. P7.3.2's historical 500 correlation is blocked on authenticated builder access or request-correlated read-only staging logs; no auth bypass or extra account. See `docs/quality/benchmarks/evidence/p732-space-read-correlation-2026-12-05.json`.
