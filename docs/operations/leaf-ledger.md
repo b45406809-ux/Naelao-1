@@ -10,14 +10,14 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 |---|---:|---:|---:|---:|---:|---:|---:|
 | W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
 | W2 | 49 | 44 | 2 | 3 | 0 | 0 | 90% |
-| W3 | 32 | 23 | 9 | 0 | 0 | 0 | 72% |
+| W3 | 32 | 24 | 8 | 0 | 0 | 0 | 75% |
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
 | W6 | 54 | 14 | 9 | 1 | 0 | 30 | 26% |
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 141 | 70 | 8 | 0 | 99 | 44% |
+| **All** | 318 | 142 | 69 | 8 | 0 | 99 | 45% |
 
 ## W1
 
@@ -133,7 +133,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D03.W4 | D03 | 1225 | Transfer offer/accept routes + UI |  | closed | routes, DO rules (7-day expiry 2026-12-23), bots-page UI; 2026-12-23 staging: offer and accept between two accounts, by API and by clicking in two browsers; offerer cannot accept, old owner cannot re-offer |
 | D03.W5 | D03 | 1226 | Pause state + banners + scheduler/channel hooks |  | closed |  | 2026-12-23: admission refuses, chat banner, schedules held and recorded once, owner channel says paused, and the owner's away message goes to a customer once per conversation per pause (bot page field; tested locally). Not sent on a real customer channel. |
 | D03.W6 | D03 | 1227 | Name validation, plan bot-count cap, idempotency key on create |  | closed | local 2026-12-23: 1-80 NFC names; 500 bots per owner per Space (Ruling: safety cap, plan tiers are a pricing decision); a repeated create by name returns the one bot (no separate idempotency key) |
-| D03.W7 | D03 | 1228 | Bot page split + copy lint ("project" → "bot") |  | partial | copy lint passes with an empty baseline; open: split the 2,354-line bot page; Lighthouse on staging | copy lint passes with an empty baseline; 2026-12-25: Knowledge panel split out (page 2,354 to 1,295 lines), checked on staging for an own bot; another person's bot now opens. Open: Lighthouse on staging. 
+| D03.W7 | D03 | 1228 | Bot page split + copy lint ("project" → "bot") |  | closed | copy lint passes with an empty baseline; open: split the 2,354-line bot page; Lighthouse on staging | copy lint passes with an empty baseline; 2026-12-25: Knowledge panel split out (page 2,354 to 1,295 lines); Lighthouse mobile performance on staging, signed in: 87 first run, 98 and 98 after (target 80). |
 | D03.W8 | D03 | 1229 | Delete with 30-day soft delete + erasure verification job |  | partial |  | 2026-12-23: typing the bot name deletes it with 30 days to restore (Delete on the bot page, Recently deleted on Bots); files are erased page by page after that by the Space daily timer. Memory follows its own 30-day sweep. At erasure the schedules, connector links and the owner's own chats go too (customer and group chats stay). A 50,000-file job test leaves no stored object of the bot (in-memory storage, so size in GB is not exercised). Open: that run against real R2; the older immediate-erase request still exists (no screen calls it). |
 | D04.W1 | D04 | 1421 | Fail-closed `createThread` default (owner/private) + T0 tests A-D04-M1.2-1 |  | closed | 2026-12-23: untiered threads are owner-private (thread-chat-kind tests); shell reads chat kinds |
 | D04.W2 | D04 | 1423 | Delete `workers/threads` (worker, wrangler, tests, catalog row; close D-035 part) |  | closed | 2026-12-23: worker, deploy entries, resource map and tests removed. The already-deployed naelao-threads scripts stay in Cloudflare until the owner asks to delete them |
