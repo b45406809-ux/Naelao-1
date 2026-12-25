@@ -1,6 +1,8 @@
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 
+**W3 blockers (2026-12-25, 28/32):** Blocked: enable shared Projects in production (P24.19 order, search metadata indexes in the runbook) — resume on the owner's go-ahead. Blocked: P24.09c business connections — resume when the owner names a service and supplies a test account through the secure form. Waiting on a decision: per-Project browser logins and containers (09b) in W3 or a later wave (containers add running cost).
+
 **W3 checkpoint (2026-12-25, later):** 28/32 closed. Done since: D04.W9, P24.09d Project knowledge, P24.09e delivery check, knowledge search fixed (runbook has the production index step). Open: P24.4 (09b computer and browser, 09c business connections, visible queuing), P24.6 (other tabs), P24.8 (production order, owner-gated), P24.9 (steps that need 09b/09c, queuing).
 09b first step done and checked on staging: `project.shell` (`script-engine/prebuilt/project-shell.ts`), an in-memory shell over up to 100 files / 4 MB of the Project's files, no network or platform commands, saves through the checked write. It deletes nothing. Ruling: a separate tool instead of the bot's Bash — Bash admits inner commands by role, not by the Project reply's limits — cost if wrong: two shells to maintain. Next: browser profiles and containers, keyed by the Project id, never the bot's. 09c needs real business accounts (owner).
 
