@@ -57,3 +57,17 @@ describe("P24.18 deleting a shared Project", () => {
     expect(queryAll<{ name: string }>(storage.sql as never, "SELECT name FROM projects WHERE id = ?", kept.id)).toEqual([{ name: "Kept" }]);
   });
 });
+
+describe("P24.18 archiving", () => {
+  it("takes the open chat and files from members, not from the owner", async () => {
+    const { space, call, at, doomed } = await setup();
+    await call("/sessions", { id: "sess", space_id: "s1", tenant_id: "t", end_user_id: "alex", thread_id: doomed.thread_id });
+    const invited = (await call(`/shared-projects/${doomed.id}/invitations?space_id=s1&actor_id=alex`, { principal_type: "human", principal_id: "sam" })).body;
+    await call(`/shared-projects/${doomed.id}/memberships/${invited.id}/accept?space_id=s1&actor_id=sam`, { revision: 1 });
+    const read = async (who: string) => (await space.fetch(new Request("https://space/sessions/sess/messages", { headers: { "x-naelao-user-id": who } }))).status;
+    expect([await read("sam"), await read("alex")]).toEqual([200, 200]);
+    await at(doomed.id, "archive");
+    expect([await read("sam"), await read("alex")]).toEqual([404, 200]);
+    expect((await space.fetch(new Request(`https://space/shared-projects/${doomed.id}/files-access?space_id=s1&actor_id=sam`))).status).toBe(404);
+  });
+});

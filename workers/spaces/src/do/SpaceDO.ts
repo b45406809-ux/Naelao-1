@@ -14,6 +14,7 @@ import { SESSION_ACTIVITY_MIGRATION_SQL, SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQ
 import { applyMigrations, execute, queryAll, queryOne, validateMigrationSequence } from "@naelao/db";
 import { AUDIT_LIST_DEFAULT, AUDIT_LIST_MAX, getLimits as getWorkerLimits, getUserPreferences as getWorkerUserPreferences, listAudit as listWorkerPreferenceAudit, putLimits as putWorkerLimits, putUserPreferences as putWorkerUserPreferences, validateLimitsBody, validateUserPreferencesBody } from "./worker-preferences-store.js";
 import { clearProjectMemoryHold, getProjectMemoryHold, backfillLegacyDeletionTombstones, hasPendingProjectMemoryTombstones, markProjectDeleted, PROJECT_MEMORY_RETENTION_DAYS, setProjectMemoryHold, sweepDeletedProjectMemory } from "./project-memory-retention.js";
+import { sharedProjectsPaused } from "./shared-project-switches.js";
 import { cancelSharedDeletion, deleteSharedProject, eraseSharedProject, isSharedProject } from "./shared-project-deletion.js";
 import { dueBotErasures, eraseBotRecords, hasPendingBotErasures, listRestorableBots, recordErasureStep, restoreDeletedBot, scheduleBotErasure } from "./bot-deletion.js";
 import type { Migration } from "@naelao/db";
@@ -4284,6 +4285,8 @@ export interface SpaceDOEnv {
   DATA_JURISDICTION?: "eu";
   /** D9: delete memory of Projects deleted 30+ days ago. Only the exact string "true" enables it. */
   PROJECT_MEMORY_RETENTION_ENABLED?: string;
+  /** P24.19: comma list of `creation`, `execution` or `conversion`, each for every Space or as `name:space_id`. */
+  SHARED_PROJECTS_PAUSED?: string;
   PLATFORM_DB?: D1Database;
   /** Optional stable, separately managed key for archive encryption. Keep stable across deploys. */
   SPACE_ARCHIVE_KEY?: string;
@@ -6932,7 +6935,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (member && queryOne(this.ctx.storage.sql as never,
       `SELECT 1 AS found FROM threads t JOIN projects p ON p.id = t.project_id AND p.entity_type = 'shared_project'
         JOIN shared_project_memberships m ON m.project_id = p.id AND m.principal_type = 'human' AND m.principal_id = ? AND m.status = 'active'
-        WHERE t.session_id = ?`, member, sessionOwnerMatch![1]!)) {
+        WHERE t.session_id = ? AND (p.status != 'archived' OR m.role = 'owner')`, member, sessionOwnerMatch![1]!)) {
       if (method === "DELETE") return Response.json({ error_code: "shared_chat_history_kept" }, { status: 403 });
       if (method === "POST" && url.pathname.endsWith("/messages")) {
         const limit = this.checkUserRateLimit(member);
@@ -7552,7 +7555,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const platformReply = request.method === "POST" && url.pathname.endsWith("/messages")
         && !request.headers.has("x-naelao-user-id") && !request.headers.has("x-naelao-role");
       if (sharedThread && !platformReply && !queryOne(this.ctx.storage.sql as never,
-        "SELECT 1 AS member FROM shared_project_memberships WHERE project_id = ? AND principal_type = 'human' AND principal_id = ? AND status = 'active'",
+        // P24.18: archiving takes an open chat away from everyone but its owner.
+        `SELECT 1 AS member FROM shared_project_memberships m JOIN projects p ON p.id = m.project_id
+          WHERE m.project_id = ? AND m.principal_type = 'human' AND m.principal_id = ? AND m.status = 'active' AND (p.status != 'archived' OR m.role = 'owner')`,
         sharedThread.project_id, request.headers.get("x-naelao-user-id") ?? "")) {
         return Response.json({ error_code: "not_found" }, { status: 404 });
       }
@@ -10630,6 +10635,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   private async handleGroupConversion(request: Request): Promise<Response> {
     const body = await request.json<{ space_id?: string; thread_id?: string; actor_id?: string; manages_space?: boolean }>().catch(() => ({} as Record<string, never>));
     if (!body.space_id || !body.thread_id || !body.actor_id) return Response.json({ error_code: "invalid_request" }, { status: 400 });
+    if (sharedProjectsPaused(this.env.SHARED_PROJECTS_PAUSED, "conversion", body.space_id)) return Response.json({ error_code: "paused" }, { status: 503 });
     const sql = this.ctx.storage.sql as never;
     const result = this.ctx.storage.transactionSync(() => convertGroup(sql, body.space_id!, body.thread_id!, body.actor_id!, body.manages_space === true));
     return Response.json(result.body, { status: result.status });
@@ -10639,6 +10645,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const body = await request.json<{ space_id?: string; title?: string; idempotency_key?: string; created_by?: string }>()
       .catch(() => ({} as { space_id?: string; title?: string; idempotency_key?: string; created_by?: string }));
     const spaceId = body.space_id ?? "", owner = body.created_by ?? "";
+    if (sharedProjectsPaused(this.env.SHARED_PROJECTS_PAUSED, "creation", spaceId)) return Response.json({ error_code: "paused" }, { status: 503 });
     const title = typeof body.title === "string" ? body.title.trim() : "";
     const key = body.idempotency_key ?? "";
     if (!spaceId || !owner || !title || title.length > 120 || typeof key !== "string" || !key || key.length > 128) {
@@ -10670,6 +10677,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const spaceId = params.get("space_id") ?? "", actorId = params.get("actor_id") ?? "";
     const sql = this.ctx.storage.sql as never;
     if (!spaceId || !actorId) return Response.json({ error_code: "not_found" }, { status: 404 });
+    if (path === "run-authority" && sharedProjectsPaused(this.env.SHARED_PROJECTS_PAUSED, "execution", spaceId)) return Response.json({ error_code: "paused" }, { status: 503 });
     const result = this.ctx.storage.transactionSync((): SharedResult | null => {
       if (path === "members" && request.method === "GET") return listMembers(sql, spaceId, projectId, actorId);
       if (path === "archive" && request.method === "POST") return setArchived(sql, spaceId, projectId, actorId, true);
@@ -10720,6 +10728,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const sql = this.ctx.storage.sql as never;
     if (!this.env.AGENTS_WORKER) return;
     for (const due of claimDueSchedules(sql, Date.now(), 3)) {
+      if (sharedProjectsPaused(this.env.SHARED_PROJECTS_PAUSED, "execution", due.space_id)) { pauseSchedule(sql, due.id, "execution_paused"); continue; }
       try {
         const authority = resolveRunAuthority(sql, due.space_id, due.project_id, due.created_by, due.bot_id, due.thread_id);
         if (authority.status !== 200) { pauseSchedule(sql, due.id, String(authority.body.error_code)); continue; }

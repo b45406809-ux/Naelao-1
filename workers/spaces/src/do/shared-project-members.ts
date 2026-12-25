@@ -140,7 +140,8 @@ export function setLead(sql: Sql, spaceId: string, projectId: string, actorId: s
 
 /** 200 only for a current human member: an invitation alone opens nothing. */
 export function memberOnly(sql: Sql, spaceId: string, projectId: string, actorId: string): SharedResult {
-  if (!project(sql, spaceId, projectId) || !humanRole(sql, projectId, actorId)) return notFound();
+  const role = project(sql, spaceId, projectId) ? humanRole(sql, projectId, actorId) : null;
+  if (!role || role !== "owner" && queryOne(sql, "SELECT 1 AS gone FROM projects WHERE id = ? AND status = 'archived'", projectId)) return notFound();
   const threads = queryAll<{ id: string }>(sql, "SELECT id FROM threads WHERE project_id = ? AND space_id = ? ORDER BY updated_at DESC LIMIT 20", projectId, spaceId);
   return { status: 200, body: { thread_ids: threads.map((thread) => thread.id) } };
 }
