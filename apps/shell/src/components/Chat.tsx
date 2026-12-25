@@ -132,6 +132,7 @@ import { LiveProjectAvatar } from "./live/LivePage";
 import { LiveHeaderModelPicker } from "./chat/LiveHeaderModelPicker";
 import { PersistedActivitySequence } from "./chat/PersistedActivitySequence";
 import { ChatMessageList } from "./chat/ChatMessageList";
+import { useRowWindow } from "@/lib/row-window";
 import { ChatComposerFrame } from "./chat/ChatComposerFrame";
 import { GroupMemberBar } from "./chat/GroupMemberBar";
 import { authorLabel, hideReplyMarks, consultThreadSummary, messagePreview, providerForModel } from "./chat/chat-message-helpers";
@@ -880,9 +881,11 @@ export function Chat({
   // mid-turn permission prompt.
   const resumeOriginRef = React.useRef<Map<string, string>>(new Map());
 
+  // Only a new newest message moves to the end; loading earlier ones leaves the person where they are.
+  const latestMessage = messages[messages.length - 1];
   React.useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, streamingContent]);
+  }, [latestMessage, streamingContent]);
 
   // Like Claude's own "new chat" — no session is minted just from landing here. A cached session
   // id (an earlier message already sent in this browser tab) resumes its history; otherwise the
@@ -1744,6 +1747,7 @@ export function Chat({
   // D04.M2.2: a full first page may have older messages behind it.
   const [historyStart, setHistoryStart] = React.useState<string | null>(null);
   const [loadingEarlier, setLoadingEarlier] = React.useState(false);
+  const liveWindow = useRowWindow(liveListRef, messages[messages.length - 1]?.id ?? "");
   if (initializing) {
     return (
       <div className="home-view">
@@ -2078,13 +2082,23 @@ export function Chat({
       <button type="button" className="lpc-iconbtn" onClick={() => setPanelOpen((open) => !open)} aria-expanded={panelOpen}>All tools</button>
     </LiveChatHeader>
   );
+  const shownRows = liveWindow.slice(liveRows);
+  const showMessage = (id: string) => {
+    const scroll = () => document.getElementById(`message-point-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (document.getElementById(`message-point-${id}`)) return void scroll();
+    // It is outside the window: slide there, then scroll once it is on the page.
+    const index = liveRows.findIndex((row) => (row as React.ReactElement).key === id);
+    if (index < 0) return;
+    liveWindow.reveal(index);
+    requestAnimationFrame(() => requestAnimationFrame(scroll));
+  };
   const liveView = (
     <>
       <div role="status" aria-live="polite" data-testid="chat-reply-announcer" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>{replyAnnouncement}</div>
       <ChatMessageList ref={liveListRef}>
-        {earlierButton}
+        {shownRows.atStart && earlierButton}
         {projectId && <ProjectPullRequestPanel spaceId={spaceId} projectId={projectId} session={session} />}
-        {liveRows}
+        {shownRows.rows}
         {isLoading && streamingContent && (
           <LiveMessageRow side="bot" author={liveLeadBot} tint={liveLeadBot.rgb} below={liveActivity.length > 0 ? <LiveSteps label="Steps so far"><ActivitySequence steps={liveActivity} animate live /></LiveSteps> : undefined}>
             <span className="lpc-streaming"><RevealText text={streamingContent} animate markdown onAction={handleWidgetAction} /></span>
@@ -2946,7 +2960,7 @@ export function Chat({
                     key={message.id}
                     type="button"
                     className="workspace-message-link"
-                    onClick={() => document.getElementById(`message-point-${message.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}
+                    onClick={() => showMessage(message.id)}
                   >
                     <span className={`workspace-message-dot ${message.role === "user" ? "user" : "assistant"}`} aria-hidden />
                     <span><strong>{message.role === "user" ? "You" : "Assistant"}</strong><small>{index + 1}</small><span>{messagePreview(message)}</span></span>
