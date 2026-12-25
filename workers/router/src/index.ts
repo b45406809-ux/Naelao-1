@@ -934,7 +934,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/group-conversion-preview$/,
   /^\/spaces\/([^/]+)\/group-conversion$/,
   // P24.07: a bot's reply. Agents asks Spaces whether this member may, before anything is read or charged.
-  /^\/spaces\/([^/]+)\/shared-projects\/[^/]+\/reply$/,
+  /^\/spaces\/([^/]+)\/shared-projects\/[^/]+\/reply(?:\/stop)?$/,
   /^\/spaces\/([^/]+)\/shared-projects(?:\/[^/]+\/(?:members|invitations|lead|funding|archive|restore|deletion|tasks(?:\/[^/]+\/(?:done|reopen))?|files(?:\/.+)?|schedules(?:\/[^/]+\/(?:pause|resume|delete))?|memberships\/[^/]+\/(?:accept|decline|remove|preset|offer-ownership|accept-ownership)))?$/,
   // The Project Bot review card panel is member-visible; Spaces rechecks current Space membership
   // before reading the SpaceDO cards, and the card list is scoped to the requested project.
@@ -1841,6 +1841,9 @@ api.post("/spaces/:spaceId/ws-ticket", async (c) => {
 });
 // P24.07: a bot's reply in a shared Project is written by the Agents worker.
 api.post("/spaces/:spaceId/shared-projects/:projectId/reply", async (c) =>
+  proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
+);
+api.post("/spaces/:spaceId/shared-projects/:projectId/reply/stop", async (c) =>
   proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
 );
 api.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
