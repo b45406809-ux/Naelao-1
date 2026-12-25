@@ -632,7 +632,14 @@ export class ScriptToolSurface {
    *  own run carries the Project's authority, so a helper could not start them (P24.10). */
   private plannerAllows(name: string): boolean {
     return !this.plannerScope || isPlannerOperationAllowed(this.plannerScope, name)
-      || this.env.sharedProjectWorkflows === true && (name === "workflow.run" || name === "workflow.extensions");
+      || this.env.sharedProjectWorkflows === true && (name === "workflow.run" || name === "workflow.extensions")
+      || this.allowsProjectBoard(name);
+  }
+
+  /** A Project reply reads its board; a bot the Project lets write may also change it. */
+  private allowsProjectBoard(name: string): boolean {
+    if (!this.env.projectTasks) return false;
+    return name === "project.tasks" || Boolean(this.env.groupGuestFileAccess) && (name === "project.add_task" || name === "project.finish_task");
   }
 
   private isPlannerVisible(name: string): boolean {
@@ -641,6 +648,8 @@ export class ScriptToolSurface {
     // capabilities/resources that the acting user cannot exercise.
     if (this.env.effectiveRole === "viewer" && !this.isViewerOperationDiscoverable(name)) return false;
     const approvedGroupConnector = this.env.groupGuestOwnerApprovalRequired === true && name === "mcp.call";
+    // The task board exists only inside a shared Project's chat.
+    if (!this.env.projectTasks && (name === "project.tasks" || name === "project.add_task" || name === "project.finish_task")) return false;
     if (!this.plannerScope) return true;
     // A persistent planner sees the stable Bash/REPL surface. Coordination remains executable
     // only after virtual-cli has parsed an explicit `naelao ...` command into a typed dispatch.
@@ -670,6 +679,7 @@ export class ScriptToolSurface {
       if (this.env.sharedProjectMemory && name === "code.execute_python") return true;
       // P24.10: the bot's owner may start that bot's installed workflows from a Project chat.
       if (this.env.sharedProjectWorkflows && (name === "workflow.run" || name === "workflow.extensions")) return true;
+      if (this.allowsProjectBoard(name)) return true;
       return GROUP_MEMBER_READ_ONLY_OPERATIONS.has(name) || (Boolean(this.env.groupGuestFileAccess) && (name === "Write" || (name === "Edit" && this.env.groupGuestFileAccess !== "shared_files_add_only")));
     }
     if (isReadSafeOperation(name)) return true;

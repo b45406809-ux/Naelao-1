@@ -8790,6 +8790,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
     if (sharedRun && body.sharedProject && this.env.SPACES_WORKER) {
       engineEnv.sharedProjectMemory = true;
+      const boardUrl = `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/shared-projects/${encodeURIComponent(body.sharedProject.project_id)}/tasks`;
+      engineEnv.projectTasks = async (call) => {
+        const headers = { ...await this.internalHeaders(tenantId, { "content-type": "application/json" }), "x-naelao-user-id": userId ?? "", "x-naelao-role": "product_end_user" };
+        const response = await withTrace(this.env.SPACES_WORKER, { traceId: generateTraceId() }).fetch(await signInternalRequest(new Request(boardUrl + call.path,
+          { method: call.method, headers, ...(call.body ? { body: JSON.stringify(call.body) } : {}) }), this.env.PLATFORM_SECRET));
+        const answer = await readBoundedResponseJson<Record<string, unknown>>(response, 256 * 1024);
+        if (!response.ok) throw new Error(String(answer["error_code"] ?? "project_tasks_unavailable"));
+        return answer;
+      };
       // P24.10: a workflow is charged to whoever starts it, so only the bot's owner starts one (sender pays).
       if (sharedRun.performer.bot_owner_id === userId) engineEnv.sharedProjectWorkflows = true;
       engineEnv.memoryStore = sharedProjectMemory(buildProjectMemoryStore({

@@ -1305,6 +1305,8 @@ export interface ScriptEngineEnv {
   sharedProjectMemory?: boolean;
   /** P24.10: this shared Project reply may start the bot's installed extension workflows. */
   sharedProjectWorkflows?: boolean;
+  /** Set only for a shared Project reply: that Project's task board, as the member who asked. */
+  projectTasks?: (call: { method: "GET" | "POST"; path: string; body?: Record<string, unknown> }) => Promise<unknown>;
   /** Cross-owner invocations are limited to the shared transcript/group workspace and public web reads. */
   groupMemberInvocationReadOnly?: boolean;
   /** Guest-only capability derived from current Spaces group authority. Every mutation stays in

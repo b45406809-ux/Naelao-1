@@ -39,6 +39,7 @@ import { subspaceBlackboard } from "./subspace-blackboard.js";
 import { spaceCoordination } from "./space-coordination.js";
 import { conversation } from "./conversation.js";
 import { lock } from "./lock.js";
+import { projectTasks } from "./project-tasks.js";
 import { workspaceAdmin } from "./workspace-admin.js";
 import { projectCoordination } from "./project-coordination.js";
 import { skillManager } from "./skill-manager.js";
@@ -152,6 +153,7 @@ export const PREBUILT_SCRIPTS: Record<string, PrebuiltScript> = {
   // Generic named-lock primitive — the building block for script-composed concurrency
   // strategies (e.g. CSV row locking), not a bespoke locking mechanism per use case.
   [lock.name]: lock,
+  [projectTasks.name]: projectTasks,
   // Workspace scaffolding (§A1.17 Phase G) — lets the Launchpad business-builder assistant
   // actually create/configure projects and read the agent roster, not just describe them.
   [workspaceAdmin.name]: workspaceAdmin,
@@ -226,6 +228,7 @@ export {
   subspaceBlackboard,
   conversation,
   lock,
+  projectTasks,
   workspaceAdmin,
   projectCoordination,
   modelRaceScript,
