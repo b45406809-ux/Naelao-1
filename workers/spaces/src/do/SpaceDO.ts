@@ -14,6 +14,7 @@ import { SESSION_ACTIVITY_MIGRATION_SQL, SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQ
 import { applyMigrations, execute, queryAll, queryOne, validateMigrationSequence } from "@naelao/db";
 import { AUDIT_LIST_DEFAULT, AUDIT_LIST_MAX, getLimits as getWorkerLimits, getUserPreferences as getWorkerUserPreferences, listAudit as listWorkerPreferenceAudit, putLimits as putWorkerLimits, putUserPreferences as putWorkerUserPreferences, validateLimitsBody, validateUserPreferencesBody } from "./worker-preferences-store.js";
 import { clearProjectMemoryHold, getProjectMemoryHold, backfillLegacyDeletionTombstones, hasPendingProjectMemoryTombstones, markProjectDeleted, PROJECT_MEMORY_RETENTION_DAYS, setProjectMemoryHold, sweepDeletedProjectMemory } from "./project-memory-retention.js";
+import { cancelSharedDeletion, deleteSharedProject, eraseSharedProject, isSharedProject } from "./shared-project-deletion.js";
 import { dueBotErasures, eraseBotRecords, hasPendingBotErasures, listRestorableBots, recordErasureStep, restoreDeletedBot, scheduleBotErasure } from "./bot-deletion.js";
 import type { Migration } from "@naelao/db";
 import { recordExternalMessage } from "../project-external-quota.js";
@@ -7857,7 +7858,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (url.pathname === "/shared-projects" && method === "POST") return this.createSharedProject(request);
       const scheduleMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/schedules(?:\/([^/]+)\/(pause|resume|delete))?$/);
       if (scheduleMatch?.[1]) return this.sharedSchedules(request, url.searchParams, scheduleMatch[1], scheduleMatch[2], scheduleMatch[3]);
-      const sharedMembersMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/(members|invitations|lead|funding|files-access|run-authority|archive|restore|memberships\/([^/]+)\/(accept|decline|remove|preset|offer-ownership|accept-ownership))$/);
+      const sharedMembersMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/(members|invitations|lead|funding|files-access|run-authority|archive|restore|deletion|memberships\/([^/]+)\/(accept|decline|remove|preset|offer-ownership|accept-ownership))$/);
       if (sharedMembersMatch?.[1]) return this.sharedMembership(request, url.searchParams, sharedMembersMatch[1], sharedMembersMatch[2]!, sharedMembersMatch[3], sharedMembersMatch[4]);
       // POST /projects — create a project (idempotent on (space_id, name))
       if (method === "POST" && url.pathname === "/projects") {
@@ -10671,7 +10672,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (!spaceId || !actorId) return Response.json({ error_code: "not_found" }, { status: 404 });
     const result = this.ctx.storage.transactionSync((): SharedResult | null => {
       if (path === "members" && request.method === "GET") return listMembers(sql, spaceId, projectId, actorId);
-      if ((path === "archive" || path === "restore") && request.method === "POST") return setArchived(sql, spaceId, projectId, actorId, path === "archive");
+      if (path === "archive" && request.method === "POST") return setArchived(sql, spaceId, projectId, actorId, true);
+      if (path === "restore" && request.method === "POST") {
+        if (!cancelSharedDeletion(sql, projectId)) return { status: 409, body: { error_code: "deleted" } };
+        return setArchived(sql, spaceId, projectId, actorId, false);
+      }
+      if (path === "deletion" && request.method === "POST") return deleteSharedProject(sql, spaceId, projectId, actorId, (body as { tenant_id?: unknown }).tenant_id, Date.now());
       if (path === "invitations" && request.method === "POST") return invite(sql, spaceId, projectId, actorId, body);
       if (path === "run-authority" && request.method === "POST") return resolveRunAuthority(sql, spaceId, projectId, actorId, body.bot_id, body.thread_id, (body as { text?: unknown }).text);
       if (path === "lead" && request.method === "PUT") return setLead(sql, spaceId, projectId, actorId, (body as { bot_id?: unknown }).bot_id ?? null);
@@ -10684,6 +10690,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       return null;
     });
     if (result?.status === 200 && (path === "archive" || action === "remove" || action === "preset")) pauseBrokenSchedules(sql, spaceId, projectId);
+    if (result?.status === 200 && path === "deletion") await this.armProjectMemoryAlarm(Date.parse(String(result.body.deletes_after)));
     return result ? Response.json(result.body, { status: result.status }) : Response.json({ error_code: "not_found" }, { status: 404 });
   }
 
@@ -10749,11 +10756,13 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const rows = viewerId ? queryAll<{ id: string; title: string; status: string; created_by: string; created_at: string; thread_id: string | null }>(
       this.ctx.storage.sql as never,
       `SELECT p.id, p.name AS title, p.status, p.created_by, p.created_at,
+          (SELECT d.erase_after FROM project_deletion_tombstones d WHERE d.project_id = p.id) AS deletes_after,
           (SELECT t.id FROM threads t WHERE t.project_id = p.id AND t.thread_kind = 'primary' ORDER BY t.created_at LIMIT 1) AS thread_id,
           (SELECT t.session_id FROM threads t WHERE t.project_id = p.id AND t.thread_kind = 'primary' ORDER BY t.created_at LIMIT 1) AS session_id
         FROM projects p WHERE p.space_id = ? AND p.entity_type = 'shared_project'
           AND EXISTS (SELECT 1 FROM shared_project_memberships m WHERE m.project_id = p.id AND m.principal_type = 'human' AND m.principal_id = ? AND m.status = 'active'
             AND (p.status != 'archived' OR m.role = 'owner'))
+          AND NOT EXISTS (SELECT 1 FROM project_deletion_tombstones d WHERE d.project_id = p.id AND d.workspace_erased_at IS NOT NULL)
         ORDER BY p.created_at DESC LIMIT 200`, spaceId, viewerId) : [];
     // Which bots are in each one, so a bot's page can list its shared Projects.
     const botIds = rows.length ? queryAll<{ project_id: string; principal_id: string }>(this.ctx.storage.sql as never,
@@ -13688,6 +13697,19 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const sql = this.ctx.storage.sql as never;
     let more = false;
     for (const due of dueBotErasures(sql, Date.now())) {
+      if (isSharedProject(sql, due.project_id)) {
+        if (!this.env.SCRIPTS_R2) continue;
+        try {
+          // Marked first, so it cannot be restored half erased.
+          recordErasureStep(sql, due.project_id, { cursor: "erasing" });
+          if (await eraseSharedProject(sql, this.env.SCRIPTS_R2, due.erase_space_id, due.project_id, (change) => this.ctx.storage.transactionSync(change)))
+            recordErasureStep(sql, due.project_id, { erasedAtMs: Date.now() });
+          else more = true;
+        } catch (error) {
+          console.error("[project-erasure] step failed:", error instanceof Error ? error.message : String(error));
+        }
+        continue;
+      }
       if (!this.env.AGENTS_WORKER) break;
       try {
         const scope = { tenantId: due.erase_tenant_id, spaceId: due.erase_space_id, projectId: due.project_id,

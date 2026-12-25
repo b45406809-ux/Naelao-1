@@ -39,7 +39,7 @@ export function hasPendingBotErasures(sql: Sql): boolean {
 export function listRestorableBots(sql: Sql, spaceId: string, nowMs: number): DeletedBot[] {
   return queryAll<DeletedBot>(sql, `SELECT p.id, p.name, p.created_by AS owner_user_id, t.deleted_at, t.erase_after AS restorable_until
     FROM project_deletion_tombstones t JOIN projects p ON p.id=t.project_id
-    WHERE p.space_id=? AND p.status='archived' AND t.erase_after > ? AND t.workspace_erased_at IS NULL AND t.erase_cursor IS NULL
+    WHERE p.space_id=? AND p.status='archived' AND p.entity_type IS NOT 'shared_project' AND t.erase_after > ? AND t.workspace_erased_at IS NULL AND t.erase_cursor IS NULL
     ORDER BY t.deleted_at DESC`, spaceId, new Date(nowMs).toISOString());
 }
 

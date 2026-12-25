@@ -1,7 +1,7 @@
 import { apiFetch, type SessionCredentials } from "./core";
 
 export type SharedPreset = "read_only" | "shared_files" | "edit_named_target" | "full";
-export type SharedProject = { id: string; title: string; status: string; created_by: string; created_at: string; thread_id: string | null; session_id?: string | null; bot_ids?: string[] };
+export type SharedProject = { id: string; title: string; status: string; created_by: string; created_at: string; thread_id: string | null; session_id?: string | null; bot_ids?: string[]; deletes_after?: string | null };
 export type SharedInvitation = {
   id: string; project_id: string; title: string; principal_type: "human" | "bot"; principal_id: string; bot_name: string | null;
   status: "pending" | "active"; revision: number; requested_preset: SharedPreset | null; accepted_preset: SharedPreset | null;
@@ -31,6 +31,8 @@ export const actOnSharedMembership = (spaceId: string, session: SessionCredentia
 /** Other people's bots then count against the lead bot's daily limit. Only that bot's owner can switch it on. */
 export const setSharedProjectFunding = (spaceId: string, session: SessionCredentials, projectId: string, enabled: boolean) =>
   apiFetch<{ funding_bot_id: string | null }>(`${base(spaceId)}/${encodeURIComponent(projectId)}/funding`, { method: "PUT", session, body: JSON.stringify({ enabled }) });
+export const deleteSharedProject = (spaceId: string, session: SessionCredentials, projectId: string) =>
+  post(`${base(spaceId)}/${encodeURIComponent(projectId)}/deletion`, session, {});
 export const setSharedProjectArchived = (spaceId: string, session: SessionCredentials, projectId: string, archived: boolean) =>
   post(`${base(spaceId)}/${encodeURIComponent(projectId)}/${archived ? "archive" : "restore"}`, session, {});
 /** The bot that answers is chosen by the server: the one @mentioned in `text`, else the lead. */

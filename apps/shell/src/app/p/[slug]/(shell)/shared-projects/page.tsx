@@ -4,7 +4,7 @@ import * as React from "react";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
 import { listBotGroupCandidates, listSpaceMembers, type BotGroupCandidate, type SpaceMember } from "@/lib/api";
-import { actOnSharedMembership, convertGroupToProject, createSharedProject, listConvertibleGroups, type ConvertibleGroup, inviteToSharedProject, listSharedMembers, listSharedProjects, setSharedProjectArchived,
+import { actOnSharedMembership, convertGroupToProject, createSharedProject, deleteSharedProject, listConvertibleGroups, type ConvertibleGroup, inviteToSharedProject, listSharedMembers, listSharedProjects, setSharedProjectArchived,
   type SharedInvitation, type SharedMember, type SharedPreset, type SharedProject } from "@/lib/api/shared-projects";
 import Link from "next/link";
 import "@/app/live-pages.css";
@@ -126,7 +126,15 @@ export default function SharedProjectsPage() {
         <div className="lp-bx-line">
           <strong>{project.title}{project.status === "archived" && " · archived"}</strong>
           {project.status === "archived"
-            ? button("Restore", () => void act(() => setSharedProjectArchived(activeSpaceId, session, project.id, false)))
+            ? project.created_by === me && <>
+                {button("Restore", () => void act(() => setSharedProjectArchived(activeSpaceId, session, project.id, false)))}
+                {project.deletes_after
+                  ? <small>Deletes {new Date(project.deletes_after).toLocaleDateString()}</small>
+                  : button("Delete", () => {
+                    if (window.confirm(`Delete "${project.title}"? Its chat and files are erased after 30 days. You can restore it until then.`))
+                      void act(() => deleteSharedProject(activeSpaceId, session, project.id));
+                  })}
+              </>
             : project.created_by === me && openId === project.id && button("Archive", () => void act(() => setSharedProjectArchived(activeSpaceId, session, project.id, true)))}
           <button type="button" className="lp-bx-btn lp-bx-btn-sm" aria-expanded={openId === project.id}
             onClick={() => { setMembers([]); setInvitee(""); setOpenId(openId === project.id ? null : project.id); }}>Members</button>
