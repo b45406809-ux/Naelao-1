@@ -640,7 +640,7 @@ const SAY_PARAM = {
  */
 const SHELL_LESS_TOOLS: Record<string, string> = { Remember: "memory.remember", Recall: "memory.recall", CreateFile: "Write", RunPython: "code.execute_python", Speak: "audio.speak",
   ListWorkflows: "workflow.extensions", RunWorkflow: "workflow.run",
-  SearchKnowledge: "knowledge.search", ListTasks: "project.tasks", AddTask: "project.add_task", FinishTask: "project.finish_task" };
+  RunCommand: "project.shell", SearchKnowledge: "knowledge.search", ListTasks: "project.tasks", AddTask: "project.add_task", FinishTask: "project.finish_task" };
 
 export function decisionTools(_model: string | undefined, availableOperations?: readonly string[], projectWorkflows = false): ToolSpec[] {
   return [
@@ -773,6 +773,11 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
       parameters: { type: "object", properties: { name: { type: "string" }, installation_id: { type: "string" }, extension_id: { type: "string" }, doing: DOING_PARAM }, required: ["name", "installation_id", "extension_id", "doing"] },
     },
     {
+      name: "RunCommand",
+      description: "Run a shell command over this Project's files (grep, sed, awk, jq, sort, wc and the like). No network and no programs outside the shell. Changed files are saved if you may write here.",
+      parameters: { type: "object", properties: { command: { type: "string" }, doing: DOING_PARAM }, required: ["command", "doing"] },
+    },
+    {
       name: "SearchKnowledge",
       description: "Search the documents people added to this Project's knowledge. Use it for questions they would answer.",
       parameters: { type: "object", properties: { query: { type: "string" }, doing: DOING_PARAM }, required: ["query", "doing"] },
@@ -812,7 +817,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
  */
 const DECISION_ACTIONS = new Set([
   ...decisionTools(undefined).map((t) => t.name),
-  "Remember", "Recall", "CreateFile", "RunPython", "Speak", "ListWorkflows", "RunWorkflow", "SearchKnowledge", "ListTasks", "AddTask", "FinishTask", "run", "distill", "patch", "answer", "give_up",
+  "Remember", "Recall", "CreateFile", "RunPython", "Speak", "ListWorkflows", "RunWorkflow", "RunCommand", "SearchKnowledge", "ListTasks", "AddTask", "FinishTask", "run", "distill", "patch", "answer", "give_up",
 ]);
 
 /**
@@ -896,6 +901,7 @@ export function decisionFromToolCall(call: ToolCall): ReasonDecision | null {
     case "RunPython":
     case "Speak":
     case "ListWorkflows":
+    case "RunCommand":
     case "SearchKnowledge":
     case "ListTasks":
     case "AddTask":

@@ -8939,6 +8939,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (isLeaf && delegation && this.env.TASK_BLACKBOARD_ENABLED === "true" && /^[a-f0-9]{64}:/.test(delegation.workerId) && !enabledPrebuilts.includes("task-blackboard")) enabledPrebuilts.push("task-blackboard");
     // A Project reply carries its Project's task board, whatever the bot's own settings list.
     if (engineEnv.projectTasks && !enabledPrebuilts.includes("project-tasks")) enabledPrebuilts.push("project-tasks");
+    if (sharedRun) {
+      engineEnv.projectShell = true;
+      if (!enabledPrebuilts.includes("project-shell")) enabledPrebuilts.push("project-shell");
+    }
     if (sharedRun && body.sharedProject && engineEnv.knowledgeWorker) {
       engineEnv.knowledgeProjectId = body.sharedProject.project_id;
       if (!enabledPrebuilts.includes("knowledge-base")) enabledPrebuilts.push("knowledge-base");
@@ -8972,7 +8976,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     });
     // P24.07: in a shared Project the accepted preset is the permission. A reply has nowhere to pause, and these writes
     // reach only the Project's own memory and files.
-    const sharedGranted = !sharedRun ? [] : ["memory.remember", "code.execute_python", ...(engineEnv.sharedProjectWorkflows ? ["workflow.run"] : []), ...(sharedRun.preset === "read_only" ? [] : ["Write", "Edit", "project.add_task", "project.finish_task"])];
+    const sharedGranted = !sharedRun ? [] : ["memory.remember", "code.execute_python", "project.shell", ...(engineEnv.sharedProjectWorkflows ? ["workflow.run"] : []), ...(sharedRun.preset === "read_only" ? [] : ["Write", "Edit", "project.add_task", "project.finish_task"])];
     const approvalPlanForRun = (plan: ReturnType<typeof resolveAssistantApprovalPlan>) =>
       withGranted(restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun, scheduledReadSafeActions,
         scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : []), sharedGranted);

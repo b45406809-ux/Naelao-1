@@ -164,6 +164,16 @@ async function copyBinaryImpl(
   return { ok: true, path, size: bytes.byteLength, hash };
 }
 
+/** A file's bytes with the hash a later save must match, for the Project shell. */
+export function readFileWithHash(ctx: PrebuiltOpContext, path: string) {
+  return readBytesWithHash(bucket(ctx), key(ctx, path));
+}
+
+/** A save with the same checks as any other write: `expectedHash` null creates, otherwise replaces that version. */
+export async function saveFileBytes(ctx: PrebuiltOpContext, path: string, bytes: Uint8Array, expectedHash: string | null): Promise<void> {
+  await copyBinaryImpl(ctx, path, bytes.slice().buffer as ArrayBuffer, expectedHash);
+}
+
 /** A new binary file in the workspace, published with the same checks as any other write. */
 export async function writeBinaryFile(ctx: PrebuiltOpContext, path: string, bytes: ArrayBuffer, contentType: string): Promise<void> {
   await copyBinaryImpl(ctx, path, bytes, null, contentType);
