@@ -640,7 +640,7 @@ const SAY_PARAM = {
  */
 const SHELL_LESS_TOOLS: Record<string, string> = { Remember: "memory.remember", Recall: "memory.recall", CreateFile: "Write", RunPython: "code.execute_python", Speak: "audio.speak",
   ListWorkflows: "workflow.extensions", RunWorkflow: "workflow.run",
-  ListTasks: "project.tasks", AddTask: "project.add_task", FinishTask: "project.finish_task" };
+  SearchKnowledge: "knowledge.search", ListTasks: "project.tasks", AddTask: "project.add_task", FinishTask: "project.finish_task" };
 
 export function decisionTools(_model: string | undefined, availableOperations?: readonly string[], projectWorkflows = false): ToolSpec[] {
   return [
@@ -773,6 +773,11 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
       parameters: { type: "object", properties: { name: { type: "string" }, installation_id: { type: "string" }, extension_id: { type: "string" }, doing: DOING_PARAM }, required: ["name", "installation_id", "extension_id", "doing"] },
     },
     {
+      name: "SearchKnowledge",
+      description: "Search the documents people added to this Project's knowledge. Use it for questions they would answer.",
+      parameters: { type: "object", properties: { query: { type: "string" }, doing: DOING_PARAM }, required: ["query", "doing"] },
+    },
+    {
       name: "ListTasks",
       description: "List the tasks on this Project's task board, which its members see on the Project page.",
       parameters: { type: "object", properties: { doing: DOING_PARAM }, required: ["doing"] },
@@ -793,7 +798,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
     // Speaking takes free text, and a shared Project's workflows must be run by the bot itself, so those
     // get a tool whenever there is no shell, coordination command or not.
     if (operation) return Boolean(availableOperations?.includes(operation) && !availableOperations.includes("Bash")
-      && (tool.name === "Speak" || operation.startsWith("project.") || projectWorkflows && operation.startsWith("workflow.") || !availableOperations.includes("Naelao")));
+      && (tool.name === "Speak" || operation.startsWith("project.") || operation === "knowledge.search" && availableOperations.includes("project.tasks") || projectWorkflows && operation.startsWith("workflow.") || !availableOperations.includes("Naelao")));
     return tool.name === "AskUser" || !availableOperations
       || availableOperations.includes(tool.name === "Show" ? "ui.render" : tool.name === "Picture" ? "image.generate" : tool.name);
   });
@@ -807,7 +812,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
  */
 const DECISION_ACTIONS = new Set([
   ...decisionTools(undefined).map((t) => t.name),
-  "Remember", "Recall", "CreateFile", "RunPython", "Speak", "ListWorkflows", "RunWorkflow", "ListTasks", "AddTask", "FinishTask", "run", "distill", "patch", "answer", "give_up",
+  "Remember", "Recall", "CreateFile", "RunPython", "Speak", "ListWorkflows", "RunWorkflow", "SearchKnowledge", "ListTasks", "AddTask", "FinishTask", "run", "distill", "patch", "answer", "give_up",
 ]);
 
 /**
@@ -891,6 +896,7 @@ export function decisionFromToolCall(call: ToolCall): ReasonDecision | null {
     case "RunPython":
     case "Speak":
     case "ListWorkflows":
+    case "SearchKnowledge":
     case "ListTasks":
     case "AddTask":
     case "FinishTask":

@@ -8,6 +8,7 @@ import { Chat } from "@/components/Chat";
 import { ChatCanvas } from "@/components/live/ChatCanvas";
 import { ProjectTasksCard } from "../ProjectTasksCard";
 import { ProjectFilesCard } from "../ProjectFilesCard";
+import { ProjectKnowledgeCard } from "../ProjectKnowledgeCard";
 import { ProjectSchedulesCard } from "../ProjectSchedulesCard";
 import { listProjects } from "@/lib/api";
 import { botColor, initialOf } from "@/lib/bot-color";
@@ -93,6 +94,8 @@ export default function SharedProjectChatPage() {
             {funding.error && <p className="lp-cv-note" role="alert">{funding.error}</p>}
             <p className="lp-cv-eyebrow">Files</p>
             <ProjectFilesCard spaceId={activeSpaceId} session={creds} projectId={project.id} />
+            <p className="lp-cv-eyebrow">Knowledge</p>
+            <ProjectKnowledgeCard spaceId={activeSpaceId} session={creds} projectId={project.id} />
             <p className="lp-cv-eyebrow">Schedules</p>
             <ProjectSchedulesCard spaceId={activeSpaceId} session={creds} projectId={project.id} threadId={project.thread_id} viewerId={creds.endUserId}
               bots={bots.map((bot) => ({ id: bot.principal_id, name: nameOf(bot.principal_id) }))} />

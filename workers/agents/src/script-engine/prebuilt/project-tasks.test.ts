@@ -23,3 +23,11 @@ describe("a Project reply is offered the board as tools", () => {
     expect(decisionFromToolCall({ name: "AddTask", arguments: { title: "x", doing: "adding" } } as never)).toMatchObject({ action: "run", name: "project.add_task" });
   });
 });
+
+describe("a Project reply searches the Project's documents", () => {
+  it("is offered the search beside the board", () => {
+    const names = decisionTools(undefined, ["knowledge.search", "project.tasks"]).map((tool) => tool.name);
+    expect(names).toContain("SearchKnowledge");
+    expect(decisionFromToolCall({ name: "SearchKnowledge", arguments: { query: "q", doing: "looking" } } as never)).toMatchObject({ action: "run", name: "knowledge.search" });
+  });
+});

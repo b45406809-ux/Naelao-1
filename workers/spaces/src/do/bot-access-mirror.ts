@@ -4,7 +4,8 @@ type Sql = Parameters<typeof queryAll>[0];
 
 // The knowledge worker decides who may read a bot's documents from D1 `project_access`. The SpaceDO owns that
 // answer, so it copies it there: a bot's current owner and nobody else; for the Space's own bot, the Space's owner and
-// admins. A transferred or deleted bot, or a person who left or lost the role, loses the row. `bot_access_mirror`
+// admins; for a shared Project, its active human members. A transferred or deleted bot or Project, or a person who
+// left or lost the role, loses the row. `bot_access_mirror`
 // remembers what was copied (`user:rank,…`), so only changes are written.
 
 export const BOT_ACCESS_MIRROR_TABLE =
@@ -12,12 +13,14 @@ export const BOT_ACCESS_MIRROR_TABLE =
 export async function mirrorBotAccess(sql: Sql, db: D1Database): Promise<void> {
   const changes = queryAll<{ project_id: string; space_id: string; want: string }>(sql,
     `SELECT * FROM (SELECT p.id AS project_id, p.space_id, COALESCE(CASE WHEN p.status != 'active' THEN ''
+         WHEN p.entity_type = 'shared_project' THEN (SELECT group_concat(g.principal_id || CASE g.role WHEN 'owner' THEN ':50' WHEN 'admin' THEN ':40' ELSE ':20' END)
+           FROM shared_project_memberships g WHERE g.project_id = p.id AND g.principal_type = 'human' AND g.status = 'active')
          WHEN p.role = 'space' THEN (SELECT group_concat(a.user_id || CASE a.role WHEN 'owner' THEN ':50' ELSE ':40' END)
            FROM space_members a WHERE a.space_id = p.space_id AND a.role IN ('owner', 'admin'))
          ELSE (SELECT s.user_id || ':50' FROM space_members s WHERE s.space_id = p.space_id AND s.user_id = p.owner_user_id) END, '') AS want,
          COALESCE(m.user_id, '') AS had
        FROM projects p LEFT JOIN bot_access_mirror m ON m.project_id = p.id
-      WHERE p.entity_type = 'bot' AND NOT EXISTS (SELECT 1 FROM space_erasure_tombstones))
+      WHERE p.entity_type IN ('bot', 'shared_project') AND NOT EXISTS (SELECT 1 FROM space_erasure_tombstones))
       WHERE want != had LIMIT 50`);
   const tenants = new Map<string, string | null>();
   for (const change of changes) {

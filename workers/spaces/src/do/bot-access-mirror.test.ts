@@ -35,6 +35,27 @@ describe("who may read a bot's knowledge", () => {
     expect(mirror.access.get("team")).toBe("boss:50");
   });
 
+  it("copies a shared Project's active members, and takes it back on removal or archive", async () => {
+    const storage = createDOStorage();
+    applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
+    const mirror = d1();
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "k", PLATFORM_DB: mirror.db } as never);
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','boss','owner')");
+    storage.sql.exec("INSERT INTO projects(id,space_id,name,entity_type) VALUES('shp_1','s1','Acme','shared_project')");
+    storage.sql.exec(`INSERT INTO shared_project_memberships(id,space_id,project_id,principal_type,principal_id,role,status,inviter_id,revision,created_at,updated_at)
+      VALUES('m1','s1','shp_1','human','ann','owner','active','ann',1,'x','x'),('m2','s1','shp_1','human','sam','member','active','ann',1,'x','x'),
+      ('m3','s1','shp_1','human','pat','member','pending','ann',1,'x','x'),('m4','s1','shp_1','bot','b1','lead','active','ann',1,'x','x')`);
+    const touch = () => space.fetch(new Request("https://space/projects?space_id=s1&viewer_id=boss"));
+    await touch();
+    expect(mirror.access.get("shp_1")).toBe("ann:50,sam:20");
+    storage.sql.exec("UPDATE shared_project_memberships SET status='revoked' WHERE id='m2'");
+    await touch();
+    expect(mirror.access.get("shp_1")).toBe("ann:50");
+    storage.sql.exec("UPDATE projects SET status='archived' WHERE id='shp_1'");
+    await touch();
+    expect(mirror.access.has("shp_1")).toBe(false);
+  });
+
   it("copies only the current owner, and takes it back on transfer, deletion or leaving", async () => {
     const storage = createDOStorage();
     applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);

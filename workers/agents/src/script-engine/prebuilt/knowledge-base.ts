@@ -101,7 +101,7 @@ export const knowledgeBase: PrebuiltScript = {
         throw new Error("knowledge.search top_k must be 1..50");
       const resp = await reqWorker(ctx).fetch(
         await upgradeInternalRequest(new Request(
-          `http://knowledge-worker/spaces/${ctx.env.spaceId}/kb/search?q=${encodeURIComponent(query)}&top_k=${topK}${ctx.env.projectId ? `&project_id=${encodeURIComponent(ctx.env.projectId)}` : ""}`,
+          `http://knowledge-worker/spaces/${ctx.env.spaceId}/kb/search?q=${encodeURIComponent(query)}&top_k=${topK}${(ctx.env.knowledgeProjectId ?? ctx.env.projectId) ? `&project_id=${encodeURIComponent((ctx.env.knowledgeProjectId ?? ctx.env.projectId)!)}` : ""}`,
           { headers: await internalHeaders(ctx) }
         ), ctx.env.platformSecret)
       );
