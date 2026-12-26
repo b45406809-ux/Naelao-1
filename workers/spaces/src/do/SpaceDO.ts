@@ -56,7 +56,7 @@ import { instantiateBlueprint as compileBlueprint } from "@naelao/agent-sdk";
 import { resolveAssistantChannels, validateAssistantChannelDefaults, validateAssistantChannelPatch, validateAssistantEmailProvisioning, type AssistantChannelPatch, type AssistantChannelTemplateDefaults, type AssistantEmailProvisioning } from "@naelao/agent-sdk";
 import type { DisplayMode, ExtensionManifest, GadgetScope, ProjectKind, SpaceBlueprint, TemplateMode } from "@naelao/agent-sdk";
 import { promoteCockpit } from "@naelao/agent-sdk";
-import { projectFactRelevance } from "@naelao/agent-sdk";
+import { askedFactTokens, projectFactRelevance } from "@naelao/agent-sdk";
 import { consumeEphemeralActionGrant, issueCapabilityToken, mintEphemeralActionGrant, type EphemeralActionGrant, verifyCapabilityToken } from "@naelao/security";
 import { signActionReceipt, verifyActionReceiptChain, type ActionReceipt, type ActionReceiptDraft } from "@naelao/tracing";
 import { MACHINE_NAME, assertMachineIdentity, validateMachinePublicKey, validateMachineHardware, validateMachineGrants, verifyMachineProof, tunnelHash, type NamedMachine, type MachineHardware, type MachineGrant, type MachineProof } from "@naelao/agent-sdk";
@@ -10428,6 +10428,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
     // What bots learned about this person in their private chats is theirs; pending team
     // suggestions they made go too. Approved team memory stays with the team.
+    execute(this.ctx.storage.sql as never, "DELETE FROM project_fact_history WHERE fact_id IN (SELECT id FROM project_facts WHERE owner_user_id = ?)", userId);
     execute(this.ctx.storage.sql as never, "DELETE FROM project_facts WHERE owner_user_id = ?", userId);
     execute(this.ctx.storage.sql as never, "DELETE FROM project_notes WHERE audience = ?", `user:${userId}`);
     deleteSessionActivityForOwner(this.ctx.storage.sql as never, userId);
@@ -13619,10 +13620,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       : recallUser && this.isPrivateChatOf(recallThread, recallUser) ? { kind: "owner" } : { kind: "member" };
     const visibilities = recallableVisibilities(recallChat, viewer);
     const visibilityList = visibilities.map(() => "?").join(", ");
-    const tokens = [...new Set(q
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter((token) => token.length > 2))]
+    // Only the words that will be scored: "which" or "day" would fill the candidate list with other facts.
+    const tokens = askedFactTokens(q)
+      .filter((token) => /^[a-z0-9]{3,}$/.test(token))
       // Cloudflare's SQLite DO build has a much lower variable ceiling than desktop
       // SQLite. 24 tokens means at most 75 bindings (three LIKEs plus project, role,
       // and result limit), safely below its current 100-variable ceiling.
@@ -13667,7 +13667,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       ...visibilities,
       recallUser,
       ...tokenParams,
-      Math.min(limit * 4, 50)
+      // Scoring happens below, so the candidates must not be cut to the most trusted few before it.
+      500
     );
     const data = rows
       .map((row) => ({
@@ -13725,6 +13726,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (target.owner_user_id !== null && target.owner_user_id !== actor) {
       return Response.json({ error_code: "forbidden", message: "Only the owner of this personal fact can delete it" }, { status: 403 });
     }
+    execute(this.ctx.storage.sql as never, "DELETE FROM project_fact_history WHERE project_id = ? AND fact_id = ?", projectId, factId);
     execute(
       this.ctx.storage.sql as never,
       "DELETE FROM project_facts WHERE id = ? AND project_id = ? AND required_role_rank <= ?",

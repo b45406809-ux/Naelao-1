@@ -29,3 +29,27 @@ a line of verse, thanks, translation, summary, filler).
 
 Limits: a small, easy set in one language, run once. It shows the path works end to end; it is not the
 precision and recall a larger labelled set would give. Learning is still not billed to the user.
+
+## NMB-4 year-owner, 2026-12-27
+
+`workers/spaces/src/do/nmb4-year-owner.bench.test.ts`, through the real Space memory store, no model: 492 facts
+over twelve months, 12 planted facts asked for in ordinary words, all 12 later changed, 6 later forgotten.
+
+| Measure | Before | After | Target |
+|---|---|---|---|
+| Planted facts found (questions the change was tuned on) | 5 of 12 | 11 of 12 | 0.90 |
+| Planted facts found (second set, never tuned on) | 2 of 12 | **3 of 12** | 0.90 |
+| Old value returned after a change | 0 | 0 | 0 |
+| Forgotten fact returned | 0 | 0 | 0 |
+| Old values left in history after forgetting | 6 | 0 | 0 |
+| Most facts added to one turn (limit 8) | 1 | 1 | bounded |
+
+**The year-long target is not met.** The first row is fitted to its own questions; the second row is the fair
+figure. Matching words cannot reach it ("where do we buy flour" shares nothing with "supplier for flour is …" but
+one word). Meaning-based recall over facts is needed (D05.8.9).
+
+The test asserts the deterministic properties and the tuned set; it reports the untuned set without a floor.
+
+Fixed by this run: forgetting a fact left its earlier values in the history table; candidates were cut to the 50
+most trusted before scoring, so in a large store common words hid the right fact. Rows orphaned before this fix
+are still there; removing them needs a one-off delete on stored data, which was not run.

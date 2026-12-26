@@ -46,23 +46,26 @@ export function meaningfulFactTokens(value: string): string[] {
 /** Words that ask for something without saying what: left in, they outvote the words that do. */
 const REQUEST_WORDS = new Set([
   "about", "again", "also", "any", "can", "check", "could", "did", "does", "had", "has", "have", "just", "know",
-  "many", "much", "now", "our", "please", "remind", "some", "tell", "their", "today", "was", "were", "will", "would", "your",
+  "many", "much", "now", "our", "called", "name", "named", "use", "day", "please", "remind", "some", "tell", "their", "today", "was", "were", "will", "would", "your",
 ]);
 
+/** "closes" and "close", "services" and "service" are one word when matching a question to a fact. */
+const singular = (token: string): string => /^[a-z]{3,}[^s]s$/.test(token) ? token.slice(0, -1) : token;
+
 /** The words of a question that have to be found in a fact. A question made only of request words keeps them. */
-function askedTokens(query: string): string[] {
+export function askedFactTokens(query: string): string[] {
   const tokens = meaningfulFactTokens(query);
   const asked = tokens.filter((token) => !REQUEST_WORDS.has(token));
-  return asked.length ? asked : tokens;
+  return [...new Set((asked.length ? asked : tokens).map(singular))];
 }
 
 export function projectFactRelevance(query: string, fact: string): number {
-  const queryTokens = askedTokens(query);
+  const queryTokens = askedFactTokens(query);
   if (queryTokens.length === 0) return 0;
   const normalizedFact = fact.toLowerCase();
   const normalizedQuery = query.toLowerCase().trim();
   if (normalizedQuery.length > 2 && normalizedFact.includes(normalizedQuery)) return 1;
-  const factTokens = new Set(meaningfulFactTokens(fact));
+  const factTokens = new Set(meaningfulFactTokens(fact).map(singular));
   const matched = queryTokens.reduce((count, token) => count + (factTokens.has(token) ? 1 : 0), 0);
   return matched / queryTokens.length;
 }
