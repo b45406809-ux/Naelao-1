@@ -11,9 +11,16 @@ describe("chunk size follows model tokens", () => {
     const chunks = chunkTextWithOffsets(chinese);
     expect(chunks.length).toBeGreaterThan(1);
     for (const chunk of chunks) {
-      expect(chunk.content.length).toBeLessThanOrEqual(700);
+      expect(chunk.content.length).toBeLessThanOrEqual(450);
       expect(chinese.slice(chunk.charOffset, chunk.charEnd)).toBe(chunk.content);
     }
+  });
+
+  it("leaves room under a 512-token limit, for other non-Latin scripts too", () => {
+    for (const text of [chinese, "Магазин открывается в девять. ".repeat(200)]) {
+      for (const chunk of chunkTextWithOffsets(text)) expect(chunk.content.length).toBeLessThanOrEqual(600);
+    }
+    for (const chunk of chunkTextWithOffsets(chinese)) expect(chunk.content.length + 2).toBeLessThan(512);
   });
 
   it("does the same for headed documents, and a Chinese part of an English one does not overflow", () => {

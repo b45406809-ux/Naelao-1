@@ -36,7 +36,9 @@ const CHARS_PER_TOKEN = 4;
 const MIN_CHUNK_CHARS = 100;
 const SENTENCE_BOUNDARY_PATTERN = /\. |! |\? |\n\n|。|！|？/g;
 /** Scripts where an embedding model reads about one token per character, not one per four. */
-const DENSE_CHARACTERS = /[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/g;
+const DENSE_CHARACTERS = /[\u0370-\u1fff\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/g;
+/** Room left under the model's limit for dense text: its own start and end tokens, and characters that cost two. */
+const DENSE_MARGIN = 0.85;
 const DENSITY_WINDOW = 512;
 
 /**
@@ -49,7 +51,7 @@ export function charsPerToken(text: string): number {
     const window = text.slice(start, start + DENSITY_WINDOW);
     densest = Math.max(densest, (window.match(DENSE_CHARACTERS)?.length ?? 0) / Math.max(window.length, 64));
   }
-  return CHARS_PER_TOKEN / (1 + (CHARS_PER_TOKEN - 1) * densest);
+  return CHARS_PER_TOKEN * (densest > 0.05 ? DENSE_MARGIN : 1) / (1 + (CHARS_PER_TOKEN - 1) * densest);
 }
 
 interface NormalizedSource {
