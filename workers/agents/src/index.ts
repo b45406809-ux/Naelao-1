@@ -12628,6 +12628,23 @@ app.get("/spaces/:spaceId/assistant/sub-agents", async (c) => {
   return stub.fetch(new Request(`http://agent-do/sub-agents?parent_run_id=${encodeURIComponent(parentRunId)}`));
 });
 
+/** A person stops one worker; the rest of the run carries on. */
+app.post("/spaces/:spaceId/assistant/sub-agents/:workerId/stop", async (c) => {
+  const { spaceId, workerId } = c.req.param();
+  const tenantId = await requireVerifiedTenant(c);
+  const identity = getCallerIdentity(c);
+  const body = await c.req.json<{ session_id?: string; agent_id?: string }>().catch(() => ({} as { session_id?: string; agent_id?: string }));
+  const sessionId = typeof body.session_id === "string" ? body.session_id : "";
+  const agentId = typeof body.agent_id === "string" ? body.agent_id : "";
+  if (!identity.userId || identity.role === "viewer" || !(await requireSpaceMembershipOrSessionAccess(c, spaceId, sessionId))) {
+    throw forbidden("You don't have access to this conversation");
+  }
+  const stub = sessionId
+    ? await getAgentDO(c.env, tenantId, agentId ? `${sessionId}:${agentId}` : sessionId, c.get("requestId"))
+    : await getAgentDOForSpace(c.env, tenantId, spaceId, "naelao-agent", c.get("requestId"));
+  return stub.fetch(new Request(`http://agent-do/sub-agents/stop`, { method: "POST", body: JSON.stringify({ workerId }) }));
+});
+
 // Owner/admin-only worker cost detail. Worker IDs are merely selectors; Billing additionally
 // scopes every matching attempt run to this tenant, Space and Project before aggregating credits.
 app.get("/spaces/:spaceId/projects/:projectId/assistant/worker-usage", async (c) => {

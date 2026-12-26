@@ -264,7 +264,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1392"
+        "apps/shell/src/lib/api/spaces.ts:1403"
       ],
       "shell_functions": [
         "inheritSkills"
@@ -444,7 +444,7 @@
       "downstream": null,
       "shell_caller_file": [
         "apps/shell/src/lib/api/spaces.ts:407",
-        "apps/shell/src/lib/api/spaces.ts:1351"
+        "apps/shell/src/lib/api/spaces.ts:1362"
       ],
       "shell_functions": [
         "listAssistantChannels",
@@ -463,7 +463,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1307"
+        "apps/shell/src/lib/api/spaces.ts:1318"
       ],
       "shell_functions": [
         "listArtifactsPage"

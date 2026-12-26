@@ -196,7 +196,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D07.8.9 | D07 | 2212 | Async goals (Ruling R-B8) |  | open |  |
 | D07.8.10 | D07 | 2213 | Contract TTL refresh for long workers |  | closed | 2026-12-26: a worker still running after the 15-minute token is renewed on its task-board calls, only for the exact token and terms its parent issued and while that attempt runs (delegation-renewal.test). |
 | D07.8.11 | D07 | 2214 | Bot→bot chain billing/depth/reply caps (coordinate with D04/D10) |  | closed | 2026-12-26 audit: bot-to-bot chains stop at depth 3 and 10 replies with 'chain limit reached' and bill the originator (group-mention-run.test). |
-| D07.8.12 | D07 | 2215 | UI live progress/steer + tests for `SubagentStudio`, maintenance delegation. |  | open |  |
+| D07.8.12 | D07 | 2215 | UI live progress/steer + tests for `SubagentStudio`, maintenance delegation. |  | partial | 2026-12-26: the Workers panel shows live status and cost; each running worker now has a Stop button (worker-stop.test). Left: steering a running worker; staging check. SubagentStudio is not used by any page, so it has no tests. |
 | D07.8.13 | D07 | 2216 | Resume NPR6/NPR7 per plan doc (owner authorization gates apply). |  | open | Blocked: the NPR7 step flips production JUST_BASH_ENABLED — needs the owner's production go-ahead (withheld: staging only). |
 | D07.8.14 | D07 | 2217 | Run NPB-1..3; publish `docs/quality/planning-bench.md`. |  | open |  |
 | D17.8.1 | D17 | 2355 | Marketplace worker tests (new `workers/marketplace/src/index.test.ts`) |  | closed | closed |

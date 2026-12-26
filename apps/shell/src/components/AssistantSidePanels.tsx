@@ -43,6 +43,7 @@ import {
   listAssistantChannels,
   assistantMailApi,
   listSubAgents,
+  stopSubAgent,
   getSubAgentUsage,
   readWorkerWorkspaceConflictPreview,
   resolveWorkerWorkspaceConflict,
@@ -1847,6 +1848,9 @@ function LocalMachinePanel({
   );
 }
 
+/** Worker states a person can still stop. */
+const STOPPABLE_WORKER = new Set(["running", "awaiting_planner_input", "awaiting_human_input", "interrupted"]);
+
 function WorkersPanel({
   spaceId, session, lastRunId, sessionId, agentId, projectId, projectAgentIds,
 }: {
@@ -1954,6 +1958,10 @@ function WorkersPanel({
               </summary>
               <div style={{ margin: "7px 0 0 26px", fontSize: 11, color: "var(--text3)", lineHeight: 1.5 }}>
                 <div>{workerActivityLabel(sa.status)}.</div>
+                {STOPPABLE_WORKER.has(sa.status) && <button type="button" className="tp-header-btn" aria-label={`Stop worker: ${sa.goal}`} style={{ marginTop: 4 }}
+                  onClick={() => void stopSubAgent(spaceId, session, sa.id, { sessionId, agentId })
+                    .then(() => setSubAgents((current) => current?.map((worker) => worker.id === sa.id ? { ...worker, status: "terminated" as typeof worker.status } : worker) ?? current))
+                    .catch((error) => console.error("Failed to stop worker", error))}>Stop</button>}
                 {sa.progress_note && <div style={{ marginTop: 3 }}>{sa.progress_note}</div>}
                 {sa.error && <div style={{ marginTop: 5, color: "#dc2626" }}>Error: {sa.error}</div>}
                 {sa.result && <WorkerResultView result={sa.result} maxOutput={8_000} resolution={{ spaceId, session, sessionId, agentId, projectId, workerId: sa.id }} />}

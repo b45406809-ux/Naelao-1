@@ -2094,6 +2094,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const body = await request.json<{ note?: string }>().catch(() => ({}) as { note?: string });
         return this.handleSubAgentProgress(subAgentProgressMatch[1], body.note ?? "");
       }
+      if (method === "POST" && url.pathname === "/sub-agents/stop") {
+        const { workerId } = await request.json<{ workerId?: string }>().catch(() => ({} as { workerId?: string }));
+        const stopped = typeof workerId === "string" && await this.terminateSubAgentImpl(workerId);
+        return stopped ? Response.json({ stopped: true }) : Response.json({ error_code: "worker_not_running" }, { status: 409 });
+      }
       if (method === "GET" && url.pathname === "/sub-agents") {
         return this.handleListSubAgents(url.searchParams.get("parent_run_id") ?? "");
       }

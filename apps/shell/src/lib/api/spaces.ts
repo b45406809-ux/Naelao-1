@@ -1231,6 +1231,17 @@ export async function listConversationGoalActivity(spaceId: string, session: Ses
  * `agentId` mirrors /agent/run's own `{sessionId}:{agentId}` addressing for an explicitly bound
  * project agent.
  */
+export async function stopSubAgent(
+  spaceId: string,
+  session: SessionCredentials,
+  workerId: string,
+  opts?: { sessionId?: string | null | undefined; agentId?: string | null | undefined }
+): Promise<void> {
+  await apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/assistant/sub-agents/${encodeURIComponent(workerId)}/stop`, {
+    session, method: "POST", body: JSON.stringify({ ...(opts?.sessionId ? { session_id: opts.sessionId } : {}), ...(opts?.agentId ? { agent_id: opts.agentId } : {}) }),
+  });
+}
+
 export async function listSubAgents(
   spaceId: string,
   session: SessionCredentials,
