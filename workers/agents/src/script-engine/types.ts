@@ -1035,6 +1035,8 @@ export interface ScriptEngineEnv {
   authorizeBlackboardPublication?: (card: Readonly<Record<string, unknown>>) => Promise<boolean>;
   authorizeBlackboardAction?: (action: string, params: Readonly<Record<string, unknown>>) => Promise<boolean>;
   steeringParentDoId?:string;
+  /** Starts a plan as its own turn after this one's reply. Set only for a signed-in person's own chat. */
+  startBackgroundGoal?: (objective: string, tasks: unknown) => Promise<string>;
   /** Server-resolved per-worker session token ceiling from the tenant's subscription plan. */
   workerTokenBudget?: number;
   /** Canonical AVOS/Cowork mode resolved by the host; both modes share this kernel. */

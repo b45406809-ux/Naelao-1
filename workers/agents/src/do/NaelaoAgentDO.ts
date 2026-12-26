@@ -159,6 +159,8 @@ import type { ReasoningRequest, GatewayOpts } from "../shared/ai-client.js";
 import { createMediaClient, type MediaClient } from "../shared/openrouter-media.js";
 import type { MemoryStore } from "../script-engine/types.js";
 import { extractAndRemember } from "../script-engine/memory/extract.js";
+import { backgroundGoalPrompt } from "../script-engine/background-goal.js";
+import { callAssistantCommunication } from "../script-engine/prebuilt/assistant-mail.js";
 import { authorizedFailoversForModel, openRouterChatRouting, byokProviderForModel, BYOK_PROVIDER_KEY_FIELD, openRouterComplete, OPENROUTER_KEY_MISSING_CODE, OPENROUTER_KEY_MISSING_MESSAGE } from "../shared/ai-client.js";
 import { inheritPlatformPayerEvidence } from "../shared/openrouter-child-payer.js";
 import { REHEARSAL_TOOL_OUTPUT, type RehearsalRecorder } from "../script-engine/loop.js";
@@ -6958,6 +6960,33 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     else void work.catch(() => undefined);
   }
 
+  /** The background turn: the normal run path (billing, approvals, stop), then tell the owner. */
+  private async runBackgroundGoal(input: { goalId: string; objective: string; tasks: unknown; spaceId: string; agentId: string; tenantId: string;
+    userId: string; callerRole: string; sessionId?: string; projectId?: string; model?: string; env: ScriptEngineEnv }): Promise<void> {
+    const { goalId, objective, tasks, spaceId, agentId, tenantId, userId, callerRole, sessionId, projectId, model, env } = input;
+    let failure: string | undefined;
+    try {
+      const response = await this.handleScriptRunWithAllowance(new Request("http://agent-do/script/run", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-naelao-user-id": userId, "x-naelao-role": callerRole, "x-naelao-tenant-id": tenantId },
+        body: JSON.stringify({ goal: backgroundGoalPrompt(objective, tasks), spaceId, agentId, tenantId, userId, runId: goalId,
+          ...(sessionId ? { sessionId } : {}), ...(projectId ? { projectId } : {}), ...(model ? { model } : {}),
+          context: { trigger: "background_goal", long_running: true } }),
+      }));
+      if (!response.ok) failure = `status ${response.status}`;
+    } catch (error) {
+      failure = error instanceof Error ? error.message : "unknown error";
+    }
+    if (failure && sessionId) {
+      await this.writeAgentAnswerToSession(sessionId, spaceId, tenantId, `The background goal could not run: ${failure.slice(0, 300)}`, agentId,
+        { background_goal_id: goalId }, `${goalId}:failed`).catch(() => undefined);
+    }
+    if (callerRole === "owner") {
+      await callAssistantCommunication({ env } as unknown as import("../script-engine/prebuilt/index.js").PrebuiltOpContext, "notify-owner", { event_id: goalId, urgency: "normal", ...(sessionId ? { source_session_id: sessionId } : {}),
+        message: `${failure ? "Background goal failed" : "Background goal finished"}: ${objective.slice(0, 200)}` }).catch(() => undefined);
+    }
+  }
+
   private async continueParkedPlanner(
     workerId: string, saved: Record<string, unknown>, status: "done" | "failed", output: unknown, error: string | undefined,
   ): Promise<boolean> {
@@ -8878,6 +8907,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS memory_off (session_id TEXT PRIMARY KEY)");
     if (body.context?.["memory"] === "off") this.ctx.storage.sql.exec("INSERT OR IGNORE INTO memory_off (session_id) VALUES (?)", sessionId ?? "");
     if (this.ctx.storage.sql.exec("SELECT 1 FROM memory_off WHERE session_id = ?", sessionId ?? "").toArray().length) delete engineEnv.memoryStore;
+    if (userId && callerRole && !isSubAgent && !sharedRun && !verifiedGroupExecution && !body.context?.["trigger"]) {
+      engineEnv.startBackgroundGoal = async (objective, tasks) => {
+        const goalId = `bg-${crypto.randomUUID()}`;
+        const work = this.runBackgroundGoal({ goalId, objective, tasks, spaceId, agentId, tenantId, userId, callerRole,
+          ...(sessionId ? { sessionId } : {}), ...(projectId ? { projectId } : {}), ...(requestedModel ? { model: requestedModel } : {}), env: engineEnv });
+        this.ctx.waitUntil(work);
+        return goalId;
+      };
+    }
     // One question for every check, before the run and between its steps: may this bot still act here?
     const crossOwnerStillCurrent = (): Promise<boolean> => verifiedGroupExecution ? groupGuestAuthorityStillCurrent()
       : sharedRun ? sharedRunStillCurrent() : groupMemberInvocationStillCurrent();
