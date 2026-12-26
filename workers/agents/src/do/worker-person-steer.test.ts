@@ -4,13 +4,14 @@ import { NaelaoAgentDO } from "./NaelaoAgentDO.js";
 
 const secret = "person-steer-secret", tenantId = "tenant-a";
 
-async function send(rows: Array<{ configuration_json: string }>) {
+async function send(rows: Array<{ configuration_json: string }>, startingFor = 0) {
   const forwarded: unknown[] = [];
   const self = {
     env: { PLATFORM_SECRET: secret },
     ctx: { storage: { sql: { exec: () => ({ toArray: () => rows }) } } },
     internalHeaders: async (tenant: string) => ({ "x-naelao-tenant-id": tenant, "x-naelao-internal-token": await mintInternalToken(secret, tenant) }),
-    handleSteerWorker: async (request: Request) => { forwarded.push(await request.json()); return Response.json({ status: "requested" }); },
+    handleSteerWorker: async (request: Request) => { forwarded.push(await request.json());
+      return forwarded.length <= startingFor ? Response.json({ error_code: "worker_scope_mismatch" }, { status: 403 }) : Response.json({ status: "requested" }); },
   };
   const handle = (NaelaoAgentDO.prototype as unknown as { handlePersonSteerWorker(request: Request): Promise<Response> }).handlePersonSteerWorker;
   const response = await handle.call(self, await signInternalRequest(new Request("http://agent-do/internal/sub-agents/steer", { method: "POST",
@@ -26,6 +27,13 @@ describe("a person's message to a running worker", () => {
     expect(forwarded).toEqual([expect.objectContaining({ spaceId: "s", projectId: "p1", actorId: "u", workerId: "w",
       command: expect.objectContaining({ action: "instruct", instruction: "use euros" }) })]);
   });
+
+  it("waits through a worker that is still starting, with the same message", async () => {
+    const { response, forwarded } = await send([{ configuration_json: "{}" }], 1);
+    expect(response.status).toBe(200);
+    expect(forwarded).toHaveLength(2);
+    expect(forwarded[1]).toEqual(forwarded[0]);
+  }, 10_000);
 
   it("is refused when the worker is not running", async () => {
     const { response, forwarded } = await send([]);

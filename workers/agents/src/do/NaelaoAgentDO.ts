@@ -6523,11 +6523,18 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const row = this.ctx.storage.sql.exec<{ configuration_json: string | null }>("SELECT configuration_json FROM sub_agents WHERE id=? AND status='running'", body.workerId).toArray()[0];
     if (!row?.configuration_json) return Response.json({ error_code: "worker_not_running" }, { status: 409 });
     const { projectId } = JSON.parse(row.configuration_json) as { projectId?: string };
-    return this.handleSteerWorker(await upgradeInternalRequest(new Request("http://agent-do/internal/steer-worker", {
+    const command = { commandId: crypto.randomUUID(), action: "instruct", instruction: body.message };
+    const send = async () => this.handleSteerWorker(await upgradeInternalRequest(new Request("http://agent-do/internal/steer-worker", {
       method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
-      body: JSON.stringify({ spaceId: body.spaceId, ...(projectId ? { projectId } : {}), actorId: body.actorId, workerId: body.workerId,
-        command: { commandId: crypto.randomUUID(), action: "instruct", instruction: body.message } }),
+      body: JSON.stringify({ spaceId: body.spaceId, ...(projectId ? { projectId } : {}), actorId: body.actorId, workerId: body.workerId, command }),
     }), this.env.PLATFORM_SECRET));
+    // A worker records whom it works for a few seconds after it starts, and refuses messages until then.
+    let response = await send();
+    for (let attempt = 0; attempt < 5 && response.status === 403 && (await response.clone().text()).includes("worker_scope_mismatch"); attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      response = await send();
+    }
+    return response;
   }
 
   private async handleSteerWorker(request:Request):Promise<Response>{
