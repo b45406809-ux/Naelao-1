@@ -536,6 +536,10 @@ const BUILDER_CALLER_ROLES = new Set(["owner", "admin", "editor", "viewer"]);
  *  the assistant's shared layers key off one stable id instead of a per-session DO. */
 export const ASSISTANT_MEMORY_SCOPE = "_assistant";
 
+export function memoryScopeFor(projectId: string | undefined, spaceBot: boolean): string {
+  return projectId && !spaceBot ? projectId : ASSISTANT_MEMORY_SCOPE;
+}
+
 const MODEL_CONTEXT_LIMIT_TOKENS = 190_000;
 
 // ProjectConfig fetch result distinguishes a missing config from an unavailable policy record.
@@ -2750,7 +2754,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // sandbox already use for "this space's assistant, not a project" — so the assistant's facts
       // are one set across every conversation it has. Layer 5 (episodic) still stays local and
       // per-session by design; it is the raw per-thread trail, not shared knowledge.
-      const memoryScope = projectId || ASSISTANT_MEMORY_SCOPE;
+      // The Space bot has a Project of its own, but what it remembers is the assistant's memory: the
+      // memory panel reads that one place.
+      const memoryScope = memoryScopeFor(projectId, Boolean(projectId) && await this.isSpaceBotProject(spaceId, projectId!, tenantId));
       env.memoryStore = this.env.SPACES_WORKER
         ? buildHybridMemoryStore(
             localMemoryStore,
