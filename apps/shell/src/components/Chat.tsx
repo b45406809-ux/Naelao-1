@@ -130,6 +130,7 @@ import { LiveComposerSlot } from "./live/chat/LiveComposerSlot";
 import { LiveCanvasModelSelector } from "./live/LiveCanvasModelSelector";
 import { LiveProjectAvatar } from "./live/LivePage";
 import { LiveHeaderModelPicker } from "./chat/LiveHeaderModelPicker";
+import { TemporaryChatToggle, rememberTemporaryChat, useTemporaryChat } from "./chat/TemporaryChatToggle";
 import { PersistedActivitySequence } from "./chat/PersistedActivitySequence";
 import { ChatMessageList } from "./chat/ChatMessageList";
 import { useRowWindow } from "@/lib/row-window";
@@ -543,6 +544,7 @@ export function Chat({
   // here (rather than down by liveActivity, where it used to live) because handleAddAgentTemplate
   // below needs it in scope.
   const [uploadNotice, setUploadNotice] = React.useState<string | null>(null);
+  const [temporary, setTemporary] = useTemporaryChat(chatSessionId);
   // A soft, non-error notice for "this run is still going in the background" — shown when the
   // foreground poll stalls out on a durable run that hasn't failed, so the user isn't told a red
   // "timed out" for work that is actually still happening. Cleared on the next send.
@@ -1582,12 +1584,13 @@ export function Chat({
       const goal = buildRunGoal({ trimmed, sid, uploadNames: pendingUploads.map((u) => u.name), inspectedElement });
       setPendingUploads([]);
       setInspectedElement(null);
+      if (temporary) rememberTemporaryChat(sid);
       const { agentRunId } = await sendMessage(
         spaceId,
         sid,
         goal,
         session,
-        buildRunOptions({
+        { ...(temporary ? { temporary: true } : {}), ...buildRunOptions({
           modelIsExplicit,
           selectedModel,
           selectedEffort,
@@ -1596,7 +1599,7 @@ export function Chat({
           selectedAgentId,
           projectId,
           uploadNames: pendingUploads.map((upload) => upload.name),
-        }),
+        }) },
         (attempt, max) => setRetryStatus({ attempt, max })
       );
       setRetryStatus(null);
@@ -1615,7 +1618,7 @@ export function Chat({
         setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
       }
     }
-  }, [isLoading, pendingUploads, inspectedElement, ensureSessionId, spaceId, sessionKey, session, attachToRun, selectedModel, modelIsExplicit, selectedEffort, selectedSpeed, selectedReasoningLevel, selectedAgentId, sessionId, projectId, group, threadId, chatSessionId, threadChatKind, mentionNames, messages, sharedProject]);
+  }, [isLoading, pendingUploads, inspectedElement, ensureSessionId, spaceId, sessionKey, session, attachToRun, selectedModel, modelIsExplicit, selectedEffort, selectedSpeed, selectedReasoningLevel, selectedAgentId, sessionId, projectId, group, threadId, chatSessionId, threadChatKind, mentionNames, messages, sharedProject, temporary]);
 
   /**
    * A message typed while the agent is still working.
@@ -2272,6 +2275,7 @@ export function Chat({
           onBlur={() => setMentionPickerFocused(false)}
           trailing={chatSessionId ? <OwnerVoiceCall spaceId={spaceId} sessionId={chatSessionId} session={session} {...(projectId ? { projectId } : {})} /> : null}
         />
+        {!group && !sharedProject && <TemporaryChatToggle on={temporary} started={messages.length > 0} onChange={setTemporary} />}
         {queued.length > 0 && (
           <p className="lpc-compose-note">
             {queued.length === 1 ? "1 message waiting" : `${queued.length} messages waiting`}. It sends when {liveLeadBot.name} finishes.{" "}
@@ -2786,6 +2790,7 @@ export function Chat({
           {group && threadId && group.rootProjectId && group.viewerBotId && <GroupExtensions spaceId={spaceId} threadId={threadId}
             botId={group.viewerBotId} hostBotId={group.rootProjectId} acceptedPreset={group.viewerAccessPreset ?? null} session={session} />}
           {groupPublishDialog}
+          {!group && !sharedProject && <TemporaryChatToggle on={temporary} started={messages.length > 0} onChange={setTemporary} />}
           <ComposerDock
             spaceId={spaceId}
             {...(projectId ? { projectId } : {})}

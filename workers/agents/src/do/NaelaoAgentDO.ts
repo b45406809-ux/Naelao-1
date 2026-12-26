@@ -8844,6 +8844,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ...(engineEnv.fastDecision ? { fastDecision: engineEnv.fastDecision } : {}),
       }));
     }
+    // A temporary chat neither reads nor saves memory. It stays temporary: later runs of this chat
+    // (approval resumes, follow-ups) do not have to say so again.
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS memory_off (session_id TEXT PRIMARY KEY)");
+    if (body.context?.["memory"] === "off") this.ctx.storage.sql.exec("INSERT OR IGNORE INTO memory_off (session_id) VALUES (?)", sessionId ?? "");
+    if (this.ctx.storage.sql.exec("SELECT 1 FROM memory_off WHERE session_id = ?", sessionId ?? "").toArray().length) delete engineEnv.memoryStore;
     // One question for every check, before the run and between its steps: may this bot still act here?
     const crossOwnerStillCurrent = (): Promise<boolean> => verifiedGroupExecution ? groupGuestAuthorityStillCurrent()
       : sharedRun ? sharedRunStillCurrent() : groupMemberInvocationStillCurrent();
