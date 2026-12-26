@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 488,
+    "rows": 487,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -112,7 +112,6 @@
     {"worker":"agents","scope":"staging","kind":"var","name":"QA_SEED_ENABLED","class":"public","flag":true,"value":"true"},
     {"worker":"agents","scope":"staging","kind":"var","name":"REASONER_MESSAGE_LAYOUT","class":"public","value":"append_only"},
     {"worker":"agents","scope":"staging","kind":"var","name":"RUN_LOG_RETENTION_ENABLED","class":"public","flag":true,"value":"false"},
-    {"worker":"agents","scope":"staging","kind":"var","name":"SHARED_PROJECT_MAX_REPLIES","class":"public","value":"3"},
     {"worker":"agents","scope":"staging","kind":"var","name":"SHARED_PROJECT_RUN_ENABLED","class":"public","flag":true,"value":"true"},
     {"worker":"agents","scope":"staging","kind":"var","name":"TELNYX_EXTENSION_AUDIO_MAX_COST_USD","class":"public","value":"0.25"},
     {"worker":"agents","scope":"staging","kind":"var","name":"TELNYX_EXTENSION_STREAMING_ACCEPTED","class":"public","flag":true,"value":"false"},

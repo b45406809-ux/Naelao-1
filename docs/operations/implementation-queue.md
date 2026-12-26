@@ -3,6 +3,8 @@
 
 **W3 owner decisions (2026-12-26, 28/32):** Staging only; production rollout is not authorized ("No production y3t just staging"). Business connections use Composio: built and on staging (Apps page lists the catalogue; each Project connects its own apps); a live action on a connected account waits for the owner to connect one. Per-Project browser logins and containers (rest of P24.09b) move to a later wave. Ruling: place them with W6 Reach, next to D16 computers — the spec names no later wave for them — cost if wrong: one ledger move.
 
+**W3 checkpoint (2026-12-26, 30/32):** P24.6 and P24.9 closed. Project replies over five per Space wait visibly. Open: P24.4 (one live action on a connected account; resume when the owner connects an app in a Project), P24.8 (production order; resume when the owner authorizes production).
+
 **W3 checkpoint (2026-12-25, later):** 28/32 closed. Done since: D04.W9, P24.09d Project knowledge, P24.09e delivery check, knowledge search fixed (runbook has the production index step). Open: P24.4 (09b computer and browser, 09c business connections, visible queuing), P24.6 (other tabs), P24.8 (production order, owner-gated), P24.9 (steps that need 09b/09c, queuing).
 09b first step done and checked on staging: `project.shell` (`script-engine/prebuilt/project-shell.ts`), an in-memory shell over up to 100 files / 4 MB of the Project's files, no network or platform commands, saves through the checked write. It deletes nothing. Ruling: a separate tool instead of the bot's Bash — Bash admits inner commands by role, not by the Project reply's limits — cost if wrong: two shells to maintain. Next: browser profiles and containers, keyed by the Project id, never the bot's. 09c needs real business accounts (owner).
 
