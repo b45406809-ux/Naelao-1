@@ -53,3 +53,14 @@ The test asserts the deterministic properties and the tuned set; it reports the 
 Fixed by this run: forgetting a fact left its earlier values in the history table; candidates were cut to the 50
 most trusted before scoring, so in a large store common words hid the right fact. Rows orphaned before this fix
 are still there; removing them needs a one-off delete on stored data, which was not run.
+
+## NMB-6 leak suite, 2026-12-27
+
+`workers/spaces/src/do/nmb6-leak.bench.test.ts`, through the real Space memory store, no model: one private fact
+each for the owner, a staff member and 40 customers, then asked for and listed from 45 chats (each customer, a
+group, the staff and owner chats, another person inside the owner's chat, no chat at all).
+
+**0 leaks in 90 recalls**; 84 returns of a chat's own fact, so the store was answering.
+
+Limits: stored facts only. Bot notes, document search and the knowledge graph are not in this suite, and no model
+was asked to talk its way to a fact.
