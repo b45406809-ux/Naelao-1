@@ -12647,6 +12647,29 @@ app.post("/spaces/:spaceId/assistant/sub-agents/:workerId/stop", async (c) => {
   return stub.fetch(new Request(`http://agent-do/sub-agents/stop`, { method: "POST", body: JSON.stringify({ workerId }) }));
 });
 
+/** A person tells one running worker something. The DO holds it to the person who started that worker. */
+app.post("/spaces/:spaceId/assistant/sub-agents/:workerId/steer", async (c) => {
+  const { spaceId, workerId } = c.req.param();
+  const tenantId = await requireVerifiedTenant(c);
+  const identity = getCallerIdentity(c);
+  const body = await c.req.json<{ session_id?: string; agent_id?: string; message?: string }>().catch(() => ({} as { session_id?: string; agent_id?: string; message?: string }));
+  const sessionId = typeof body.session_id === "string" ? body.session_id : "";
+  const agentId = typeof body.agent_id === "string" ? body.agent_id : "";
+  const message = typeof body.message === "string" ? body.message.trim() : "";
+  if (!message || message.length > 4000) return c.json({ error_code: "bad_request" }, 400);
+  if (!identity.userId || identity.role === "viewer" || !(await requireSpaceMembershipOrSessionAccess(c, spaceId, sessionId))) {
+    throw forbidden("You don't have access to this conversation");
+  }
+  const stub = sessionId
+    ? await getAgentDO(c.env, tenantId, agentId ? `${sessionId}:${agentId}` : sessionId, c.get("requestId"))
+    : await getAgentDOForSpace(c.env, tenantId, spaceId, "naelao-agent", c.get("requestId"));
+  return stub.fetch(await signInternalRequest(new Request("http://agent-do/internal/sub-agents/steer", {
+    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
+      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+    body: JSON.stringify({ spaceId, actorId: identity.userId, workerId, message }),
+  }), c.env.PLATFORM_SECRET));
+});
+
 // Owner/admin-only worker cost detail. Worker IDs are merely selectors; Billing additionally
 // scopes every matching attempt run to this tenant, Space and Project before aggregating credits.
 app.get("/spaces/:spaceId/projects/:projectId/assistant/worker-usage", async (c) => {

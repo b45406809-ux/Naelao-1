@@ -1144,7 +1144,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/assistant\/artifacts(\/[^/]+)?$/,
   // Planner/worker review previews and checked resolutions keep the project-scoped authorization
   // checks in Agents while resolving the caller through the product session.
-  /^\/spaces\/([^/]+)\/assistant\/sub-agents\/[^/]+\/(stop|workspace-conflicts\/(preview|resolve))$/,
+  /^\/spaces\/([^/]+)\/assistant\/sub-agents\/[^/]+\/(stop|steer|workspace-conflicts\/(preview|resolve))$/,
   // Project Journal reviews use current Project/Space authority in Agents and exact journal revisions.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/assistant\/project-journal\/decisions(?:\/[A-Za-z0-9._:%-]+\/review)?$/,
   // Notifications inbox — end-user-facing (a business admin reading their own business's

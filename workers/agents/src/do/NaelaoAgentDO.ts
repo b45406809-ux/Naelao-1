@@ -1818,6 +1818,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if(method==='POST'&&url.pathname==='/internal/test/goal-dispatch-pause'&&this.env.ENVIRONMENT==='test')return this.handleTestGoalDispatchPause(request);
       if(method==='GET'&&url.pathname==='/internal/goal-activity')return this.handleGoalActivity(request);
       if(method==='POST'&&url.pathname==='/internal/steer-worker')return this.handleSteerWorker(request);
+      if(method==='POST'&&url.pathname==='/internal/sub-agents/steer')return this.handlePersonSteerWorker(request);
       if(method==='POST'&&url.pathname==='/internal/steering'){
         const text=await readBoundedRequestText(request.clone() as Request,8192);
         return this.ctx.storage.transaction(tx=>receiveSteering(new Request(request.url,{method:"POST",headers:request.headers,body:text}),this.env.PLATFORM_SECRET,tx));
@@ -6512,6 +6513,21 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     } catch {
       return Response.json({ error_code: "workspace_preview_unavailable" }, { status: 503, headers: { "cache-control": "no-store" } });
     }
+  }
+
+  /** A person's message to a running worker: the same checked path the planner uses, with the worker's own Project. */
+  private async handlePersonSteerWorker(request: Request): Promise<Response> {
+    const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
+    if (!tenantId || !await verifyInternalRequest(request, tenantId, this.env.PLATFORM_SECRET)) return Response.json({ error_code: "forbidden" }, { status: 403 });
+    const body = JSON.parse(await readBoundedRequestText(request, 8192)) as { spaceId: string; actorId: string; workerId: string; message: string };
+    const row = this.ctx.storage.sql.exec<{ configuration_json: string | null }>("SELECT configuration_json FROM sub_agents WHERE id=? AND status='running'", body.workerId).toArray()[0];
+    if (!row?.configuration_json) return Response.json({ error_code: "worker_not_running" }, { status: 409 });
+    const { projectId } = JSON.parse(row.configuration_json) as { projectId?: string };
+    return this.handleSteerWorker(await upgradeInternalRequest(new Request("http://agent-do/internal/steer-worker", {
+      method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+      body: JSON.stringify({ spaceId: body.spaceId, ...(projectId ? { projectId } : {}), actorId: body.actorId, workerId: body.workerId,
+        command: { commandId: crypto.randomUUID(), action: "instruct", instruction: body.message } }),
+    }), this.env.PLATFORM_SECRET));
   }
 
   private async handleSteerWorker(request:Request):Promise<Response>{

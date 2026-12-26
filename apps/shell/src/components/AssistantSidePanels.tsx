@@ -14,6 +14,7 @@
 // grant be scoped to one project and the space-wide business detail page already owns the
 // whole-space view.
 
+import { WorkerSteerForm } from "./WorkerSteerForm";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -44,6 +45,7 @@ import {
   assistantMailApi,
   listSubAgents,
   stopSubAgent,
+  steerSubAgent,
   getSubAgentUsage,
   readWorkerWorkspaceConflictPreview,
   resolveWorkerWorkspaceConflict,
@@ -1962,6 +1964,7 @@ function WorkersPanel({
                   onClick={() => void stopSubAgent(spaceId, session, sa.id, { sessionId, agentId })
                     .then(() => setSubAgents((current) => current?.map((worker) => worker.id === sa.id ? { ...worker, status: "terminated" as typeof worker.status } : worker) ?? current))
                     .catch((error) => console.error("Failed to stop worker", error))}>Stop</button>}
+                {sa.status === "running" && <WorkerSteerForm goal={sa.goal} onSend={(message) => steerSubAgent(spaceId, session, sa.id, message, { sessionId, agentId })} />}
                 {sa.progress_note && <div style={{ marginTop: 3 }}>{sa.progress_note}</div>}
                 {sa.error && <div style={{ marginTop: 5, color: "#dc2626" }}>Error: {sa.error}</div>}
                 {sa.result && <WorkerResultView result={sa.result} maxOutput={8_000} resolution={{ spaceId, session, sessionId, agentId, projectId, workerId: sa.id }} />}
