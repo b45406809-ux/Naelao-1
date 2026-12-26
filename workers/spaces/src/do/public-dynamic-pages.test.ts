@@ -27,7 +27,7 @@ describe("isolated public dynamic pages", () => {
     const reviews = new Map<string, { actor_id: string; slug: string; artifact_sha256: string; expires_at: number }>();
     const publications = new Map<string, { actor_id: string; slug: string; artifact_sha256: string; published_at: string }>();
     const takedowns = new Map<string, { actor_id: string; slug: string; artifact_sha256: string | null; removed_at: string }>();
-    const sql = { exec(query: string, ...args: unknown[]) {
+    const sql = { databaseSize: 0, exec(query: string, ...args: unknown[]) {
       if (query.startsWith("INSERT INTO public_page_review_receipts")) reviews.set(String(args[0]), { actor_id: String(args[1]), slug: String(args[2]), artifact_sha256: String(args[3]), expires_at: Number(args[4]) });
       if (query.startsWith("INSERT INTO public_page_publications")) publications.set(String(args[0]), { actor_id: String(args[1]), slug: String(args[2]), artifact_sha256: String(args[3]), published_at: String(args[4]) });
       if (query.startsWith("SELECT slug,artifact_sha256,published_at FROM public_page_publications")) return cursor([...publications.values()].reverse().map(({ slug, artifact_sha256, published_at }) => ({ slug, artifact_sha256, published_at })));
@@ -92,7 +92,7 @@ describe("isolated public dynamic pages", () => {
     const reviews = new Map<string, { actor_id: string; slug: string; artifact_sha256: string; expires_at: number }>();
     const publications = new Map<string, { actor_id: string; slug: string; artifact_sha256: string; published_at: string }>();
     const consumed = new Set<string>();
-    const sql = { exec(query: string, ...args: unknown[]) {
+    const sql = { databaseSize: 0, exec(query: string, ...args: unknown[]) {
       if (query.startsWith("INSERT OR REPLACE INTO gadget_metadata") && args.length === 5) {
         ["app_id", "scope", "gadget_tier", "html", "html_sha256"].forEach((key, index) => metadata.set(key, String(args[index])));
       }
@@ -142,7 +142,7 @@ describe("isolated public dynamic pages", () => {
 
   it("verifies the stored Canvas artifact before serving it", async () => {
     const metadata = new Map<string, string>();
-    const sql = { exec(query: string, ...args: unknown[]) {
+    const sql = { databaseSize: 0, exec(query: string, ...args: unknown[]) {
       if (query.startsWith("INSERT OR REPLACE INTO gadget_metadata") && args.length === 5) {
         ["app_id", "scope", "gadget_tier", "html", "html_sha256"].forEach((key, index) => metadata.set(key, String(args[index])));
       }
@@ -160,7 +160,7 @@ describe("isolated public dynamic pages", () => {
 
   it("binds a project Canvas artifact to its host-attested package release on initialize and render", async () => {
     const metadata = new Map<string, string>();
-    const sql = { exec(query: string, ...args: unknown[]) {
+    const sql = { databaseSize: 0, exec(query: string, ...args: unknown[]) {
       if (query.startsWith("INSERT OR REPLACE INTO gadget_metadata") && args.length === 5) {
         ["app_id", "scope", "gadget_tier", "html", "html_sha256"].forEach((key, index) => metadata.set(key, String(args[index])));
       }
@@ -195,7 +195,7 @@ describe("isolated public dynamic pages", () => {
     const publications = new Map<string, { actor_id: string; slug: string; artifact_sha256: string; published_at: string }>();
     const data = new Map<string, string>();
     const consumed = new Set<string>();
-    const sql = { exec(query: string, ...args: unknown[]) {
+    const sql = { databaseSize: 0, exec(query: string, ...args: unknown[]) {
       if (query.includes("SELECT value FROM gadget_metadata WHERE key = 'app_id'")) {
         const value = metadata.get("app_id"); return cursor(value ? [{ value }] : []);
       }

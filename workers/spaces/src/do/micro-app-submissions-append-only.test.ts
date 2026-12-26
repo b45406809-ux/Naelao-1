@@ -22,6 +22,7 @@ function createSqlDouble() {
   const submissions: SubmissionRow[] = [];
   const statements: string[] = [];
   const sql = {
+    databaseSize: 0,
     exec(query: string, ...args: unknown[]) {
       statements.push(query);
       if (/^\s*(UPDATE|DELETE)\b[\s\S]*public_page_action_submissions/i.test(query)) throw new Error(`append-only table mutated: ${query.slice(0, 60)}`);

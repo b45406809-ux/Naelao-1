@@ -301,14 +301,8 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
   }
 
   private readStorageUsage(request: Request): Response {
-    const pageCount = [...this.ctx.storage.sql.exec<Record<string, number>>("PRAGMA page_count")][0];
-    const pageSize = [...this.ctx.storage.sql.exec<Record<string, number>>("PRAGMA page_size")][0];
-    const count = Number(pageCount?.page_count ?? Object.values(pageCount ?? {})[0] ?? 0);
-    const size = Number(pageSize?.page_size ?? Object.values(pageSize ?? {})[0] ?? 0);
-    if (!Number.isSafeInteger(count) || count < 0 || !Number.isSafeInteger(size) || size < 0) {
-      return Response.json({ error: "storage_measurement_unavailable" }, { status: 503 });
-    }
-    const allocatedBytes = count * size;
+    const allocatedBytes = this.allocationBytes();
+    if (!Number.isFinite(allocatedBytes)) return Response.json({ error: "storage_measurement_unavailable" }, { status: 503 });
     const tier = this.gadgetTier();
     const limitBytes = tier === undefined ? null : GADGET_STORAGE_LIMIT_BYTES[tier];
     let structuredDataUsage: { installationId: string; tableCount: number; rowCount: number; valueBytes: number;
@@ -357,11 +351,9 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
   }
 
   private allocationBytes(): number {
-    const pageCount = [...this.ctx.storage.sql.exec<Record<string, number>>("PRAGMA page_count")][0];
-    const pageSize = [...this.ctx.storage.sql.exec<Record<string, number>>("PRAGMA page_size")][0];
-    const count = Number(pageCount?.page_count ?? Object.values(pageCount ?? {})[0] ?? 0);
-    const size = Number(pageSize?.page_size ?? Object.values(pageSize ?? {})[0] ?? 0);
-    return Number.isSafeInteger(count) && count >= 0 && Number.isSafeInteger(size) && size >= 0 ? count * size : Number.POSITIVE_INFINITY;
+    // Cloudflare refuses the page_count and page_size pragmas; databaseSize is the same figure.
+    const bytes = this.ctx.storage.sql.databaseSize;
+    return Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : Number.POSITIVE_INFINITY;
   }
 
   private storageLimitExceeded(incomingBytes: number): { tier: GadgetTier; limitBytes: number } | null {

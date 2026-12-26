@@ -1,6 +1,7 @@
 import type { Context, Hono } from "hono";
 import type { Env } from "../index.js";
 import { gadgetActorId } from "../do/MicroAppDO.js";
+import { resolveEndUserSpaceRole } from "../space-auth.js";
 import { getDOName } from "@naelao/crypto";
 import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, requireInternalHmac, resignForwardedRequest, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 
@@ -94,6 +95,22 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
   // These routes trust gateway-stamped tenant and role headers. Verify the internal
   // signature here as well as at the router so direct Worker access cannot forge them.
   app.use("/spaces/:spaceId/apps/*", requireInternalHmac(c => c.env.PLATFORM_SECRET ?? ""));
+  // The Space owner signs in as a product user. Their settings saves need the role they hold in this Space,
+  // looked up here, after the signature check. Anyone who is not its owner or admin keeps the product role.
+  for (const path of ["/spaces/:spaceId/apps/:appId/api/settings", "/spaces/:spaceId/apps/:appId/api/assistant-voice"]) {
+    app.use(path, async (c, next) => {
+      const userId = c.req.header("x-naelao-user-id"), tenantId = c.req.header("x-naelao-tenant-id");
+      if (c.req.header("x-naelao-role") === "product_end_user" && userId && tenantId) {
+        const role = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, c.req.param("spaceId") ?? "", userId, tenantId);
+        if (role === "owner" || role === "admin") {
+          const headers = new Headers(c.req.raw.headers);
+          headers.set("x-naelao-role", role);
+          c.req.raw = new Request(c.req.raw, { headers });
+        }
+      }
+      await next();
+    });
+  }
   app.use("/spaces/:spaceId/projects/:projectId/apps/*", requireInternalHmac(c => c.env.PLATFORM_SECRET ?? ""));
   app.use("/spaces/:spaceId/projects/:projectId/extensions/:installationId/canvases/*", requireInternalHmac(c => c.env.PLATFORM_SECRET ?? ""));
   const forward = async (c: Context<{ Bindings: Env }>, path: string, method = c.req.method, bodyOverride?: ArrayBuffer) => {

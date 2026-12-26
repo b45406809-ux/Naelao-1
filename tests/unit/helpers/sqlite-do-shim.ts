@@ -17,6 +17,8 @@ const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof
 
 export interface DOSqlStorage {
   exec<T = unknown>(query: string, ...params: unknown[]): { toArray(): T[]; rowsWritten: number };
+  /** Allocated bytes, as Cloudflare reports it; the page pragmas are refused there. */
+  readonly databaseSize: number;
 }
 
 /** ctx.storage's JS transaction API — real Cloudflare DO SQLite storage requires
@@ -35,7 +37,9 @@ export interface DOStorage {
 
 function buildStorage(db: InstanceType<typeof DatabaseSync>): DOStorage {
   let alarm: number | null = null;
+  const pragma = (name: string) => Number(Object.values(db.prepare(`PRAGMA ${name}`).get() as Record<string, number>)[0] ?? 0);
   const sql: DOSqlStorage = {
+    get databaseSize() { return pragma("page_count") * pragma("page_size"); },
     exec(query: string, ...params: unknown[]) {
       const trimmed = query.trim();
       // A SELECT always goes through a prepared statement, REGARDLESS of param count — a

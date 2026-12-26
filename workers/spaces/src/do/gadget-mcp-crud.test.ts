@@ -48,7 +48,7 @@ async function signedMicroAppArchiveFixture(secret: string, installationId = "in
 }
 
 function microAppWithStorage(storage: ReturnType<typeof createDOStorage>, secret: string) {
-  const sql = { exec<T = unknown>(query: string, ...args: unknown[]) {
+  const sql = { get databaseSize() { return storage.sql.databaseSize; }, exec<T = unknown>(query: string, ...args: unknown[]) {
     const result = storage.sql.exec<T>(query, ...args);
     return { ...result, [Symbol.iterator]: () => result.toArray()[Symbol.iterator]() };
   } };
@@ -93,7 +93,7 @@ describe("Gadget MCP record operations", () => {
 
   it("runs the same authorized inventory business action through UI HTTP and assistant MCP with CAS, receipts, and audit", async () => {
     const storage = createDOStorage();
-    const sql = { exec<T = unknown>(query: string, ...args: unknown[]) {
+    const sql = { get databaseSize() { return storage.sql.databaseSize; }, exec<T = unknown>(query: string, ...args: unknown[]) {
       const result = storage.sql.exec<T>(query, ...args);
       return { ...result, [Symbol.iterator]: () => result.toArray()[Symbol.iterator]() };
     } };
@@ -229,7 +229,7 @@ describe("Gadget MCP record operations", () => {
 
   it("binds signed business actions to their installed manifest and current release pin", async () => {
     const storage = createDOStorage();
-    const sql = { exec<T = unknown>(query: string, ...args: unknown[]) {
+    const sql = { get databaseSize() { return storage.sql.databaseSize; }, exec<T = unknown>(query: string, ...args: unknown[]) {
       const result = storage.sql.exec<T>(query, ...args);
       return { ...result, [Symbol.iterator]: () => result.toArray()[Symbol.iterator]() };
     } };
@@ -457,7 +457,7 @@ describe("Gadget MCP record operations", () => {
 
   it("maintains bounded Canvas cursors and actor-attributed collaboration events", async () => {
     const storage = createDOStorage();
-    const sql = { exec<T = unknown>(query: string, ...args: unknown[]) {
+    const sql = { get databaseSize() { return storage.sql.databaseSize; }, exec<T = unknown>(query: string, ...args: unknown[]) {
       const result = storage.sql.exec<T>(query, ...args);
       return { ...result, [Symbol.iterator]: () => result.toArray()[Symbol.iterator]() };
     } };
@@ -474,7 +474,7 @@ describe("Gadget MCP record operations", () => {
 
   it("lists, inserts, gets, updates, and deletes only schema columns", async () => {
     const storage = createDOStorage();
-    const sql = { exec<T = unknown>(query: string, ...args: unknown[]) {
+    const sql = { get databaseSize() { return storage.sql.databaseSize; }, exec<T = unknown>(query: string, ...args: unknown[]) {
       if (/^PRAGMA table_info/i.test(query)) {
         const rows = [
           { name: "id", type: "TEXT", pk: 1, notnull: 0 },

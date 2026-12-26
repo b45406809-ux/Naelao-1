@@ -34,9 +34,9 @@ describe("three-tier gadget lifecycle", () => {
     const setAlarm = vi.fn(async () => undefined);
     const deleteAll = vi.fn(async () => { metadata.clear(); data.clear(); });
     const put = vi.fn(async () => undefined);
-    const sql = { exec(query: string, ...params: unknown[]) {
-      if (query === "PRAGMA page_count") return cursor([{ page_count: pageCount }]);
-      if (query === "PRAGMA page_size") return cursor([{ page_size: 4096 }]);
+    const sql = { databaseSize: pageCount * 4096, exec(query: string, ...params: unknown[]) {
+      // Cloudflare refuses these pragmas, so the code must not ask for them.
+      if (query.startsWith("PRAGMA page_")) throw new Error("not authorized: SQLITE_AUTH");
       if (query.includes("SELECT value FROM gadget_metadata WHERE key = ?")) {
         const value = metadata.get(String(params[0])); return cursor(value === undefined ? [] : [{ value }]);
       }

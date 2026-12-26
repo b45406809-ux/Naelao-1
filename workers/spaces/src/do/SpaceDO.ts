@@ -5509,9 +5509,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       crypto.randomUUID(), tenantId, spaceId, action, actorId || "system", JSON.stringify(details), now);
     if (request.method === "GET") {
       const policy = queryOne<Record<string, unknown>>(sql, "SELECT * FROM space_retention_policies WHERE space_id=?", spaceId);
-      const pageCount = this.ctx.storage.sql.exec<Record<string, number>>("PRAGMA page_count").toArray()[0];
-      const pageSize = this.ctx.storage.sql.exec<Record<string, number>>("PRAGMA page_size").toArray()[0];
-      const allocatedBytes = Number(pageCount?.page_count ?? Object.values(pageCount ?? {})[0] ?? 0) * Number(pageSize?.page_size ?? Object.values(pageSize ?? {})[0] ?? 0);
+      const allocatedBytes = this.ctx.storage.sql.databaseSize;
       // This endpoint is also polled by the Settings UI, so keep it strictly read-only.
       // Include the current SQLite allocation in the response without persisting a sample;
       // collection and retention cleanup belong in an explicit or scheduled operation.

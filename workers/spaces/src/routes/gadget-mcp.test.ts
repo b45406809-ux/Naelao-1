@@ -72,6 +72,21 @@ describe("gadget MCP host adapter", () => {
     expect(actorFetch).not.toHaveBeenCalled();
   });
 
+  it("lets a signed-in Space owner save settings, and not a member", async () => {
+    const forwarded: Array<string | null> = [];
+    const app = testApp(); registerGadgetMcpRoutes(app as never);
+    const env = { PLATFORM_SECRET: "test-secret", PLATFORM_DB: { prepare: (query: string) => ({ bind: (...args: unknown[]) => ({
+      first: async () => query.includes("sm.role") ? { role: args.includes("owner-user") ? "owner" : "member" } : { 1: 1 },
+      all: async () => ({ results: [] }) }) }) },
+      SPACE_DO: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => { forwarded.push(request.headers.get("x-naelao-role")); return Response.json({ ok: true }); } }) } } as never;
+    const save = async (userId: string) => app.request("/spaces/s/apps/app/api/settings", { method: "PATCH",
+      headers: await auth("t", { "x-naelao-role": "product_end_user", "x-naelao-user-id": userId }), body: "{}" }, env);
+    expect((await save("member-user")).status).toBe(403);
+    await save("owner-user");
+    expect(forwarded).toContain("owner");
+    expect(forwarded).not.toContain("product_end_user");
+  });
+
   it("requires an administrator to initialize a gadget", async () => {
     const app = testApp();
     registerGadgetMcpRoutes(app as never);
