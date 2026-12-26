@@ -10912,6 +10912,9 @@ Apply D04 reply limits. Carry scope through child tasks, callbacks and Part 23 u
 Use fair scheduling under existing capacity limits. Queue excess runs visibly. Verify
 that halting Acme leaves Alex's Birch run and private chat responsive.
 
+> Owner, 2026-12-26: per-Project browser logins and containers (the rest of 09b) come in a later wave (planned with W6).
+> Business connections (09c) use Composio. W3 ships the Project file shell for 09b.
+
 **P24.09 — Bind each resource.** Complete each row independently. For every row write
 distinct private, Acme and Birch markers under identical names. Read through the real
 adapter, retry after reload and attempt access with a mismatched scope. Only the intended
