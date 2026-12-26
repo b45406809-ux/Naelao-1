@@ -37,6 +37,8 @@ export interface AgentTaskParams {
   openRouterCapabilityEvidence?: OpenRouterModelCandidate;
   agentDoKey?:string;
   controlParentDoId?:string;
+  /** A temporary chat: the run neither reads nor saves memory. */
+  memoryOff?: boolean;
   taskDoName: string;  // DO name for TaskDO stub
   // Go-live audit A-1/A-2: carried through to /internal/tasks/:taskId/run so enforceRunGates can
   // resolve the F-36 clamp / project spend-cap gate / tenant quota gate — previously
@@ -225,6 +227,7 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
               taskId: p.taskId,
               agentDoKey:p.agentDoKey,
               controlParentDoId:p.controlParentDoId,
+              ...(p.memoryOff ? { memoryOff: true } : {}),
               spaceId: p.spaceId,
               sessionId: p.sessionId,
               tenantId: p.tenantId,

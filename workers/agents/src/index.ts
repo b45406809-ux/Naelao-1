@@ -2941,6 +2941,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         ...(dynamicModelCandidate ? { openRouterCapabilityEvidence: dynamicModelCandidate } : {}),
         taskDoName,
         ...(voiceExecutionKey ? { controlParentDoId: voiceParentDoId } : {}),
+        ...(rawBody.memory === "off" ? { memoryOff: true } : {}),
         // Go-live audit A-1/A-2: threaded through to /internal/tasks/:taskId/run's own
         // http://agent-do/script/run call — see that route's own comment.
         userId,
@@ -5809,6 +5810,7 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
     taskId: string;
     agentDoKey?:string;
     controlParentDoId?:string;
+    memoryOff?: boolean;
     spaceId: string;
     sessionId: string;
     tenantId: string;
@@ -5869,7 +5871,7 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
           userId: body.userId,
           projectId: body.projectId,
           sessionCreditCeiling: body.sessionCreditCeiling,
-          context: { worker_token_budget: body.workerTokenBudget, long_running: true,...body.controlParentDoId?{steering_parent_do_id:body.controlParentDoId}:{} },
+          context: { worker_token_budget: body.workerTokenBudget, long_running: true, ...(body.memoryOff ? { memory: "off" } : {}), ...body.controlParentDoId?{steering_parent_do_id:body.controlParentDoId}:{} },
           spaceContext: body.spaceContext,
           reasoningEffort: body.reasoningEffort,
           effort: body.effort,

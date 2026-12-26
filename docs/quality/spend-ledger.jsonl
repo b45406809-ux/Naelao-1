@@ -293,3 +293,4 @@
 {"type": "settlement", "id": "w4-memory-2026-12-26", "date": "2026-12-26T17:30:00Z", "actual_usd": 0.02, "note": "estimate; later attempts refused by the staging plan quota before any model call"}
 {"type": "reservation", "id": "w4-memory-2026-12-26b", "date": "2026-12-26T19:00:00Z", "max_usd": 0.05, "note": "staging fact-learning check, glm-5.3-flash"}
 {"type": "settlement", "id": "w4-memory-2026-12-26b", "date": "2026-12-26T19:20:00Z", "actual_usd": 0.02, "note": "estimate; two tiny runs plus extraction calls"}
+{"type": "reservation", "id": "w4-memory-2026-12-26c", "date": "2026-12-26T19:50:00Z", "max_usd": 0.05, "note": "staging fact-learning re-check after deploy"}
