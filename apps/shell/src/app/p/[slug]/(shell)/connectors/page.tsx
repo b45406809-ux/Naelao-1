@@ -380,6 +380,10 @@ export default function ConnectorsPage() {
   const needle = query.trim().toLowerCase();
   const shownTop = needle && !browsing ? topCards.filter((c) => c.name.toLowerCase().includes(needle) || c.description.toLowerCase().includes(needle)) : topCards;
 
+  // The apps already shown above are not listed a second time, unless a search asks for them.
+  const shownAbove = new Set(needle || tab === "connected" ? [] : topCards.map((c) => c.id));
+  const listed = cards.filter((c) => !shownAbove.has(c.id));
+
   function openCustomApp() {
     const details = document.getElementById("lca-more") as HTMLDetailsElement | null;
     if (details) details.open = true;
@@ -600,7 +604,7 @@ export default function ConnectorsPage() {
 
           {directoryNote && tab !== "connected" && <p className="lc-card-note">{directoryNote}</p>}
 
-          {cards.length === 0 ? (
+          {listed.length === 0 ? (
             <p className="lc-empty">
               {tab === "connected"
                 ? "Nothing connected yet. Pick an app from Most used to get started."
@@ -610,7 +614,7 @@ export default function ConnectorsPage() {
             </p>
           ) : (
             <div className="lc-apps-grid">
-              {cards.map((c) => (
+              {listed.map((c) => (
                 <AppTile key={c.id} app={c} busy={busyId === c.id} onConnect={() => void handleConnect(c)} />
               ))}
             </div>
