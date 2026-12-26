@@ -207,7 +207,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D17.8.6 | D17 | 2360 | Template seed facts/knowledge (depends on D05 step 6) | D05 | partial | 2026-12-26: templates can state up to 50 starting facts per bot, saved as that bot's memory with secrets removed (blueprint-seed-facts.test). Ruling: starter documents stay as starterFiles; no separate seedKnowledge field. Left: activation check on staging. |
 | D17.8.7 | D17 | 2361 | Agent Skills import/export + built-in skills moved to `SKILL.md` files loaded at build time |  | partial | 2026-12-26: owners and admins import and export the Space's skills as SKILL.md files (assistant-skill-md-route.test). Ruling: built-in skills stay in TypeScript; moving them to files changes nothing a user sees. Left: the live NSB-1 check. Staging import, export and duplicate refusal checked 2026-12-26. |
 | D17.8.8 | D17 | 2362 | Extension manifest fuzz test; settings form RTL test. |  | partial | 2026-12-26 audit: manifest fuzz test is in (extensions.fuzz.test). Left: a click-through test of the settings form. Ruling: no browser-DOM test library is added to the repo for it; cost if wrong: form regressions are caught only on staging. |
-| D17.8.9 | D17 | 2363 | UI tests for extensions/plugins pages, `TemplateResourceProposals`. |  | open |  |
+| D17.8.9 | D17 | 2363 | UI tests for extensions/plugins pages, `TemplateResourceProposals`. |  | partial | 2026-12-26: the template resource approval card has tests. Left: extensions and plugins pages (they load their data in the browser; no browser-DOM test library in the repo). |
 | D17.8.10 | D17 | 2364 | NSB-2/NSB-3 staging runs; publish `docs/quality/templates-bench.md`. |  | open |  |
 
 ## W5

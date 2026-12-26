@@ -11,7 +11,7 @@ import {
 type Pick = "reuse" | "create" | "skip";
 
 /** One pending proposal: the owner picks reuse, create (with the price shown) or skip, optionally names agents, then approves. */
-function ProposalCard({ proposal, spaceId, session, resources, onDone }: {
+export function ProposalCard({ proposal, spaceId, session, resources, onDone }: {
   proposal: TemplateResourceProposal; spaceId: string; session: SessionCredentials; resources: ManagedResource[]; onDone: () => void;
 }) {
   const reusable = resources.filter((r) => r.resourceType === proposal.resourceType && r.status === "active");
