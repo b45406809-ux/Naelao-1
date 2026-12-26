@@ -3,16 +3,16 @@
     "defect": "D-028",
     "generated_by": "tests/contract/helpers/d028-triage.ts (static analysis; regenerate with UPDATE_D028=1)",
     "note": "Heuristic. `likely_bug` = downstream spaces/agents declares an end-user member floor but the router allowlist (PRODUCT_END_USER_PATH_PATTERNS) does not list the path. `likely_owner_only` = admin/owner floor, explicit router gate, or no end-user floor at all. Verify against the shell UI that calls it before changing the allowlist.",
-    "unique_paths": 90,
-    "call_sites": 111,
+    "unique_paths": 81,
+    "call_sites": 102,
     "by_triage": {
-      "likely_owner_only": 72,
+      "likely_owner_only": 63,
       "unknown": 18
     },
     "by_principal": {
-      "owner_jwt_default": 58,
+      "owner_jwt_default": 55,
       "unknown": 18,
-      "end_user_admin": 14
+      "end_user_admin": 8
     }
   },
   "paths": {
@@ -970,29 +970,6 @@
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
-    "/v1/spaces/:p/extension-installations/:p/settings-audit": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_admin",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "GET": "admin"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:1042"
-      ],
-      "shell_functions": [
-        "callSpaceExtensionSettingsAudit"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "spaces requireSpaceMembership floors {\"GET\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
-    },
     "/v1/spaces/:p/extension-publishers/:p/revocation": {
       "router_route_exists": true,
       "router_match": {
@@ -1308,24 +1285,6 @@
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
-    "/v1/spaces/:p/projects/:p/extension-installations/:p/settings-audit": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "owner_jwt_default",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:1046"
-      ],
-      "shell_functions": [
-        "callProjectExtensionSettingsAudit"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
-    },
     "/v1/spaces/:p/projects/:p/extension-installations/:p/update-receipts": {
       "router_route_exists": true,
       "router_match": {
@@ -1504,157 +1463,6 @@
       ],
       "shell_functions": [
         "reconcileScheduledJobRun"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "spaces requireSpaceMembership floors {\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
-    },
-    "/v1/spaces/:p/shared-extension-imports": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "owner_jwt_default",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:890"
-      ],
-      "shell_functions": [
-        "importSpaceSharedExtension"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
-    },
-    "/v1/spaces/:p/shared-extension-imports/review": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "owner_jwt_default",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:882"
-      ],
-      "shell_functions": [
-        "previewSpaceSharedExtensionImport"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
-    },
-    "/v1/spaces/:p/shared-extension-installations/:p/releases": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_admin",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "GET": "admin"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:843"
-      ],
-      "shell_functions": [
-        "listSpaceSharedExtensionReleases"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "spaces requireSpaceMembership floors {\"GET\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
-    },
-    "/v1/spaces/:p/shared-extension-installations/:p/update": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_admin",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "POST": "admin"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:856"
-      ],
-      "shell_functions": [
-        "applySpaceSharedExtensionUpdate"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "spaces requireSpaceMembership floors {\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
-    },
-    "/v1/spaces/:p/shared-extension-installations/:p/update-review": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_admin",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "POST": "admin"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:849"
-      ],
-      "shell_functions": [
-        "previewSpaceSharedExtensionUpdate"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "spaces requireSpaceMembership floors {\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
-    },
-    "/v1/spaces/:p/shared-extensions/:p/install": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_admin",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "POST": "admin"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:878"
-      ],
-      "shell_functions": [
-        "installSpaceSharedExtension"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "spaces requireSpaceMembership floors {\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
-    },
-    "/v1/spaces/:p/shared-extensions/:p/install-review": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_admin",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "POST": "admin"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:873"
-      ],
-      "shell_functions": [
-        "previewSpaceSharedExtensionInstall"
       ],
       "triage": "likely_owner_only",
       "basis": "spaces requireSpaceMembership floors {\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"

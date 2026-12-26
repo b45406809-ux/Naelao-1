@@ -1032,7 +1032,13 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/template-resource-proposals$/,
   /^\/spaces\/([^/]+)\/blueprints\/([^/]+)\/setup-update-(?:preview|apply)$/,
   /^\/spaces\/([^/]+)\/blueprints\/installations$/,
-  /^\/spaces\/([^/]+)\/shared-extension-installations\/([^/]+)(?:\/(?:filesystem-grants|lifecycle))?$/,
+  /^\/spaces\/([^/]+)\/shared-extension-installations\/([^/]+)(?:\/(?:filesystem-grants|lifecycle|releases|update-review|update))?$/,
+  // Installing, importing and reading settings history. The Spaces Worker requires Space owner or admin on each
+  // (the Project history requires read access to that Project), so only the product session is resolved here.
+  /^\/spaces\/([^/]+)\/shared-extensions\/[^/]+\/(?:install|install-review)$/,
+  /^\/spaces\/([^/]+)\/shared-extension-imports(?:\/review)?$/,
+  /^\/spaces\/([^/]+)\/extension-installations\/[^/]+\/settings-audit$/,
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/extension-installations\/[^/]+\/settings-audit$/,
   // These two extension directory reads are used in the product extensions page; Spaces checks
   // current Space membership before returning the Space-scoped list or catalog.
   /^\/spaces\/([^/]+)\/shared-extension-apps$/,
