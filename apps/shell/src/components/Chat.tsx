@@ -131,6 +131,7 @@ import { LiveCanvasModelSelector } from "./live/LiveCanvasModelSelector";
 import { LiveProjectAvatar } from "./live/LivePage";
 import { LiveHeaderModelPicker } from "./chat/LiveHeaderModelPicker";
 import { TemporaryChatToggle, rememberTemporaryChat, useTemporaryChat } from "./chat/TemporaryChatToggle";
+import { RememberedNote } from "./chat/RememberedNote";
 import { PersistedActivitySequence } from "./chat/PersistedActivitySequence";
 import { ChatMessageList } from "./chat/ChatMessageList";
 import { useRowWindow } from "@/lib/row-window";
@@ -2275,7 +2276,7 @@ export function Chat({
           onBlur={() => setMentionPickerFocused(false)}
           trailing={chatSessionId ? <OwnerVoiceCall spaceId={spaceId} sessionId={chatSessionId} session={session} {...(projectId ? { projectId } : {})} /> : null}
         />
-        {!group && !sharedProject && <TemporaryChatToggle on={temporary} started={messages.length > 0} onChange={setTemporary} />}
+        {!group && !sharedProject && <TemporaryChatToggle on={temporary} started={messages.length > 0} onChange={setTemporary} />}{!group && !sharedProject && !temporary && <RememberedNote spaceId={spaceId} session={session} running={isLoading} />}
         {queued.length > 0 && (
           <p className="lpc-compose-note">
             {queued.length === 1 ? "1 message waiting" : `${queued.length} messages waiting`}. It sends when {liveLeadBot.name} finishes.{" "}
@@ -2790,7 +2791,7 @@ export function Chat({
           {group && threadId && group.rootProjectId && group.viewerBotId && <GroupExtensions spaceId={spaceId} threadId={threadId}
             botId={group.viewerBotId} hostBotId={group.rootProjectId} acceptedPreset={group.viewerAccessPreset ?? null} session={session} />}
           {groupPublishDialog}
-          {!group && !sharedProject && <TemporaryChatToggle on={temporary} started={messages.length > 0} onChange={setTemporary} />}
+          {!group && !sharedProject && <TemporaryChatToggle on={temporary} started={messages.length > 0} onChange={setTemporary} />}{!group && !sharedProject && !temporary && <RememberedNote spaceId={spaceId} session={session} running={isLoading} />}
           <ComposerDock
             spaceId={spaceId}
             {...(projectId ? { projectId } : {})}
