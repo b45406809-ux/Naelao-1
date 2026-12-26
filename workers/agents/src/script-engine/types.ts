@@ -722,6 +722,8 @@ export interface WikiArticle {
 }
 
 export interface MemoryStore {
+  /** Keep a free-text note where the bot's other chats can read it. Only the Space-backed store does. */
+  note?(text: string): Promise<void>;
   /**
    * Layer 3: remember a durable fact (entity/relation/attribute triple) OR Layer 5-bound
    * episodic note when entity/relation/attribute are omitted (free-text, scored by

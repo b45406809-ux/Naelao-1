@@ -6,7 +6,7 @@ type Sql = Parameters<typeof queryOne>[0];
 export const PROJECT_MEMORY_RETENTION_DAYS = 30;
 export const PROJECT_MEMORY_SWEEP_PROJECTS_PER_PASS = 5;
 export const PROJECT_MEMORY_SWEEP_ROWS_PER_PASS = 500;
-const MEMORY_TABLES = ["project_facts", "project_fabric", "project_wiki"] as const;
+const MEMORY_TABLES = ["project_facts", "project_fabric", "project_wiki", "project_notes"] as const;
 const DAY_MS = 86_400_000;
 
 export interface ProjectMemoryHold { project_id: string; reason: string; actor_id: string; created_at: string; expires_at: string | null }

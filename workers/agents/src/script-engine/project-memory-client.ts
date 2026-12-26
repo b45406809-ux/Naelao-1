@@ -169,13 +169,19 @@ export function buildProjectMemoryStore(opts: ProjectMemoryClientOptions): Memor
       return resp.json<{ id: string }>();
     },
 
+    // A free-text note, kept by the Space so the bot's other chats can read it (who may is decided there).
+    async note(text) {
+      if (opts.sharedRun || !text.trim()) return;
+      await callSpacesWorker(opts, `/memory/notes?${actorQuery(opts).slice(1)}`, "POST", { text });
+    },
+
     async recall(query) {
       const roleRank = roleRankFor(opts.roleRank?.());
       // No words to match asks for the latest facts themselves; there is nothing to judge their relevance against.
       const latest = !query.text.trim();
       const resp = await callSpacesWorker(opts, `/memory/facts?q=${encodeURIComponent(query.text)}&limit=${query.limit ?? 5}&role_rank=${roleRank}${latest ? "&list=true" : ""}${actorQuery(opts)}`, "GET");
       if (!resp.ok) return [];
-      const { data } = await resp.json<{ data: Array<{ id: string; entity: string; relation: string; attribute: string; trust_score: number; relevance_score?: number; required_role_rank?: number; updated_at?: string }> }>();
+      const { data, notes } = await resp.json<{ data: Array<{ id: string; entity: string; relation: string; attribute: string; trust_score: number; relevance_score?: number; required_role_rank?: number; updated_at?: string }>; notes?: Array<{ id: string; text: string; created_at: string }> }>();
       const candidates = data.map((r): MemoryRecallResult => ({
         id: r.id, layer: "structured_fact", text: `${r.entity} ${r.relation} ${r.attribute}`,
         entity: r.entity, relation: r.relation, attribute: r.attribute,
@@ -185,12 +191,15 @@ export function buildProjectMemoryStore(opts: ProjectMemoryClientOptions): Memor
         ...(r.required_role_rank !== undefined ? { required_role_rank: r.required_role_rank } : {}),
         ...(r.relevance_score !== undefined ? { relevance_score: r.relevance_score } : {}),
       }));
-      return latest ? candidates.map((candidate) => ({ ...candidate, gated: true as const })) : gateStructuredFacts(query.text, candidates, opts.fastDecision);
+      if (latest) return candidates.map((candidate) => ({ ...candidate, gated: true as const }));
+      const facts = await gateStructuredFacts(query.text, candidates, opts.fastDecision);
+      return [...facts, ...(notes ?? []).map((note): MemoryRecallResult => ({
+        id: note.id, layer: "episodic", text: note.text, score: projectFactRelevance(query.text, note.text), source_updated_at: note.created_at }))];
     },
 
     async forget(id) {
       const roleRank = roleRankFor(opts.roleRank?.());
-      await callSpacesWorker(opts, `/memory/facts/${encodeURIComponent(id)}?role_rank=${roleRank}${opts.userId ? `&user_id=${encodeURIComponent(opts.userId)}` : ""}`, "DELETE").catch(() => {});
+      await callSpacesWorker(opts, `/memory/facts/${encodeURIComponent(id)}?role_rank=${roleRank}${actorQuery(opts)}`, "DELETE").catch(() => {});
     },
 
     async recordFabric(entry) {
@@ -261,7 +270,9 @@ export function buildHybridMemoryStore(local: MemoryStore, project: MemoryStore,
   return {
     async remember(entry) {
       if (entry.entity && entry.relation && entry.attribute) return project.remember(entry);
-      return local.remember(entry);
+      // Kept here for this chat's recall and promotion, and noted in the Space for the bot's other chats.
+      const [kept] = await Promise.all([local.remember(entry), project.note?.(entry.text ?? "").catch(() => {})]);
+      return kept;
     },
 
     async recall(query) {

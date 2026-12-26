@@ -2,6 +2,7 @@ import { changeSchedule, claimDueSchedules, createSchedule, listSchedules, nextS
 import { setArchived, changePreset, suspendBotGrants, extensionAuthority, isSharedProjectThread, projectBots, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, setFunding, memberOnly, type SharedResult } from "./shared-project-members.js";
 import { listApps, removeApp, saveApp } from "./shared-project-apps.js";
 import { searchMessages } from "./message-search.js";
+import { addNote, findNotes, removeNote } from "./project-notes.js";
 import { convertGroup, previewGroupConversion } from "./group-conversion.js";
 import { isOrigamiDropKey, pickOrigamiDropKey } from "@naelao/types";
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
@@ -4275,6 +4276,23 @@ const MIGRATIONS: Migration[] = [
       INSERT INTO message_words(message_words) VALUES ('rebuild');
     `,
   },
+  {
+    version: 207,
+    description: "D05.M1 (R-B3): a bot's notes, readable across its chats",
+    up: `
+      CREATE TABLE IF NOT EXISTS project_notes (
+        id TEXT PRIMARY KEY, project_id TEXT NOT NULL, audience TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_project_notes_audience ON project_notes(project_id, audience);
+      CREATE VIRTUAL TABLE IF NOT EXISTS project_note_words USING fts5(text, content='project_notes', content_rowid='rowid', tokenize='porter unicode61');
+      CREATE TRIGGER IF NOT EXISTS project_note_words_insert AFTER INSERT ON project_notes BEGIN
+        INSERT INTO project_note_words(rowid, text) VALUES (NEW.rowid, NEW.text);
+      END;
+      CREATE TRIGGER IF NOT EXISTS project_note_words_delete AFTER DELETE ON project_notes BEGIN
+        INSERT INTO project_note_words(project_note_words, rowid, text) VALUES ('delete', OLD.rowid, OLD.text);
+      END;
+    `,
+  },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -8081,6 +8099,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         return this.rememberProjectFact(projFactsMatch[1], request);
       if (method === "GET" && projFactsMatch?.[1])
         return this.recallProjectFacts(projFactsMatch[1], url.searchParams);
+      const noteMatch = url.pathname.match(/^\/projects\/([^/]+)\/memory\/notes$/);
+      if (noteMatch?.[1] && method === "POST") return this.projectNotes(request, noteMatch[1], url.searchParams);
       // D05.M4.6: search across the chats this conversation may reach (internal callers only).
       if (method === "GET" && /^\/projects\/[^/]+\/memory\/messages$/.test(url.pathname)) {
         const limit = Math.max(1, Math.min(20, Number.parseInt(url.searchParams.get("limit") ?? "5", 10) || 5));
@@ -10409,6 +10429,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     // What bots learned about this person in their private chats is theirs; pending team
     // suggestions they made go too. Approved team memory stays with the team.
     execute(this.ctx.storage.sql as never, "DELETE FROM project_facts WHERE owner_user_id = ?", userId);
+    execute(this.ctx.storage.sql as never, "DELETE FROM project_notes WHERE audience = ?", `user:${userId}`);
     deleteSessionActivityForOwner(this.ctx.storage.sql as never, userId);
     execute(this.ctx.storage.sql as never, "DELETE FROM project_memory_suggestions WHERE proposed_by = ? AND status = 'pending'", userId);
 
@@ -13405,6 +13426,29 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     return session.end_user_id && !session.end_user_id.startsWith("agentmail:") ? session.end_user_id : session.id;
   }
 
+  /** Who a note from this conversation is for, and who may be read back in it. */
+  private noteAudiences(threadId: string | null, userId: string): { write: string | null; read: string[] } {
+    const kind = this.chatKindOf(threadId);
+    if (kind === "customer") {
+      const contact = this.channelContactOf(threadId);
+      return contact ? { write: `contact:${contact}`, read: [`contact:${contact}`] } : { write: null, read: [] };
+    }
+    if (kind === "group") return { write: `chat:${threadId}`, read: [`chat:${threadId}`] };
+    if (kind === "owner") return this.isPrivateChatOf(threadId, userId)
+      ? { write: `user:${userId}`, read: [`user:${userId}`, "bot"] } : { write: null, read: [] };
+    // Runs with no chat of their own (a schedule, a heartbeat) write for the bot.
+    return userId ? { write: `user:${userId}`, read: [`user:${userId}`, "bot"] } : { write: "bot", read: ["bot"] };
+  }
+
+  private async projectNotes(request: Request, projectId: string, params: URLSearchParams): Promise<Response> {
+    const body = await request.json<{ text?: unknown }>().catch(() => ({} as { text?: unknown }));
+    const text = typeof body.text === "string" ? body.text.trim().slice(0, 4_000) : "";
+    if (!text) return Response.json({ error_code: "bad_request" }, { status: 400 });
+    const audience = this.noteAudiences(params.get("thread_id"), params.get("user_id") ?? "").write;
+    if (!audience) return Response.json({ id: "" });
+    return Response.json(addNote(this.ctx.storage.sql as never, projectId, audience, text, new Date().toISOString()), { status: 201 });
+  }
+
   private chatKindOf(threadId: string | null): MemoryChatKind | null {
     if (!threadId) return null;
     const thread = queryOne<{ chat_kind: string | null }>(this.ctx.storage.sql as never,
@@ -13590,8 +13634,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const like = `%${token.replace(/[%_]/g, (c) => `\\${c}`)}%`;
       return [like, like, like];
     });
+    // The bot's notes from its other chats ride along, so one recall is still one request.
+    const notes = params.get("shared_run") === "1" ? []
+      : findNotes(this.ctx.storage.sql as never, projectId, this.noteAudiences(recallThread, recallUser).read, q, limit);
     if (tokens.length === 0) {
-      if (params.get("list") !== "true") return Response.json({ data: [] });
+      if (params.get("list") !== "true") return Response.json(notes.length ? { data: [], notes } : { data: [] });
       const rows = queryAll<{ id: string; entity: string; relation: string; attribute: string; trust_score: number; required_role_rank: number; updated_at: string }>(
         this.ctx.storage.sql as never,
         `SELECT id, entity, relation, attribute, trust_score, required_role_rank, updated_at FROM project_facts
@@ -13634,7 +13681,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       .filter((row) => row.trust_score >= 0.8 && row.relevance_score >= 0.8)
       .sort((a, b) => b.relevance_score - a.relevance_score || b.trust_score - a.trust_score)
       .slice(0, limit);
-    return Response.json({ data });
+    return Response.json(notes.length ? { data, notes } : { data });
   }
 
   private deleteProjectFact(projectId: string, factId: string, params: URLSearchParams): Response {
@@ -13650,7 +13697,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       projectId,
       roleRank
     );
-    if (!target) return Response.json({ deleted: false });
+    if (!target) {
+      // Not a fact: the id may be a note this conversation can read.
+      removeNote(this.ctx.storage.sql as never, projectId, this.noteAudiences(params.get("thread_id"), actor).read, factId);
+      return Response.json({ deleted: false });
+    }
     if (target.owner_user_id !== null && target.owner_user_id !== actor) {
       return Response.json({ error_code: "forbidden", message: "Only the owner of this personal fact can delete it" }, { status: 403 });
     }

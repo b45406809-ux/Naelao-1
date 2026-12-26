@@ -173,7 +173,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D05.8.7 | D05 | 2056 | Replace tier-4 check with chat kind (depends on D04 chat-kind work) | D04 | closed | 2026-12-26 audit: chat kind decides (d05-memory-chat-kind-scope). |
 | D05.8.8 | D05 | 2057 | Supersede-with-history upsert + entity normalisation |  | closed | 2026-12-26 audit: replaced facts keep history, case variants merge (d05-fact-supersede-history). |
 | D05.8.9 | D05 | 2058 | Calibrated relevance gate | seeds 1 and 4 | open |  |
-| D05.8.10 | D05 | 2059 | Per-bot episodic/semantic store (Ruling R-B3) |  | open |  |
+| D05.8.10 | D05 | 2059 | Per-bot episodic/semantic store (Ruling R-B3) |  | closed | 2026-12-26: free-text notes are also kept in the Space (project_notes) and come back with recall in the bot's other chats; audience is derived from the conversation (owner, one customer, one group). Ruling: kept in SpaceDO, not a new BotMemoryDO; promotion and semantic recall stay in the chat's store; cost if wrong: move the table. |
 | D05.8.11 | D05 | 2060 | Calibrated merge/rank |  | closed |  |
 | D05.8.12 | D05 | 2061 | FTS5 for episodic, fabric and conversation.search |  | closed | 2026-12-26: stemmed word index over messages and episodes; run notes searched up to 2,000. p95 on the large corpus is measured with D05.8.21. |
 | D05.8.13 | D05 | 2062 | Cross-chat search scope |  | closed | 2026-12-26: conversation.search scope bot; owner, customer and group kept apart (message-search.test). |
