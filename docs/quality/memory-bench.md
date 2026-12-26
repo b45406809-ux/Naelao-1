@@ -14,3 +14,18 @@ The change: words that only ask ("can", "please", "tell", "our") are no longer r
 Limits: the set is small and written by the same author as the change; it is English only; it does not
 cover questions that share no word with the fact ("my wife's birthday" against "Anna birthday 3 March").
 The spec's target (a year of synthetic memory, BM25 plus embeddings) is not done.
+
+## Fact learning, live on staging (D05.8.16), 2026-12-27
+
+GLM 5.3 Flash, 12 hand-written English messages sent as ordinary chat turns: 6 state something worth keeping
+(dentist, invoice currency, closing day, assistant's name, shipping area, meeting time) and 6 do not (sum,
+a line of verse, thanks, translation, summary, filler).
+
+| Measure | Result |
+|---|---|
+| Facts learned from the 6 that had one | 6 of 6 |
+| Facts saved from the 6 that did not | 0 |
+| Saved facts that did not match their message | 0 |
+
+Limits: a small, easy set in one language, run once. It shows the path works end to end; it is not the
+precision and recall a larger labelled set would give. Learning is still not billed to the user.

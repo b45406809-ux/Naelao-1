@@ -303,3 +303,5 @@
 {"type": "settlement", "id": "w4-bg-2026-12-27", "date": "2026-12-27T02:00:00Z", "actual_usd": 0.05, "note": "estimate; four background goal runs on the test model"}
 {"type": "reservation", "id": "w4-chip-2026-12-27", "date": "2026-12-27T03:30:00Z", "max_usd": 0.05, "note": "staging receipt and remembered-note checks"}
 {"type": "settlement", "id": "w4-chip-2026-12-27", "date": "2026-12-27T03:40:00Z", "actual_usd": 0.02, "note": "estimate; recorded after the checks"}
+{"type": "reservation", "id": "w4-extract-2026-12-27", "date": "2026-12-27T05:00:00Z", "max_usd": 0.1, "note": "12-message fact learning check on staging"}
+{"type": "settlement", "id": "w4-extract-2026-12-27", "date": "2026-12-27T05:10:00Z", "actual_usd": 0.05, "note": "estimate; recorded after the run"}
