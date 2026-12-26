@@ -177,9 +177,9 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D05.8.11 | D05 | 2060 | Calibrated merge/rank |  | closed |  |
 | D05.8.12 | D05 | 2061 | FTS5 for episodic, fabric and conversation.search |  | closed | 2026-12-26: stemmed word index over messages and episodes; run notes searched up to 2,000. p95 on the large corpus is measured with D05.8.21. |
 | D05.8.13 | D05 | 2062 | Cross-chat search scope |  | closed | 2026-12-26: conversation.search scope bot; owner, customer and group kept apart (message-search.test). |
-| D05.8.14 | D05 | 2063 | Background compaction + window-proportional budget + structured summary |  | partial | see lane N report |
+| D05.8.14 | D05 | 2063 | Background compaction + window-proportional budget + structured summary |  | partial | 2026-12-26: background pass, window-sized budget and headed summary are in; the live summary score runs with D05.8.21. |
 | D05.8.15 | D05 | 2064 | Trim order |  | closed |  |
-| D05.8.16 | D05 | 2065 | Automatic fact extraction (flagged `MEMORY_EXTRACTION_ENABLED`, staging only) |  | open |  |
+| D05.8.16 | D05 | 2065 | Automatic fact extraction (flagged `MEMORY_EXTRACTION_ENABLED`, staging only) |  | partial | 2026-12-26: on in staging (MEMORY_EXTRACTION_ENABLED), owner-chat turns only, after the reply. Ruling: runs in waitUntil, not a queue, and is not yet billed to the caller — one small call, staging only; bill it before production. Live precision/recall runs with D05.8.21. |
 | D05.8.17 | D05 | 2066 | Retention tests |  | closed |  |
 | D05.8.18 | D05 | 2067 | Remove AutoRAG dead branch |  | closed | 2026-12-26 audit: AutoRAG branch removed (d05-knowledge-autorag-removed). |
 | D05.8.19 | D05 | 2068 | Token-true chunking + multilingual embedding evaluation |  | open |  |

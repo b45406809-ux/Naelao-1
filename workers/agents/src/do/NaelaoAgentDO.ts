@@ -157,6 +157,7 @@ const failureKindOf = (text: string, errorCode: string | null | undefined, origi
   classifyFailureCodeFirst({ errorCode: errorCode ?? null, text, fallback: (t) => classifyFailure(t, undefined, origin).kind }).kind;
 import type { ReasoningRequest, GatewayOpts } from "../shared/ai-client.js";
 import { createMediaClient, type MediaClient } from "../shared/openrouter-media.js";
+import { extractAndRemember } from "../script-engine/memory/extract.js";
 import { authorizedFailoversForModel, openRouterChatRouting, byokProviderForModel, BYOK_PROVIDER_KEY_FIELD, openRouterComplete, OPENROUTER_KEY_MISSING_CODE, OPENROUTER_KEY_MISSING_MESSAGE } from "../shared/ai-client.js";
 import { inheritPlatformPayerEvidence } from "../shared/openrouter-child-payer.js";
 import { REHEARSAL_TOOL_OUTPUT, type RehearsalRecorder } from "../script-engine/loop.js";
@@ -740,6 +741,8 @@ export interface AgentDOEnv {
   DATA_JURISDICTION?: "eu";
   SYSTEM_ONE_MODEL?: string;
   TOOL_RESULT_CLASSIFIER_ENABLED?: string;
+  /** D05.M1.4.c: "true" saves facts a person states in their own chat. Staging only. */
+  MEMORY_EXTRACTION_ENABLED?: string;
   /** Legacy selector accepted during rollout; provider aliases map to Clef Flash. */
   SYSTEM_ONE_PROVIDER?: "jev" | "laya" | "clef" | "openrouter";
   PLATFORM_SECRET: string;
@@ -10044,6 +10047,16 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           });
         } catch {
           /* best-effort — Fabric is a memory convenience, not run-critical */
+        }
+        // D05.M1.4.c: learn lasting facts from what a signed-in person typed in their own chat. After the reply,
+        // so it adds no wait. Staging only: not billed to the caller yet.
+        if (this.env.MEMORY_EXTRACTION_ENABLED === "true" && userId && !sharedRun && !body.context?.["trigger"] && this.env.OPENROUTER_API_KEY) {
+          const store = engineEnv.memoryStore;
+          this.ctx.waitUntil(extractAndRemember({
+            message: userGoal, userId,
+            complete: async (prompt) => (await openRouterComplete({ apiKey: this.env.OPENROUTER_API_KEY, model: UTILITY_MODEL, prompt, maxTokens: 300 })).text,
+            remember: (entry) => store.remember(entry),
+          }).catch(() => { console.warn(JSON.stringify({ event: "memory_extraction_failed", runId })); }));
         }
         // Layer 5 (episodic) automatic write. Before this, the ONLY way anything ever landed in
         // episodic_log was the model explicitly calling memory.remember — a tool call it rarely

@@ -461,6 +461,8 @@ MANAGED_OFFERINGS_ENABLED = "false"
 JUST_BASH_ENABLED = "true"
 # D14.M4.2 (owner, 2026-12-23): tool results are checked for injected instructions by Jev. Staging only.
 TOOL_RESULT_CLASSIFIER_ENABLED = "true"
+# D05.M1.4.c (R-B6): facts a person states in their own chat are saved by themselves. Staging only.
+MEMORY_EXTRACTION_ENABLED = "true"
 # P24.19: shared Project switches. Off unless "true"; none of them bypasses an access check. Staging only.
 SHARED_PROJECT_RUN_ENABLED = "true"
 REASONER_MESSAGE_LAYOUT = "append_only"
