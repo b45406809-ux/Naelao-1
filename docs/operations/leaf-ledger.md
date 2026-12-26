@@ -187,7 +187,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D05.8.21 | D05 | 2070 | Run NMB-1/2/4/6 and publish results in `docs/quality/memory-bench.md` with dataset versions, commit, cost. |  | open |  |
 | D07.8.1 | D07 | 2204 | Rewrite `PLANNER_FIRST_PROTOCOL` to name planner tools only; T0 tool-name consistency test |  | closed |  |
 | D07.8.2 | D07 | 2205 | Fix result relay |  | partial | see lane N report |
-| D07.8.3 | D07 | 2206 | Planner summary wording after approved resume (no "waiting" after run) | approved resume | open |  |
+| D07.8.3 | D07 | 2206 | Planner summary wording after approved resume (no "waiting" after run) | approved resume | partial | 2026-12-26 audit: an approved step that finishes late now wakes the planner with the result and asks it for the final answer (parked continuation). Left: the n=10 live wording check (with D07.8.14). |
 | D07.8.4 | D07 | 2207 | Default plan budget from entitlement |  | closed |  |
 | D07.8.5 | D07 | 2208 | `workers.build` fail closed without catalogue |  | closed |  |
 | D07.8.6 | D07 | 2209 | Planner shell write paths (`sort -o`, `awk system()`) audit |  | closed |  |
@@ -197,7 +197,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D07.8.10 | D07 | 2213 | Contract TTL refresh for long workers |  | closed | 2026-12-26: a worker still running after the 15-minute token is renewed on its task-board calls, only for the exact token and terms its parent issued and while that attempt runs (delegation-renewal.test). |
 | D07.8.11 | D07 | 2214 | Bot→bot chain billing/depth/reply caps (coordinate with D04/D10) |  | closed | 2026-12-26 audit: bot-to-bot chains stop at depth 3 and 10 replies with 'chain limit reached' and bill the originator (group-mention-run.test). |
 | D07.8.12 | D07 | 2215 | UI live progress/steer + tests for `SubagentStudio`, maintenance delegation. |  | open |  |
-| D07.8.13 | D07 | 2216 | Resume NPR6/NPR7 per plan doc (owner authorization gates apply). |  | open |  |
+| D07.8.13 | D07 | 2216 | Resume NPR6/NPR7 per plan doc (owner authorization gates apply). |  | open | Blocked: the NPR7 step flips production JUST_BASH_ENABLED — needs the owner's production go-ahead (withheld: staging only). |
 | D07.8.14 | D07 | 2217 | Run NPB-1..3; publish `docs/quality/planning-bench.md`. |  | open |  |
 | D17.8.1 | D17 | 2355 | Marketplace worker tests (new `workers/marketplace/src/index.test.ts`) |  | closed | closed |
 | D17.8.2 | D17 | 2356 | Install-gated reviews + reviewer display name |  | closed | closed |
