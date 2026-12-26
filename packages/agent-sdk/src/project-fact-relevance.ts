@@ -43,8 +43,21 @@ export function meaningfulFactTokens(value: string): string[] {
   return memoryTokens(value);
 }
 
+/** Words that ask for something without saying what: left in, they outvote the words that do. */
+const REQUEST_WORDS = new Set([
+  "about", "again", "also", "any", "can", "check", "could", "did", "does", "had", "has", "have", "just", "know",
+  "many", "much", "now", "our", "please", "remind", "some", "tell", "their", "today", "was", "were", "will", "would", "your",
+]);
+
+/** The words of a question that have to be found in a fact. A question made only of request words keeps them. */
+function askedTokens(query: string): string[] {
+  const tokens = meaningfulFactTokens(query);
+  const asked = tokens.filter((token) => !REQUEST_WORDS.has(token));
+  return asked.length ? asked : tokens;
+}
+
 export function projectFactRelevance(query: string, fact: string): number {
-  const queryTokens = meaningfulFactTokens(query);
+  const queryTokens = askedTokens(query);
   if (queryTokens.length === 0) return 0;
   const normalizedFact = fact.toLowerCase();
   const normalizedQuery = query.toLowerCase().trim();
