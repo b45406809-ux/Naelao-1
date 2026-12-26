@@ -241,6 +241,14 @@ app.post("/connectors/composio/connect", async (c) => {
   }
 });
 
+// P24.09c: what a shared Project's connected account can do. Internal only; the caller has checked the Project.
+app.get("/connectors/composio/tools", async (c) => {
+  const connectionId = c.req.query("connection_id") ?? "";
+  if (!c.req.header("x-naelao-tenant-id") || !connectionId) return c.json({ error_code: "bad_request" }, 400);
+  if (!c.env.COMPOSIO_API_KEY) return c.json({ error_code: "provider_not_configured" }, 503);
+  return c.json(await composioListTools(connectionId, c.env.COMPOSIO_API_KEY));
+});
+
 app.post("/connectors/composio/execute", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   if (!tenantId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);

@@ -640,7 +640,7 @@ const SAY_PARAM = {
  */
 const SHELL_LESS_TOOLS: Record<string, string> = { Remember: "memory.remember", Recall: "memory.recall", CreateFile: "Write", RunPython: "code.execute_python", Speak: "audio.speak",
   ListWorkflows: "workflow.extensions", RunWorkflow: "workflow.run",
-  RunCommand: "project.shell", SearchKnowledge: "knowledge.search", ListTasks: "project.tasks", AddTask: "project.add_task", FinishTask: "project.finish_task" };
+  RunCommand: "project.shell", ProjectApps: "project.apps", ProjectAppActions: "project.app_tools", UseProjectApp: "project.app_call", SearchKnowledge: "knowledge.search", ListTasks: "project.tasks", AddTask: "project.add_task", FinishTask: "project.finish_task" };
 
 export function decisionTools(_model: string | undefined, availableOperations?: readonly string[], projectWorkflows = false): ToolSpec[] {
   return [
@@ -773,6 +773,21 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
       parameters: { type: "object", properties: { name: { type: "string" }, installation_id: { type: "string" }, extension_id: { type: "string" }, doing: DOING_PARAM }, required: ["name", "installation_id", "extension_id", "doing"] },
     },
     {
+      name: "ProjectApps",
+      description: "List the accounts connected for this Project (for example gmail or notion).",
+      parameters: { type: "object", properties: { doing: DOING_PARAM }, required: ["doing"] },
+    },
+    {
+      name: "ProjectAppActions",
+      description: "List what one connected Project app can do, with each action's argument names. Use before UseProjectApp.",
+      parameters: { type: "object", properties: { app: { type: "string" }, search: { type: "string" }, doing: DOING_PARAM }, required: ["app", "doing"] },
+    },
+    {
+      name: "UseProjectApp",
+      description: "Run one action on a connected Project account. It acts for real (sending, creating, changing), so do only what was asked.",
+      parameters: { type: "object", properties: { app: { type: "string" }, tool: { type: "string" }, arguments: { type: "object" }, doing: DOING_PARAM }, required: ["app", "tool", "doing"] },
+    },
+    {
       name: "RunCommand",
       description: "Run a shell command over this Project's files (grep, sed, awk, jq, sort, wc and the like). No network and no programs outside the shell. Changed files are saved if you may write here.",
       parameters: { type: "object", properties: { command: { type: "string" }, doing: DOING_PARAM }, required: ["command", "doing"] },
@@ -817,7 +832,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
  */
 const DECISION_ACTIONS = new Set([
   ...decisionTools(undefined).map((t) => t.name),
-  "Remember", "Recall", "CreateFile", "RunPython", "Speak", "ListWorkflows", "RunWorkflow", "RunCommand", "SearchKnowledge", "ListTasks", "AddTask", "FinishTask", "run", "distill", "patch", "answer", "give_up",
+  "Remember", "Recall", "CreateFile", "RunPython", "Speak", "ListWorkflows", "RunWorkflow", "RunCommand", "ProjectApps", "ProjectAppActions", "UseProjectApp", "SearchKnowledge", "ListTasks", "AddTask", "FinishTask", "run", "distill", "patch", "answer", "give_up",
 ]);
 
 /**
@@ -902,6 +917,9 @@ export function decisionFromToolCall(call: ToolCall): ReasonDecision | null {
     case "Speak":
     case "ListWorkflows":
     case "RunCommand":
+    case "ProjectApps":
+    case "ProjectAppActions":
+    case "UseProjectApp":
     case "SearchKnowledge":
     case "ListTasks":
     case "AddTask":

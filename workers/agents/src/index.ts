@@ -5380,6 +5380,39 @@ app.post("/spaces/:spaceId/shared-projects/:projectId/reply/stop", async (c) => 
   return c.json(result.body, result.status as 200);
 });
 
+// P24.09c: connect an account for one shared Project. Composio hosts the sign-in; the account is the Project's
+// own, so the Space's apps and other Projects are untouched.
+app.post("/spaces/:spaceId/shared-projects/:projectId/apps/:app/connect", async (c) => {
+  const tenantId = await requireVerifiedTenant(c);
+  const { spaceId, projectId } = c.req.param();
+  const appSlug = c.req.param("app").toLowerCase();
+  const { userId } = getCallerIdentity(c);
+  const body = await c.req.json<{ return_url?: unknown }>().catch(() => ({} as { return_url?: unknown }));
+  if (!userId || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(appSlug) || typeof body.return_url !== "string") return c.json({ error_code: "bad_request" }, 400);
+  if (!isTrustedConnectorReturnUrl(body.return_url, c.env)) return c.json({ error_code: "bad_request", message: "return_url must use an approved Naelao app origin" }, 400);
+  if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
+  if (await isSpaceNetworkEgressDenied(c.env.PLATFORM_DB, spaceId)) return c.json({ error_code: "air_gap_egress_denied", message: "This space does not permit network connectors" }, 403);
+  const listed = await withTrace(c.env.SPACES_WORKER, traceparentFor(c.req.raw.headers)).fetch(await signInternalRequest(new Request(
+    `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/shared-projects/${encodeURIComponent(projectId)}/apps`,
+    { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }), c.env.PLATFORM_SECRET));
+  if (!listed.ok) return c.json({ error_code: "not_found" }, 404);
+  if (!(await listed.json<{ manage?: boolean }>()).manage) return c.json({ error_code: "forbidden", message: "Only the Project's owner or an admin can connect an app" }, 403);
+  const apiKey = c.env.COMPOSIO_API_KEY;
+  if (!apiKey || !c.env.PUBLIC_AGENTS_URL) return c.json({ error_code: "provider_not_configured", message: "Connecting apps is not set up on this platform yet" }, 503);
+  const ticketId = crypto.randomUUID();
+  let link: { redirect_url: string; connection_id: string };
+  try {
+    const authConfigId = await ensureComposioAuthConfig({ apiKey, toolkitSlug: appSlug, cache: c.env.AGENT_CACHE });
+    link = await startComposioLink({ apiKey, spaceId, projectId, authConfigId,
+      callbackUrl: `${c.env.PUBLIC_AGENTS_URL.replace(/\/$/, "")}/connectors/${appSlug}/provider-connect/callback?ticket=${ticketId}` });
+  } catch (error) {
+    return c.json({ error_code: "provider_connect_unavailable", message: (error as Error).message }, 502);
+  }
+  await c.env.AGENT_CACHE.put(providerTicketKey(ticketId), JSON.stringify({ spaceId, tenantId, userId, returnUrl: body.return_url,
+    platform: appSlug, connectionId: link.connection_id, provider: "composio", connectorId: appSlug, appSlug, sharedProjectId: projectId }), { expirationTtl: 600 });
+  return c.json({ connect_url: link.redirect_url });
+});
+
 // P24.11: a due project schedule, sent by its SpaceDO. The same run, checks and charge as a typed message.
 app.post("/internal/spaces/:spaceId/shared-projects/:projectId/scheduled-reply", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
@@ -8710,8 +8743,18 @@ app.get("/connectors/:platform/provider-connect/callback", async (c) => {
       if (status !== "ACTIVE") return failRedirect(`connection_${status.toLowerCase()}`);
     }
 
-    const upserted = await upsertProviderMcpServer(c.env, ticket, connectorId, provider);
-    if (!upserted.ok) return failRedirect(upserted.reason);
+    if (ticket.sharedProjectId) {
+      // Spaces checks again that whoever started this still manages the Project.
+      const saved = await withTrace(c.env.SPACES_WORKER, traceparentFor(c.req.raw.headers)).fetch(await signInternalRequest(new Request(
+        `http://spaces-worker/internal/spaces/${encodeURIComponent(ticket.spaceId)}/shared-projects/${encodeURIComponent(ticket.sharedProjectId)}/app-save`,
+        { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": ticket.tenantId,
+          "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, ticket.tenantId) },
+          body: JSON.stringify({ actor_user_id: ticket.userId, app: connectorId, connection_id: ticket.connectionId }) }), c.env.PLATFORM_SECRET));
+      if (!saved.ok) return failRedirect("project_access_changed");
+    } else {
+      const upserted = await upsertProviderMcpServer(c.env, ticket, connectorId, provider);
+      if (!upserted.ok) return failRedirect(upserted.reason);
+    }
 
     const successUrl = new URL(ticket.returnUrl);
     successUrl.searchParams.set(`${platform}_connected`, "1");

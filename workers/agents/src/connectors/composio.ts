@@ -57,12 +57,14 @@ export async function startComposioLink(params: {
   spaceId: string;
   authConfigId: string;
   callbackUrl: string;
+  /** Set for a shared Project's own account, which is kept apart from the Space's. */
+  projectId?: string;
 }): Promise<ComposioLinkResult> {
   const resp = await fetch(`${COMPOSIO_API_BASE}/connected_accounts/link`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-api-key": params.apiKey },
     body: JSON.stringify({
-      user_id: `naelao-space:${params.spaceId}`,
+      user_id: params.projectId ? `naelao-project:${params.spaceId}:${params.projectId}` : `naelao-space:${params.spaceId}`,
       auth_config_id: params.authConfigId,
       callback_url: params.callbackUrl,
     }),
@@ -128,6 +130,8 @@ export interface ProviderConnectTicket {
   returnUrl: string;
   platform: string;
   connectionId: string;
+  /** The shared Project this account is for; unset for a Space connection. */
+  sharedProjectId?: string;
   /**
    * What `platform` was resolved to at START time (directory.ts). Carried rather than re-derived
    * in the callback so the two halves of a flow can never disagree — and because a directory app

@@ -50,6 +50,14 @@ export const replyInProjectChat = (spaceId: string, session: SessionCredentials,
 export const stopProjectReply = (spaceId: string, session: SessionCredentials, projectId: string, threadId: string, text: string) =>
   post<{ stopped: boolean }>(`${base(spaceId)}/${encodeURIComponent(projectId)}/reply/stop`, session, { thread_id: threadId, text });
 
+export type ProjectApp = { app: string; connected_by: string; connected_at: string };
+export const listProjectApps = (spaceId: string, session: SessionCredentials, projectId: string) =>
+  apiFetch<{ data: ProjectApp[]; manage: boolean }>(`${base(spaceId)}/${encodeURIComponent(projectId)}/apps`, { session, cache: "no-store" });
+export const connectProjectApp = (spaceId: string, session: SessionCredentials, projectId: string, app: string, returnUrl: string) =>
+  post<{ connect_url: string }>(`${base(spaceId)}/${encodeURIComponent(projectId)}/apps/${encodeURIComponent(app)}/connect`, session, { return_url: returnUrl });
+export const removeProjectApp = (spaceId: string, session: SessionCredentials, projectId: string, app: string) =>
+  post<{ app: string }>(`${base(spaceId)}/${encodeURIComponent(projectId)}/apps/${encodeURIComponent(app)}/remove`, session, {});
+
 export type ConvertibleGroup = { source_thread_id: string; title: string | null; phase: "eligible" | "quarantined"; reason: string | null;
   counts: { accepted_guests: number; pending_guests: number; messages: number } };
 export const listConvertibleGroups = (spaceId: string, session: SessionCredentials) =>

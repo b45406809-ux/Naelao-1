@@ -7802,6 +7802,8 @@ app.on(["GET", "POST", "PUT"], "/spaces/:spaceId/shared-projects/:projectId/:res
     || !await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, body.principal_id, tenantId))) return c.json({ error_code: "member_not_found" }, 404);
   // Run authority is asked by the agents worker, never by a browser.
   if (rest === "run-authority") return c.json({ error_code: "not_found" }, 404);
+  // A connection id from a browser could name any account; only the agents worker saves one, after sign-in.
+  if (rest === "app-save") return c.json({ error_code: "not_found" }, 404);
   // A schedule runs later as this caller, so who they are comes from the request's identity, never its body.
   if (rest === "schedules" && body) Object.assign(body, { tenant_id: tenantId, caller_role: identity.role });
   if ((rest === "deletion" || rest === "tasks") && body) Object.assign(body, { tenant_id: tenantId });
@@ -11242,6 +11244,20 @@ app.post("/internal/spaces/:spaceId/shared-projects/:projectId/run-authority", a
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const res = await forwardToSpaceDO(stub, `/shared-projects/${encodeURIComponent(projectId)}/run-authority?space_id=${encodeURIComponent(spaceId)}&actor_id=${encodeURIComponent(body.actor_user_id)}`,
     "POST", JSON.stringify({ bot_id: body.bot_id, thread_id: body.thread_id, text: body.text }));
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+});
+
+// P24.09c: the agents worker saves a Project's connection once Composio confirms the sign-in.
+app.use("/internal/spaces/:spaceId/shared-projects/:projectId/app-save", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.post("/internal/spaces/:spaceId/shared-projects/:projectId/app-save", async (c) => {
+  const { spaceId, projectId } = c.req.param();
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
+  const body = await c.req.json<{ actor_user_id?: string; app?: string; connection_id?: string }>().catch(() => ({} as Record<string, never>));
+  if (!body.actor_user_id) return c.json({ error_code: "bad_request" }, 400);
+  const res = await forwardToSpaceDO(await spaceDoStub(c.env, spaceId, tenantId),
+    `/shared-projects/${encodeURIComponent(projectId)}/app-save?space_id=${encodeURIComponent(spaceId)}&actor_id=${encodeURIComponent(body.actor_user_id)}`,
+    "POST", JSON.stringify({ app: body.app, connection_id: body.connection_id }));
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 });
 

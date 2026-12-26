@@ -1,5 +1,6 @@
 import { changeSchedule, claimDueSchedules, createSchedule, listSchedules, nextScheduleAt, pauseBrokenSchedules, pauseSchedule, settleSchedule } from "./shared-project-schedules.js";
 import { setArchived, changePreset, suspendBotGrants, extensionAuthority, isSharedProjectThread, projectBots, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, setFunding, memberOnly, type SharedResult } from "./shared-project-members.js";
+import { listApps, removeApp, saveApp } from "./shared-project-apps.js";
 import { convertGroup, previewGroupConversion } from "./group-conversion.js";
 import { isOrigamiDropKey, pickOrigamiDropKey } from "@naelao/types";
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
@@ -4245,6 +4246,16 @@ const MIGRATIONS: Migration[] = [
     up: `CREATE TABLE shared_project_funding (
       project_id TEXT PRIMARY KEY, space_id TEXT NOT NULL, bot_id TEXT NOT NULL, enabled_by TEXT NOT NULL, created_at TEXT NOT NULL);`,
   },
+  {
+    version: 205,
+    description: "P24.09c: a shared Project's own business connections",
+    up: `
+      CREATE TABLE shared_project_apps (
+        project_id TEXT NOT NULL, app TEXT NOT NULL, connection_id TEXT NOT NULL,
+        connected_by TEXT NOT NULL, connected_at TEXT NOT NULL, PRIMARY KEY (project_id, app)
+      );
+    `,
+  },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -7892,8 +7903,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (scheduleMatch?.[1]) return this.sharedSchedules(request, url.searchParams, scheduleMatch[1], scheduleMatch[2], scheduleMatch[3]);
       const taskMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/tasks(?:\/([^/]+)\/(done|reopen))?$/);
       if (taskMatch?.[1]) return this.sharedTasks(request, url.searchParams, taskMatch[1], taskMatch[2], taskMatch[3]);
-      const sharedMembersMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/(members|invitations|lead|funding|files-access|run-authority|archive|restore|deletion|memberships\/([^/]+)\/(accept|decline|remove|preset|offer-ownership|accept-ownership))$/);
-      if (sharedMembersMatch?.[1]) return this.sharedMembership(request, url.searchParams, sharedMembersMatch[1], sharedMembersMatch[2]!, sharedMembersMatch[3], sharedMembersMatch[4]);
+      const sharedMembersMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/(members|invitations|lead|funding|files-access|run-authority|archive|restore|deletion|apps|app-save|apps\/([^/]+)\/remove|memberships\/([^/]+)\/(accept|decline|remove|preset|offer-ownership|accept-ownership))$/);
+      if (sharedMembersMatch?.[1]) return this.sharedMembership(request, url.searchParams, sharedMembersMatch[1], sharedMembersMatch[2]!, sharedMembersMatch[4], sharedMembersMatch[5], sharedMembersMatch[3]);
       // POST /projects — create a project (idempotent on (space_id, name))
       if (method === "POST" && url.pathname === "/projects") {
         return this.createProject(request);
@@ -10701,7 +10712,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     return Response.json({ id, title, thread_id: threadId, created: outcome === "created" }, { status: outcome === "created" ? 201 : 200 });
   }
 
-  private async sharedMembership(request: Request, params: URLSearchParams, projectId: string, path: string, membershipId?: string, action?: string): Promise<Response> {
+  private async sharedMembership(request: Request, params: URLSearchParams, projectId: string, path: string, membershipId?: string, action?: string, app?: string): Promise<Response> {
     const body = request.method === "GET" ? {} : await request.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
     const spaceId = params.get("space_id") ?? "", actorId = params.get("actor_id") ?? "";
     const sql = this.ctx.storage.sql as never;
@@ -10709,6 +10720,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (path === "run-authority" && sharedProjectsPaused(this.env.SHARED_PROJECTS_PAUSED, "execution", spaceId)) return Response.json({ error_code: "paused" }, { status: 503 });
     const result = this.ctx.storage.transactionSync((): SharedResult | null => {
       if (path === "members" && request.method === "GET") return listMembers(sql, spaceId, projectId, actorId);
+      if (path === "apps" && request.method === "GET") return listApps(sql, spaceId, projectId, actorId);
+      if (path === "app-save" && request.method === "POST") return saveApp(sql, spaceId, projectId, actorId, body, new Date().toISOString());
+      if (app && request.method === "POST") return removeApp(sql, spaceId, projectId, actorId, app);
       if (path === "archive" && request.method === "POST") return setArchived(sql, spaceId, projectId, actorId, true);
       if (path === "restore" && request.method === "POST") {
         if (!cancelSharedDeletion(sql, projectId)) return { status: 409, body: { error_code: "deleted" } };

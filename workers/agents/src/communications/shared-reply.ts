@@ -26,6 +26,8 @@ export interface SharedRunScope {
   performer: { acting_bot_id: string; agent_id: string; bot_owner_id: string; name: string };
   preset: "read_only" | "shared_files" | "edit_named_target" | "full";
   target: string | null;
+  /** The Project's connected accounts, sent only for a full-access bot. */
+  apps?: Array<{ app: string; connection_id: string }>;
   /** Set when shared funding is on: the run counts against this bot's daily spending limit instead of its own. */
   funding_bot_id?: string;
 }

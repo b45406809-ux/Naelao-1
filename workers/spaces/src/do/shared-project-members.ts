@@ -1,4 +1,5 @@
 import { execute, queryAll, queryOne } from "@naelao/db";
+import { runApps } from "./shared-project-apps.js";
 
 // Part 24 (P24.04, P24.05): one grant per shared Project and principal. Every change bumps the revision, and
 // history stays: an ended grant keeps its row and a new invitation adds another.
@@ -230,6 +231,8 @@ export function resolveRunAuthority(sql: Sql, spaceId: string, projectId: string
       name: bot.name, instructions: bot.description ?? "" },
     authority_id: actor.id, authority_revision: actor.revision, membership: { id: grant.id, revision: grant.revision },
     preset: grant.accepted_preset, target: grant.accepted_target,
+    // Only a full-access bot may act in the Project's connected accounts.
+    ...(grant.accepted_preset === "full" ? { apps: runApps(sql, projectId) } : {}),
   } };
 }
 

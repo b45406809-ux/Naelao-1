@@ -122,7 +122,7 @@ export const DEFAULT_WORKER_CAPABILITY_BUNDLES = [
     capability: "automation_and_scheduling",
     description:
       "Create or run durable workflows, scheduled work, and named-lock coordination.",
-    tools: ["dynamic-workflow", "schedule", "lock", "project-tasks", "project-shell"],
+    tools: ["dynamic-workflow", "schedule", "lock", "project-tasks", "project-shell", "project-apps"],
     skills: [],
     match: /workflow|automate|schedule|recurring|later|cron|lock|background/i,
   },

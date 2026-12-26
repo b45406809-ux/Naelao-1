@@ -8,6 +8,7 @@ import { Chat } from "@/components/Chat";
 import { ChatCanvas } from "@/components/live/ChatCanvas";
 import { ProjectTasksCard } from "../ProjectTasksCard";
 import { ProjectFilesCard } from "../ProjectFilesCard";
+import { ProjectAppsCard } from "../ProjectAppsCard";
 import { ProjectKnowledgeCard } from "../ProjectKnowledgeCard";
 import { ProjectSchedulesCard } from "../ProjectSchedulesCard";
 import { listProjects } from "@/lib/api";
@@ -96,6 +97,8 @@ export default function SharedProjectChatPage() {
             <ProjectFilesCard spaceId={activeSpaceId} session={creds} projectId={project.id} />
             <p className="lp-cv-eyebrow">Knowledge</p>
             <ProjectKnowledgeCard spaceId={activeSpaceId} session={creds} projectId={project.id} />
+            <p className="lp-cv-eyebrow">Apps</p>
+            <ProjectAppsCard spaceId={activeSpaceId} session={creds} projectId={project.id} />
             <p className="lp-cv-eyebrow">Schedules</p>
             <ProjectSchedulesCard spaceId={activeSpaceId} session={creds} projectId={project.id} threadId={project.thread_id} viewerId={creds.endUserId}
               bots={bots.map((bot) => ({ id: bot.principal_id, name: nameOf(bot.principal_id) }))} />

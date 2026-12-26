@@ -59,6 +59,7 @@ export async function eraseSharedProject(sql: Sql, bucket: R2Bucket, spaceId: st
     }
     execute(sql, "DELETE FROM shared_project_schedules WHERE project_id = ?", projectId);
     execute(sql, "DELETE FROM shared_project_funding WHERE project_id = ?", projectId);
+    execute(sql, "DELETE FROM shared_project_apps WHERE project_id = ?", projectId);
     execute(sql, "UPDATE projects SET name = 'Deleted project ' || id WHERE id = ?", projectId);
   });
   return true;

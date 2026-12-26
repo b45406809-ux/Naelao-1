@@ -41,6 +41,7 @@ import { conversation } from "./conversation.js";
 import { lock } from "./lock.js";
 import { projectTasks } from "./project-tasks.js";
 import { projectShell } from "./project-shell.js";
+import { projectApps } from "./project-apps.js";
 import { workspaceAdmin } from "./workspace-admin.js";
 import { projectCoordination } from "./project-coordination.js";
 import { skillManager } from "./skill-manager.js";
@@ -156,6 +157,7 @@ export const PREBUILT_SCRIPTS: Record<string, PrebuiltScript> = {
   [lock.name]: lock,
   [projectTasks.name]: projectTasks,
   [projectShell.name]: projectShell,
+  [projectApps.name]: projectApps,
   // Workspace scaffolding (§A1.17 Phase G) — lets the Launchpad business-builder assistant
   // actually create/configure projects and read the agent roster, not just describe them.
   [workspaceAdmin.name]: workspaceAdmin,
@@ -232,6 +234,7 @@ export {
   lock,
   projectTasks,
   projectShell,
+  projectApps,
   workspaceAdmin,
   projectCoordination,
   modelRaceScript,

@@ -639,6 +639,7 @@ export class ScriptToolSurface {
   /** A Project reply reads its board; a bot the Project lets write may also change it. */
   private allowsProjectBoard(name: string): boolean {
     if (name === "project.shell") return this.env.projectShell === true;
+    if (name === "project.apps" || name === "project.app_tools" || name === "project.app_call") return Boolean(this.env.projectApps);
     if (name === "knowledge.search") return Boolean(this.env.knowledgeProjectId);
     if (!this.env.projectTasks) return false;
     return name === "project.tasks" || Boolean(this.env.groupGuestFileAccess) && (name === "project.add_task" || name === "project.finish_task");

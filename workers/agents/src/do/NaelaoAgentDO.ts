@@ -1,4 +1,5 @@
 import { connect } from "cloudflare:sockets";
+import { projectAppRequest } from "../communications/project-app-request.js";
 import { ChannelTurns, readReplyMarks } from "../communications/channel-turns.js";
 import { channelProgressReporter, signChannelUpdates, verifiedChannelUpdates } from "../communications/channel-progress.js";
 import type { ChannelUpdates } from "../communications/channel-progress.js";
@@ -8939,6 +8940,19 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (isLeaf && delegation && this.env.TASK_BLACKBOARD_ENABLED === "true" && /^[a-f0-9]{64}:/.test(delegation.workerId) && !enabledPrebuilts.includes("task-blackboard")) enabledPrebuilts.push("task-blackboard");
     // A Project reply carries its Project's task board, whatever the bot's own settings list.
     if (engineEnv.projectTasks && !enabledPrebuilts.includes("project-tasks")) enabledPrebuilts.push("project-tasks");
+    if (sharedRun?.apps?.length && this.env.MCP_HUB) {
+      const hub = this.env.MCP_HUB;
+      engineEnv.projectApps = async (request) => {
+        // Read again, so a disconnected account or a lowered grant stops at once.
+        const now = await readSharedAuthority().catch(() => null);
+        if (!now?.apps) throw new Error("project_app_access_changed");
+        return projectAppRequest(now.apps, async (path, init) => hub.fetch(await signInternalRequest(new Request(`http://mcp-hub${path}`, {
+          method: init.method, headers: { ...(await this.internalHeaders(tenantId, { "content-type": "application/json" })), "x-naelao-space-id": spaceId },
+          ...(init.body ? { body: JSON.stringify(init.body) } : {}),
+        }), this.env.PLATFORM_SECRET)), request);
+      };
+      if (!enabledPrebuilts.includes("project-apps")) enabledPrebuilts.push("project-apps");
+    }
     if (sharedRun) {
       engineEnv.projectShell = true;
       if (!enabledPrebuilts.includes("project-shell")) enabledPrebuilts.push("project-shell");
@@ -8976,7 +8990,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     });
     // P24.07: in a shared Project the accepted preset is the permission. A reply has nowhere to pause, and these writes
     // reach only the Project's own memory and files.
-    const sharedGranted = !sharedRun ? [] : ["memory.remember", "code.execute_python", "project.shell", ...(engineEnv.sharedProjectWorkflows ? ["workflow.run"] : []), ...(sharedRun.preset === "read_only" ? [] : ["Write", "Edit", "project.add_task", "project.finish_task"])];
+    const sharedGranted = !sharedRun ? [] : ["memory.remember", "code.execute_python", "project.shell", "project.apps", "project.app_tools", "project.app_call", ...(engineEnv.sharedProjectWorkflows ? ["workflow.run"] : []), ...(sharedRun.preset === "read_only" ? [] : ["Write", "Edit", "project.add_task", "project.finish_task"])];
     const approvalPlanForRun = (plan: ReturnType<typeof resolveAssistantApprovalPlan>) =>
       withGranted(restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun, scheduledReadSafeActions,
         scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : []), sharedGranted);
