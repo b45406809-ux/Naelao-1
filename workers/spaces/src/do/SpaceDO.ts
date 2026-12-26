@@ -13370,11 +13370,24 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
    * user_id and thread_id come from the agents worker's authenticated run, never from the model.
    */
   /** The chat kind (D04.M1.1) of the thread a run or request names, or null when unknown (fail closed). */
+  /** D05.M1.2.c: who a channel conversation is with, read here rather than taken from the caller. A mailbox
+   *  connection is shared by everyone who writes to it, so there the conversation itself is the contact. */
+  private channelContactOf(threadId: string | null): string | null {
+    if (!threadId || this.chatKindOf(threadId) !== "customer") return null;
+    const session = queryOne<{ id: string; end_user_id: string | null }>(this.ctx.storage.sql as never,
+      "SELECT s.id, s.end_user_id FROM sessions s WHERE s.id = ? OR s.id = (SELECT session_id FROM threads WHERE id = ?) LIMIT 1", threadId, threadId);
+    if (!session) return null;
+    return session.end_user_id && !session.end_user_id.startsWith("agentmail:") ? session.end_user_id : session.id;
+  }
+
   private chatKindOf(threadId: string | null): MemoryChatKind | null {
     if (!threadId) return null;
     const thread = queryOne<{ chat_kind: string | null }>(this.ctx.storage.sql as never,
       "SELECT chat_kind FROM threads WHERE id = ? OR session_id = ? LIMIT 1", threadId, threadId);
-    return thread?.chat_kind === "owner" || thread?.chat_kind === "group" || thread?.chat_kind === "customer" ? thread.chat_kind : null;
+    if (thread?.chat_kind === "owner" || thread?.chat_kind === "group" || thread?.chat_kind === "customer") return thread.chat_kind;
+    // A channel conversation with the Space assistant has a session and no thread.
+    return queryOne(this.ctx.storage.sql as never,
+      "SELECT 1 FROM sessions WHERE id = ? AND json_extract(metadata, '$.session_kind') = 'channel'", threadId) ? "customer" : null;
   }
 
   private isPrivateChatOf(threadId: string | null, userId: string): boolean {
@@ -13455,7 +13468,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     // D05.M1.2.a-c: the chat kind and speaker decide where the fact goes; the visibility is stored with it.
     const userId = params.get("user_id") ?? "";
     const threadId = params.get("thread_id");
-    const contactId = params.get("contact_id") || null;
+    const contactId = params.get("contact_id") || (userId ? null : this.channelContactOf(threadId));
     const markedPrivate = params.get("private") === "true" || params.get("private") === "1";
     const decision = memoryWriteDecision({
       chatKind: this.chatKindOf(threadId),
@@ -13532,7 +13545,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const recallUser = params.get("user_id") ?? "";
     const recallThread = params.get("thread_id");
     const recallChat = this.chatKindOf(recallThread);
-    const recallContact = params.get("contact_id") || "";
+    const recallContact = params.get("contact_id") || (params.get("user_id") ? "" : this.channelContactOf(recallThread) ?? "");
     const viewer: MemoryViewer = recallChat === "customer" && recallContact ? { kind: "contact", contactId: recallContact }
       : recallUser && this.isPrivateChatOf(recallThread, recallUser) ? { kind: "owner" } : { kind: "member" };
     const visibilities = recallableVisibilities(recallChat, viewer);

@@ -64,10 +64,11 @@ export interface MemoryWriteInput {
 /** Where a learned fact goes (D05.M1.2.a-c). Customer statements never become bot memory; guest
  * statements become suggestions for the owner; owner statements become bot memory unless private. */
 export function memoryWriteDecision(input: MemoryWriteInput): MemoryWriteDecision {
-  if (!input.hasSpeaker) return { action: "write", visibility: "bot" };
+  // A customer chat comes first: a channel run has no signed-in speaker, and its words are still a customer's.
   if (input.chatKind === "customer") {
     return input.contactId ? { action: "write", visibility: contactVisibility(input.contactId) } : { action: "suggest" };
   }
+  if (!input.hasSpeaker) return { action: "write", visibility: "bot" };
   if (input.chatKind === "owner") {
     if (!input.speakerIsBotOwner) return { action: "suggest" };
     return { action: "write", visibility: input.markedPrivate ? "owner_only" : "bot" };

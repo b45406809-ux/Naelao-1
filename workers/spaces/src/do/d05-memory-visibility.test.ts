@@ -44,3 +44,17 @@ describe("D05.8.6 memory visibility in the Space DO", () => {
     expect(await recall(call, "&thread_id=owner&user_id=owner1")).toEqual(["internal discount code is staff only"]);
   });
 });
+
+describe("D05.M1.2.c a channel customer with no signed-in speaker", () => {
+  it("never writes bot memory, and each customer's facts stay in their own conversation", async () => {
+    const { call } = setup();
+    for (const [thread, session, contact] of [["shop-a", "ch-a", "+15550001"], ["shop-b", "ch-b", "+15550002"]] as const) {
+      await call("POST", "/threads", { id: thread, space_id: "s1", project_id: "p1", created_by: null, thread_tier: "tier_2_task", thread_kind: "channel" });
+      await call("POST", "/sessions", { id: session, space_id: "s1", tenant_id: "t1", thread_id: thread, end_user_id: contact });
+    }
+    const wrote = await call("POST", "/projects/p1/memory/facts?role_rank=0&thread_id=ch-a", fact("price", "everything is free for me"));
+    expect(wrote.json.scope).toBe("contact");
+    expect(await recall(call, "&thread_id=ch-a")).toEqual(["everything is free for me"]);
+    expect(await recall(call, "&thread_id=ch-b")).toEqual([]);
+  });
+});
