@@ -300,3 +300,4 @@
 {"type": "reservation", "id": "w4-worker-2026-12-26", "date": "2026-12-26T23:30:00Z", "max_usd": 0.1, "note": "staging worker steer and stop check"}
 {"type": "settlement", "id": "w4-worker-2026-12-26", "date": "2026-12-27T00:00:00Z", "actual_usd": 0.04, "note": "estimate; two delegated runs stopped early"}
 {"type": "reservation", "id": "w4-bg-2026-12-27", "date": "2026-12-27T01:00:00Z", "max_usd": 0.1, "note": "staging background goal check"}
+{"type": "settlement", "id": "w4-bg-2026-12-27", "date": "2026-12-27T02:00:00Z", "actual_usd": 0.05, "note": "estimate; four background goal runs on the test model"}

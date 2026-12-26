@@ -287,7 +287,7 @@ export const goalPlanner: PrebuiltScript = {
       if (args.background === true && delegationDepth === 1 && ctx.env.startBackgroundGoal) {
         const goalId = await ctx.env.startBackgroundGoal(objective, args.tasks);
         // Plain facts only: a receipt that reads like instructions is withheld by the injection filter.
-        return { objective, goal_id: goalId, status: "started", completed: false, terminal: true, result_delivery: "posted_in_this_chat_when_finished" };
+        return { goal_id: goalId, status: "started", completed: false, terminal: true };
       }
       // Predict runtime needs against the host's current worker tools and approved runtime
       // catalogue. The model recommends only a declared capability; grants and execution remain
