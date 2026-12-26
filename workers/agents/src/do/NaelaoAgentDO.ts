@@ -5850,6 +5850,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               // turn (a worker approval granted later) can publish its receipt to the original chat.
               chatSessionId: parentThreadId ?? null, plannerAgentId: agentId,
               plannerModel: currentModel ?? null, callerRole: runtimeEnv.callerRole ?? null,
+              plannerPayer: runtimeEnv.openRouterPayerEvidence ?? null,
               modelRequirements, filePaths: contract.filePaths ?? [], workerCapabilities: contract.workerCapabilities ?? null,
               workerTools: requestedWorkerTools ?? null, workerSkills: requestedWorkerSkills ?? null,
               runtimeCapability: contract.runtimeCapability ?? null,
@@ -6971,6 +6972,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         headers: { "content-type": "application/json", "x-naelao-user-id": userId, "x-naelao-role": callerRole, "x-naelao-tenant-id": tenantId },
         body: JSON.stringify({ goal: backgroundGoalPrompt(objective, tasks), spaceId, agentId, tenantId, userId, runId: goalId,
           ...(sessionId ? { sessionId } : {}), ...(projectId ? { projectId } : {}), ...(model ? { model } : {}),
+          // Proof the person's plan pays for this model; without it the turn is treated as needing their own key.
+          ...this.inheritedPayerFields(env.openRouterPayerEvidence, model ?? DEFAULT_WORKING_MODEL),
           context: { trigger: "background_goal", long_running: true } }),
       }));
       if (!response.ok) failure = `status ${response.status}`;
@@ -7017,6 +7020,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           method: "POST",
           headers: { "content-type": "application/json", "x-naelao-user-id": userId, "x-naelao-role": callerRole, "x-naelao-tenant-id": tenantId },
           body: JSON.stringify({ goal, spaceId, agentId, tenantId, userId, sessionId, runId, model, ...(projectId ? { projectId } : {}),
+            ...this.inheritedPayerFields(saved["plannerPayer"] as OpenRouterModelCandidate | undefined, model),
             context: { trigger: "parked_continuation", parked_parent_run_id: row.parent_run_id } }),
         }));
         if (!response.ok) {
@@ -8911,7 +8915,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       engineEnv.startBackgroundGoal = async (objective, tasks) => {
         const goalId = `bg-${crypto.randomUUID()}`;
         const work = this.runBackgroundGoal({ goalId, objective, tasks, spaceId, agentId, tenantId, userId, callerRole,
-          ...(sessionId ? { sessionId } : {}), ...(projectId ? { projectId } : {}), ...(requestedModel ? { model: requestedModel } : {}), env: engineEnv });
+          ...(sessionId ? { sessionId } : {}), ...(projectId ? { projectId } : {}), ...(body.model ? { model: body.model } : {}), env: engineEnv });
         this.ctx.waitUntil(work);
         return goalId;
       };

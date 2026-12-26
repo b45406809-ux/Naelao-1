@@ -17,12 +17,13 @@ describe("background goals", () => {
     const sent: Array<Record<string, unknown>> = [];
     const written: string[] = [];
     const self = {
+      inheritedPayerFields: (parent: unknown, model: string) => parent ? { model, openRouterCapabilityEvidence: parent } : {},
       handleScriptRunWithAllowance: async (request: Request) => { sent.push(await request.json() as Record<string, unknown>); return new Response("{}", { status: 402 }); },
       writeAgentAnswerToSession: async (_s: string, _sp: string, _t: string, text: string) => { written.push(text); },
     };
     const run = (NaelaoAgentDO.prototype as unknown as { runBackgroundGoal(input: unknown): Promise<void> }).runBackgroundGoal;
-    await run.call(self, { goalId: "bg-1", objective: "Prices", tasks, spaceId: "s", agentId: "a", tenantId: "t", userId: "u", callerRole: "editor", sessionId: "c", env: {} });
-    expect(sent[0]).toMatchObject({ runId: "bg-1", sessionId: "c", context: { trigger: "background_goal" } });
+    await run.call(self, { goalId: "bg-1", objective: "Prices", tasks, spaceId: "s", agentId: "a", tenantId: "t", userId: "u", callerRole: "editor", sessionId: "c", env: { openRouterPayerEvidence: { payer: "platform" } } });
+    expect(sent[0]).toMatchObject({ runId: "bg-1", sessionId: "c", context: { trigger: "background_goal" }, openRouterCapabilityEvidence: { payer: "platform" } });
     expect(String(sent[0]!["goal"])).toContain("Check prices");
     expect(written).toEqual(["The background goal could not run: status 402"]);
   });

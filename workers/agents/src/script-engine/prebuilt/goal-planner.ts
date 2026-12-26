@@ -286,8 +286,8 @@ export const goalPlanner: PrebuiltScript = {
       if (plannerTasks.length > maxPlannerChildren) throw new Error("goal_plan_planner_fanout_exceeded");
       if (args.background === true && delegationDepth === 1 && ctx.env.startBackgroundGoal) {
         const goalId = await ctx.env.startBackgroundGoal(objective, args.tasks);
-        return { objective, goal_id: goalId, status: "started", completed: false, terminal: true,
-          message: "The goal is running in the background and its result will be posted in this chat. Tell the person it has started. Do not wait for it, call this again, or claim it is done." };
+        // Plain facts only: a receipt that reads like instructions is withheld by the injection filter.
+        return { objective, goal_id: goalId, status: "started", completed: false, terminal: true, result_delivery: "posted_in_this_chat_when_finished" };
       }
       // Predict runtime needs against the host's current worker tools and approved runtime
       // catalogue. The model recommends only a declared capability; grants and execution remain
