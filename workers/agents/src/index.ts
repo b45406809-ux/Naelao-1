@@ -11415,13 +11415,14 @@ app.get("/spaces/:spaceId/assistant/memory", async (c) => {
         }
       ), c.env.PLATFORM_SECRET));
       if (resp.ok) {
-        const { data } = await resp.json<{ data?: Array<{ id: string; entity: string; relation: string; attribute: string; trust_score: number }> }>();
+        const { data } = await resp.json<{ data?: Array<{ id: string; entity: string; relation: string; attribute: string; trust_score: number; source_chat?: string | null }> }>();
         shared = (data ?? []).map((r) => ({
           key: `${r.entity} ${r.relation}`,
           category: "shared_fact",
           value: r.attribute,
           confidence: r.trust_score,
           source: "assistant-shared",
+          ...(r.source_chat ? { source_chat: r.source_chat } : {}),
           // Viewers read what the assistant knows; members and up may correct it. Spaces still keeps a
           // person's private fact to that person.
           ...(userId && roleRankFor(effectiveRole) >= 1 ? { id: r.id, deletable: true, editable: true } : {}),

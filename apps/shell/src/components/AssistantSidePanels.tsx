@@ -1028,6 +1028,7 @@ export function MemoryRow({ memory: m, draft, busy, onDraft, onSave, onForget }:
       ) : (
         <>
           <span className="memory-val">{memoryText(m)}</span>
+          {m.source_chat ? <span style={{ marginLeft: 8, fontSize: 11, color: "var(--text3)" }}>from “{m.source_chat}”</span> : null}
           {m.id && m.editable ? (
             <button type="button" aria-label={`Edit ${m.key}`} onClick={() => onDraft(memoryText(m))} style={{ marginLeft: 8, fontSize: 11 }}>Edit</button>
           ) : null}

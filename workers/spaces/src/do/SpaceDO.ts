@@ -4293,6 +4293,11 @@ const MIGRATIONS: Migration[] = [
       END;
     `,
   },
+  {
+    version: 208,
+    description: "D05.M7.1: the chat a fact was learned in",
+    up: `ALTER TABLE project_facts ADD COLUMN source_thread_id TEXT;`,
+  },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -13479,7 +13484,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   }
 
   private upsertProjectFact(projectId: string, fact: { entity: string; relation: string; attribute: string }, requiredRoleRank: number, ownerUserId: string | null,
-    visibility: MemoryVisibility = "bot", contactId: string | null = null): { id: string; created: boolean } {
+    visibility: MemoryVisibility = "bot", contactId: string | null = null, sourceThreadId: string | null = null): { id: string; created: boolean } {
     const now = new Date().toISOString();
     // D05.8.8: entity and relation match after Unicode NFC, trimming and case folding, so
     // "Acme"/" acme " or "uses"/"USES" are one fact, not a duplicate.
@@ -13499,6 +13504,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           "INSERT INTO project_fact_history (id, project_id, fact_id, previous_attribute, new_attribute, changed_at) VALUES (?, ?, ?, ?, ?, ?)",
           crypto.randomUUID(), projectId, existing.id, existing.attribute, fact.attribute, now,
         );
+        // The source is where the current value came from; saying the same thing again elsewhere keeps it.
+        execute(this.ctx.storage.sql as never, "UPDATE project_facts SET source_thread_id = ? WHERE id = ?", sourceThreadId, existing.id);
       }
       execute(
         this.ctx.storage.sql as never,
@@ -13510,8 +13517,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const id = crypto.randomUUID();
     execute(
       this.ctx.storage.sql as never,
-      "INSERT INTO project_facts (id, project_id, entity, relation, attribute, required_role_rank, owner_user_id, visibility, contact_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      id, projectId, fact.entity, fact.relation, fact.attribute, requiredRoleRank, ownerUserId, visibility, contactId, now, now,
+      "INSERT INTO project_facts (id, project_id, entity, relation, attribute, required_role_rank, owner_user_id, visibility, contact_id, source_thread_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      id, projectId, fact.entity, fact.relation, fact.attribute, requiredRoleRank, ownerUserId, visibility, contactId, sourceThreadId, now, now,
     );
     return { id, created: true };
   }
@@ -13564,7 +13571,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     // the fact is bot memory: recall reads `visibility`, not this column.
     const writtenOwner = this.chatKindOf(threadId) === "owner" || visibility === "owner_only" ? userId : null;
     const writtenContact = visibility.startsWith("contact:") ? visibility.slice("contact:".length) : null;
-    const written = this.upsertProjectFact(projectId, fact, requiredRoleRank, writtenOwner, visibility, writtenContact);
+    const written = this.upsertProjectFact(projectId, fact, requiredRoleRank, writtenOwner, visibility, writtenContact, threadId);
     // The response keeps the legacy scope names for existing clients: personal, team, or contact.
     const scope = visibility === "owner_only" ? "personal" : visibility === "bot" ? "team" : "contact";
     return Response.json({ id: written.id, scope }, { status: written.created ? 201 : 200 });
@@ -13639,12 +13646,16 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       : findNotes(this.ctx.storage.sql as never, projectId, this.noteAudiences(recallThread, recallUser).read, q, limit);
     if (tokens.length === 0) {
       if (params.get("list") !== "true") return Response.json(notes.length ? { data: [], notes } : { data: [] });
-      const rows = queryAll<{ id: string; entity: string; relation: string; attribute: string; trust_score: number; required_role_rank: number; updated_at: string }>(
+      const rows = queryAll<{ id: string; entity: string; relation: string; attribute: string; trust_score: number; required_role_rank: number; updated_at: string; source_chat: string | null }>(
         this.ctx.storage.sql as never,
-        `SELECT id, entity, relation, attribute, trust_score, required_role_rank, updated_at FROM project_facts
+        // A chat's name is shown only to the person who started it.
+        `SELECT id, entity, relation, attribute, trust_score, required_role_rank, updated_at,
+           (SELECT t.title FROM threads t WHERE (t.id = project_facts.source_thread_id OR t.session_id = project_facts.source_thread_id)
+              AND t.created_by = ? LIMIT 1) AS source_chat
+         FROM project_facts
          WHERE project_id = ? AND required_role_rank <= ? AND visibility IN (${visibilityList})
            AND (visibility <> 'owner_only' OR owner_user_id = ?) ORDER BY updated_at DESC LIMIT ?`,
-        projectId, roleRank, ...visibilities, recallUser, limit,
+        recallUser, projectId, roleRank, ...visibilities, recallUser, limit,
       );
       return Response.json({ data: rows.map(row => ({ ...row, relevance_score: 1 })) });
     }

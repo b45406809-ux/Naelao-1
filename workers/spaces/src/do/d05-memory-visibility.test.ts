@@ -58,3 +58,14 @@ describe("D05.M1.2.c a channel customer with no signed-in speaker", () => {
     expect(await recall(call, "&thread_id=ch-b")).toEqual([]);
   });
 });
+
+describe("D05.M7.1 where a fact was learned", () => {
+  it("names the chat for the person who started it and nobody else", async () => {
+    const { call } = setup();
+    await call("POST", "/threads", { id: "owner", space_id: "s1", project_id: "p1", created_by: "owner1", title: "Suppliers", thread_tier: "tier_4_scratchpad" });
+    await call("POST", "/projects/p1/memory/facts?role_rank=0&user_id=owner1&thread_id=owner", fact("shop", "refund window is 30 days"));
+    const list = async (user: string) => (await call("GET", `/projects/p1/memory/facts?q=&list=true&limit=5&role_rank=3&user_id=${user}`)).json.data?.map((row) => row.source_chat);
+    expect(await list("owner1")).toEqual(["Suppliers"]);
+    expect(await list("staff1")).toEqual([null]);
+  });
+});

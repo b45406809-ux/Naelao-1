@@ -111,6 +111,8 @@ export interface MemoryFact {
   deletable?: boolean;
   editable?: boolean;
   source?: string;
+  /** Name of the chat this was learned in, when the reader started that chat. */
+  source_chat?: string;
 }
 
 export async function getAssistantMemory(spaceId: string, session: SessionCredentials): Promise<MemoryFact[]> {
