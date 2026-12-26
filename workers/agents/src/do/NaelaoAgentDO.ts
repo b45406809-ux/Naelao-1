@@ -5813,6 +5813,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               : t["file_paths"] !== undefined ? { filePaths: t["file_paths"] as string[] } : {}),
           };
           const delegationToken = await issueDelegationContract(contract, this.env.PLATFORM_SECRET);
+          // D07.P4.c: what this worker was given, so a worker still at work past the token's 15 minutes can be renewed.
+          await this.ctx.storage.put(`delegation-issued:${subId}`, { token: delegationToken, contract });
           assertWorkerAttemptActive();
           this.ctx.storage.sql.exec(`UPDATE sub_agents SET workspace_branch=?, configuration_json=?, updated_at=? WHERE id=?`,
             workspaceBranch, JSON.stringify({ model: contract.model, role: contract.role, maxTier: contract.maxTier,
@@ -6684,11 +6686,25 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     return Response.json({ goals: history ? goals.reverse() : goals });
   }
 
+  /** A valid contract as sent; or, once it has expired, a fresh one — only for the exact token this parent
+   *  issued, with the terms it issued, while that attempt of the worker is still running. */
+  private async currentDelegation(sent: DelegationContract, token: string): Promise<{ contract: DelegationContract; token: string }> {
+    try {
+      await verifyDelegationContract(sent, token, this.env.PLATFORM_SECRET);
+      return { contract: sent, token };
+    } catch (error) {
+      const issued = await this.ctx.storage.get<{ token: string; contract: DelegationContract }>(`delegation-issued:${String(sent?.workerId)}`);
+      if (!issued || issued.token !== token) throw error;
+      const row = this.ctx.storage.sql.exec("SELECT status, attempt FROM sub_agents WHERE id=?", issued.contract.workerId).toArray()[0] as { status?: string; attempt?: number } | undefined;
+      if (row?.status !== "running" || row.attempt !== issued.contract.workerAttempt) throw error;
+      return { contract: issued.contract, token: await issueDelegationContract(issued.contract, this.env.PLATFORM_SECRET) };
+    }
+  }
+
   private async handleTaskBlackboard(request: Request): Promise<Response> {
     try {
       const body = await request.json<{ contract: DelegationContract; token: string; action: string; input?: Record<string, unknown> }>();
-      const contract = body.contract;
-      await verifyDelegationContract(contract, body.token, this.env.PLATFORM_SECRET);
+      const { contract, token } = await this.currentDelegation(body.contract, body.token);
       if (contract.parentDoId !== this.ctx.id.toString()) throw new Error("task_blackboard_scope_denied");
       const match = /^([a-f0-9]{64}):[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.exec(contract.workerId);
       if (!match) throw new Error("task_blackboard_scope_denied");
@@ -6697,7 +6713,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (!await (await import("../communications/core.js")).scopeAccess(this.env as unknown as import("../index.js").AgentsEnv, { tenantId: contract.tenantId, spaceId: contract.spaceId, userId: contract.actorId, role: "product_end_user", ...(contract.projectId ? { projectId: contract.projectId } : {}) }, false)) throw new Error("task_blackboard_scope_denied");
       const { appendAuthenticatedTaskMessage, readAuthenticatedTaskMessages, createDurableTaskMessageStore } = await import("../script-engine/task-blackboard.js");
       const scope = { tenantId: saved.tenantId, spaceId: saved.spaceId, ...(saved.projectId ? { projectId: saved.projectId } : {}), rootRunId: saved.rootRunId, parentDoId: saved.parentDoId, members: new Set(saved.members), recipientGrants: new Map(saved.grants.map(([id, recipients]) => [id, new Set(recipients)])) };
-      const params = { contract, token: body.token, secret: this.env.PLATFORM_SECRET, scope, store: createDurableTaskMessageStore(this.ctx.storage, match[1]!) };
+      const params = { contract, token, secret: this.env.PLATFORM_SECRET, scope, store: createDurableTaskMessageStore(this.ctx.storage, match[1]!) };
       if (body.action === "read") return Response.json({ messages: await readAuthenticatedTaskMessages(params), untrusted: true });
       if (body.action === "recipients") {
         await readAuthenticatedTaskMessages(params);
