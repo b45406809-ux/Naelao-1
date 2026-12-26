@@ -165,23 +165,23 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | Leaf | Domain | Spec line | Title | Depends | Status | Note |
 |---|---|---:|---|---|---|---|
 | D05.8.1 | D05 | 2050 | Original goal for memory |  | closed |  |
-| D05.8.2 | D05 | 2051 | Unicode tokenizer shared module |  | partial | see lane N report |
-| D05.8.3 | D05 | 2052 | Fact delete authorization |  | open |  |
+| D05.8.2 | D05 | 2051 | Unicode tokenizer shared module |  | closed | 2026-12-26: shared memoryTokens used by agents and Spaces; 10-language table passes. |
+| D05.8.3 | D05 | 2052 | Fact delete authorization |  | closed | 2026-12-26 audit: a personal fact is deleted only by its owner (d05-fact-delete-authorization). |
 | D05.8.4 | D05 | 2053 | Single gate per recall |  | closed |  |
 | D05.8.5 | D05 | 2054 | Decay math fix + no decay for owner facts |  | closed |  |
-| D05.8.6 | D05 | 2055 | Visibility model (Ruling R-B1/R-B2) |  | open |  |
-| D05.8.7 | D05 | 2056 | Replace tier-4 check with chat kind (depends on D04 chat-kind work) | D04 | open |  |
-| D05.8.8 | D05 | 2057 | Supersede-with-history upsert + entity normalisation |  | open |  |
+| D05.8.6 | D05 | 2055 | Visibility model (Ruling R-B1/R-B2) |  | closed | 2026-12-26: visibility table tested; fixed: a channel customer with no signed-in speaker wrote bot memory, and contact facts had no contact (now taken from the conversation). |
+| D05.8.7 | D05 | 2056 | Replace tier-4 check with chat kind (depends on D04 chat-kind work) | D04 | closed | 2026-12-26 audit: chat kind decides (d05-memory-chat-kind-scope). |
+| D05.8.8 | D05 | 2057 | Supersede-with-history upsert + entity normalisation |  | closed | 2026-12-26 audit: replaced facts keep history, case variants merge (d05-fact-supersede-history). |
 | D05.8.9 | D05 | 2058 | Calibrated relevance gate | seeds 1 and 4 | open |  |
 | D05.8.10 | D05 | 2059 | Per-bot episodic/semantic store (Ruling R-B3) |  | open |  |
 | D05.8.11 | D05 | 2060 | Calibrated merge/rank |  | closed |  |
-| D05.8.12 | D05 | 2061 | FTS5 for episodic, fabric and conversation.search |  | partial | see lane N report |
-| D05.8.13 | D05 | 2062 | Cross-chat search scope |  | open |  |
+| D05.8.12 | D05 | 2061 | FTS5 for episodic, fabric and conversation.search |  | closed | 2026-12-26: stemmed word index over messages and episodes; run notes searched up to 2,000. p95 on the large corpus is measured with D05.8.21. |
+| D05.8.13 | D05 | 2062 | Cross-chat search scope |  | closed | 2026-12-26: conversation.search scope bot; owner, customer and group kept apart (message-search.test). |
 | D05.8.14 | D05 | 2063 | Background compaction + window-proportional budget + structured summary |  | partial | see lane N report |
 | D05.8.15 | D05 | 2064 | Trim order |  | closed |  |
 | D05.8.16 | D05 | 2065 | Automatic fact extraction (flagged `MEMORY_EXTRACTION_ENABLED`, staging only) |  | open |  |
 | D05.8.17 | D05 | 2066 | Retention tests |  | closed |  |
-| D05.8.18 | D05 | 2067 | Remove AutoRAG dead branch |  | open |  |
+| D05.8.18 | D05 | 2067 | Remove AutoRAG dead branch |  | closed | 2026-12-26 audit: AutoRAG branch removed (d05-knowledge-autorag-removed). |
 | D05.8.19 | D05 | 2068 | Token-true chunking + multilingual embedding evaluation |  | open |  |
 | D05.8.20 | D05 | 2069 | Memory panel edit/source/export + "remembered" chip + temporary chat |  | open |  |
 | D05.8.21 | D05 | 2070 | Run NMB-1/2/4/6 and publish results in `docs/quality/memory-bench.md` with dataset versions, commit, cost. |  | open |  |

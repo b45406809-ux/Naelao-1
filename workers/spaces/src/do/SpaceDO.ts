@@ -1,6 +1,7 @@
 import { changeSchedule, claimDueSchedules, createSchedule, listSchedules, nextScheduleAt, pauseBrokenSchedules, pauseSchedule, settleSchedule } from "./shared-project-schedules.js";
 import { setArchived, changePreset, suspendBotGrants, extensionAuthority, isSharedProjectThread, projectBots, transferOwnership, addOwnerMembership, decide, invite, listMembers, resolveRunAuthority, setLead, setFunding, memberOnly, type SharedResult } from "./shared-project-members.js";
 import { listApps, removeApp, saveApp } from "./shared-project-apps.js";
+import { searchMessages } from "./message-search.js";
 import { convertGroup, previewGroupConversion } from "./group-conversion.js";
 import { isOrigamiDropKey, pickOrigamiDropKey } from "@naelao/types";
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
@@ -4256,6 +4257,24 @@ const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 206,
+    description: "D05.M4.5: a word index over messages that finds other forms of a word",
+    up: `
+      CREATE VIRTUAL TABLE IF NOT EXISTS message_words USING fts5(content, content='messages', content_rowid='rowid', tokenize='porter unicode61');
+      CREATE TRIGGER IF NOT EXISTS message_words_insert AFTER INSERT ON messages BEGIN
+        INSERT INTO message_words(rowid, content) VALUES (NEW.rowid, NEW.content);
+      END;
+      CREATE TRIGGER IF NOT EXISTS message_words_delete AFTER DELETE ON messages BEGIN
+        INSERT INTO message_words(message_words, rowid, content) VALUES ('delete', OLD.rowid, OLD.content);
+      END;
+      CREATE TRIGGER IF NOT EXISTS message_words_update AFTER UPDATE OF content ON messages BEGIN
+        INSERT INTO message_words(message_words, rowid, content) VALUES ('delete', OLD.rowid, OLD.content);
+        INSERT INTO message_words(rowid, content) VALUES (NEW.rowid, NEW.content);
+      END;
+      INSERT INTO message_words(message_words) VALUES ('rebuild');
+    `,
+  },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -8062,6 +8081,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         return this.rememberProjectFact(projFactsMatch[1], request);
       if (method === "GET" && projFactsMatch?.[1])
         return this.recallProjectFacts(projFactsMatch[1], url.searchParams);
+      // D05.M4.6: search across the chats this conversation may reach (internal callers only).
+      if (method === "GET" && /^\/projects\/[^/]+\/memory\/messages$/.test(url.pathname)) {
+        const limit = Math.max(1, Math.min(20, Number.parseInt(url.searchParams.get("limit") ?? "5", 10) || 5));
+        return Response.json({ data: searchMessages(this.ctx.storage.sql as never, url.searchParams.get("session_id") ?? "",
+          url.searchParams.get("user_id") ?? "", (url.searchParams.get("q") ?? "").slice(0, 2_000), limit) });
+      }
       const learningsMatch = url.pathname.match(/^\/projects\/([^/]+)\/learnings$/);
       if (method === "GET" && learningsMatch?.[1])
         return this.listMemorySuggestions(learningsMatch[1], url.searchParams);
@@ -13867,7 +13892,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       created_at: string;
     }>(
       this.ctx.storage.sql as never,
-      "SELECT * FROM project_fabric WHERE project_id = ? AND required_role_rank <= ? ORDER BY created_at DESC LIMIT 100",
+      "SELECT * FROM project_fabric WHERE project_id = ? AND required_role_rank <= ? ORDER BY created_at DESC LIMIT 2000",
       projectId,
       roleRank
     );

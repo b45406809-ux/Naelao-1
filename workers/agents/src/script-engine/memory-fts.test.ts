@@ -32,4 +32,12 @@ describe("episodic FTS recall", () => {
     const ftsRows = sql.exec(`SELECT id FROM episodic_fts WHERE id = ?`, id).toArray();
     expect(ftsRows).toEqual([]);
   });
+
+  it("finds a run note that is older than the newest hundred", async () => {
+    const { memory } = store();
+    await memory.recordFabric({ userId: "alice", sessionId: "s0", summary: "Agreed the zebra contract renewal terms", keyInsights: [] });
+    for (let i = 1; i <= 120; i++) await memory.recordFabric({ userId: "alice", sessionId: `s${i}`, summary: `routine note ${i}`, keyInsights: [] });
+    const found = await memory.recallFabric({ userId: "alice", text: "zebra contract", limit: 3 });
+    expect(found.map((row) => row.summary)).toContain("Agreed the zebra contract renewal terms");
+  });
 });

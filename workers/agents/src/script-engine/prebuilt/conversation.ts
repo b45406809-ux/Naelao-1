@@ -18,6 +18,7 @@
  * contract does not change.
  */
 
+import { generateTraceId, withTrace } from "@naelao/tracing";
 import { mintInternalToken, parseBoundedInteger, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 
@@ -245,6 +246,19 @@ async function read(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
     .map((message) => ({ role: message.role, content: (message.content ?? "").slice(0, 2_000) })) };
 }
 
+/** D05.M4.6: the bot's other chats that this one may reach. Which those are is decided by the Space. */
+async function searchBot(query: string, sessionId: string, limit: number, ctx: PrebuiltOpContext) {
+  if (!ctx.env.spacesWorker) return { ok: false, reason: "Search across chats is unavailable. An empty result does not mean this was never discussed." };
+  const url = new URL(`http://spaces-worker/spaces/${encodeURIComponent(ctx.env.spaceId)}/projects/${encodeURIComponent(ctx.env.projectId ?? "_assistant")}/memory/messages`);
+  url.search = new URLSearchParams({ session_id: sessionId, user_id: ctx.env.userId ?? "", q: query, limit: String(limit) }).toString();
+  const token = await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId);
+  const response = await withTrace(ctx.env.spacesWorker, { traceId: generateTraceId() }).fetch(await upgradeInternalRequest(new Request(url, { headers: readHeaders(ctx, token) }), ctx.env.platformSecret ?? ""));
+  if (!response.ok) return { ok: false, reason: `Search across chats returned ${response.status}.` };
+  const body = await readBoundedResponseJson<{ data?: Array<{ session_id: string; message_id: string; role: string; created_at: string; content: string }> }>(response, 256 * 1024);
+  const results = (body.data ?? []).map((row) => ({ session_id: row.session_id, message_id: row.message_id, role: row.role, created_at: row.created_at, excerpt: row.content }));
+  return { ok: true, query, scope: "bot", results, ...(results.length ? {} : { note: `No chat you can reach from here mentions "${query}".` }) };
+}
+
 async function search(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
   const query = queryText(args);
   if (!query) throw new Error("conversation.search requires 'query' — what are you looking for?");
@@ -259,6 +273,7 @@ async function search(args: Record<string, unknown>, ctx: PrebuiltOpContext) {
   }
   const requestedLimit = Number(args["limit"] ?? 5);
   const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(Math.floor(requestedLimit), 1), 20) : 5;
+  if (args["scope"] === "bot") return searchBot(query, sessionId, limit, ctx);
   const scanLimit = parseBoundedInteger(String(args["scan_limit"] ?? SEARCH_MAX_MESSAGES), SEARCH_MAX_MESSAGES, 50, SEARCH_MAX_MESSAGES);
   const beforeId = typeof args["before_id"] === "string" ? args["before_id"].trim().slice(0, 160) : undefined;
   const { messages, incomplete, unavailable, error, nextCursor } = await loadMessages(ctx, sessionId, beforeId || undefined, scanLimit);
@@ -307,11 +322,12 @@ export const conversation: PrebuiltScript = {
   inputSchemas: {
     "conversation.search": { type: "object", required: ["query", "session_id"], additionalProperties: false, properties: {
       query: { type: "string" }, session_id: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 20 },
+      scope: { type: "string", enum: ["chat", "bot"] },
       scan_limit: { type: "integer", minimum: 50, maximum: 10000 }, before_id: { type: "string" },
     } },
   },
   paramHints: {
-    "conversation.search": "{query, session_id, limit?:1..20, scan_limit?:50..10000, before_id?:next_cursor} — scans a bounded transcript page; pass next_cursor as before_id to continue into older messages.",
+    "conversation.search": "{query, session_id, limit?, scope?:'bot' (your other chats), scan_limit?, before_id?:next_cursor} — pass next_cursor as before_id for older messages.",
     "conversation.read": "{session_id, limit?:1..50} — read another session of this person.",
     "conversation.research": "{query, session_id, limit?:1..20, scan_limit?:50..10000, before_id?, process?:'summarize'|'extract'|'compress', entities?} — search one bounded page, then optionally send only matched excerpts to document processing; extract requires entity descriptions.",
   },

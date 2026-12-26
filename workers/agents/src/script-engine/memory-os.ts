@@ -528,7 +528,8 @@ export function buildMemoryStore(opts: MemoryOSOptions): MemoryStore {
       const limit = boundedMemoryLimit(query.limit);
       const rows = opts.sql
         .exec(
-          `SELECT * FROM fabric_store WHERE user_id IN (?, ?) ORDER BY created_at DESC LIMIT 100`,
+          // D05.M3.7: an old note that matches is still found; 2,000 is the per-bot cap proposed for this table.
+          `SELECT * FROM fabric_store WHERE user_id IN (?, ?) ORDER BY created_at DESC LIMIT 2000`,
           userId, UNSCOPED
         )
         .toArray() as FabricStoreRow[];
