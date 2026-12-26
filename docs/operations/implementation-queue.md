@@ -1208,7 +1208,7 @@ remain baseline and are not attributed to this change. Local browser dependencie
 
 ### W4 checkpoint (2026-12-26, in progress)
 Done and pushed: D05 search across chats, notes across chats, headed summaries, fact learning (staging), memory panel edit/export; D07 worker memory and token renewal; D17 SKILL.md import/export, template starting facts. Item status: `leaf-ledger.md` § W4.
-Blocked: live model checks on staging — the Naelao staging account has used its free-plan month allowance — resume on 2027-01-01, or earlier if the owner allows raising the staging account's limit. Waiting on it: fact-learning check, skill NSB-1, seed-fact activation, D07 wording (n=10), memory and planning benches.
+Staging model checks run by turning `allow_quota_overage` on for the synthetic QA organisation and off again straight after (the owner approved extra test allowance). Passed 2026-12-26: fact learning with edit and forget, temporary chat, SKILL.md import and export. Still unchecked: seed-fact activation, stopping a worker, D07 wording (n=10), memory and planning benches.
 Ruling: no browser-DOM test library added for settings-form click tests — static render tests only — cost if wrong: form regressions seen only on staging.
 
 ## Checkpoint 2026-12-24 — W3, Part 24 (not finished)

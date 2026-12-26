@@ -294,3 +294,6 @@
 {"type": "reservation", "id": "w4-memory-2026-12-26b", "date": "2026-12-26T19:00:00Z", "max_usd": 0.05, "note": "staging fact-learning check, glm-5.3-flash"}
 {"type": "settlement", "id": "w4-memory-2026-12-26b", "date": "2026-12-26T19:20:00Z", "actual_usd": 0.02, "note": "estimate; two tiny runs plus extraction calls"}
 {"type": "reservation", "id": "w4-memory-2026-12-26c", "date": "2026-12-26T19:50:00Z", "max_usd": 0.05, "note": "staging fact-learning re-check after deploy"}
+{"type": "reservation", "id": "w4-temporary-2026-12-26", "date": "2026-12-26T21:00:00Z", "max_usd": 0.05, "note": "staging temporary-chat check"}
+{"type": "settlement", "id": "w4-memory-2026-12-26c", "date": "2026-12-26T20:00:00Z", "actual_usd": 0.02, "note": "estimate"}
+{"type": "settlement", "id": "w4-temporary-2026-12-26", "date": "2026-12-26T21:05:00Z", "actual_usd": 0.01, "note": "estimate"}
