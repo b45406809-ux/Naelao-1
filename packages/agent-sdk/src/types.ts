@@ -235,6 +235,8 @@ export interface BlueprintProject {
   systemPrompt: string;
   initialTasks: BlueprintTask[];
   starterFiles: BlueprintStarterFile[];
+  /** D17 T1.g: what the new bot knows from the start. Saved as its own memory, which the owner can change. */
+  seedFacts?: Array<{ entity: string; relation: string; attribute: string }>;
   configuration?: Record<string, unknown>;
   /** Optional declarations inspected by the marketplace capability firewall. */
   roles?: string[];

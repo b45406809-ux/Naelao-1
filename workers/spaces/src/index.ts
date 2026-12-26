@@ -1,3 +1,4 @@
+import { blueprintSeedFacts } from "@naelao/agent-sdk";
 import { isValidRunId, STAGING_SEED_HEADER, stagingSeedAllowed } from "@naelao/auth";
 import { cleanupStagingProductPersonas, seedStagingProductPersonas, stagingTenantId } from "./staging-seed-product.js";
 import { registerAssistantVoiceRoutes } from "./routes/assistant-voice.js";
@@ -2119,6 +2120,16 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
   const sttDecisions = blueprint.stt || blueprint.projects.some(project => project.stt)
     ? evaluateTemplateStt(blueprint, await new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId)) : [];
   const sttApplied = sttDecisions.length ? await applyTemplateStt(c.env.PLATFORM_DB, tenantId, spaceId, sttDecisions, activation.projectIds ?? []) : [];
+  // D17 T1.g: each new bot starts with the facts its template states. A repeat activation updates them in place.
+  for (const [index, project] of blueprint.projects.entries()) {
+    const projectId = activation.projectIds?.[index];
+    if (!projectId) continue;
+    for (const fact of blueprintSeedFacts(project)) {
+      const seeded = await c.env.SPACE_DO.get(targetId).fetch(await upgradeInternalRequest(new Request(`http://space-do/projects/${encodeURIComponent(projectId)}/memory/facts?role_rank=0`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(fact) }), c.env.PLATFORM_SECRET));
+      if (!seeded.ok) console.warn(JSON.stringify({ event: "template_seed_fact_failed", spaceId, projectId, status: seeded.status }));
+    }
+  }
   if (hasRuntimeRequirements) {
     const projectIds = activation.projectIds ?? [];
     for (const [index, project] of blueprint.projects.entries()) {
