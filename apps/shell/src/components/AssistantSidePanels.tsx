@@ -30,6 +30,7 @@ import {
   updateAgentPolicy,
   getAssistantMemory,
   deleteAssistantMemory,
+  editAssistantMemory,
   listScheduledJobs,
   createScheduledJob,
   updateScheduledJob,
@@ -998,48 +999,92 @@ function ConfigPanel({
   );
 }
 
+const memoryText = (m: MemoryFact) => typeof m.value === "string" ? m.value : JSON.stringify(m.value);
+
+export function filterMemory(memory: MemoryFact[], search: string): MemoryFact[] {
+  const needle = search.trim().toLowerCase();
+  return needle ? memory.filter((m) => `${m.key} ${memoryText(m)}`.toLowerCase().includes(needle)) : memory;
+}
+
+export function MemoryRow({ memory: m, draft, busy, onDraft, onSave, onForget }: {
+  memory: MemoryFact; draft: string | null; busy: boolean;
+  onDraft: (value: string | null) => void; onSave: (value: string) => void; onForget: () => void;
+}) {
+  return (
+    <div className="memory-item" style={{ padding: "4px 14px" }}>
+      <span className="memory-key">{m.key}</span>
+      {draft !== null ? (
+        <form style={{ display: "flex", gap: 6, flex: 1 }} onSubmit={(e) => { e.preventDefault(); if (draft.trim()) onSave(draft.trim()); }}>
+          <input className="form-input" autoFocus aria-label={`New value for ${m.key}`} value={draft}
+            onChange={(e) => onDraft(e.target.value)} style={{ fontSize: 12, padding: "3px 6px", flex: 1, minWidth: 0 }} />
+          <button type="submit" disabled={busy} style={{ fontSize: 11 }}>Save</button>
+          <button type="button" onClick={() => onDraft(null)} style={{ fontSize: 11 }}>Cancel</button>
+        </form>
+      ) : (
+        <>
+          <span className="memory-val">{memoryText(m)}</span>
+          {m.id && m.editable ? (
+            <button type="button" aria-label={`Edit ${m.key}`} onClick={() => onDraft(memoryText(m))} style={{ marginLeft: 8, fontSize: 11 }}>Edit</button>
+          ) : null}
+          {m.id && m.deletable ? (
+            <button type="button" disabled={busy} aria-label={`Forget ${m.key}`} onClick={onForget} style={{ marginLeft: 8, fontSize: 11 }}>{busy ? "Removing…" : "Forget"}</button>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
+
 function MemoryPanel({ spaceId, session }: { spaceId: string; session: SessionCredentials }) {
   const [memory, setMemory] = React.useState<MemoryFact[] | null>(null);
-  const [deletingId, setDeletingId] = React.useState<string | null>(null);
-  const [deleteError, setDeleteError] = React.useState<string | null>(null);
+  const [busyId, setBusyId] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [search, setSearch] = React.useState("");
+  const [editing, setEditing] = React.useState<{ id: string; value: string } | null>(null);
   const reload = React.useCallback(() => getAssistantMemory(spaceId, session).then(setMemory), [spaceId, session]);
   React.useEffect(() => {
     let cancelled = false;
     getAssistantMemory(spaceId, session).then((m) => { if (!cancelled) setMemory(m); }).catch(() => { if (!cancelled) setMemory([]); });
     return () => { cancelled = true; };
   }, [spaceId, session]);
+  const change = (id: string, work: Promise<unknown>, failure: string) => {
+    setBusyId(id);
+    setError(null);
+    void work.then(() => { setEditing(null); return reload(); }).catch(() => setError(failure)).finally(() => setBusyId(null));
+  };
+  const shown = memory && filterMemory(memory, search);
+  const exportAll = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(memory, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "memory.json";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
   return (
     <>
       <div className="tp-section">Facts</div>
-      {memory === null ? (
+      {memory?.length ? (
+        <div style={{ display: "flex", gap: 6, padding: "4px 14px" }}>
+          <input className="form-input" type="search" aria-label="Search memory" placeholder="Search" value={search}
+            onChange={(e) => setSearch(e.target.value)} style={{ fontSize: 12, padding: "5px 8px", flex: 1, minWidth: 0 }} />
+          <button type="button" onClick={exportAll} style={{ fontSize: 11 }}>Export</button>
+        </div>
+      ) : null}
+      {shown === null ? (
         <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>Loading…</div>
-      ) : memory.length === 0 ? (
-        <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>No memory recorded yet.</div>
+      ) : shown.length === 0 ? (
+        <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>{memory?.length ? "Nothing matches." : "No memory recorded yet."}</div>
       ) : (
-        memory.map((m) => (
-          <div className="memory-item" style={{ padding: "4px 14px" }} key={m.id ?? `${m.source ?? m.category}:${m.key}`}>
-            <span className="memory-key">{m.key}</span>
-            <span className="memory-val">{typeof m.value === "string" ? m.value : JSON.stringify(m.value)}</span>
-            {m.id && m.deletable ? (
-              <button
-                type="button"
-                disabled={deletingId === m.id}
-                aria-label={`Forget ${m.key}`}
-                onClick={() => {
-                  setDeletingId(m.id!);
-                  setDeleteError(null);
-                  void deleteAssistantMemory(spaceId, m.category, m.id!, session)
-                    .then(reload)
-                    .catch(() => setDeleteError("Could not remove this memory."))
-                    .finally(() => setDeletingId(null));
-                }}
-                style={{ marginLeft: 8, fontSize: 11 }}
-              >{deletingId === m.id ? "Removing…" : "Forget"}</button>
-            ) : null}
-          </div>
+        shown.map((m) => (
+          <MemoryRow key={m.id ?? `${m.source ?? m.category}:${m.key}`} memory={m} busy={busyId === m.id}
+            draft={editing && editing.id === m.id ? editing.value : null}
+            onDraft={(value) => setEditing(value === null ? null : { id: m.id!, value })}
+            onSave={(value) => change(m.id!, editAssistantMemory(spaceId, m.id!, value, session), "Could not save this memory.")}
+            onForget={() => change(m.id!, deleteAssistantMemory(spaceId, m.category, m.id!, session), "Could not remove this memory.")} />
         ))
       )}
-      {deleteError ? <div role="alert" style={{ padding: "4px 14px", fontSize: 11.5, color: "#dc2626" }}>{deleteError}</div> : null}
+      {error ? <div role="alert" style={{ padding: "4px 14px", fontSize: 11.5, color: "#dc2626" }}>{error}</div> : null}
     </>
   );
 }

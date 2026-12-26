@@ -8142,6 +8142,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       );
       if (method === "DELETE" && projFactIdMatch?.[1] && projFactIdMatch?.[2])
         return this.deleteProjectFact(projFactIdMatch[1], projFactIdMatch[2], url.searchParams);
+      if (method === "PATCH" && projFactIdMatch?.[1] && projFactIdMatch?.[2])
+        return this.editProjectFact(projFactIdMatch[1], projFactIdMatch[2], request, url.searchParams);
 
       // D07.P15.d.1: the activity board. Internal callers only (this DO is reached through HMAC-checked
       // routes); the reader's identity and the project's presence policy come from the caller's checked view.
@@ -13682,6 +13684,26 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       .sort((a, b) => b.relevance_score - a.relevance_score || b.trust_score - a.trust_score)
       .slice(0, limit);
     return Response.json(notes.length ? { data, notes } : { data });
+  }
+
+  /** D05.M7.1: correct a remembered fact. Same rights as forgetting it; the old value stays in history. */
+  private async editProjectFact(projectId: string, factId: string, request: Request, params: URLSearchParams): Promise<Response> {
+    const roleRank = Math.max(0, Math.min(3, Number.parseInt(params.get("role_rank") ?? "0", 10) || 0));
+    const body = await request.json<{ attribute?: unknown }>().catch(() => ({} as { attribute?: unknown }));
+    const attribute = typeof body.attribute === "string" ? body.attribute.trim() : "";
+    if (!attribute || attribute.length > 2_000) return Response.json({ error_code: "bad_request" }, { status: 400 });
+    const sql = this.ctx.storage.sql as never;
+    const target = queryOne<{ owner_user_id: string | null; attribute: string }>(sql,
+      "SELECT owner_user_id, attribute FROM project_facts WHERE id = ? AND project_id = ? AND required_role_rank <= ?", factId, projectId, roleRank);
+    if (!target) return Response.json({ error_code: "not_found" }, { status: 404 });
+    if (target.owner_user_id !== null && target.owner_user_id !== (params.get("user_id") ?? "")) return Response.json({ error_code: "forbidden" }, { status: 403 });
+    if (target.attribute !== attribute) {
+      const now = new Date().toISOString();
+      execute(sql, "INSERT INTO project_fact_history (id, project_id, fact_id, previous_attribute, new_attribute, changed_at) VALUES (?, ?, ?, ?, ?, ?)",
+        crypto.randomUUID(), projectId, factId, target.attribute, attribute, now);
+      execute(sql, "UPDATE project_facts SET attribute = ?, updated_at = ? WHERE id = ? AND project_id = ?", attribute, now, factId, projectId);
+    }
+    return Response.json({ updated: true });
   }
 
   private deleteProjectFact(projectId: string, factId: string, params: URLSearchParams): Response {

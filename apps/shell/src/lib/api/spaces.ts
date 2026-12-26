@@ -109,12 +109,17 @@ export interface MemoryFact {
   confidence: number;
   id?: string;
   deletable?: boolean;
+  editable?: boolean;
   source?: string;
 }
 
 export async function getAssistantMemory(spaceId: string, session: SessionCredentials): Promise<MemoryFact[]> {
   const res = await apiFetch<{ entries: MemoryFact[]; count: number }>(`/v1/spaces/${spaceId}/assistant/memory`, { session });
   return res.entries;
+}
+
+export async function editAssistantMemory(spaceId: string, id: string, value: string, session: SessionCredentials): Promise<void> {
+  await apiFetch(`/v1/spaces/${spaceId}/assistant/memory/shared_fact/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ value }), session });
 }
 
 export async function deleteAssistantMemory(spaceId: string, category: string, id: string, session: SessionCredentials): Promise<void> {

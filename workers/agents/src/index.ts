@@ -11402,7 +11402,7 @@ app.get("/spaces/:spaceId/assistant/memory", async (c) => {
   if (c.env.SPACES_WORKER && category !== "episodic") {
     try {
       const resp = await c.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
-        `http://spaces-worker/spaces/${spaceId}/projects/${ASSISTANT_MEMORY_SCOPE}/memory/facts?q=&limit=50&list=true&role_rank=${roleRankFor(effectiveRole)}`,
+        `http://spaces-worker/spaces/${spaceId}/projects/${ASSISTANT_MEMORY_SCOPE}/memory/facts?q=&limit=50&list=true&role_rank=${roleRankFor(effectiveRole)}&user_id=${encodeURIComponent(userId ?? "")}`,
         {
           headers: {
             "x-naelao-tenant-id": tenantId,
@@ -11414,10 +11414,13 @@ app.get("/spaces/:spaceId/assistant/memory", async (c) => {
         const { data } = await resp.json<{ data?: Array<{ id: string; entity: string; relation: string; attribute: string; trust_score: number }> }>();
         shared = (data ?? []).map((r) => ({
           key: `${r.entity} ${r.relation}`,
-          category: "fact",
+          category: "shared_fact",
           value: r.attribute,
           confidence: r.trust_score,
           source: "assistant-shared",
+          // Viewers read what the assistant knows; members and up may correct it. Spaces still keeps a
+          // person's private fact to that person.
+          ...(userId && roleRankFor(effectiveRole) >= 1 ? { id: r.id, deletable: true, editable: true } : {}),
         }));
       }
     } catch {
@@ -11437,13 +11440,14 @@ app.delete("/spaces/:spaceId/assistant/memory/:category/:id", async (c) => {
   const spaceId = c.req.param("spaceId");
   const category = c.req.param("category");
   const id = c.req.param("id");
-  if (category !== "fact" && category !== "episodic") throw badRequest("Invalid personal memory category");
+  if (category !== "fact" && category !== "episodic" && category !== "shared_fact") throw badRequest("Invalid memory category");
   const tenantId = await requireVerifiedTenant(c);
   if (!(await requireEndUserSpaceMembership(c, spaceId))) throw forbidden("Not a member of this Space");
   const { userId, role: callerRole } = getCallerIdentity(c);
   if (!userId) throw forbidden("Personal memory deletion requires an authenticated actor");
   const effectiveRole = callerRole === "product_end_user" ? await resolveCallerSpaceRole(c, spaceId) : callerRole;
   if (!effectiveRole) throw forbidden("Space memory access could not be resolved");
+  if (category === "shared_fact") return changeSharedFact(c, { spaceId, tenantId, userId, role: effectiveRole, id, method: "DELETE" });
   const stub = await getAgentDOForSpace(c.env, tenantId, spaceId, "naelao-agent", c.get("requestId"));
   const response = await stub.fetch(new Request(`http://agent-do/memory/${category}/${encodeURIComponent(id)}`, {
     method: "DELETE",
@@ -11451,6 +11455,33 @@ app.delete("/spaces/:spaceId/assistant/memory/:category/:id", async (c) => {
   }));
   if (!response.ok) return new Response(await response.text(), { status: response.status });
   return Response.json({ ok: true, deleted: (await response.json<{ deleted?: boolean }>()).deleted === true });
+});
+
+/** Forget or correct one of the assistant's remembered facts, held by the Space. */
+async function changeSharedFact(c: Context<{ Bindings: AgentsEnv }>, change: { spaceId: string; tenantId: string; userId: string; role: string; id: string; method: "DELETE" | "PATCH"; attribute?: string }): Promise<Response> {
+  const rank = roleRankFor(change.role);
+  if (rank < 1) throw forbidden("Viewers cannot change what the assistant remembers");
+  const response = await withTrace(c.env.SPACES_WORKER, traceparentFor(c.req.raw.headers)).fetch(await signInternalRequest(new Request(
+    `http://spaces-worker/spaces/${change.spaceId}/projects/${ASSISTANT_MEMORY_SCOPE}/memory/facts/${encodeURIComponent(change.id)}?role_rank=${rank}&user_id=${encodeURIComponent(change.userId)}`,
+    { method: change.method,
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": change.tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, change.tenantId) },
+      ...(change.attribute === undefined ? {} : { body: JSON.stringify({ attribute: change.attribute }) }) },
+  ), c.env.PLATFORM_SECRET));
+  if (!response.ok) return new Response(await response.text(), { status: response.status });
+  return Response.json({ ok: true, ...await response.json<Record<string, unknown>>() });
+}
+
+app.patch("/spaces/:spaceId/assistant/memory/shared_fact/:id", async (c) => {
+  const spaceId = c.req.param("spaceId");
+  const tenantId = await requireVerifiedTenant(c);
+  if (!(await requireEndUserSpaceMembership(c, spaceId))) throw forbidden("Not a member of this Space");
+  const { userId, role: callerRole } = getCallerIdentity(c);
+  if (!userId) throw forbidden("Changing memory requires an authenticated actor");
+  const effectiveRole = callerRole === "product_end_user" ? await resolveCallerSpaceRole(c, spaceId) : callerRole;
+  if (!effectiveRole) throw forbidden("Space memory access could not be resolved");
+  const body = await c.req.json<{ value?: unknown }>().catch(() => ({} as { value?: unknown }));
+  if (typeof body.value !== "string" || !body.value.trim()) throw badRequest("value is required");
+  return changeSharedFact(c, { spaceId, tenantId, userId, role: effectiveRole, id: c.req.param("id"), method: "PATCH", attribute: body.value });
 });
 
 // GET /spaces/:spaceId/assistant/channels — which channels are configured for this space (the

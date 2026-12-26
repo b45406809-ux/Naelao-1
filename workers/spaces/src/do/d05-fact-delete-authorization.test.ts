@@ -19,7 +19,12 @@ async function harness() {
     `http://space/projects/project/memory/facts/${id}?${query}`,
     { method: "DELETE" },
   ));
-  return { deleteFact, remaining };
+  const editFact = (id: string, query: string, attribute: string) => space.fetch(new Request(
+    `http://space/projects/project/memory/facts/${id}?${query}`,
+    { method: "PATCH", body: JSON.stringify({ attribute }) },
+  ));
+  const read = (id: string) => (storage.sql.exec("SELECT attribute FROM project_facts WHERE id=?", id).toArray()[0] as { attribute: string }).attribute;
+  return { deleteFact, editFact, read, remaining };
 }
 
 describe("project fact delete authorization (D05.8.3)", () => {
@@ -50,5 +55,17 @@ describe("project fact delete authorization (D05.8.3)", () => {
     const response = await deleteFact("team-fact", "role_rank=0&user_id=bob");
     expect(response.status).toBe(200);
     expect(remaining()).toEqual(["alice-personal"]);
+  });
+});
+
+describe("project fact correction (D05.M7.1)", () => {
+  it("changes the value for those who could delete it, and nobody else", async () => {
+    const { editFact, read } = await harness();
+    expect((await editFact("alice-personal", "role_rank=3&user_id=bob", "coffee")).status).toBe(403);
+    expect(read("alice-personal")).toBe("tea");
+    expect((await editFact("alice-personal", "role_rank=1&user_id=alice", "coffee")).status).toBe(200);
+    expect(read("alice-personal")).toBe("coffee");
+    expect((await editFact("team-fact", "role_rank=1&user_id=bob", "  ")).status).toBe(400);
+    expect((await editFact("missing", "role_rank=1&user_id=bob", "x")).status).toBe(404);
   });
 });

@@ -1136,6 +1136,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // its own list route, which the pattern above never covered). Authorization is unchanged and
 // still enforced on the agents worker by requireEndUserSpaceMembership — identity here,
   // authorization there, exactly like the routes above.
+  // Forgetting or correcting one memory. Without this the Forget button was refused for signed-in product users.
+  /^\/spaces\/([^/]+)\/assistant\/memory\/[^/]+\/[^/]+$/,
   /^\/spaces\/([^/]+)\/assistant\/files\/.+$/,
   /^\/spaces\/([^/]+)\/assistant\/artifacts(\/[^/]+)?$/,
   // Planner/worker review previews and checked resolutions keep the project-scoped authorization
