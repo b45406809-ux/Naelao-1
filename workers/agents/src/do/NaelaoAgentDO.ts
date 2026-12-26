@@ -10070,9 +10070,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           const store = engineEnv.memoryStore;
           this.ctx.waitUntil(extractAndRemember({
             message: userGoal, userId,
-            complete: async (prompt) => (await openRouterComplete({ apiKey: this.env.OPENROUTER_API_KEY, model: UTILITY_MODEL, prompt, maxTokens: 300 })).text,
+            complete: async (prompt) => (await openRouterComplete({ apiKey: this.env.OPENROUTER_API_KEY, model: UTILITY_MODEL, prompt, maxTokens: 1_500 })).text,
             remember: (entry) => store.remember(entry),
-          }).catch(() => { console.warn(JSON.stringify({ event: "memory_extraction_failed", runId })); }));
+          }).then((saved) => { console.log(JSON.stringify({ event: "memory_extraction", runId, saved })); }).catch(() => { console.warn(JSON.stringify({ event: "memory_extraction_failed", runId })); }));
         }
         // Layer 5 (episodic) automatic write. Before this, the ONLY way anything ever landed in
         // episodic_log was the model explicitly calling memory.remember — a tool call it rarely

@@ -289,3 +289,4 @@
 {"type": "settlement", "id": "p24-apps-2026-12-26", "date": "2026-12-26T13:45:00Z", "actual_usd": 0.01, "note": "estimate"}
 {"type": "reservation", "id": "p24-queue-2026-12-26", "date": "2026-12-26T15:00:00Z", "max_usd": 0.08, "note": "five tiny parallel Project replies on staging, queue check"}
 {"type": "settlement", "id": "p24-queue-2026-12-26", "date": "2026-12-26T15:20:00Z", "actual_usd": 0.02, "note": "estimate, five tiny replies"}
+{"type": "reservation", "id": "w4-memory-2026-12-26", "date": "2026-12-26T16:30:00Z", "max_usd": 0.05, "note": "staging check: a fact told in one chat recalled in another (GLM, incl. extraction call)"}
