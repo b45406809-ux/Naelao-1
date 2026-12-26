@@ -205,7 +205,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D17.8.4 | D17 | 2358 | Tests for `template-resource-requirements.ts`, `extension-activation-summary.ts`, reference templates without  |  | closed | closed |
 | D17.8.5 | D17 | 2359 | NQA10 J2.4 activation defaults + plan-denied fallback (queue's next action) |  | partial | see lane I report |
 | D17.8.6 | D17 | 2360 | Template seed facts/knowledge (depends on D05 step 6) | D05 | open |  |
-| D17.8.7 | D17 | 2361 | Agent Skills import/export + built-in skills moved to `SKILL.md` files loaded at build time |  | partial | see lane I report |
+| D17.8.7 | D17 | 2361 | Agent Skills import/export + built-in skills moved to `SKILL.md` files loaded at build time |  | partial | 2026-12-26: owners and admins import and export the Space's skills as SKILL.md files (assistant-skill-md-route.test). Ruling: built-in skills stay in TypeScript; moving them to files changes nothing a user sees. Left: the live NSB-1 check. |
 | D17.8.8 | D17 | 2362 | Extension manifest fuzz test; settings form RTL test. |  | partial | see lane I report |
 | D17.8.9 | D17 | 2363 | UI tests for extensions/plugins pages, `TemplateResourceProposals`. |  | open |  |
 | D17.8.10 | D17 | 2364 | NSB-2/NSB-3 staging runs; publish `docs/quality/templates-bench.md`. |  | open |  |

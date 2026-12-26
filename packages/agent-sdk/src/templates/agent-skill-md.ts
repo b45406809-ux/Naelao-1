@@ -1,6 +1,5 @@
-// Parser for Agent Skills folders (SKILL.md with YAML-style frontmatter). Pure library: no caller yet.
-// Caller wiring (owner-side, outside this lane): workers/agents skill import should call parseAgentSkillMarkdown
-// before storing a bot skill, then store `body` as the manual and `description` as the catalogue line.
+// Parser for Agent Skills folders (SKILL.md with YAML-style frontmatter). Used by the assistant's skill import and
+// export routes: `body` is stored as the manual and `description` as the catalogue line.
 // Ruling: description limit 1,024 characters follows the Agent Skills spec as recorded in the master spec (unverified
 // against agentskills.io from this container) — cost if wrong: an over-long but valid skill is refused; raise the constant.
 
@@ -55,4 +54,10 @@ export function parseAgentSkillMarkdown(text: string): { ok: true; skill: Parsed
   if ([...description].length > AGENT_SKILL_DESCRIPTION_MAX_CHARACTERS) return { ok: false, error: "description_too_long" };
   if (new TextEncoder().encode(body).byteLength > AGENT_SKILL_BODY_MAX_BYTES) return { ok: false, error: "body_too_large" };
   return { ok: true, skill: { name, description, body, extra } };
+}
+
+/** A skill as a SKILL.md file that `parseAgentSkillMarkdown` reads back. */
+export function toAgentSkillMarkdown(skill: { name: string; description: string; body: string }): string {
+  const description = skill.description.replace(/\s+/g, " ").trim().slice(0, AGENT_SKILL_DESCRIPTION_MAX_CHARACTERS);
+  return `---\nname: ${skill.name}\ndescription: ${description}\n---\n${skill.body}`;
 }

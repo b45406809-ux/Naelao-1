@@ -1407,3 +1407,11 @@ export async function botTelegram(spaceId: string, projectId: string, action: "s
   if (action === "disconnect") return apiFetch(base, { method: "DELETE", session });
   return apiFetch(`${base}/${action}`, { method: "POST", session, body: JSON.stringify(botToken ? { bot_token: botToken } : {}) });
 }
+
+export async function importSkill(spaceId: string, markdown: string, session: SessionCredentials): Promise<{ name: string }> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/assistant/skills/import`, { method: "POST", body: JSON.stringify({ markdown }), session });
+}
+
+export async function exportSkill(spaceId: string, name: string, session: SessionCredentials): Promise<{ name: string; markdown: string }> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/assistant/skills/${encodeURIComponent(name)}/export`, { session });
+}

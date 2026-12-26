@@ -1139,6 +1139,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // Forgetting or correcting one memory. Without this the Forget button was refused for signed-in product users.
   /^\/spaces\/([^/]+)\/assistant\/memory\/[^/]+\/[^/]+$/,
   /^\/spaces\/([^/]+)\/assistant\/files\/.+$/,
+  // Skills as SKILL.md files; owners and admins only, checked on the agents worker.
+  /^\/spaces\/([^/]+)\/assistant\/skills\/(import|[^/]+\/export)$/,
   /^\/spaces\/([^/]+)\/assistant\/artifacts(\/[^/]+)?$/,
   // Planner/worker review previews and checked resolutions keep the project-scoped authorization
   // checks in Agents while resolving the caller through the product session.

@@ -85,6 +85,8 @@ import { replyInSharedProject, SHARED_REPLY_MODEL } from "./communications/share
 import { projectReplySlot } from "./communications/project-reply-slot.js";
 import { REHEARSAL_PROMPT_MAX_CHARS, rehearsalBotName, summarizeRehearsal } from "./rehearsal.js";
 import type { RehearsalStep } from "./script-engine/loop.js";
+import { HTTPException } from "hono/http-exception";
+import { BUILTIN_PLATFORM_SKILLS } from "./script-engine/tool-surface.js";
 import { SkillLibrary } from "./script-engine/skill-library.js";
 import { compileDynamicCode } from "./script-engine/dynamic-code.js";
 import { compileWorkflowEntrypoint } from "./workflows/workflow-compiler.js";
@@ -143,7 +145,7 @@ import { projectJournal } from "./script-engine/prebuilt/project-journal.js";
 import type { PrebuiltOpContext } from "./script-engine/prebuilt/index.js";
 import { customAgentToConfig } from "./agent-templates.js";
 import { writeAgentConfig, createAgentConfigLockGateway } from "./script-engine/agent-config.js";
-import { actorAddress, MAX_GROUP_MENTION_DISPATCH, parseExtensionPrimitive, type ContainerContract, type ThreadTier } from "@naelao/agent-sdk";
+import { actorAddress, MAX_GROUP_MENTION_DISPATCH, parseAgentSkillMarkdown, toAgentSkillMarkdown, parseExtensionPrimitive, type ContainerContract, type ThreadTier } from "@naelao/agent-sdk";
 import { agUiSseFrame, createAgUiTranslator, type RunSnapshot } from "@naelao/agent-sdk";
 import { isAppToolSource, normalizeAppToolResult, validateAppTools, type AppToolDefinition } from "@naelao/agent-sdk";
 import { applyDurableObjectJurisdiction, isSpaceNetworkEgressDenied } from "@naelao/security";
@@ -12980,6 +12982,43 @@ app.get("/spaces/:spaceId/assistant/capabilities", async (c) => {
   }
 
   return c.json({ prebuilts, skills, prebuilt_count: prebuilts.length, skill_count: skills.length });
+});
+
+/** D17.8.7: the Space's own skills travel as SKILL.md files. A skill steers the assistant, so only owners and admins move them. */
+async function requireSkillManager(c: Context<{ Bindings: AgentsEnv }>, spaceId: string): Promise<SkillLibrary> {
+  await requireVerifiedTenant(c);
+  if (!(await requireEndUserSpaceMembership(c, spaceId))) throw forbidden("Not a member of this Space");
+  const { role: callerRole } = getCallerIdentity(c);
+  const role = callerRole === "product_end_user" ? await resolveCallerSpaceRole(c, spaceId) : callerRole;
+  if (roleRankFor(role ?? undefined) < 2) throw forbidden("Only Space owners and admins can import or export skills");
+  if (!c.env.SCRIPTS_R2) throw new HTTPException(503, { message: "Skill library not bound" });
+  return new SkillLibrary(c.env.SCRIPTS_R2, spaceId);
+}
+
+app.post("/spaces/:spaceId/assistant/skills/import", async (c) => {
+  const library = await requireSkillManager(c, c.req.param("spaceId"));
+  const body = await c.req.json<{ markdown?: unknown }>().catch(() => ({} as { markdown?: unknown }));
+  const parsed = parseAgentSkillMarkdown(typeof body.markdown === "string" ? body.markdown : "");
+  if (!parsed.ok) return c.json({ error_code: parsed.error }, 400);
+  const { name, description, body: manual, extra } = parsed.skill;
+  if (name === "." || name === ".." || BUILTIN_PLATFORM_SKILLS.some((skill) => skill.name === name)) return c.json({ error_code: "name_invalid" }, 400);
+  if (await library.exists(name)) return c.json({ error_code: "skill_exists" }, 409);
+  try {
+    await library.create({ name, metadata: { description, domain: extra["domain"] || "imported", requires_tier: 1, manual_markdown: manual, origin: "authored" } });
+  } catch (error) {
+    return c.json({ error_code: error instanceof Error && /manual|too_large/.test(error.message) ? "body_too_large" : "skill_import_failed" }, 400);
+  }
+  return c.json({ name }, 201);
+});
+
+app.get("/spaces/:spaceId/assistant/skills/:name/export", async (c) => {
+  const library = await requireSkillManager(c, c.req.param("spaceId"));
+  const skill = await library.read(c.req.param("name"));
+  if (!skill) throw notFound("Skill");
+  const { name, description, manual_markdown: manual } = skill.metadata;
+  // A skill made of code has no instructions to hand out; its source stays where it is.
+  if (!manual) return c.json({ error_code: "skill_has_no_instructions" }, 409);
+  return c.json({ name, markdown: toAgentSkillMarkdown({ name, description, body: manual }) });
 });
 
 // Chat uploads — files a person attaches in the input bar, for the AI to use directly in THIS

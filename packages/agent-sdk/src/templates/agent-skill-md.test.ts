@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_SKILL_BODY_MAX_BYTES, AGENT_SKILL_DESCRIPTION_MAX_CHARACTERS, parseAgentSkillMarkdown } from "./agent-skill-md.js";
+import { AGENT_SKILL_BODY_MAX_BYTES, AGENT_SKILL_DESCRIPTION_MAX_CHARACTERS, parseAgentSkillMarkdown, toAgentSkillMarkdown } from "./agent-skill-md.js";
 
 const doc = (frontmatter: string, body = "# Steps\n\nDo the thing.\n") => `---\n${frontmatter}\n---\n${body}`;
 
@@ -43,5 +43,12 @@ describe("Agent Skills SKILL.md import (D17 S1.g, T0 frontmatter)", () => {
 
   it("accepts CRLF line endings", () => {
     expect(parseAgentSkillMarkdown("---\r\nname: a\r\ndescription: d\r\n---\r\nbody\r\n").ok).toBe(true);
+  });
+});
+
+describe("SKILL.md export", () => {
+  it("reads back what it wrote, with a multi-line description on one line", () => {
+    const text = toAgentSkillMarkdown({ name: "weekly-report", description: "Write the\nweekly report", body: "# Steps\n1. Read sales" });
+    expect(parseAgentSkillMarkdown(text)).toEqual({ ok: true, skill: { name: "weekly-report", description: "Write the weekly report", body: "# Steps\n1. Read sales", extra: {} } });
   });
 });

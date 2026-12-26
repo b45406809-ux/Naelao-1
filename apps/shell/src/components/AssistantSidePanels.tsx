@@ -31,6 +31,8 @@ import {
   getAssistantMemory,
   deleteAssistantMemory,
   editAssistantMemory,
+  exportSkill,
+  importSkill,
   listScheduledJobs,
   createScheduledJob,
   updateScheduledJob,
@@ -2367,6 +2369,7 @@ function SkillsPanel({ spaceId, session, projectId }: { spaceId: string; session
   const [dir, setDir] = React.useState<{ template_id: string; skills: DirectorySkill[] } | null | undefined>(undefined);
   const [dirFailed, setDirFailed] = React.useState(false);
   const [addingName, setAddingName] = React.useState<string | null>(null);
+  const [skillNotice, setSkillNotice] = React.useState<string | null>(null);
   React.useEffect(() => { setPortalRoot(document.body); }, []);
   React.useEffect(() => { setPortalRoot(document.body); }, []);
 
@@ -2397,6 +2400,32 @@ function SkillsPanel({ spaceId, session, projectId }: { spaceId: string; session
     }
   }
 
+  async function importFile(file: File) {
+    setSkillNotice(null);
+    try {
+      const { name } = await importSkill(spaceId, await file.text(), session);
+      setSkillNotice(`Added ${name}.`);
+      setCaps(await getAssistantCapabilities(spaceId, session, projectId ?? undefined));
+    } catch (err) {
+      setSkillNotice(err instanceof Error ? err.message : "Could not add that skill.");
+    }
+  }
+
+  async function downloadSkill(name: string) {
+    setSkillNotice(null);
+    try {
+      const { markdown } = await exportSkill(spaceId, name, session);
+      const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${name}.SKILL.md`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setSkillNotice(err instanceof Error ? err.message : "Could not export that skill.");
+    }
+  }
+
   if (!caps) return <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>Loading…</div>;
   const prebuilts = showAllPrebuilts ? caps.prebuilts : caps.prebuilts.slice(0, 6);
   const notInstalled = dir?.skills.filter((s) => !s.installed) ?? [];
@@ -2412,9 +2441,15 @@ function SkillsPanel({ spaceId, session, projectId }: { spaceId: string; session
         caps.skills.map((s) => (
           <div className="tp-tool-row" key={s.name} style={{ cursor: "default" }}>
             <div className="tp-tool-name" style={{ fontFamily: "monospace", fontSize: 11.5 }}>{s.name}</div>
+            <button type="button" aria-label={`Export ${s.name}`} onClick={() => void downloadSkill(s.name)} style={{ marginLeft: "auto", fontSize: 11 }}>Export</button>
           </div>
         ))
       )}
+      <label style={{ display: "block", padding: "4px 14px", fontSize: 11.5, color: "var(--text3)" }}>
+        Import a SKILL.md file{" "}
+        <input type="file" accept=".md,text/markdown" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void importFile(file); }} />
+      </label>
+      {skillNotice ? <div role="status" style={{ padding: "0 14px 6px", fontSize: 11.5 }}>{skillNotice}</div> : null}
       <div className="tp-section" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><span>Skill Directory</span><button type="button" className="btn btn-primary btn-sm" onClick={() => setDirectoryOpen(true)}>+ Add skill</button></div>
       <div style={{ fontSize: 11, color: "var(--text3)", padding: "2px 14px 8px", lineHeight: 1.5 }}>{notInstalled.length} skill{notInstalled.length === 1 ? "" : "s"} available to add.</div>
       {directoryOpen && portalRoot && createPortal(
