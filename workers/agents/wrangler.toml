@@ -463,6 +463,8 @@ JUST_BASH_ENABLED = "true"
 TOOL_RESULT_CLASSIFIER_ENABLED = "true"
 # P24.19: shared Project switches. Off unless "true"; none of them bypasses an access check. Staging only.
 SHARED_PROJECT_RUN_ENABLED = "true"
+# P24.20 step 5: capacity below five, so queuing can be checked on staging.
+SHARED_PROJECT_MAX_REPLIES = "3"
 REASONER_MESSAGE_LAYOUT = "append_only"
 MANAGED_SUBSCRIPTIONS_ENABLED = "false"
 MANAGED_RECONCILIATION_ENABLED = "false"

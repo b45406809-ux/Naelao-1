@@ -244,6 +244,7 @@ export function Chat({
     wasLoadingRef.current = isLoading;
   }, [isLoading]);
   const [stopping, setStopping] = React.useState(false);
+  const [projectQueued, setProjectQueued] = React.useState(false);
   // The Project message now being answered, so Stop can name it; `stopped` marks that the person ended it.
   const projectAskRef = React.useRef<{ text: string; stopped: boolean } | null>(null);
   const [streamingContent, setStreamingContent] = React.useState("");
@@ -1513,7 +1514,12 @@ export function Chat({
         const sid = await ensureSessionId();
         await postUserMessage(spaceId, sid, trimmed, session);
         posted = true;
-        if (sharedProject.hasBots) await replyInProjectChat(spaceId, session, sharedProject.id, threadId, trimmed);
+        // Every slot taken: say so and ask again until one is free or the person stops.
+        while (sharedProject.hasBots && !asked.stopped && (await replyInProjectChat(spaceId, session, sharedProject.id, threadId, trimmed)).queued) {
+          setProjectQueued(true);
+          await new Promise((resolve) => setTimeout(resolve, 3_000));
+        }
+        setProjectQueued(false);
         setMessages(await getMessages(spaceId, sid, session));
       } catch (err) {
         const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? "Failed to get a bot reply" : "Failed to send message");
@@ -1521,6 +1527,7 @@ export function Chat({
         if (!posted) setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
       }
       projectAskRef.current = null;
+      setProjectQueued(false);
       setStopping(false);
       setIsLoading(false);
       return;
@@ -2118,7 +2125,8 @@ export function Chat({
             <span className="lpc-streaming"><RevealText text={streamingContent} animate markdown onAction={handleWidgetAction} /></span>
           </LiveMessageRow>
         )}
-        {isLoading && !retryStatus && <LiveStatusLine>{liveLeadBot.name} {liveStepText}</LiveStatusLine>}
+        {isLoading && !retryStatus && !projectQueued && <LiveStatusLine>{liveLeadBot.name} {liveStepText}</LiveStatusLine>}
+        {isLoading && projectQueued && <LiveStatusLine tone="waiting">Waiting for a free turn. Other replies are running.</LiveStatusLine>}
         {isLoading && retryStatus && <LiveStatusLine tone="waiting">Connection dropped. Retrying ({retryStatus.attempt} of {retryStatus.max})…</LiveStatusLine>}
         {selfHealStatus && (
           <LiveStatusLine tone="waiting">

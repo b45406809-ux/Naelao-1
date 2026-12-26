@@ -45,7 +45,7 @@ export const setSharedProjectArchived = (spaceId: string, session: SessionCreden
   post(`${base(spaceId)}/${encodeURIComponent(projectId)}/${archived ? "archive" : "restore"}`, session, {});
 /** The bot that answers is chosen by the server: the one @mentioned in `text`, else the lead. */
 export const replyInProjectChat = (spaceId: string, session: SessionCredentials, projectId: string, threadId: string, text: string) =>
-  post<{ text: string }>(`${base(spaceId)}/${encodeURIComponent(projectId)}/reply`, session, { thread_id: threadId, text });
+  post<{ text?: string; queued?: boolean }>(`${base(spaceId)}/${encodeURIComponent(projectId)}/reply`, session, { thread_id: threadId, text });
 
 export const stopProjectReply = (spaceId: string, session: SessionCredentials, projectId: string, threadId: string, text: string) =>
   post<{ stopped: boolean }>(`${base(spaceId)}/${encodeURIComponent(projectId)}/reply/stop`, session, { thread_id: threadId, text });

@@ -82,6 +82,7 @@ import { enqueueExtensionJobOutbox, handleExtensionJobTick, type ExtensionJobEnv
 import { rankProjectStewardReviews } from "../../spaces/src/project-steward.js";
 import { admitAutonomousWake } from "./autonomous-wake-admission.js";
 import { replyInSharedProject, SHARED_REPLY_MODEL } from "./communications/shared-reply.js";
+import { projectReplySlot } from "./communications/project-reply-slot.js";
 import { REHEARSAL_PROMPT_MAX_CHARS, rehearsalBotName, summarizeRehearsal } from "./rehearsal.js";
 import type { RehearsalStep } from "./script-engine/loop.js";
 import { SkillLibrary } from "./script-engine/skill-library.js";
@@ -436,6 +437,8 @@ export interface AgentsEnv extends Cloudflare.Env {
   TOOL_RESULT_CLASSIFIER_ENABLED?: string;
   /** P24.19: a bot answers in a shared Project only when "true". */
   SHARED_PROJECT_RUN_ENABLED?: string;
+  /** P24.08: Project replies running at once in one Space; the rest wait. Default 5. */
+  SHARED_PROJECT_MAX_REPLIES?: string;
   SYSTEM_ONE_PROVIDER?: "jev" | "laya" | "clef" | "openrouter";
   PLATFORM_SECRET: string;
   /** Test-environment-only mock LLM endpoint. NaelaoAgentDO ignores this binding outside ENVIRONMENT=test. */
@@ -5345,7 +5348,7 @@ app.get("/spaces/:spaceId/sessions/:sessionId/context-usage", async (c) => {
 // memory-maintenance pass remains space-wide for builder members; product end users can compact
 // only their own conversation and never trigger shared memory maintenance.
 // P24.07: ask a bot that joined a shared Project to answer in its chat. Membership is decided by Spaces.
-async function sharedReply(env: AgentsEnv, input: Parameters<typeof replyInSharedProject>[1]) {
+async function sharedReply(env: AgentsEnv, input: Parameters<typeof replyInSharedProject>[1], options: { queue?: boolean } = {}) {
   if (env.SHARED_PROJECT_RUN_ENABLED !== "true") return { status: 403, body: { error_code: "not_enabled" } };
   const plan = await env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(input.tenantId).first<{ plan_tier: string | null }>();
   const spaceRole = input.callerRole === "product_end_user" ? await resolveEndUserSpaceRole(env.PLATFORM_DB, input.spaceId, input.userId) : undefined;
@@ -5353,6 +5356,7 @@ async function sharedReply(env: AgentsEnv, input: Parameters<typeof replyInShare
     spaces: (request) => env.SPACES_WORKER.fetch(request),
     agent: async (sessionId, agentId, request) => (await getAgentDO(env, input.tenantId, `${sessionId}:${agentId}`)).fetch(request),
     secret: env.PLATFORM_SECRET,
+    ...(options.queue && env.CONCURRENCY_DO ? { slot: projectReplySlot(env.CONCURRENCY_DO, input.spaceId, env.SHARED_PROJECT_MAX_REPLIES) } : {}),
     model: platformCandidateForModel(SHARED_REPLY_MODEL, normalizeCatalogPlan(plan?.plan_tier), platformModelPricing(SHARED_REPLY_MODEL)),
   }, { ...input, ...(spaceRole ? { spaceRole } : {}) });
 }
@@ -5365,7 +5369,7 @@ app.post("/spaces/:spaceId/shared-projects/:projectId/reply", async (c) => {
   if (!userId || typeof body.thread_id !== "string") return c.json({ error_code: "bad_request" }, 400);
   if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
   const result = await sharedReply(c.env, { tenantId, spaceId, projectId, userId, callerRole, threadId: body.thread_id,
-    ...(typeof body.bot_id === "string" ? { botId: body.bot_id } : {}), ...(typeof body.text === "string" ? { text: body.text.slice(0, 8_000) } : {}) });
+    ...(typeof body.bot_id === "string" ? { botId: body.bot_id } : {}), ...(typeof body.text === "string" ? { text: body.text.slice(0, 8_000) } : {}) }, { queue: true });
   return c.json(result.body, result.status as 201);
 });
 

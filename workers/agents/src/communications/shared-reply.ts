@@ -13,6 +13,8 @@ export interface SharedReplyPorts {
   /** The agent instance for one bot in this chat. */
   agent(sessionId: string, agentId: string, request: Request): Promise<Response>;
   secret: string;
+  /** A place among the replies running at once: null when all are taken, else the call that gives it back. */
+  slot?(): Promise<(() => Promise<void>) | null>;
   model: OpenRouterModelCandidate | undefined;
 }
 export interface SharedReplyInput { tenantId: string; spaceId: string; projectId: string; userId: string; callerRole: string; spaceRole?: string;
@@ -78,10 +80,13 @@ export async function replyInSharedProject(ports: SharedReplyPorts, input: Share
   const runId = asked?.id ? runIdFor(asked.id) : `shp:${projectId}:${crypto.randomUUID()}`.slice(0, 128);
   const headers = { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId,
     "x-naelao-role": input.callerRole, ...(input.spaceRole ? { "x-naelao-space-role": input.spaceRole } : {}) };
+  // P24.08: over the limit nothing runs yet; the asker's chat shows it is waiting and asks again.
+  const release = ports.slot ? await ports.slot() : async () => {};
+  if (!release) return { status: 202, body: { queued: true } };
   const ran = await ports.agent(scope.session_id, agentId, await upgradeInternalRequest(new Request("http://agent-do/script/run", {
     method: "POST", headers, body: JSON.stringify({ goal, spaceId, tenantId, userId, agentId, projectId: botId, sessionId: scope.session_id,
       model: SHARED_REPLY_MODEL, openRouterCapabilityEvidence: ports.model, runId, sharedProject: { project_id: projectId, thread_id: input.threadId } }),
-  }), ports.secret));
+  }), ports.secret)).finally(release);
   const result = await ran.json().catch(() => ({})) as { result?: { output?: unknown }; output?: unknown; error_code?: unknown };
   if (ran.status === 202) return refuse(409, "reply_in_progress");
   if (!ran.ok) return refuse(ran.status, typeof result.error_code === "string" ? result.error_code : "no_reply");
