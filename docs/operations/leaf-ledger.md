@@ -192,10 +192,10 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D07.8.5 | D07 | 2208 | `workers.build` fail closed without catalogue |  | closed |  |
 | D07.8.6 | D07 | 2209 | Planner shell write paths (`sort -o`, `awk system()`) audit |  | closed |  |
 | D07.8.7 | D07 | 2210 | Replace Gemini/Groq in `goal-architecture-benchmark.test.ts` with `openrouter/z-ai/glm-5.3-flash` + cheapest r |  | closed |  |
-| D07.8.8 | D07 | 2211 | Worker context |  | partial | see lane N report |
+| D07.8.8 | D07 | 2211 | Worker context |  | closed | 2026-12-26: a project parent gives its workers the project knowledge scope and up to six relevant memories with their source, read under the parent chat's own rules (d07-worker-context, worker-memory tests). Ruling: the host picks the memories by relevance rather than the planner — same bound, no extra model call. Left: the live 'preferred supplier' check. |
 | D07.8.9 | D07 | 2212 | Async goals (Ruling R-B8) |  | open |  |
 | D07.8.10 | D07 | 2213 | Contract TTL refresh for long workers |  | closed | 2026-12-26: a worker still running after the 15-minute token is renewed on its task-board calls, only for the exact token and terms its parent issued and while that attempt runs (delegation-renewal.test). |
-| D07.8.11 | D07 | 2214 | Bot→bot chain billing/depth/reply caps (coordinate with D04/D10) |  | open |  |
+| D07.8.11 | D07 | 2214 | Bot→bot chain billing/depth/reply caps (coordinate with D04/D10) |  | closed | 2026-12-26 audit: bot-to-bot chains stop at depth 3 and 10 replies with 'chain limit reached' and bill the originator (group-mention-run.test). |
 | D07.8.12 | D07 | 2215 | UI live progress/steer + tests for `SubagentStudio`, maintenance delegation. |  | open |  |
 | D07.8.13 | D07 | 2216 | Resume NPR6/NPR7 per plan doc (owner authorization gates apply). |  | open |  |
 | D07.8.14 | D07 | 2217 | Run NPB-1..3; publish `docs/quality/planning-bench.md`. |  | open |  |
