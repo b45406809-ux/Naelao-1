@@ -15,10 +15,11 @@ import {
 } from "./canvas-layout";
 
 describe("chat canvas layout", () => {
-  it("offers the 15 picker tabs in three groups", () => {
+  it("offers the 16 picker tabs in three groups", () => {
     // 14 for a bot's chat, plus Knowledge, which only a Project offers.
-    expect(CANVAS_TABS).toHaveLength(15);
+    expect(CANVAS_TABS).toHaveLength(16);
     expect(CANVAS_TABS.map((tab) => tab.key)).toContain("knowledge");
+    expect(CANVAS_TABS.map((tab) => tab.key)).toContain("apps");
     expect(new Set(CANVAS_TABS.map((tab) => tab.group))).toEqual(new Set(["everyday", "automate", "builders"]));
   });
 

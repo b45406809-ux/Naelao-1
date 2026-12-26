@@ -154,6 +154,12 @@ export const MOBILE_TAB_CATALOG: TabCatalogGroup[] = [
         icon: "folder",
       },
       {
+        key: "apps",
+        label: "Apps",
+        hint: "Accounts its bots can use",
+        icon: "folder",
+      },
+      {
         key: "threads",
         label: "Chats",
         hint: "Other chats with this bot",
