@@ -1,3 +1,4 @@
+import { charsPerToken } from "./chunk.js";
 export interface StructuralChunk {
   content: string;
   charOffset: number;
@@ -80,6 +81,8 @@ export function chunkStructuredMarkdown(markdown: string, maxChars = 2_048): Str
     throw new RangeError("maxChars must be an integer between 2 and 32768");
   }
   if (!markdown.trim()) return [];
+  // maxChars is the English budget; denser scripts get proportionally fewer characters per chunk.
+  maxChars = Math.max(2, Math.floor(maxChars * charsPerToken(markdown) / 4));
 
   const result: StructuralChunk[] = [];
   const headings: string[] = [];

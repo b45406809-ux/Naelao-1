@@ -34,7 +34,23 @@ export interface SourceLocatedChunk {
 
 const CHARS_PER_TOKEN = 4;
 const MIN_CHUNK_CHARS = 100;
-const SENTENCE_BOUNDARY_PATTERN = /\. |! |\? |\n\n/g;
+const SENTENCE_BOUNDARY_PATTERN = /\. |! |\? |\n\n|。|！|？/g;
+/** Scripts where an embedding model reads about one token per character, not one per four. */
+const DENSE_CHARACTERS = /[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/g;
+const DENSITY_WINDOW = 512;
+
+/**
+ * Characters that make one token in the densest stretch of the text: 4 for plain English, 1 for
+ * Chinese, Japanese, Korean or Thai. The densest stretch decides, so a mixed document never overflows.
+ */
+export function charsPerToken(text: string): number {
+  let densest = 0;
+  for (let start = 0; start < text.length; start += DENSITY_WINDOW) {
+    const window = text.slice(start, start + DENSITY_WINDOW);
+    densest = Math.max(densest, (window.match(DENSE_CHARACTERS)?.length ?? 0) / Math.max(window.length, 64));
+  }
+  return CHARS_PER_TOKEN / (1 + (CHARS_PER_TOKEN - 1) * densest);
+}
 
 interface NormalizedSource {
   text: string;
@@ -118,10 +134,11 @@ export function chunkTextWithOffsets(text: string, opts: ChunkOptions = {}): Tex
     || tokenOverlap >= tokenChunkSize) {
     throw new RangeError("chunk size must be positive and overlap must be smaller");
   }
-  const chunkSize = tokenChunkSize * CHARS_PER_TOKEN;
-  const overlap = tokenOverlap * CHARS_PER_TOKEN;
   if (typeof text !== "string") throw new TypeError("chunkText: text must be a string");
   if (!text || text.trim().length === 0) return [];
+  const ratio = charsPerToken(text);
+  const chunkSize = Math.max(1, Math.floor(tokenChunkSize * ratio));
+  const overlap = Math.floor(tokenOverlap * ratio);
 
   const normalized = normalizeLineEndings(text);
   const segments: ChunkSegment[] = [];

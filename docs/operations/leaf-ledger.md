@@ -182,7 +182,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D05.8.16 | D05 | 2065 | Automatic fact extraction (flagged `MEMORY_EXTRACTION_ENABLED`, staging only) |  | partial | 2026-12-26: on in staging (MEMORY_EXTRACTION_ENABLED), owner-chat turns only, after the reply. Ruling: runs in waitUntil, not a queue, and is not yet billed to the caller — one small call, staging only; bill it before production. Live precision/recall runs with D05.8.21. |
 | D05.8.17 | D05 | 2066 | Retention tests |  | closed |  |
 | D05.8.18 | D05 | 2067 | Remove AutoRAG dead branch |  | closed | 2026-12-26 audit: AutoRAG branch removed (d05-knowledge-autorag-removed). |
-| D05.8.19 | D05 | 2068 | Token-true chunking + multilingual embedding evaluation |  | open |  |
+| D05.8.19 | D05 | 2068 | Token-true chunking + multilingual embedding evaluation |  | partial | 2026-12-26: documents are split by model tokens, so Chinese, Japanese, Korean and Thai text gets about one character per token and Chinese sentence marks end sentences (chunk-tokens.test). Left: multilingual embedding comparison (paid). |
 | D05.8.20 | D05 | 2069 | Memory panel edit/source/export + "remembered" chip + temporary chat |  | partial | 2026-12-26: memory panel search, edit, forget and export (assistant facts). Fixed: the router refused Forget for signed-in product users. Left: show the source chat, the Remembered chip, temporary chat, staging persona check. |
 | D05.8.21 | D05 | 2070 | Run NMB-1/2/4/6 and publish results in `docs/quality/memory-bench.md` with dataset versions, commit, cost. |  | open |  |
 | D07.8.1 | D07 | 2204 | Rewrite `PLANNER_FIRST_PROTOCOL` to name planner tools only; T0 tool-name consistency test |  | closed |  |
