@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml queues.producers/consumers",
-    "rows": 57
+    "rows": 60
   },
   "queues": [
     {"queue":"naelao-agent-ticks","role":"consumer","worker":"agents","scope":"top-level","dead_letter_queue":"naelao-dlq","max_batch_size":1,"max_retries":3},
@@ -50,10 +50,13 @@
     {"queue":"naelao-notifications-dlq-production","role":"consumer","worker":"notifications","scope":"production","dead_letter_queue":null,"max_batch_size":10,"max_retries":3},
     {"queue":"naelao-notifications-dlq-staging","role":"consumer","worker":"notifications","scope":"staging","dead_letter_queue":null,"max_batch_size":10,"max_retries":3},
     {"queue":"naelao-notifications-queue","role":"consumer","worker":"notifications","scope":"top-level","dead_letter_queue":"naelao-notifications-dlq","max_batch_size":10,"max_retries":3},
+    {"queue":"naelao-notifications-queue","role":"producer","worker":"notifications","scope":"top-level","binding":"NOTIFICATIONS_QUEUE"},
     {"queue":"naelao-notifications-queue","role":"producer","worker":"workflows","scope":"top-level","binding":"NOTIFICATIONS_QUEUE"},
     {"queue":"naelao-notifications-queue-production","role":"consumer","worker":"notifications","scope":"production","dead_letter_queue":"naelao-notifications-dlq-production","max_batch_size":10,"max_retries":3},
+    {"queue":"naelao-notifications-queue-production","role":"producer","worker":"notifications","scope":"production","binding":"NOTIFICATIONS_QUEUE"},
     {"queue":"naelao-notifications-queue-production","role":"producer","worker":"workflows","scope":"production","binding":"NOTIFICATIONS_QUEUE"},
     {"queue":"naelao-notifications-queue-staging","role":"consumer","worker":"notifications","scope":"staging","dead_letter_queue":"naelao-notifications-dlq-staging","max_batch_size":10,"max_retries":3},
+    {"queue":"naelao-notifications-queue-staging","role":"producer","worker":"notifications","scope":"staging","binding":"NOTIFICATIONS_QUEUE"},
     {"queue":"naelao-notifications-queue-staging","role":"producer","worker":"workflows","scope":"staging","binding":"NOTIFICATIONS_QUEUE"},
     {"queue":"naelao-provisioning-queue","role":"consumer","worker":"provisioner","scope":"top-level","dead_letter_queue":"naelao-dlq","max_batch_size":1,"max_retries":3},
     {"queue":"naelao-provisioning-queue","role":"producer","worker":"spaces","scope":"top-level","binding":"PROVISION_QUEUE"},

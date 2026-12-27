@@ -49,6 +49,7 @@ import { dispatchPendingProductAccountSecurityOutbox } from "./product-account-s
 import { dispatchPendingProductAuthEmails } from "./product-auth-email-outbox.js";
 import { dispatchPendingSpaceMemberInvitationEmails, dispatchSpaceMemberInvitationEmail, encryptSpaceMemberInvitationEmailPayload } from "./space-member-invitation-email-outbox.js";
 import type { ProvisionMessage } from "./create-space.js";
+import { createSubscription, deleteSubscription, listSubscriptions, rotateSubscriptionSecret, type SubscriptionScope } from "./routes/event-subscriptions.js";
 import { requireSpaceMembership, resolveEndUserSpaceRole } from "./space-auth.js";
 import { registerActionLimitRoutes } from "./routes/action-limits.js";
 import { traceparentFor, withTrace } from "@naelao/tracing";
@@ -10914,12 +10915,76 @@ app.get("/internal/spaces/:spaceId/model-policy", async (c) => {
 // assistant-policy's GET) — this can surface other end users' escalation summaries, which is a
 // builder's own internal audit view, not something to expose to an end user reading their own
 // business.
+const ACTIVITY_EVENT_TYPES: Record<string, string> = {
+  run_completed: "run.completed", run_failed: "run.failed", approval_requested: "approval.requested",
+};
+
+/** D20.M2.3: offer a recorded activity to the Space's webhooks. Best effort: it never fails the activity write. */
+async function publishActivityEvent(env: Env, headers: Headers, tenantId: string, spaceId: string, activity: string): Promise<void> {
+  if (!env.NOTIFICATIONS_WORKER) return;
+  try {
+    const row = JSON.parse(activity) as { event_type?: string; project_id?: string; agent_id?: string; session_id?: string; run_id?: string };
+    const type = ACTIVITY_EVENT_TYPES[row.event_type ?? ""];
+    if (!type) return;
+    const subscribed = await env.PLATFORM_DB.prepare("SELECT 1 AS present FROM webhook_subscriptions WHERE space_id = ? AND tenant_id = ? AND enabled = 1 LIMIT 1")
+      .bind(spaceId, tenantId).first();
+    if (!subscribed) return;
+    await withTrace(env.NOTIFICATIONS_WORKER, traceparentFor(headers)).fetch(await signInternalRequest(new Request("http://notifications-worker/internal/events", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
+        "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
+      body: JSON.stringify({ type, space_id: spaceId, project_id: row.project_id, agent_id: row.agent_id, session_id: row.session_id, run_id: row.run_id }),
+    }), env.PLATFORM_SECRET));
+  } catch (error) {
+    console.error("event_publish_failed", error instanceof Error ? error.message : "unknown");
+  }
+}
+
+const eventSubscriptionsPath = "/spaces/:spaceId/event-subscriptions";
+app.use(eventSubscriptionsPath, requireSpaceMembership({ GET: "admin", POST: "admin" }));
+app.use(`${eventSubscriptionsPath}/:subscriptionId`, requireSpaceMembership({ DELETE: "admin" }));
+app.use(`${eventSubscriptionsPath}/:subscriptionId/rotate`, requireSpaceMembership({ POST: "admin" }));
+
+async function eventSubscriptionScope(c: Context<{ Bindings: Env }>): Promise<SubscriptionScope | Response> {
+  const spaceId = c.req.param("spaceId")!;
+  const owned = await loadOwnedSpace(c, spaceId);
+  if (!owned.ok) return c.json({ error_code: owned.error_code, message: owned.message }, owned.status);
+  return { db: c.env.PLATFORM_DB, platformSecret: c.env.PLATFORM_SECRET, spaceId, tenantId: owned.tenantId, userId: getCallerIdentity(c).userId || null };
+}
+
+app.get(eventSubscriptionsPath, async (c) => {
+  const scope = await eventSubscriptionScope(c);
+  if (scope instanceof Response) return scope;
+  const result = await listSubscriptions(scope);
+  return c.json(result.body, result.status);
+});
+app.post(eventSubscriptionsPath, async (c) => {
+  const scope = await eventSubscriptionScope(c);
+  if (scope instanceof Response) return scope;
+  const result = await createSubscription(scope, await c.req.json<Record<string, unknown>>().catch(() => ({})));
+  return c.json(result.body, result.status);
+});
+app.post(`${eventSubscriptionsPath}/:subscriptionId/rotate`, async (c) => {
+  const scope = await eventSubscriptionScope(c);
+  if (scope instanceof Response) return scope;
+  const result = await rotateSubscriptionSecret(scope, c.req.param("subscriptionId"));
+  return c.json(result.body, result.status);
+});
+app.delete(`${eventSubscriptionsPath}/:subscriptionId`, async (c) => {
+  const scope = await eventSubscriptionScope(c);
+  if (scope instanceof Response) return scope;
+  const result = await deleteSubscription(scope, c.req.param("subscriptionId"));
+  return c.json(result.body, result.status);
+});
+
 app.use("/internal/spaces/:spaceId/agent-activity", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.post("/internal/spaces/:spaceId/agent-activity", async (c) => {
   const spaceId = c.req.param("spaceId");
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  const res = await forwardToSpaceDO(stub, "/agent-activity", "POST", c.req.raw.body);
+  const activity = await c.req.text();
+  const res = await forwardToSpaceDO(stub, "/agent-activity", "POST", new Response(activity).body);
+  if (res.ok && tenantId) await publishActivityEvent(c.env, c.req.raw.headers, tenantId, spaceId, activity);
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 

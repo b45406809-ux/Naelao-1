@@ -6,7 +6,7 @@
 **W5 started (2026-12-27, owner: go on to W5 while the rest of W4 waits).** The five open W4 leaves block no W5 leaf.
 Outside changes seen: 02f941289, c0a2dc314 (sales pages and outreach, unrelated to this plan).
 
-**W5 checkpoint (2026-12-27, 19/32 closed, 10 partial, 3 open):** pushed through 1501a85cd. Done today: D09 revision limits in the run gate, the bot's schedule tool and its staging fixes, approve/reject and time zone in Routines, legacy cron removal, Workflow replay tests, chat catch-up after reconnect. Left: the partial notes in the leaf ledger; open D18.8.8, D20.8.6, D20.8.7, D20.8.8. The live schedule and billing checks passed. Next: D20.8.7.
+**W5 checkpoint (2026-12-27, 19/32 closed, 11 partial, 2 open):** pushed through 1501a85cd. Done today: D09 revision limits in the run gate, the bot's schedule tool and its staging fixes, approve/reject and time zone in Routines, legacy cron removal, Workflow replay tests, chat catch-up after reconnect. Left: the partial notes in the leaf ledger; open D18.8.8, D20.8.6, D20.8.7, D20.8.8. The live schedule and billing checks passed. Next: D20.8.7.
 Ruling: no second notification settings screen; the Activity page switches are the product's preferences — two screens for one thing confuse — cost if wrong: per-kind email choices have no screen.
 
 **W4 checkpoint (2026-12-27, 43/45):** two leaves are left.
@@ -27,7 +27,7 @@ Ruling: no second notification settings screen; the Activity page switches are t
 | W2 | 49 | 19 | 21 | 1 | 0 | 8 | 39% |
 | W3 | 32 | 4 | 6 | 0 | 0 | 22 | 12% |
 | W4 | 45 | 43 | 1 | 0 | 0 | 1 | 96% |
-| W5 | 32 | 19 | 10 | 0 | 0 | 3 | 59% |
+| W5 | 32 | 19 | 11 | 0 | 0 | 2 | 59% |
 | W6 | 54 | 14 | 9 | 1 | 0 | 30 | 26% |
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |

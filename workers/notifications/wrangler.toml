@@ -8,6 +8,11 @@ compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
 # downstream workers, so direct workers.dev reachability is a tenant-spoofing hole.
 workers_dev = false
 
+# D20.M2: event deliveries and their retries go back onto this worker's own queue.
+[[queues.producers]]
+binding = "NOTIFICATIONS_QUEUE"
+queue = "naelao-notifications-queue"
+
 # D18.M3.4: apply-mode delivery reconciliation every 15 minutes.
 [triggers]
 crons = ["*/15 * * * *"]
@@ -58,6 +63,10 @@ service = "naelao-credentials"
 binding = "SPACES_WORKER"
 service = "naelao-spaces"
 
+[[env.staging.queues.producers]]
+binding = "NOTIFICATIONS_QUEUE"
+queue = "naelao-notifications-queue-staging"
+
 [[env.staging.queues.consumers]]
 queue = "naelao-notifications-queue-staging"
 max_batch_size = 10
@@ -87,6 +96,10 @@ service = "naelao-credentials-staging"
 [[env.staging.services]]
 binding = "SPACES_WORKER"
 service = "naelao-spaces-staging"
+
+[[env.production.queues.producers]]
+binding = "NOTIFICATIONS_QUEUE"
+queue = "naelao-notifications-queue-production"
 
 [[env.production.queues.consumers]]
 queue = "naelao-notifications-queue-production"

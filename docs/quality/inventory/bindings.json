@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 652,
+    "rows": 655,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -552,6 +552,7 @@
     {"worker":"notifications","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"database_id_set":true}},
     {"worker":"notifications","scope":"production","kind":"queue_consumer","binding":null,"target":"naelao-notifications-dlq-production","detail":{"max_batch_size":10,"max_batch_timeout":10,"max_retries":3,"max_concurrency":10}},
     {"worker":"notifications","scope":"production","kind":"queue_consumer","binding":null,"target":"naelao-notifications-queue-production","detail":{"dead_letter_queue":"naelao-notifications-dlq-production","max_batch_size":10,"max_batch_timeout":10,"max_retries":3,"max_concurrency":50}},
+    {"worker":"notifications","scope":"production","kind":"queue_producer","binding":"NOTIFICATIONS_QUEUE","target":"naelao-notifications-queue-production"},
     {"worker":"notifications","scope":"production","kind":"send_email","binding":"EMAIL","target":null},
     {"worker":"notifications","scope":"production","kind":"service","binding":"CREDENTIALS_WORKER","target":"naelao-credentials-production"},
     {"worker":"notifications","scope":"production","kind":"service","binding":"SPACES_WORKER","target":"naelao-spaces-production"},
@@ -559,12 +560,14 @@
     {"worker":"notifications","scope":"staging","kind":"durable_object","binding":"INTERNAL_NONCES","target":"NonceStoreDO","detail":{"script_name":"naelao-analytics-staging"}},
     {"worker":"notifications","scope":"staging","kind":"queue_consumer","binding":null,"target":"naelao-notifications-dlq-staging","detail":{"max_batch_size":10,"max_batch_timeout":10,"max_retries":3,"max_concurrency":10}},
     {"worker":"notifications","scope":"staging","kind":"queue_consumer","binding":null,"target":"naelao-notifications-queue-staging","detail":{"dead_letter_queue":"naelao-notifications-dlq-staging","max_batch_size":10,"max_batch_timeout":10,"max_retries":3,"max_concurrency":50}},
+    {"worker":"notifications","scope":"staging","kind":"queue_producer","binding":"NOTIFICATIONS_QUEUE","target":"naelao-notifications-queue-staging"},
     {"worker":"notifications","scope":"staging","kind":"send_email","binding":"EMAIL","target":null},
     {"worker":"notifications","scope":"staging","kind":"service","binding":"CREDENTIALS_WORKER","target":"naelao-credentials-staging"},
     {"worker":"notifications","scope":"staging","kind":"service","binding":"SPACES_WORKER","target":"naelao-spaces-staging"},
     {"worker":"notifications","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"database_id_set":true}},
     {"worker":"notifications","scope":"top-level","kind":"queue_consumer","binding":null,"target":"naelao-notifications-dlq","detail":{"max_batch_size":10,"max_batch_timeout":10,"max_retries":3,"max_concurrency":10}},
     {"worker":"notifications","scope":"top-level","kind":"queue_consumer","binding":null,"target":"naelao-notifications-queue","detail":{"dead_letter_queue":"naelao-notifications-dlq","max_batch_size":10,"max_batch_timeout":10,"max_retries":3,"max_concurrency":50}},
+    {"worker":"notifications","scope":"top-level","kind":"queue_producer","binding":"NOTIFICATIONS_QUEUE","target":"naelao-notifications-queue"},
     {"worker":"notifications","scope":"top-level","kind":"send_email","binding":"EMAIL","target":null},
     {"worker":"notifications","scope":"top-level","kind":"service","binding":"CREDENTIALS_WORKER","target":"naelao-credentials"},
     {"worker":"notifications","scope":"top-level","kind":"service","binding":"SPACES_WORKER","target":"naelao-spaces"},

@@ -1345,6 +1345,9 @@ importers:
       '@naelao/types':
         specifier: workspace:*
         version: link:../../packages/types
+      '@naelao/webhooks':
+        specifier: workspace:*
+        version: link:../../packages/webhooks
       hono:
         specifier: ^4.6.0
         version: 4.12.27
@@ -1521,6 +1524,9 @@ importers:
       '@naelao/types':
         specifier: workspace:*
         version: link:../../packages/types
+      '@naelao/webhooks':
+        specifier: workspace:*
+        version: link:../../packages/webhooks
       hono:
         specifier: ^4.6.14
         version: 4.12.27

@@ -9,7 +9,8 @@ import { deliverWebhook, enqueueWebhook, type WebhookQueueMessage } from "./inde
 import { webhookDeliveryQueue, webhookSubscriptionLoader } from "./delivery-consumer.js";
 
 const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
-const MIG = readFileSync(fileURLToPath(new URL("../../../infra/migrations/0016_webhook_subscriptions.sql", import.meta.url)), "utf8");
+const MIG = ["0016_webhook_subscriptions", "0364_event_subscriptions"]
+  .map((name) => readFileSync(fileURLToPath(new URL(`../../../infra/migrations/${name}.sql`, import.meta.url)), "utf8")).join("\n");
 const SEALED = "sealed:" + "fixture";
 const OPENED = "whsec_" + "unit-test-value";
 

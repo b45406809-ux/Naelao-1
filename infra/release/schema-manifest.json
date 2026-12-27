@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0363_scheduled_job_outbound_counts",
+  "requiredSchemaVersion": "0364_event_subscriptions",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1455,6 +1455,10 @@
     {
       "filename": "0363_scheduled_job_outbound_counts.sql",
       "sha256": "998246d2f5b80738537b1601f1c69e80ec9d032ef134d5a1831dc335dd00c0e7"
+    },
+    {
+      "filename": "0364_event_subscriptions.sql",
+      "sha256": "e94598af220fa23de285725cbff668ccfd4e3bb6abfa1468df632dae3ad9aa5a"
     }
   ]
 }

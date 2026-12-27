@@ -202,9 +202,12 @@ describe("outbound webhook delivery boundaries", () => {
   });
 
   it.each([
-    [2, 60],
-    [3, 300],
+    [2, 120],
+    [3, 600],
     [4, 1800],
+    [5, 7200],
+    [6, 21600],
+    [7, 43200],
   ] as const)(
     "uses the configured backoff after attempt %i",
     async (attempt, delaySeconds) => {
@@ -226,10 +229,10 @@ describe("outbound webhook delivery boundaries", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("timeout")));
     const { db, statements } = databaseStub();
     const send = vi.fn();
-    await deliverWebhook({ ...message, attempt: 5 }, { send }, db, loaderFor());
+    await deliverWebhook({ ...message, attempt: 8 }, { send }, db, loaderFor());
     expect(send).not.toHaveBeenCalled();
     expect(statements[0]?.sql).toContain("status = 'failed'");
-    expect(statements[0]?.values[0]).toBe(6);
+    expect(statements[0]?.values[0]).toBe(8);
   });
 
   it("marks a successful delivery and records the response status", async () => {

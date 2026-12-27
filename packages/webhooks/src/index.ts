@@ -77,7 +77,8 @@ export async function verifyWebhookSignature(
   toleranceSeconds = 300
 ): Promise<boolean> {
   if (!Number.isFinite(toleranceSeconds) || toleranceSeconds < 0) return false;
-  const match = /^t=(\d{1,12}),v1=([0-9a-f]{64})$/i.exec(signatureHeader);
+  // A header carries one v1 per valid secret: two while a rotated secret is still accepted.
+  const match = /^t=(\d{1,12})((?:,v1=[0-9a-f]{64}){1,2})$/i.exec(signatureHeader);
   if (!match?.[1] || !match[2]) return false;
   const timestamp = Number(match[1]);
   if (
@@ -87,18 +88,23 @@ export async function verifyWebhookSignature(
     return false;
   const expectedSig = await signWebhookPayload(payload, secret, timestamp);
   const expected = expectedSig.split(",v1=")[1] ?? "";
-  const received = match[2];
   const expBuf = hexToBuf(expected);
-  const recBuf = hexToBuf(received);
-  let diff = 0;
-  for (let i = 0; i < expBuf.length; i++)
-    diff |= (expBuf[i] ?? 0) ^ (recBuf[i] ?? 0);
-  return diff === 0;
+  let valid = false;
+  for (const received of match[2].split(",v1=").slice(1)) {
+    const recBuf = hexToBuf(received);
+    let diff = 0;
+    for (let i = 0; i < expBuf.length; i++)
+      diff |= (expBuf[i] ?? 0) ^ (recBuf[i] ?? 0);
+    valid = diff === 0 || valid;
+  }
+  return valid;
 }
 
 export interface LoadedWebhookSubscription {
   url: string;
   secret: string;
+  /** The rotated-out secret, while its overlap lasts. */
+  previousSecret?: string | undefined;
   enabled: boolean;
 }
 
@@ -141,8 +147,11 @@ export async function enqueueWebhook(
   return deliveryId;
 }
 
-// Deliver a webhook with retry backoff
-const RETRY_DELAYS_SECONDS = [30, 60, 300, 1800]; // Initial attempt plus four retries
+// Deliver a webhook with retry backoff. R-D20-2: eight attempts, 30 s growing to the queue's 12 h maximum delay.
+const RETRY_DELAYS_SECONDS = [30, 120, 600, 1800, 7200, 21600, 43200];
+export const MAX_WEBHOOK_ATTEMPTS = RETRY_DELAYS_SECONDS.length + 1;
+/** A subscription that has not accepted a delivery for this long is switched off. */
+const DISABLE_AFTER_MS = 3 * 86_400_000;
 const MAX_WEBHOOK_REDIRECTS = 5;
 
 class WebhookPolicyError extends Error {}
@@ -174,11 +183,11 @@ export async function deliverWebhook(
   queue: WebhookQueue,
   db: D1Database,
   loadSubscription: SubscriptionLoader
-): Promise<void> {
+): Promise<"delivered" | "retrying" | "failed" | "disabled"> {
   if (
     !Number.isSafeInteger(msg.attempt) ||
     msg.attempt < 1 ||
-    msg.attempt > 5
+    msg.attempt > MAX_WEBHOOK_ATTEMPTS
   ) {
     throw new Error("invalid_webhook_attempt");
   }
@@ -190,7 +199,7 @@ export async function deliverWebhook(
       )
       .bind(msg.attempt, msg.delivery_id)
       .run();
-    return;
+    return "failed";
   }
   const timestamp = Math.floor(Date.now() / 1000);
   const signature = await signWebhookPayload(
@@ -198,13 +207,16 @@ export async function deliverWebhook(
     subscription.secret,
     timestamp
   );
+  const signatures = subscription.previousSecret
+    ? `${signature},v1=${(await signWebhookPayload(msg.payload, subscription.previousSecret, timestamp)).split(",v1=")[1]}`
+    : signature;
   let response: Response;
   try {
     response = await fetchWebhook(subscription.url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Naelao-Signature": signature,
+        "X-Naelao-Signature": signatures,
         "X-Naelao-Event": msg.event_type,
         "X-Naelao-Delivery": msg.delivery_id,
       },
@@ -219,10 +231,9 @@ export async function deliverWebhook(
         )
         .bind(msg.attempt, msg.delivery_id)
         .run();
-      return;
+      return "failed";
     }
-    await scheduleRetry(msg, queue, db, null);
-    return;
+    return afterFailure(msg, queue, db, null);
   }
   if (response.ok) {
     await response.body?.cancel().catch(() => undefined);
@@ -237,10 +248,35 @@ export async function deliverWebhook(
         msg.delivery_id
       )
       .run();
-    return;
+    await db
+      .prepare("UPDATE webhook_subscriptions SET failing_since = NULL, failure_count = 0, last_delivered_at = ? WHERE id = ? AND tenant_id = ?")
+      .bind(new Date().toISOString(), msg.subscription_id, msg.tenant_id)
+      .run();
+    return "delivered";
   }
   await response.body?.cancel().catch(() => undefined);
-  await scheduleRetry(msg, queue, db, response.status);
+  return afterFailure(msg, queue, db, response.status);
+}
+
+/** Schedules the retry, counts the failure against the subscription and switches it off after three days of them. */
+async function afterFailure(
+  msg: WebhookQueueMessage,
+  queue: WebhookQueue,
+  db: D1Database,
+  responseStatus: number | null
+): Promise<"retrying" | "failed" | "disabled"> {
+  // A queued retry of a subscription switched off below finds it disabled and marks the delivery failed.
+  const outcome = await scheduleRetry(msg, queue, db, responseStatus);
+  const now = Date.now();
+  await db
+    .prepare("UPDATE webhook_subscriptions SET failure_count = failure_count + 1, failing_since = COALESCE(failing_since, ?) WHERE id = ? AND tenant_id = ?")
+    .bind(new Date(now).toISOString(), msg.subscription_id, msg.tenant_id)
+    .run();
+  const disabled = await db
+    .prepare("UPDATE webhook_subscriptions SET enabled = 0, disabled_reason = 'failing_for_3_days', updated_at = ? WHERE id = ? AND tenant_id = ? AND enabled = 1 AND failing_since <= ?")
+    .bind(new Date(now).toISOString(), msg.subscription_id, msg.tenant_id, new Date(now - DISABLE_AFTER_MS).toISOString())
+    .run();
+  return disabled.meta?.changes ? "disabled" : outcome;
 }
 
 async function scheduleRetry(
@@ -248,7 +284,7 @@ async function scheduleRetry(
   queue: WebhookQueue,
   db: D1Database,
   responseStatus: number | null
-): Promise<void> {
+): Promise<"retrying" | "failed"> {
   const nextAttempt = msg.attempt + 1;
   const delaySeconds = RETRY_DELAYS_SECONDS[msg.attempt - 1];
   if (delaySeconds !== undefined) {
@@ -260,14 +296,15 @@ async function scheduleRetry(
       .bind(nextAttempt, nextAt, responseStatus, msg.delivery_id)
       .run();
     await queue.send({ ...msg, attempt: nextAttempt }, { delaySeconds });
-    return;
+    return "retrying";
   }
   await db
     .prepare(
       "UPDATE webhook_deliveries SET status = 'failed', attempt_count = ?, next_attempt_at = NULL, last_response_status = ? WHERE id = ?"
     )
-    .bind(nextAttempt, responseStatus, msg.delivery_id)
+    .bind(msg.attempt, responseStatus, msg.delivery_id)
     .run();
+  return "failed";
 }
 
 function hexToBuf(hex: string): Uint8Array {
@@ -283,3 +320,4 @@ export * from "./replay-lake.js";
 export * from "./lenient-zod.js";
 export * from "./schema-repair.js";
 export * from "./delivery-consumer.js";
+export * from "./events.js";

@@ -1,7 +1,7 @@
 // D20.8.5 queue consumer. The queue carries identifiers and the body only (see WebhookQueueMessage). This module
 // resolves the destination and the signing secret by subscription id at delivery time and fails closed: a missing,
 // tenant-mismatched, disabled or unopenable subscription marks the delivery failed without any network call.
-import { deliverWebhook, type SubscriptionLoader, type WebhookQueue, type WebhookQueueMessage } from "./index.js";
+import { deliverWebhook, MAX_WEBHOOK_ATTEMPTS, type SubscriptionLoader, type WebhookQueue, type WebhookQueueMessage } from "./index.js";
 
 /** Opens the sealed signing secret stored on webhook_subscriptions. Throws when the secret cannot be opened. */
 export type OpenSubscriptionSecret = (sealed: string, tenantId: string) => Promise<string>;
@@ -15,13 +15,15 @@ interface SubscriptionRow {
   url: string;
   secret: string;
   enabled: number;
+  previous_secret: string | null;
+  previous_secret_expires_at: string | null;
 }
 
 /** Loads the current destination and opened secret for a queued delivery; null means fail closed. */
 export function webhookSubscriptionLoader(db: D1Database, openSecret: OpenSubscriptionSecret): SubscriptionLoader {
   return async (msg: WebhookQueueMessage) => {
     const row = await db
-      .prepare("SELECT url, secret, enabled FROM webhook_subscriptions WHERE id = ?1 AND tenant_id = ?2")
+      .prepare("SELECT url, secret, enabled, previous_secret, previous_secret_expires_at FROM webhook_subscriptions WHERE id = ?1 AND tenant_id = ?2")
       .bind(msg.subscription_id, msg.tenant_id)
       .first<SubscriptionRow>();
     if (!row) return null;
@@ -32,12 +34,16 @@ export function webhookSubscriptionLoader(db: D1Database, openSecret: OpenSubscr
     } catch {
       return null;
     }
-    return { url: row.url, secret, enabled: true };
+    let previousSecret: string | undefined;
+    if (row.previous_secret && row.previous_secret_expires_at && Date.parse(row.previous_secret_expires_at) > Date.now()) {
+      previousSecret = await openSecret(row.previous_secret, msg.tenant_id).catch(() => undefined);
+    }
+    return { url: row.url, secret, previousSecret, enabled: true };
   };
 }
 
 function isValidAttempt(attempt: unknown): boolean {
-  return Number.isSafeInteger(attempt) && (attempt as number) >= 1 && (attempt as number) <= 5;
+  return Number.isSafeInteger(attempt) && (attempt as number) >= 1 && (attempt as number) <= MAX_WEBHOOK_ATTEMPTS;
 }
 
 /**

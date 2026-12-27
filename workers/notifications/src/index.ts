@@ -9,6 +9,7 @@ import { badRequest, errorResponse, mintInternalToken, requestId, requireInterna
 import { Hono, type Context } from "hono";
 import { checkSsrf, isSpaceNetworkEgressDenied } from "@naelao/security";
 import { buildCloudflareEmail, selectEmailProvider, sendViaCloudflareEmail, type CloudflareEmailBinding } from "./email-provider.js";
+import { deliverWebhook, isEventType, openSubscriptionSecret, publishEvent, webhookSubscriptionLoader, type WebhookQueue, type WebhookQueueMessage } from "@naelao/webhooks";
 import { checkPushPreferences } from "./push-preferences.js";
 import { decryptSubscription, deliverWebPush, encryptSubscription, hashEndpoint, validatePushSubscription, type BrowserPushSubscription } from "./web-push.js";
 
@@ -34,6 +35,8 @@ export interface NotificationsEnv {
   RESEND_FROM_ADDRESS?: string;
   WEBHOOK_SIGNING_SECRET: string;
   PLATFORM_DB: D1Database;
+  /** This worker's own queue, for event deliveries and their delayed retries (D20.M2.2). */
+  NOTIFICATIONS_QUEUE?: Queue<unknown>;
   /** Internal Product-user inbox bridge; never publicly routable. */
   SPACES_WORKER?: Fetcher;
   // G-P11/G-P12: APNs push notification credentials (optional — push disabled if absent)
@@ -1011,12 +1014,50 @@ async function sendEmailNow(
 
 // ── Queue consumer ────────────────────────────────────────────────────────────
 
+/** D20.M2.2: one attempt at delivering an event to a subscriber's endpoint. */
+async function handleEventDelivery(message: Message<WebhookQueueMessage>, env: NotificationsEnv, deadLettered: boolean): Promise<void> {
+  const body = message.body;
+  try {
+    if (deadLettered) {
+      await env.PLATFORM_DB.prepare("UPDATE webhook_deliveries SET status = 'failed', next_attempt_at = NULL WHERE id = ?")
+        .bind(body.delivery_id).run();
+      message.ack();
+      return;
+    }
+    const subscription = await env.PLATFORM_DB.prepare(
+      `SELECT s.space_id, s.url, s.created_by_user_id, o.status AS tenant_status FROM webhook_subscriptions s
+        JOIN orgs o ON o.id = s.tenant_id WHERE s.id = ? AND s.tenant_id = ?`,
+    ).bind(body.subscription_id, body.tenant_id).first<{ space_id: string; url: string; created_by_user_id: string | null; tenant_status: string }>();
+    if (!subscription || subscription.tenant_status !== "active" || await isSpaceNetworkEgressDenied(env.PLATFORM_DB, subscription.space_id)) {
+      await env.PLATFORM_DB.prepare("UPDATE webhook_deliveries SET status = 'failed', next_attempt_at = NULL WHERE id = ?")
+        .bind(body.delivery_id).run();
+      message.ack();
+      return;
+    }
+    const outcome = await deliverWebhook(body, env.NOTIFICATIONS_QUEUE as unknown as WebhookQueue, env.PLATFORM_DB,
+      webhookSubscriptionLoader(env.PLATFORM_DB, (sealed, tenantId) => openSubscriptionSecret(env.PLATFORM_SECRET ?? "", tenantId, sealed)));
+    if (outcome === "disabled" && subscription.created_by_user_id) {
+      await env.NOTIFICATIONS_QUEUE!.send({ type: "in_app", tenantId: body.tenant_id, userId: subscription.created_by_user_id,
+        spaceId: subscription.space_id, notificationId: `webhook-disabled:${body.subscription_id}:${new Date().toISOString().slice(0, 10)}`,
+        title: "A webhook was switched off", body: `Deliveries to ${subscription.url} failed for three days, so it was switched off.` });
+    }
+    message.ack();
+  } catch (error) {
+    console.error("[notifications/queue] event delivery failed:", error instanceof Error ? error.message : "unknown");
+    message.retry();
+  }
+}
+
 export async function queue(
   batch: MessageBatch<NotificationMessage>,
   env: NotificationsEnv
 ): Promise<void> {
   const deadLetterBatch = typeof batch.queue === "string" && /-dlq(?:-|$)/i.test(batch.queue);
   for (const message of batch.messages) {
+    if ((message.body as { type?: string }).type === "webhook_delivery") {
+      await handleEventDelivery(message as unknown as Message<WebhookQueueMessage>, env, deadLetterBatch);
+      continue;
+    }
     const msg = message.body;
     const notificationId = msg.notificationId && /^[A-Za-z0-9._:-]{1,200}$/.test(msg.notificationId)
       ? msg.notificationId
@@ -1450,6 +1491,22 @@ function storedSynchronousOutcomeResponse(
 // Claim the stable operation ID before provider egress. Accepted and ambiguous IDs are never sent
 // again automatically; a new intentional operation needs a new ID. Provider acceptance is not
 // inbox delivery. The outcome ledger stores no recipient, endpoint, message, or device token.
+// D20.M2.3: fan one product event out to the Space's subscriptions.
+app.use("/internal/events", requireInternalHmac((c) => c.env.PLATFORM_SECRET ?? ""));
+app.post("/internal/events", async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!tenantId) throw badRequest("x-naelao-tenant-id header is required");
+  const body = await c.req.json<{ type?: unknown; space_id?: unknown; project_id?: unknown; agent_id?: unknown; session_id?: unknown; run_id?: unknown }>();
+  if (!isEventType(body.type) || typeof body.space_id !== "string" || !body.space_id) throw badRequest("type and space_id are required");
+  if (!c.env.NOTIFICATIONS_QUEUE) return c.json({ queued: 0 }, 503);
+  const text = (value: unknown) => (typeof value === "string" && value ? value : null);
+  const queued = await publishEvent(c.env.PLATFORM_DB, c.env.NOTIFICATIONS_QUEUE as unknown as WebhookQueue, {
+    tenantId, spaceId: body.space_id, type: body.type, projectId: text(body.project_id), agentId: text(body.agent_id),
+    sessionId: text(body.session_id), runId: text(body.run_id),
+  });
+  return c.json({ queued }, 202);
+});
+
 app.post("/internal/notify", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   if (!tenantId) throw badRequest("x-naelao-tenant-id header is required");

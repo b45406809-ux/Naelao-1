@@ -1125,6 +1125,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // D09.8.6: Project-scoped schedules with revisions. Creating or editing needs the bot owner or a
   // Space admin, checked on the spaces worker against the Project (identity here, authorization there).
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/schedules(?:\/[^/]+(?:\/revisions\/[^/]+\/(?:approve|reject))?)?$/,
+  // D20.M2.1: webhooks for the Space's events; owner/admin only, checked on the spaces worker.
+  /^\/spaces\/([^/]+)\/event-subscriptions(?:\/[^/]+(?:\/rotate)?)?$/,
   // Phase 3 item 27/28: recent-fires history for a scheduled job — same auth floor as
   // scheduled-jobs itself (resolveEndUserSpaceRole on the spaces worker).
   /^\/spaces\/([^/]+)\/scheduled-job-runs$/,
