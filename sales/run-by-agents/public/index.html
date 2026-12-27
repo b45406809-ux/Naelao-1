@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run by Agents</title>
+<meta name="description" content="One small online business a day that AI agents can mostly run: who pays, what the agents do, startup cost, how to land the first client and the source.">
+<meta property="og:title" content="Run by Agents">
+<meta property="og:description" content="One small online business a day that AI agents can mostly run, with prices, startup costs and sources.">
+<meta name="claude:search" content="A daily feed of small online business ideas that AI agents can mostly run, one researched idea a day. Each entry says who pays and how much, what the agents do, startup cost, how to land the first client and where the idea came from. Deep blue magazine layout with a featured idea of the day and an archive, like a startup ideas newsletter or a use-case directory.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a2540;--deep:#071a2e;--ink:#fff;--soft:#b9cde0;--sky:#8fd3ff;--pink:#ff5c8a;--line:#1d4266;--card:#0e2d4d}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hanken Grotesk",Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:700;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,4.6vw,50px);font-weight:300;letter-spacing:-.01em}
+h2{font-size:clamp(26px,3.2vw,36px);font-weight:300}
+h3{font-size:clamp(22px,2.6vw,28px)}
+a{color:var(--sky)}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.draft{background:var(--pink);color:#2a0612;font-size:14px;font-weight:500;text-align:center;padding:8px 16px}
+nav .wrap{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+nav{padding-block:16px}
+.logo{font-size:21px;font-weight:700;color:var(--ink);text-decoration:none}.logo span{color:var(--sky)}
+.links{display:flex;gap:18px;flex-wrap:wrap}.links a{color:var(--soft);text-decoration:none;font-size:15px}.links a:hover{color:var(--ink)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center}
+.kicker{color:var(--sky);font-weight:500;margin:0 0 12px}
+.hero p.sum{font-size:18px;color:var(--soft);max-width:34em;margin:16px 0 24px}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;border-top:1px solid var(--line);padding-top:18px}
+.figs b{display:block;font-size:clamp(22px,2.6vw,30px);font-weight:300;line-height:1.1}.figs small{color:var(--soft);font-size:14px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:10px 18px;border-radius:10px;background:var(--sky);color:#06213a;font-weight:700;text-decoration:none;margin-top:24px}
+.btn:focus-visible,a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+/* picture: a search page with one sponsored result and a weekly report */
+.shot{background:#f4f8fc;color:#14202c;border-radius:16px;padding:18px;box-shadow:0 22px 0 -8px #05182b,0 30px 60px -20px #000}
+.q{display:flex;align-items:center;gap:10px;border:1px solid #cfd9e3;border-radius:99px;padding:10px 16px;font-size:15px;background:#fff}
+.q i{width:14px;height:14px;border:2px solid #7a8794;border-radius:50%;flex:none;position:relative}
+.ad{margin-top:14px;padding:14px;border-radius:12px;background:#fff;border:2px solid var(--pink)}
+.ad .sp{font-size:13px;font-weight:700;color:#14202c}.ad .url{font-size:13px;color:#4a5a69}
+.ad .hl{font-size:19px;color:#1a3fb8;margin:4px 0;font-weight:500;line-height:1.25}
+.ad p{margin:0;font-size:14px;color:#3a4652}
+.org{margin-top:10px;padding:0 14px;font-size:14px;color:#6a7682}.org div{height:10px;background:#dfe6ed;border-radius:6px;margin:8px 0}
+.rep{margin-top:14px;background:#0a2540;color:#fff;border-radius:12px;padding:14px}
+.rep h4{margin:0 0 10px;font-size:14px;font-weight:500;color:var(--sky)}
+.bars{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;align-items:end;height:90px}
+.bars div{background:var(--sky);border-radius:4px 4px 0 0}.bars div:last-child{background:var(--pink)}
+.bl{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;font-size:13px;color:#b9cde0;margin-top:6px;text-align:center}
+.rep p{margin:10px 0 0;font-size:14px;color:#dce8f3}
+.mark{font-size:13px;color:#6a7682;margin:10px 4px 0}
+/* week list */
+.week{background:var(--deep)}
+.head{display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+.head p{margin:0;color:var(--soft);max-width:36em}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 9em 9em;gap:16px;align-items:center;padding:16px 0;border-top:1px solid var(--line);color:var(--ink);text-decoration:none}
+.row:hover .t{color:var(--sky)}
+.row .d{color:var(--soft);font-size:14px}.row .t{font-size:19px;font-weight:500;line-height:1.3}.row .s{color:var(--soft);font-size:15px;display:block;font-weight:400}
+.row .n b{display:block;font-weight:500}.row .n small{color:var(--soft);font-size:13px}
+.chip{display:inline-block;font-size:13px;color:#06213a;background:var(--sky);border-radius:99px;padding:2px 10px;font-weight:500}
+@media(max-width:760px){.hero .wrap{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.row .t{grid-column:1/-1;order:-1}.row .d{grid-column:1/-1;order:-2}}
+@media(max-width:420px){.figs{grid-template-columns:minmax(0,1fr)}}
+/* entries */
+article{border-top:1px solid var(--line);padding-top:clamp(28px,4vw,48px);margin-top:clamp(28px,4vw,48px)}
+article:first-of-type{border-top:0;margin-top:0;padding-top:0}
+.ah{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:clamp(16px,3vw,40px);align-items:end;margin-bottom:24px}
+.ah p{margin:10px 0 0;color:var(--soft);font-size:17px}
+.big{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.big div{background:var(--card);border-radius:12px;padding:14px 16px}
+.big b{display:block;font-size:clamp(20px,2.4vw,26px);font-weight:300;line-height:1.15}.big small{color:var(--soft);font-size:14px}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,3vw,36px)}
+.cols h4{margin:0 0 6px;font-size:16px;color:var(--sky);font-weight:700}
+.cols p,.cols li{margin:0 0 10px;font-size:16px;color:#e3edf6}
+.cols ul{margin:0;padding-left:18px}
+.foot2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(16px,3vw,36px);margin-top:20px}
+.fit{background:var(--sky);color:#06213a;border-radius:12px;padding:16px 18px}
+.fit h4{margin:0 0 6px;font-size:16px}.fit p{margin:0;font-size:16px}.fit a{color:#06213a;font-weight:700}
+.warn{border:2px solid var(--pink);border-radius:12px;padding:14px 18px}
+.warn h4{margin:0 0 6px;font-size:16px;color:var(--pink)}.warn p{margin:0;font-size:16px}
+.src{margin-top:14px;font-size:15px;color:var(--soft)}
+@media(max-width:860px){.ah,.foot2{grid-template-columns:minmax(0,1fr)}.cols{grid-template-columns:minmax(0,1fr)}}
+/* how + signup */
+.how{background:var(--sky);color:#06213a}
+.how .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:clamp(24px,4vw,56px)}
+.how ol{margin:0;padding-left:20px}.how li{margin-bottom:10px}
+.sign{background:#06213a;color:#fff;border-radius:14px;padding:20px;margin-top:20px}
+.sign label{display:block;font-weight:500;margin-bottom:8px}
+.sign form{display:flex;gap:10px;flex-wrap:wrap}
+.sign input{flex:1 1 220px;min-height:44px;font:16px "Hanken Grotesk",sans-serif;padding:10px 14px;border-radius:10px;border:1px solid #3b6188;background:#0a2f52;color:#fff}
+.sign button{min-height:44px;padding:10px 18px;border-radius:10px;border:0;background:var(--pink);color:#2a0612;font:700 16px "Hanken Grotesk",sans-serif;cursor:pointer}
+.sign p{margin:10px 0 0;font-size:14px;color:#b9cde0}
+@media(max-width:760px){.how .wrap{grid-template-columns:minmax(0,1fr)}}
+footer{background:var(--deep);color:var(--soft);font-size:14px}
+footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+@media(prefers-reduced-motion:no-preference){.row{transition:color .15s}}
+</style></head><body>
+<nav class="band" style="padding-block:16px"><div class="wrap">
+<a class="logo" href="#today">Run by <span>Agents</span></a>
+<div class="links"><a href="#today">Today</a><a href="#week">This week</a><a href="#ideas">All ideas</a><a href="#how">How we pick</a></div>
+</div></nav>
+
+<header class="band hero" id="today"><div class="wrap">
+<div>
+<p class="kicker">Featured idea</p>
+<h1>A Google Ads agency that only serves septic companies</h1>
+<p class="sum">Run search ads for one kind of local business. The keywords, ads and landing page repeat for every client, so agents do most of the work and you sell the results.</p>
+<div class="figs">
+<div><b>$497/mo</b><small>per client, plus $297 setup</small></div>
+<div><b>About $30</b><small>to start, client pays Google</small></div>
+<div><b>$423</b><small>average septic pump job</small></div>
+</div>
+<a class="btn" href="#google-ads-agency">Read the full idea</a>
+</div>
+<div class="shot" aria-label="Illustration: a search for septic pumping with one sponsored result, and a weekly calls report">
+<div class="q"><i></i>septic pumping near me</div>
+<div class="ad"><div class="sp">Sponsored</div><div class="url">example-septic.com</div>
+<div class="hl">Same-Day Septic Pumping · Licensed &amp; Insured</div>
+<p>Family owned since 1987. Call now for a free inspection quote.</p></div>
+<div class="org"><div style="width:72%"></div><div style="width:58%"></div><div style="width:64%"></div></div>
+<div class="rep"><h4>Weekly report your agent sends the owner</h4>
+<div class="bars"><div style="height:30%"></div><div style="height:42%"></div><div style="height:38%"></div><div style="height:55%"></div><div style="height:62%"></div><div style="height:80%"></div></div>
+<div class="bl"><span>Wk 1</span><span>Wk 2</span><span>Wk 3</span><span>Wk 4</span><span>Wk 5</span><span>Wk 6</span></div>
+<p>Calls from ads: 14 this week · cost per call $61</p></div>
+<p class="mark">Sample ad and report, made up to show the idea.</p>
+</div>
+</div></header>
+
+<section class="band week" id="week"><div class="wrap">
+<div class="head"><h2>Latest ideas</h2><p>Each one a person can start alone with agents doing most of the work. Tap one to read it.</p></div>
+<a class="row" href="#tutoring-whatsapp"><span class="d">Dec 27</span><span class="t">WhatsApp booking agent for tutoring companies<span class="s">Books lessons into the tutoring firm's calendar</span></span><span class="n"><b>$5,000</b><small>per build</small></span><span class="n"><b>Under $100</b><small>to start</small></span></a>
+<a class="row" href="#google-ads-agency"><span class="d">Dec 24</span><span class="t">Google Ads agency for one trade<span class="s">Search ads for septic companies only</span></span><span class="n"><b>$497/mo</b><small>per client</small></span><span class="n"><b>About $30</b><small>to start</small></span></a>
+<a class="row" href="#trade-funnels"><span class="d">Dec 24</span><span class="t">Booked-job funnels for big trade firms<span class="s">Ads, landing pages and follow-up sold as more jobs</span></span><span class="n"><b>$2,500+</b><small>install, then monthly</small></span><span class="n"><b>Tokens and time</b><small>to start</small></span></a>
+<a class="row" href="#ad-studio"><span class="d">Dec 24</span><span class="t">One-product ad creative studio<span class="s">Weekly ad images and videos for an online store</span></span><span class="n"><b>$750 to $1,500</b><small>first sprint</small></span><span class="n"><b>About $50</b><small>in model credits</small></span></a>
+<a class="row" href="#pay-per-meeting"><span class="d">Dec 24</span><span class="t">Pay-per-meeting sales agency<span class="s">Agents find, research and write to buyers; you charge per meeting</span></span><span class="n"><b>$50 to $200</b><small>per meeting held</small></span><span class="n"><b>About $80</b><small>first month</small></span></a>
+<a class="row" href="#pdf-guides"><span class="d">Dec 24</span><span class="t">Niche PDF guides<span class="s">A short fix for one group's one urgent problem</span></span><span class="n"><b>$9 to $27</b><small>per download</small></span><span class="n"><b>$0 to make</b><small>ads from $5 a day</small></span></a>
+</div></section>
+
+<main class="band" id="ideas"><div class="wrap">
+
+<article id="tutoring-whatsapp">
+<div class="ah"><div><span class="chip">Agency</span><h3 style="margin-top:10px">WhatsApp booking agent for tutoring companies</h3><p>A WhatsApp assistant that books lessons into a tutoring company's Google Calendar and confirms each slot. Parents and students message as they already do, and the agent asks which lesson and time, checks the calendar and books it.</p></div>
+<div class="big"><div><b>$5,000</b><small>for one build, done in two days (the source's example)</small></div><div><b>Under $100</b><small>to start, on n8n's free self-hosted version</small></div></div></div>
+<div class="cols">
+<div><h4>Who pays</h4><p>Tutoring companies anywhere that take bookings by WhatsApp and lose time going back and forth over slots.</p></div>
+<div><h4>What the agents do</h4><ul><li>An n8n workflow answers each WhatsApp message.</li><li>It asks which lesson and time, checks the calendar and books the slot.</li><li>It confirms each booking back to the parent or student.</li><li>Agents can also find tutoring firms and draft outreach to them.</li></ul><p>You run the sales calls, connect each client's WhatsApp Business account and approve outreach.</p></div>
+<div><h4>Start and first client</h4><p><b>Startup:</b> under $100, using n8n's free self-hosted version.</p><p><b>First client:</b> list tutoring firms that take bookings by WhatsApp and show one a short demo of the agent booking a lesson.</p></div>
+</div>
+<div class="foot2">
+<div class="warn"><h4>Watch out</h4><p>The $5,000 fee comes from one reported build, so treat it as an example rather than a usual price.</p></div>
+<div class="fit"><h4>Where it fits Naelao</h4><p>It sits beside the $49 clickable demo offer on the <a href="https://whop.com/naelao-6f94">Naelao Whop store</a>: the demo shows the agent booking a lesson, and the build is the paid next step.</p></div>
+</div>
+<p class="src">Source: Agent Use Cases newsletter, December 25, 2026, from a Hacker News post.</p>
+</article>
+
+<article id="google-ads-agency">
+<div class="ah"><div><span class="chip">Agency</span><h3 style="margin-top:10px">Google Ads agency for one trade</h3><p>You run Google search ads for one type of local business, here septic pumping and repair. Because every client sells the same jobs to the same kind of customer, one keyword list, one set of ads and one landing page carry across all of them.</p></div>
+<div class="big"><div><b>$297 + $497/mo</b><small>Naelao's test price, month to month</small></div><div><b>$500 to $2,000</b><small>usual monthly fee range (OuterBox, 2026)</small></div></div></div>
+<div class="cols">
+<div><h4>Who pays</h4><p>Owners of septic companies who already get calls from Google Maps but run no ads, or run them badly. One pump job averages about $423 and a repair about $1,830 (Angi), so two or three extra jobs a month cover the fee.</p><p>The client pays Google for clicks from their own account. Your fee is only for running it.</p></div>
+<div><h4>What the agents do</h4><ul><li>List every septic company in a region from Google Maps, with rating and review count.</li><li>Check which ones run ads in Google's public ads library, and what rivals say.</li><li>Draft keywords, negative keywords, ads and a one-page landing page per client.</li><li>Send the owner a weekly report: calls, cost per call, booked jobs.</li></ul><p>You handle the sales call, account access and any change to the budget.</p></div>
+<div><h4>Start and first client</h4><p><b>Startup:</b> about $30 for the first month, a Claude plan and a domain (our estimate).</p><p><b>First client:</b> pick a well-reviewed company with no ads whose rivals run several, and send a free audit showing the calls they are missing. Greg Isenberg's own route is a daily YouTube video aimed at searches like "Google Ads for septic companies".</p></div>
+</div>
+<div class="foot2">
+<div class="warn"><h4>Watch out</h4><p>Home-service leads are not cheap. Plumbing leads on Google averaged about $129 each (LocaliQ, April 2024 to March 2025), so a client spending under $1,000 a month will see only a handful.</p></div>
+<div class="fit"><h4>Where it fits Naelao</h4><p>One of the first business templates Naelao is building, with agents that find the companies, write the ads and send the weekly report.</p></div>
+</div>
+<p class="src">Source: Greg Isenberg, YouTube Short "Business idea: Google Ads agency for XYZ", June 2, 2024 (summary of the episode on <a href="https://startupideasagent.substack.com/p/episode_2024-06-02">Startup Ideas Agent</a>). Prices and lead costs added by our own research.</p>
+</article>
+
+<article id="trade-funnels">
+<div class="ah"><div><span class="chip">Agency</span><h3 style="margin-top:10px">Booked-job funnels for big trade firms</h3><p>Build the whole path from ad to booked job for plumbing, HVAC, septic or crawl-space companies: the ad, a free offer, matching landing pages and the follow-up. You sell it as more booked jobs from traffic they already buy, and never pitch it as AI.</p></div>
+<div class="big"><div><b>$2,500 to $5,000</b><small>install</small></div><div><b>$1,000 to $2,000/mo</b><small>for testing and reports</small></div></div></div>
+<div class="cols">
+<div><h4>Who pays</h4><p>Trade companies making around $2 million a year, roughly 13 to 15 staff. They have ad budgets and lose leads on weak pages, and they care about revenue per call, not tools.</p></div>
+<div><h4>What the agents do</h4><ul><li>Find about 100 prospects from Maps and Yelp and score them on reviews, how fast reviews come in, technician count and size.</li><li>Audit the top sites for where leads leak out.</li><li>Draft a rebuilt page, a proposal and a first email for each.</li></ul><p>The guest says this takes 15 to 18 minutes a prospect. You build the relationship and run the calls.</p></div>
+<div><h4>Start and first client</h4><p><b>Startup:</b> mostly model tokens and your time, in the guest's words.</p><p><b>First client:</b> list 100 companies in one trade and one city. Do the first build free for a case study. Mail about 20 owners a before-and-after of their own page, then call two days later, and show the leak in dollars.</p></div>
+</div>
+<div class="foot2">
+<div class="warn"><h4>Watch out</h4><p>This is slow money. The guest's own reference example took about six months to pay off. He also advises against AI phone receptionists, which he says callers hang up on.</p></div>
+<div class="fit"><h4>Where it fits Naelao</h4><p>The next step for buyers of the $249 "Website for your business" on the <a href="https://whop.com/naelao-6f94">Naelao Whop store</a>, and the same buyers as the Google Ads agency above.</p></div>
+</div>
+<p class="src">Source: Greg Isenberg with James Dickerson ("The Boring Marketer") on the Startup Ideas Podcast, summarized by <a href="https://moderncreator.app/2026-10-26-greg-isenberg-the-1-000-hour-1-person-ai-business-selling-funnels-to-main-street-trades">Modern Creator</a>, October 26, 2026. Prices are the guest's.</p>
+</article>
+
+<article id="ad-studio">
+<div class="ah"><div><span class="chip">Creative</span><h3 style="margin-top:10px">One-product ad creative studio</h3><p>A one-person studio that delivers a weekly pack of ad images and short videos for one product of an online store, or local versions of a national campaign for a franchise brand. An orchestrating agent plans each job and image and video models make it.</p></div>
+<div class="big"><div><b>$750 to $1,500</b><small>paid first sprint for one product</small></div><div><b>About 1¢</b><small>per image in the demo, about $0.70 per 5-second video</small></div></div></div>
+<div class="cols">
+<div><h4>Who pays</h4><p>Online stores that already buy ad creative on Upwork and Fiverr, and franchise brands with 20 to 200 locations. A franchise pilot starts at five locations, for example $500 a month.</p></div>
+<div><h4>What the agents do</h4><ul><li>Read the brief and list what's missing.</li><li>Plan the shots, pick the image and video model for each, and track the budget.</li><li>Check every output against the brief and redo failures.</li><li>Keep a log of every decision and cost.</li></ul><p>You approve what goes to the client and own the relationship.</p></div>
+<div><h4>Start and first client</h4><p><b>Startup:</b> about $50 in model credits to make samples (our estimate). Marketplaces take a 5 to 15% fee, so price it in.</p><p><b>First client:</b> take a store's public ads, make a better private version and send a short before-and-after video. Start with a paid pilot on one product.</p></div>
+</div>
+<div class="foot2">
+<div class="warn"><h4>Watch out</h4><p>The video was sponsored by an AI video company that supplied its credits, and its "$3,000 a day" title comes with no breakdown. The margin figures are the creator's projection.</p></div>
+<div class="fit"><h4>Where it fits Naelao</h4><p>A new template: "AI creative studio". The paid sprint can be a Whop product on the Naelao store, sold to stores abroad, with the orchestrator as a Naelao agent worker.</p></div>
+</div>
+<p class="src">Source: Greg Isenberg, September 23, 2026, summarized by <a href="https://moderncreator.app/2026-09-23-greg-isenberg-the-3-000-day-solo-ai-business-with-astra-upwork">Modern Creator</a>. Prices are the creator's examples.</p>
+</article>
+
+<article id="pay-per-meeting">
+<div class="ah"><div><span class="chip">Sales</span><h3 style="margin-top:10px">Pay-per-meeting sales agency</h3><p>Book sales meetings for business-to-business companies and get paid only for meetings that happen. Agents find the right companies, research each one and write and follow up on the first message. The client never pays for effort, only for meetings.</p></div>
+<div class="big"><div><b>$50 to $200</b><small>per meeting held</small></div><div><b>About $80</b><small>first month: email tool and domains (our estimate)</small></div></div></div>
+<div class="cols">
+<div><h4>Who pays</h4><p>Business service firms, software companies and agencies whose deals are worth thousands, so a meeting is cheap next to a closed deal. Paying per meeting makes the first yes easy.</p></div>
+<div><h4>What the agents do</h4><ul><li>Build a target list and research each company.</li><li>Write a short first message with one personal line.</li><li>Send, follow up and sort the replies.</li></ul><p>You answer warm replies, book the slot and hand over to the client.</p></div>
+<div><h4>Start and first client</h4><p><b>Startup:</b> a cold email tool from about $39 a month plus a few sending domains.</p><p><b>First client:</b> start with a niche you already have a list for, and offer the first few meetings at a low price so the client risks little.</p></div>
+</div>
+<div class="foot2">
+<div class="warn"><h4>Watch out</h4><p>US email law has no business-to-business exception: every message needs a postal address and a working unsubscribe (FTC's CAN-SPAM guide). Mass messages on LinkedIn may break its rules and get the account limited.</p></div>
+<div class="fit"><h4>Where it fits Naelao</h4><p>The <a href="https://whop.com/naelao-6f94">Naelao Whop store</a> sells lead packs, and this is the step after a list: the same research agents, paid per meeting instead of per lead.</p></div>
+</div>
+<p class="src">Source: Brett Malinowski, YouTube, "Seven AI agent businesses you can start solo right now", summarized by <a href="https://trustedlibrary.com/digests/VPQnhIfvuzg/">Trusted Library</a>, March 12, 2026. Tool cost from <a href="https://sublimecoding.com/blog/selling-websites-with-claude-math">Jared Smith's write-up</a>, December 18, 2026.</p>
+</article>
+
+<article id="pdf-guides">
+<div class="ah"><div><span class="chip">Product</span><h3 style="margin-top:10px">Niche PDF guides</h3><p>A short, practical guide for one narrow group with one urgent problem, sold as an instant download for $9 to $27. Agents research what the group keeps asking, draft the guide and build the PDF, cover and ads.</p></div>
+<div class="big"><div><b>$9 to $27</b><small>per download</small></div><div><b>$5 a day</b><small>lowest daily budget for Whop Ads</small></div></div></div>
+<div class="cols">
+<div><h4>Who pays</h4><p>People at a moment of change who want a shortcut: new puppy owners, newly engaged couples, new freelancers. The narrower and more urgent, the easier the sale.</p></div>
+<div><h4>What the agents do</h4><ul><li>Mine forums and reviews for the group's top questions.</li><li>Draft the guide, checklists and a cover.</li><li>Write the sales page and several ad versions.</li></ul><p>You pick the niche, check the facts and approve the ads.</p></div>
+<div><h4>Start and first client</h4><p><b>Startup:</b> nothing to make it; ads from $5 a day if you buy traffic.</p><p><b>First buyer:</b> post useful free tips where the group already gathers, with the guide as the next step, then test a small ad.</p></div>
+</div>
+<div class="foot2">
+<div class="warn"><h4>Watch out</h4><p>The video's "$1,599 a day" headline is an unverified claim. Niches with good free answers (resume templates, recipes) rarely sell, so check that people pay for this already.</p></div>
+<div class="fit"><h4>Where it fits Naelao</h4><p>Already running on the Naelao Whop store: <a href="https://whop.com/naelao-6f94/the-7-day-first-client-plan">The 7-Day First Client Plan</a> ($27), <a href="https://whop.com/naelao-6f94/new-puppy-plan">New Puppy Plan</a> ($14) and <a href="https://whop.com/naelao-6f94/just-engaged">Just Engaged</a> ($12).</p></div>
+</div>
+<p class="src">Source: a YouTube video on selling $9 PDF guides made with AI, summarized by <a href="https://gist.ly/youtube-summarizer/make-1599day-selling-9-pdf-guides-using-ai">Gistly</a>, July 26, 2025, plus similar clips on Instagram.</p>
+</article>
+
+</div></main>
+
+<section class="band how" id="how"><div class="wrap">
+<div><h2>How an idea gets picked</h2><p>One idea a day, found on YouTube, Instagram, X and podcasts, then checked and rewritten in our own words.</p></div>
+<div>
+<ol>
+<li>Agents can do most of the work. A person handles sales calls, approvals and trust.</li>
+<li>Someone already pays for it today, at a price we can name.</li>
+<li>It can start for under $100 and sell to buyers in any country.</li>
+<li>The source is named and linked. Income figures are the creator's claims unless we say otherwise.</li>
+<li>Every idea says what could go wrong.</li>
+</ol>
+<div class="sign"><label>New ideas most days</label><p>Each one is researched, rewritten in our own words and linked to its source. Products that help you start them are on the <a href="https://whop.com/naelao-6f94" style="color:var(--sky)">Naelao Whop store</a>.</p></div>
+</div>
+</div></section>
+
+<footer class="band"><div class="wrap"><span>Run by Agents, a Naelao project. Updated December 27, 2026.</span><span>Ideas are summaries in our own words, with the source linked.</span></div></footer>
+</body></html>

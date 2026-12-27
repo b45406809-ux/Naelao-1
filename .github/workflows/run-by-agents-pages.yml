@@ -1,0 +1,40 @@
+name: Run by Agents (Pages)
+
+# Publishes the static Run by Agents ideas site in sales/run-by-agents to its own Cloudflare Pages
+# project, the same way as the restaurant and law firm demos (owner request 2026-12-27). Static HTML,
+# no Worker, no model calls, no secrets beyond the Cloudflare deploy token.
+
+on:
+  push:
+    branches: [Mcbt5s-Backup-2]
+    paths:
+      - "sales/run-by-agents/**"
+      - ".github/workflows/run-by-agents-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: run-by-agents-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy Run by Agents
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+      PAGES_PROJECT: run-by-agents
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Create the Pages project if it doesn't exist yet
+        run: npx --yes wrangler@4 pages project create "$PAGES_PROJECT" --production-branch=main || echo "Project already exists"
+      - name: Deploy the static site
+        working-directory: sales/run-by-agents
+        run: npx --yes wrangler@4 pages deploy public --project-name="$PAGES_PROJECT" --branch=main --commit-dirty=true
