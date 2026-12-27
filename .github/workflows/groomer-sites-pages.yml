@@ -1,0 +1,56 @@
+name: Dog groomer sample sites (Pages)
+
+# Publishes each folder in sales/groomer-sites/sites/<slug>/ as its own branch alias of the Cloudflare
+# Pages project "naelao-groomers": https://<slug>.naelao-groomers.pages.dev (owner request 2026-12-27:
+# a live sample site per prospect for WhatsApp outreach). One project instead of 50 keeps the account
+# under the Pages project limit. The production deployment also holds every site under /<slug>/ as a
+# fallback address. Static HTML only: no Worker, no model calls, no secrets beyond the deploy token.
+# Every page carries a "sample website" notice, noindex and a robots.txt Disallow.
+
+on:
+  push:
+    branches: [Mcbt5s-Backup-2]
+    paths:
+      - "sales/groomer-sites/sites/**"
+      - ".github/workflows/groomer-sites-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: groomer-sites-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy groomer sample sites
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+      PROJECT: naelao-groomers
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Create the Pages project if needed
+        run: npx --yes wrangler@4 pages project create "$PROJECT" --production-branch=main || echo "Project already exists"
+      - name: Deploy all sites under paths (production fallback)
+        working-directory: sales/groomer-sites
+        run: npx --yes wrangler@4 pages deploy sites --project-name="$PROJECT" --branch=main --commit-dirty=true
+      - name: Deploy each site as its own branch alias
+        working-directory: sales/groomer-sites/sites
+        run: |
+          set -e
+          for dir in */; do
+            slug="${dir%/}"
+            echo "::group::$slug"
+            for attempt in 1 2 3; do
+              if npx --yes wrangler@4 pages deploy "$slug" --project-name="$PROJECT" --branch="$slug" --commit-dirty=true; then break; fi
+              echo "retry $attempt"; sleep 10
+            done
+            echo "::endgroup::"
+          done
