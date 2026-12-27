@@ -236,7 +236,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D18.8.4 | D18 | 4199 | Fix D-021 re-dispatch semantics (T0-11…T0-13). |  | closed |  |
 | D18.8.5 | D18 | 4199 | Reconciler cron (T0-17). |  | closed |  |
 | D18.8.6 | D18 | 4199 | Privacy classes (T0-3, T2-1). |  | partial | module built; caller wiring pending |
-| D18.8.7 | D18 | 4199 | Unsubscribe headers. |  | partial | 2026-12-27: header and token helpers built and tested. Left: there is no non-transactional notification email yet, so nothing adds them and there is no unsubscribe endpoint. |
+| D18.8.7 | D18 | 4199 | Unsubscribe headers. |  | partial | 2026-12-27: the daily digest email carries List-Unsubscribe headers and a link; the public link changes only on POST and stops only that Space's digest (T0-9, T0-10). Left: staging check (no synthetic recipient can receive mail). |
 | D18.8.8 | D18 | 4199 | UI preferences page with tests. |  | closed | 2026-12-27: the Activity page is the preferences page (per-alert switches, quiet hours with time zone, daily digest), saved by GET/PUT /notification-preferences; helper and dispatch tests pass. Ruling: no second settings screen. |
 | D20.8.1 | D20 | 4336 |  |  | closed | 2026-12-27: /broadcast takes only the signed internal token (constant time, one use), fails closed and needs a Space (d20-broadcast-auth tests). |
 | D20.8.2 | D20 | 4336 | Audience filtering in WsHubDO (T0-15, T2-1). |  | partial | 2026-12-27: the hub filters by audience and chat messages name their participants (d20-broadcast-audience tests); other events still go to the Space. Left: T2-1 with two browsers on staging. |

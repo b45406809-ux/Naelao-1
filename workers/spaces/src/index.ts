@@ -49,6 +49,7 @@ import { dispatchPendingProductAccountSecurityOutbox } from "./product-account-s
 import { dispatchPendingProductAuthEmails } from "./product-auth-email-outbox.js";
 import { dispatchPendingSpaceMemberInvitationEmails, dispatchSpaceMemberInvitationEmail, encryptSpaceMemberInvitationEmailPayload } from "./space-member-invitation-email-outbox.js";
 import type { ProvisionMessage } from "./create-space.js";
+import { handleUnsubscribe } from "./routes/unsubscribe.js";
 import { createSubscription, deleteSubscription, listSubscriptions, rotateSubscriptionSecret, type SubscriptionScope } from "./routes/event-subscriptions.js";
 import { requireSpaceMembership, resolveEndUserSpaceRole } from "./space-auth.js";
 import { registerActionLimitRoutes } from "./routes/action-limits.js";
@@ -10940,6 +10941,8 @@ async function publishActivityEvent(env: Env, headers: Headers, tenantId: string
     console.error("event_publish_failed", error instanceof Error ? error.message : "unknown");
   }
 }
+
+app.on(["GET", "POST"], "/public/unsubscribe", (c) => handleUnsubscribe(c.env.PLATFORM_DB, c.env.PLATFORM_SECRET, c.req.method, c.req.query("token") ?? ""));
 
 const eventSubscriptionsPath = "/spaces/:spaceId/event-subscriptions";
 app.use(eventSubscriptionsPath, requireSpaceMembership({ GET: "admin", POST: "admin" }));

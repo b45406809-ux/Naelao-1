@@ -14142,6 +14142,7 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
             to: email,
             subject: "Your daily agent activity digest",
             body: lines.join("\n"),
+            unsubscribe: "daily_digest",
             notification_id: `daily-digest:${msg.spaceId}:${runDay}`,
           }),
         }), env.PLATFORM_SECRET));

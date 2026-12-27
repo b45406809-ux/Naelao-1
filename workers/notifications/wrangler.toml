@@ -48,7 +48,7 @@ EMAIL_FROM = "Naelao <no-reply@naelao.com>"
 EMAIL_REPLY_TO = "owner@naelao.com"
 
 [env.staging]
-vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "notifications", ENVIRONMENT = "staging", RESEND_API_URL = "https://api.resend.com", EMAIL_FROM = "Naelao <no-reply@naelao.com>", EMAIL_REPLY_TO = "owner@naelao.com" }
+vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "notifications", ENVIRONMENT = "staging", RESEND_API_URL = "https://api.resend.com", EMAIL_FROM = "Naelao <no-reply@naelao.com>", EMAIL_REPLY_TO = "owner@naelao.com", PUBLIC_API_URL = "https://naelao-router-staging.crzzphillip.workers.dev" }
 
 [env.production]
 vars = { ENVIRONMENT = "production", RESEND_API_URL = "https://api.resend.com", EMAIL_FROM = "Naelao <no-reply@naelao.com>", EMAIL_REPLY_TO = "owner@naelao.com" }

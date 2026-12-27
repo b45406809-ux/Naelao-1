@@ -10,6 +10,7 @@ import { Hono, type Context } from "hono";
 import { checkSsrf, isSpaceNetworkEgressDenied } from "@naelao/security";
 import { buildCloudflareEmail, selectEmailProvider, sendViaCloudflareEmail, type CloudflareEmailBinding } from "./email-provider.js";
 import { deliverWebhook, isEventType, openSubscriptionSecret, publishEvent, webhookSubscriptionLoader, type WebhookQueue, type WebhookQueueMessage } from "@naelao/webhooks";
+import { signUnsubscribeToken, unsubscribeHeaders } from "./unsubscribe.js";
 import { checkPushPreferences } from "./push-preferences.js";
 import { decryptSubscription, deliverWebPush, encryptSubscription, hashEndpoint, validatePushSubscription, type BrowserPushSubscription } from "./web-push.js";
 
@@ -37,6 +38,8 @@ export interface NotificationsEnv {
   PLATFORM_DB: D1Database;
   /** This worker's own queue, for event deliveries and their delayed retries (D20.M2.2). */
   NOTIFICATIONS_QUEUE?: Queue<unknown>;
+  /** The public API origin, for links a recipient opens. Unset: no unsubscribe link is added. */
+  PUBLIC_API_URL?: string;
   /** Internal Product-user inbox bridge; never publicly routable. */
   SPACES_WORKER?: Fetcher;
   // G-P11/G-P12: APNs push notification credentials (optional — push disabled if absent)
@@ -888,7 +891,8 @@ async function isCurrentPlatformDunningEmail(env: NotificationsEnv, message: Not
 
 async function sendEmailNow(
   env: NotificationsEnv,
-  msg: Pick<NotificationMessage, "tenantId" | "userId" | "email" | "subject" | "html" | "templateId" | "replyTo" | "subscriptionScope" | "productId" | "endUserId" | "subscriptionProvider" | "providerSubscriptionId">,
+  msg: Pick<NotificationMessage, "tenantId" | "userId" | "email" | "subject" | "html" | "templateId" | "replyTo" | "subscriptionScope" | "productId" | "endUserId" | "subscriptionProvider" | "providerSubscriptionId">
+    & { headers?: Record<string, string> },
   notificationId?: string
 ): Promise<{ ok: boolean; status?: number; from?: string; providerReceiptId?: string }> {
   let subject = msg.subject ?? "(no subject)";
@@ -921,7 +925,7 @@ async function sendEmailNow(
   });
 
   if (provider === "cloudflare_email") {
-    const payload = buildCloudflareEmail(env, { to: msg.email, replyTo: msg.replyTo, subject, html });
+    const payload = buildCloudflareEmail(env, { to: msg.email, replyTo: msg.replyTo, subject, html, headers: msg.headers });
     from = typeof payload.from === "string" ? payload.from : payload.from.email;
     let result: Awaited<ReturnType<typeof sendViaCloudflareEmail>>;
     try {
@@ -951,6 +955,7 @@ async function sendEmailNow(
           from,
           to: msg.email,
           ...(msg.replyTo ? { reply_to: msg.replyTo } : {}),
+          ...(msg.headers ? { headers: msg.headers } : {}),
           subject,
           html,
         }),
@@ -1576,6 +1581,8 @@ app.post("/internal/notify", async (c) => {
     thread_ts?: string;
     message_thread_id?: string;
     reply_to_message_id?: string;
+    /** A subscription email that carries a one-click unsubscribe for this Space. */
+    unsubscribe?: "daily_digest";
     /** Optional web_push alert kind (decision, failure, sign_in, credits, routine). */
     alert_kind?: string;
     /** Optional catalogue kind (D18.M1.1). Unknown kinds are refused before any claim or egress. */
@@ -1659,12 +1666,19 @@ app.post("/internal/notify", async (c) => {
       return notSent("space_egress_blocked");
     }
     let result: Awaited<ReturnType<typeof sendEmailNow>>;
+    // D18.M2.4: scoped to this Space's digest, so the link can stop nothing else.
+    let unsubscribeUrl: string | undefined;
+    if (body.unsubscribe === "daily_digest" && body.space_id && c.env.PUBLIC_API_URL && c.env.PLATFORM_SECRET) {
+      const token = await signUnsubscribeToken(c.env.PLATFORM_SECRET, { tenantId, userId: `space:${body.space_id}`, kind: "daily_digest" });
+      unsubscribeUrl = `${c.env.PUBLIC_API_URL}/v1/unsubscribe?token=${token}`;
+    }
     try {
       result = await sendEmailNow(c.env, {
         tenantId,
         email: body.to,
         subject: body.subject ?? "(no subject)",
-        html: body.html ?? body.body ?? "",
+        html: `${body.html ?? body.body ?? ""}${unsubscribeUrl ? `\n\nStop these emails: ${unsubscribeUrl}` : ""}`,
+        ...(unsubscribeUrl ? { headers: unsubscribeHeaders(unsubscribeUrl) } : {}),
         ...(body.reply_to ? { replyTo: body.reply_to } : {}),
       }, notificationId);
     } catch {

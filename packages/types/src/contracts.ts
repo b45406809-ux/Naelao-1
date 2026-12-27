@@ -48,6 +48,7 @@ export const NotifyRequestSchema = z.object({
   thread_ts: z.string().optional(),
   message_thread_id: z.string().optional(),
   reply_to_message_id: z.string().optional(),
+  unsubscribe: z.literal("daily_digest").optional(),
   photo: z.object({ base64: z.string(), filename: z.string() }).optional(),
   voice: z.object({ base64: z.string(), filename: z.string() }).optional(),
 }).strict();

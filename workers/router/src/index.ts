@@ -576,6 +576,12 @@ app.all("/v1/channels/platform-inbound/:channel", async (c) => {
     new Request(u.toString(), { method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
   );
 });
+// D18.M2.4: the unsubscribe link in an email. No sign-in: the signed token in the link is the authority, checked by spaces.
+app.on(["GET", "POST"], "/v1/unsubscribe", async (c) => {
+  const u = new URL(c.req.url);
+  u.pathname = "/public/unsubscribe";
+  return withTrace(c.env.SPACES_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request(u.toString(), { method: c.req.method }));
+});
 app.all("/v1/channels/pair-callback/:channel", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
