@@ -3,7 +3,7 @@ import { readBoundedResponseJson } from "@naelao/http";
 import type { Env } from "../env.js";
 
 export interface ScheduledReminderParams { spaceId: string; tenantId: string; from?: string; }
-export interface ReminderResult { scanned: number; called: number; updated: number; }
+export interface ReminderResult { scanned: number; called: number; updated: number; skipped: number; }
 
 type CalendarEvent = { id: string; start_at: string; phone: string };
 
@@ -21,13 +21,17 @@ export class ScheduledReminderWorkflow extends WorkflowEntrypoint<Env, Scheduled
     });
     let called = 0;
     let updated = 0;
+    let skipped = 0;
     for (const appointment of events) {
       const phone = appointment.phone;
-      if (!phone || !this.env.VOICE_CALLS) continue;
+      if (!phone || !this.env.VOICE_CALLS) { skipped++; continue; }
+      // One key per appointment per day: if the call was accepted but this step is retried, or the
+      // workflow is started twice, the calling service returns the first outcome instead of dialling again.
+      const idempotencyKey = `reminder:${appointment.id}:${appointment.start_at.slice(0, 10)}`;
       const outcome = await step.do(`one-minute-reminder-${appointment.id}`, { retries: { limit: 2, delay: 1000, backoff: "exponential" }, timeout: "2 minutes" }, async () => {
         const response = await this.env.VOICE_CALLS!.fetch("https://calls.naelao/internal/outbound", {
-          method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ to: phone, max_duration_seconds: 60, purpose: "appointment_reminder", appointment }),
+          method: "POST", headers: { "content-type": "application/json", "idempotency-key": idempotencyKey },
+          body: JSON.stringify({ to: phone, max_duration_seconds: 60, purpose: "appointment_reminder", appointment, idempotency_key: idempotencyKey }),
         });
         if (!response.ok) throw new Error(`Outbound reminder failed (${response.status})`);
         const result = await readBoundedResponseJson<{ response: "confirmed" | "reschedule_requested" }>(response, 64 * 1024);
@@ -44,6 +48,6 @@ export class ScheduledReminderWorkflow extends WorkflowEntrypoint<Env, Scheduled
       });
       updated++;
     }
-    return { scanned: events.length, called, updated };
+    return { scanned: events.length, called, updated, skipped };
   }
 }
