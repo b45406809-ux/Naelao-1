@@ -32,3 +32,15 @@ describe("planner discovery of helper operations", () => {
     expect(search.output["helper_operations"]).toBeUndefined();
   });
 });
+
+// D09.M7.1: found on staging 2026-12-27, the bot could not create a schedule in its own chat.
+describe("a planner's own schedules", () => {
+  it("may call every schedule operation itself", async () => {
+    const { isPlannerOperationAllowed } = await import("./agent-topology.js");
+    for (const scope of ["project", "space"] as const) {
+      for (const operation of ["schedule.create", "schedule.update", "schedule.pause", "schedule.resume", "schedule.cancel", "schedule.list", "schedule.wake_me"]) {
+        expect(isPlannerOperationAllowed(scope, operation)).toBe(true);
+      }
+    }
+  });
+});
