@@ -87,7 +87,7 @@ import { REHEARSAL_PROMPT_MAX_CHARS, rehearsalBotName, summarizeRehearsal } from
 import type { RehearsalStep } from "./script-engine/loop.js";
 import { HTTPException } from "hono/http-exception";
 import { BUILTIN_PLATFORM_SKILLS } from "./script-engine/tool-surface.js";
-import { SkillLibrary } from "./script-engine/skill-library.js";
+import { SPACE_INSTRUCTIONS_TAG, SkillLibrary } from "./script-engine/skill-library.js";
 import { compileDynamicCode } from "./script-engine/dynamic-code.js";
 import { compileWorkflowEntrypoint } from "./workflows/workflow-compiler.js";
 import { workflowRunStub, type DurableWorkflowHostEnv } from "./workflows/workflow-host.js";
@@ -13047,7 +13047,8 @@ app.post("/spaces/:spaceId/assistant/skills/import", async (c) => {
   if (name === "." || name === ".." || BUILTIN_PLATFORM_SKILLS.some((skill) => skill.name === name)) return c.json({ error_code: "name_invalid" }, 400);
   if (await library.exists(name)) return c.json({ error_code: "skill_exists" }, 409);
   try {
-    await library.create({ name, metadata: { description, domain: extra["domain"] || "imported", requires_tier: 1, manual_markdown: manual, origin: "authored" } });
+    await library.create({ name, metadata: { description, domain: extra["domain"] || "imported", requires_tier: 1, manual_markdown: manual, origin: "authored",
+      tags: [SPACE_INSTRUCTIONS_TAG] } });
   } catch (error) {
     return c.json({ error_code: error instanceof Error && /manual|too_large/.test(error.message) ? "body_too_large" : "skill_import_failed" }, 400);
   }

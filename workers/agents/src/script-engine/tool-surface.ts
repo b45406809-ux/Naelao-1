@@ -28,7 +28,7 @@ import type {
   ScriptDomain,
   ExecutionTier,
 } from "./types.js";
-import { SkillLibrary } from "./skill-library.js";
+import { SPACE_INSTRUCTIONS_TAG, SkillLibrary } from "./skill-library.js";
 import { scriptFind, indexScriptEmbedding, removeScriptEmbedding } from "./script-find.js";
 import { markdownSection, markdownTableOfContents, parseSkillReadOptions, skillLineWindow } from "./skill-markdown.js";
 import { classifyExecutionRouteWithSentry, EXECUTION_ENGINES, runStoredScript } from "./execution-ladder.js";
@@ -817,11 +817,17 @@ export class ScriptToolSurface {
   private async buildActiveCatalog(): Promise<string> {
     const rows = ["Operation names and parameters are in available_operations; use tools.describe for exact details."];
     const visibleSkills: string[] = [];
+    const instructions: string[] = [];
     for (const name of await this.library.list()) {
       const metadata = await this.library.readMetadata(name);
-      if (metadata && this.isSkillVisible(metadata)) visibleSkills.push(name);
-      if (visibleSkills.length >= 48) break;
+      if (metadata && this.isSkillVisible(metadata)) {
+        if (metadata.tags?.includes(SPACE_INSTRUCTIONS_TAG)) instructions.push(`\`${name}\` (${metadata.description.replace(/\s+/g, " ").slice(0, 80)})`);
+        else visibleSkills.push(name);
+      }
+      if (visibleSkills.length + instructions.length >= 48) break;
     }
+    // First, so the length limit below never cuts off the owner's own instructions.
+    if (instructions.length) rows.push(`The Space's own instructions. Before answering a task one of these covers, run \`skill read <name>\` and follow it: ${instructions.join("; ")}.`);
     if (visibleSkills.length) rows.push(`Available learned skills: ${visibleSkills.map(name => `\`${name}\``).join(", ")}.`);
     const builtins = BUILTIN_PLATFORM_SKILLS.filter(skill => this.defaultSkills.has(skill.name) &&
       ((this.plannerScope && skill.role_target === "PLANNER_ORCHESTRATION") || (!this.plannerScope && skill.role_target === "WORKER_EXECUTION")));
@@ -1027,7 +1033,7 @@ export class ScriptToolSurface {
    *  tier, installation and capability checks. Legacy/missing labels are worker skills. */
   private isSkillVisible(metadata: ScriptMetadata): boolean {
     const target = metadata.role_target === "PLANNER_ORCHESTRATION" ? "PLANNER_ORCHESTRATION" : "WORKER_EXECUTION";
-    return (this.plannerScope ? target === "PLANNER_ORCHESTRATION" : target === "WORKER_EXECUTION")
+    return (metadata.tags?.includes(SPACE_INSTRUCTIONS_TAG) || (this.plannerScope ? target === "PLANNER_ORCHESTRATION" : target === "WORKER_EXECUTION"))
       && (this.skillAllowlist === undefined || this.skillAllowlist.has(metadata.name));
   }
 

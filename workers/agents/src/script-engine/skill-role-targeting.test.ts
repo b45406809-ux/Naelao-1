@@ -125,4 +125,16 @@ describe("role-targeted skill discovery", () => {
       error: expect.stringContaining("not available to worker execution"),
     });
   });
+
+  it("shows the Space's own imported instructions to the bot people talk to and to helpers", async () => {
+    const env: ScriptEngineEnv = { scriptsBucket: memoryBucket(), spaceId: "space", agentId: "agent", tenantId: "tenant" };
+    await new ScriptToolSurface(env, []).create({ name: "refund-replies", metadata: {
+      description: "How to answer a customer asking for their money back.", domain: "imported", requires_tier: 1,
+      manual_markdown: "# Refunds\n\nOffer a replacement first.", tags: ["space-instructions"],
+    } });
+    for (const surface of [new ScriptToolSurface(env, [], { plannerScope: "space" }), new ScriptToolSurface(env, [])]) {
+      expect(await surface.activeCatalog()).toContain("`refund-replies` (How to answer a customer asking for their money back.)");
+      await expect(surface.run("Bash", { commands: "skill read refund-replies" })).resolves.toMatchObject({ ok: true, output: { content: expect.stringContaining("Offer a replacement first.") } });
+    }
+  });
 });

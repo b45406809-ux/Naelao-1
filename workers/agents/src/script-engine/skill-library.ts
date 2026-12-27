@@ -43,6 +43,9 @@ export function computeStabilityScore(m: Pick<ScriptMetadata, "success_count" | 
   return Math.max(0, Math.min(1, successRate - patchPenalty));
 }
 
+/** Marks instructions the Space's owner or admins added themselves: the bot people talk to sees them too. */
+export const SPACE_INSTRUCTIONS_TAG = "space-instructions";
+
 export class SkillLibrary {
   /**
    * A library is scoped either to a space (`spaces/{id}/scripts/…`, the agent's own learned
