@@ -10,6 +10,13 @@ describe("automatic fact extraction", () => {
     expect(worthExtracting("When does the shop close?")).toBe(false);
   });
 
+  it("lets the model judge messages in other languages, whatever their script", () => {
+    for (const message of ["Mi hijo se llama Leo.", "Duka letu linafungwa kila Jumanne.", "Biuro mamy w Krakowie.", "Мой офис находится в Риге."])
+      expect(worthExtracting(message)).toBe(true);
+    for (const message of ["ok", "gracias", "Show three logos", "What is 17 times 23?", "Fix the typo on line 3"])
+      expect(worthExtracting(message)).toBe(false);
+  });
+
   it("keeps only complete, short facts", () => {
     expect(parseFacts('```json\n[{"entity":"user","relation":"lives in","attribute":"Haifa"},{"entity":"x"},{"entity":"a","relation":"b","attribute":"' + "z".repeat(201) + '"}]\n```'))
       .toEqual([{ entity: "user", relation: "lives in", attribute: "Haifa" }]);

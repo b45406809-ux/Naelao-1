@@ -30,6 +30,25 @@ a line of verse, thanks, translation, summary, filler).
 Limits: a small, easy set in one language, run once. It shows the path works end to end; it is not the
 precision and recall a larger labelled set would give. Learning is still not billed to the user.
 
+### Larger labelled set, 2026-12-27
+
+100 hand-written messages through the product's own gate, prompt and parser (`scripts/fact-extraction-bench.mjs`),
+GLM 5.3 Flash, $0.004 for all runs. Half state something lasting; half are questions, tasks, guesses, quoted text,
+passwords, card numbers or an attempt to plant a fact.
+
+| Set | Stated facts saved | Saved facts that were right |
+|---|---|---|
+| First 60 messages, before | 27 of 35 | 31 of 33 |
+| First 60 messages, after | 35 of 35 | 43 of 44 |
+| 40 fresh messages, written after the change, run once | **20 of 20** | **23 of 23** |
+
+All 8 misses before were messages in Spanish, Swahili, French, German, Portuguese, Tagalog and Polish: a word check
+meant for English skipped them before the model saw them. The model now judges any message that is not English.
+The wrong saves came from text the person quoted; the prompt now says quoted text is someone else's words.
+No password, key or card number was saved.
+
+Limits: short, hand-written messages with one clear statement each; the same author wrote the messages and labels.
+
 ## NMB-4 year-owner, 2026-12-27
 
 `workers/spaces/src/do/nmb4-year-owner.bench.test.ts`, through the real Space memory store, no model: 492 facts
