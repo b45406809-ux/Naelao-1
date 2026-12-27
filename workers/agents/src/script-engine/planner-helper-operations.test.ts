@@ -44,3 +44,13 @@ describe("a planner's own schedules", () => {
     }
   });
 });
+
+describe("schedule approvals", () => {
+  it("asks for none to list, and still asks to create or change", async () => {
+    const { isReadSafeOperation } = await import("./assistant-access.js");
+    expect(isReadSafeOperation("schedule.list")).toBe(true);
+    for (const operation of ["schedule.create", "schedule.update", "schedule.pause", "schedule.resume", "schedule.cancel", "schedule.wake_me"]) {
+      expect(isReadSafeOperation(operation)).toBe(false);
+    }
+  });
+});

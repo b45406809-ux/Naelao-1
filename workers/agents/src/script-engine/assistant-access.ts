@@ -118,6 +118,8 @@ export const READ_SAFE_PREBUILT_OPS: ReadonlySet<string> = new Set([
   // budget and capped per run, and nothing in either operation writes, wakes or sends.
   "project_journal.list_sessions",
   "project_journal.ask_session",
+  // Listing this bot's schedules reads only; creating or changing one is a write and stays off.
+  "schedule.list",
   "package.inspect",
   "plan.clear",
 ]);
