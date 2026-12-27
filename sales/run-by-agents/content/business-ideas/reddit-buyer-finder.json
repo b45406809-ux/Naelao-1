@@ -14,6 +14,10 @@
     {
       "value": "$199/mo",
       "note": "Bazzly's single plan, the tool this idea comes from"
+    },
+    {
+      "value": "About $40K/mo",
+      "note": "Bazzly's revenue, as its founder reported it"
     }
   ],
   "sections_html": "<div><h4>Who pays</h4><p>Software founders, online shops and agencies whose buyers ask on Reddit for \"a tool that does X\" or \"anyone recommend Y\". One customer found in a thread can pay for the month.</p></div>\n<div><h4>What the agents do</h4><ul><li>Search the subreddits a client's buyers use, every day.</li><li>Score each post on how close it is to a buying question.</li><li>Draft a reply that answers the question first and mentions the product second.</li><li>Send the client a short daily list to post.</li></ul><p>The client posts from their own account and follows each subreddit's rules.</p></div>\n<div><h4>Start and first client</h4><p><b>Startup:</b> about $30 a month for a Claude plan and a domain (our estimate). Reddit's data access for paid tools needs its approval, so start with Reddit's own search.</p><p><b>First client:</b> run it on your own product first. The founder put up a waitlist page and messaged people already talking about the problem, one by one, before building.</p></div>",

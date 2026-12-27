@@ -14,6 +14,10 @@
     {
       "value": "$5,000",
       "note": "for one build, done in two days (the source's example)"
+    },
+    {
+      "value": "Under $100",
+      "note": "to start, on n8n's free self-hosted version"
     }
   ],
   "sections_html": "<div><h4>Who pays</h4><p>Tutoring companies anywhere that take bookings by WhatsApp and lose time going back and forth over slots.</p></div>\n<div><h4>What the agents do</h4><ul><li>An n8n workflow answers each WhatsApp message.</li><li>It asks which lesson and time, checks the calendar and books the slot.</li><li>It confirms each booking back to the parent or student.</li><li>Agents can also find tutoring firms and draft outreach to them.</li></ul><p>You run the sales calls, connect each client's WhatsApp Business account and approve outreach.</p></div>\n<div><h4>Start and first client</h4><p><b>Startup:</b> under $100, using n8n's free self-hosted version.</p><p><b>First client:</b> list tutoring firms that take bookings by WhatsApp and show one a short demo of the agent booking a lesson.</p></div>",

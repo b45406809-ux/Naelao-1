@@ -48,7 +48,7 @@ if (problems.length) {
 items.sort((a, b) => b.added.localeCompare(a.added) || (b.seq || 0) - (a.seq || 0) || a.title.localeCompare(b.title));
 const cats = Object.keys(cfg.categories).filter((c) => items.some((i) => i.category === c));
 const catSlug = (c) => c.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-const CAT_COLORS = ["#2147C9", "#1F6B3A", "#6B3FC4", "#C2551A", "#0E7C86"];
+const CAT_COLORS = ["#2147C9", "#1F6B3A", "#6B3FC4", "#C2551A", "#0E7C86", "#A3195B", "#4D6B1F", "#8A5A00", "#3F4FA8", "#5F636B"];
 const catColor = (c) => CAT_COLORS[Object.keys(cfg.categories).indexOf(c) % CAT_COLORS.length];
 
 // ---------- helpers ----------
@@ -140,13 +140,13 @@ article.page{padding:12px 0 48px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
 .box{border-radius:22px;padding:20px}.box.warn{background:rgba(180,35,24,.06)}.box.warn h4{color:#b42318}.box.fit{background:var(--warm)}
 .src{margin-top:20px;font-size:14px;color:var(--muted)}.src a{color:var(--ink)}
-.prompt{position:relative;background:#14121C;color:#f4f4f0;border-radius:18px;padding:18px 18px 18px;font:13.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}
+.prompt{position:relative;background:#14121C;color:#f4f4f0;border-radius:18px;padding:50px 18px 18px;font:13.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}
 .prompt button{position:absolute;top:10px;right:10px;min-height:32px;border-radius:999px;border:0;padding:0 12px;font:600 12px Inter,sans-serif;cursor:pointer;background:#fff;color:var(--ink)}
 .body{max-width:760px}.body h2{margin:32px 0 12px}.body p,.body li{font-size:16px}.body ul,.body ol{padding-left:20px}.body p+p{margin-top:12px}
 footer.bot{border-top:1px solid #e4e4df;margin-top:24px;padding:28px 0 40px;color:var(--muted);font-size:13px}
 footer.bot .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}footer.bot a{color:var(--muted)}
 #results:empty{display:none}
-@media(max-width:900px){.hero .wrap,.signup,.two{grid-template-columns:minmax(0,1fr)}.cols{grid-template-columns:minmax(0,1fr)}.art{min-height:380px}}
+@media(max-width:900px){.hero .wrap,.signup,.two{grid-template-columns:minmax(0,1fr)}.cols{grid-template-columns:minmax(0,1fr)}.art{min-height:0;padding:20px;display:flex;flex-direction:column;gap:12px}.art .card{position:static;width:auto}}
 @media(prefers-reduced-motion:reduce){a.uc{transition:none}}
 `;
 
