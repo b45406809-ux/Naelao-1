@@ -13560,7 +13560,7 @@ async function sweepScheduledJobsNow(env: AgentsEnv, now: number): Promise<void>
   await sweepDueScheduledJobs({
     db: env.PLATFORM_DB, now, pageSize: AGENT_TICKS_PAGE_SIZE,
     quiet: (row, at) => isWithinScheduledQuietHours({ start: row.quiet_hours_start, end: row.quiet_hours_end, timeZone: row.quiet_hours_timezone }, at),
-    send: (body) => messages.push({ body }),
+    send: (body, delaySeconds) => messages.push(delaySeconds ? { body, delaySeconds } : { body }),
     broken: (row, error) => recordScheduledJobFailure(env, { ...row, script_name: "", params: "{}", agent_id: null, goal: null } as unknown as ScheduledJobRow, now, error),
   });
   for (let i = 0; i < messages.length; i += 100) await env.AGENT_TICKS!.sendBatch(messages.slice(i, i + 100));

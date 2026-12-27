@@ -19,33 +19,36 @@ const DAY_MS = 86_400_000;
 export async function sweepDueScheduledJobs(input: {
   db: D1Database; now: number; pageSize: number;
   quiet: (row: DueSweepRow, now: number) => boolean;
-  send: (message: DueSweepMessage) => void;
+  send: (message: DueSweepMessage, delaySeconds: number) => void;
   broken: (row: DueSweepRow, error: string) => Promise<void>;
 }): Promise<void> {
   const { db, now } = input;
+  // Cron triggers run late in their minute (:53 on staging), so look one minute ahead and let the queue hold it.
+  const horizon = now + 60_000;
   for (let cursor = "";;) {
     const { results } = await db.prepare(`SELECT sj.id, sj.space_id, sj.tenant_id, sj.project_id, sj.cron_expression, sj.tz,
           sj.last_run_at, sj.created_at, sj.quiet_hours_start, sj.quiet_hours_end, sj.quiet_hours_timezone, sj.consecutive_failures
         FROM scheduled_jobs sj
         JOIN spaces s ON s.id = sj.space_id AND s.status = 'active'
        WHERE sj.enabled = 1 AND (sj.next_run_at IS NULL OR sj.next_run_at <= ?) AND sj.id > ?
-       ORDER BY sj.id LIMIT ?`).bind(now, cursor, input.pageSize).all<DueSweepRow>();
+       ORDER BY sj.id LIMIT ?`).bind(horizon, cursor, input.pageSize).all<DueSweepRow>();
     for (const row of results) {
       try {
         const tz = row.tz || "UTC";
         const created = Date.parse(row.created_at);
-        const due = cronDueAtInZone(row.cron_expression, row.last_run_at ?? (Number.isFinite(created) ? created : now), now, tz);
+        const due = cronDueAtInZone(row.cron_expression, row.last_run_at ?? (Number.isFinite(created) ? created : now), horizon, tz);
         if (due === null) {
           // Nothing owed: remember when to look again.
           await db.prepare("UPDATE scheduled_jobs SET next_run_at = ? WHERE id = ? AND tenant_id = ?")
-            .bind(computeNextRunInZone(row.cron_expression, now, tz) ?? now + DAY_MS, row.id, row.tenant_id).run();
+            .bind(computeNextRunInZone(row.cron_expression, horizon, tz) ?? now + DAY_MS, row.id, row.tenant_id).run();
           continue;
         }
-        const minutesLate = Math.floor(now / 60_000) - Math.floor(due / 60_000);
-        if (input.quiet(row, now) || !isRetryMinute(minutesLate)) continue;
+        const minutesLate = Math.max(0, Math.floor(now / 60_000) - Math.floor(due / 60_000));
+        if (input.quiet(row, Math.max(now, due)) || !isRetryMinute(minutesLate)) continue;
         // One key per attempt: a redelivered message cannot run twice, a later retry can still run.
         input.send({ kind: "scheduled_job", spaceId: row.space_id, tenantId: row.tenant_id, jobId: row.id,
-          sweepKey: Math.floor(due / 60_000) + minutesLate, request_id: crypto.randomUUID() });
+          sweepKey: Math.floor(due / 60_000) + minutesLate, request_id: crypto.randomUUID() },
+          Math.max(0, Math.ceil((due - now) / 1000)));
       } catch (error) {
         await input.broken(row, error instanceof Error ? error.message : "schedule_unreadable");
       }
