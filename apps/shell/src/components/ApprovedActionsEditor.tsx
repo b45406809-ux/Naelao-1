@@ -64,7 +64,7 @@ export function ApprovedActionsEditor({
               key={a}
               style={{
                 display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, fontFamily: "monospace",
-                background: "var(--surface2)", border: "1px solid var(--border)", borderRadius: 999,
+                background: "var(--lp-surf, #f5f5f2)", border: "1px solid var(--lp-line, #e3e4e8)", borderRadius: 999,
                 padding: "2px 4px 2px 8px",
               }}
             >
@@ -125,9 +125,9 @@ export function ApprovedActionsEditor({
             {browsing ? "Hide" : `Browse all ${totalOps} available tools`}
           </button>
           {browsing && (
-            <div style={{ marginTop: 6, maxHeight: 260, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 8 }}>
+            <div style={{ marginTop: 6, maxHeight: 260, overflowY: "auto", border: "1px solid var(--lp-line, #e3e4e8)", borderRadius: 8 }}>
               {catalogue.map((group) => (
-                <div key={group.script} style={{ padding: "6px 8px", borderBottom: "1px solid var(--border)" }}>
+                <div key={group.script} style={{ padding: "6px 8px", borderBottom: "1px solid var(--lp-line, #e3e4e8)" }}>
                   <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--text)" }}>{group.script}</div>
                   <div style={{ fontSize: 10.5, color: "var(--text3)", lineHeight: 1.4, marginBottom: 4 }}>{group.description}</div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
@@ -142,8 +142,8 @@ export function ApprovedActionsEditor({
                           title={already ? "Already pre-approved" : `Pre-approve ${op}`}
                           style={{
                             fontSize: 10.5, fontFamily: "monospace", padding: "2px 7px", borderRadius: 999,
-                            border: "1px solid var(--border)",
-                            background: already ? "var(--surface2)" : "transparent",
+                            border: "1px solid var(--lp-line, #e3e4e8)",
+                            background: already ? "var(--lp-surf, #f5f5f2)" : "transparent",
                             color: already ? "var(--text3)" : "var(--text2)",
                             cursor: already ? "default" : "pointer",
                           }}

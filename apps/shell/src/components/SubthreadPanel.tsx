@@ -9,6 +9,7 @@
 // hidden, just not in your way.
 
 import * as React from "react";
+import { PanelNote } from "./live/PanelKit";
 import { getMessages, listSubthreads, type Message, type SessionCredentials, type ThreadSummary } from "@/lib/api";
 
 function authorLabel(m: Message): string {
@@ -134,16 +135,14 @@ export function SubthreadPanel({ spaceId, threadId, session }: { spaceId: string
   }, [spaceId, threadId, session]);
 
   if (failed) {
-    return <div className="tp-section" style={{ textTransform: "none", color: "#dc2626" }}>Couldn&rsquo;t load.</div>;
+    return <PanelNote tone="danger">Couldn&rsquo;t load.</PanelNote>;
   }
   if (threads === null) {
-    return <div className="tp-section" style={{ textTransform: "none", color: "var(--text3)" }}>Loading…</div>;
+    return <PanelNote>Loading…</PanelNote>;
   }
   if (threads.length === 0) {
     return (
-      <div className="tp-section" style={{ textTransform: "none", color: "var(--text3)" }}>
-        Nothing yet. Shows up here if the assistant consults an agent about this thread.
-      </div>
+      <PanelNote>Nothing yet. Shows up here if the assistant consults an agent about this thread.</PanelNote>
     );
   }
   return (

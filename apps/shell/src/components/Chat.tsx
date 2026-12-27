@@ -105,6 +105,7 @@ import type { InspectedElement } from "./HtmlPreviewFrame";
 import { useActiveSpace } from "@/lib/active-space-context";
 import type { ThreadSummary, ConsultedThread } from "@/lib/api";
 import { modelLabel } from "./ModelSelector";
+import { Panel, PanelButton, PanelNote, PanelRow } from "./live/PanelKit";
 import { PlanModelList } from "./PlanModelPicker";
 import { useModelCatalog, type ModelCatalogResponse } from "@/lib/model-catalog";
 import { splitErrorRef, userFacingErrorMessage } from "@/lib/user-facing-errors";
@@ -2981,43 +2982,23 @@ export function Chat({
               <SubthreadPanel spaceId={spaceId} threadId={threadId} session={session} />
             )}
             {panelTab === "messages" && (
-              <div className="workspace-messages-panel">
-                <div className="tp-section">Messages</div>
-                {visibleMessages.length === 0 ? <p className="workspace-tab-empty">No messages yet.</p> : visibleMessages.map((message, index) => (
-                  <button
-                    key={message.id}
-                    type="button"
-                    className="workspace-message-link"
-                    onClick={() => showMessage(message.id)}
-                  >
-                    <span className={`workspace-message-dot ${message.role === "user" ? "user" : "assistant"}`} aria-hidden />
-                    <span><strong>{message.role === "user" ? "You" : "Assistant"}</strong><small>{index + 1}</small><span>{messagePreview(message)}</span></span>
-                  </button>
+              <Panel title="Messages">
+                {visibleMessages.length === 0 ? <PanelNote>No messages yet.</PanelNote> : visibleMessages.map((message) => (
+                  <PanelRow key={message.id} title={messagePreview(message)} meta={message.role === "user" ? "You" : "Bot"} onToggle={() => showMessage(message.id)} />
                 ))}
-              </div>
+              </Panel>
             )}
             {panelTab === "stats" && (
-              <>
-                <div className="tp-stat">
-                  <span className="tp-stat-label">Session</span>
-                  <span className="tp-stat-val">{chatSessionId?.slice(0, 8) ?? "—"}</span>
-                </div>
-                <div className="tp-stat">
-                  <span className="tp-stat-label">Messages</span>
-                  <span className="tp-stat-val">{messages.length}</span>
-                </div>
-                <div className="tp-stat">
-                  <span className="tp-stat-label">Last run</span>
-                  <span className={["tp-stat-val", lastRun?.status === "completed" ? "green" : lastRun?.status === "failed" ? "amber" : ""].filter(Boolean).join(" ")}>
-                    {lastRun?.status ?? "—"}
-                  </span>
-                </div>
-                <div className="tp-stat"><span className="tp-stat-label">Live output estimate</span><span className="tp-stat-val">{Math.ceil((liveActivity.filter(step => step.partial).map(step => step.message ?? step.narration ?? step.output ?? "").join("")).length / 3.85)} tokens</span></div>
-                <div className="tp-stat"><span className="tp-stat-label">Provider usage (input / output)</span><span className="tp-stat-val">{(() => {
+              <Panel title="This chat">
+                <PanelRow title="Session" end={<span className="lp-pk-meta">{chatSessionId?.slice(0, 8) ?? "—"}</span>} />
+                <PanelRow title="Messages" end={<span className="lp-pk-meta">{messages.length}</span>} />
+                <PanelRow title="Last run" end={<span className="lp-pk-meta">{lastRun?.status ?? "—"}</span>} />
+                <PanelRow title="Live output estimate" end={<span className="lp-pk-meta">{Math.ceil((liveActivity.filter(step => step.partial).map(step => step.message ?? step.narration ?? step.output ?? "").join("")).length / 3.85)} tokens</span>} />
+                <PanelRow title="Provider usage (input / output)" end={<span className="lp-pk-meta">{(() => {
                   const persisted = messages.flatMap<{ input_tokens?: number; output_tokens?: number }>(message => message.metadata?.provider_usage ? [message.metadata.provider_usage] : message.activity?.filter(step => step.usage_source === "provider") ?? []);
                   const reported = [...persisted, ...liveActivity.filter(step => step.usage_source === "provider")];
                   return reported.length ? `${reported.reduce((n, step) => n + (step.input_tokens ?? 0), 0)} / ${reported.reduce((n, step) => n + (step.output_tokens ?? 0), 0)}` : "Unavailable";
-                })()}</span></div>
+                })()}</span>} />
                 <ContextUsageMeter
                   spaceId={spaceId}
                   sessionId={chatSessionId}
@@ -3025,24 +3006,25 @@ export function Chat({
                   model={selectedModel}
                   refreshKey={messages.length}
                 />
-              </>
+              </Panel>
             )}
             {panelTab === "threads" && project && (
-              <div className="workspace-threads">
+              <Panel>
                 {CHAT_KINDS.map((kind) => {
                   const rows = projectThreads.filter((thread) => chatKind(thread) === kind.id);
                   if (rows.length === 0 && kind.id === "group" && project.role === "space") return null;
-                  return <React.Fragment key={kind.id}><div className="tp-section">{kind.label}</div>{rows.length === 0 ? <p className="workspace-tab-empty">No {kind.label.toLowerCase()} yet.</p> : rows.map((thread) => (
-                    <Link key={thread.id} className={["tp-thread-link", thread.id === threadId ? "active" : ""].filter(Boolean).join(" ")} href={slug ? botChatHref(slug, thread.viewer_group_bot_ids?.[0] ?? thread.project_id ?? project.id, thread.id) : "#"}>{kind.id === "group" ? "#" : "◌"} {thread.title || kind.label}{(thread.bot_group_members?.length ?? 0) > 0 || (thread.group_project_ids?.length ?? 0) >= 2 ? " · Group" : ""}</Link>
+                  return <React.Fragment key={kind.id}><h3 className="lp-pk-title">{kind.label}</h3>{rows.length === 0 ? <PanelNote>No {kind.label.toLowerCase()} yet.</PanelNote> : rows.map((thread) => (
+                    <PanelRow key={thread.id} meta={thread.id === threadId ? "open" : undefined}
+                      title={<Link aria-current={thread.id === threadId ? "page" : undefined} href={slug ? botChatHref(slug, thread.viewer_group_bot_ids?.[0] ?? thread.project_id ?? project.id, thread.id) : "#"}>{kind.id === "group" ? "# " : ""}{thread.title || kind.label}{(thread.bot_group_members?.length ?? 0) > 0 || (thread.group_project_ids?.length ?? 0) >= 2 ? " · Group" : ""}</Link>} />
                   ))}</React.Fragment>;
                 })}
-              </div>
+              </Panel>
             )}
             {panelTab === "model" && conversationMode && (
-              <div className="workspace-model-settings">
-                <div className="tp-section">Planner model</div>
+              <div className="lp-pk">
+                <h3 className="lp-pk-title">Planner model</h3>
                 <div className="workspace-active-model">{modelLabel(selectedModel)} <span>· {effortOptionsForModel(selectedModel).find((option) => option.level === selectedEffort)?.label ?? selectedEffort}</span></div>
-                <p className="workspace-tab-empty">This choice sets the lead planner. Leaf workers are selected automatically from task context and the Effort cost ceiling. Cost tiers are relative; actual cost varies with usage.</p>
+                <p className="lp-pk-note">This choice sets the lead planner. Leaf workers are selected automatically from task context and the Effort cost ceiling. Cost tiers are relative; actual cost varies with usage.</p>
                 {planCatalog && <PlanModelList catalog={planCatalog} selectedModel={selectedModel} onSelect={handleModelChange} />}
                 {/* Legacy built-in model grid: only a fallback when the plan catalog could not load. */}
                 {!planCatalog && (<>
@@ -3056,25 +3038,31 @@ export function Chat({
                   ))}
                 </div>
                 </>)}
-                <div className="tp-section">Planner effort and worker cost ceiling</div>
-                {effortOptionsForModel(selectedModel).map((option) => (
-                  <button key={option.level} type="button" className={['tp-thread-link', option.level === selectedEffort ? 'active' : ''].filter(Boolean).join(' ')} onClick={() => handleEffortChange(option.level)}>{option.level.toUpperCase()}{option.level === selectedEffort ? " ✓" : ""}</button>
-                ))}
+                <h3 className="lp-pk-title">Planner effort and worker cost ceiling</h3>
+                <div className="lp-pk-actions">
+                  {effortOptionsForModel(selectedModel).map((option) => (
+                    <PanelButton key={option.level} tone={option.level === selectedEffort ? "primary" : undefined} aria-pressed={option.level === selectedEffort} onClick={() => handleEffortChange(option.level)}>{option.label}</PanelButton>
+                  ))}
+                </div>
               </div>
             )}
             {panelTab === "connectors" && (
-              <div className="workspace-threads">
-                <div className="tp-section">Connected apps</div>
-                {workspaceConnectors === null ? <p className="workspace-tab-empty">Loading apps…</p> : workspaceConnectors.length === 0 ? <p className="workspace-tab-empty">No apps available yet.</p> : workspaceConnectors.map((connector) => <div key={connector.id} className="workspace-directory-row"><span className={connector.connected ? "connected" : ""}>{connector.logo ? <img src={connector.logo} alt="" /> : connector.name.slice(0, 1)}</span><div><strong>{connector.name}</strong><small>{connector.category}</small></div><b>{connector.connected ? "Connected" : connector.status === "available" ? "Available" : "Soon"}</b></div>)}
-                {slug && <Link className="tp-thread-link active" href={`/p/${slug}/connectors`}>Advanced connected app settings →</Link>}
-              </div>
+              <Panel title="Connected apps">
+                {workspaceConnectors === null ? <PanelNote>Loading apps…</PanelNote> : workspaceConnectors.length === 0 ? <PanelNote>No apps available yet.</PanelNote> : workspaceConnectors.map((connector) => (
+                  <PanelRow key={connector.id} title={connector.name} meta={connector.category}
+                    end={<span className="lp-pk-meta">{connector.connected ? "Connected" : connector.status === "available" ? "Available" : "Soon"}</span>} />
+                ))}
+                {slug && <Link href={`/p/${slug}/connectors`}>Advanced connected app settings →</Link>}
+              </Panel>
             )}
             {panelTab === "members" && (
-              <div className="workspace-threads">
-                <div className="tp-section">Workspace members</div>
-                {workspaceMembers === null ? <p className="workspace-tab-empty">Loading members…</p> : workspaceMembers.length === 0 ? <p className="workspace-tab-empty">No workspace members found.</p> : workspaceMembers.map((member) => <div key={member.end_user_id} className="workspace-directory-row"><span>{member.end_user_id.slice(0, 2).toUpperCase()}</span><div><strong>{member.end_user_id}</strong><small>Joined {new Date(member.joined_at).toLocaleDateString()}</small></div><b>{member.role}</b></div>)}
-                {slug && <Link className="tp-thread-link active" href={`/p/${slug}/settings`}>Advanced member settings →</Link>}
-              </div>
+              <Panel title="Workspace members">
+                {workspaceMembers === null ? <PanelNote>Loading members…</PanelNote> : workspaceMembers.length === 0 ? <PanelNote>No workspace members found.</PanelNote> : workspaceMembers.map((member) => (
+                  <PanelRow key={member.end_user_id} title={member.display_name || member.email || "Unnamed member"} meta={`joined ${new Date(member.joined_at).toLocaleDateString()}`}
+                    end={<span className="lp-pk-meta">{member.role}</span>} />
+                ))}
+                {slug && <Link href={`/p/${slug}/settings`}>Advanced member settings →</Link>}
+              </Panel>
             )}
             {panelTab.startsWith("canvas:") && project && (
               <div className="workspace-canvas-tab">
