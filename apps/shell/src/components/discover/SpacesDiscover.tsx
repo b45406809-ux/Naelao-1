@@ -385,6 +385,7 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
     if (restoreValues) { setExpectedConversations(""); setExpectedInteractions(""); setUsageEstimateError(""); }
     setSetupDraftRevision(0);
     setSetupDraftNeedsReplacement(false);
+    if (preview.setup_fields.length === 0) return;
     try {
       const draft = await getSpaceTemplateSetupDraft(spaceId, blueprintId, creds);
       setSetupDraftRevision(draft.revision);
@@ -492,10 +493,11 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
     try {
       const listing = templateId ? templates.find((item) => item.id === templateId) : undefined;
       if (templateId && !listing) throw new Error("That Space Template is no longer available.");
-      const fork = listing ? await forkSpaceTemplate(product.space_id, listing.id, creds) : null;
+      // A built-in template is installed from the host's own copy: there is no listing to take a license from.
+      const fork = !listing ? null : listing.builtin ? { space_type_id: listing.id } : await forkSpaceTemplate(product.space_id, listing.id, creds);
       const created = await createSpace(product.space_id, creds, {
         name: newSpaceName.trim(),
-        ...(listing ? { template_listing_id: listing.id } : {}),
+        ...(listing && !listing.builtin ? { template_listing_id: listing.id } : {}),
         ...(fork ? { blueprint_id: fork.space_type_id } : {}),
         ...(fork&&assistantEmailMode?{assistant_email_mode:assistantEmailMode}:{}),
       });

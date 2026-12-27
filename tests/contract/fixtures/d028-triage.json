@@ -192,7 +192,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/businesses.ts:79"
+        "apps/shell/src/lib/api/businesses.ts:81"
       ],
       "shell_functions": [
         "listSpaceTemplates"
@@ -282,7 +282,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/businesses.ts:593",
+        "apps/shell/src/lib/api/businesses.ts:595",
         "apps/shell/src/lib/api/core.ts:263",
         "apps/shell/src/lib/api/spaces.ts:166",
         "apps/shell/src/lib/api/threads.ts:116",
@@ -649,7 +649,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/businesses.ts:358"
+        "apps/shell/src/lib/api/businesses.ts:360"
       ],
       "shell_functions": [
         "previewSpaceTemplateActivation"
@@ -667,7 +667,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/businesses.ts:240"
+        "apps/shell/src/lib/api/businesses.ts:242"
       ],
       "shell_functions": [
         "applySpaceTemplateInstallationLifecycle"
@@ -685,7 +685,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/businesses.ts:229"
+        "apps/shell/src/lib/api/businesses.ts:231"
       ],
       "shell_functions": [
         "previewSpaceTemplateInstallationLifecycle"
@@ -1481,7 +1481,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/businesses.ts:636"
+        "apps/shell/src/lib/api/businesses.ts:638"
       ],
       "shell_functions": [
         "listNamedTunnels"
@@ -1506,7 +1506,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/businesses.ts:643"
+        "apps/shell/src/lib/api/businesses.ts:645"
       ],
       "shell_functions": [
         "updateNamedTunnel"
@@ -1531,7 +1531,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/businesses.ts:640"
+        "apps/shell/src/lib/api/businesses.ts:642"
       ],
       "shell_functions": [
         "createTunnelEnrollment"

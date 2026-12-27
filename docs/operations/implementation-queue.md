@@ -3,6 +3,9 @@
 
 **W3 owner decisions (2026-12-26, 28/32):** Staging only; production rollout is not authorized ("No production y3t just staging"). Business connections use Composio: built and on staging (Apps page lists the catalogue; each Project connects its own apps); a live action on a connected account waits for the owner to connect one. Per-Project browser logins and containers (rest of P24.09b) move to a later wave. Ruling: place them with W6 Reach, next to D16 computers — the spec names no later wave for them — cost if wrong: one ledger move.
 
+**W5 started (2026-12-27, owner: go on to W5 while the rest of W4 waits).** The five open W4 leaves block no W5 leaf.
+Outside changes seen: 02f941289 (sales page, unrelated to this plan).
+
 **W4 checkpoint (2026-12-27, 40/45):** Four leaves stay partial and one blocked; no further step on them is possible within the present limits.
 - Blocked: D17.8.7 (NSB-1 with 30 skills × 40 tasks, about $4 at the observed $0.003 a chat) — resume when the test budget covers it (about $0.24 left).
 - Blocked: D07.8.14 (NPB-1, 30 tasks against CrewAI, spec cap $10) — resume when the owner sets that budget.

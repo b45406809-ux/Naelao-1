@@ -80,7 +80,7 @@ import { registerWorkflowTemplateRoutes, resolveWorkflowTemplateJob } from "./ro
 import { registerSpacePlanRoutes, readPlanSubscription, initialPlanSubscription, parseConfig, enforcePlanGate, gateSettingsChange, shellPlanProjection, computerSettingsError } from "./routes/space-plan.js";
 import { registerDeskDropRoutes, pairedAdminContact, pairedAdminContacts } from "./routes/desk-drop.js";
 import { conformanceDigest, type BlueprintConformanceParams } from "./BlueprintConformanceWorkflow.js";
-import { loadCertifiedBlueprint } from "./certified-blueprint.js";
+import { builtInTemplate, loadCertifiedBlueprint, trustedBlueprintSource } from "./certified-blueprint.js";
 import { runStateDeltaFixture, validateStateDeltaSuite, type StateDeltaSuite, type StateDeltaFixture } from "./state-delta-conformance.js";
 import type { WorkerLoaderBinding } from "../../agents/src/script-engine/code-runner.js";
 import { registerGraduationRoutes } from "./routes/graduation.js";
@@ -147,6 +147,8 @@ export interface Env {
   TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED?: string;
   /** MS-51: template-declared Project runtime (approved image profile and size): publish gate, activation admission, selection. Off by default. */
   TEMPLATE_RUNTIME_PROFILE_ENABLED?: string;
+  /** Offers the templates that ship with Naelao. Staging only until the owner turns it on. */
+  REFERENCE_TEMPLATES_ENABLED?: string;
   /** Plan classes: refuse settings above the Space's plan (402). Off = shadow: save, log `plan_gating_shadow`, return `plan_warnings`. */
   PLAN_GATING_ENFORCED?: string;
   /** Comma list of tenant ids whose owners/admins may edit plan classes (/platform/plan-classes). */
@@ -925,7 +927,7 @@ app.post("/spaces/:spaceId/spaces", async (c) => {
   if (body.template_listing_id !== undefined && (typeof body.template_listing_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(body.template_listing_id))) return c.json({ error_code: "invalid_template_listing_id" }, 400);
   if (body.template_listing_id && !body.blueprint_id) return c.json({ error_code: "template_fork_required" }, 400);
   if(body.assistant_email_mode!==undefined&&(!body.blueprint_id||!['none','naelao_managed','user_connected'].includes(String(body.assistant_email_mode))))return c.json({error_code:"invalid_assistant_email_mode"},400);
-  if (body.blueprint_id) {
+  if (body.blueprint_id && !builtInTemplate(c.env, body.blueprint_id)) {
     const fork = await c.env.PLATFORM_DB.prepare(
       `SELECT 1 FROM marketplace_forks f JOIN marketplace_listings l ON l.id = f.listing_id
         WHERE f.tenant_id = ? AND f.blueprint_id = ? AND l.status = 'published'
@@ -1769,7 +1771,7 @@ app.get("/spaces/:spaceId/blueprints/:blueprintId/activation-preview", async c =
   if (!value) throw notFound("Blueprint");
   const blueprint = value.blueprint, artifact = { ...blueprint } as SpaceBlueprint & { securityRating?: unknown };
   delete artifact.securityRating;
-  if (!await verifyArtifactCertificate(artifact, value.conformanceCertificate, c.env.PLATFORM_SECRET, "state-delta")) return c.json({ error_code: "conformance_certificate_invalid" }, 422);
+  if (!await trustedBlueprintSource(value, artifact, c.env.PLATFORM_SECRET)) return c.json({ error_code: "conformance_certificate_invalid" }, 422);
   if (value.conformanceCertificate.issuerTenantId !== tenantId) {
     const fork = await c.env.PLATFORM_DB.prepare(`SELECT f.certificate_json,f.artifact_json FROM marketplace_forks f JOIN marketplace_listings l ON l.id=f.listing_id WHERE f.tenant_id=? AND f.blueprint_id=? AND (? IS NULL OR f.listing_id=?) AND l.status='published' LIMIT 1`).bind(tenantId, blueprint.id, listingId, listingId).first<{ certificate_json: string; artifact_json: string }>();
     if (!fork) return c.json({ error_code: "template_license_required" }, 402);
@@ -1879,7 +1881,7 @@ async function handleTemplateSetupDraft(c: Context<{ Bindings: Env }>): Promise<
   if (!value) throw notFound("Blueprint");
   const blueprint = value.blueprint, artifact = { ...blueprint } as SpaceBlueprint & { securityRating?: unknown };
   delete artifact.securityRating;
-  if (!await verifyArtifactCertificate(artifact, value.conformanceCertificate, c.env.PLATFORM_SECRET, "state-delta"))
+  if (!await trustedBlueprintSource(value, artifact, c.env.PLATFORM_SECRET))
     return c.json({ error_code: "conformance_certificate_invalid" }, 422);
   const fork = await c.env.PLATFORM_DB.prepare(`SELECT f.certificate_json,f.artifact_json FROM marketplace_forks f
     JOIN marketplace_listings l ON l.id=f.listing_id WHERE f.tenant_id=? AND f.blueprint_id=? AND f.listing_id=? AND l.status='published' LIMIT 1`)
@@ -1984,12 +1986,7 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
   const certifiedBlueprint = storedValue.blueprint;
   const artifactForVerification = certifiedBlueprint ? { ...certifiedBlueprint } : {};
   delete (artifactForVerification as SpaceBlueprint & { securityRating?: unknown }).securityRating;
-  if (!await verifyArtifactCertificate(
-    artifactForVerification,
-    storedValue.conformanceCertificate,
-    c.env.PLATFORM_SECRET,
-    "state-delta",
-  )) return c.json({ error_code: "conformance_certificate_invalid" }, 422);
+  if (!await trustedBlueprintSource(storedValue, artifactForVerification, c.env.PLATFORM_SECRET)) return c.json({ error_code: "conformance_certificate_invalid" }, 422);
   const blueprint = certifiedBlueprint!;
   const hasExtensionRequirements = (blueprint.extensionRequirements?.knowledge?.length ?? 0) > 0 || (blueprint.extensionRequirements?.actions?.length ?? 0) > 0;
   const projectKnowledgeSelections = normalizeBlueprintProjectKnowledgeSelections(blueprint, requestBody.project_knowledge_selections ?? {});
@@ -4745,7 +4742,7 @@ async function loadActiveBusinessRoleBlueprint(c: Context<{ Bindings: Env }>, sp
   const artifact = { ...source.blueprint } as SpaceBlueprint & { securityRating?: unknown };
   delete artifact.securityRating;
   if (await templateArtifactDigest(artifact) !== installed.artifact_sha256
-    || !await verifyArtifactCertificate(artifact, source.conformanceCertificate, c.env.PLATFORM_SECRET, "state-delta"))
+    || !await trustedBlueprintSource(source, artifact, c.env.PLATFORM_SECRET))
     return { error: c.json({ error_code: "business_role_blueprint_stale_or_unsigned" }, 409) };
   if (source.conformanceCertificate.issuerTenantId !== tenantId) {
     if (!installed.listing_id) return { error: c.json({ error_code: "template_license_required" }, 402) };

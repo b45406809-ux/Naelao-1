@@ -1,9 +1,20 @@
-import type { SpaceBlueprint } from "@naelao/agent-sdk";
-import type { ConformanceCertificate } from "@naelao/security";
+import { BUILT_IN_SPACE_TEMPLATES, type SpaceBlueprint } from "@naelao/agent-sdk";
+import { verifyArtifactCertificate, type ConformanceCertificate } from "@naelao/security";
 
 export interface CertifiedBlueprintEnvelope {
   blueprint: SpaceBlueprint;
   conformanceCertificate: ConformanceCertificate;
+  /** Ships with Naelao: trusted as our own code, with no conformance receipt and no license. */
+  builtIn?: true;
+}
+
+export function builtInTemplate(env: { REFERENCE_TEMPLATES_ENABLED?: string }, blueprintId: string): SpaceBlueprint | undefined {
+  return env.REFERENCE_TEMPLATES_ENABLED === "true" ? BUILT_IN_SPACE_TEMPLATES.find((item) => item.id === blueprintId) : undefined;
+}
+
+/** A published artifact needs its state-delta receipt; a built-in one is the code we deployed. */
+export async function trustedBlueprintSource(value: CertifiedBlueprintEnvelope, artifact: unknown, secret: string): Promise<boolean> {
+  return value.builtIn === true || verifyArtifactCertificate(artifact, value.conformanceCertificate, secret, "state-delta");
 }
 
 /**
@@ -12,7 +23,7 @@ export interface CertifiedBlueprintEnvelope {
  * issuer and the marketplace fork bytes before allowing activation.
  */
 export async function loadCertifiedBlueprint(
-  env: { PLATFORM_DB: D1Database; SCRIPTS_R2?: R2Bucket },
+  env: { PLATFORM_DB: D1Database; SCRIPTS_R2?: R2Bucket; REFERENCE_TEMPLATES_ENABLED?: string },
   tenantId: string,
   blueprintId: string,
 ): Promise<CertifiedBlueprintEnvelope | null> {
@@ -20,6 +31,10 @@ export async function loadCertifiedBlueprint(
       !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(blueprintId) || blueprintId.includes("..")) {
     return null;
   }
+  // Before storage, so no stored object can stand in for a built-in id.
+  const shipped = builtInTemplate(env, blueprintId);
+  if (shipped) return { blueprint: JSON.parse(JSON.stringify(shipped)) as SpaceBlueprint, builtIn: true,
+    conformanceCertificate: { issuerTenantId: tenantId, signature: "" } as ConformanceCertificate };
   if (env.SCRIPTS_R2) {
     for (const key of [`blueprints/${tenantId}/${blueprintId}.json`, `blueprints/${blueprintId}.json`]) {
       const object = await env.SCRIPTS_R2.get(key);

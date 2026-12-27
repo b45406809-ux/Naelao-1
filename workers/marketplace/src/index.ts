@@ -1,4 +1,5 @@
 import { validateMarketplacePricing, type MarketplacePricingModel } from "@naelao/billing-core";
+import { builtInListings } from "./built-in-templates.js";
 import { executionProfileCreditsPerHour, isExecutionProfileName, minimumPlanForExecutionProfile } from "@naelao/entitlements";
 import { errorResponse, mintInternalToken, parseBoundedInteger, requestId, requireInternalHmac, readBoundedRequestText, RequestBodyTooLargeError, signInternalRequest } from "@naelao/http";
 import { verifyArtifactCertificate, type ConformanceCertificate } from "@naelao/security";
@@ -6,6 +7,7 @@ import { Hono } from "hono";
 import { buildListingSearch } from "./listing-search.js";
 
 interface Env {
+  REFERENCE_TEMPLATES_ENABLED?: string;
   ENVIRONMENT: string;
   PLATFORM_SECRET: string;
   PLATFORM_DB: D1Database;
@@ -162,13 +164,15 @@ app.get("/v1/marketplace", async (c) => {
   const category = c.req.query("category") ?? undefined;
   const sortParam = c.req.query("sort");
   const search = q ? buildListingSearch({ q, ...(category ? { category } : {}), ...(sortParam ? { sort: sortParam } : {}), limit, offset }) : null;
+  // Built-in templates have no listing row. Only a caller that can install them asks, on the first page.
+  const shipped = c.env.REFERENCE_TEMPLATES_ENABLED === "true" && c.req.query("built_in") === "1" && offset === 0 ? builtInListings(q, category) : [];
   if (q && !search) return c.json({ data: [], meta: { total: 0, page, per_page: limit } });
   if (search) {
     const [rows, count] = await Promise.all([
       c.env.PLATFORM_DB.prepare(search.listSql).bind(...search.listValues).all<Listing>(),
       c.env.PLATFORM_DB.prepare(search.countSql).bind(...search.countValues).first<{ total: number }>(),
     ]);
-    return c.json({ data: rows.results.map(publicListing), meta: { total: count?.total ?? 0, page, per_page: limit } });
+    return c.json({ data: [...shipped, ...rows.results.map(publicListing)], meta: { total: (count?.total ?? 0) + shipped.length, page, per_page: limit } });
   }
   const clauses = ["status = 'published'"]; const values: unknown[] = [];
   if (category) { clauses.push("category = ?"); values.push(category); }
@@ -178,7 +182,7 @@ app.get("/v1/marketplace", async (c) => {
     c.env.PLATFORM_DB.prepare(`SELECT * FROM marketplace_listings WHERE ${where} ORDER BY ${sort}, id LIMIT ? OFFSET ?`).bind(...values, limit, offset).all<Listing>(),
     c.env.PLATFORM_DB.prepare(`SELECT COUNT(*) AS total FROM marketplace_listings WHERE ${where}`).bind(...values).first<{ total: number }>(),
   ]);
-  return c.json({ data: rows.results.map(publicListing), meta: { total: count?.total ?? 0, page, per_page: limit } });
+  return c.json({ data: [...shipped, ...rows.results.map(publicListing)], meta: { total: (count?.total ?? 0) + shipped.length, page, per_page: limit } });
 });
 app.get("/v1/marketplace/:id", async (c) => {
   const row = await c.env.PLATFORM_DB.prepare("SELECT * FROM marketplace_listings WHERE id = ? AND status = 'published'").bind(c.req.param("id")).first<Listing>();

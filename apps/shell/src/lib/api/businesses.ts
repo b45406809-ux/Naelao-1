@@ -59,6 +59,8 @@ export interface SpaceTemplateListing {
   author_name: string;
   price_cents: number;
   pricing_model: string;
+  /** Ships with Naelao: installed without a marketplace license. */
+  builtin?: boolean;
   /** Marketplace-declared features whose availability can depend on the Space plan. */
   planGatedFeatures?: string[];
   requirements?: {
@@ -75,7 +77,7 @@ export async function listSpaceTemplates(session: SessionCredentials): Promise<S
   const pageSize = 100;
   const templates = new Map<string, SpaceTemplateListing>();
   for (let page = 1; page <= 1_001; page++) {
-    const query = new URLSearchParams({ per_page: String(pageSize), page: String(page), sort: "newest" });
+    const query = new URLSearchParams({ per_page: String(pageSize), page: String(page), sort: "newest", built_in: "1" });
     const result = await apiFetch<{ data?: SpaceTemplateListing[]; meta?: { total?: number } }>(`/v1/marketplace?${query}`, {
       session, cache: "no-store",
     });
