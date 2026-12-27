@@ -748,31 +748,31 @@ function TasksPanel({ spaceId, session, sessionId, agentId, lastRunId, projectId
     void tick();
     return () => { active = false; if (timer) clearTimeout(timer); };
   }, [refresh]);
-  return <section aria-label="Durable tasks">
-    <div className="tp-section">{projectId && !sessionId ? "Bot activity" : "Conversation tasks"}</div>
-    <p className="workspace-tab-empty">{projectId && !sessionId ? "Most recent background tasks in this bot. Bot owners and Space admins can stop a running task here; open a task’s conversation to review it or answer approvals if you have access there." : "Background work remains available after leaving this page. Status refreshes every five seconds."}</p>
-    {loading && <p className="workspace-tab-empty">Loading task history…</p>}
-    {error && <p role="status" className="workspace-tab-empty">{error}</p>}
-    {!loading && !error && tasks.length === 0 && <p className="workspace-tab-empty">No durable tasks for this {projectId && !sessionId ? "project" : "conversation"} yet.</p>}
-    {tasks.map(task => <article className="settings-block" style={{ padding: 12, marginTop: 8 }} key={task.task_id}>
+  return <section aria-label="Durable tasks" className="lp-pk">
+    <h3 className="lp-pk-title">{projectId && !sessionId ? "Bot activity" : "Conversation tasks"}</h3>
+    <p className="lp-pk-note">{projectId && !sessionId ? "Most recent background tasks in this bot. Bot owners and Space admins can stop a running task here; open a task’s conversation to review it or answer approvals if you have access there." : "Background work remains available after leaving this page. Status refreshes every five seconds."}</p>
+    {loading && <p className="lp-pk-note">Loading task history…</p>}
+    {error && <p role="status" className="lp-pk-note">{error}</p>}
+    {!loading && !error && tasks.length === 0 && <p className="lp-pk-note">No durable tasks for this {projectId && !sessionId ? "project" : "conversation"} yet.</p>}
+    {tasks.map(task => <article className="lp-pk-form" key={task.task_id}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
         <strong>{task.status === "awaiting_approval" ? "Waiting for approval" : task.status.replaceAll("_", " ")}</strong>
         <code style={{ fontSize: 10 }}>{task.task_id.slice(0, 12)}</code>
       </div>
-      {projectId && !sessionId && <p style={{ color: "var(--text3)", fontSize: 11 }}>Conversation: <Link href={`/p/${product.slug}/sessions/${encodeURIComponent(task.session_id)}`}>{task.session_id.slice(0, 24)}</Link></p>}
-      <p style={{ color: "var(--text3)", fontSize: 11 }}>Started {formatTaskStartTime(task.created_at)}{typeof task.elapsed_ms === "number" && Number.isFinite(task.elapsed_ms) && task.elapsed_ms >= 0 ? ` · Elapsed ${formatElapsedTime(task.elapsed_ms)} (includes approval waits)` : ""}</p>
-      {task.recovery?.state === "checkpoint_available" && task.recovery.checkpoint && <p role="status" style={{ color: task.recovery.checkpoint.stale ? "var(--text3)" : "var(--accent)", fontSize: 11 }}>
+      {projectId && !sessionId && <p className="lp-pk-note">Conversation: <Link href={`/p/${product.slug}/sessions/${encodeURIComponent(task.session_id)}`}>{task.session_id.slice(0, 24)}</Link></p>}
+      <p className="lp-pk-note">Started {formatTaskStartTime(task.created_at)}{typeof task.elapsed_ms === "number" && Number.isFinite(task.elapsed_ms) && task.elapsed_ms >= 0 ? ` · Elapsed ${formatElapsedTime(task.elapsed_ms)} (includes approval waits)` : ""}</p>
+      {task.recovery?.state === "checkpoint_available" && task.recovery.checkpoint && <p role="status" className="lp-pk-note">
         Last durable step: {task.recovery.checkpoint.step_name} · checkpoint {task.recovery.checkpoint.sequence} · {new Date(task.recovery.checkpoint.recorded_at).toLocaleString()}
         {task.recovery.checkpoint.stale ? " · workflow advanced after this checkpoint; later work may be unsaved" : ""}. Unsaved process memory cannot be recovered.
       </p>}
-      {task.recovery && task.recovery.state !== "checkpoint_available" && <p role="status" style={{ color: "var(--text3)", fontSize: 11 }}>
+      {task.recovery && task.recovery.state !== "checkpoint_available" && <p role="status" className="lp-pk-note">
         {task.recovery.state === "no_durable_checkpoint" ? "No durable step checkpoint is available." : task.recovery.state === "journal_unavailable" ? "Durable recovery status is unavailable." : "Durable recovery scope could not be verified."} Unsaved process memory cannot be recovered.
       </p>}
       {!task.error && <p style={{ overflowWrap: "anywhere" }}>{taskProgressHint(task.status) ?? taskOutcomePreview(task)}</p>}
-      {task.error && <p role="alert" style={{ color: "var(--danger, #dc2626)", overflowWrap: "anywhere" }}>{task.error.slice(0, 400)}</p>}
+      {task.error && <p role="alert" className="lp-pk-note danger">{task.error.slice(0, 400)}</p>}
       {task.coordination_summary && <details style={{ marginTop: 8 }}>
         <summary style={{ cursor: "pointer", color: "var(--text2)" }}>Worker coordination · {task.coordination_summary.graph_count} graphs · {task.coordination_summary.task_count} steps</summary>
-        <p style={{ color: "var(--text3)", fontSize: 11 }}>Aggregate status only. Worker instructions, results and messages remain in the task conversation.</p>
+        <p className="lp-pk-note">Aggregate status only. Worker instructions, results and messages remain in the task conversation.</p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, fontSize: 11 }}>
           {Object.entries(task.coordination_summary.statuses).map(([status, count]) => count > 0 && <span key={status}>{status.replaceAll("_", " ")}: {count}</span>)}
           {task.coordination_summary.escalation_count > 0 && <span>Escalations: {task.coordination_summary.escalation_count}</span>}
@@ -785,7 +785,7 @@ function TasksPanel({ spaceId, session, sessionId, agentId, lastRunId, projectId
           {(task.coordination_summary.dispatch_blocked_count ?? 0) > 0 && <span>Dispatch blocked: {task.coordination_summary.dispatch_blocked_count}</span>}
           {task.coordination_summary.decision_budget && <span>Decision budget: {task.coordination_summary.decision_budget.reserved_credits} reserved credits · {task.coordination_summary.decision_budget.settled_credits} settled credits · {task.coordination_summary.decision_budget.uncertain_calls} uncertain</span>}
         </div>
-        {(task.coordination_summary.runtime_workers ?? []).map((worker, index) => <div key={`${worker.graph_id ?? index}:${worker.task_id}`} style={{ display: "flex", flexWrap: "wrap", gap: 7, paddingTop: 5, fontSize: 11, color: "var(--text3)" }}>
+        {(task.coordination_summary.runtime_workers ?? []).map((worker, index) => <div key={`${worker.graph_id ?? index}:${worker.task_id}`} className="lp-pk-note">
           <code>{worker.graph_id ? `${worker.graph_id} · ` : ""}{worker.task_id.slice(0, 20)}</code><span>{worker.capability ?? "worker runtime"}</span><span>{worker.status.replaceAll("_", " ")}</span><span>Verification: {(worker.verification_status ?? "not_required").replaceAll("_", " ")}</span>
           {worker.status === "waiting" && worker.queue_position !== undefined && <span>Queue position {worker.queue_position}</span>}
           {worker.queue_wait_ms !== undefined && <span>Waited {formatElapsedTime(worker.queue_wait_ms)}</span>}
@@ -800,58 +800,58 @@ function TasksPanel({ spaceId, session, sessionId, agentId, lastRunId, projectId
       {projectId && taskCitations(task).length > 0 && <CitationBadges citations={taskCitations(task)} spaceId={spaceId} projectId={projectId} session={session} />}
       {taskHostActions(task).length > 0 && <details style={{ marginTop: 8 }}>
         <summary style={{ cursor: "pointer", color: "var(--text2)" }}>Observed tool calls ({taskHostActions(task).length})</summary>
-        <p style={{ color: "var(--text3)", fontSize: 11 }}>These records report whether Naelao&apos;s tool call succeeded. They do not independently confirm that an external service committed the change.</p>
+        <p className="lp-pk-note">These records report whether Naelao&apos;s tool call succeeded. They do not independently confirm that an external service committed the change.</p>
         {taskHostActions(task).map(action => <div key={`${action.sequence}:${action.tool_name}`} style={{ display: "flex", gap: 8, justifyContent: "space-between", padding: "4px 0", fontSize: 11, overflowWrap: "anywhere" }}>
-          <code>{action.tool_name}</code><span style={{ color: action.call_status === "succeeded" ? "var(--accent)" : "var(--danger, #dc2626)" }}>{action.call_status === "succeeded" ? "Tool call succeeded" : "Tool call failed"}{action.duration_ms !== undefined ? ` · ${action.duration_ms} ms` : ""}</span>
+          <code>{action.tool_name}</code><span className="lp-pk-note danger">{action.call_status === "succeeded" ? "Tool call succeeded" : "Tool call failed"}{action.duration_ms !== undefined ? ` · ${action.duration_ms} ms` : ""}</span>
         </div>)}
       </details>}
       {sessionId && taskPendingItems(task, "pending_approval").map(approval => <InlineApprovalCard key={approval.approval_id} spaceId={spaceId} approval={approval} session={session} onResolved={() => void refresh()} />)}
       {sessionId && taskPendingItems(task, "deferred_approvals").map(approval => <InlineApprovalCard key={approval.approval_id} spaceId={spaceId} approval={approval} session={session} onResolved={() => void refresh()} />)}
       {sessionId && taskPendingItems(task, "pending_question").map(question => <InlineQuestionCard key={question.approval_id} spaceId={spaceId} question={question} session={session} onAnswered={() => void refresh()} />)}
-      <small style={{ color: "var(--text3)" }}>Task record expires {task.expires_at}</small>
+      <small className="lp-pk-note">Task record expires {task.expires_at}</small>
     </article>)}
-    {nextCursor && <button type="button" className="btn btn-ghost btn-sm" onClick={() => void loadMore()} disabled={loadingMore} style={{ marginTop: 8 }}>{loadingMore ? "Loading…" : "Load older tasks"}</button>}
-    <div className="tp-section" style={{ marginTop: 14 }}>Delegated workers</div>
-    {workerError ? <p role="status" className="workspace-tab-empty">Worker activity could not be loaded.</p> : workers.length === 0 ? <p className="workspace-tab-empty">No delegated workers for this conversation.</p> : workers.map(worker => <article className="settings-block" style={{ padding: 12, marginTop: 8 }} key={worker.id}>
+    {nextCursor && <button type="button" className="lp-pk-btn" onClick={() => void loadMore()} disabled={loadingMore} style={{ marginTop: 8 }}>{loadingMore ? "Loading…" : "Load older tasks"}</button>}
+    <h3 className="lp-pk-title">Delegated workers</h3>
+    {workerError ? <p role="status" className="lp-pk-note">Worker activity could not be loaded.</p> : workers.length === 0 ? <p className="lp-pk-note">No delegated workers for this conversation.</p> : workers.map(worker => <article className="lp-pk-form" key={worker.id}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
         <strong style={{ overflowWrap: "anywhere" }}>{worker.goal.slice(0, 240)}</strong>
         <span>{workerActivityLabel(worker.status)}</span>
       </div>
-      {worker.progress_note && <p style={{ color: "var(--text3)", overflowWrap: "anywhere" }}>{worker.progress_note.slice(0, 400)}</p>}
-      {worker.error && <p role="alert" style={{ color: "var(--danger, #dc2626)", overflowWrap: "anywhere" }}>{worker.error.slice(0, 400)}</p>}
+      {worker.progress_note && <p className="lp-pk-note">{worker.progress_note.slice(0, 400)}</p>}
+      {worker.error && <p role="alert" className="lp-pk-note danger">{worker.error.slice(0, 400)}</p>}
       {worker.result && <WorkerResultView result={worker.result} maxOutput={4_000} resolution={{ spaceId, session, sessionId, agentId, projectId,
         workerId: worker.id, onResolved: () => void refresh() }} />}
     </article>)}
-    {goalError && <p role="status" className="workspace-tab-empty">Task graph and worker messages could not be loaded.</p>}
-    {goals.map(goal => <details key={goal.id} className="settings-block" style={{ padding: 12, marginTop: 8 }}>
+    {goalError && <p role="status" className="lp-pk-note">Task graph and worker messages could not be loaded.</p>}
+    {goals.map(goal => <details key={goal.id} className="lp-pk-form">
       <summary style={{ cursor: "pointer", fontWeight: 600 }}>Task graph · {goal.tasks.length} tasks</summary>
-      {goal.routing && <div role="status" style={{ color: "var(--text3)", fontSize: 11, paddingTop: 4 }}>Selected topology: {goal.routing.mode.replaceAll("_", " ")} · concurrency {goal.routing.selectedConcurrency} of host limit {goal.routing.hostConcurrencyCeiling}{goal.routing.adjustmentReason ? ` · adaptive ${goal.routing.adjustmentReason.replaceAll("_", " ")}` : ""}</div>}
-      {goal.decisionChangeCandidates?.map((candidate, index) => <div key={`${candidate.decision.id}:${candidate.decision.revision}:${index}`} role="status" style={{ border: "1px solid var(--border, #64748b44)", borderRadius: 6, padding: 7, marginTop: 6, color: "var(--text3)", fontSize: 11 }}>
+      {goal.routing && <div role="status" className="lp-pk-note">Selected topology: {goal.routing.mode.replaceAll("_", " ")} · concurrency {goal.routing.selectedConcurrency} of host limit {goal.routing.hostConcurrencyCeiling}{goal.routing.adjustmentReason ? ` · adaptive ${goal.routing.adjustmentReason.replaceAll("_", " ")}` : ""}</div>}
+      {goal.decisionChangeCandidates?.map((candidate, index) => <div key={`${candidate.decision.id}:${candidate.decision.revision}:${index}`} role="status" className="lp-pk-note">
         Review candidate: separate workers report changes to distinct files under Project decision {candidate.decision.id.slice(0, 48)} · revision {candidate.decision.revision}. This is an untrusted path-based signal, not proof of a semantic conflict or permission to publish. Review both branches and the current decision before integration.
         {candidate.tasks.map(task => <div key={task.id} style={{ paddingTop: 3 }}>{task.id}: {task.reportedPaths.join(", ")}</div>)}
       </div>)}
       {goal.tasks.map(task => <div key={task.id} style={{ padding: "6px 0", overflowWrap: "anywhere" }}>
         <strong>{task.title.slice(0, 240)}</strong> · {workerActivityLabel(task.status)}
-        {(task.assigned_role || task.budget_tokens !== undefined) && <div style={{ color: "var(--text3)", fontSize: 11 }}>Worker plan: {task.assigned_role ? `${task.assigned_role.slice(0, 80)} role` : "worker"}{task.budget_tokens !== undefined ? ` · up to ${task.budget_tokens.toLocaleString()} output tokens` : ""}{task.runtime_capability ? ` · ${task.runtime_capability.slice(0, 64)} runtime recommendation` : ""}</div>}
-        {task.redundancy_group && <div style={{ color: "var(--text3)", fontSize: 11 }}>Alternative investigation group: {task.redundancy_group}</div>}
-        {task.cancellation && <div role="status" style={{ color: "var(--text3)", fontSize: 11 }}>{goalCancellationLabel(task.cancellation.status)}. {task.cancellation.effects === "unknown" ? "Effects may already have committed; cancellation does not reverse them." : "No worker dispatch was recorded."}{task.cancellation.reason ? ` ${task.cancellation.reason}` : ""}{task.late_result_available ? " A late worker result was retained." : ""}</div>}
-        {task.acceptance_criteria?.length ? <div style={{ color: "var(--text3)", fontSize: 11 }}>Acceptance: {task.acceptance_criteria.map(item => item.slice(0, 240)).join(" · ")}</div> : null}
+        {(task.assigned_role || task.budget_tokens !== undefined) && <div className="lp-pk-note">Worker plan: {task.assigned_role ? `${task.assigned_role.slice(0, 80)} role` : "worker"}{task.budget_tokens !== undefined ? ` · up to ${task.budget_tokens.toLocaleString()} output tokens` : ""}{task.runtime_capability ? ` · ${task.runtime_capability.slice(0, 64)} runtime recommendation` : ""}</div>}
+        {task.redundancy_group && <div className="lp-pk-note">Alternative investigation group: {task.redundancy_group}</div>}
+        {task.cancellation && <div role="status" className="lp-pk-note">{goalCancellationLabel(task.cancellation.status)}. {task.cancellation.effects === "unknown" ? "Effects may already have committed; cancellation does not reverse them." : "No worker dispatch was recorded."}{task.cancellation.reason ? ` ${task.cancellation.reason}` : ""}{task.late_result_available ? " A late worker result was retained." : ""}</div>}
+        {task.acceptance_criteria?.length ? <div className="lp-pk-note">Acceptance: {task.acceptance_criteria.map(item => item.slice(0, 240)).join(" · ")}</div> : null}
         {task.decision_review_reason
           ? <GoalDecisionHoldNotice reason={task.decision_review_reason} decisionRefs={task.decision_refs} projectId={projectId} productSlug={product.slug} />
-          : task.decision_refs?.length ? <div style={{ color: "var(--text3)", fontSize: 11 }}>Project decisions: {task.decision_refs.map(ref => `${ref.id.slice(0, 48)} · revision ${ref.revision}`).join("; ")}</div> : null}
-        {task.dispatch && <div style={{ color: "var(--text3)", fontSize: 11 }}>Worker dispatch: {task.dispatch.status.replaceAll("_", " ")}{task.dispatch.attempt ? ` · attempt ${task.dispatch.attempt}` : ""}</div>}
-        <div style={{ color: "var(--text3)", fontSize: 11 }}>Verification: {task.verification?.outcome ?? (goal.verificationRequired ? "pending" : "not required")}{task.verification?.reason ? ` · ${task.verification.reason}` : ""}</div>
+          : task.decision_refs?.length ? <div className="lp-pk-note">Project decisions: {task.decision_refs.map(ref => `${ref.id.slice(0, 48)} · revision ${ref.revision}`).join("; ")}</div> : null}
+        {task.dispatch && <div className="lp-pk-note">Worker dispatch: {task.dispatch.status.replaceAll("_", " ")}{task.dispatch.attempt ? ` · attempt ${task.dispatch.attempt}` : ""}</div>}
+        <div className="lp-pk-note">Verification: {task.verification?.outcome ?? (goal.verificationRequired ? "pending" : "not required")}{task.verification?.reason ? ` · ${task.verification.reason}` : ""}</div>
         {task.workspaceLineage && <GoalWorkspaceLineageView lineage={task.workspaceLineage} />}
-        {task.dependencies.length > 0 && <div style={{ color: "var(--text3)" }}>Depends on: {task.dependencies.map(id => id.slice(0, 100)).join(", ")}</div>}
-        {task.runtime && <div style={{ color: "var(--text3)", fontSize: 11 }}>Runtime: {task.runtime.capability ?? "worker execution"} · {task.runtime.status}{task.runtime.status === "waiting" && task.runtime.queuePosition !== undefined ? ` · queue position ${task.runtime.queuePosition}` : ""}{task.runtime.queueWaitMs !== undefined ? ` · waited ${formatElapsedTime(task.runtime.queueWaitMs)}` : ""}{task.runtime.executionMs !== undefined ? ` · ran ${formatElapsedTime(task.runtime.executionMs)}` : ""}</div>}
+        {task.dependencies.length > 0 && <div className="lp-pk-note">Depends on: {task.dependencies.map(id => id.slice(0, 100)).join(", ")}</div>}
+        {task.runtime && <div className="lp-pk-note">Runtime: {task.runtime.capability ?? "worker execution"} · {task.runtime.status}{task.runtime.status === "waiting" && task.runtime.queuePosition !== undefined ? ` · queue position ${task.runtime.queuePosition}` : ""}{task.runtime.queueWaitMs !== undefined ? ` · waited ${formatElapsedTime(task.runtime.queueWaitMs)}` : ""}{task.runtime.executionMs !== undefined ? ` · ran ${formatElapsedTime(task.runtime.executionMs)}` : ""}</div>}
         {goal.fixers[task.id] && <div>Fixer: {workerActivityLabel(goal.fixers[task.id]!.status)}</div>}
       </div>)}
-      {goal.escalations.slice(0, 30).map(item => <div key={item.taskId} style={{ color: "var(--danger, #dc2626)", paddingTop: 4 }}>{item.taskId.slice(0, 120)}: {item.nextAction.replaceAll("_", " ").slice(0, 160)}</div>)}
+      {goal.escalations.slice(0, 30).map(item => <div key={item.taskId} className="lp-pk-note danger">{item.taskId.slice(0, 120)}: {item.nextAction.replaceAll("_", " ").slice(0, 160)}</div>)}
       {goal.messages.length > 0 && <details style={{ marginTop: 8 }}><summary>Worker messages ({goal.messages.length})</summary>{goal.messages.slice(-50).map(message => {
         const replyTarget = message.replyTo ? goal.messages.find(candidate => candidate.id === message.replyTo) : undefined;
         return <div key={`${message.sender}:${message.id}`} style={{ marginTop: 5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
           <strong>{message.kind.slice(0, 40)}</strong>: {message.text.slice(0, 1000)}
-          {message.replyTo && <div style={{ color: "var(--text3)", fontSize: 10 }}>↳ Reply to {replyTarget ? `${replyTarget.kind}: ${replyTarget.text.slice(0, 160)}` : message.replyTo}</div>}
+          {message.replyTo && <div className="lp-pk-note">↳ Reply to {replyTarget ? `${replyTarget.kind}: ${replyTarget.text.slice(0, 160)}` : message.replyTo}</div>}
         </div>;
       })}</details>}
     </details>)}
@@ -949,63 +949,41 @@ function ConfigPanel({
   const currentAutonomy = scoped ? presentAutonomyPolicy(agentPolicy) : presentAutonomyPolicy(spacePolicy);
 
   return (
-    <>
-      <div className="tp-section">{scoped ? "This Agent's Autonomy" : "Assistant Autonomy"}</div>
-      <div style={{ padding: "0 14px 8px" }}>
-        {!currentMode && !loadError && <div style={{ fontSize: 12, color: "var(--text3)" }}>Loading…</div>}
-        {currentMode && (
-          <div style={{ fontSize: 11.5, color: "var(--text3)", marginBottom: 8 }}>
-            {currentAutonomy.explanation}
-          </div>
-        )}
-        {currentMode && (
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {(["always_ask", "yolo"] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                className={mode === currentMode ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm"}
-                style={{ padding: "3px 8px", fontSize: 11 }}
-                disabled={saving || !canEdit || mode === currentMode}
-                onClick={() => void (scoped ? setAgentMode(mode) : setSpaceMode(mode))}
-              >
-                {mode === "always_ask" ? "Ask first" : "Run within limits"}
-              </button>
-            ))}
-          </div>
-        )}
-        {loadError && <div style={{ fontSize: 11.5, color: "#dc2626", marginTop: 6 }}>{loadError}</div>}
-      </div>
-      <div className="tp-section">Pre-approved actions</div>
-      <div style={{ padding: "0 14px 8px" }}>
-        <ApprovedActionsEditor
-          actions={actions}
-          canEdit={canEdit}
-          busy={saving}
-          catalogue={catalogue}
-          onAdd={(a) =>
-            void (scoped
-              ? updateAgentPolicy(spaceId, agentId!, session, { auto_approved_actions: [...actions, a] }).then(setAgentPolicy)
-              : updateAssistantPolicy(spaceId, session, { auto_approved_actions: [...actions, a] }).then(setSpacePolicy))
-          }
-          onRemove={(a) =>
-            void (scoped
-              ? updateAgentPolicy(spaceId, agentId!, session, { auto_approved_actions: actions.filter((x) => x !== a) }).then(setAgentPolicy)
-              : updateAssistantPolicy(spaceId, session, { auto_approved_actions: actions.filter((x) => x !== a) }).then(setSpacePolicy))
-          }
-        />
-      </div>
-      {!isChildSpace ? null : (
-        <div style={{ padding: "4px 14px 10px" }}>
-          <Link
-            href={scoped ? `/p/${product.slug}/agents/${encodeURIComponent(agentId!)}` : `/p/${product.slug}/dashboard/assistant`}
-            style={{ fontSize: 11.5, color: "var(--accent)", textDecoration: "none" }}
-          >
-            Full settings →
-          </Link>
+    <Panel title={scoped ? "This bot's autonomy" : "Assistant autonomy"}>
+      {!currentMode && !loadError && <PanelNote>Loading…</PanelNote>}
+      {currentMode && <PanelNote>{currentAutonomy.explanation}</PanelNote>}
+      {currentMode && (
+        <div className="lp-pk-actions">
+          {(["always_ask", "yolo"] as const).map((mode) => (
+            <PanelButton key={mode} tone={mode === currentMode ? "primary" : undefined} aria-pressed={mode === currentMode} disabled={saving || !canEdit || mode === currentMode}
+              onClick={() => void (scoped ? setAgentMode(mode) : setSpaceMode(mode))}>
+              {mode === "always_ask" ? "Ask first" : "Run within limits"}
+            </PanelButton>
+          ))}
         </div>
       )}
-    </>
+      {loadError && <PanelNote tone="danger" role="alert">{loadError}</PanelNote>}
+      <h3 className="lp-pk-title">Pre-approved actions</h3>
+      <ApprovedActionsEditor
+        actions={actions}
+        canEdit={canEdit}
+        busy={saving}
+        catalogue={catalogue}
+        onAdd={(a) =>
+          void (scoped
+            ? updateAgentPolicy(spaceId, agentId!, session, { auto_approved_actions: [...actions, a] }).then(setAgentPolicy)
+            : updateAssistantPolicy(spaceId, session, { auto_approved_actions: [...actions, a] }).then(setSpacePolicy))
+        }
+        onRemove={(a) =>
+          void (scoped
+            ? updateAgentPolicy(spaceId, agentId!, session, { auto_approved_actions: actions.filter((x) => x !== a) }).then(setAgentPolicy)
+            : updateAssistantPolicy(spaceId, session, { auto_approved_actions: actions.filter((x) => x !== a) }).then(setSpacePolicy))
+        }
+      />
+      {!isChildSpace ? null : (
+        <Link href={scoped ? `/p/${product.slug}/agents/${encodeURIComponent(agentId!)}` : `/p/${product.slug}/dashboard/assistant`}>Full settings →</Link>
+      )}
+    </Panel>
   );
 }
 
@@ -1670,93 +1648,35 @@ function LocalMachinePanel({
   }
 
   return (
-    <>
-      <div className="tp-section" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span>{projectId ? "Local Access — This Bot" : "Local Access — This Space"}</span>
-        {canEdit && !creating && (
-          <button type="button" className="btn btn-ghost btn-sm" style={{ fontSize: 10.5, padding: "2px 7px" }} onClick={() => setCreating(true)}>
-            + New
-          </button>
-        )}
-      </div>
-      <div style={{ padding: "0 10px 8px" }}>
-        <div style={{ fontSize: 11, color: "var(--text3)", padding: "2px 4px 8px", lineHeight: 1.5 }}>
-          What workers may read, write, or run on your connected local machine.
-          {projectId ? " This bot also inherits space-wide grants." : " These grants apply across the space."} Nothing is granted until you add it.
-        </div>
-        {creating && (
-          <div style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 8, marginBottom: 8 }}>
-            <select
-              value={grantType}
-              onChange={(e) => setGrantType(e.target.value as (typeof LOCAL_GRANT_TYPES)[number])}
-              style={{ width: "100%", marginBottom: 6, fontSize: 12 }}
-            >
-              {LOCAL_GRANT_TYPES.map((t) => (
-                <option key={t} value={t}>{t}</option>
-              ))}
+    <Panel title={projectId ? "Local folders · this bot" : "Local folders · this space"}
+      action={canEdit && !creating ? <PanelButton onClick={() => setCreating(true)}>+ New</PanelButton> : null}>
+      <PanelNote>What workers may read, write or run on your connected computer.{projectId ? " This bot also gets the space-wide ones." : " These apply across the space."} Nothing is allowed until you add it.</PanelNote>
+      {creating && (
+        <div className="lp-pk-form">
+          <label className="lp-pk-field">Allow
+            <select value={grantType} onChange={(e) => setGrantType(e.target.value as (typeof LOCAL_GRANT_TYPES)[number])}>
+              {LOCAL_GRANT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
-            {grantType === "exec" ? (
-              <input
-                type="text"
-                placeholder="npm test, git status (comma-separated)"
-                value={commandsText}
-                onChange={(e) => setCommandsText(e.target.value)}
-                style={{ width: "100%", marginBottom: 6, fontSize: 12 }}
-              />
-            ) : (
-              <input
-                type="text"
-                placeholder="/Users/you/projects/my-repo"
-                value={directory}
-                onChange={(e) => setDirectory(e.target.value)}
-                style={{ width: "100%", marginBottom: 6, fontSize: 12 }}
-              />
-            )}
-            {formError && <div style={{ fontSize: 11, color: "#dc2626", marginBottom: 6 }}>{formError}</div>}
-            <div style={{ display: "flex", gap: 6 }}>
-              <button type="button" className="btn btn-primary btn-sm" style={{ fontSize: 11 }} disabled={saving} onClick={() => void handleCreate()}>
-                {saving ? "Adding…" : "Add grant"}
-              </button>
-              <button type="button" className="btn btn-ghost btn-sm" style={{ fontSize: 11 }} onClick={() => { setCreating(false); setFormError(null); }}>
-                Cancel
-              </button>
-            </div>
+          </label>
+          {grantType === "exec" ? (
+            <label className="lp-pk-field">Commands (comma separated)<input type="text" placeholder="npm test, git status" value={commandsText} onChange={(e) => setCommandsText(e.target.value)} /></label>
+          ) : (
+            <label className="lp-pk-field">Folder<input type="text" placeholder="/Users/you/projects/my-repo" value={directory} onChange={(e) => setDirectory(e.target.value)} /></label>
+          )}
+          {formError && <PanelNote tone="danger" role="alert">{formError}</PanelNote>}
+          <div className="lp-pk-actions">
+            <PanelButton tone="primary" disabled={saving} onClick={() => void handleCreate()}>{saving ? "Adding…" : "Add"}</PanelButton>
+            <PanelButton onClick={() => { setCreating(false); setFormError(null); }}>Cancel</PanelButton>
           </div>
-        )}
-        {grants === null ? (
-          <div style={{ fontSize: 12, color: "var(--text3)", padding: "4px 4px" }}>Loading…</div>
-        ) : grants.length === 0 && !creating ? (
-          <div style={{ fontSize: 12, color: "var(--text3)", padding: "4px 4px" }}>No local access grants yet.</div>
-        ) : (
-          grants.map((g) => (
-            <div className="cron-item" key={g.id}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 2 }}>
-                <div style={{ fontSize: 12, fontWeight: 500, color: "var(--text)", textTransform: "capitalize" }}>{g.grant_type}</div>
-                <span className="badge badge-blue" style={{ fontSize: 9 }}>
-                  {g.project_id ? "This bot" : "Space-wide"}
-                </span>
-              </div>
-              <div style={{ fontSize: 11.5, color: "var(--text3)", fontFamily: "monospace", wordBreak: "break-all" }}>
-                {g.grant_type === "exec" ? g.commands.join(", ") : g.directory}
-              </div>
-              {canEdit && (
-                <div style={{ marginTop: 6 }}>
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-sm"
-                    style={{ fontSize: 10.5, padding: "2px 7px" }}
-                    disabled={busyId === g.id}
-                    onClick={() => void handleDelete(g)}
-                  >
-                    {confirmDeleteId === g.id ? "Confirm delete?" : "Delete"}
-                  </button>
-                </div>
-              )}
-            </div>
-          ))
-        )}
-      </div>
-    </>
+        </div>
+      )}
+      {grants === null ? <PanelNote>Loading…</PanelNote> : grants.length === 0 && !creating ? <PanelNote>Nothing is allowed yet.</PanelNote> : (
+        grants.map((g) => (
+          <PanelRow key={g.id} title={g.grant_type === "exec" ? g.commands.join(", ") : g.directory} meta={`${g.grant_type} · ${g.project_id ? "this bot" : "space-wide"}`}
+            end={canEdit ? <PanelButton tone="danger" disabled={busyId === g.id} onClick={() => void handleDelete(g)}>{confirmDeleteId === g.id ? "Confirm delete?" : "Delete"}</PanelButton> : null} />
+        ))
+      )}
+    </Panel>
   );
 }
 
@@ -1840,43 +1760,39 @@ function WorkersPanel({
     return rows;
   }, [configuredWorkers, projectId]);
   return (
-    <>
-      <div className="tp-section" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span>Workers</span>
-        <Link href={`/p/${product.slug}/agents`} className="tp-header-btn" aria-label="Manage workers" title="Manage workers">↗</Link>
+    <div className="lp-pk">
+      <div className="lp-pk-head">
+        <h3 className="lp-pk-title">Workers</h3>
+        <Link href={`/p/${product.slug}/agents`} className="lp-pk-btn" aria-label="Manage workers" title="Manage workers">↗</Link>
       </div>
       {failed ? (
         // Never report "none" for a request that failed — telling someone no agent ran when the
         // list merely didn't load is the kind of wrong answer that gets acted on.
-        <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>
-          Couldn&apos;t load sub-agent activity.
-        </div>
+        <PanelNote>Couldn&apos;t load sub-agent activity.</PanelNote>
       ) : subAgents === null ? (
-        <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>Loading…</div>
+        <PanelNote>Loading…</PanelNote>
       ) : subAgents.length === 0 ? (
-        <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>
-          No workers have run in this conversation.
-        </div>
+        <PanelNote>No workers have run in this conversation.</PanelNote>
       ) : (
-        <div style={{ padding: "0 10px 8px" }}>
+        <div className="lp-pk">
           {subAgents.map((sa) => (
             <details className="sub-agent-item" key={sa.id}>
               <summary style={{ cursor: "pointer", listStyle: "none", display: "flex", alignItems: "center", gap: 8 }}>
               <div className="ws-dot" style={sa.status === "completed" || sa.status === "done" ? { background: "#22c55e", animation: "none" } : undefined} />
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 12, fontWeight: 500, color: "var(--text)" }}>{sa.goal}</div>
-                <div style={{ fontSize: 11, color: "var(--text3)" }}>{workerActivityLabel(sa.status)}{sa.progress_note ? ` · ${sa.progress_note}` : ""}</div>
+                <div className="lp-pk-note">{workerActivityLabel(sa.status)}{sa.progress_note ? ` · ${sa.progress_note}` : ""}</div>
               </div>
               </summary>
-              <div style={{ margin: "7px 0 0 26px", fontSize: 11, color: "var(--text3)", lineHeight: 1.5 }}>
+              <div className="lp-pk-note">
                 <div>{workerActivityLabel(sa.status)}.</div>
-                {STOPPABLE_WORKER.has(sa.status) && <button type="button" className="tp-header-btn" aria-label={`Stop worker: ${sa.goal}`} style={{ marginTop: 4 }}
+                {STOPPABLE_WORKER.has(sa.status) && <button type="button" className="lp-pk-btn" aria-label={`Stop worker: ${sa.goal}`} style={{ marginTop: 4 }}
                   onClick={() => void stopSubAgent(spaceId, session, sa.id, { sessionId, agentId })
                     .then(() => setSubAgents((current) => current?.map((worker) => worker.id === sa.id ? { ...worker, status: "terminated" as typeof worker.status } : worker) ?? current))
                     .catch((error) => console.error("Failed to stop worker", error))}>Stop</button>}
                 {sa.status === "running" && <WorkerSteerForm goal={sa.goal} onSend={(message) => steerSubAgent(spaceId, session, sa.id, message, { sessionId, agentId })} />}
                 {sa.progress_note && <div style={{ marginTop: 3 }}>{sa.progress_note}</div>}
-                {sa.error && <div style={{ marginTop: 5, color: "#dc2626" }}>Error: {sa.error}</div>}
+                {sa.error && <div className="lp-pk-note danger">Error: {sa.error}</div>}
                 {sa.result && <WorkerResultView result={sa.result} maxOutput={8_000} resolution={{ spaceId, session, sessionId, agentId, projectId, workerId: sa.id }} />}
                 {(sa.tokens_used !== undefined || sa.budget_tokens !== undefined) && <div data-technical-detail="model_routing" style={{ marginTop: 3 }}>
                   {sa.tokens_used?.toLocaleString() ?? "0"} model tokens{sa.budget_tokens !== undefined ? ` of ${sa.budget_tokens.toLocaleString()} allocated` : ""}
@@ -1900,14 +1816,14 @@ function WorkersPanel({
               </div>
             </details>
           ))}
-          {workerUsage && <div style={{ margin: "4px 4px 0 26px", fontSize: 10, color: "var(--text3)" }}>Internal credits only; provider invoices may differ.</div>}
+          {workerUsage && <div className="lp-pk-note">Internal credits only; provider invoices may differ.</div>}
         </div>
       )}
       {goals.map(goal => (
         <details key={goal.id} style={{ margin: "0 12px 10px", fontSize: 11, color: "var(--text2)" }}>
           <summary style={{ cursor: "pointer", fontWeight: 600 }}>Task coordination ({goal.tasks.length} tasks)</summary>
-          {goal.routing && <div role="status" style={{ color: "var(--text3)", paddingTop: 4 }}>Selected topology: {goal.routing.mode.replaceAll("_", " ")} · concurrency {goal.routing.selectedConcurrency} of host limit {goal.routing.hostConcurrencyCeiling}{goal.routing.adjustmentReason ? ` · adaptive ${goal.routing.adjustmentReason.replaceAll("_", " ")}` : ""}</div>}
-          {goal.routing?.adjustments?.length ? <div style={{ color: "var(--text3)", paddingTop: 3 }}>Concurrency history: {goal.routing.adjustments.map((adjustment, index) => {
+          {goal.routing && <div role="status" className="lp-pk-note">Selected topology: {goal.routing.mode.replaceAll("_", " ")} · concurrency {goal.routing.selectedConcurrency} of host limit {goal.routing.hostConcurrencyCeiling}{goal.routing.adjustmentReason ? ` · adaptive ${goal.routing.adjustmentReason.replaceAll("_", " ")}` : ""}</div>}
+          {goal.routing?.adjustments?.length ? <div className="lp-pk-note">Concurrency history: {goal.routing.adjustments.map((adjustment, index) => {
             const change = adjustment.fromConcurrency === null ? `started at ${adjustment.toConcurrency}` : `${adjustment.fromConcurrency} → ${adjustment.toConcurrency}`;
             const taskTitle = adjustment.taskId ? goal.tasks.find(task => task.id === adjustment.taskId)?.title ?? adjustment.taskId : undefined;
             const evidence = taskTitle ? ` after ${taskTitle} (${adjustment.taskOutcome ?? "task outcome unavailable"}; verification ${adjustment.verificationOutcome ?? "unavailable"})` : "";
@@ -1931,29 +1847,22 @@ function WorkersPanel({
             {task.dependencies.length > 0 && <div>Depends on: {task.dependencies.join(", ")}</div>}
             {goal.fixers[task.id] && <div>Fixer: {workerActivityLabel(goal.fixers[task.id]!.status)}</div>}
           </div>)}
-          {goal.escalations.map(item => <div key={item.taskId} style={{ color: "#dc2626" }}>{item.taskId}: {item.nextAction.replaceAll("_", " ")}</div>)}
+          {goal.escalations.map(item => <div key={item.taskId} className="lp-pk-note danger">{item.taskId}: {item.nextAction.replaceAll("_", " ")}</div>)}
           {goal.messages.length > 0 && <details><summary>Worker messages ({goal.messages.length})</summary>{goal.messages.map(message => {
             const replyTarget = message.replyTo ? goal.messages.find(candidate => candidate.id === message.replyTo) : undefined;
             return <div key={`${message.sender}:${message.id}`} style={{ marginTop: 5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
               <strong>{message.kind}</strong>: {message.text}
-              {message.replyTo && <div style={{ color: "var(--text3)", fontSize: 10 }}>↳ Reply to {replyTarget ? `${replyTarget.kind}: ${replyTarget.text.slice(0, 160)}` : message.replyTo}</div>}
+              {message.replyTo && <div className="lp-pk-note">↳ Reply to {replyTarget ? `${replyTarget.kind}: ${replyTarget.text.slice(0, 160)}` : message.replyTo}</div>}
             </div>;
           })}</details>}
         </details>
       ))}
-      <div className="tp-section" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 4 }}>
-        <span>{projectId ? "Bot workers" : "Installed workers"}</span>
-        <span style={{ fontSize: 10, color: "var(--text3)" }}>{installed.length}</span>
+      <div className="lp-pk-head">
+        <h3 className="lp-pk-title">{projectId ? "Bot workers" : "Installed workers"}</h3>
+        <span className="lp-pk-meta">{installed.length}</span>
       </div>
-      <div style={{ padding: "0 14px 10px", display: "grid", gap: 6 }}>
-        {installed.length === 0 ? <div style={{ fontSize: 11, color: "var(--text3)" }}>No workers installed yet.</div> : installed.map((definition) => (
-          <div key={definition.id} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 11.5 }}>
-            <span className="ws-dot" style={{ background: "#22c55e", animation: "none" }} />
-            <span style={{ color: "var(--text2)", flex: 1 }}>{definition.name}</span>
-          </div>
-        ))}
-      </div>
-    </>
+      {installed.length === 0 ? <PanelNote>No workers installed yet.</PanelNote> : installed.map((definition) => <PanelRow key={definition.id} title={definition.name} />)}
+    </div>
   );
 }
 
@@ -2003,25 +1912,16 @@ function FileTreeView({
         const isDir = !!n.children;
         const isOpen = !collapsed.has(n.path);
         return (
-          <div key={n.path}>
-            <div
-              onClick={() => (isDir ? toggleDir(n.path) : openFile(n.path))}
-              style={{ display: "flex", alignItems: "center", gap: 5, padding: "3px 6px", paddingLeft: 6 + depth * 12, fontSize: 11.5, cursor: "pointer", color: "var(--text2)" }}
-            >
-              {isDir ? (
-                <span style={{ color: "var(--text3)", width: 10, display: "inline-block" }}>{isOpen ? "▾" : "▸"}</span>
-              ) : (
-                <span style={{ width: 10, display: "inline-block" }} />
-              )}
-              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {isDir ? "📁 " : "📄 "}{n.name}
-              </span>
-              {!isDir && <span style={{ color: "var(--text3)", fontSize: 9.5 }}>{opening === n.path ? "…" : formatBytes(n.size ?? 0)}</span>}
+          <React.Fragment key={n.path}>
+            <div style={{ marginLeft: depth * 12 }}>
+              <PanelRow title={isDir ? `${isOpen ? "▾" : "▸"} ${n.name}` : n.name} {...(isDir ? { open: isOpen } : {})}
+                onToggle={() => (isDir ? toggleDir(n.path) : openFile(n.path))}
+                end={isDir ? null : <span className="lp-pk-meta">{opening === n.path ? "…" : formatBytes(n.size ?? 0)}</span>} />
             </div>
             {isDir && isOpen && n.children && (
               <FileTreeView nodes={n.children} depth={depth + 1} collapsed={collapsed} toggleDir={toggleDir} openFile={openFile} opening={opening} />
             )}
-          </div>
+          </React.Fragment>
         );
       })}
     </>
@@ -2032,7 +1932,7 @@ function FilesPanel({ spaceId, projectId, session }: { spaceId: string; projectI
   const [files, setFiles] = React.useState<WorkspaceFile[] | null>(null);
   const [open, setOpen] = React.useState<WorkspaceFileContent | null>(null);
   const [opening, setOpening] = React.useState<string | null>(null);
-  const [view, setView] = React.useState<"list" | "grid" | "tree">("list");
+  const [view, setView] = React.useState<"list" | "tree">("list");
   const [collapsed, setCollapsed] = React.useState<Set<string>>(new Set());
   React.useEffect(() => {
     let cancelled = false;
@@ -2057,93 +1957,24 @@ function FilesPanel({ spaceId, projectId, session }: { spaceId: string; projectI
   }
 
   return (
-    <>
-      <div className="tp-section" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span>{projectId ? "Bot Workspace" : "Workspace"}</span>
-        {/* Step 6: switch between list, grid, and collapsible tree views. */}
-        <span style={{ display: "flex", gap: 2 }}>
-          {(["list", "grid", "tree"] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => setView(v)}
-              title={`${v} view`}
-              style={{
-                border: "none", background: view === v ? "var(--surface3, #e8e6e0)" : "transparent",
-                color: view === v ? "var(--text1)" : "var(--text3)", cursor: "pointer",
-                fontSize: 12, padding: "2px 5px", borderRadius: 4, lineHeight: 1,
-              }}
-            >
-              {v === "list" ? "☰" : v === "grid" ? "▦" : "🌲"}
-            </button>
-          ))}
-        </span>
-      </div>
-      {files === null ? (
-        <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>Loading…</div>
-      ) : files.length === 0 ? (
-        <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>No files yet.</div>
-      ) : view === "grid" ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(84px, 1fr))", gap: 6, padding: "4px 14px" }}>
-          {files.map((f) => {
-            const name = f.path.split("/").pop() ?? f.path;
-            return (
-              <button
-                key={f.path}
-                type="button"
-                onClick={() => openFile(f.path)}
-                title={f.path}
-                style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: "8px 4px", border: "1px solid var(--border)", borderRadius: 8, background: "transparent", cursor: "pointer", fontSize: 10.5, color: "var(--text2)" }}
-              >
-                <span style={{ fontSize: 20 }}>📄</span>
-                <span style={{ width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "center" }}>{name}</span>
-                <span style={{ color: "var(--text3)", fontSize: 9 }}>{opening === f.path ? "…" : formatBytes(f.size)}</span>
-              </button>
-            );
-          })}
-        </div>
-      ) : view === "tree" ? (
-        <div style={{ padding: "2px 8px 4px" }}>
-          <FileTreeView
-            nodes={buildFileTree(files)}
-            depth={0}
-            collapsed={collapsed}
-            toggleDir={(p) => setCollapsed((prev) => { const next = new Set(prev); if (next.has(p)) next.delete(p); else next.add(p); return next; })}
-            openFile={openFile}
-            opening={opening}
-          />
-        </div>
+    <Panel title={projectId ? "Bot files" : "Files"}
+      action={files?.length ? <PanelButton aria-pressed={view === "tree"} onClick={() => setView(view === "tree" ? "list" : "tree")}>{view === "tree" ? "Show as list" : "Show folders"}</PanelButton> : null}>
+      {files === null ? <PanelNote>Loading…</PanelNote> : files.length === 0 ? <PanelNote>No files yet.</PanelNote> : view === "tree" ? (
+        <FileTreeView nodes={buildFileTree(files)} depth={0} collapsed={collapsed}
+          toggleDir={(p) => setCollapsed((prev) => { const next = new Set(prev); if (next.has(p)) next.delete(p); else next.add(p); return next; })}
+          openFile={openFile} opening={opening} />
       ) : (
-        files.map((f) => (
-          <div
-            key={f.path}
-            onClick={() => openFile(f.path)}
-            style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 14px", fontSize: 11.5, cursor: "pointer" }}
-          >
-            <span style={{ color: "var(--text2)", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.path}</span>
-            <span style={{ color: "var(--text3)", fontSize: 10 }}>{opening === f.path ? "…" : formatBytes(f.size)}</span>
-          </div>
-        ))
+        files.map((f) => <PanelRow key={f.path} title={f.path} onToggle={() => void openFile(f.path)} end={<span className="lp-pk-meta">{opening === f.path ? "…" : formatBytes(f.size)}</span>} />)
       )}
       {open && (
-        <div style={{ margin: "8px 14px", padding: 10, border: "1px solid var(--border)", borderRadius: 8, background: "var(--surface2)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-            <strong style={{ fontSize: 11.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{open.path}</strong>
-            <button
-              type="button"
-              onClick={() => setOpen(null)}
-              style={{ border: "none", background: "none", color: "var(--text3)", cursor: "pointer", fontSize: 11 }}
-            >
-              Close
-            </button>
-          </div>
-          {/* Step 4: multi-format viewer (PDF, images, Word/Excel, text/html/markdown/csv).
-              AVOS plan step 6: this panel is always rendered alongside Chat.tsx, so click-to-
-              inspect on an HTML file is safe to turn on — see HtmlPreviewFrame's own header. */}
+        <div className="lp-pk-form">
+          <div className="lp-pk-head"><strong className="lp-pk-name">{open.path}</strong><PanelButton onClick={() => setOpen(null)}>Close</PanelButton></div>
+          {/* PDF, images, Word/Excel, text/html/markdown/csv. This panel always renders beside Chat,
+              so click-to-inspect on an HTML file is safe: see HtmlPreviewFrame's header. */}
           <FileViewer file={open} interactive />
         </div>
       )}
-    </>
+    </Panel>
   );
 }
 
@@ -2212,69 +2043,25 @@ function ArtifactsPanel({ spaceId, session }: { spaceId: string; session: Sessio
   }
 
   return (
-    <>
-      <div className="tp-section">Artifacts</div>
-      {items === null ? (
-        <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>Loading…</div>
-      ) : items.length === 0 ? (
-        <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>
-          None yet — a finished deliverable your agent publishes (a report, a rendered page) will show up here.
-        </div>
-      ) : (
+    <Panel title="Artifacts">
+      {items === null ? <PanelNote>Loading…</PanelNote> : items.length === 0 ? <PanelNote>Nothing yet. Reports and pages your bot publishes show up here.</PanelNote> : (
         items.map((a) => (
-          <div key={a.artifact_id} style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 14px", fontSize: 11.5 }}>
-            <span
-              onClick={() => openArtifact(a.artifact_id)}
-              style={{ color: "var(--text2)", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", cursor: "pointer" }}
-            >
-              {opening === a.artifact_id ? "…" : a.filename}
-            </span>
-            <span style={{ color: "var(--text3)", fontSize: 10 }}>{formatBytes(a.size)}</span>
-            <button
-              type="button"
-              onClick={() => handleDelete(a.artifact_id)}
-              disabled={deletingId === a.artifact_id}
-              style={{ border: "none", background: "none", color: "var(--text3)", cursor: "pointer", fontSize: 11, padding: 0 }}
-              title="Delete this artifact"
-            >
-              {deletingId === a.artifact_id ? "…" : "✕"}
-            </button>
-          </div>
+          <PanelRow key={a.artifact_id} title={opening === a.artifact_id ? "…" : a.filename} meta={formatBytes(a.size)} onToggle={() => void openArtifact(a.artifact_id)}
+            end={<PanelButton tone="danger" aria-label={`Delete ${a.filename}`} title="Delete this artifact" disabled={deletingId === a.artifact_id} onClick={() => void handleDelete(a.artifact_id)}>{deletingId === a.artifact_id ? "…" : "✕"}</PanelButton>} />
         ))
       )}
-      {nextCursor && (
-        <button type="button" onClick={loadMore} disabled={loadingMore} style={{ margin: "6px 14px", fontSize: 11 }}>
-          {loadingMore ? "Loading…" : "Load more artifacts"}
-        </button>
-      )}
+      {nextCursor && <PanelButton onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? "Loading…" : "Load more artifacts"}</PanelButton>}
       {open && (
-        <div style={{ margin: "8px 14px", padding: 10, border: "1px solid var(--border)", borderRadius: 8, background: "var(--surface2)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-            <strong style={{ fontSize: 11.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{open.filename}</strong>
-            <button
-              type="button"
-              onClick={() => setOpen(null)}
-              style={{ border: "none", background: "none", color: "var(--text3)", cursor: "pointer", fontSize: 11 }}
-            >
-              Close
-            </button>
-          </div>
-          {open.too_large ? (
-            <p style={{ color: "var(--text3)", fontSize: 11.5, margin: 0 }}>Too large to preview inline.</p>
-          ) : open.binary ? (
-            <p style={{ color: "var(--text3)", fontSize: 11.5, margin: 0 }}>Binary content ({open.content_type}) — preview isn't supported here yet.</p>
-          ) : open.content_type === "text/html" ? (
-            // AVOS plan step 6 — this panel is always rendered alongside Chat.tsx (it's one of the
-            // side-panel tabs), so its own "message" listener is guaranteed mounted; click-to-
-            // inspect is safe to turn on here (see HtmlPreviewFrame's own header for the sandbox
-            // reasoning).
-            <HtmlPreviewFrame html={open.content ?? ""} title={open.filename} interactive />
-          ) : (
-            <pre style={{ whiteSpace: "pre-wrap", fontSize: 11, maxHeight: 260, overflow: "auto", margin: 0 }}>{open.content ?? ""}</pre>
-          )}
+        <div className="lp-pk-form">
+          <div className="lp-pk-head"><strong className="lp-pk-name">{open.filename}</strong><PanelButton onClick={() => setOpen(null)}>Close</PanelButton></div>
+          {open.too_large ? <PanelNote>Too large to preview here.</PanelNote>
+            : open.binary ? <PanelNote>{open.content_type} files can&apos;t be previewed here yet.</PanelNote>
+            // Always rendered beside Chat, so click-to-inspect is safe: see HtmlPreviewFrame's header.
+            : open.content_type === "text/html" ? <HtmlPreviewFrame html={open.content ?? ""} title={open.filename} interactive />
+            : <pre className="lp-pk-pre">{open.content ?? ""}</pre>}
         </div>
       )}
-    </>
+    </Panel>
   );
 }
 
