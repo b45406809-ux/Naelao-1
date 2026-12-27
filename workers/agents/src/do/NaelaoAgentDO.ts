@@ -8074,7 +8074,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const runId = body.runId ?? `trigger:${crypto.randomUUID()}`;
     if (scheduledRunCreditCeiling !== undefined && body.sessionId) {
       const budgetGate = await this.checkSessionBudget(body.spaceId, body.tenantId ?? "", body.sessionId,
-        body.agentId, runId, scheduledRunCreditCeiling);
+        body.agentId, runId, scheduledRunCreditCeiling, body.projectId);
       if (!budgetGate.ok) return budgetGate.response;
     }
     if (body.projectId) {
@@ -12716,17 +12716,24 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (executivePresent.some(Boolean)) return;
       const approvalText = question ? `Your bot has a question: ${description}\n\nOpen Naelao to answer it.`
         : `Approval needed: agent '${agentId}' wants to ${actionName}. ${description}\n\nOpen Naelao Approvals to review. Approval id: ${approvalId}.`;
+      // D18.M2.2: a contact in their quiet hours gets the message when the window ends.
+      let heldForQuietHours = false;
       for (const contact of mobileContacts) {
         const decision=question?{actions:[],summary:""}:await issueApprovalDecisions(this.env as unknown as import("../index.js").AgentsEnv,tenantId,spaceId,approvalId,contact);
         const sent = await this.env.NOTIFICATIONS_WORKER.fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
           method: "POST",
           headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
-          body: JSON.stringify({ channel: contact.channel, space_id: spaceId, to: contact.contact_id, body: decision.summary?`${approvalText.slice(0,180)}\n${decision.summary}`:approvalText, ...(question?{}:{actions:decision.actions.length?decision.actions:[{id:`review:${approvalId}`,label:"Review approval"}]}), notification_id: `approval:${approvalId}:${contact.user_id}:${contact.channel}` }),
+          body: JSON.stringify({ channel: contact.channel, space_id: spaceId, to: contact.contact_id, body: decision.summary?`${approvalText.slice(0,180)}\n${decision.summary}`:approvalText, ...(question?{}:{actions:decision.actions.length?decision.actions:[{id:`review:${approvalId}`,label:"Review approval"}]}), notification_id: `approval:${approvalId}:${contact.user_id}:${contact.channel}`,
+            kind: "approval_requested", user_id: contact.user_id }),
         }), this.env.PLATFORM_SECRET));
-        const result = await sent.json<{ delivered?: boolean; outcome?: string }>().catch(() => ({} as { delivered?: boolean; outcome?: string }));
+        const result = await sent.json<{ delivered?: boolean; outcome?: string; reason?: string; deferred?: boolean }>()
+          .catch(() => ({} as { delivered?: boolean; outcome?: string; reason?: string; deferred?: boolean }));
         if (sent.ok && result.delivered === true && result.outcome === "provider_accepted") return;
         if (result.outcome === "attempt_ambiguous") return;
+        if (result.reason === "quiet_hours" && result.deferred === true) heldForQuietHours = true;
       }
+      // Email now would break the quiet hours that just held the message.
+      if (heldForQuietHours) return;
 
       // Keep email as the backstop when no verified mobile contact exists or mobile delivery
       // fails. Approval decisions remain behind the authenticated Naelao approvals UI.
@@ -13113,7 +13120,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // rather than a generic refusal, and the 80% warning fires through the same no-code
     // event_triggers machinery every other structural event already uses.
     if (sessionId && typeof sessionCreditCeiling === "number" && sessionCreditCeiling > 0 && this.env.SPACES_WORKER) {
-      const budgetGate = await this.checkSessionBudget(spaceId, tenantId, sessionId, agentId ?? "naelao-agent", runId ?? sessionId, sessionCreditCeiling);
+      const budgetGate = await this.checkSessionBudget(spaceId, tenantId, sessionId, agentId ?? "naelao-agent", runId ?? sessionId, sessionCreditCeiling, projectId);
       if (!budgetGate.ok) return { ok: false, response: budgetGate.response };
     }
 
@@ -13268,7 +13275,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * side-effect in this file.
    */
   private async checkSessionBudget(
-    spaceId: string, tenantId: string, sessionId: string, agentId: string, runId: string, ceiling: number
+    spaceId: string, tenantId: string, sessionId: string, agentId: string, runId: string, ceiling: number, projectId?: string
   ): Promise<{ ok: true } | { ok: false; response: Response }> {
     const spendRes = await this.env.SPACES_WORKER!.fetch(await signInternalRequest(new Request(
       `http://spaces-worker/internal/spaces/${spaceId}/session-spend/${sessionId}`,
@@ -13360,7 +13367,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }),
     }), this.env.PLATFORM_SECRET));
     const { approval_id } = await readBoundedResponseJson<{ approval_id: string }>(createResp, 2 * 1024 * 1024);
-    this.ctx.waitUntil(this.notifyApprovalRequested(spaceId, tenantId, agentId, approval_id, "session_budget_continue", `Session ${sessionId} reached its credit budget ceiling`));
+    this.ctx.waitUntil(this.notifyApprovalRequested(spaceId, tenantId, agentId, approval_id, "session_budget_continue", `Session ${sessionId} reached its credit budget ceiling`, undefined, projectId));
     return {
       ok: false,
       response: Response.json(
