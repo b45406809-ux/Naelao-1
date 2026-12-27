@@ -5,7 +5,9 @@
   "publisher": {
     "name": "Naelao",
     "url": "https://naelao.com",
-    "sameAs": ["https://whop.com/naelao-6f94"]
+    "sameAs": [
+      "https://whop.com/naelao-6f94"
+    ]
   },
   "store": "https://whop.com/naelao-6f94",
   "newsletter": {
@@ -24,5 +26,9 @@
     "Research": "Agents that gather, compare and summarise information.",
     "Coding": "Agents that write, test and ship software.",
     "Personal": "Everyday life: travel, money, health admin and home."
+  },
+  "verification": {
+    "google": "iYXv6drejW7M6YNR2nFvKUgwtcnZDb_AMwH3RGgaqbM",
+    "bing": ""
   }
 }

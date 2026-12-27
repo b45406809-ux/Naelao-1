@@ -160,6 +160,7 @@ function page({ path, title, description, body, jsonld = [], type = "website", n
 <link rel="canonical" href="${url(path)}">
 <meta property="og:type" content="${type}"><meta property="og:site_name" content="${esc(cfg.name)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${url(path)}">
 <meta name="twitter:card" content="summary">
+${cfg.verification?.google ? `<meta name="google-site-verification" content="${esc(cfg.verification.google)}">` : ""}${cfg.verification?.bing ? `<meta name="msvalidate.01" content="${esc(cfg.verification.bing)}">` : ""}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="alternate" type="application/rss+xml" title="${esc(cfg.name)}" href="/feed.xml">
 <link rel="alternate" type="application/feed+json" title="${esc(cfg.name)}" href="/feed.json">
