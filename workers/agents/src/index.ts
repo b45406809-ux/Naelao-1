@@ -96,6 +96,7 @@ import { agentTaskRecoverySummary } from "./workflows/agent-task-recovery-summar
 import type { DurableWorkflowIdentity } from "@naelao/agent-sdk";
 import { promoteSkill, inheritTemplateSkills } from "./script-engine/federation.js";
 import { verifyWebhookSignature, normalizeWebhook, webhookGoal } from "./connectors/webhook-normalizer.js";
+import { deliverWebhookOnce, WebhookNotAccepted } from "./connectors/webhook-dedupe.js";
 import {
   generatePkce,
   generateNonce,
@@ -8887,25 +8888,34 @@ app.post("/connectors/:platform/webhook/:spaceId", async (c) => {
 
   // Normalize + wake the space's agent (same path as cron/LS triggers).
   const normalized = normalizeWebhook(platform, connector.webhook, rawBody);
-  try {
-    const stub = await getAgentDOForSpace(c.env, space.tenant_id, spaceId, "naelao-agent", c.get("requestId"));
-    await stub.fetch(await upgradeInternalRequest(new Request("http://agent-do/script/run", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        goal: webhookGoal(normalized),
-        spaceId,
-        agentId: "naelao-agent",
-        tenantId: space.tenant_id,
-        sessionId: `webhook-${platform}-${Date.now()}`,
-        context: { trigger: "connector_webhook", platform, event_type: normalized.event_type, payload: normalized.payload },
-        model: wake.model,
-        ...(wake.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: wake.openRouterCapabilityEvidence } : {}),
-      }),
-    }), c.env.PLATFORM_SECRET));
-  } catch (err) {
-    console.error(`[connectors/webhook] wake failed platform=${platform} space=${spaceId}:`, (err as Error).message);
-  }
+  // A provider's retry of the same event must not wake the bot a second time.
+  const delivery = await deliverWebhookOnce(c.env.PLATFORM_DB, { tenantId: space.tenant_id, spaceId, platform, rawBody }, async () => {
+    try {
+      const stub = await getAgentDOForSpace(c.env, space.tenant_id, spaceId, "naelao-agent", c.get("requestId"));
+      const run = await stub.fetch(await upgradeInternalRequest(new Request("http://agent-do/script/run", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          goal: webhookGoal(normalized),
+          spaceId,
+          agentId: "naelao-agent",
+          tenantId: space.tenant_id,
+          sessionId: `webhook-${platform}-${Date.now()}`,
+          context: { trigger: "connector_webhook", platform, event_type: normalized.event_type, payload: normalized.payload },
+          model: wake.model,
+          ...(wake.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: wake.openRouterCapabilityEvidence } : {}),
+        }),
+      }), c.env.PLATFORM_SECRET));
+      // Not admitted at all, so nothing was done and a retry is safe.
+      if (run.status === 409 || run.status === 429 || run.status === 503) throw new WebhookNotAccepted(run.status);
+    } catch (err) {
+      console.error(`[connectors/webhook] wake failed platform=${platform} space=${spaceId}:`, (err as Error).message);
+      throw err;
+    }
+  });
+  if (delivery === "in_progress") return c.json({ error_code: "webhook_in_progress" }, 409);
+  if (delivery === "retry_later") return c.json({ error_code: "webhook_not_accepted" }, 503);
+  if (delivery === "duplicate") return c.json({ ok: true, platform, duplicate: true });
   return c.json({ ok: true, platform, event_type: normalized.event_type });
 });
 

@@ -47,6 +47,9 @@ export interface ConcurrencyDOEnv {
   UNIFIED_WORKSPACE_ENABLED?: string;
 }
 
+
+/** How long past its expiry a reclaimable slot is left alone, in case renewal only stalled. */
+const ABANDONED_SLOT_GRACE_MS = 60_000;
 export class ConcurrencyDO extends DurableObject<ConcurrencyDOEnv> {
   private initialized = false;
 
@@ -247,7 +250,7 @@ export class ConcurrencyDO extends DurableObject<ConcurrencyDOEnv> {
 
   /** FIFO admission primitive. Expired holders require reconciliation before the next grant. */
   private async resourceQueue(request: Request, action: string): Promise<Response> {
-    const body = await request.json<{ resource?: unknown; holder?: unknown; token?: unknown; priority?: unknown; capacity?: unknown }>().catch(() => ({} as { resource?: unknown; holder?: unknown; token?: unknown; priority?: unknown; capacity?: unknown }));
+    const body = await request.json<{ resource?: unknown; holder?: unknown; token?: unknown; priority?: unknown; capacity?: unknown; reclaim_expired?: unknown }>().catch(() => ({} as { resource?: unknown; holder?: unknown; token?: unknown; priority?: unknown; capacity?: unknown; reclaim_expired?: unknown }));
     if (typeof body.resource !== "string" || !/^[A-Za-z0-9._:/-]{1,256}$/.test(body.resource) ||
         typeof body.holder !== "string" || !/^[A-Za-z0-9._:-]{1,128}$/.test(body.holder)
         || body.capacity !== undefined && (!Number.isSafeInteger(body.capacity) || (body.capacity as number) < 1 || (body.capacity as number) > 25)) return Response.json({ error_code: "bad_request" }, { status: 400 });
@@ -261,6 +264,12 @@ export class ConcurrencyDO extends DurableObject<ConcurrencyDOEnv> {
       const activeLeases = state.activeLeases ?? (state.active ? [state.active] : []);
       delete state.active;
       state.activeLeases = activeLeases;
+      // A plain concurrency slot (no side effects to fence) whose worker stopped renewing is taken
+      // back, so a worker that died (a deploy is enough) cannot block its Space for good.
+      const reclaim = action === "request" && body.reclaim_expired === true;
+      if (reclaim) for (let index = activeLeases.length - 1; index >= 0; index--) {
+        if (activeLeases[index]!.expiresAt + ABANDONED_SLOT_GRACE_MS <= now) activeLeases.splice(index, 1);
+      }
       const requestedCapacity = action === "request" && typeof body.capacity === "number" ? body.capacity : state.capacity ?? 1;
       if (state.capacity === undefined) state.capacity = activeLeases.length ? 1 : requestedCapacity;
       else if (action === "request" && !activeLeases.length && !state.waiters.length) state.capacity = requestedCapacity;
@@ -304,7 +313,7 @@ export class ConcurrencyDO extends DurableObject<ConcurrencyDOEnv> {
       const active = activeLeases.find(item => item.holder === holder);
       if (active) return active.expiresAt > now ? { acquired: true, token: active.token, expiresAt: active.expiresAt } : { acquired: false, reconciliation_required: true };
       return { acquired: false, position: state.waiters.findIndex(item => item.holder === holder) + 1,
-        reconciliation_required: activeLeases.some(item => item.expiresAt <= now), active: activeLeases.length, capacity: state.capacity };
+        reconciliation_required: !reclaim && activeLeases.some(item => item.expiresAt <= now), active: activeLeases.length, capacity: state.capacity };
     });
     return Response.json(result);
   }
