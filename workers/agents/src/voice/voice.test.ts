@@ -21,7 +21,8 @@ describe("voice runtime", () => {
     }, { apiKey: "k", fetcher });
     await session.receiveAudio(new Uint8Array([4, 5]).buffer);
     expect(ai.transcribe).toHaveBeenCalledOnce();
-    expect(JSON.parse(((fetcher as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1] as RequestInit).body as string).model).toBe("z-ai/glm-5.3-flash");
+    // Without light thinking, 6 of 8 live replies came back empty at this limit.
+    expect(JSON.parse(((fetcher as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1] as RequestInit).body as string)).toMatchObject({ model: "z-ai/glm-5.3-flash", max_tokens: 120, reasoning: { effort: "low" } });
     expect(VOICE_LLM_MODEL).toBe("openrouter/z-ai/glm-5.3-flash");
     expect(ai.synthesize).toHaveBeenCalledWith("Certainly. What time works?", expect.anything());
     expect(transport.sendAudio).toHaveBeenCalledOnce();

@@ -246,9 +246,18 @@ const ROLE_RANK: Record<string, number> = { product_end_user: 0, viewer: 10, mem
 
 function effectiveRoleRank(c: { req: { header: (h: string) => string | undefined } }): number {
   const role = c.req.header("x-naelao-role") ?? "";
-  const rank = ROLE_RANK[role];
-  if (rank === undefined) throw unauthorized("Effective role is unavailable");
-  return rank;
+  if (!Object.hasOwn(ROLE_RANK, role)) throw unauthorized("Effective role is unavailable");
+  return ROLE_RANK[role]!;
+}
+
+/** The role a vector search filters by. Platform roles that are not document roles (a signed-in person always carries
+ *  `product_end_user`) use the rank already resolved for this search. SQL still filters every row by that rank. */
+function knowledgeSearchRole(role: string, roleRank: number): KnowledgeRole {
+  if (Object.hasOwn(KNOWLEDGE_ROLE_MASK, role)) return role as KnowledgeRole;
+  if (!Object.hasOwn(ROLE_RANK, role)) throw unauthorized("Invalid knowledge role");
+  if (roleRank >= 50) return "owner";
+  if (roleRank >= 40) return "admin";
+  return roleRank >= 20 ? "member" : "viewer";
 }
 
 /** Project authorization is deliberately independent from space ownership. The canonical
@@ -3577,8 +3586,7 @@ app.get("/spaces/:spaceId/kb/search", async (c) => {
       },
     },
     dense: async (_q, scoped) => timed("dense_search_ms", async () => {
-      const callerRole = (c.req.header("x-naelao-role") ?? "viewer") as KnowledgeRole;
-      if (!(callerRole in KNOWLEDGE_ROLE_MASK)) throw unauthorized("Invalid knowledge role");
+      const callerRole = knowledgeSearchRole(c.req.header("x-naelao-role") ?? "viewer", roleRank);
       const found = await searchPermissionedKnowledge(c.env.KB_VECTORS, queryEmbedding.embedding, {
         tenantId: scoped.tenantId, spaceId: scoped.spaceId,
         ...(projectId ? { projectId } : {}), userId, role: callerRole,

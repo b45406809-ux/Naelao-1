@@ -275,6 +275,9 @@ export function messagesToSummarize(
   return ctx.omittedMessages > 0 ? messages.slice(0, ctx.omittedMessages) : [];
 }
 
+/** Reply limit of one summary call. The model thinks inside this limit first: at 600, 12 of 17 replies were empty. */
+export const SUMMARY_MAX_TOKENS = 4_000;
+
 /** Build the summarisation prompt. Kept here so the wording is testable and lives next to the
  *  rules it has to satisfy. */
 export function buildSummaryPrompt(older: ConversationMessage[], existingSummary: string): string {

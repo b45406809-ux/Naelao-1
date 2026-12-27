@@ -322,3 +322,4 @@
 {"type": "settlement", "id": "w4-embeddings-2026-12-27", "date": "2026-12-27T08:10:00Z", "actual_usd": 0.013, "note": "1,043,841 tokens in the full run plus two short runs; estimate from token counts"}
 {"type": "reservation", "id": "w4-approval-wording-2026-12-27", "date": "2026-12-27T08:40:00Z", "max_usd": 0.03, "note": "D07.8.3 wording check, 10 GLM 5.3 Flash calls per run; plus staging template seed-fact chats"}
 {"type": "settlement", "id": "w4-approval-wording-2026-12-27", "date": "2026-12-27T09:00:00Z", "actual_usd": 0.0093, "note": "two runs: 0.0059, 0.0034; staging template chats settled separately"}
+{"type": "reservation", "id": "w4-summary-2026-12-27", "date": "2026-12-27T09:30:00Z", "max_usd": 0.15, "note": "D05.8.14 summary check: 20 synthetic 300-message chats, GLM 5.3 Flash"}

@@ -72,6 +72,7 @@ export class VoiceSession {
       system: `You are a telephone receptionist. Reply naturally in one or two short spoken sentences. Greeting: ${greeting}`,
       prompt,
       maxTokens: 120,
+      lightThinking: true,
       ...(this.llm.fetcher ? { fetcher: this.llm.fetcher } : {}),
     });
     if (ownGeneration !== this.generation) return utterance;

@@ -103,7 +103,8 @@ function summarizerFor(ctx: PrebuiltOpContext): JournalSummarizer | undefined {
       // hardcoded string), not the agent's reasoning model.
       model: UTILITY_MODEL,
       prompt,
-      maxTokens: 400,
+      // The model thinks inside this limit first; 400 left little or nothing for the text.
+      maxTokens: 4_000,
     });
     return out.text?.trim() || null;
   };

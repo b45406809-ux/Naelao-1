@@ -47,14 +47,14 @@ function bindings(owned: boolean, pendingDeletion = false, ftsFails = false, sea
   };
 }
 
-async function searchRequest(query: string, projectId?: string) {
+async function searchRequest(query: string, projectId?: string, role = "owner") {
   const token = await mintInternalToken("secret", "tenant-a");
   return new Request(`https://knowledge/spaces/space-b/kb/search?q=${encodeURIComponent(query)}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ""}`, {
     headers: {
       "x-naelao-tenant-id": "tenant-a",
       "x-naelao-internal-token": token,
       "x-naelao-user-id": "user-a",
-      "x-naelao-role": "owner",
+      "x-naelao-role": role,
     },
   });
 }
@@ -82,6 +82,24 @@ describe("knowledge search tenant and query bounds", () => {
     expect(response.status).toBe(404);
     expect(env.run).not.toHaveBeenCalled();
     expect(env.query).not.toHaveBeenCalled();
+  });
+
+  it.each([[50, "owner"], [40, "admin"], [30, "member"], [20, "member"], [10, "viewer"], [0, "viewer"]])(
+    "lets a signed-in person search with their own Project role (rank %i as %s)", async (rank, role) => {
+      const env = bindings(true, false, false, {}, rank);
+      const response = await worker.fetch!(await searchRequest("policy", "project-a", "product_end_user"), env as never, {} as ExecutionContext);
+      expect(response.status).toBe(200);
+      const filters = (env.query.mock.calls as unknown as Array<[number[], { filter: { allowed_roles?: { $in: string[] } } }]>).map(([, options]) => options.filter);
+      expect(filters.flatMap((filter) => filter.allowed_roles?.$in ?? [])).toEqual([role]);
+    });
+
+  it("treats a signed-in person as a viewer for Space-wide documents, and still refuses an unknown role", async () => {
+    const env = bindings(true);
+    expect((await worker.fetch!(await searchRequest("policy", undefined, "product_end_user"), env as never, {} as ExecutionContext)).status).toBe(200);
+    expect((env.query.mock.calls as unknown as Array<[number[], { filter: unknown }]>).map(([, o]) => o.filter)).toContainEqual(expect.objectContaining({ allowed_roles: { $in: ["viewer"] } }));
+    const refused = bindings(true);
+    expect((await worker.fetch!(await searchRequest("policy", undefined, "toString"), refused as never, {} as ExecutionContext)).status).toBe(401);
+    expect(refused.query).not.toHaveBeenCalled();
   });
 
   it("bypasses semantic and grounded cached answers while document deletion is pending", async () => {

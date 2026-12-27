@@ -231,6 +231,7 @@ import {
   conversationLimitsForWindow,
   messagesToSummarize,
   buildSummaryPrompt,
+  SUMMARY_MAX_TOKENS,
   planConversationCompaction,
   type ConversationContext,
   type ConversationLimits,
@@ -15997,7 +15998,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         apiKey: this.env.OPENROUTER_API_KEY,
         model: UTILITY_MODEL,
         prompt: buildSummaryPrompt(older, existingSummary),
-        maxTokens: 600,
+        maxTokens: SUMMARY_MAX_TOKENS,
       });
       const text = response.text.trim();
       return text || null;
