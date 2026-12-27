@@ -324,3 +324,10 @@ export function evaluateScheduledJobGate(
   }
   return { allow: true };
 }
+
+/** D09.M1.4 lint: a limit written only in the instruction is a wish; the structured rules enforce it. */
+const LIMIT_PHRASE = /\b(at most|no more than|not more than|never more than|maximum of|up to|budget)\b|[$€£]\s?\d/i;
+
+export function scheduledJobGoalWarnings(goal: string | null | undefined): string[] {
+  return goal && LIMIT_PHRASE.test(goal) ? ["limit_in_instruction_text"] : [];
+}

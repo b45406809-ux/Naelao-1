@@ -84,7 +84,7 @@ import { builtInTemplate, loadCertifiedBlueprint, trustedBlueprintSource } from 
 import { runStateDeltaFixture, validateStateDeltaSuite, type StateDeltaSuite, type StateDeltaFixture } from "./state-delta-conformance.js";
 import type { WorkerLoaderBinding } from "../../agents/src/script-engine/code-runner.js";
 import { registerGraduationRoutes } from "./routes/graduation.js";
-import { airGappedOnlyFromConfig, applyDurableObjectJurisdiction, certifyArtifact, evaluateBlueprintSecurity, sanitizeAndScrubBlueprint, verifyArtifactCertificate, type ConformanceSuite, type ConformanceCertificate } from "@naelao/security";
+import { scheduledJobGoalWarnings, airGappedOnlyFromConfig, applyDurableObjectJurisdiction, certifyArtifact, evaluateBlueprintSecurity, sanitizeAndScrubBlueprint, verifyArtifactCertificate, type ConformanceSuite, type ConformanceCertificate } from "@naelao/security";
 import { parseScheduledJobGrantConfig, parseScheduledJobRulesV1, validateScheduledJobGrantConfig } from "@naelao/security";
 import { decodeExtensionPublisherPublicKey, extensionPublisherKeyId, extensionPublisherSigningPayload, verifyExtensionPublisherRelease,
   DOGFOOD_EXTENSION_BY_ID, DOGFOOD_EXTENSION_CANVASES, digestExtensionManifest, instantiateBlueprint, validateBlueprintSetupMigrationCompatibility,
@@ -10244,6 +10244,7 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
     project_id: body.project_id, agent_id: body.agent_id ?? null, goal: body.goal ?? null,
     approved_actions: grantConfig.approvedActions, max_run_credits: grantConfig.maxRunCredits,
     enabled: body.enabled !== false, last_run_at: null, created_at: now, workflow_template_id: workflowTemplateId,
+    warnings: scheduledJobGoalWarnings(body.goal),
   }, 201);
 });
 

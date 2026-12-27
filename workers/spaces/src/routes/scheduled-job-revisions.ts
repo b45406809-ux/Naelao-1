@@ -15,7 +15,7 @@
 
 import { writeAudit } from "@naelao/security";
 import type { Context, Hono } from "hono";
-import { compareRules, parseScheduledJobRulesV1, type RevisionDirection, type ScheduledJobRulesV1 } from "@naelao/security";
+import { compareRules, parseScheduledJobRulesV1, scheduledJobGoalWarnings, type RevisionDirection, type ScheduledJobRulesV1 } from "@naelao/security";
 import { computeNextRunInZone, cronMatchesDate, parseCronExpression, validateCronExpression } from "@naelao/events";
 import { insertScheduledJobRow } from "../scheduled-job-dao.js";
 import { requireSpaceMembership, resolveEndUserSpaceRole } from "../space-auth.js";
@@ -400,7 +400,7 @@ export function registerScheduledJobRevisionRoutes<T extends { PLATFORM_DB: Db }
     });
     if (!revisionId) return errorJson(c, 409, "revision_conflict", "Schedule could not be recorded");
     await writeScheduleAuditEvent(c.env.PLATFORM_DB, caller, "create", id, { revision_id: revisionId });
-    return c.json({ id, revision_id: revisionId, state: "active", direction: "initial", owner_user_id: ownerUserId }, 201);
+    return c.json({ id, revision_id: revisionId, state: "active", direction: "initial", owner_user_id: ownerUserId, warnings: scheduledJobGoalWarnings(goal) }, 201);
   });
 
   app.patch(SCHEDULE_PATH, async (c) => {

@@ -217,8 +217,8 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D09.8.1 | D09 | 3886 | Fix D09-B1 |  | closed |  |
 | D09.8.2 | D09 | 3887 | Fix D09-B10 |  | closed |  |
 | D09.8.3 | D09 | 3888 | Extract the `case "scheduled_job"` body into `workers/agents/src/scheduled-job-consumer.ts` with injected `now |  | closed |  |
-| D09.8.4 | D09 | 3889 | Add `ScheduledJobRulesV1` + `compareRules` in `packages/security/src/scheduled-job-rules.ts` with T0-9…T0-14. |  | partial | library/migration; callers pending |
-| D09.8.5 | D09 | 3890 | Migration `03xx_scheduled_job_revisions.sql` |  | partial | library/migration; callers pending |
+| D09.8.4 | D09 | 3889 | Add `ScheduledJobRulesV1` + `compareRules` in `packages/security/src/scheduled-job-rules.ts` with T0-9…T0-14. |  | closed | library/migration; callers pending 2026-12-27: used by the revision routes; T0-9..T0-14 pass, T0-11 (a limit written into the goal returns limit_in_instruction_text on create) added. T3-1 bot-side check belongs with the schedule tool, D09.8.12. |
+| D09.8.5 | D09 | 3890 | Migration `03xx_scheduled_job_revisions.sql` |  | closed | library/migration; callers pending 2026-12-27: applied on staging; three-legacy-row migration test added (d09-revision-migration.test.ts). |
 | D09.8.6 | D09 | 3891 | Spaces API |  | closed |  2026-12-27: already built (routes/scheduled-job-revisions.ts, routed); T0-4/5/6/15/16/17/58/59 pass, 29 tests. |
 | D09.8.7 | D09 | 3892 | Time-zone cron (`cronMatchesInZone`, `computeNextRunInZone`) in `packages/events` |  | closed | library/migration; callers pending 2026-12-27: callers now use it: the sweep and consumer read each job's zone (they read cron as UTC). Left: T0-20..T0-26 and SCHED-DST. 2026-12-27: T0-20..T0-26 pass (d09-timezone-cron.test.ts); SCHED-DST (infra/scripts/sched-bench.mjs): 2,130,510 fires, 30 zones, 5 years, 0 missing, 0 extra. |
 | D09.8.8 | D09 | 3893 | One-shot `schedule.kind='once'`; migrate `_one_shot` rows |  | open |  |
