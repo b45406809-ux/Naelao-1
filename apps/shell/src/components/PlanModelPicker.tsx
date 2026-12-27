@@ -41,7 +41,7 @@ export function PlanModelRow({ entry, active, onSelect, compact }: { entry: Plan
       className={["lp-model-row", active ? "is-active" : ""].filter(Boolean).join(" ")}>
       <span>
         <span>{entry.label}</span>
-        {entry.isDefault && <span className="lp-model-default">Default</span>}
+        {entry.isDefault && <span className="lp-model-default">DEFAULT</span>}
         {!compact && <span className="lp-model-for">Best for: {entry.bestFor}</span>}
       </span>
       <span className="lp-model-price">
