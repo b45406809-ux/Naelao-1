@@ -296,6 +296,27 @@ describe("ConcurrencyDO shared resource queue", () => {
     expect(await planCapacity.json()).toMatchObject({ acquired: true });
   });
 
+  it("takes back a dead worker's concurrency slot, but never an exclusive resource", async () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness();
+      const request = async (resource: string, holder: string, reclaim_expired: boolean) => (await h.instance.fetch(new Request("http://do/resource-queue/request", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ resource, holder, capacity: 1, reclaim_expired }),
+      }))).json<Record<string, unknown>>();
+      expect(await request("slot", "dead", true)).toMatchObject({ acquired: true });
+      expect(await request("file", "dead", false)).toMatchObject({ acquired: true });
+      vi.advanceTimersByTime(45_000);
+      // Expired but inside the grace period: the next worker waits rather than failing.
+      expect(await request("slot", "next", true)).toMatchObject({ acquired: false, reconciliation_required: false });
+      vi.advanceTimersByTime(60_000);
+      expect(await request("slot", "next", true)).toMatchObject({ acquired: true });
+      expect(await request("file", "next", false)).toMatchObject({ acquired: false, reconciliation_required: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("releases a stranded execution lease only with a valid host reconciliation proof", async () => {
     const h = harness();
     const digest = async (value: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))].map(byte => byte.toString(16).padStart(2, "0")).join("");

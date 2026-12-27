@@ -4971,7 +4971,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                   while (!token && Date.now() < deadline) {
                     const capacity = resource === "worker.execution" ? workerExecutionCapacity
                       : resource === task.runtime_resource_key ? Math.min(runtimeConcurrency, workerExecutionCapacity) : 1;
-                    const response = await stub.fetch(new Request("http://concurrency-do/resource-queue/request", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ resource: scoped, holder: queueHolder, priority: task.priority ?? 0, capacity }) }));
+                    const response = await stub.fetch(new Request("http://concurrency-do/resource-queue/request", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ resource: scoped, holder: queueHolder, priority: task.priority ?? 0, capacity, reclaim_expired: resource === "worker.execution" }) }));
                     const state = await response.json<{ acquired?: boolean; token?: number; position?: number; queue_full?: boolean; reconciliation_required?: boolean }>();
                     if (!response.ok || state.queue_full || state.reconciliation_required) {
                       await stub.fetch(new Request("http://concurrency-do/resource-queue/cancel", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ resource: scoped, holder: queueHolder }) })).catch(() => undefined);
