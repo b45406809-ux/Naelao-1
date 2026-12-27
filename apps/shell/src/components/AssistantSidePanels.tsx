@@ -111,6 +111,8 @@ import { InlineQuestionCard } from "./InlineQuestionCard";
 import { InlineArtifactCard } from "./InlineArtifactCard";
 import { CitationBadges } from "./CitationBadge";
 import { botHref } from "../lib/bot-routes";
+import { describeCron } from "@/lib/cron-label";
+import { Panel, PanelButton, PanelNote, PanelRow } from "./live/PanelKit";
 
 export type SidePanelTab =
   | "config"
@@ -1022,29 +1024,27 @@ export function MemoryRow({ memory: m, draft, busy, onDraft, onSave, onForget }:
   memory: MemoryFact; draft: string | null; busy: boolean;
   onDraft: (value: string | null) => void; onSave: (value: string) => void; onForget: () => void;
 }) {
+  if (draft !== null) {
+    return (
+      <form className="lp-pk-form" onSubmit={(e) => { e.preventDefault(); if (draft.trim()) onSave(draft.trim()); }}>
+        <label className="lp-pk-field">{m.key}
+          <input autoFocus aria-label={`New value for ${m.key}`} value={draft} onChange={(e) => onDraft(e.target.value)} />
+        </label>
+        <div className="lp-pk-actions">
+          <PanelButton type="submit" tone="primary" disabled={busy}>Save</PanelButton>
+          <PanelButton onClick={() => onDraft(null)}>Cancel</PanelButton>
+        </div>
+      </form>
+    );
+  }
   return (
-    <div className="memory-item" style={{ padding: "4px 14px" }}>
-      <span className="memory-key">{m.key}</span>
-      {draft !== null ? (
-        <form style={{ display: "flex", gap: 6, flex: 1 }} onSubmit={(e) => { e.preventDefault(); if (draft.trim()) onSave(draft.trim()); }}>
-          <input className="form-input" autoFocus aria-label={`New value for ${m.key}`} value={draft}
-            onChange={(e) => onDraft(e.target.value)} style={{ fontSize: 12, padding: "3px 6px", flex: 1, minWidth: 0 }} />
-          <button type="submit" disabled={busy} style={{ fontSize: 11 }}>Save</button>
-          <button type="button" onClick={() => onDraft(null)} style={{ fontSize: 11 }}>Cancel</button>
-        </form>
-      ) : (
-        <>
-          <span className="memory-val">{memoryText(m)}</span>
-          {m.source_chat ? <span style={{ marginLeft: 8, fontSize: 11, color: "var(--text3)" }}>from “{m.source_chat}”</span> : null}
-          {m.id && m.editable ? (
-            <button type="button" aria-label={`Edit ${m.key}`} onClick={() => onDraft(memoryText(m))} style={{ marginLeft: 8, fontSize: 11 }}>Edit</button>
-          ) : null}
-          {m.id && m.deletable ? (
-            <button type="button" disabled={busy} aria-label={`Forget ${m.key}`} onClick={onForget} style={{ marginLeft: 8, fontSize: 11 }}>{busy ? "Removing…" : "Forget"}</button>
-          ) : null}
-        </>
-      )}
-    </div>
+    <PanelRow title={<span title={memoryText(m)}>{memoryText(m)}</span>} meta={m.key}
+      end={<>
+        {m.id && m.editable ? <PanelButton aria-label={`Edit ${m.key}`} onClick={() => onDraft(memoryText(m))}>Edit</PanelButton> : null}
+        {m.id && m.deletable ? <PanelButton tone="danger" disabled={busy} aria-label={`Forget ${m.key}`} onClick={onForget}>{busy ? "Removing…" : "Forget"}</PanelButton> : null}
+      </>}>
+      {m.source_chat ? <PanelNote>from “{m.source_chat}”</PanelNote> : null}
+    </PanelRow>
   );
 }
 
@@ -1076,20 +1076,9 @@ function MemoryPanel({ spaceId, session }: { spaceId: string; session: SessionCr
     URL.revokeObjectURL(url);
   };
   return (
-    <>
-      <div className="tp-section">Facts</div>
-      {memory?.length ? (
-        <div style={{ display: "flex", gap: 6, padding: "4px 14px" }}>
-          <input className="form-input" type="search" aria-label="Search memory" placeholder="Search" value={search}
-            onChange={(e) => setSearch(e.target.value)} style={{ fontSize: 12, padding: "5px 8px", flex: 1, minWidth: 0 }} />
-          <button type="button" onClick={exportAll} style={{ fontSize: 11 }}>Export</button>
-        </div>
-      ) : null}
-      {shown === null ? (
-        <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>Loading…</div>
-      ) : shown.length === 0 ? (
-        <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>{memory?.length ? "Nothing matches." : "No memory recorded yet."}</div>
-      ) : (
+    <Panel title="Facts" action={memory?.length ? <PanelButton onClick={exportAll}>Export</PanelButton> : null}>
+      {memory?.length ? <input type="search" aria-label="Search memory" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} /> : null}
+      {shown === null ? <PanelNote>Loading…</PanelNote> : shown.length === 0 ? <PanelNote>{memory?.length ? "Nothing matches." : "Nothing remembered yet."}</PanelNote> : (
         shown.slice(0, drawn).map((m) => (
           <MemoryRow key={m.id ?? `${m.source ?? m.category}:${m.key}`} memory={m} busy={busyId === m.id}
             draft={editing && editing.id === m.id ? editing.value : null}
@@ -1098,11 +1087,9 @@ function MemoryPanel({ spaceId, session }: { spaceId: string; session: SessionCr
             onForget={() => change(m.id!, deleteAssistantMemory(spaceId, m.category, m.id!, session), "Could not remove this memory.")} />
         ))
       )}
-      {shown && shown.length > drawn ? (
-        <button type="button" onClick={() => setDrawn(drawn + MEMORY_PAGE)} style={{ margin: "4px 14px", fontSize: 11 }}>Show more ({shown.length - drawn} left)</button>
-      ) : null}
-      {error ? <div role="alert" style={{ padding: "4px 14px", fontSize: 11.5, color: "#dc2626" }}>{error}</div> : null}
-    </>
+      {shown && shown.length > drawn ? <PanelButton onClick={() => setDrawn(drawn + MEMORY_PAGE)}>Show more ({shown.length - drawn} left)</PanelButton> : null}
+      {error ? <PanelNote tone="danger" role="alert">{error}</PanelNote> : null}
+    </Panel>
   );
 }
 
@@ -1172,66 +1159,34 @@ function CronForm({
   }
 
   return (
-    <div className="cron-item" style={{ borderStyle: "dashed" }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <input
-          className="form-input"
-          placeholder="Name (e.g. Weekly revenue review)"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          style={{ fontSize: 12, padding: "5px 8px" }}
-        />
-        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <label style={{ fontSize: 11, color: "var(--text3)" }}>Quiet</label>
-          <input aria-label="Quiet hours start" type="time" className="form-input" value={quietHoursStart} onChange={(e) => setQuietHoursStart(e.target.value)} />
-          <span style={{ fontSize: 11, color: "var(--text3)" }}>to</span>
-          <input aria-label="Quiet hours end" type="time" className="form-input" value={quietHoursEnd} onChange={(e) => setQuietHoursEnd(e.target.value)} />
-          <input aria-label="Quiet hours timezone" className="form-input" placeholder="UTC" value={quietHoursTimezone} onChange={(e) => setQuietHoursTimezone(e.target.value)} />
-        </div>
-        <div style={{ fontSize: 10, color: "var(--text3)" }}>Optional local-time window. Due runs wait until quiet hours end; missed ticks coalesce into one run.</div>
-        <input
-          className="form-input"
-          placeholder="Cron expression (e.g. 0 9 * * 1)"
-          value={cronExpr}
-          onChange={(e) => setCronExpr(e.target.value)}
-          style={{ fontSize: 12, padding: "5px 8px", fontFamily: "monospace" }}
-        />
-        <label style={{ fontSize: 11, color: "var(--text2)" }}>Time zone for the schedule
-          <input className="form-input" list="cron-zones" value={tz} onChange={(event) => setTz(event.target.value)} aria-label="Schedule time zone" style={{ fontSize: 12, padding: "5px 8px" }} />
-          <datalist id="cron-zones">{Intl.supportedValuesOf("timeZone").map((zone) => <option key={zone} value={zone} />)}</datalist>
-        </label>
-        <textarea
-          className="form-input"
-          placeholder="What should the assistant do when this fires?"
-          value={goal}
-          onChange={(e) => setGoal(e.target.value)}
-          rows={3}
-          style={{ fontSize: 12, padding: "5px 8px", resize: "vertical" }}
-        />
-        <label style={{ fontSize: 11, color: "var(--text2)" }}>Owner-approved autonomous operations (comma separated)
-          <input className="form-input" value={approvedActions} onChange={event => setApprovedActions(event.target.value)} placeholder="Leave empty for read-safe operations only" aria-label="Owner-approved autonomous operations" />
-        </label>
-        <label style={{ fontSize: 11, color: "var(--text2)" }}>Per-run credit ceiling (0 = no additional job ceiling)
-          <input className="form-input" type="number" min={0} max={1_000_000} step={1} value={maxRunCredits} onChange={event => setMaxRunCredits(event.target.value)} aria-label="Per-run credit ceiling" />
-        </label>
-        <div style={{ fontSize: 10, color: "var(--text3)" }}>Only exact operations enabled on this agent can be approved. Host mandatory approval gates still apply. Any added action requires a positive per-run credit ceiling; changes revoke the prior job revision before the next action.</div>
-        {error && <div style={{ fontSize: 11, color: "#dc2626" }}>{error}</div>}
-        <div style={{ display: "flex", gap: 6 }}>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            disabled={saving}
-            onClick={() => void submit()}
-            style={{ fontSize: 11 }}
-          >
-            {saving ? "Saving…" : isEdit ? "Save" : "Create"}
-          </button>
-          <button type="button" className="btn btn-ghost btn-sm" disabled={saving} onClick={onCancel} style={{ fontSize: 11 }}>
-            Cancel
-          </button>
+    <form className="lp-pk-form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      <label className="lp-pk-field">Name<input placeholder="e.g. Weekly revenue review" value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <label className="lp-pk-field">What should the bot do?<textarea value={goal} onChange={(e) => setGoal(e.target.value)} rows={3} /></label>
+      <label className="lp-pk-field">Schedule (cron){cronExpr.trim() ? ` · ${describeCron(cronExpr)}` : ""}<input placeholder="0 9 * * 1" value={cronExpr} onChange={(e) => setCronExpr(e.target.value)} style={{ fontFamily: "monospace" }} /></label>
+      <label className="lp-pk-field">Time zone for the schedule
+        <input list="cron-zones" value={tz} onChange={(event) => setTz(event.target.value)} aria-label="Schedule time zone" />
+        <datalist id="cron-zones">{Intl.supportedValuesOf("timeZone").map((zone) => <option key={zone} value={zone} />)}</datalist>
+      </label>
+      <div className="lp-pk-field">Quiet hours (optional): runs wait until they end, and missed ones run once.
+        <div className="lp-pk-fields">
+          <input aria-label="Quiet hours start" type="time" value={quietHoursStart} onChange={(e) => setQuietHoursStart(e.target.value)} />
+          <input aria-label="Quiet hours end" type="time" value={quietHoursEnd} onChange={(e) => setQuietHoursEnd(e.target.value)} />
+          <input aria-label="Quiet hours timezone" placeholder="UTC" value={quietHoursTimezone} onChange={(e) => setQuietHoursTimezone(e.target.value)} />
         </div>
       </div>
-    </div>
+      <label className="lp-pk-field">Actions it may take without asking (comma separated)
+        <input value={approvedActions} onChange={event => setApprovedActions(event.target.value)} placeholder="Leave empty: it only reads" aria-label="Owner-approved autonomous operations" />
+      </label>
+      <label className="lp-pk-field">Credit limit per run (0 = no extra limit)
+        <input type="number" min={0} max={1_000_000} step={1} value={maxRunCredits} onChange={event => setMaxRunCredits(event.target.value)} aria-label="Per-run credit ceiling" />
+      </label>
+      <PanelNote>Only actions this bot already has can be allowed, and ones that always need approval still ask. Allowing any action needs a credit limit.</PanelNote>
+      {error && <PanelNote tone="danger" role="alert">{error}</PanelNote>}
+      <div className="lp-pk-actions">
+        <PanelButton type="submit" tone="primary" disabled={saving}>{saving ? "Saving…" : isEdit ? "Save" : "Create"}</PanelButton>
+        <PanelButton disabled={saving} onClick={onCancel}>Cancel</PanelButton>
+      </div>
+    </form>
   );
 }
 
@@ -1246,11 +1201,11 @@ function CronChanges({ spaceId, job, session }: { spaceId: string; job: Schedule
   }, [spaceId, job, session]);
   if (changes.length === 0) return null;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: "6px 0 0", borderTop: "1px solid var(--border)", marginTop: 6 }}>
+    <div className="lp-pk">
       {changes.map((change) => (
-        <div key={change.id} style={{ fontSize: 10.5, overflowWrap: "anywhere" }}>
-          <div style={{ fontWeight: 500 }}>{change.title}</div>
-          {change.changes.map((line) => <div key={line} style={{ color: "var(--text3)" }}>{line}</div>)}
+        <div key={change.id}>
+          <strong>{change.title}</strong>
+          {change.changes.map((line) => <PanelNote key={line}>{line}</PanelNote>)}
           {change.chatId ? <a href={"/sessions/" + encodeURIComponent(change.chatId)} style={{ textDecoration: "underline" }}>Open the chat it came from</a> : null}
         </div>
       ))}
@@ -1295,52 +1250,42 @@ function CronRunHistory({ spaceId, jobId, session, canReconcile }: {
       setResolvingId(null);
     }
   }
-  if (runs === null) return <div style={{ fontSize: 11, color: "var(--text3)", padding: "4px 0" }}>Loading…</div>;
-  if (runs.length === 0) return <div style={{ fontSize: 11, color: "var(--text3)", padding: "4px 0" }}>No fires recorded yet.</div>;
+  if (runs === null) return <PanelNote>Loading…</PanelNote>;
+  if (runs.length === 0) return <PanelNote>It hasn&apos;t run yet.</PanelNote>;
   // Watchdog: is the MOST RECENT run anomalously slow against this job's own recent history?
   // Only ever flags the newest row, never every slow-looking one, so it reads as "something
   // changed" rather than a permanent warning on a job that's simply always been this slow.
   const anomaly = detectRuntimeAnomaly(runs);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 3, padding: "6px 0 0", borderTop: "1px solid var(--border)", marginTop: 6 }}>
-      {anomaly && (
-        <div style={{ fontSize: 10.5, color: "#d97706", padding: "0 0 4px" }}>
-          ⚠ Last run took {anomaly.latest_ms}ms — {anomaly.ratio.toFixed(1)}x its recent average ({anomaly.average_ms}ms).
-        </div>
-      )}
+    <div className="lp-pk">
+      {anomaly && <PanelNote tone="warn">Last run took {anomaly.latest_ms}ms, {anomaly.ratio.toFixed(1)}x its recent average ({anomaly.average_ms}ms).</PanelNote>}
       {runs.map((r) => (
-        <div key={r.id} style={{ fontSize: 10.5 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-            <span style={{ color: r.outcome_status === "outcome_unknown" ? "#d97706" : r.skipped_busy || r.outcome_status === "skipped" ? "var(--text3)" : r.ok || r.outcome_status === "reconciled_completed" ? "#16a34a" : "#dc2626", fontWeight: 500, flexShrink: 0 }}>
-              {r.outcome_status === "outcome_unknown" ? "Outcome unknown" : r.outcome_status === "reconciled_completed" ? "Reconciled complete" : r.outcome_status === "reconciled_no_effect" ? "Reconciled: no effect" : r.skipped_busy ? "Skipped (busy)" : r.outcome_status === "skipped" ? "Skipped" : r.ok ? "OK" : "Failed"}
-            </span>
-            <span style={{ color: "var(--text3)", flexShrink: 0 }}>{new Date(r.fired_at).toLocaleString()}</span>
-            {r.duration_ms != null && <span style={{ color: "var(--text3)", flexShrink: 0 }}>{r.duration_ms}ms</span>}
-            {r.cost_credits != null && <span style={{ color: "var(--text3)", flexShrink: 0 }}>{r.cost_credits} credits</span>}
-            {r.error && <span style={{ color: r.outcome_status === "outcome_unknown" ? "#b45309" : "#dc2626", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.error}>{r.error}</span>}
-          </div>
-          {r.run_id && <div style={{ color: "var(--text3)", fontFamily: "monospace", fontSize: 9.5, overflowWrap: "anywhere" }}>Run: {r.run_id}</div>}
-          {r.resolution_note && <div style={{ color: "var(--text3)", overflowWrap: "anywhere" }}>Reconciliation evidence: {r.resolution_note}</div>}
+        <div key={r.id}>
+          <PanelNote tone={r.outcome_status === "outcome_unknown" ? "warn" : r.skipped_busy || r.outcome_status === "skipped" || r.ok || r.outcome_status === "reconciled_completed" ? undefined : "danger"}>
+            <strong>{r.outcome_status === "outcome_unknown" ? "Outcome unknown" : r.outcome_status === "reconciled_completed" ? "Reconciled complete" : r.outcome_status === "reconciled_no_effect" ? "Reconciled: no effect" : r.skipped_busy ? "Skipped (busy)" : r.outcome_status === "skipped" ? "Skipped" : r.ok ? "OK" : "Failed"}</strong>
+            {` · ${new Date(r.fired_at).toLocaleString()}`}{r.duration_ms != null ? ` · ${r.duration_ms}ms` : ""}{r.cost_credits != null ? ` · ${r.cost_credits} credits` : ""}{r.error ? ` · ${r.error}` : ""}
+          </PanelNote>
+          {r.run_id && <PanelNote>Run: {r.run_id}</PanelNote>}
+          {r.resolution_note && <PanelNote>Reconciliation evidence: {r.resolution_note}</PanelNote>}
           {r.outcome_status === "outcome_unknown" && canReconcile && (
-            <div style={{ display: "grid", gap: 4, margin: "5px 0", padding: 6, border: "1px solid var(--border)", borderRadius: 6 }}>
-              <div style={{ color: "#b45309" }}>Check the target system before resolving. “No effect” allows the next due sweep to run.</div>
+            <div className="lp-pk-form">
+              <PanelNote tone="warn">Check the target system before resolving. “No effect” allows the next due sweep to run.</PanelNote>
               <textarea
                 aria-label="Reconciliation evidence"
                 value={evidence[r.id] ?? ""}
                 onChange={(event) => setEvidence((current) => ({ ...current, [r.id]: event.target.value }))}
                 placeholder="Describe what you checked and when (at least 20 characters)."
                 rows={2}
-                style={{ width: "100%", fontSize: 10.5, resize: "vertical" }}
               />
-              <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                <button type="button" className="btn btn-ghost btn-sm" disabled={resolvingId === r.id} onClick={() => void resolveRun(r, "effect_completed")}>Confirm completed</button>
-                <button type="button" className="btn btn-ghost btn-sm" disabled={resolvingId === r.id} onClick={() => void resolveRun(r, "verified_no_effect")}>Confirm no effect</button>
+              <div className="lp-pk-actions">
+                <PanelButton disabled={resolvingId === r.id} onClick={() => void resolveRun(r, "effect_completed")}>Confirm completed</PanelButton>
+                <PanelButton disabled={resolvingId === r.id} onClick={() => void resolveRun(r, "verified_no_effect")}>Confirm no effect</PanelButton>
               </div>
             </div>
           )}
         </div>
       ))}
-      {reconcileError && <div role="alert" style={{ color: "#dc2626", fontSize: 10.5 }}>{reconcileError}</div>}
+      {reconcileError && <PanelNote tone="danger" role="alert">{reconcileError}</PanelNote>}
     </div>
   );
 }
@@ -1362,6 +1307,7 @@ function CronsPanel({
   const [canEdit, setCanEdit] = React.useState(false);
   const [creating, setCreating] = React.useState(false);
   const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [openId, setOpenId] = React.useState<string | null>(null);
   const [historyId, setHistoryId] = React.useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null);
   const [busyId, setBusyId] = React.useState<string | null>(null);
@@ -1434,149 +1380,66 @@ function CronsPanel({
   }
 
   return (
-    <>
-      <div className="tp-section" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span>Bot routines</span>
-        {canEdit && !creating && (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            style={{ fontSize: 10.5, padding: "2px 7px" }}
-            onClick={() => setCreating(true)}
-          >
-            + New
-          </button>
-        )}
-      </div>
-      <div style={{ padding: "0 10px 8px" }}>
-        {creating && (
-          <CronForm
-            spaceId={spaceId}
-            session={session}
-            projectId={projectId ?? null}
-            onCancel={() => setCreating(false)}
-            onSaved={() => { setCreating(false); load(); }}
-          />
-        )}
-        {cronError ? <div role="alert"><p>{cronError}</p><button className="btn btn-ghost btn-sm" onClick={load}>Retry</button></div> : crons === null ? (
-          <div style={{ fontSize: 12, color: "var(--text3)", padding: "4px 4px" }}>Loading…</div>
-        ) : crons.length === 0 && !creating ? (
-          <div style={{ fontSize: 12, color: "var(--text3)", padding: "4px 4px" }}>No scheduled jobs.</div>
-        ) : (
-          crons.map((job) =>
-            editingId === job.id ? (
-              <CronForm
-                key={job.id}
-                spaceId={spaceId}
-                session={session}
-                projectId={projectId}
-                initial={job}
-                onCancel={() => setEditingId(null)}
-                onSaved={() => { setEditingId(null); load(); }}
-              />
-            ) : (
-              <div className="cron-item" key={job.id}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 2, gap: 6 }}>
-                  <div style={{ fontSize: 12, fontWeight: 500, color: "var(--text)" }}>{job.name}</div>
-                  <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-                    {/* Watchdog: it fired before and the fire that should have followed is well
-                        past due — the sweep genuinely isn't reaching this job, not just "not yet
-                        due" (next_run_at can never itself be in the past — see isJobOverdue). */}
-                    {!isWithinScheduledQuietHours({ start: job.quiet_hours_start, end: job.quiet_hours_end, timeZone: job.quiet_hours_timezone }, Date.now())
-                      && isJobOverdue(Boolean(job.enabled), job.cron_expression, job.last_run_at ? new Date(job.last_run_at).getTime() : null, Date.now()) && (
-                      <span className="badge badge-red" style={{ fontSize: 9 }} title="Enabled, but the sweep hasn't reached this job in longer than expected">
-                        Overdue
-                      </span>
-                    )}
-                    <span className={`badge ${job.enabled ? "badge-green" : "badge-amber"}`} style={{ fontSize: 9 }}>
-                      {job.enabled ? "Active" : "Paused"}
-                    </span>
-                  </div>
-                </div>
-                <div className="cron-expr">{job.cron_expression}{job.tz && job.tz !== "UTC" ? ` · ${job.tz}` : ""}</div>
-                {job.pending_change && (
-                  <div role="status" style={{ fontSize: 11, color: "var(--text2)", marginTop: 4, padding: "6px 8px", border: "1px solid #d97706", borderRadius: 6, overflowWrap: "anywhere" }}>
-                    <strong>{job.pending_change.author_kind === "bot" ? "The bot asked for a change" : "A change is waiting"}</strong>
-                    {job.pending_change.cron_expression && job.pending_change.cron_expression !== job.cron_expression && <div>New schedule: <code>{job.pending_change.cron_expression}</code></div>}
-                    {job.pending_change.tz && job.pending_change.tz !== (job.tz ?? "UTC") && <div>New time zone: {job.pending_change.tz}</div>}
-                    {job.pending_change.goal !== null && job.pending_change.goal !== job.goal && <div>New instructions: {job.pending_change.goal}</div>}
-                    {job.pending_change.can_decide ? (
-                      <div style={{ display: "flex", gap: 5, marginTop: 5 }}>
-                        {(["approve", "reject"] as const).map((decision) => (
-                          <button key={decision} type="button" className="btn btn-ghost btn-sm" style={{ fontSize: 10.5, padding: "2px 7px" }} disabled={busyId === job.id} onClick={() => void decide(job, decision)}>
-                            {decision === "approve" ? "Approve" : "Reject"}
-                          </button>
-                        ))}
-                      </div>
-                    ) : <div>Only the bot owner can approve it.</div>}
-                  </div>
-                )}
-                {job.quiet_hours_start && job.quiet_hours_end && (
-                  <div style={{ fontSize: 10, color: "var(--text3)", marginTop: 2 }}>
-                    Quiet {job.quiet_hours_start}–{job.quiet_hours_end} ({job.quiet_hours_timezone || "UTC"})
-                  </div>
-                )}
-                {job.enabled && job.next_run_at != null && (
-                  <div style={{ fontSize: 11, color: "var(--text3)", marginTop: 2 }}>
-                    Next due: {new Date(job.next_run_at).toLocaleString()}{job.quiet_hours_start && job.quiet_hours_end ? " (quiet hours may defer)" : ""}
-                  </div>
-                )}
-                {job.last_run_at && (
-                  <div style={{ fontSize: 11, color: "var(--text3)", marginTop: 2 }}>
-                    Last run: {new Date(job.last_run_at).toLocaleString()}
-                  </div>
-                )}
-                {job.consecutive_failures > 0 && (
-                  <div style={{ fontSize: 11, color: "#d97706", marginTop: 2 }}>{job.consecutive_failures} consecutive failure(s)</div>
-                )}
-                <div style={{ display: "flex", gap: 5, marginTop: 6, flexWrap: "wrap" }}>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    style={{ fontSize: 10.5, padding: "2px 7px" }}
-                    onClick={() => setHistoryId((cur) => (cur === job.id ? null : job.id))}
-                  >
-                    {historyId === job.id ? "Hide history" : "History"}
-                  </button>
-                  {canEdit && (
-                    <>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        style={{ fontSize: 10.5, padding: "2px 7px" }}
-                        disabled={busyId === job.id}
-                        onClick={() => void toggle(job)}
-                      >
-                        {job.enabled ? "Pause" : "Resume"}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        style={{ fontSize: 10.5, padding: "2px 7px" }}
-                        onClick={() => setEditingId(job.id)}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-sm"
-                        style={{ fontSize: 10.5, padding: "2px 7px" }}
-                        disabled={busyId === job.id}
-                        onClick={() => void doDelete(job)}
-                      >
-                        {confirmDeleteId === job.id ? "Confirm delete?" : "Delete"}
-                      </button>
-                    </>
+    <Panel title="Bot routines" action={canEdit && !creating ? <PanelButton onClick={() => setCreating(true)}>+ New</PanelButton> : null}>
+      {creating && (
+        <CronForm spaceId={spaceId} session={session} projectId={projectId ?? null} onCancel={() => setCreating(false)} onSaved={() => { setCreating(false); load(); }} />
+      )}
+      {cronError ? (
+        <><PanelNote tone="danger" role="alert">{cronError}</PanelNote><div className="lp-pk-actions"><PanelButton onClick={load}>Retry</PanelButton></div></>
+      ) : crons === null ? <PanelNote>Loading…</PanelNote> : crons.length === 0 && !creating ? <PanelNote>No scheduled jobs.</PanelNote> : (
+        crons.map((job) => {
+          if (editingId === job.id) return (
+            <CronForm key={job.id} spaceId={spaceId} session={session} projectId={projectId} initial={job} onCancel={() => setEditingId(null)} onSaved={() => { setEditingId(null); load(); }} />
+          );
+          // Overdue: enabled, and the fire that should have followed the last one is well past.
+          const overdue = !isWithinScheduledQuietHours({ start: job.quiet_hours_start, end: job.quiet_hours_end, timeZone: job.quiet_hours_timezone }, Date.now())
+            && isJobOverdue(Boolean(job.enabled), job.cron_expression, job.last_run_at ? new Date(job.last_run_at).getTime() : null, Date.now());
+          const open = openId === job.id || Boolean(job.pending_change);
+          const state = overdue ? "Overdue" : !job.enabled ? "Paused" : job.consecutive_failures > 0 ? "Failing" : null;
+          return (
+            <PanelRow key={job.id} title={job.name} meta={describeCron(job.cron_expression)} open={open}
+              onToggle={() => { setOpenId(open ? null : job.id); setHistoryId(null); }}
+              end={state ? <span className="lp-pk-meta">{state}</span> : null}>
+              {open ? (
+                <>
+                  {job.pending_change && (
+                    <div role="status" className="lp-pk-form">
+                      <strong>{job.pending_change.author_kind === "bot" ? "The bot asked for a change" : "A change is waiting"}</strong>
+                      {job.pending_change.cron_expression && job.pending_change.cron_expression !== job.cron_expression && <PanelNote>New schedule: {describeCron(job.pending_change.cron_expression)}</PanelNote>}
+                      {job.pending_change.tz && job.pending_change.tz !== (job.tz ?? "UTC") && <PanelNote>New time zone: {job.pending_change.tz}</PanelNote>}
+                      {job.pending_change.goal !== null && job.pending_change.goal !== job.goal && <PanelNote>New instructions: {job.pending_change.goal}</PanelNote>}
+                      {job.pending_change.can_decide ? (
+                        <div className="lp-pk-actions">
+                          <PanelButton tone="primary" disabled={busyId === job.id} onClick={() => void decide(job, "approve")}>Approve</PanelButton>
+                          <PanelButton disabled={busyId === job.id} onClick={() => void decide(job, "reject")}>Reject</PanelButton>
+                        </div>
+                      ) : <PanelNote>Only the bot owner can approve it.</PanelNote>}
+                    </div>
                   )}
-                </div>
-                {historyId === job.id && <CronChanges spaceId={spaceId} job={job} session={session} />}
-                {historyId === job.id && <CronRunHistory spaceId={spaceId} jobId={job.id} session={session} canReconcile={canEdit} />}
-              </div>
-            )
-          )
-        )}
-      </div>
-    </>
+                  {job.goal ? <span>{job.goal}</span> : null}
+                  <PanelNote>{job.cron_expression}{job.tz ? ` · ${job.tz}` : ""}{job.quiet_hours_start && job.quiet_hours_end ? ` · quiet ${job.quiet_hours_start}–${job.quiet_hours_end} (${job.quiet_hours_timezone || "UTC"})` : ""}</PanelNote>
+                  {job.enabled && job.next_run_at != null && <PanelNote>Next due: {new Date(job.next_run_at).toLocaleString()}</PanelNote>}
+                  {job.last_run_at && <PanelNote>Last run: {new Date(job.last_run_at).toLocaleString()}</PanelNote>}
+                  {job.consecutive_failures > 0 && <PanelNote tone="warn">{job.consecutive_failures} failures in a row</PanelNote>}
+                  <div className="lp-pk-actions">
+                    <PanelButton onClick={() => setHistoryId((cur) => (cur === job.id ? null : job.id))}>{historyId === job.id ? "Hide history" : "History"}</PanelButton>
+                    {canEdit && (
+                      <>
+                        <PanelButton disabled={busyId === job.id} onClick={() => void toggle(job)}>{job.enabled ? "Pause" : "Resume"}</PanelButton>
+                        <PanelButton onClick={() => setEditingId(job.id)}>Edit</PanelButton>
+                        <PanelButton tone="danger" disabled={busyId === job.id} onClick={() => void doDelete(job)}>{confirmDeleteId === job.id ? "Confirm delete?" : "Delete"}</PanelButton>
+                      </>
+                    )}
+                  </div>
+                  {historyId === job.id && <CronChanges spaceId={spaceId} job={job} session={session} />}
+                  {historyId === job.id && <CronRunHistory spaceId={spaceId} jobId={job.id} session={session} canReconcile={canEdit} />}
+                </>
+              ) : null}
+            </PanelRow>
+          );
+        })
+      )}
+    </Panel>
   );
 }
 
@@ -1663,85 +1526,59 @@ function ChannelsPanel({
   }, [spaceId, session, isChildSpace, projectId, product.space_id]);
 
   return (
-    <>
-      <div className="tp-section" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span>{projectId ? "This Bot's Channels" : "Assistant's Channels"}</span>
-        {canManage && !showConnect && (
-          <button type="button" className="btn btn-ghost btn-sm" style={{ fontSize: 10.5, padding: "2px 7px" }} onClick={() => setShowConnect(true)}>
-            + Connect
-          </button>
-        )}
-      </div>
-      {channels === null ? (
-        <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>Loading…</div>
-      ) : (
-        // Every channel the platform supports, not only the ones already wired up — otherwise a
-        // business with none sees an empty list and no sense of what it could connect. An
-        // unconnected row opens the same connect flow the "+ Connect" button does.
+    <Panel title={projectId ? "This bot's channels" : "Assistant's channels"}
+      action={canManage && !showConnect ? <PanelButton onClick={() => setShowConnect(true)}>+ Connect</PanelButton> : null}>
+      {channels === null ? <PanelNote>Loading…</PanelNote> : (
+        // Every channel the platform supports, not only the connected ones, so a business with none
+        // still sees what it could connect.
         CHANNELS.map((meta) => {
           const link = channels.find((c) => c.channel === meta.id);
           const state = !link ? "Not connected" : link.enabled ? "Connected" : "Off";
-          const connected = Boolean(link);
           return (
-            <div
-              className="tp-tool-row"
-              key={meta.id}
-              {...(!connected && canManage
-                ? {
-                    role: "button" as const,
-                    tabIndex: 0,
-                    onClick: () => setShowConnect(true),
-                    style: { cursor: "pointer" },
-                    title: `Connect ${meta.name}`,
-                  }
-                : {})}
-            >
-              <div className="tp-tool-name">{meta.name}</div>
-              <div className="tp-tool-badge" style={connected && link?.enabled ? undefined : { color: "var(--text3)" }}>
-                {state}
-              </div>
-            </div>
+            <PanelRow key={meta.id} title={meta.name} end={<span className="lp-pk-meta">{state}</span>}
+              {...(!link && canManage ? { onToggle: () => setShowConnect(true) } : {})} />
           );
         })
       )}
       {showConnect && (
-        <div style={{ padding: "8px 10px" }}>
-          <div className="tp-section" style={{marginTop:8}}>AgentMail inbox</div>
-          {agentMailLoadError&&<div role="alert" style={{fontSize:11,color:"var(--danger,#b42318)"}}>Connection status unavailable: {agentMailLoadError}</div>}
-          {agentMail?.lastProvisioningFailure&&<div role="alert" style={{fontSize:11,color:"var(--danger,#b42318)"}}>Last managed inbox setup failed ({agentMail.lastProvisioningFailure.errorCode??"unknown error"}). Try again or connect your own inbox.</div>}
-          {(agentMail?.connections??[]).map(connection=><div className="tp-tool-row" key={connection.id}><div className="tp-tool-name">{connection.address}<small style={{display:"block",color:"var(--text3)"}}>{connection.mode==="user_connected"?"Your AgentMail account":"Naelao managed"} · {connection.receivedMessages+connection.sentMessages} messages · {connection.activity30d} in 30 days</small></div><div className="tp-tool-badge">{connection.status}</div></div>)}
-          {canManage&&<div style={{display:"grid",gap:7,padding:"8px 2px 12px"}}>
-            <button type="button" className="btn btn-primary btn-sm" disabled={agentMailProvisionBusy||agentMailBusy} onClick={()=>void quoteAgentMail()}>{agentMailProvisionBusy?"Getting quote…":"Get managed inbox quote"}</button>
-            {agentMailQuote&&<div role="group" aria-label="Managed AgentMail quote" style={{display:"grid",gap:5,fontSize:11,color:"var(--text2,#444)"}}>
-              <div>Exact price: {agentMailQuote.credits.toLocaleString()} Naelao credits ({agentMailQuote.priceVersion}) in {agentMailQuote.region.toUpperCase()}. Maximum reservation: {agentMailQuote.maxCreditsPerOperation.toLocaleString()} credits.</div>
-              <div>{agentMailQuote.autoRenewAvailable
-                ? `Scheduled renewal: ${agentMailQuote.renewalCredits!.toLocaleString()} credits (${agentMailQuote.renewalPriceVersion}); maximum ${agentMailQuote.renewalMaxCreditsPerOperation!.toLocaleString()} credits, within a ${agentMailQuote.maxCreditsPerPeriod.toLocaleString()} credit 30 day mandate.`
-                : "No exact renewal price is active. This mailbox will not auto-renew and will enter retirement review at the paid-period boundary."}</div>
-              <div>This quote uses this Space's organization credit quota and expires {new Date(agentMailQuote.expiresAt).toLocaleString()}.</div>
-              <div style={{display:"flex",gap:6}}>
-                <button type="button" className="btn btn-primary btn-sm" disabled={agentMailProvisionBusy||Date.parse(agentMailQuote.expiresAt)<=Date.now()} onClick={()=>void provisionAgentMail()}>{agentMailProvisionBusy?"Provisioning…":"Confirm and provision"}</button>
-                <button type="button" className="btn btn-ghost btn-sm" disabled={agentMailProvisionBusy} onClick={()=>setAgentMailQuote(null)}>Cancel quote</button>
-              </div>
-            </div>}
-            <div style={{fontSize:10,color:"var(--text3)"}}>Provisioning requires a current exact quote and separate confirmation. A managed inbox is charged after successful provisioning. If you connect your own AgentMail inbox, Naelao does not charge the inbox rental.</div>
-            <div style={{fontSize:11,color:"var(--text3)"}}>Connect an AgentMail inbox with an inbox scoped API key. The key is encrypted for this assistant and never shown to its tools.</div>
-            <input aria-label="AgentMail inbox ID" placeholder="AgentMail inbox ID" value={agentMailInbox} onChange={event=>setAgentMailInbox(event.target.value)} />
-            <input aria-label="AgentMail scoped API key" placeholder="Inbox scoped API key" type="password" autoComplete="off" value={agentMailKey} onChange={event=>setAgentMailKey(event.target.value)} />
-            {agentMailError&&<div role="alert" style={{fontSize:11,color:"var(--danger,#b42318)"}}>{agentMailError}</div>}
-            <button type="button" className="btn btn-primary btn-sm" disabled={agentMailBusy||!agentMailInbox.trim()||!agentMailKey.trim()} onClick={()=>void connectAgentMail()}>{agentMailBusy?"Connecting…":"Connect AgentMail inbox"}</button>
-            <div style={{fontSize:10,color:"var(--text3)"}}>Using your AgentMail account does not add a Naelao inbox rental charge.</div>
-          </div>}
-          <ChannelConnect
-            spaceId={spaceId}
-            session={session}
-            projectId={projectId ?? null}
-            channels={channels ?? []}
-            canManage={canManage}
-            onChanged={load}
-          />
-        </div>
+        <>
+          <h3 className="lp-pk-title">AgentMail inbox</h3>
+          {agentMailLoadError && <PanelNote tone="danger" role="alert">Connection status unavailable: {agentMailLoadError}</PanelNote>}
+          {agentMail?.lastProvisioningFailure && <PanelNote tone="danger" role="alert">Last managed inbox setup failed ({agentMail.lastProvisioningFailure.errorCode ?? "unknown error"}). Try again or connect your own inbox.</PanelNote>}
+          {(agentMail?.connections ?? []).map((connection) => (
+            <PanelRow key={connection.id} title={connection.address} end={<span className="lp-pk-meta">{connection.status}</span>}>
+              <PanelNote>{connection.mode === "user_connected" ? "Your AgentMail account" : "Naelao managed"} · {connection.receivedMessages + connection.sentMessages} messages · {connection.activity30d} in 30 days</PanelNote>
+            </PanelRow>
+          ))}
+          {canManage && (
+            <div className="lp-pk-form">
+              <PanelButton tone="primary" disabled={agentMailProvisionBusy || agentMailBusy} onClick={() => void quoteAgentMail()}>{agentMailProvisionBusy ? "Getting quote…" : "Get managed inbox quote"}</PanelButton>
+              {agentMailQuote && (
+                <div role="group" aria-label="Managed AgentMail quote" className="lp-pk-form">
+                  <PanelNote>Exact price: {agentMailQuote.credits.toLocaleString()} Naelao credits ({agentMailQuote.priceVersion}) in {agentMailQuote.region.toUpperCase()}. Maximum reservation: {agentMailQuote.maxCreditsPerOperation.toLocaleString()} credits.</PanelNote>
+                  <PanelNote>{agentMailQuote.autoRenewAvailable
+                    ? `Scheduled renewal: ${agentMailQuote.renewalCredits!.toLocaleString()} credits (${agentMailQuote.renewalPriceVersion}); maximum ${agentMailQuote.renewalMaxCreditsPerOperation!.toLocaleString()} credits, within a ${agentMailQuote.maxCreditsPerPeriod.toLocaleString()} credit 30 day mandate.`
+                    : "No exact renewal price is active. This mailbox will not auto-renew and will enter retirement review at the paid-period boundary."}</PanelNote>
+                  <PanelNote>This quote uses this Space&apos;s organization credit quota and expires {new Date(agentMailQuote.expiresAt).toLocaleString()}.</PanelNote>
+                  <div className="lp-pk-actions">
+                    <PanelButton tone="primary" disabled={agentMailProvisionBusy || Date.parse(agentMailQuote.expiresAt) <= Date.now()} onClick={() => void provisionAgentMail()}>{agentMailProvisionBusy ? "Provisioning…" : "Confirm and provision"}</PanelButton>
+                    <PanelButton disabled={agentMailProvisionBusy} onClick={() => setAgentMailQuote(null)}>Cancel quote</PanelButton>
+                  </div>
+                </div>
+              )}
+              <PanelNote>Provisioning requires a current exact quote and separate confirmation. A managed inbox is charged after successful provisioning. If you connect your own AgentMail inbox, Naelao does not charge the inbox rental.</PanelNote>
+              <PanelNote>Connect an AgentMail inbox with an inbox scoped API key. The key is encrypted for this assistant and never shown to its tools.</PanelNote>
+              <input aria-label="AgentMail inbox ID" placeholder="AgentMail inbox ID" value={agentMailInbox} onChange={(event) => setAgentMailInbox(event.target.value)} />
+              <input aria-label="AgentMail scoped API key" placeholder="Inbox scoped API key" type="password" autoComplete="off" value={agentMailKey} onChange={(event) => setAgentMailKey(event.target.value)} />
+              {agentMailError && <PanelNote tone="danger" role="alert">{agentMailError}</PanelNote>}
+              <PanelButton tone="primary" disabled={agentMailBusy || !agentMailInbox.trim() || !agentMailKey.trim()} onClick={() => void connectAgentMail()}>{agentMailBusy ? "Connecting…" : "Connect AgentMail inbox"}</PanelButton>
+              <PanelNote>Using your AgentMail account does not add a Naelao inbox rental charge.</PanelNote>
+            </div>
+          )}
+          <ChannelConnect spaceId={spaceId} session={session} projectId={projectId ?? null} channels={channels ?? []} canManage={canManage} onChanged={load} />
+        </>
       )}
-    </>
+    </Panel>
   );
 }
 
@@ -2444,6 +2281,7 @@ function ArtifactsPanel({ spaceId, session }: { spaceId: string; session: Sessio
 function SkillsPanel({ spaceId, session, projectId }: { spaceId: string; session: SessionCredentials; projectId?: string | null | undefined }) {
   const [caps, setCaps] = React.useState<AssistantCapabilities | null>(null);
   const [showAllPrebuilts, setShowAllPrebuilts] = React.useState(false);
+  const [openName, setOpenName] = React.useState<string | null>(null);
   const [directoryOpen, setDirectoryOpen] = React.useState(false);
   const [portalRoot, setPortalRoot] = React.useState<HTMLElement | null>(null);
   // The shared, fleet-learned template library — what OTHER spaces on the same template have
@@ -2510,64 +2348,48 @@ function SkillsPanel({ spaceId, session, projectId }: { spaceId: string; session
     }
   }
 
-  if (!caps) return <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>Loading…</div>;
+  if (!caps) return <Panel><PanelNote>Loading…</PanelNote></Panel>;
   const prebuilts = showAllPrebuilts ? caps.prebuilts : caps.prebuilts.slice(0, 6);
   const notInstalled = dir?.skills.filter((s) => !s.installed) ?? [];
 
   return (
-    <>
-      <div className="tp-section">Learned Skills ({caps.skill_count})</div>
-      {caps.skills.length === 0 ? (
-        <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>
-          None yet — these are written by the assistant itself as it works and build up with use.
-        </div>
-      ) : (
-        caps.skills.map((s) => (
-          <div className="tp-tool-row" key={s.name} style={{ cursor: "default" }}>
-            <div className="tp-tool-name" style={{ fontFamily: "monospace", fontSize: 11.5 }}>{s.name}</div>
-            <button type="button" aria-label={`Export ${s.name}`} onClick={() => void downloadSkill(s.name)} style={{ marginLeft: "auto", fontSize: 11 }}>Export</button>
-          </div>
-        ))
+    <Panel title={`Learned skills (${caps.skill_count})`} action={<PanelButton onClick={() => setDirectoryOpen(true)}>+ Add skill</PanelButton>}>
+      {caps.skills.length === 0 ? <PanelNote>None yet. The bot writes these as it works.</PanelNote> : (
+        caps.skills.map((s) => {
+          const open = openName === s.name;
+          return (
+            <PanelRow key={s.name} title={s.name} open={open} onToggle={() => setOpenName(open ? null : s.name)}>
+              {open ? <div className="lp-pk-actions"><PanelButton aria-label={`Export ${s.name}`} onClick={() => void downloadSkill(s.name)}>Export</PanelButton></div> : null}
+            </PanelRow>
+          );
+        })
       )}
-      <label style={{ display: "block", padding: "4px 14px", fontSize: 11.5, color: "var(--text3)" }}>
-        Import a SKILL.md file{" "}
+      <label className="lp-pk-btn lp-pk-file">Import a SKILL.md file
         <input type="file" accept=".md,text/markdown" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void importFile(file); }} />
       </label>
-      {skillNotice ? <div role="status" style={{ padding: "0 14px 6px", fontSize: 11.5 }}>{skillNotice}</div> : null}
-      <div className="tp-section" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><span>Skill Directory</span><button type="button" className="btn btn-primary btn-sm" onClick={() => setDirectoryOpen(true)}>+ Add skill</button></div>
-      <div style={{ fontSize: 11, color: "var(--text3)", padding: "2px 14px 8px", lineHeight: 1.5 }}>{notInstalled.length} skill{notInstalled.length === 1 ? "" : "s"} available to add.</div>
+      {skillNotice ? <PanelNote role="status">{skillNotice}</PanelNote> : null}
       {directoryOpen && portalRoot && createPortal(
         <div role="dialog" aria-label="Skill directory" className="workspace-directory-overlay" onClick={() => setDirectoryOpen(false)}>
           <div className="workspace-directory-dialog" onClick={(event) => event.stopPropagation()}>
-            <div className="workspace-directory-heading"><div><strong>Skill directory</strong><p>Add proven skills to this space.</p></div><button type="button" className="tp-header-btn" aria-label="Close skill directory" onClick={() => setDirectoryOpen(false)}>×</button></div>
-            {dir === undefined ? <p className="workspace-tab-empty">Loading directory…</p> : dirFailed ? <p className="workspace-tab-empty">Couldn&apos;t load the directory.</p> : dir === null ? <p className="workspace-tab-empty">No shared skill directory is available yet.</p> : notInstalled.length === 0 ? <p className="workspace-tab-empty">All available skills are installed.</p> : <div className="workspace-directory-grid">{notInstalled.map((skill) => <article key={skill.name} className="workspace-directory-card"><div><strong>{skill.name}</strong><p>{skill.description}</p></div><button type="button" className="btn btn-primary btn-sm" disabled={addingName === skill.name} onClick={() => void addSkill(skill.name)}>{addingName === skill.name ? "Adding…" : "Add"}</button></article>)}</div>}
+            <div className="workspace-directory-heading"><div><strong>Skill directory</strong><p>{notInstalled.length} skill{notInstalled.length === 1 ? "" : "s"} available to add.</p></div><PanelButton aria-label="Close skill directory" onClick={() => setDirectoryOpen(false)}>×</PanelButton></div>
+            {dir === undefined ? <p className="workspace-tab-empty">Loading directory…</p> : dirFailed ? <p className="workspace-tab-empty">Couldn&apos;t load the directory.</p> : dir === null ? <p className="workspace-tab-empty">No shared skill directory is available yet.</p> : notInstalled.length === 0 ? <p className="workspace-tab-empty">All available skills are installed.</p> : <div className="workspace-directory-grid">{notInstalled.map((skill) => <article key={skill.name} className="workspace-directory-card"><div><strong>{skill.name}</strong><p>{skill.description}</p></div><PanelButton tone="primary" disabled={addingName === skill.name} onClick={() => void addSkill(skill.name)}>{addingName === skill.name ? "Adding…" : "Add"}</PanelButton></article>)}</div>}
           </div>
         </div>, portalRoot
       )}
-      <div className="tp-section">Built-in Scripts ({caps.prebuilt_count})</div>
-      {prebuilts.map((p) => (
-        <div key={p.name} style={{ padding: "5px 14px" }}>
-          <div style={{ fontSize: 12, fontWeight: 500, color: "var(--text)" }}>{p.name}</div>
-          <div style={{ fontSize: 11, color: "var(--text3)", lineHeight: 1.5 }}>{p.description}</div>
-        </div>
-      ))}
-      {!showAllPrebuilts && caps.prebuilts.length > 6 && (
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          style={{ margin: "4px 14px", fontSize: 11 }}
-          onClick={() => setShowAllPrebuilts(true)}
-        >
-          Show all {caps.prebuilts.length}
-        </button>
-      )}
-    </>
+      <h3 className="lp-pk-title">Built-in scripts ({caps.prebuilt_count})</h3>
+      {prebuilts.map((p) => {
+        const open = openName === p.name;
+        return <PanelRow key={p.name} title={p.name} open={open} onToggle={() => setOpenName(open ? null : p.name)}>{open ? <PanelNote>{p.description}</PanelNote> : null}</PanelRow>;
+      })}
+      {!showAllPrebuilts && caps.prebuilts.length > 6 && <PanelButton onClick={() => setShowAllPrebuilts(true)}>Show all {caps.prebuilts.length}</PanelButton>}
+    </Panel>
   );
 }
 
 function NotificationsPanel({ spaceId, session, projectId }: { spaceId: string; session: SessionCredentials; projectId?: string | null | undefined }) {
   const [items, setItems] = React.useState<AppNotification[] | null>(null);
   const [loadError, setLoadError] = React.useState(false);
+  const [openId, setOpenId] = React.useState<string | null>(null);
 
   // The assistant/Home view wants ALL notifications (it oversees the whole business); a project
   // thread wants only its own agent's — that's what omitting vs. passing projectId does here.
@@ -2588,39 +2410,20 @@ function NotificationsPanel({ spaceId, session, projectId }: { spaceId: string; 
   }
 
   return (
-    <>
-      <div className="tp-section">{projectId ? "This Bot's Notifications" : "All Notifications"}</div>
-      {loadError ? (
-        <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>Couldn't load notifications.</div>
-      ) : items === null ? (
-        <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>Loading…</div>
-      ) : items.length === 0 ? (
-        <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>Nothing to see.</div>
-      ) : (
-        <div style={{ padding: "0 10px 8px" }}>
-          {items.map((n) => (
-            <div
-              key={n.id}
-              className="cron-item"
-              style={{ opacity: n.status === "read" ? 0.55 : 1, cursor: n.status === "unread" ? "pointer" : "default" }}
-              onClick={() => n.status === "unread" && void markRead(n.id)}
-            >
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 2, gap: 6 }}>
-                <div style={{ fontSize: 12, fontWeight: 500, color: "var(--text)" }}>{n.title}</div>
-                <span
-                  className={`badge ${n.severity === "critical" ? "badge-red" : n.severity === "warning" ? "badge-amber" : "badge-blue"}`}
-                  style={{ fontSize: 9, flexShrink: 0 }}
-                >
-                  {n.severity}
-                </span>
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text3)", lineHeight: 1.5 }}>{n.body}</div>
-              <div style={{ fontSize: 10, color: "var(--text3)", marginTop: 2 }}>{new Date(n.created_at).toLocaleString()}</div>
-            </div>
-          ))}
-        </div>
+    <Panel title={projectId ? "This bot's notifications" : "All notifications"}>
+      {loadError ? <PanelNote>Couldn&apos;t load notifications.</PanelNote> : items === null ? <PanelNote>Loading…</PanelNote> : items.length === 0 ? <PanelNote>Nothing to see.</PanelNote> : (
+        items.map((n) => {
+          const open = openId === n.id;
+          return (
+            <PanelRow key={n.id} title={n.status === "unread" ? <strong>{n.title}</strong> : n.title} open={open}
+              onToggle={() => { setOpenId(open ? null : n.id); if (n.status === "unread") void markRead(n.id); }}
+              end={n.severity === "info" ? null : <span className="lp-pk-meta">{n.severity}</span>}>
+              {open ? <><span>{n.body}</span><PanelNote>{new Date(n.created_at).toLocaleString()}</PanelNote></> : null}
+            </PanelRow>
+          );
+        })
       )}
-    </>
+    </Panel>
   );
 }
 
@@ -2648,69 +2451,26 @@ function HeartbeatsPanel({ spaceId, session }: { spaceId: string; session: Sessi
     return () => { cancelled = true; };
   }, [spaceId, session]);
 
-  if (loadError) return <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>Couldn&apos;t load heartbeat activity.</div>;
-  if (!data) return <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>Loading…</div>;
+  if (loadError) return <Panel><PanelNote>Couldn&apos;t load heartbeat activity.</PanelNote></Panel>;
+  if (!data) return <Panel><PanelNote>Loading…</PanelNote></Panel>;
 
   const { completed_with_work, failed } = data.heartbeats;
   const total = completed_with_work + failed;
   return (
-    <>
-      <div className="tp-section">Last 7 Days</div>
-      <div style={{ display: "flex", gap: 8, padding: "0 14px 10px" }}>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 18, fontWeight: 600, color: "var(--text)" }}>{completed_with_work}</div>
-          <div style={{ fontSize: 10.5, color: "var(--text3)" }}>did real work</div>
-        </div>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 18, fontWeight: 600, color: failed > 0 ? "#dc2626" : "var(--text)" }}>{failed}</div>
-          <div style={{ fontSize: 10.5, color: "var(--text3)" }}>failed</div>
-        </div>
-      </div>
-      {total === 0 ? (
-        <div style={{ padding: "0 14px 8px", fontSize: 12, color: "var(--text3)" }}>
-          No wake-ups yet — heartbeats, connector polls, and scheduled jobs will show up here once they run.
-        </div>
-      ) : data.heartbeats.by_trigger.length > 0 ? (
+    <Panel title="Last 7 days">
+      <PanelRow title="Did real work" end={<strong>{completed_with_work}</strong>} />
+      <PanelRow title="Failed" end={<strong>{failed}</strong>} />
+      {total === 0 ? <PanelNote>No wake-ups yet. Heartbeats, app checks and scheduled jobs show here once they run.</PanelNote> : data.heartbeats.by_trigger.length > 0 ? (
         <>
-          <div className="tp-section">Failures by Trigger</div>
-          <div style={{ padding: "0 10px 8px" }}>
-            {data.heartbeats.by_trigger.map((t) => (
-              <div className="tp-tool-row" key={t.trigger}>
-                <div className="tp-tool-name" style={{ textTransform: "capitalize" }}>{t.trigger.replace(/_/g, " ")}</div>
-                <div className="tp-tool-badge" style={{ color: "#dc2626" }}>{t.failed} failed</div>
-              </div>
-            ))}
-          </div>
+          <h3 className="lp-pk-title">Failures by trigger</h3>
+          {data.heartbeats.by_trigger.map((t) => <PanelRow key={t.trigger} title={t.trigger.replace(/_/g, " ")} end={<span className="lp-pk-meta">{t.failed} failed</span>} />)}
         </>
-      ) : (
-        <div style={{ padding: "0 14px 8px", fontSize: 12, color: "var(--text3)" }}>No failures this week.</div>
+      ) : <PanelNote>No failures this week.</PanelNote>}
+      <h3 className="lp-pk-title">Heartbeat sessions</h3>
+      {sessionsError ? <PanelNote>Couldn&apos;t load heartbeat sessions.</PanelNote> : sessions === null ? <PanelNote>Loading…</PanelNote> : sessions.length === 0 ? <PanelNote>Nothing yet. A wake-up&apos;s conversation shows here once one runs.</PanelNote> : (
+        sessions.map((s) => <PanelRow key={s.id} title={<Link href={`/p/${product.slug}/sessions/${s.id}`}>{s.title ?? "Untitled wake-up"}</Link>} />)
       )}
-      <div className="tp-section">Heartbeat Sessions</div>
-      {sessionsError ? (
-        <div style={{ padding: "0 14px 8px", fontSize: 12, color: "var(--text3)" }}>Couldn&apos;t load heartbeat sessions.</div>
-      ) : sessions === null ? (
-        <div style={{ padding: "0 14px 8px", fontSize: 12, color: "var(--text3)" }}>Loading…</div>
-      ) : sessions.length === 0 ? (
-        <div style={{ padding: "0 14px 8px", fontSize: 12, color: "var(--text3)" }}>
-          Nothing yet — a wake-up's own conversation shows up here once one runs.
-        </div>
-      ) : (
-        <div style={{ padding: "0 10px 8px", display: "flex", flexDirection: "column", gap: 2 }}>
-          {sessions.map((s) => (
-            <Link
-              key={s.id}
-              href={`/p/${product.slug}/sessions/${s.id}`}
-              className="tp-tool-row"
-              style={{ textDecoration: "none", color: "inherit" }}
-            >
-              <div className="tp-tool-name" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {s.title ?? "Untitled wake-up"}
-              </div>
-            </Link>
-          ))}
-        </div>
-      )}
-    </>
+    </Panel>
   );
 }
 
