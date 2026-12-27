@@ -74,7 +74,7 @@ import { registerRecipeRoutes } from "./routes/recipes.js";
 import { registerMarketplaceRoutes } from "./routes/marketplace.js";
 import { loadPlanCatalog } from "./plan-catalog.js";
 import { registerPlanClassRoutes } from "./routes/plan-classes.js";
-import { registerNotificationPreferenceRoutes } from "./routes/notification-preferences.js";
+import { registerNotificationKindRoutes, registerNotificationPreferenceRoutes } from "./routes/notification-preferences.js";
 import { insertScheduledJobRow } from "./scheduled-job-dao.js";
 import { registerBotAppGrantRoutes } from "./routes/bot-app-grants.js";
 import { applyScheduledJobEdit, recordInitialScheduledJobRevision, refreshScheduledJobNextRunAt, registerScheduledJobRevisionRoutes, scheduledJobNextRunAt, isIanaTimeZone } from "./routes/scheduled-job-revisions.js";
@@ -535,6 +535,7 @@ registerMarketplaceRoutes(app);
 registerSpacePlanRoutes(app);
 registerPlanClassRoutes(app);
 registerNotificationPreferenceRoutes(app);
+registerNotificationKindRoutes(app);
 registerActionLimitRoutes(app);
 registerDeskDropRoutes(app, {
   async verifyContact(rawEnv, spaceId, tenantId, channel, contact) {

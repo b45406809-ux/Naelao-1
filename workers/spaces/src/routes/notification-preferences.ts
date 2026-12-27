@@ -3,7 +3,7 @@
 // requireSpaceMembership (member for both methods); the row is keyed by the authenticated caller's
 // user id, so nobody can read or change another person's preferences. Same route shape as the
 // existing /spaces/:spaceId/push-notifications route.
-import { readBoundedRequestText, requireInternalHmac, RequestBodyTooLargeError } from "@naelao/http";
+import { readBoundedRequestText, requireInternalHmac, RequestBodyTooLargeError, upgradeInternalRequest } from "@naelao/http";
 import {
   DIGEST_CHANNELS,
   notificationPreferencesFromRow,
@@ -11,12 +11,14 @@ import {
   type NotificationPreferences,
   type NotificationPreferencesRow,
 } from "@naelao/types";
+import { traceparentFor, withTrace } from "@naelao/tracing";
 import type { Context, Hono } from "hono";
 import { requireSpaceMembership } from "../space-auth.js";
 
 export interface NotificationPreferenceRoutesEnv {
   PLATFORM_DB: D1Database;
   PLATFORM_SECRET: string;
+  NOTIFICATIONS_WORKER?: Fetcher;
 }
 
 const PATH = "/spaces/:spaceId/notification-preferences";
@@ -103,4 +105,52 @@ export function registerNotificationPreferenceRoutes<T extends NotificationPrefe
       return c.json({ error_code: "notification_preferences_unavailable" }, 503);
     }
   });
+}
+
+// D18.M2.1: which channels each kind of notice uses. `notification-kinds` is the caller's own choice;
+// `notification-defaults` is the Space's, which only an admin changes. A person's choice wins over the
+// Space's, which wins over the built-in default. The notifications worker owns the table and checks
+// the kind and channels; this only says whose row it is.
+export function registerNotificationKindRoutes<T extends NotificationPreferenceRoutesEnv>(app: Hono<{ Bindings: T }>): void {
+  for (const [path, scope, write] of [
+    ["/spaces/:spaceId/notification-kinds", "user", "member"],
+    ["/spaces/:spaceId/notification-defaults", "space", "admin"],
+  ] as const) {
+    app.use(path, requireInternalHmac((c) => (c as unknown as { env: T }).env.PLATFORM_SECRET));
+    app.use(path, requireSpaceMembership({ GET: "member", PUT: write }));
+
+    const forward = async (c: Context<{ Bindings: T }>, method: "GET" | "PUT", kind?: string, body?: string) => {
+      const spaceId = c.req.param("spaceId") ?? "";
+      const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+      const userId = c.req.header("x-naelao-user-id") ?? "";
+      if (!spaceId || !tenantId || !userId) return c.json({ error_code: "forbidden", message: "A signed-in member of this Space is required" }, 403);
+      const space = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id = ? AND tenant_id = ? AND status = 'active'")
+        .bind(spaceId, tenantId).first<{ id: string }>();
+      if (!space) return c.json({ error_code: "forbidden", message: "A signed-in member of this Space is required" }, 403);
+      if (!c.env.NOTIFICATIONS_WORKER) return c.json({ error_code: "notification_preferences_unavailable" }, 503);
+      const owner = encodeURIComponent(scope === "user" ? userId : spaceId);
+      const url = `http://notifications-worker/internal/preferences/${scope}/${owner}${kind ? `/${encodeURIComponent(kind)}` : ""}`;
+      try {
+        const res = await withTrace(c.env.NOTIFICATIONS_WORKER, traceparentFor(c.req.raw.headers)).fetch(await upgradeInternalRequest(new Request(url, {
+          method, headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId }, ...(body === undefined ? {} : { body }),
+        }), c.env.PLATFORM_SECRET));
+        return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+      } catch {
+        return c.json({ error_code: "notification_preferences_unavailable" }, 503);
+      }
+    };
+
+    app.get(path, (c) => forward(c, "GET"));
+    app.put(path, async (c) => {
+      let body: { kind?: unknown; channels?: unknown; muted_until?: unknown };
+      try {
+        body = JSON.parse(await readBoundedRequestText(c.req.raw, 4096)) as typeof body;
+      } catch (error) {
+        if (error instanceof RequestBodyTooLargeError) return c.json({ error_code: "request_body_too_large" }, 413);
+        return c.json({ error_code: "invalid_request_body" }, 400);
+      }
+      if (typeof body?.kind !== "string" || !/^[a-z_]{1,64}$/.test(body.kind)) return c.json({ error_code: "unknown_notification_kind" }, 400);
+      return forward(c, "PUT", body.kind, JSON.stringify({ channels: body.channels, muted_until: body.muted_until }));
+    });
+  }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Hono } from "hono";
 import { mintInternalToken } from "@naelao/http";
-import { registerNotificationPreferenceRoutes, type NotificationPreferenceRoutesEnv } from "./notification-preferences.js";
+import { registerNotificationKindRoutes, registerNotificationPreferenceRoutes, type NotificationPreferenceRoutesEnv } from "./notification-preferences.js";
 
 function fixture() {
   const rows = new Map<string, Record<string, unknown>>();
@@ -75,5 +75,44 @@ describe("notification preference routes", () => {
     expect((await call("GET", "stranger")).status).toBe(403);
     expect((await call("PUT", "stranger", { alerts: { decision: false } })).status).toBe(403);
     expect(rows.size).toBe(0);
+  });
+});
+
+describe("notification kind routes", () => {
+  function kinds(role: "member" | "admin") {
+    const sent: Array<{ method: string; path: string; body: string }> = [];
+    const PLATFORM_DB = { prepare: (sql: string) => ({ bind: (...v: unknown[]) => ({ first: async () => {
+      if (sql.includes("JOIN space_members sm")) return { role };
+      if (sql.includes("FROM spaces WHERE id = ? AND tenant_id = ?")) return v[0] === "space-a" ? { id: "space-a" } : null;
+      return null;
+    } }) }) } as unknown as D1Database;
+    const NOTIFICATIONS_WORKER = { fetch: async (request: Request) => {
+      sent.push({ method: request.method, path: new URL(request.url).pathname, body: await request.text() });
+      return Response.json({ ok: true });
+    } } as unknown as Fetcher;
+    const app = new Hono<{ Bindings: NotificationPreferenceRoutesEnv }>();
+    registerNotificationKindRoutes(app);
+    const call = async (method: string, path: string, body?: unknown) => app.fetch(new Request(`http://spaces/spaces/space-a/${path}`, {
+      method,
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-user-id": "user-a",
+        "x-naelao-role": "product_end_user", "x-naelao-internal-token": await mintInternalToken("secret", "tenant-a") },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }), { PLATFORM_DB, PLATFORM_SECRET: "secret", NOTIFICATIONS_WORKER });
+    return { call, sent };
+  }
+
+  it("writes a person's choice under their own id, never one named in the request", async () => {
+    const { call, sent } = kinds("member");
+    expect((await call("PUT", "notification-kinds", { kind: "approval_requested", channels: ["in_app"], user_id: "user-b" })).status).toBe(200);
+    expect(sent).toEqual([{ method: "PUT", path: "/internal/preferences/user/user-a/approval_requested", body: JSON.stringify({ channels: ["in_app"] }) }]);
+  });
+
+  it("lets only an admin change the Space defaults", async () => {
+    const member = kinds("member");
+    expect((await member.call("PUT", "notification-defaults", { kind: "run_failed", channels: ["in_app"] })).status).toBe(403);
+    expect(member.sent).toEqual([]);
+    const admin = kinds("admin");
+    expect((await admin.call("PUT", "notification-defaults", { kind: "run_failed", channels: ["in_app"] })).status).toBe(200);
+    expect(admin.sent[0]?.path).toBe("/internal/preferences/space/space-a/run_failed");
   });
 });
