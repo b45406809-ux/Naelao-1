@@ -16,7 +16,10 @@ describe("background goals", () => {
   it("runs the plan as its own turn and says so when it cannot start", async () => {
     const sent: Array<Record<string, unknown>> = [];
     const written: string[] = [];
+    const stored = new Map<string, unknown>();
     const self = {
+      ctx: { storage: { put: async (k: string, v: unknown) => { stored.set(k, v); }, delete: async (k: string) => stored.delete(k) } },
+      rescheduleAgentAlarm: async () => {},
       inheritedPayerFields: (parent: unknown, model: string) => parent ? { model, openRouterCapabilityEvidence: parent } : {},
       handleScriptRunWithAllowance: async (request: Request) => { sent.push(await request.json() as Record<string, unknown>); return new Response("{}", { status: 402 }); },
       writeAgentAnswerToSession: async (_s: string, _sp: string, _t: string, text: string) => { written.push(text); },
@@ -26,5 +29,22 @@ describe("background goals", () => {
     expect(sent[0]).toMatchObject({ runId: "bg-1", sessionId: "c", context: { trigger: "background_goal" }, openRouterCapabilityEvidence: { payer: "platform" } });
     expect(String(sent[0]!["goal"])).toContain("Check prices");
     expect(written).toEqual(["The background goal could not run: status 402"]);
+    expect(stored.size).toBe(0);
+  });
+
+  it("reports a goal cut off by a restart once, and leaves a running one alone", async () => {
+    const goal = (goalId: string) => ({ goalId, objective: "Prices", spaceId: "s", agentId: "a", tenantId: "t", userId: "u", callerRole: "editor", sessionId: "c" });
+    const stored = new Map<string, unknown>([["background-goal:old", goal("old")], ["background-goal:live", goal("live")]]);
+    const written: string[] = [];
+    const self = {
+      backgroundGoals: new Set(["live"]),
+      ctx: { storage: { list: async () => new Map(stored), delete: async (k: string) => stored.delete(k) } },
+      writeAgentAnswerToSession: async (_s: string, _sp: string, _t: string, text: string) => { written.push(text); },
+    };
+    const report = (NaelaoAgentDO.prototype as unknown as { reportInterruptedBackgroundGoals(): Promise<void> }).reportInterruptedBackgroundGoals;
+    await report.call(self);
+    await report.call(self);
+    expect(written).toEqual([expect.stringContaining("interrupted by a restart")]);
+    expect([...stored.keys()]).toEqual(["background-goal:live"]);
   });
 });

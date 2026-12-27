@@ -2236,6 +2236,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     await this.reconcileDeferredOpenRouterPrices();
     await this.retryPendingWorkerBranchRetirements();
     await this.pruneRunLogsFromAlarm();
+    // Kept for the next alarm if the chat cannot be written now.
+    await this.reportInterruptedBackgroundGoals().catch(() => undefined);
 
     // Find all running runs that are older than TIMEOUT_QUERY_THRESHOLD_S
     const cutoff = new Date(
@@ -6966,6 +6968,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     userId: string; callerRole: string; sessionId?: string; projectId?: string; model?: string; env: ScriptEngineEnv }): Promise<void> {
     const { goalId, objective, tasks, spaceId, agentId, tenantId, userId, callerRole, sessionId, projectId, model, env } = input;
     let failure: string | undefined;
+    // A restart (a deploy, an eviction) drops the work in memory. The stored marker lets the alarm say so.
+    (this.backgroundGoals ??= new Set()).add(goalId);
+    await this.ctx.storage.put(`background-goal:${goalId}`, { goalId, objective, spaceId, agentId, tenantId, userId, callerRole, ...(sessionId ? { sessionId } : {}) });
+    await this.rescheduleAgentAlarm();
     try {
       const response = await this.handleScriptRunWithAllowance(new Request("http://agent-do/script/run", {
         method: "POST",
@@ -6987,6 +6993,35 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (callerRole === "owner") {
       await callAssistantCommunication({ env } as unknown as import("../script-engine/prebuilt/index.js").PrebuiltOpContext, "notify-owner", { event_id: goalId, urgency: "normal", ...(sessionId ? { source_session_id: sessionId } : {}),
         message: `${failure ? "Background goal failed" : "Background goal finished"}: ${objective.slice(0, 200)}` }).catch(() => undefined);
+    }
+    await this.ctx.storage.delete(`background-goal:${goalId}`);
+    this.backgroundGoals.delete(goalId);
+  }
+
+  private backgroundGoals: Set<string> | undefined;
+
+  /**
+   * Background goals this instance is not running were cut off by a restart. They are reported, not re-run:
+   * their workers may already have acted.
+   */
+  private async reportInterruptedBackgroundGoals(): Promise<void> {
+    if (typeof this.ctx.storage.list !== "function") return;
+    const stored = await this.ctx.storage.list<{ goalId: string; objective: string; spaceId: string; agentId: string; tenantId: string;
+      userId: string; callerRole: string; sessionId?: string }>({ prefix: "background-goal:", limit: 100 });
+    for (const [key, goal] of stored) {
+      if (this.backgroundGoals?.has(goal.goalId)) continue;
+      if (goal.sessionId) {
+        await this.writeAgentAnswerToSession(goal.sessionId, goal.spaceId, goal.tenantId,
+          `The background goal was interrupted by a restart and may not have finished: ${goal.objective.slice(0, 200)}. Ask me to run it again if you still need it.`,
+          goal.agentId, { background_goal_id: goal.goalId }, `${goal.goalId}:interrupted`);
+      }
+      if (goal.callerRole === "owner") {
+        const env = await this.buildScriptEngineEnv(goal.spaceId, goal.agentId, goal.tenantId, goal.userId).catch(() => null);
+        if (env) await callAssistantCommunication({ env } as unknown as import("../script-engine/prebuilt/index.js").PrebuiltOpContext, "notify-owner",
+          { event_id: `${goal.goalId}:interrupted`, urgency: "normal", ...(goal.sessionId ? { source_session_id: goal.sessionId } : {}),
+            message: `Background goal interrupted: ${goal.objective.slice(0, 200)}` }).catch(() => undefined);
+      }
+      await this.ctx.storage.delete(key);
     }
   }
 
@@ -13840,6 +13875,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const nextPrune = await this.ctx.storage.get<number>(NaelaoAgentDO.RUN_LOG_ALARM_KEY).catch(() => undefined);
       candidates.push(Math.max(now + 1_000, typeof nextPrune === "number" ? nextPrune : now + 60 * 60 * 1000));
     }
+    if (typeof this.ctx.storage.list === "function"
+      && (await this.ctx.storage.list({ prefix: "background-goal:", limit: 1 }))?.size) candidates.push(now + 60_000);
     if (candidates.length) await this.ctx.storage.setAlarm(Math.min(...candidates));
     else await this.ctx.storage.deleteAlarm();
   }
