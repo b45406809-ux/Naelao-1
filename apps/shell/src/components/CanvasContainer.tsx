@@ -161,6 +161,18 @@ export function CanvasContainer({ project, spaceId, creds, maximized = false, on
   const hydrationSeed = parseHydrationSeed(project.channel_config);
   React.useEffect(() => setWelcomeDismissed(false), [project.id]);
 
+  // A web preview with no app behind it loaded a blank frame; say so instead.
+  const previewSrc = canvasView === "micro-app" && !project.channel_config?.app_id && !hasCanvasMount && canvasProjectId === project.id
+    ? `/spaces/${encodeURIComponent(spaceId)}/apps/${encodeURIComponent(appId)}/app` : null;
+  const [noPreview, setNoPreview] = React.useState(false);
+  React.useEffect(() => {
+    setNoPreview(false);
+    if (!previewSrc) return;
+    let cancelled = false;
+    void fetch(previewSrc).then((response) => { if (!cancelled) setNoPreview(response.status === 404); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [previewSrc]);
+
   const canvas = <div className="canvas-viewport">
     {hydrationSeed && !welcomeDismissed && <section className="card" aria-label="Template welcome" data-testid="template-welcome" style={{ margin: 12, padding: 14 }}>
       <span className="canvas-eyebrow">Getting started</span><h3>{hydrationSeed.title}</h3><p>{hydrationSeed.description}</p>
@@ -180,7 +192,7 @@ export function CanvasContainer({ project, spaceId, creds, maximized = false, on
         session={creds} canConfigure={activeExtensionCanvas.capabilities.includes("extension.settings.configure")
           && activeExtensionCanvas.permissions.includes("extension.settings.configure")}
         projectScope={{ projectId: project.id, installationId: activeExtensionCanvas.installationId }} />}
-    {activeView === "deliverable" && (hasCanvasMount ? <MicroAppCanvas spaceId={spaceId} appId={appId} projectId={project.id} projectScoped session={creds} {...extensionCanvasProps} onAction={onAction} /> : deliverable)}{activeView === "code" && <CodeCanvas {...props} />}{activeView === "micro-app" && <MicroAppCanvas spaceId={spaceId} appId={appId} projectId={project.id} projectScoped={hasCanvasMount} session={creds} {...extensionCanvasProps} onAction={onAction} />}{activeView === "terminal" && <ContainerTerminalCanvas lines={terminalLines} connected={connected} />}{activeView === "gui" && <VirtualDesktopGuiCanvas {...(desktopUrl ? { streamUrl: desktopUrl } : {})} />}</div>;
+    {activeView === "deliverable" && (hasCanvasMount ? <MicroAppCanvas spaceId={spaceId} appId={appId} projectId={project.id} projectScoped session={creds} {...extensionCanvasProps} onAction={onAction} /> : deliverable)}{activeView === "code" && <CodeCanvas {...props} />}{activeView === "micro-app" && noPreview && <p className="lp-screen-note">No web page yet. When your bot builds one, it previews here.</p>}{activeView === "micro-app" && !noPreview && <MicroAppCanvas spaceId={spaceId} appId={appId} projectId={project.id} projectScoped={hasCanvasMount} session={creds} {...extensionCanvasProps} onAction={onAction} />}{activeView === "terminal" && <ContainerTerminalCanvas lines={terminalLines} />}{activeView === "gui" && <VirtualDesktopGuiCanvas {...(desktopUrl ? { streamUrl: desktopUrl } : {})} />}</div>;
   if (standalone) return <section className={`canvas-container canvas-standalone${maximized ? " maximized" : ""}`} aria-label={canvasView === "code" ? "Code canvas" : "Canvas"} data-testid="canvas-container">{canvas}</section>;
   return <section className={`canvas-container${maximized ? " maximized" : ""}`} aria-label="Canvas container" data-testid="canvas-container">
     <header className="canvas-header"><nav aria-label="Canvas sections">{(["canvases", "files", "details"] as HeaderTab[]).map(id => <button key={id} type="button" aria-selected={tab === id} className={tab === id ? "active" : ""} onClick={() => setTab(id)}>{id === "canvases" ? "📄 Canvases" : id === "files" ? "📁 Files" : "ℹ️ Details"}</button>)}</nav><button type="button" className="canvas-maximize" onClick={onMaximize} aria-label={maximized ? "Restore canvas" : "Maximize canvas"}>{maximized ? "⤡ Restore" : "⤢ Maximize"}</button></header>
