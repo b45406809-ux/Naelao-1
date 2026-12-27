@@ -139,7 +139,7 @@ describe("ingestProviderEvent gateway (MR-EVT-1..4)", () => {
     const deliver = vi.fn(async () => undefined);
     await ingestProviderEvent(f.env, adapter, { rawBody: "{}", headers: {}, secret: "s", deliver });
     expect(deliver.mock.calls.length).toBe(1);
-    expect((await f.db.prepare("SELECT event_id FROM processed_webhook_events").first<{ event_id: string }>())?.event_id).toMatch(/^[a-f0-9]{64}$/);
+    expect((await f.db.prepare("SELECT event_id FROM processed_webhook_events").first<{ event_id: string }>())?.event_id).toMatch(/^tenant:[a-f0-9]{64}$/);
   });
 });
 

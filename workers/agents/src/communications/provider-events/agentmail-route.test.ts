@@ -47,7 +47,7 @@ describe("AgentMail webhook route through the provider event module (MS-49)", ()
       expect(await h.rows("SELECT status FROM assistant_agentmail_event_receipts")).toEqual([{ status: "queued" }]);
       if (flag) {
         expect((await h.rows("SELECT reason FROM provider_event_dead_letters ORDER BY reason")).map(r => r.reason)).toEqual(["event_reference_invalid", "unknown_resource"]);
-        expect(await h.rows("SELECT provider,event_id FROM processed_webhook_events")).toEqual([{ provider: "agentmail", event_id: "evt-1" }]);
+        expect(await h.rows("SELECT provider,event_id FROM processed_webhook_events")).toEqual([{ provider: "agentmail", event_id: `${h.identity.tenant_id}:evt-1` }]);
       }
     });
   }
@@ -61,7 +61,7 @@ describe("AgentMail webhook route through the provider event module (MS-49)", ()
 
   it("flag on: an event already in processed_webhook_events is a duplicate before any side effect (no receipt, no hand-off)", async () => {
     const h = await harness(true);
-    await h.f.db.prepare("INSERT INTO processed_webhook_events(provider,event_id,event_type) VALUES('agentmail','evt-1','message.received')").run();
+    await h.f.db.prepare("INSERT INTO processed_webhook_events(provider,event_id,event_type) VALUES('agentmail',?,'message.received')").bind(`${h.identity.tenant_id}:evt-1`).run();
     expect((await h.post(good)).status).toBe(204);
     expect(h.handoffs).toHaveLength(0);
     expect(await h.rows("SELECT * FROM assistant_agentmail_event_receipts")).toEqual([]);

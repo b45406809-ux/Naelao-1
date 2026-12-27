@@ -59,18 +59,18 @@ describe("Meta direct route /channels/whatsapp/extensions through the module (MS
       expect(replay.status).toBe(200);
       expect(await replay.json()).toEqual({ ok: true, forwarded: flag ? 0 : 1 });
       expect(h.wakes).toHaveLength(flag ? 1 : 2);
-      expect(await h.rows("SELECT provider,event_id,event_type FROM processed_webhook_events")).toEqual(flag ? [{ provider: "meta", event_id: "wamid.1", event_type: "message.received" }] : []);
+      expect(await h.rows("SELECT provider,event_id,event_type FROM processed_webhook_events")).toEqual(flag ? [{ provider: "meta", event_id: "tenant-a:wamid.1", event_type: "message.received" }] : []);
     });
   }
 
   it("flag on: a pre-claimed event is a duplicate before any side effect, and one body with two messages claims each", async () => {
     const h = await harness(true);
-    await h.db.prepare("INSERT INTO processed_webhook_events(provider,event_id,event_type) VALUES('meta','wamid.a','message.received')").run();
+    await h.db.prepare("INSERT INTO processed_webhook_events(provider,event_id,event_type) VALUES('meta','tenant-a:wamid.a','message.received')").run();
     const response = await h.send(path, webhook("wamid.a", "wamid.b"));
     expect(await response.json()).toEqual({ ok: true, forwarded: 1 });
     expect(h.wakes).toHaveLength(1);
     expect(h.wakes[0]!.taskId).toBe("wamid.b");
-    expect((await h.rows("SELECT event_id FROM processed_webhook_events ORDER BY event_id")).map(r => r.event_id)).toEqual(["wamid.a", "wamid.b"]);
+    expect((await h.rows("SELECT event_id FROM processed_webhook_events ORDER BY event_id")).map(r => r.event_id)).toEqual(["tenant-a:wamid.a", "tenant-a:wamid.b"]);
   });
 
   it("flag on: an unknown phone number and a revoked connection are skipped with 200, never woken, and dead-lettered without the body", async () => {
@@ -120,7 +120,7 @@ describe("Meta per-channel route /channels/whatsapp/inbound/:spaceId through the
       const replay = await h.send(path, webhook("wamid.1"));
       expect(replay.status).toBe(200); expect(await replay.json()).toEqual({ ok: true });
       expect(h.wakes).toHaveLength(afterStatus + (flag ? 1 : 2));
-      expect(await h.rows("SELECT provider,event_id FROM processed_webhook_events")).toEqual(flag ? [{ provider: "meta", event_id: "wamid.1" }] : []);
+      expect(await h.rows("SELECT provider,event_id FROM processed_webhook_events")).toEqual(flag ? [{ provider: "meta", event_id: "tenant-a:wamid.1" }] : []);
     });
   }
 
@@ -138,7 +138,7 @@ describe("Meta per-channel route /channels/whatsapp/inbound/:spaceId through the
 
   it("flag on: a pre-claimed event is not woken again", async () => {
     const h = await harness(true);
-    await h.db.prepare("INSERT INTO processed_webhook_events(provider,event_id,event_type) VALUES('meta','wamid.p','message.received')").run();
+    await h.db.prepare("INSERT INTO processed_webhook_events(provider,event_id,event_type) VALUES('meta','tenant-a:wamid.p','message.received')").run();
     const response = await h.send(path, webhook("wamid.p"));
     expect(response.status).toBe(200); expect(h.wakes).toHaveLength(0);
   });
