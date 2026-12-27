@@ -38,6 +38,7 @@ import {
   createScheduledJob,
   updateScheduledJob,
   toggleScheduledJob,
+  decideScheduledJobChange,
   deleteScheduledJob,
   listScheduledJobRuns,
   reconcileScheduledJobRun,
@@ -1133,6 +1134,8 @@ function CronForm({
   const [quietHoursStart, setQuietHoursStart] = React.useState(initial?.quiet_hours_start ?? "");
   const [quietHoursEnd, setQuietHoursEnd] = React.useState(initial?.quiet_hours_end ?? "");
   const [quietHoursTimezone, setQuietHoursTimezone] = React.useState(initial?.quiet_hours_timezone ?? "UTC");
+  const localZone = React.useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", []);
+  const [tz, setTz] = React.useState(initial ? initial.tz ?? "UTC" : localZone);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -1152,10 +1155,10 @@ function CronForm({
         throw new Error("Use unique operation names and a per-run ceiling of 1–1,000,000 credits when granting actions.");
       }
       if (isEdit && initial) {
-        await updateScheduledJob(spaceId, initial.id, session, { name, cron_expression: cronExpr, goal, quiet_hours_start: quietHoursStart, quiet_hours_end: quietHoursEnd, quiet_hours_timezone: quietHoursTimezone,
+        await updateScheduledJob(spaceId, initial.id, session, { name, cron_expression: cronExpr, tz, goal, quiet_hours_start: quietHoursStart, quiet_hours_end: quietHoursEnd, quiet_hours_timezone: quietHoursTimezone,
           approved_actions: actions, max_run_credits: parsedRunCredits });
       } else {
-        await createScheduledJob(spaceId, session, { name, cron_expression: cronExpr, goal, quiet_hours_start: quietHoursStart, quiet_hours_end: quietHoursEnd, quiet_hours_timezone: quietHoursTimezone,
+        await createScheduledJob(spaceId, session, { name, cron_expression: cronExpr, tz, goal, quiet_hours_start: quietHoursStart, quiet_hours_end: quietHoursEnd, quiet_hours_timezone: quietHoursTimezone,
           approved_actions: actions, max_run_credits: parsedRunCredits, ...(projectId ? { project_id: projectId } : {}) });
       }
       onSaved();
@@ -1191,6 +1194,10 @@ function CronForm({
           onChange={(e) => setCronExpr(e.target.value)}
           style={{ fontSize: 12, padding: "5px 8px", fontFamily: "monospace" }}
         />
+        <label style={{ fontSize: 11, color: "var(--text2)" }}>Time zone for the schedule
+          <input className="form-input" list="cron-zones" value={tz} onChange={(event) => setTz(event.target.value)} aria-label="Schedule time zone" style={{ fontSize: 12, padding: "5px 8px" }} />
+          <datalist id="cron-zones">{Intl.supportedValuesOf("timeZone").map((zone) => <option key={zone} value={zone} />)}</datalist>
+        </label>
         <textarea
           className="form-input"
           placeholder="What should the assistant do when this fires?"
@@ -1369,6 +1376,19 @@ function CronsPanel({
     }
   }
 
+  async function decide(job: ScheduledJob, decision: "approve" | "reject") {
+    if (!job.pending_change) return;
+    setBusyId(job.id);
+    try {
+      await decideScheduledJobChange(spaceId, job, job.pending_change.revision_id, decision, session);
+      load();
+    } catch (error) {
+      setCronError(error instanceof Error ? error.message : "Couldn't decide this change.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function doDelete(job: ScheduledJob) {
     if (confirmDeleteId !== job.id) {
       setConfirmDeleteId(job.id);
@@ -1447,7 +1467,24 @@ function CronsPanel({
                     </span>
                   </div>
                 </div>
-                <div className="cron-expr">{job.cron_expression}</div>
+                <div className="cron-expr">{job.cron_expression}{job.tz && job.tz !== "UTC" ? ` · ${job.tz}` : ""}</div>
+                {job.pending_change && (
+                  <div role="status" style={{ fontSize: 11, color: "var(--text2)", marginTop: 4, padding: "6px 8px", border: "1px solid #d97706", borderRadius: 6, overflowWrap: "anywhere" }}>
+                    <strong>{job.pending_change.author_kind === "bot" ? "The bot asked for a change" : "A change is waiting"}</strong>
+                    {job.pending_change.cron_expression && job.pending_change.cron_expression !== job.cron_expression && <div>New schedule: <code>{job.pending_change.cron_expression}</code></div>}
+                    {job.pending_change.tz && job.pending_change.tz !== (job.tz ?? "UTC") && <div>New time zone: {job.pending_change.tz}</div>}
+                    {job.pending_change.goal !== null && job.pending_change.goal !== job.goal && <div>New instructions: {job.pending_change.goal}</div>}
+                    {job.pending_change.can_decide ? (
+                      <div style={{ display: "flex", gap: 5, marginTop: 5 }}>
+                        {(["approve", "reject"] as const).map((decision) => (
+                          <button key={decision} type="button" className="btn btn-ghost btn-sm" style={{ fontSize: 10.5, padding: "2px 7px" }} disabled={busyId === job.id} onClick={() => void decide(job, decision)}>
+                            {decision === "approve" ? "Approve" : "Reject"}
+                          </button>
+                        ))}
+                      </div>
+                    ) : <div>Only the bot owner can approve it.</div>}
+                  </div>
+                )}
                 {job.quiet_hours_start && job.quiet_hours_end && (
                   <div style={{ fontSize: 10, color: "var(--text3)", marginTop: 2 }}>
                     Quiet {job.quiet_hours_start}–{job.quiet_hours_end} ({job.quiet_hours_timezone || "UTC"})

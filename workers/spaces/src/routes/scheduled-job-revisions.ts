@@ -90,7 +90,7 @@ function outcome(status: number, error_code: string, message: string): Scheduled
   return { status, body: { error_code, message } };
 }
 
-function isIanaTimeZone(tz: string): boolean {
+export function isIanaTimeZone(tz: string): boolean {
   if (tz.length > 64) return false;
   try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; }
 }
@@ -286,7 +286,8 @@ export async function applyScheduledJobEdit(db: Db, input: ScheduledJobEditInput
   if (!DIRECTIONS.has(direction)) return outcome(409, "scheduled_job_rules_invalid", "Could not classify the change");
   const needsConfirmation = direction === "loosen" || direction === "mixed";
   // A Space admin may only tighten (D09.M1.6, decision 2); anything loosening needs the bot owner.
-  if (!isOwner && !input.bot && needsConfirmation) return outcome(403, "owner_confirmation_required", "Only the bot owner can loosen this schedule");
+  // With no bot owner on the job nobody could ever approve, so the bot is refused rather than left waiting.
+  if (!isOwner && (!input.bot || job.owner_user_id === null) && needsConfirmation) return outcome(403, "owner_confirmation_required", "Only the bot owner can loosen this schedule");
 
   const revisionId = crypto.randomUUID();
   const now = Date.now();

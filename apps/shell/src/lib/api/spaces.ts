@@ -151,6 +151,15 @@ export interface ScheduledJob {
   updated_at?: string;
   /** Phase 3 item 27/28 — computed fresh on every read, never stored. Null for a disabled job. */
   next_run_at: number | null;
+  /** IANA zone the cron fields are read in. */
+  tz?: string;
+  /** A change that widens the schedule, waiting for the bot owner. */
+  pending_change?: { revision_id: string; cron_expression?: string; tz?: string; goal: string | null; author_kind: string; can_decide: boolean };
+}
+
+export async function decideScheduledJobChange(spaceId: string, job: { id: string; project_id?: string | null }, revisionId: string,
+  decision: "approve" | "reject", session: SessionCredentials): Promise<void> {
+  await apiFetch(`/v1/spaces/${spaceId}/projects/${encodeURIComponent(job.project_id ?? "")}/schedules/${encodeURIComponent(job.id)}/revisions/${encodeURIComponent(revisionId)}/${decision}`, { method: "POST", session });
 }
 
 /** Scope jobs to one readable project, to the assistant-only legacy scope, or to the caller's
@@ -211,6 +220,7 @@ export async function createScheduledJob(
     quiet_hours_start?: string | null;
     quiet_hours_end?: string | null;
     quiet_hours_timezone?: string;
+    tz?: string;
     approved_actions?: string[];
     max_run_credits?: number;
   }
@@ -230,6 +240,7 @@ export async function updateScheduledJob(
     params: Record<string, unknown>;
     agent_id: string;
     enabled: boolean;
+    tz: string;
     quiet_hours_start: string | null;
     quiet_hours_end: string | null;
     quiet_hours_timezone: string;

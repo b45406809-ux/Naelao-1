@@ -75,7 +75,7 @@ import { registerPlanClassRoutes } from "./routes/plan-classes.js";
 import { registerNotificationPreferenceRoutes } from "./routes/notification-preferences.js";
 import { insertScheduledJobRow } from "./scheduled-job-dao.js";
 import { registerBotAppGrantRoutes } from "./routes/bot-app-grants.js";
-import { applyScheduledJobEdit, recordInitialScheduledJobRevision, refreshScheduledJobNextRunAt, registerScheduledJobRevisionRoutes } from "./routes/scheduled-job-revisions.js";
+import { applyScheduledJobEdit, recordInitialScheduledJobRevision, refreshScheduledJobNextRunAt, registerScheduledJobRevisionRoutes, scheduledJobNextRunAt, isIanaTimeZone } from "./routes/scheduled-job-revisions.js";
 import { registerWorkflowTemplateRoutes, resolveWorkflowTemplateJob } from "./routes/workflow-templates.js";
 import { registerSpacePlanRoutes, readPlanSubscription, initialPlanSubscription, parseConfig, enforcePlanGate, gateSettingsChange, shellPlanProjection, computerSettingsError } from "./routes/space-plan.js";
 import { registerDeskDropRoutes, pairedAdminContact, pairedAdminContacts } from "./routes/desk-drop.js";
@@ -9775,12 +9775,11 @@ app.patch("/spaces/:spaceId/event-triggers/:triggerId", async (c) => {
 /** computeNextRun throws on a malformed cron_expression — create/update already reject one via
  *  validateCronExpression, but a row could in principle predate that check, and a next-run
  *  display bug must never take down the whole Crons list. */
-function safeComputeNextRun(cronExpression: string, fromMs: number): number | null {
+function safeSchedule(json: string): { cron_expression?: string; tz?: string } {
   try {
-    return computeNextRun(cronExpression, fromMs);
-  } catch {
-    return null;
-  }
+    const value = JSON.parse(json) as { cron?: unknown; tz?: unknown };
+    return { ...(typeof value.cron === "string" ? { cron_expression: value.cron } : {}), ...(typeof value.tz === "string" ? { tz: value.tz } : {}) };
+  } catch { return {}; }
 }
 
 /** Phase 3 item 29: a cron/heartbeat CONFIG change (created/updated/enabled/paused/deleted) is
@@ -9847,14 +9846,14 @@ app.get("/spaces/:spaceId/scheduled-jobs", async (c) => {
     query = c.env.PLATFORM_DB.prepare(
         `SELECT id, name, cron_expression, script_name, params, project_id, agent_id, goal, approved_actions_json, max_run_credits, enabled, last_run_at,
                 quiet_hours_start, quiet_hours_end, quiet_hours_timezone,
-                consecutive_failures, last_error, created_at, updated_at
+                consecutive_failures, last_error, created_at, updated_at, tz, owner_user_id, pending_revision_id
            FROM scheduled_jobs WHERE space_id = ? AND project_id = ? ORDER BY created_at DESC`
       ).bind(spaceId, projectId);
   } else if (scope === "assistant") {
     query = c.env.PLATFORM_DB.prepare(
         `SELECT id, name, cron_expression, script_name, params, project_id, agent_id, goal, approved_actions_json, max_run_credits, enabled, last_run_at,
                 quiet_hours_start, quiet_hours_end, quiet_hours_timezone,
-                consecutive_failures, last_error, created_at, updated_at
+                consecutive_failures, last_error, created_at, updated_at, tz, owner_user_id, pending_revision_id
            FROM scheduled_jobs WHERE space_id = ? AND project_id IS NULL ORDER BY created_at DESC`
       ).bind(spaceId);
   } else {
@@ -9865,7 +9864,7 @@ app.get("/spaces/:spaceId/scheduled-jobs", async (c) => {
     query = c.env.PLATFORM_DB.prepare(
         `SELECT id, name, cron_expression, script_name, params, project_id, agent_id, goal, approved_actions_json, max_run_credits, enabled, last_run_at,
                 quiet_hours_start, quiet_hours_end, quiet_hours_timezone,
-                consecutive_failures, last_error, created_at, updated_at
+                consecutive_failures, last_error, created_at, updated_at, tz, owner_user_id, pending_revision_id
            FROM scheduled_jobs WHERE space_id = ? AND project_id IN (${placeholders}) ORDER BY created_at DESC`
       ).bind(spaceId, ...visible);
   }
@@ -9879,9 +9878,15 @@ app.get("/spaces/:spaceId/scheduled-jobs", async (c) => {
   for (const row of results as Array<Record<string, unknown>>) {
     const grantConfig = parseScheduledJobGrantConfig(row["approved_actions_json"], row["max_run_credits"]);
     if (!grantConfig) return c.json({ error_code: "scheduled_job_grant_state_invalid" }, 503);
-    const { approved_actions_json: _storedActions, ...publicRow } = row;
-    withNextRun.push({ ...publicRow, approved_actions: grantConfig.approvedActions, max_run_credits: grantConfig.maxRunCredits,
-      next_run_at: row["enabled"] ? safeComputeNextRun(String(row["cron_expression"]), now) : null });
+    const { approved_actions_json: _storedActions, owner_user_id: ownerUserId, pending_revision_id: pendingId, ...publicRow } = row;
+    const pending = typeof pendingId === "string" ? await c.env.PLATFORM_DB.prepare(
+      "SELECT schedule_json, instruction_text, author_kind FROM scheduled_job_revisions WHERE id = ? AND job_id = ? AND state = 'pending_confirmation'"
+    ).bind(pendingId, row["id"]).first<{ schedule_json: string; instruction_text: string | null; author_kind: string }>() : null;
+    const tz = typeof row["tz"] === "string" && row["tz"] ? row["tz"] : "UTC";
+    withNextRun.push({ ...publicRow, tz, approved_actions: grantConfig.approvedActions, max_run_credits: grantConfig.maxRunCredits,
+      next_run_at: row["enabled"] ? scheduledJobNextRunAt(String(row["cron_expression"]), tz, true, now) : null,
+      ...(pending ? { pending_change: { revision_id: pendingId, ...safeSchedule(pending.schedule_json), goal: pending.instruction_text,
+        author_kind: pending.author_kind, can_decide: typeof ownerUserId === "string" && ownerUserId === getCallerIdentity(c).userId } } : {}) });
   }
   return c.json({ data: withNextRun, count: withNextRun.length });
 });
@@ -10171,6 +10176,8 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
     quiet_hours_start?: string | null;
     quiet_hours_end?: string | null;
     quiet_hours_timezone?: string;
+    /** IANA zone the cron fields are read in. Default UTC. */
+    tz?: unknown;
     approved_actions?: unknown;
     max_run_credits?: unknown;
     /** Create the schedule inert until the owner is ready to activate it. */
@@ -10210,6 +10217,8 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
   }
   const cronError = validateCronExpression(body.cron_expression);
   if (cronError) return c.json({ error_code: "bad_request", message: `Invalid cron_expression: ${cronError}` }, 400);
+  const tz = body.tz === undefined || body.tz === "" ? "UTC" : body.tz;
+  if (typeof tz !== "string" || !isIanaTimeZone(tz)) return c.json({ error_code: "bad_request", message: "tz must be an IANA zone" }, 400);
   const quietHoursError = validateScheduledQuietHours({ start: body.quiet_hours_start, end: body.quiet_hours_end, timeZone: body.quiet_hours_timezone ?? "UTC" });
   if (quietHoursError) return c.json({ error_code: "bad_request", message: quietHoursError }, 400);
 
@@ -10247,7 +10256,7 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
   if (!initialRules.ok) return c.json({ error_code: "bad_request", message: initialRules.reason }, 400);
   const revisionId = await recordInitialScheduledJobRevision(c.env.PLATFORM_DB, {
     jobId: id, ownerUserId: !creatorIsManager && identity.userId ? identity.userId : null, creatorIsManager, ...(bot ? { bot } : {}),
-    actorUserId: identity.userId || null, cron: body.cron_expression, tz: "UTC", goal: body.goal ?? null,
+    actorUserId: identity.userId || null, cron: body.cron_expression, tz, goal: body.goal ?? null,
     rules: initialRules.rules, enabled: body.enabled !== false, nowMs: Date.parse(now),
   });
   if (!revisionId) return c.json({ error_code: "revision_conflict", message: "Schedule could not be recorded" }, 409);
@@ -10292,6 +10301,7 @@ app.patch("/spaces/:spaceId/scheduled-jobs/:jobId", async (c) => {
     enabled?: boolean;
     approved_actions?: unknown;
     max_run_credits?: unknown;
+    tz?: unknown;
   }>().catch(() => ({}) as Record<string, never>);
 
   if (body.cron_expression !== undefined) {
@@ -10342,6 +10352,7 @@ app.patch("/spaces/:spaceId/scheduled-jobs/:jobId", async (c) => {
   const ruleBody: Record<string, unknown> = {};
   if (body.cron_expression !== undefined) ruleBody.cron_expression = body.cron_expression;
   if (body.goal !== undefined) ruleBody.goal = body.goal;
+  if (body.tz !== undefined) ruleBody.tz = body.tz;
   if (body.max_run_credits !== undefined) ruleBody.max_run_credits = grantConfig.maxRunCredits;
   if (body.approved_actions !== undefined) ruleBody.approved_actions = grantConfig.approvedActions;
   if (body.quiet_hours_start !== undefined || body.quiet_hours_end !== undefined || body.quiet_hours_timezone !== undefined) {

@@ -22,7 +22,8 @@ function harness() {
       name TEXT NOT NULL, cron_expression TEXT NOT NULL, script_name TEXT NOT NULL, params TEXT NOT NULL DEFAULT '{}', agent_id TEXT,
       goal TEXT, quiet_hours_start TEXT, quiet_hours_end TEXT, quiet_hours_timezone TEXT NOT NULL, approved_actions_json TEXT NOT NULL,
       max_run_credits INTEGER NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-      created_by_user_id TEXT, workflow_template_id TEXT, seed_batch_id TEXT)`,
+      created_by_user_id TEXT, workflow_template_id TEXT, seed_batch_id TEXT,
+      last_run_at TEXT, consecutive_failures INTEGER NOT NULL DEFAULT 0, last_error TEXT)`,
   ]);
   db.db.exec(migration);
   db.db.exec("INSERT INTO spaces VALUES ('space-1','tenant-1','active','Team','launchpad',NULL,NULL)");
@@ -187,5 +188,20 @@ describe("writes made by the bot's schedule tool", () => {
     expect((await call(h.env, "PATCH", `${legacy}/${id}`, "stranger", { enabled: false }, bot)).status).toBe(403);
     expect(job(h, id).enabled).toBe(1);
     expect((await call(h.env, "PATCH", `${legacy}/${id}`, "space-admin", { enabled: false }, bot)).status).toBe(200);
+  });
+
+  it("lists a waiting change for the owner to decide, and runs the schedule in its time zone", async () => {
+    const h = harness();
+    const made = await call(h.env, "POST", legacy, "bot-owner", { ...botJob, tz: "Africa/Nairobi" }, bot);
+    const { id } = await made.json() as { id: string };
+    expect((await call(h.env, "PATCH", `${legacy}/${id}`, "bot-owner", { cron_expression: "* * * * *" }, bot)).status).toBe(202);
+    const listed = async (user: string) => { const res = await call(h.env, "GET", `${legacy}?project_id=project-1`, user); const text = await res.text(); expect([res.status, res.status === 200 ? "" : text]).toEqual([200, ""]); return (JSON.parse(text) as { data: Array<Record<string, any>> }).data.find((row) => row.id === id)!; };
+    const mine = await listed("bot-owner");
+    expect(mine).toMatchObject({ tz: "Africa/Nairobi", pending_change: { cron_expression: "* * * * *", author_kind: "bot", can_decide: true } });
+    // 09:00 in Nairobi is 06:00 UTC.
+    expect(new Date(mine.next_run_at).getUTCHours()).toBe(6);
+    expect(mine).not.toHaveProperty("owner_user_id");
+    expect((await listed("space-admin")).pending_change.can_decide).toBe(false);
+    expect((await call(h.env, "POST", legacy, "bot-owner", { ...botJob, tz: "Mars/Olympus" }, bot)).status).toBe(400);
   });
 });
