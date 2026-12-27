@@ -11,7 +11,7 @@ describe("automatic fact extraction", () => {
   });
 
   it("lets the model judge messages in other languages, whatever their script", () => {
-    for (const message of ["Mi hijo se llama Leo.", "Duka letu linafungwa kila Jumanne.", "Biuro mamy w Krakowie.", "Мой офис находится в Риге."])
+    for (const message of ["Mi hijo se llama Leo.", "Duka letu linafungwa kila Jumanne.", "Biuro mamy w Krakowie.", "Mhasibu wangu anaitwa Zawadi. Jibu OK tu.", "No trabajo los lunes.", "Het kantoor is op vrijdag dicht.", "Мой офис находится в Риге."])
       expect(worthExtracting(message)).toBe(true);
     for (const message of ["ok", "gracias", "Show three logos", "What is 17 times 23?", "Fix the typo on line 3"])
       expect(worthExtracting(message)).toBe(false);

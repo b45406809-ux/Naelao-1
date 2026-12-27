@@ -47,7 +47,29 @@ meant for English skipped them before the model saw them. The model now judges a
 The wrong saves came from text the person quoted; the prompt now says quoted text is someone else's words.
 No password, key or card number was saved.
 
+A staging chat the same day still missed "Mhasibu wangu anaitwa Zawadi Mrema. Jibu OK tu.": the language check took
+"OK" for English. Its word list now holds only words that other languages do not share; both sets were run again
+afterwards: 55 of 55 facts saved, none needless (65 saved).
+
 Limits: short, hand-written messages with one clear statement each; the same author wrote the messages and labels.
+
+## Chat summary keeps decisions (D05.8.14), 2026-12-27
+
+Synthetic 300-message chats with ten decisions each among small talk, through the product's own prompt, client and
+model (`conversation-summary.bench.test.ts`). Spec bar: at least 90% of planted decisions still in the summary.
+
+| Case | Before | After |
+|---|---|---|
+| Finished chat summarized in batches of 80 | 13 of 30 (12 of 17 replies empty) | **200 of 200** (20 chats) |
+| Live chat, summary kept up as messages arrive | 5 of 10 (one chat; run stopped at its budget) | **49 of 50** (5 chats) |
+
+Two faults. The reply limit was 600 tokens and the model thinks inside that limit, so most replies had no text and
+the summary was not updated; it is now 4,000. And once a chat outgrew the visible window, every turn rewrote the whole
+summary, which wore details away; now a pass also covers the older two thirds of the visible window, so the next one
+is about 20 messages later: about 14 calls for a 300-message chat instead of about 135. No message is ever in neither
+the window nor the summary once a pass has run. The turn does not wait for a pass (`auto-compaction.test.ts`).
+
+Limits: synthetic English chats with short messages; a decision counts as kept when its key name or number is there.
 
 ## NMB-4 year-owner, 2026-12-27
 

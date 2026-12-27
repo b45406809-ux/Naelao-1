@@ -230,6 +230,7 @@ import {
   buildConversationContext,
   conversationLimitsForWindow,
   messagesToSummarize,
+  pendingForSummary,
   buildSummaryPrompt,
   SUMMARY_MAX_TOKENS,
   planConversationCompaction,
@@ -10533,17 +10534,16 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       } catch {
         /* no stored summary is a valid state */
       }
-      let cursorIndex = coveredThroughId ? toSummarize.findIndex((message) => message.id === coveredThroughId) : -1;
+      let { pending, coveredIndex } = pendingForSummary(messages, limits, coveredThroughId);
       // A count-only legacy summary or an anchor removed by transcript truncation is unsafe to
       // advance. Rebuild from the remaining source messages instead of skipping or retaining
       // claims for deleted messages.
-      if ((coveredThroughId && cursorIndex < 0) || (!coveredThroughId && covered > 0)) {
+      if ((coveredThroughId && coveredIndex < 0) || (!coveredThroughId && covered > 0)) {
         existing = "";
         covered = 0;
         coveredThroughId = undefined;
-        cursorIndex = -1;
+        ({ pending, coveredIndex } = pendingForSummary(messages, limits));
       }
-      const pending = toSummarize.slice(cursorIndex + 1);
       if (pending.length === 0 && existing) {
         return { summarized_messages: covered, summary_chars: existing.length, already_current: true, remaining_messages: 0, complete: true };
       }
@@ -10571,7 +10571,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         regenerated = nextSummary;
         covered += batch.length;
         coveredThroughId = batchLast.id;
-        const sourceIndex = toSummarize.findIndex((message) => message.id === coveredThroughId);
+        const sourceIndex = messages.findIndex((message) => message.id === coveredThroughId);
         try {
           this.ctx.storage.sql.exec(
             `INSERT OR REPLACE INTO conversation_summaries (session_id, summary, covered_messages, covered_through_id, updated_at)
@@ -10596,7 +10596,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           const updated = await appendActivity(journal, {
             at: archivedAt,
             actor: "context-compactor",
-            summary: `Summarized ${covered} of ${toSummarize.length} older messages so far: ${milestone}`,
+            summary: `Summarized ${covered} of ${covered + pending.length - summarizedNow} older messages so far: ${milestone}`,
             threadId: sessionId,
           });
           try {

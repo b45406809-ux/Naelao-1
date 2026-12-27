@@ -5,7 +5,7 @@
 import { UTILITY_MODEL } from "@naelao/billing-core";
 import { expect, it } from "vitest";
 import { openRouterComplete } from "../shared/ai-client.js";
-import { buildSummaryPrompt, conversationLimitsForWindow, messagesToSummarize, SUMMARY_MAX_TOKENS, type ConversationMessage } from "./conversation-context.js";
+import { buildSummaryPrompt, conversationLimitsForWindow, messagesToSummarize, pendingForSummary, SUMMARY_MAX_TOKENS, type ConversationMessage } from "./conversation-context.js";
 
 const CHATS = Number(process.env["SUMMARY_CHATS"] ?? 20);
 const ROLLING = Number(process.env["SUMMARY_ROLLING"] ?? 0);
@@ -63,16 +63,21 @@ it.skipIf(process.env["SUMMARY_BENCH"] !== "1")("keeps the decisions of a long c
   const run = async (n: number, batch: number): Promise<void> => {
     const { messages, keep } = chat(n);
     const older = messagesToSummarize(messages, limits);
-    let summary = "";
-    for (let at = 0, tries = 0; at < older.length;) {
-      const next = await summarize(older.slice(at, at + batch), summary);
-      if (next) { summary = next; at += batch; tries = 0; } else if (++tries === 3) break;
+    let summary = "", covered: string | undefined;
+    // batch 0 replays the chat one exchange at a time, as it happens; otherwise the finished chat is caught up in batches.
+    for (let end = batch ? messages.length : 2; end <= messages.length; end += 2) {
+      for (let tries = 0; tries < 3;) {
+        const next = pendingForSummary(messages.slice(0, end), limits, covered).pending.slice(0, batch || 80);
+        if (!next.length) break;
+        const text = await summarize(next, summary);
+        if (text) { summary = text; covered = next[next.length - 1]!.id; tries = 0; } else tries++;
+      }
     }
     const decided = keep.filter((_, i) => older.some((message) => message.content === DECISIONS[i]!(n).say));
     const missing = decided.filter((words) => !words.every((word) => summary.toLowerCase().includes(word.toLowerCase())));
     kept += decided.length - missing.length;
     planted += decided.length;
-    console.log(`chat ${n} by ${batch}: ${decided.length - missing.length}/${decided.length}, ${summary.split(/\s+/).length} words${missing.length ? `, missing ${missing.flat().join("; ")}` : ""}`);
+    console.log(`chat ${n} ${batch ? "caught up" : "live"}: ${decided.length - missing.length}/${decided.length}, ${summary.split(/\s+/).length} words${missing.length ? `, missing ${missing.flat().join("; ")}` : ""}`);
   };
   const report = (name: string) => {
     console.log(`SUMMARY ${name}: ${kept}/${planted} = ${(kept / Math.max(1, planted)).toFixed(3)}; ${calls} calls, ${empty} empty, $${usd.toFixed(4)}`);
@@ -80,7 +85,7 @@ it.skipIf(process.env["SUMMARY_BENCH"] !== "1")("keeps the decisions of a long c
   };
   for (let n = 0; n < CHATS; n += 5) await Promise.all(Array.from({ length: Math.min(5, CHATS - n) }, (_, i) => run(n + i, 80)));
   if (CHATS) report("catching up, 80 messages at a time");
-  await Promise.all(Array.from({ length: ROLLING }, (_, n) => run(n, 2)));
-  if (ROLLING) report("every turn, 2 messages at a time");
+  await Promise.all(Array.from({ length: ROLLING }, (_, n) => run(n, 0)));
+  if (ROLLING) report("live, one exchange at a time");
   expect(usd).toBeGreaterThan(0);
 }, 3_000_000);

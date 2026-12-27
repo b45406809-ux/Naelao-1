@@ -79,12 +79,36 @@ describe("auto compaction", () => {
 
     gated.release();
     await background[0];
-    // 60 messages, 30 visible: exactly the 30 the model can no longer see were summarized.
-    expect(storedSummary()).toMatchObject({ summary: "Summary after 1 call(s)", covered_through_id: "message-30" });
+    // 60 messages, 30 visible: the 30 the model can no longer see, plus the older 20 of the visible ones.
+    expect(storedSummary()).toMatchObject({ summary: "Summary after 1 call(s)", covered_through_id: "message-50" });
 
     const next = await internals.loadConversationContext("space-1", "", "session-1", "tenant-1", gated.processor, ONE_MILLION);
     expect(next?.summary).toBe("Summary after 1 call(s)");
     expect(next?.recent[0]?.content).toBe("Message 31");
+  });
+
+  it("rewrites the summary about every 20 messages, not on every turn, and never leaves a message in neither place", async () => {
+    const all = transcript(60);
+    const { internals, background, storedSummary } = await agentFor(all);
+    const gated = gatedProcessor();
+    gated.release();
+    const turn = async () => {
+      const context = await internals.loadConversationContext("space-1", "", "session-1", "tenant-1", gated.processor, ONE_MILLION);
+      await Promise.all(background);
+      return context;
+    };
+    await turn();
+    const longer = transcript(120);
+    for (let count = 62; count <= 120; count += 2) {
+      all.push(...longer.slice(count - 2, count));
+      await turn();
+      const covered = Number(storedSummary()!.covered_through_id.replace("message-", ""));
+      expect(covered).toBeGreaterThanOrEqual(count - 30);
+      expect(covered).toBeLessThan(count);
+    }
+    // 60 more messages: 2 passes instead of 30, and each reads only messages no earlier pass has read.
+    expect(gated.calls).toHaveLength(3);
+    for (const message of all.slice(0, 90)) expect(gated.calls.filter((text) => new RegExp(`${message.content}\\b`).test(text))).toHaveLength(1);
   });
 
   it("runs one pass per session even when turns arrive while it is still running", async () => {
@@ -118,7 +142,7 @@ describe("auto compaction", () => {
     gated.release();
     await background[0];
     // The auto pass already covered the archive, so the manual request finds it current.
-    await expect(manual).resolves.toMatchObject({ already_current: true, summarized_messages: 30 });
+    await expect(manual).resolves.toMatchObject({ already_current: true, summarized_messages: 50 });
     expect(gated.calls).toHaveLength(1);
   });
 

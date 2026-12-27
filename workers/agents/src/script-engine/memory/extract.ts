@@ -3,7 +3,8 @@
  *  same scope rules as `memory.remember`. New and changed facts only; nothing is deleted this way. */
 export interface ExtractedFact { entity: string; relation: string; attribute: string }
 
-const ENGLISH_WORD = /\b(the|is|are|and|you|your|to|of|for|it|this|that|with|what|when|how|please|can|do|does|not|thanks|make|write|show|ok|yes|no)\b/i;
+// Only words other languages do not share: "OK", "no", "is", "do" or "for" also turn up in Swahili, Spanish, Dutch or Danish.
+const ENGLISH_WORD = /\b(the|and|you|your|this|that|with|what|when|which|how|please|can|does|not|thanks|write|show)\b/i;
 
 /** English messages must speak of the person or their workplace. In any other language the model judges, since the
  *  pronouns are not known here. */
