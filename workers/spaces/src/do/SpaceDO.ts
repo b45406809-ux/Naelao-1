@@ -4455,6 +4455,9 @@ const SHARED_CHAT_SESSIONS = `SELECT t.session_id FROM threads t WHERE t.session
   EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.entity_type = 'shared_project')
   OR EXISTS (SELECT 1 FROM bot_group_memberships g WHERE g.group_thread_id = t.id AND g.role = 'guest'))`;
 
+/** Marks a template install that failed once its bots existed: running it again would create them twice. */
+const FAILED_AFTER_CREATE = "after_create:";
+
 export class SpaceDO extends DurableObject<SpaceDOEnv> {
   private initialized = false;
   // G-F03: Negative auth cache — maps deny:{userId}:{spaceId} to expiry timestamp
@@ -9034,7 +9037,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     };
     const existing = queryOne<{ artifact_sha256: string; setup_values_json: string | null; setup_schema_json: string | null; status: string; result_json: string | null; error_code: string | null; listing_id: string | null; extension_requirements_review_json: string | null; lifecycle_state: string }>(this.ctx.storage.sql as never,
       "SELECT artifact_sha256,setup_values_json,setup_schema_json,status,result_json,error_code,listing_id,extension_requirements_review_json,lifecycle_state FROM space_blueprint_installations WHERE space_id=? AND blueprint_id=?", targetSpaceId, blueprint.id);
-    if (existing) {
+    // A failed attempt that created no bots left nothing behind, so the owner can simply try again.
+    const retry = existing?.status === "failed" && !existing.error_code?.startsWith(FAILED_AFTER_CREATE);
+    if (retry) this.ctx.storage.sql.exec("DELETE FROM space_blueprint_installations WHERE space_id=? AND blueprint_id=? AND status='failed'", targetSpaceId, blueprint.id);
+    if (existing && !retry) {
       if (existing.artifact_sha256 !== artifactHash) throw new Error("blueprint_activation_artifact_changed");
       if (existing.listing_id !== null && existing.listing_id !== listingId) throw new Error("blueprint_activation_listing_changed");
       if (JSON.stringify(JSON.parse(existing.setup_values_json ?? "{}")) !== setupValuesJson) throw new Error("blueprint_setup_values_changed");
@@ -9125,7 +9131,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       clearSetupDraft();
       return result;
     } catch (error) {
-      const code = (error instanceof Error ? error.message : "blueprint_install_failed").slice(0, 120);
+      const created = (error as { projectsCreated?: boolean } | null)?.projectsCreated === true;
+      const code = `${created ? FAILED_AFTER_CREATE : ""}${error instanceof Error ? error.message : "blueprint_install_failed"}`.slice(0, 120);
       this.ctx.storage.transactionSync(() => execute(this.ctx.storage.sql as never,
         "UPDATE space_blueprint_installations SET status='failed',error_code=?,updated_at=? WHERE space_id=? AND blueprint_id=? AND status='installing'",
         code, new Date().toISOString(), targetSpaceId, blueprint.id));
@@ -9283,7 +9290,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           const notAttemptedKeys = canonicalUploadedKeys.filter((key) => !rollbackPrefixes.some((prefix) => key.startsWith(prefix)));
           if (notAttemptedKeys.length && this.env.SCRIPTS_R2) await Promise.allSettled(notAttemptedKeys.map((key) => this.env.SCRIPTS_R2!.delete(key)));
         } else if (canonicalUploadedKeys.length && this.env.SCRIPTS_R2) await Promise.allSettled(canonicalUploadedKeys.map((key) => this.env.SCRIPTS_R2!.delete(key)));
-      }
+      } else if (error instanceof Error) Object.assign(error, { projectsCreated: true });
       throw error;
     }
   }

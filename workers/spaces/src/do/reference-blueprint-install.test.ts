@@ -161,4 +161,22 @@ describe("reference Space Templates on fresh Space scopes", () => {
     const names = storage.sql.exec("SELECT name FROM projects WHERE space_id='one-space' ORDER BY rowid").toArray().map((row) => row.name);
     expect(names).toEqual([first!.name, `${first!.name} 2`]);
   });
+
+  it("lets the owner try again after an attempt that created nothing, but not after one that created bots", async () => {
+    const storage = createDOStorage(), space = new SpaceDO({ storage } as never, {} as never);
+    const attempt = () => space.fetch(new Request("http://space/blueprints/instantiate", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ blueprint: PERSONAL_ASSISTANT_SPACE_TEMPLATE, target_space_id: "one-space", activation_key: PERSONAL_ASSISTANT_SPACE_TEMPLATE.id }) }));
+    const count = () => storage.sql.exec("SELECT id FROM projects WHERE space_id='one-space'").toArray().length;
+    const install = space.instantiateBlueprint.bind(space);
+    space.instantiateBlueprint = async () => { throw new Error("workspace_seed_initialize_failed:503"); };
+    expect((await attempt()).status).toBe(503);
+    space.instantiateBlueprint = install;
+    expect((await attempt()).status).toBe(201);
+    expect(count()).toBe(PERSONAL_ASSISTANT_SPACE_TEMPLATE.projects.length);
+
+    storage.sql.exec("UPDATE space_blueprint_installations SET status='failed',result_json=NULL,error_code='after_create:storage_failed'");
+    expect((await attempt()).status).toBe(503);
+    expect(count()).toBe(PERSONAL_ASSISTANT_SPACE_TEMPLATE.projects.length);
+  });
 });
