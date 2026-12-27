@@ -2,7 +2,7 @@
 
 | Set | What it measures | Status |
 |---|---|---|
-| NSB-1 skill triggering | read precision and recall | **run small, 2026-12-27** (8 skills, not the 30 in the spec) |
+| NSB-1 skill triggering | read precision and recall | **run, 2026-12-27**: recall 0.93, precision 0.99 on 30 skills |
 | NSB-2 template time to first success | minutes, clicks, errors per reference template | **run, 2026-12-27** |
 | NSB-3 conformance | install and activate success for published listings | **run, 2026-12-27** (limits below) |
 | NSB-4 marketplace search | nDCG@10 | not run: needs the listing search of D17 item 3 |
@@ -36,6 +36,21 @@ useful task; one run each; times include fixed waits in the script.
 
 Limits: run in a synthetic Space with other data in it, not a new one; workflows were added but not run; no
 business template is published yet (publishing one is refused for a signed-in owner, see the leaf ledger).
+
+## NSB-1 with 30 skills, staging, 2026-12-27
+
+GLM 5.3 Flash. 30 skills imported by the owner; 5 matching tasks each and 75 unrelated ones, each in a new chat.
+224 of 225 chats reached the model and are counted.
+
+| Measure | Result | Bar |
+|---|---|---|
+| Recall: the right skill opened | 138/149 (0.93) | 0.85 |
+| Precision: opens that were right | 138/139 (0.99) | 0.85 |
+| Unrelated tasks that opened any skill | 0/75 | |
+
+One wrong open: an event booking task opened the catering quotes skill. This is a sample of the spec's 20+20 tasks
+a skill, so a single skill's own rate is not measured. A first run was thrown away: the test bot had reached its
+daily spend cap and most chats never reached a model.
 
 ## NSB-1 skill triggering, staging, 2026-12-27
 
