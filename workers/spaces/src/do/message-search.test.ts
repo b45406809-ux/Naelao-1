@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyMigrations, type SqlStorage } from "@naelao/db";
 import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
+import { searchMessages } from "./message-search.js";
 import { SpaceDO, SPACE_DO_MIGRATIONS } from "./SpaceDO.js";
 
 // D05.M4.5-6: word forms are found, and a search reaches only the chats the conversation may reach.
@@ -36,5 +37,21 @@ describe("searching a bot's chats", () => {
     expect(await find("o1", "alex")).toEqual([]);
     storage.sql.exec("INSERT INTO messages(id,session_id,role,content,created_at) VALUES('zh','o1','user','发布预算是一百美元','2026-01-02')");
     expect(await find("o1", "alex", "预算")).toEqual(["o1"]);
+  });
+
+  it("finds an answer that shares no word with the question before it, and ignores words that only ask", async () => {
+    const storage = createDOStorage();
+    applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "d05-search" } as never);
+    for (const id of ["s", "another"]) await space.fetch(new Request("http://space/sessions", { method: "POST", body: JSON.stringify({ id, space_id: "s1", tenant_id: "t1" }) }));
+    const add = (id: string, content: string, session = "s") => storage.sql.exec("INSERT INTO messages(id,session_id,role,content,created_at) VALUES(?,?,'user',?,'2026-01-01')", id, session, content);
+    add("ask", "Which flour supplier should we use?");
+    add("answer", "Moinho Alto, every time.");
+    add("far", "Thanks, bye.");
+    add("filler", "what did you do when the van was at the shop with the rest of us");
+    add("elsewhere", "Moinho Alto is closed", "another");
+    const found = searchMessages(storage.sql as never, "s", "u", "who was the flour supplier", 5).map((row) => row["message_id"]);
+    expect(found).toEqual(["ask", "answer"]);
+    expect(searchMessages(storage.sql as never, "s", "u", "what did you do", 5).length).toBeGreaterThan(0);
   });
 });

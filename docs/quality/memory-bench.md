@@ -77,3 +77,38 @@ then asked about in new chats without reusing their words.
 Limits: this does not isolate the new step. Run summaries already shared between chats may have carried some
 answers, and the untuned NMB-4 figure (3 of 12) has not been remeasured with the real model. Facts older than the
 200 newest are not offered to the pick. The 0.5 cut-off is not calibrated.
+
+## NMB-1 LoCoMo, retrieval only, 2026-12-27
+
+`workers/spaces/src/do/nmb1-locomo-retrieval.bench.test.ts` (set `LOCOMO_PATH`; the dataset is CC BY-NC 4.0 and is
+not in this repo). 10 conversations, 1,536 questions with known evidence, through the real chat search. No model,
+no spend. Recall is the share of evidence messages returned.
+
+| Chat search | recall@5 | recall@10 | single fact @10 |
+|---|---|---|---|
+| As found | 0.467 | 0.549 | 0.635 |
+| Leaving out words that only ask | 0.524 | 0.606 | 0.694 |
+| And letting a match count half for the messages beside it (now in use) | 0.573 | **0.672** | 0.800 |
+
+**Target 0.85 is not met.** Each step helped conversations 1-5 and 6-10 alike (0.689 and 0.656 now), so it is not
+fitted to one half; the weight 0.5 was the best of 0, 0.2, 0.35 and 0.5 on all ten, so it is lightly tuned.
+Questions needing several messages stay weak. Closing the gap needs meaning-based search over messages.
+LoCoMo-QA (a model answering and judging) and the mem0 comparison were not run: about 400 paid calls.
+
+## NMB-2 LongMemEval-S, retrieval only, 2026-12-27
+
+`workers/spaces/src/do/nmb2-longmemeval-retrieval.bench.test.ts` (set `LONGMEMEVAL_PATH`; cleaned release, MIT, not in
+this repo). 470 questions, each over its own history of about 50 chats; the 30 questions about things never said are
+left out. Same chat search as above, with nothing tuned on this set. No model, no spend.
+
+| Question type | n | right chats in top 5 | right chats in top 10 | right messages in top 10 |
+|---|---|---|---|---|
+| All | 470 | 0.799 | **0.895** | 0.764 |
+| One chat, said by the person | 64 | 1.000 | 1.000 | 0.984 |
+| One chat, said by the assistant | 56 | 1.000 | 1.000 | 0.929 |
+| Changed facts | 72 | 0.896 | 0.979 | 0.891 |
+| Time | 127 | 0.700 | 0.838 | 0.711 |
+| Several chats | 121 | 0.688 | 0.832 | 0.591 |
+| Preferences | 30 | 0.633 | 0.767 | 0.606 |
+
+This is not the spec's accuracy target (0.70 overall), which needs a model to answer: 100 to 500 paid calls, not run.

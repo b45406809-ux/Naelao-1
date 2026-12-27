@@ -51,7 +51,8 @@ function buildStorage(db: InstanceType<typeof DatabaseSync>): DOStorage {
       // PRAGMA table_info is a read operation too. node:sqlite's db.exec() executes it but
       // discards the rows, which made TaskDO's additive project_id migration think the column
       // was missing and try to add a column already present in its CREATE TABLE statement.
-      if (/^(?:select|pragma\s+table_info\b|explain\s+query\s+plan\b)/i.test(trimmed)) {
+      // "WITH ... SELECT" is a read as well; a WITH that writes keeps the path below.
+      if (/^(?:select|with\b(?![\s\S]*\b(?:insert|update|delete|replace)\s)|pragma\s+table_info\b|explain\s+query\s+plan\b)/i.test(trimmed)) {
         return { toArray: () => db.prepare(trimmed).all(...(params as never[])) as never[], rowsWritten: 0 };
       }
       // INSERT/UPDATE/DELETE ... RETURNING yields rows on real DO SQLite (production uses it to claim rows,

@@ -1,0 +1,46 @@
+/** NMB-1 LoCoMo-R (master spec D05): does chat search bring back the message that holds the answer? No model.
+ *  The dataset (snap-research/locomo, CC BY-NC 4.0) is not in the repo: set LOCOMO_PATH to locomo10.json to run it. */
+import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+import { applyMigrations, type SqlStorage } from "@naelao/db";
+import { SpaceDO, SPACE_DO_MIGRATIONS } from "./SpaceDO.js";
+import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
+import { searchMessages } from "./message-search.js";
+
+type Turn = { speaker: string; dia_id: string; text?: string; blip_caption?: string };
+type Sample = { conversation: Record<string, unknown>; qa: Array<{ question: string; evidence?: string[]; category: number }> };
+const path = process.env["LOCOMO_PATH"];
+const KINDS: Record<number, string> = { 1: "several messages", 2: "time", 3: "open", 4: "single fact" };
+
+it.skipIf(!path)("NMB-1 LoCoMo retrieval", async () => {
+  const samples = JSON.parse(readFileSync(path!, "utf8")) as Sample[];
+  const totals = new Map<string, { n: number; at5: number; at10: number }>();
+  for (const [index, sample] of samples.entries()) {
+    const storage = createDOStorage();
+    applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "nmb1" } as never);
+    storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id,created_at) VALUES('p','space','P','public','active','a','2026-01-01T00:00:00Z')");
+    const post = (to: string, body: unknown) => space.fetch(new Request(`http://space${to}`, { method: "POST", body: JSON.stringify(body) }));
+    for (let s = 1; Array.isArray(sample.conversation[`session_${s}`]); s++) {
+      await post("/threads", { id: `t${s}`, space_id: "space", project_id: "p", created_by: "u", thread_tier: "tier_4_scratchpad" });
+      await post("/sessions", { id: `s${s}`, space_id: "space", tenant_id: "t", thread_id: `t${s}`, end_user_id: "u" });
+      for (const [n, turn] of (sample.conversation[`session_${s}`] as Turn[]).entries()) {
+        storage.sql.exec("INSERT INTO messages(id,session_id,role,content,created_at) VALUES(?,?,'user',?,?)", turn.dia_id, `s${s}`,
+          `${turn.speaker}: ${turn.text ?? ""}${turn.blip_caption ? ` [photo: ${turn.blip_caption}]` : ""}`, s * 1000 + n);
+      }
+    }
+    for (const qa of sample.qa) {
+      const wanted = [...new Set((qa.evidence ?? []).flatMap((e) => e.match(/D\d+:\d+/g) ?? []))];
+      // Category 5 asks about things never said, so there is no message to find.
+      if (qa.category === 5 || !wanted.length) continue;
+      const ids = searchMessages(storage.sql as never, "s1", "u", qa.question, 10).map((row) => String(row["message_id"]));
+      const share = (k: number) => wanted.filter((id) => ids.slice(0, k).includes(id)).length / wanted.length;
+      for (const key of ["all", KINDS[qa.category]!, index < 5 ? "conversations 1-5" : "conversations 6-10"]) {
+        const row = totals.get(key) ?? { n: 0, at5: 0, at10: 0 };
+        row.n++; row.at5 += share(5); row.at10 += share(10); totals.set(key, row);
+      }
+    }
+  }
+  for (const [key, row] of totals) process.stdout.write(`NMB1 ${key}: n=${row.n} recall@5=${(row.at5 / row.n).toFixed(3)} recall@10=${(row.at10 / row.n).toFixed(3)}\n`);
+  expect(totals.get("all")!.n).toBeGreaterThan(1000);
+}, 300_000);

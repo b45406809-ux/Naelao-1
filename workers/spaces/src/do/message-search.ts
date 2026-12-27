@@ -4,10 +4,16 @@ import { queryAll, queryOne } from "@naelao/db";
  *  bot, their other own chats with it; from a customer conversation, that customer's other conversations with it.
  *  A group or an unknown chat reaches nothing else. */
 type Sql = Parameters<typeof queryOne>[0];
+/** Words that only ask. They are left out of a search unless nothing else is in it. */
+const ASKING = new Set(("a an and are as at be been but by can could did do does for from had has have he her his how i if in into is it its me my of on or our "
+  + "she should so tell than that the their them they this to us was we were what when where which who whom whose why will with would you your").split(" "));
+/** How much a match counts for the message before and after it (docs/quality/memory-bench.md, NMB-1). */
+const BESIDE = 0.5;
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
 export function searchMessages(sql: Sql, sessionId: string, userId: string, query: string, limit: number) {
-  const words = [...new Set(query.normalize("NFKC").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((word) => [...word].length > 1))].slice(0, 24);
+  const all = [...new Set(query.normalize("NFKC").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((word) => [...word].length > 1))].slice(0, 24);
+  const asked = all.filter((word) => !ASKING.has(word)), words = asked.length ? asked : all;
   if (!words.length) return [];
   const thread = queryOne<{ project_id: string | null; chat_kind: string | null; created_by: string | null }>(sql,
     "SELECT project_id, chat_kind, created_by FROM threads WHERE session_id = ? LIMIT 1", sessionId);
@@ -27,10 +33,18 @@ export function searchMessages(sql: Sql, sessionId: string, userId: string, quer
   const columns = "m.id AS message_id, m.session_id, m.role, m.created_at, substr(m.content, 1, 600) AS content";
   const inScope = "m.session_id IN (SELECT value FROM json_each(?)) AND m.role IN ('user','assistant')";
   // ponytail: the word index keeps runs of Chinese or Japanese as one token, so those are matched as text.
-  return CJK.test(query)
-    ? queryAll<Record<string, unknown>>(sql, `SELECT ${columns} FROM messages m WHERE ${inScope} AND instr(m.content, ?) > 0 ORDER BY m.created_at DESC LIMIT ?`,
-      ids, query.trim(), limit)
-    : queryAll<Record<string, unknown>>(sql, `SELECT ${columns} FROM message_words f JOIN messages m ON m.rowid = f.rowid
-        WHERE message_words MATCH ? AND ${inScope} ORDER BY bm25(message_words), m.created_at DESC LIMIT ?`,
-      words.map((word) => `"${word}"`).join(" OR "), ids, limit);
+  if (CJK.test(query)) return queryAll<Record<string, unknown>>(sql, `SELECT ${columns} FROM messages m WHERE ${inScope} AND instr(m.content, ?) > 0 ORDER BY m.created_at DESC LIMIT ?`,
+      ids, query.trim(), limit);
+  const hits = queryAll<{ rowid: number; score: number }>(sql, `SELECT m.rowid AS rowid, -bm25(message_words) AS score
+    FROM message_words f JOIN messages m ON m.rowid = f.rowid WHERE message_words MATCH ? AND ${inScope} ORDER BY bm25(message_words), m.created_at DESC LIMIT 100`,
+    words.map((word) => `"${word}"`).join(" OR "), ids);
+  if (!hits.length) return [];
+  // An answer often shares no word with the question it follows, so each match also counts, in part, for the messages beside it.
+  return queryAll<Record<string, unknown>>(sql, `WITH hit AS (SELECT json_extract(value,'$.rowid') AS id, json_extract(value,'$.score') AS score FROM json_each(?)),
+      ranked AS (SELECT m.rowid AS id, m.session_id FROM messages m WHERE m.session_id IN (SELECT DISTINCT session_id FROM messages WHERE rowid IN (SELECT id FROM hit)) AND m.role IN ('user','assistant')),
+      placed AS (SELECT id, LAG(id) OVER w AS before, LEAD(id) OVER w AS after FROM ranked WINDOW w AS (PARTITION BY session_id ORDER BY id)),
+      scored AS (SELECT p.id, COALESCE(h.score,0) + ${BESIDE} * (COALESCE(b.score,0) + COALESCE(a.score,0)) AS score
+        FROM placed p LEFT JOIN hit h ON h.id = p.id LEFT JOIN hit b ON b.id = p.before LEFT JOIN hit a ON a.id = p.after)
+    SELECT ${columns} FROM scored s JOIN messages m ON m.rowid = s.id WHERE s.score > 0 ORDER BY s.score DESC, m.created_at DESC LIMIT ?`,
+    JSON.stringify(hits), limit);
 }

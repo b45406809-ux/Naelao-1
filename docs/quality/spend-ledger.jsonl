@@ -311,3 +311,5 @@
 {"type": "settlement", "id": "w4-checks-2026-12-27c", "date": "2026-12-27T01:12:00Z", "actual_usd": 0.01, "note": "estimate; recorded after the run"}
 {"type": "reservation", "id": "w4-meaning-2026-12-27", "date": "2026-12-27T02:30:00Z", "max_usd": 0.12, "note": "meaning-based recall check, 12 chat turns"}
 {"type": "settlement", "id": "w4-meaning-2026-12-27", "date": "2026-12-27T02:40:00Z", "actual_usd": 0.06, "note": "estimate; recorded after the run"}
+{"type": "reservation", "id": "w4-skills-2026-12-27", "date": "2026-12-27T05:40:00Z", "max_usd": 0.25, "note": "NSB-1 skill triggering, four runs of 12 chat turns (first three recorded late), plus template set-up turns"}
+{"type": "settlement", "id": "w4-skills-2026-12-27", "date": "2026-12-27T06:05:00Z", "actual_usd": 0.2, "note": "estimate; four 12-turn runs, three retries, two template set-up turns"}

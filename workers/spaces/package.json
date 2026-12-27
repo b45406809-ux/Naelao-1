@@ -25,7 +25,7 @@
   "devDependencies": {
     "typescript": "*",
     "@cloudflare/workers-types": "*",
-    "wrangler": "*",
+    "wrangler": "^4.149.0",
     "vitest": "4.1.0"
   }
 }
