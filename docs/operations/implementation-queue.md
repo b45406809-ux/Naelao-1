@@ -3,6 +3,13 @@
 
 **W3 owner decisions (2026-12-26, 28/32):** Staging only; production rollout is not authorized ("No production y3t just staging"). Business connections use Composio: built and on staging (Apps page lists the catalogue; each Project connects its own apps); a live action on a connected account waits for the owner to connect one. Per-Project browser logins and containers (rest of P24.09b) move to a later wave. Ruling: place them with W6 Reach, next to D16 computers — the spec names no later wave for them — cost if wrong: one ledger move.
 
+**W4 checkpoint (2026-12-27, 40/45):** Four leaves stay partial and one blocked; no further step on them is possible within the present limits.
+- Blocked: D17.8.7 (NSB-1 with 30 skills × 40 tasks, about $4 at the observed $0.003 a chat) — resume when the test budget covers it (about $0.24 left).
+- Blocked: D07.8.14 (NPB-1, 30 tasks against CrewAI, spec cap $10) — resume when the owner sets that budget.
+- Blocked: D05.8.21 (accuracy targets and mem0 comparison) — resume with model budget; retrieval work alone cannot close it.
+- Blocked: D17.8.10 (NSB-2) — no screen offers the reference templates and no public route installs them; resume when the owner decides to list them in Discover (asked 2026-12-27).
+- Blocked: D07.8.13 (flips production JUST_BASH_ENABLED) — resume on production authorization.
+
 **W3 checkpoint (2026-12-26, 30/32):** P24.6 and P24.9 closed. Project replies over five per Space wait visibly. Open: P24.4 (one live action on a connected account; resume when the owner connects an app in a Project), P24.8 (production order; resume when the owner authorizes production).
 
 **W3 checkpoint (2026-12-25, later):** 28/32 closed. Done since: D04.W9, P24.09d Project knowledge, P24.09e delivery check, knowledge search fixed (runbook has the production index step). Open: P24.4 (09b computer and browser, 09c business connections, visible queuing), P24.6 (other tabs), P24.8 (production order, owner-gated), P24.9 (steps that need 09b/09c, queuing).
