@@ -313,3 +313,7 @@
 {"type": "settlement", "id": "w4-meaning-2026-12-27", "date": "2026-12-27T02:40:00Z", "actual_usd": 0.06, "note": "estimate; recorded after the run"}
 {"type": "reservation", "id": "w4-skills-2026-12-27", "date": "2026-12-27T05:40:00Z", "max_usd": 0.25, "note": "NSB-1 skill triggering, four runs of 12 chat turns (first three recorded late), plus template set-up turns"}
 {"type": "settlement", "id": "w4-skills-2026-12-27", "date": "2026-12-27T06:05:00Z", "actual_usd": 0.2, "note": "estimate; four 12-turn runs, three retries, two template set-up turns"}
+{"type": "reservation", "id": "w4-npb3-2026-12-27", "date": "2026-12-27T06:15:00Z", "max_usd": 0.05, "note": "NPB-3 planner topology, 12 objectives x 3, 512 output tokens each"}
+{"type": "settlement", "id": "w4-npb3-2026-12-27", "date": "2026-12-27T06:20:00Z", "actual_usd": 0.005, "note": "5,307 input and 5,301 output tokens"}
+{"type": "note", "date": "2026-12-27T06:20:00Z", "note": "OpenRouter key reports 3.4165 used of the 4.00 cap, 0.0964 of it today: earlier estimates for today were too high"}
+{"type": "reservation", "id": "w4-memory-qa-2026-12-27", "date": "2026-12-27T06:25:00Z", "max_usd": 0.3, "note": "NMB-1 QA (200) and NMB-2 QA (100): answer and judge, GLM 5.3 Flash"}

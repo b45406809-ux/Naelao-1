@@ -1,6 +1,6 @@
 /** NMB-2 LongMemEval-S (master spec D05), retrieval only: does chat search reach the messages and chats that hold the
  *  answer? No model. The dataset (xiaowu0162/longmemeval-cleaned, MIT) is not in the repo: set LONGMEMEVAL_PATH. */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { applyMigrations, type SqlStorage } from "@naelao/db";
 import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
@@ -8,15 +8,17 @@ import { SpaceDO, SPACE_DO_MIGRATIONS } from "./SpaceDO.js";
 import { searchMessages } from "./message-search.js";
 
 type Turn = { role: string; content: string; has_answer?: boolean };
-type Item = { question_id: string; question_type: string; question: string; haystack_sessions: Turn[][]; haystack_session_ids: string[]; answer_session_ids: string[] };
+type Item = { question_id: string; question_type: string; question: string; answer: unknown; question_date: string; haystack_dates: string[]; haystack_sessions: Turn[][]; haystack_session_ids: string[]; answer_session_ids: string[] };
 const path = process.env["LONGMEMEVAL_PATH"];
 
 it.skipIf(!path)("NMB-2 LongMemEval retrieval", async () => {
   const items = JSON.parse(readFileSync(path!, "utf8")) as Item[];
+  const forQa: unknown[] = [];
   const totals = new Map<string, { n: number; chats5: number; chats10: number; turns10: number; turnsN: number }>();
   for (const item of items) {
     // "_abs" questions ask about things never said, so there is nothing to find.
-    if (item.question_id.endsWith("_abs")) continue;
+    const neverSaid = item.question_id.endsWith("_abs");
+    if (neverSaid && !process.env["NMB_QA_OUT"]) continue;
     const storage = createDOStorage();
     applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
     const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "nmb2" } as never);
@@ -35,6 +37,9 @@ it.skipIf(!path)("NMB-2 LongMemEval retrieval", async () => {
     }
     const wantedChats = new Set(item.answer_session_ids.map((id) => `s${item.haystack_session_ids.indexOf(id)}`));
     const found = searchMessages(storage.sql as never, "s0", "u", item.question, 10);
+    forQa.push({ type: neverSaid ? "never said" : item.question_type, question: `(Asked on ${item.question_date}) ${item.question}`, answer: neverSaid ? null : String(item.answer),
+      found: found.map((row) => `[${item.haystack_dates[Number(String(row["session_id"]).slice(1))]}] ${row["role"]}: ${row["content"]}`) });
+    if (neverSaid) continue;
     const chats = (k: number) => { const got = new Set(found.slice(0, k).map((row) => row["session_id"])); return [...wantedChats].filter((id) => got.has(id)).length / wantedChats.size; };
     const ids = new Set(found.map((row) => row["message_id"]));
     for (const key of ["all", item.question_type]) {
@@ -45,5 +50,6 @@ it.skipIf(!path)("NMB-2 LongMemEval retrieval", async () => {
     }
   }
   for (const [key, r] of totals) process.stdout.write(`NMB2 ${key}: n=${r.n} chats@5=${(r.chats5 / r.n).toFixed(3)} chats@10=${(r.chats10 / r.n).toFixed(3)} messages@10=${(r.turns10 / r.turnsN).toFixed(3)}\n`);
+  if (process.env["NMB_QA_OUT"]) writeFileSync(process.env["NMB_QA_OUT"], JSON.stringify(forQa));
   expect(totals.get("all")!.n).toBeGreaterThan(400);
 }, 3_000_000);

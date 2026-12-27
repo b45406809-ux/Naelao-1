@@ -1,6 +1,6 @@
 /** NMB-1 LoCoMo-R (master spec D05): does chat search bring back the message that holds the answer? No model.
  *  The dataset (snap-research/locomo, CC BY-NC 4.0) is not in the repo: set LOCOMO_PATH to locomo10.json to run it. */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { applyMigrations, type SqlStorage } from "@naelao/db";
 import { SpaceDO, SPACE_DO_MIGRATIONS } from "./SpaceDO.js";
@@ -8,12 +8,13 @@ import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.j
 import { searchMessages } from "./message-search.js";
 
 type Turn = { speaker: string; dia_id: string; text?: string; blip_caption?: string };
-type Sample = { conversation: Record<string, unknown>; qa: Array<{ question: string; evidence?: string[]; category: number }> };
+type Sample = { conversation: Record<string, unknown>; qa: Array<{ question: string; answer?: unknown; evidence?: string[]; category: number }> };
 const path = process.env["LOCOMO_PATH"];
 const KINDS: Record<number, string> = { 1: "several messages", 2: "time", 3: "open", 4: "single fact" };
 
 it.skipIf(!path)("NMB-1 LoCoMo retrieval", async () => {
   const samples = JSON.parse(readFileSync(path!, "utf8")) as Sample[];
+  const forQa: unknown[] = [];
   const totals = new Map<string, { n: number; at5: number; at10: number }>();
   for (const [index, sample] of samples.entries()) {
     const storage = createDOStorage();
@@ -30,6 +31,8 @@ it.skipIf(!path)("NMB-1 LoCoMo retrieval", async () => {
       }
     }
     for (const qa of sample.qa) {
+      if (process.env["NMB_QA_OUT"]) forQa.push({ type: qa.category === 5 ? "never said" : KINDS[qa.category], question: qa.question, answer: qa.category === 5 ? null : String(qa.answer),
+        found: searchMessages(storage.sql as never, "s1", "u", qa.question, 10).map((row) => `[${sample.conversation[`${String(row["session_id"]).replace("s", "session_")}_date_time`]}] ${row["content"]}`) });
       const wanted = [...new Set((qa.evidence ?? []).flatMap((e) => e.match(/D\d+:\d+/g) ?? []))];
       // Category 5 asks about things never said, so there is no message to find.
       if (qa.category === 5 || !wanted.length) continue;
@@ -42,5 +45,6 @@ it.skipIf(!path)("NMB-1 LoCoMo retrieval", async () => {
     }
   }
   for (const [key, row] of totals) process.stdout.write(`NMB1 ${key}: n=${row.n} recall@5=${(row.at5 / row.n).toFixed(3)} recall@10=${(row.at10 / row.n).toFixed(3)}\n`);
+  if (process.env["NMB_QA_OUT"]) writeFileSync(process.env["NMB_QA_OUT"], JSON.stringify(forQa));
   expect(totals.get("all")!.n).toBeGreaterThan(1000);
 }, 300_000);
