@@ -40,7 +40,7 @@ import {
   toggleScheduledJob,
   decideScheduledJobChange,
   deleteScheduledJob,
-  listScheduledJobRevisions,
+  listScheduledJobRevisions, type ScheduledJobRevision,
   listScheduledJobRuns,
   reconcileScheduledJobRun,
   listAssistantChannels,
@@ -1103,6 +1103,20 @@ function CronForm({
   const [quietHoursTimezone, setQuietHoursTimezone] = React.useState(initial?.quiet_hours_timezone ?? "UTC");
   const localZone = React.useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", []);
   const [tz, setTz] = React.useState(initial ? initial.tz ?? "UTC" : localZone);
+  // Message limits (D09.M5.3). Only what the person changes is sent: the saved addresses cannot be read back.
+  const [recipients, setRecipients] = React.useState("");
+  const [clearRecipients, setClearRecipients] = React.useState(false);
+  const [perRun, setPerRun] = React.useState("");
+  const [perDay, setPerDay] = React.useState("");
+  const [limits, setLimits] = React.useState<ScheduledJobRevision["limits"]>(undefined);
+  React.useEffect(() => {
+    if (!initial?.project_id) return;
+    let cancelled = false;
+    listScheduledJobRevisions(spaceId, initial, session)
+      .then((revisions) => { if (!cancelled) setLimits(revisions.find((revision) => revision.state === "active")?.limits); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [spaceId, initial, session]);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -1121,12 +1135,19 @@ function CronForm({
         || actions.length > 0 && parsedRunCredits === 0) {
         throw new Error("Use unique operation names and a per-run ceiling of 1–1,000,000 credits when granting actions.");
       }
+      const addresses = recipients.split(/[\n,]/).map((value) => value.trim()).filter(Boolean);
+      const outbound = {
+        ...(addresses.length ? { recipients: addresses } : clearRecipients ? { recipients: [] } : {}),
+        ...(perRun.trim() ? { max_messages_per_run: Number(perRun) } : {}),
+        ...(perDay.trim() ? { max_messages_per_day: Number(perDay) } : {}),
+      };
+      const limited = Object.keys(outbound).length ? { outbound } : {};
       if (isEdit && initial) {
         await updateScheduledJob(spaceId, initial.id, session, { name, cron_expression: cronExpr, tz, goal, quiet_hours_start: quietHoursStart, quiet_hours_end: quietHoursEnd, quiet_hours_timezone: quietHoursTimezone,
-          approved_actions: actions, max_run_credits: parsedRunCredits });
+          approved_actions: actions, max_run_credits: parsedRunCredits, ...limited });
       } else {
         await createScheduledJob(spaceId, session, { name, cron_expression: cronExpr, tz, goal, quiet_hours_start: quietHoursStart, quiet_hours_end: quietHoursEnd, quiet_hours_timezone: quietHoursTimezone,
-          approved_actions: actions, max_run_credits: parsedRunCredits, ...(projectId ? { project_id: projectId } : {}) });
+          approved_actions: actions, max_run_credits: parsedRunCredits, ...limited, ...(projectId ? { project_id: projectId } : {}) });
       }
       onSaved();
     } catch (err) {
@@ -1158,6 +1179,14 @@ function CronForm({
       <label className="lp-pk-field">Credit limit per run (0 = no extra limit)
         <input type="number" min={0} max={1_000_000} step={1} value={maxRunCredits} onChange={event => setMaxRunCredits(event.target.value)} aria-label="Per-run credit ceiling" />
       </label>
+      <div className="lp-pk-field">Message limits (optional){limits ? ` · now: ${limits.recipients ? `${limits.recipients} allowed address${limits.recipients === 1 ? "" : "es"}` : "any address"}, ${limits.max_messages_per_run || "no limit"} per run, ${limits.max_messages_per_day || "no limit"} per day` : ""}
+        <textarea aria-label="Addresses it may message" rows={2} value={recipients} onChange={(e) => setRecipients(e.target.value)} placeholder="Only these emails or +phone numbers, one per line" />
+        <div className="lp-pk-fields">
+          <input aria-label="Messages per run" type="number" min={0} step={1} placeholder="Per run" value={perRun} onChange={(e) => setPerRun(e.target.value)} />
+          <input aria-label="Messages per day" type="number" min={0} step={1} placeholder="Per day" value={perDay} onChange={(e) => setPerDay(e.target.value)} />
+        </div>
+        {limits?.recipients ? <label><input type="checkbox" checked={clearRecipients} onChange={(e) => setClearRecipients(e.target.checked)} /> Allow any address again</label> : null}
+      </div>
       <PanelNote>Only actions this bot already has can be allowed, and ones that always need approval still ask. Allowing any action needs a credit limit.</PanelNote>
       {error && <PanelNote tone="danger" role="alert">{error}</PanelNote>}
       <div className="lp-pk-actions">

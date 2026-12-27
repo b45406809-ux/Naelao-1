@@ -285,7 +285,8 @@ export async function applyScheduledJobEdit(db: Db, input: ScheduledJobEditInput
   if (outbound && !outbound.ok) return outcome(400, "bad_request", outbound.reason);
   const parsed = parseScheduledJobRulesV1({
     ...oldRules,
-    ...(outbound ? { outbound: outbound.outbound } : {}),
+    // A change to one limit keeps the others (a form cannot send back the hashed addresses).
+    ...(outbound ? { outbound: { ...oldRules.outbound, ...(outbound.outbound as object) } } : {}),
     max_run_credits: body.max_run_credits === undefined ? oldRules.max_run_credits : body.max_run_credits,
     allowed_actions: body.approved_actions === undefined ? oldRules.allowed_actions : body.approved_actions,
     quiet_hours: body.quiet_hours === undefined ? oldRules.quiet_hours : body.quiet_hours,
@@ -392,13 +393,16 @@ export function registerScheduledJobRevisionRoutes<T extends { PLATFORM_DB: Db }
       .bind(jobId, spaceId, caller.tenantId, projectId).first<{ id: string }>();
     if (!job) return errorJson(c, 404, "not_found", "Schedule not found");
     const { results } = await c.env.PLATFORM_DB.prepare(
-      `SELECT id, revision_no, author_kind, source_message_id, source_chat_id, schedule_json, instruction_text, direction, state, created_at
+      `SELECT id, revision_no, author_kind, source_message_id, source_chat_id, schedule_json, rules_json, instruction_text, direction, state, created_at
          FROM scheduled_job_revisions WHERE job_id = ? ORDER BY revision_no DESC LIMIT 50`,
-    ).bind(job.id).all<{ schedule_json: string }>();
-    return c.json({ revisions: (results ?? []).map(({ schedule_json, ...row }) => {
+    ).bind(job.id).all<{ schedule_json: string; rules_json: string }>();
+    return c.json({ revisions: (results ?? []).map(({ schedule_json, rules_json, ...row }) => {
       let schedule: { cron_expression?: string; cron?: string; tz?: string } = {};
       try { schedule = JSON.parse(schedule_json) as typeof schedule; } catch { /* shown without a time */ }
-      return { ...row, cron_expression: schedule.cron_expression ?? schedule.cron ?? null, tz: schedule.tz ?? null };
+      // Message limits as counts: the allowed addresses themselves are only stored as hashes.
+      const outbound = parseRules(rules_json)?.outbound;
+      return { ...row, cron_expression: schedule.cron_expression ?? schedule.cron ?? null, tz: schedule.tz ?? null,
+        ...(outbound ? { limits: { recipients: outbound.recipient_allowlist.length, max_messages_per_run: outbound.max_messages_per_run, max_messages_per_day: outbound.max_messages_per_day } } : {}) };
     }) });
   });
 

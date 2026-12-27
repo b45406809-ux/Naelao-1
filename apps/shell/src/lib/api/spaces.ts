@@ -221,6 +221,7 @@ export async function createScheduledJob(
     quiet_hours_end?: string | null;
     quiet_hours_timezone?: string;
     tz?: string;
+    outbound?: ScheduledJobOutbound;
     approved_actions?: string[];
     max_run_credits?: number;
   }
@@ -241,6 +242,7 @@ export async function updateScheduledJob(
     agent_id: string;
     enabled: boolean;
     tz: string;
+    outbound: ScheduledJobOutbound;
     quiet_hours_start: string | null;
     quiet_hours_end: string | null;
     quiet_hours_timezone: string;
@@ -373,6 +375,15 @@ export interface ScheduledJobRevision {
   cron_expression: string | null;
   tz: string | null;
   created_at: number | string;
+  /** Message limits of this version; 0 means no limit. Addresses are stored as hashes, so only counted. */
+  limits?: { recipients: number; max_messages_per_run: number; max_messages_per_day: number };
+}
+
+export interface ScheduledJobOutbound {
+  /** Replaces the allowed list; an empty list allows any recipient. */
+  recipients?: string[];
+  max_messages_per_run?: number;
+  max_messages_per_day?: number;
 }
 
 /** Newest first. */

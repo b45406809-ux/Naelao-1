@@ -287,6 +287,19 @@ describe("outgoing message limits (D09.8.10)", () => {
     expect(wider.status).toBe(202);
     expect(storedRules(h, row(h, id).active_revision_id)).toBe(rules);
   });
+
+  it("changes one limit without dropping the others, and reports limits as counts", async () => {
+    const h = harness();
+    const created = await call(h.env, "POST", base, "bot-owner", { ...createBody, outbound });
+    const { id } = await created.json() as { id: string };
+    expect((await call(h.env, "PATCH", `${base}/${id}`, "bot-owner", { outbound: { max_messages_per_day: 1 } })).status).toBe(200);
+    const stored = JSON.parse(storedRules(h, row(h, id).active_revision_id)) as { outbound: { recipient_allowlist: string[]; max_messages_per_run: number } };
+    expect(stored.outbound.recipient_allowlist).toHaveLength(1);
+    expect(stored.outbound.max_messages_per_run).toBe(1);
+    const listed = await (await call(h.env, "GET", `/spaces/space-1/projects/project-1/schedules/${id}/revisions`, "bot-owner")).json() as { revisions: Array<{ state: string; limits: unknown }> };
+    expect(listed.revisions.find((revision) => revision.state === "active")?.limits).toEqual({ recipients: 1, max_messages_per_run: 1, max_messages_per_day: 1 });
+    expect(JSON.stringify(listed)).not.toContain("recipient_allowlist");
+  });
 });
 
 describe("where a bot's change came from (D09.M7.2)", () => {
