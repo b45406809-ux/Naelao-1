@@ -22,7 +22,8 @@ describe("D-028 triage fixture", () => {
   });
 
   it("covers every shell /v1 call site that is not on the end-user allowlist (matches the ratchet count)", () => {
-    expect(built._meta.call_sites).toBeGreaterThan(100);
+    // Guards against the scan finding nothing; opening paths lowers the real number (owner approved 50, 2026-12-27).
+    expect(built._meta.call_sites).toBeGreaterThan(50);
     expect(built._meta.call_sites).toBeLessThanOrEqual(136); // BASELINE in shell-router-paths.test.ts
   });
 

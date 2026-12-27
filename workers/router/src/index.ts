@@ -1037,6 +1037,9 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // (the Project history requires read access to that Project), so only the product session is resolved here.
   /^\/spaces\/([^/]+)\/shared-extensions\/[^/]+\/(?:install|install-review)$/,
   /^\/spaces\/([^/]+)\/shared-extension-imports(?:\/review)?$/,
+  // Publishing a Space as a template; Spaces requires Space owner or admin on each.
+  /^\/spaces\/([^/]+)\/export-template(?:\/[^/]+)?$/,
+  /^\/spaces\/([^/]+)\/export-template-artifact\/[^/]+$/,
   /^\/spaces\/([^/]+)\/extension-installations\/[^/]+\/settings-audit$/,
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/extension-installations\/[^/]+\/settings-audit$/,
   // These two extension directory reads are used in the product extensions page; Spaces checks

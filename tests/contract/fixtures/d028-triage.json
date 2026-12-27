@@ -3,14 +3,14 @@
     "defect": "D-028",
     "generated_by": "tests/contract/helpers/d028-triage.ts (static analysis; regenerate with UPDATE_D028=1)",
     "note": "Heuristic. `likely_bug` = downstream spaces/agents declares an end-user member floor but the router allowlist (PRODUCT_END_USER_PATH_PATTERNS) does not list the path. `likely_owner_only` = admin/owner floor, explicit router gate, or no end-user floor at all. Verify against the shell UI that calls it before changing the allowlist.",
-    "unique_paths": 82,
-    "call_sites": 103,
+    "unique_paths": 80,
+    "call_sites": 100,
     "by_triage": {
-      "likely_owner_only": 64,
+      "likely_owner_only": 62,
       "unknown": 18
     },
     "by_principal": {
-      "owner_jwt_default": 56,
+      "owner_jwt_default": 54,
       "unknown": 18,
       "end_user_admin": 8
     }
@@ -947,43 +947,6 @@
         "getDomainGlossary",
         "putDomainGlossary",
         "deleteDomainGlossary"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
-    },
-    "/v1/spaces/:p/export-template": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "owner_jwt_default",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:927",
-        "apps/shell/src/lib/api/threads.ts:933"
-      ],
-      "shell_functions": [
-        "callSpaceSharedExtensionOperation"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
-    },
-    "/v1/spaces/:p/export-template/:p": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "owner_jwt_default",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/threads.ts:931"
-      ],
-      "shell_functions": [
-        "callSpaceSharedExtensionOperation"
       ],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"

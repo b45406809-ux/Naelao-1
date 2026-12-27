@@ -11,6 +11,7 @@ const PATHS = [
   "/spaces/s/shared-extension-installations/i/filesystem-grants", "/spaces/s/shared-extension-installations/i/lifecycle",
   "/spaces/s/extension-installations/i/settings-audit", "/spaces/s/projects/p/extension-installations/i/settings-audit",
   "/spaces/s/projects/p/extension-installations/i/settings", "/spaces/s/apps/ext_a/api/settings",
+  "/spaces/s/export-template", "/spaces/s/export-template/job", "/spaces/s/export-template-artifact/job",
 ];
 
 describe("extension addresses for a signed-in owner", () => {
