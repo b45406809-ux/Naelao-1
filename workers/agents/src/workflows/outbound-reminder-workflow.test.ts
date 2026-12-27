@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("cloudflare:workers", () => ({ WorkflowEntrypoint: class { constructor(_ctx: unknown, public env: unknown) {} } }));
 const { ScheduledReminderWorkflow } = await import("./outbound-reminder-workflow.js");
@@ -14,7 +14,7 @@ function fakeStep(memo: Map<string, unknown>) {
   } };
 }
 
-function harness(options: { dropFirstAnswer?: boolean } = {}) {
+function harness(options: { dropFirstAnswer?: boolean; contact?: Record<string, unknown> } = {}) {
   const dialled: string[] = [];
   const answers = new Map<string, string>();
   const outcomes: unknown[] = [];
@@ -24,7 +24,7 @@ function harness(options: { dropFirstAnswer?: boolean } = {}) {
       if (init?.method === "POST") { outcomes.push(JSON.parse(String(init.body))); return Response.json({ ok: true }); }
       expect(url).toContain("/internal/calendar/reminders?");
       return Response.json({ events: [
-        { id: "a1", start_at: "2026-12-28T09:00:00Z", client_details: { phone: "+10000000001" } },
+        { id: "a1", start_at: "2026-12-28T09:00:00Z", client_details: { phone: "+10000000001", reminder_consent: true, ...options.contact } },
         { id: "a2", start_at: "2026-12-28T10:00:00Z", client_details: {} },
       ] });
     } },
@@ -42,6 +42,18 @@ function harness(options: { dropFirstAnswer?: boolean } = {}) {
 }
 
 describe("ScheduledReminderWorkflow (D09.M8.2)", () => {
+  // Midday UTC, outside the call window's quiet hours.
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-27T12:00:00Z")); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("rings nobody without recorded consent, or at night where they are", async () => {
+    for (const contact of [{ reminder_consent: false }, { timezone: "Pacific/Auckland" }]) {
+      const h = harness({ contact });
+      await expect(h.run(new Map())).resolves.toMatchObject({ called: 0, skipped: 2 });
+      expect(h.dialled).toEqual([]);
+    }
+  });
+
   it("dials once when the call was accepted but the step failed and is retried (T0-62)", async () => {
     const h = harness({ dropFirstAnswer: true });
     const memo = new Map<string, unknown>();
