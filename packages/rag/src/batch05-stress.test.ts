@@ -92,7 +92,7 @@ describe("RAG stress boundaries", () => {
     expect(run).toHaveBeenCalledTimes(2);
     const [url, init] = run.mock.calls[0]!;
     expect(url).toBe("https://openrouter.ai/api/v1/embeddings");
-    expect(JSON.parse(String(init.body)).model).toBe("baai/bge-large-en-v1.5");
+    expect(JSON.parse(String(init.body)).model).toBe("baai/bge-m3");
     expect(new Headers(init.headers).get("authorization")).toBe("Bearer or-key");
 
     const malformed = vi.fn(async () => Response.json({ data: [{ index: 0, embedding: [0.1, Number.NaN] }] }));

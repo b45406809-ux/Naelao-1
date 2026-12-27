@@ -22,8 +22,8 @@ export const EMBEDDING_MODELS: Record<string, { dimensions: number }> = {
 
 /** Agent memory, scripts and the semantic cache (768-dim indexes). */
 export const DEFAULT_EMBEDDING_MODEL = "openrouter/baai/bge-base-en-v1.5";
-/** Knowledge / RAG (1024-dim index). */
-export const DEFAULT_KNOWLEDGE_EMBEDDING_MODEL = "openrouter/baai/bge-large-en-v1.5";
+/** Knowledge / RAG (1024-dim index). Multilingual: see docs/quality/memory-bench.md, NMB-5. */
+export const DEFAULT_KNOWLEDGE_EMBEDDING_MODEL = "openrouter/baai/bge-m3";
 
 export const STT_MODELS = [
   "openrouter/google/gemini-2.5-flash-lite",

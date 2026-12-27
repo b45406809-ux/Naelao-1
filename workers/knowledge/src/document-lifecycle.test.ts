@@ -695,7 +695,12 @@ describe("Knowledge document lifecycle boundaries", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ id: "doc-1", status: "processing" });
     expect(f.dbCalls.some(({ sql, args }) => sql.includes("UPDATE kb_documents SET status") &&
-      args[2] === "doc-1" && args[3] === "space-1" && args[4] === "tenant-1" && args[5] === "project-1")).toBe(true);
+      args[2] === null && args[3] === "doc-1" && args[4] === "space-1" && args[5] === "tenant-1" && args[6] === "project-1")).toBe(true);
+    const done = fixture({ workflowDoc: true });
+    expect((await worker.fetch(await request(
+      "/internal/spaces/space-1/kb/documents/doc-1/status", "PUT", { status: "indexed", chunk_count: 2, project_id: "project-1" },
+    ), done.env, {} as ExecutionContext)).status).toBe(200);
+    expect(done.dbCalls.find(({ sql }) => sql.includes("UPDATE kb_documents SET status"))?.args.slice(0, 3)).toEqual(["indexed", 2, "openrouter/baai/bge-m3"]);
   });
 
   it("rejects workflow chunk batches for unknown docs and malformed oversized input", async () => {

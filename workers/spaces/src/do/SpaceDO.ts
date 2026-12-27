@@ -9211,13 +9211,21 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       let taskCount = 0;
       this.ctx.storage.transactionSync(() => {
+        // Every new Space already has a bot, often with the template bot's name; names are unique in a Space.
+        const freeName = (wanted: string): string => {
+          for (let n = 1; ; n++) {
+            const name = n === 1 ? wanted : `${wanted} ${n}`;
+            if (!this.ctx.storage.sql.exec("SELECT 1 FROM projects WHERE space_id=? AND name=?", targetSpaceId, name).toArray().length) return name;
+          }
+        };
         for (const project of compiled.projects) {
           const projectId = ids.get(project.id ?? project.name)!;
+          const projectName = freeName(project.name);
           const projectDailySpendCap = getBusinessFeatureKind(project.kind) ? 0 : dailySpendCapCredits;
           execute(this.ctx.storage.sql as never,
             `INSERT INTO projects (id, space_id, name, description, status, kind, created_at, template_mode, viewport_config, daily_spend_cap_credits)
              VALUES (?, ?, ?, '', 'active', ?, ?, ?, ?, ?)`,
-            projectId, targetSpaceId, project.name, project.kind, new Date().toISOString(), project.templateMode,
+            projectId, targetSpaceId, projectName, project.kind, new Date().toISOString(), project.templateMode,
             JSON.stringify(project.viewports), projectDailySpendCap);
           const hydrationSeed = validateProjectHydrationSeed(project.configuration?.hydrationSeed, new Set(project.starterFiles.map(file => file.path)));
           const artifactLinters = parseArtifactLinters(project.configuration?.artifactLinters);
@@ -9228,7 +9236,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           if (typeof ceiling === "number" && ceiling >= 1 && ceiling <= 6) execute(this.ctx.storage.sql as never, "UPDATE projects SET execution_ceiling = ? WHERE id = ?", ceiling, projectId);
           if (project.systemPrompt) {
             const agentId = crypto.randomUUID();
-            execute(this.ctx.storage.sql as never, "INSERT INTO agent_definitions (id, space_id, name, config_json) VALUES (?, ?, ?, ?)", agentId, targetSpaceId, `${project.name} Agent`, JSON.stringify({ system_prompt: project.systemPrompt }));
+            execute(this.ctx.storage.sql as never, "INSERT INTO agent_definitions (id, space_id, name, config_json) VALUES (?, ?, ?, ?)", agentId, targetSpaceId, `${projectName} Agent`, JSON.stringify({ system_prompt: project.systemPrompt }));
             execute(this.ctx.storage.sql as never, "UPDATE projects SET default_agent_id = ? WHERE id = ?", agentId, projectId);
           }
           const taskIds = new Map(project.initialTasks.map((task) => [task.id ?? task.title, crypto.randomUUID()]));

@@ -1,7 +1,7 @@
 /**
  * Embeddings through OpenRouter (`POST https://openrouter.ai/api/v1/embeddings`), default model
- * `baai/bge-large-en-v1.5` (dimension 1024), stored in Naelao as
- * `openrouter/baai/bge-large-en-v1.5` (`DEFAULT_KNOWLEDGE_EMBEDDING_MODEL` in @naelao/billing-core).
+ * `baai/bge-m3` (dimension 1024, multilingual), stored in Naelao as
+ * `openrouter/baai/bge-m3` (`DEFAULT_KNOWLEDGE_EMBEDDING_MODEL` in @naelao/billing-core).
  * No Workers AI binding is used.
  */
 
@@ -16,7 +16,7 @@ export interface EmbedResult {
 export interface EmbedClient {
   /** OpenRouter API key; embedding fails with `openrouter_key_missing` when empty. */
   apiKey: string | undefined;
-  /** Stored model id (`openrouter/...`) or bare OpenRouter id; defaults to bge-large (1024). */
+  /** Stored model id (`openrouter/...`) or bare OpenRouter id; defaults to bge-m3 (1024). */
   model?: string | undefined;
   /** Injectable for tests; defaults to the global fetch. */
   fetch?: typeof fetch;
@@ -24,7 +24,7 @@ export interface EmbedClient {
 
 export const OPENROUTER_EMBEDDINGS_URL = "https://openrouter.ai/api/v1/embeddings";
 /** Mirror of DEFAULT_KNOWLEDGE_EMBEDDING_MODEL (this package has no billing-core dependency). */
-export const DEFAULT_EMBED_MODEL = "openrouter/baai/bge-large-en-v1.5";
+export const DEFAULT_EMBED_MODEL = "openrouter/baai/bge-m3";
 const OPENROUTER_PREFIX = "openrouter/";
 const EMBED_BATCH_LIMIT = 100;
 

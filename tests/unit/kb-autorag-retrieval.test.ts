@@ -18,6 +18,7 @@ const KB_SOURCE_LINEAGE_MIGRATION = readFileSync(join(__dirname, "../../infra/mi
 const KB_INGESTION_IDEMPOTENCY_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0264_knowledge_ingestion_idempotency.sql"), "utf8");
 const KB_SOURCE_ADAPTER_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0270_knowledge_source_lineage.sql"), "utf8");
 const KB_SOURCE_REFRESH_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0272_website_source_refresh_ledger.sql"), "utf8");
+const KB_EMBEDDING_MODEL_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0362_kb_embedding_model.sql"), "utf8");
 
 // §A1.19: AutoRAG as an opt-in retrieval_mode alongside the existing hand-built dense+BM25+RRF
 // hybrid pipeline (default, unchanged). Config-gated per request (the caller decides), honest
@@ -44,7 +45,7 @@ function makeEnv(opts: {
     KB_SOURCE_LINEAGE_MIGRATION,
     KB_INGESTION_IDEMPOTENCY_MIGRATION,
     KB_SOURCE_ADAPTER_MIGRATION,
-    KB_SOURCE_REFRESH_MIGRATION,
+    KB_SOURCE_REFRESH_MIGRATION, KB_EMBEDDING_MODEL_MIGRATION,
   ]);
   fakeDb.db.exec(`INSERT INTO spaces (id, tenant_id, status, config_json) VALUES ('space-1', 'tenant-a', 'active', '{}')`);
   fakeDb.db.exec(`INSERT INTO orgs (id, status) VALUES ('tenant-a', 'active')`);
@@ -63,7 +64,7 @@ function makeEnv(opts: {
     expect(url).toBe("https://openrouter.ai/api/v1/embeddings");
     expect(init?.method).toBe("POST");
     const body = JSON.parse(String(init?.body)) as { model?: string; input?: unknown[] };
-    expect(body.model).toBe("baai/bge-large-en-v1.5");
+    expect(body.model).toBe("baai/bge-m3");
     const count = Array.isArray(body.input) ? body.input.length : 0;
     return Response.json({ data: Array.from({ length: count }, (_, index) => ({
       index,

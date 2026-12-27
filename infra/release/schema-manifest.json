@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0361_usage_by_person",
+  "requiredSchemaVersion": "0362_kb_embedding_model",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1447,6 +1447,10 @@
     {
       "filename": "0361_usage_by_person.sql",
       "sha256": "90cce440aff79d66d864ddeff379390839192f31fb620c9d5c70d4ed3caf33da"
+    },
+    {
+      "filename": "0362_kb_embedding_model.sql",
+      "sha256": "b5669e09cbdbbcc1d75185505545d1a61c8a077c5d35c28b5f4de2e087d3b81c"
     }
   ]
 }

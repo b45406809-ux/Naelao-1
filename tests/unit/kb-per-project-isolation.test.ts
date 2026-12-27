@@ -34,6 +34,7 @@ const KB_SOURCE_LINEAGE_MIGRATION = readFileSync(join(__dirname, "../../infra/mi
 const WEBSITE_SOURCE_GRANTS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0271_website_knowledge_source_grants.sql"), "utf8");
 const WEBSITE_REFRESH_LEDGER_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0272_website_source_refresh_ledger.sql"), "utf8");
 const WEBSITE_REFRESH_SCHEDULE_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0275_website_refresh_schedule_opt_in.sql"), "utf8");
+const KB_EMBEDDING_MODEL_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0362_kb_embedding_model.sql"), "utf8");
 
 let originalFetch: typeof fetch;
 beforeEach(() => {
@@ -50,7 +51,7 @@ function makeEnv() {
     KB_ARCHIVE_ACL_MIGRATION, KB_SOURCE_PREVIEW_LINEAGE_MIGRATION,
     KB_INGESTION_IDEMPOTENCY_MIGRATION,
     WEBSITE_CONNECTIONS_MIGRATION, KB_SOURCE_LINEAGE_MIGRATION, WEBSITE_SOURCE_GRANTS_MIGRATION,
-    WEBSITE_REFRESH_LEDGER_MIGRATION, WEBSITE_REFRESH_SCHEDULE_MIGRATION]);
+    WEBSITE_REFRESH_LEDGER_MIGRATION, WEBSITE_REFRESH_SCHEDULE_MIGRATION, KB_EMBEDDING_MODEL_MIGRATION]);
   fakeDb.db.exec(`INSERT INTO spaces (id, tenant_id, status) VALUES ('space-1', 'tenant-1', 'active')`);
   fakeDb.db.exec(`INSERT INTO orgs (id, status) VALUES ('tenant-1', 'active')`);
   for (const projectId of ["proj-1", "proj-a", "proj-b"]) {
@@ -115,7 +116,7 @@ function makeEnv() {
           throw new Error(`Unexpected synthetic embedding request: ${String(input)}`);
         }
         const body = JSON.parse(String(init.body)) as { model?: string; input?: string[] };
-        if (body.model !== "baai/bge-large-en-v1.5" || !Array.isArray(body.input)) {
+        if (body.model !== "baai/bge-m3" || !Array.isArray(body.input)) {
           throw new Error("Unexpected model or input in synthetic embedding fixture");
         }
         return Response.json({ data: body.input.map((_, index) => ({ index, embedding: new Array(1024).fill(0.1) })) });

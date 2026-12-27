@@ -117,7 +117,7 @@ function makeEnv(opts: {
         throw new Error(`Unexpected synthetic embedding request: ${String(input)}`);
       }
       const body = JSON.parse(String(init.body)) as { model?: string; input?: string[] };
-      if (body.model !== "baai/bge-large-en-v1.5" || !Array.isArray(body.input)) {
+      if (body.model !== "baai/bge-m3" || !Array.isArray(body.input)) {
         throw new Error("Unexpected model or input in synthetic embedding fixture");
       }
       return Response.json({ data: body.input.map((_, index) => ({ index, embedding: new Array(1024).fill(0.1) })) });

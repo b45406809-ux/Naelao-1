@@ -7,7 +7,7 @@
 
 import { Hono } from "hono";
 import { HttpError, RequestBodyTooLargeError, requestId, errorResponse, notFound, badRequest, unauthorized, internalError, safeKvPut, requireInternalHmac, mintInternalToken, parseBoundedInteger, readBoundedRequestText, readBoundedResponseJson } from "@naelao/http";
-import { chunkTextWithOffsets, chunkSourceCoordinates, chunkStructuredMarkdown, embedText, embedBatch, googleModeSearch, searchPermissionedKnowledge, wrapContextChunk, UNTRUSTED_CONTEXT_INSTRUCTION, verifyCitationSourceSpan, type GroundedSearchHit, type RetrievalScope, type StructuralChunk, type TextChunkWithOffsets } from "@naelao/rag";
+import { DEFAULT_EMBED_MODEL, chunkTextWithOffsets, chunkSourceCoordinates, chunkStructuredMarkdown, embedText, embedBatch, googleModeSearch, searchPermissionedKnowledge, wrapContextChunk, UNTRUSTED_CONTEXT_INSTRUCTION, verifyCitationSourceSpan, type GroundedSearchHit, type RetrievalScope, type StructuralChunk, type TextChunkWithOffsets } from "@naelao/rag";
 import { htmlToMarkdown } from "./html-to-markdown.js";
 import { qaSeedKnowledgeDocuments, qaUnseedKnowledgeDocuments } from "./qa-seed-documents.js";
 import type { EmbedClient } from "@naelao/rag";
@@ -21,6 +21,7 @@ import { parseKnowledgePptx, KNOWLEDGE_PPTX_PARSER_VERSION, MAX_KNOWLEDGE_PPTX_B
 import { KNOWLEDGE_IMAGE_PARSER_VERSION, MAX_KNOWLEDGE_IMAGE_BYTES, validateKnowledgeRasterImage } from "./image-preview.js";
 import { queryScopedFtsCandidates, sparseRank } from "./search.js";
 import { reportKnowledgeStorageWrite } from "./storage-usage.js";
+import { refreshKnowledgeEmbeddings } from "./embedding-refresh.js";
 import { acquireKnowledgeDocumentMutationLease, hasKnowledgeDocumentDeletionSince, hasPendingKnowledgeDocumentDeletion, processKnowledgeDocumentDeletion,
   reconcileKnowledgeDocumentDeletions, releaseKnowledgeDocumentMutationLease, renewKnowledgeDocumentMutationLease, type KnowledgeDeletionBindings,
   type KnowledgeDocumentDeletion } from "./document-deletion.js";
@@ -87,7 +88,7 @@ interface KnowledgeEnv extends CloudflareWebSearchConfig {
 
 const deletionBindings = (env: KnowledgeEnv): KnowledgeDeletionBindings => env;
 
-/** OpenRouter embedding client on the knowledge default (bge-large, 1024 dimensions, the KB index
+/** OpenRouter embedding client on the knowledge default (bge-m3, 1024 dimensions, the KB index
  *  size). A per-Space `knowledgeEmbeddingModel` is not read here: the KB index is fixed at one
  *  model per deployment, so the default (DEFAULT_KNOWLEDGE_EMBEDDING_MODEL) is always used. */
 function embedClient(env: KnowledgeEnv): EmbedClient {
@@ -1393,10 +1394,10 @@ app.put("/internal/spaces/:spaceId/kb/documents/:docId/status", async (c) => {
   if (doc.status === "deleting") return c.json({ error_code: "document_deletion_in_progress" }, 410);
   if (doc.status === "indexed" && body.status !== "indexed") return c.json({ error_code: "invalid_document_transition" }, 409);
   const result = await c.env.PLATFORM_DB.prepare(
-    `UPDATE kb_documents SET status = ?, chunk_count = COALESCE(?, chunk_count), updated_at = datetime('now')
+    `UPDATE kb_documents SET status = ?, chunk_count = COALESCE(?, chunk_count), embedding_model = COALESCE(?, embedding_model), updated_at = datetime('now')
      WHERE id = ? AND space_id = ? AND tenant_id = ? AND project_id = ? AND status!='deleting'
        AND NOT EXISTS (SELECT 1 FROM kb_document_deletion_operations WHERE document_id=?)`
-  ).bind(body.status, body.chunk_count ?? null, docId, spaceId, tenantId, body.project_id, docId).run();
+  ).bind(body.status, body.chunk_count ?? null, body.status === "indexed" ? DEFAULT_EMBED_MODEL : null, docId, spaceId, tenantId, body.project_id, docId).run();
   if (result.meta.changes === 0) throw notFound("KbDocument");
   return c.json({ id: docId, status: body.status });
 });
@@ -2780,7 +2781,7 @@ app.post("/spaces/:spaceId/kb/documents", async (c) => {
     // ── Update DB: status=indexed ────────────────────────────────────────────
     const publish = await c.env.PLATFORM_DB.prepare(
       `UPDATE kb_documents
-       SET status = 'indexed', chunk_count = ?, required_role_rank=?, allowed_user_ids_json=COALESCE(allowed_user_ids_json, ?), updated_at = datetime('now')
+       SET status = 'indexed', embedding_model='${DEFAULT_EMBED_MODEL}', chunk_count = ?, required_role_rank=?, allowed_user_ids_json=COALESCE(allowed_user_ids_json, ?), updated_at = datetime('now')
        WHERE id = ? AND status IN ('processing', 'flagged')
          AND NOT EXISTS (SELECT 1 FROM kb_document_deletion_operations WHERE document_id=?)`
     )
@@ -3190,7 +3191,7 @@ app.patch("/spaces/:spaceId/kb/documents/:docId", async (c) => {
     const refreshFlag = websiteRefresh ? 1 : 0;
     const publicationStatements: D1PreparedStatement[] = [
       c.env.PLATFORM_DB.prepare(
-        `UPDATE kb_documents SET status = 'indexed', title = ?, chunk_count = ?, required_role_rank=?,
+        `UPDATE kb_documents SET status = 'indexed', embedding_model='${DEFAULT_EMBED_MODEL}', title = ?, chunk_count = ?, required_role_rank=?,
           allowed_user_ids_json=COALESCE(allowed_user_ids_json, ?), source_revision=source_revision+1,
           source_content_sha256=?, source_url=COALESCE(?,source_url),
           source_state=CASE WHEN ?=1 THEN 'current' ELSE source_state END,
@@ -4317,6 +4318,7 @@ export default {
   scheduled(_controller: ScheduledController, env: KnowledgeEnv, ctx: ExecutionContext) {
     ctx.waitUntil(Promise.allSettled([
       reconcileKnowledgeDocumentDeletions(deletionBindings(env), 20),
+      refreshKnowledgeEmbeddings(env.PLATFORM_DB, env.KB_VECTORS, embedClient(env)),
       env.PLATFORM_DB.prepare("DELETE FROM kb_website_crawl_operations WHERE expires_at<=?").bind(new Date().toISOString()).run(),
       runScheduledWebsiteRefreshes(env, async (request, scheduleEnv, executionCtx) =>
         await app.fetch(request, scheduleEnv as KnowledgeEnv, executionCtx), ctx),

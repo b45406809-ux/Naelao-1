@@ -149,4 +149,16 @@ describe("reference Space Templates on fresh Space scopes", () => {
     expect((await install({ assistant: { greeting: "Changed" } })).status).toBe(409);
     expect((await install({ assistant: { greeting: "Welcome" } })).status).toBe(200);
   });
+
+  it("gives a template bot a free name when the Space already has a bot with that name", async () => {
+    const storage = createDOStorage(), space = new SpaceDO({ storage } as never, {} as never);
+    const [first] = PERSONAL_ASSISTANT_SPACE_TEMPLATE.projects;
+    const install = (id: string) => space.fetch(new Request("http://space/blueprints/instantiate", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ blueprint: { ...PERSONAL_ASSISTANT_SPACE_TEMPLATE, id }, target_space_id: "one-space", activation_key: id }) }));
+    expect((await install("tpl-a")).status).toBe(201);
+    expect((await install("tpl-b")).status).toBe(201);
+    const names = storage.sql.exec("SELECT name FROM projects WHERE space_id='one-space' ORDER BY rowid").toArray().map((row) => row.name);
+    expect(names).toEqual([first!.name, `${first!.name} 2`]);
+  });
 });

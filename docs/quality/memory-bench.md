@@ -146,3 +146,34 @@ Limits:
 - The same model answers and judges, and nobody checked the judge by hand. These figures are not comparable with
   published ones that use a stronger model.
 - This tests chat search plus one answer. The live bot can also search again and use saved facts.
+
+## NMB-5 embedding model for documents, 2026-12-27
+
+`scripts/multilingual-embedding-bench.mjs 200`: XQuAD (google/xquad, CC BY-SA 4.0), the same 240 paragraphs in each
+language, 106 to 196 questions per language. Finding the right paragraph by meaning alone, nDCG@10. Cost $0.013.
+
+| Language | bge-large-en (was in use) | bge-m3 (now in use) | multilingual-e5-large |
+|---|---|---|---|
+| English | 0.968 | 0.989 | 0.991 |
+| Spanish | 0.899 | 0.979 | 0.988 |
+| German | 0.877 | 0.983 | 0.978 |
+| Vietnamese | 0.719 | 0.976 | 0.984 |
+| Russian | 0.686 | 0.970 | 0.969 |
+| Turkish | 0.674 | 0.978 | 0.984 |
+| Chinese | 0.484 | 0.962 | 0.963 |
+| Hindi | 0.159 | 0.972 | 0.973 |
+| Thai | 0.157 | 0.978 | 0.980 |
+| Arabic | 0.100 | 0.968 | 0.984 |
+| Mean, not English | **0.528** | **0.974** | 0.978 |
+
+All three cost $0.01 per million tokens and give 1,024 numbers per text. `bge-m3` was chosen over e5, which is
+0.004 ahead, because it reads 8,194 tokens instead of 512 and needs no special prefix on texts and questions.
+
+Limits:
+- 240 paragraphs is a small, easy collection, so these scores are higher than a large library would give. The gap
+  between models is the finding, not the level.
+- Paragraphs were cut to 400 characters to fit the old model's limit in every language.
+- The spec names SciFact, FiQA and MIRACL; those were not run. XQuAD was used because it has the same texts in all
+  languages.
+- The product also searches by words, which already helped in these languages, so users saw less than the full gap.
+- Bot memory still uses the English `bge-base-en-v1.5` in a 768-number index. It was not measured here.

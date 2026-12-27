@@ -319,3 +319,4 @@
 {"type": "reservation", "id": "w4-memory-qa-2026-12-27", "date": "2026-12-27T06:25:00Z", "max_usd": 0.3, "note": "NMB-1 QA (200) and NMB-2 QA (100): answer and judge, GLM 5.3 Flash"}
 {"type": "reservation", "id": "w4-embeddings-2026-12-27", "date": "2026-12-27T07:00:00Z", "max_usd": 0.05, "note": "D05.8.19 multilingual embedding comparison, 3 models at 0.01 per million tokens"}
 {"type": "settlement", "id": "w4-memory-qa-2026-12-27", "date": "2026-12-27T07:20:00Z", "actual_usd": 0.038, "note": "three runs: 0.0125, 0.0109, 0.0146"}
+{"type": "settlement", "id": "w4-embeddings-2026-12-27", "date": "2026-12-27T08:10:00Z", "actual_usd": 0.013, "note": "1,043,841 tokens in the full run plus two short runs; estimate from token counts"}
