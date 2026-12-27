@@ -10193,12 +10193,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           /* best-effort — Fabric is a memory convenience, not run-critical */
         }
         // D05.M1.4.c: learn lasting facts from what a signed-in person typed in their own chat. After the reply,
-        // so it adds no wait. Staging only: not billed to the caller yet.
+        // so it adds no wait. Billed to the person like any other model call of their chat.
         if (this.env.MEMORY_EXTRACTION_ENABLED === "true" && userId && !sharedRun && !body.context?.["trigger"] && this.env.OPENROUTER_API_KEY) {
           const store = engineEnv.memoryStore;
           this.ctx.waitUntil(extractAndRemember({
             message: userGoal, userId,
-            complete: async (prompt) => (await openRouterComplete({ apiKey: this.env.OPENROUTER_API_KEY, model: UTILITY_MODEL, prompt, maxTokens: 1_500 })).text,
+            complete: (prompt) => this.completeFactExtraction(prompt, { spaceId, tenantId, projectId, userId, callerRole, hasSpendCap,
+              chatId: sessionId, runId: `${runId}:facts`, byokOverride, byok: openRouterRoute?.payer === "byok" }),
             remember: (entry) => store.remember(entry),
           }).then((saved) => { console.log(JSON.stringify({ event: "memory_extraction", runId, saved })); }).catch(() => { console.warn(JSON.stringify({ event: "memory_extraction_failed", runId })); }));
         }
@@ -14120,6 +14121,44 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       args.onReserved("project");
     }
     return true;
+  }
+
+  /** D05.M1.4.c: the small model call that reads facts from a message, reserved before and settled after. */
+  private async completeFactExtraction(prompt: string, run: {
+    spaceId: string; tenantId: string; projectId: string | undefined; userId: string; callerRole: string | undefined; hasSpendCap: boolean;
+    chatId: string; runId: string; byok: boolean; byokOverride: Awaited<ReturnType<NaelaoAgentDO["resolveBusinessLlmOverride"]>>;
+  }): Promise<string> {
+    const maxOutputTokens = 1_500;
+    let planReserved = false, projectReserved = false;
+    const release = async () => {
+      await this.releaseRunSpendReservations(run.spaceId, run.tenantId, run.projectId, run.runId, projectReserved);
+      if (planReserved && this.env.BILLING_WORKER) {
+        await withTrace(this.env.BILLING_WORKER, { traceId: generateTraceId() }).fetch(await signInternalRequest(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/release", {
+          method: "POST", headers: await this.internalHeaders(run.tenantId, { "content-type": "application/json" }),
+          body: JSON.stringify({ reservation_id: `${run.runId}:1` }),
+        }), this.env.PLATFORM_SECRET)).catch(() => undefined);
+      }
+    };
+    // The Space's own key pays for itself: nothing to reserve.
+    if (!run.byok && !await this.reserveRunInferenceCost({ spaceId: run.spaceId, tenantId: run.tenantId, projectId: run.projectId, userId: run.userId,
+      callerRole: run.callerRole, hasSpendCap: run.hasSpendCap, chatId: run.chatId, runId: run.runId, sequence: 1, model: UTILITY_MODEL,
+      serializedRequestBytes: new TextEncoder().encode(prompt).byteLength, maxOutputTokens, modelPricing: undefined, payerUserId: run.userId,
+      onReserved: (kind) => { if (kind === "plan") planReserved = true; else projectReserved = true; } })) {
+      await release();
+      return "[]";
+    }
+    let out: Awaited<ReturnType<typeof openRouterComplete>>;
+    try {
+      out = await openRouterComplete({ apiKey: this.openRouterCredentials(run.byokOverride).openRouterApiKey, model: UTILITY_MODEL, prompt, maxTokens: maxOutputTokens });
+    } catch (error) {
+      await release();
+      throw error;
+    }
+    await this.settleRunBilling({ spaceId: run.spaceId, tenantId: run.tenantId, projectId: run.projectId, userId: run.userId, callerRole: run.callerRole,
+      hasSpendCap: run.hasSpendCap, runId: run.runId, model: UTILITY_MODEL, tokensUsed: out.tokens_used, inputTokens: out.input_tokens,
+      outputTokens: out.output_tokens, ...(out.cost_usd !== undefined ? { providerCostUsd: out.cost_usd } : {}), notes: [],
+      ...(run.byok ? { openRouterPayer: "byok" as const } : {}), projectSpendReserved: projectReserved, llmQuotaReserved: planReserved });
+    return out.text;
   }
 
   private async releaseRunSpendReservations(spaceId: string, tenantId: string, projectId: string | undefined, runId: string, projectReserved: boolean): Promise<void> {
