@@ -12617,7 +12617,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
           body: JSON.stringify({
             space_id: spaceId,
-            project_id: opts.projectId ?? null,
+            // The Space assistant has a project of its own, but its activity is the Space's: the log
+            // refuses a space_assistant row that names a project, and the row was being lost.
+            project_id: opts.assistantScope === "space_assistant" ? null : opts.projectId ?? null,
             thread_id: opts.threadId ?? null,
             agent_id: agentId,
             event_type: eventType,
