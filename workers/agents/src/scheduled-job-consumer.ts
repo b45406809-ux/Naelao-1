@@ -5,6 +5,7 @@
  * passed in through `deps` and `Date.now()` for the sweep instant routed through `deps.now`.
  */
 import { cronDueAtInZone } from "@naelao/events";
+import { oneTimeSchedule } from "./scheduled-job-sweep.js";
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import {
   evaluateScheduledJobGate,
@@ -239,7 +240,9 @@ export async function handleScheduledJobMessage(
     claimToken = manual.claimToken;
   } else {
     const lastRunAt = row.last_run_at ?? parseTimestampMs(row.created_at) ?? now;
-    if (cronDueAtInZone(row.cron_expression, lastRunAt, now, row.tz || "UTC") === null) return; // stale or duplicate queue delivery.
+    const runAt = oneTimeSchedule(row.params).runAt;
+    // A stale or duplicate queue delivery, or a one-time run that is not due yet.
+    if (runAt !== null ? runAt > now + 60_000 : cronDueAtInZone(row.cron_expression, lastRunAt, now, row.tz || "UTC") === null) return;
     if (isWithinScheduledQuietHours({ start: row.quiet_hours_start, end: row.quiet_hours_end, timeZone: row.quiet_hours_timezone }, now)) return;
     // Project state lives in the owning SpaceDO, not PLATFORM_DB. Recheck at consumption so a
     // queued routine cannot keep invoking a planner/script after the project was archived or

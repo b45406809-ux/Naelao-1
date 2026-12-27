@@ -119,12 +119,15 @@ export const schedule: PrebuiltScript = {
       const delayHours = numArg(a, "delay_hours");
       let cron: string;
       let oneShot = false;
+      let runAt = 0;
       if (explicitCron) {
         cron = explicitCron;
       } else if (delayHours !== undefined || delayMinutes !== undefined) {
         const mins = (delayHours ?? 0) * 60 + (delayMinutes ?? 0);
         if (mins < 1 || mins > MAX_WAKE_DELAY_MINUTES) throw new Error("delay must be between 1 minute and 366 days");
-        cron = cronForDelay(mins);
+        // The minute it runs at; the cron only names the same minute for screens and history.
+        runAt = Math.floor((Date.now() + mins * 60_000) / 60_000) * 60_000;
+        cron = cronForDelay(0, new Date(runAt));
         oneShot = true;
       } else {
         throw new Error("schedule.wake_me requires either delay_minutes/delay_hours or a cron expression");
@@ -140,7 +143,7 @@ export const schedule: PrebuiltScript = {
         goal,
         agent_id: c.env.agentId,
         project_id: c.env.projectId,
-        ...(oneShot ? { params: { _one_shot: true } } : {}),
+        ...(oneShot ? { params: { _one_shot: true, _run_at: runAt } } : {}),
       });
       if (!res.ok) return { ok: false, error: spacesError(res, "failed to schedule wake") };
       const created = res.json as { id?: string };

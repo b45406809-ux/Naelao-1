@@ -153,7 +153,10 @@ describe("schedule.wake_me (step 12)", () => {
     expect(body["goal"]).toBe("check the research sub-agent");
     expect(body["agent_id"]).toBe("launchpad-support-v1");
     expect(body["project_id"]).toBe("proj-7");
-    expect(body["params"]).toEqual({ _one_shot: true });
+    expect(body["params"]).toEqual({ _one_shot: true, _run_at: expect.any(Number) });
+    const runAt = (body["params"] as { _run_at: number })._run_at;
+    expect(runAt % 60_000).toBe(0);
+    expect(Math.abs(runAt - (Date.now() + 90 * 60_000))).toBeLessThan(120_000);
   });
 
   it("a cron-based wake is recurring (not one-shot)", async () => {

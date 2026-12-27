@@ -74,7 +74,7 @@ import { resolveSpaceContext, parseSpaceConfigForContext, loadSpaceContext, type
 import { CONNECTOR_CATALOGUE, getConnector, pollableConnectorIds } from "./connectors/catalogue.js";
 import { deployedContainerCatalogue, deployedDynamicImages } from "./script-engine/container-catalogue.js";
 import { cronDueAtInZone } from "@naelao/events";
-import { sweepDueScheduledJobs } from "./scheduled-job-sweep.js";
+import { oneTimeSchedule, sweepDueScheduledJobs } from "./scheduled-job-sweep.js";
 import { handleScheduledJobMessage, type ScheduledJobRow } from "./scheduled-job-consumer.js";
 import { isWithinScheduledQuietHours } from "@naelao/types";
 import { activeScheduledJobDispatch, claimScheduledJobDispatch, manualScheduledJobClaimCurrent, manualScheduledJobSweepKey, markScheduledJobDispatchOutcomeUnknown, readScheduledJobDispatch, releaseScheduledJobDispatch, scheduledJobDispatchSnapshotCurrent, scheduledJobExecutionIdentity } from "./scheduled-job-dispatch.js";
@@ -13686,13 +13686,13 @@ async function enqueueAgentTicks(env: AgentsEnv): Promise<void> {
     for (;;) {
       const { results: jobRows } = await env.PLATFORM_DB.prepare(
         `SELECT sj.id, sj.space_id, sj.tenant_id, sj.project_id, sj.cron_expression, sj.last_run_at, sj.created_at,
-                sj.quiet_hours_start, sj.quiet_hours_end, sj.quiet_hours_timezone, sj.consecutive_failures, sj.tz
+                sj.quiet_hours_start, sj.quiet_hours_end, sj.quiet_hours_timezone, sj.consecutive_failures, sj.tz, sj.params
            FROM scheduled_jobs sj
            JOIN spaces s ON s.id = sj.space_id AND s.status = 'active'
           WHERE sj.enabled = 1 AND sj.id > ?
           ORDER BY sj.id
           LIMIT ?`
-      ).bind(cursor, AGENT_TICKS_PAGE_SIZE).all<{ id: string; space_id: string; tenant_id: string; project_id: string; cron_expression: string; last_run_at: number | null; created_at: string; quiet_hours_start: string | null; quiet_hours_end: string | null; quiet_hours_timezone: string; consecutive_failures: number; tz: string | null }>();
+      ).bind(cursor, AGENT_TICKS_PAGE_SIZE).all<{ id: string; space_id: string; tenant_id: string; project_id: string; cron_expression: string; last_run_at: number | null; created_at: string; quiet_hours_start: string | null; quiet_hours_end: string | null; quiet_hours_timezone: string; consecutive_failures: number; tz: string | null; params?: string | null }>();
       if (jobRows.length === 0) break;
       for (const row of jobRows) {
         try {
@@ -13705,7 +13705,8 @@ async function enqueueAgentTicks(env: AgentsEnv): Promise<void> {
           // daily revenue review each Launchpad business is provisioned with.
           const createdAtMs = parseTimestampMs(row.created_at);
           const lastRunAt = row.last_run_at ?? createdAtMs ?? now;
-          if (cronDueAtInZone(row.cron_expression, lastRunAt, now, row.tz || "UTC") === null) continue;
+          const runAt = oneTimeSchedule(row.params).runAt;
+          if (runAt !== null ? runAt > now : cronDueAtInZone(row.cron_expression, lastRunAt, now, row.tz || "UTC") === null) continue;
           if (isWithinScheduledQuietHours({ start: row.quiet_hours_start, end: row.quiet_hours_end, timeZone: row.quiet_hours_timezone }, now)) continue;
         messages.push({ body: { kind: "scheduled_job", spaceId: row.space_id, tenantId: row.tenant_id, jobId: row.id, sweepKey: Math.floor(now / 3_600_000), request_id: crypto.randomUUID() } });
         } catch (err) {

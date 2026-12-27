@@ -328,10 +328,11 @@ export async function applyScheduledJobEdit(db: Db, input: ScheduledJobEditInput
       AND EXISTS (SELECT 1 FROM scheduled_jobs WHERE id = ? AND active_revision_id = ? AND pending_revision_id IS ?)`)
       .bind(active.id, job.id, active.id, job.pending_revision_id),
     db.prepare(insertSql).bind(...insertArgs("active")),
-    db.prepare(`UPDATE scheduled_jobs SET cron_expression = ?, tz = ?, goal = ?, max_run_credits = ?, approved_actions_json = ?,
+    db.prepare(`UPDATE scheduled_jobs SET params = CASE WHEN json_valid(params) AND (cron_expression IS NOT ? OR COALESCE(tz, 'UTC') IS NOT ?)
+          THEN json_remove(params, '$._one_shot', '$._run_at') ELSE params END, cron_expression = ?, tz = ?, goal = ?, max_run_credits = ?, approved_actions_json = ?,
         quiet_hours_start = ?, quiet_hours_end = ?, quiet_hours_timezone = ?, active_revision_id = ?, updated_at = ?, next_run_at = ?
       WHERE id = ? AND active_revision_id = ? AND pending_revision_id IS ?`)
-      .bind(applied.cron, applied.tz, applied.goal, applied.maxRunCredits, applied.approvedActionsJson, applied.quietStart,
+      .bind(applied.cron, applied.tz, applied.cron, applied.tz, applied.goal, applied.maxRunCredits, applied.approvedActionsJson, applied.quietStart,
         applied.quietEnd, applied.quietTz, revisionId, nowIso, scheduledJobNextRunAt(cron, tz, job.enabled === 1, now),
         job.id, active.id, job.pending_revision_id),
   ]);
@@ -463,11 +464,12 @@ export function registerScheduledJobRevisionRoutes<T extends { PLATFORM_DB: Db }
         db.prepare(`UPDATE scheduled_job_revisions SET state = 'active', decided_at = ?, decided_by = ?
           WHERE id = ? AND state = 'pending_confirmation' AND ${guard}`)
           .bind(now, caller.userId, revision.id, job.id, job.active_revision_id, revision.id),
-        db.prepare(`UPDATE scheduled_jobs SET cron_expression = ?, tz = ?, goal = ?, max_run_credits = ?, approved_actions_json = ?,
+        db.prepare(`UPDATE scheduled_jobs SET params = CASE WHEN json_valid(params) AND (cron_expression IS NOT ? OR COALESCE(tz, 'UTC') IS NOT ?)
+          THEN json_remove(params, '$._one_shot', '$._run_at') ELSE params END, cron_expression = ?, tz = ?, goal = ?, max_run_credits = ?, approved_actions_json = ?,
             quiet_hours_start = ?, quiet_hours_end = ?, quiet_hours_timezone = ?, active_revision_id = ?, pending_revision_id = NULL,
             updated_at = ?, next_run_at = ?
           WHERE id = ? AND active_revision_id = ? AND pending_revision_id = ?`)
-          .bind(applied.cron, applied.tz, applied.goal, applied.maxRunCredits, applied.approvedActionsJson, applied.quietStart,
+          .bind(applied.cron, applied.tz, applied.cron, applied.tz, applied.goal, applied.maxRunCredits, applied.approvedActionsJson, applied.quietStart,
             applied.quietEnd, applied.quietTz, revision.id, nowIso, scheduledJobNextRunAt(schedule.cron, schedule.tz, job.enabled === 1, now),
             job.id, job.active_revision_id, revision.id),
       ]);

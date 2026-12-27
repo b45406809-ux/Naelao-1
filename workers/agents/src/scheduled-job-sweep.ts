@@ -7,6 +7,16 @@ export interface DueSweepRow {
   quiet_hours_start: string | null; quiet_hours_end: string | null; quiet_hours_timezone: string;
   /** 1 when this is a one-shot that already has a completed run. */
   spent?: number;
+  params?: string | null;
+}
+
+/** D09.M2.4: a one-time schedule carries the instant it runs at. `once` without it is a row written
+ * before run_at existed, whose pinned cron still names the minute. */
+export function oneTimeSchedule(params: string | null | undefined): { once: boolean; runAt: number | null } {
+  try {
+    const value = JSON.parse(params || "{}") as { _one_shot?: unknown; _run_at?: unknown };
+    return { once: value._one_shot === true, runAt: value._one_shot === true && typeof value._run_at === "number" && Number.isFinite(value._run_at) ? value._run_at : null };
+  } catch { return { once: false, runAt: null }; }
 }
 
 export interface DueSweepMessage { kind: "scheduled_job"; spaceId: string; tenantId: string; jobId: string; sweepKey: number; request_id: string }
@@ -29,7 +39,7 @@ export async function sweepDueScheduledJobs(input: {
   const horizon = now + 60_000;
   for (let cursor = "";;) {
     const { results } = await db.prepare(`SELECT sj.id, sj.space_id, sj.tenant_id, sj.project_id, sj.cron_expression, sj.tz,
-          sj.last_run_at, sj.created_at, sj.quiet_hours_start, sj.quiet_hours_end, sj.quiet_hours_timezone, sj.consecutive_failures,
+          sj.last_run_at, sj.created_at, sj.quiet_hours_start, sj.quiet_hours_end, sj.quiet_hours_timezone, sj.consecutive_failures, sj.params,
           CASE WHEN json_valid(sj.params) AND json_extract(sj.params, '$._one_shot') = 1 THEN EXISTS (SELECT 1 FROM scheduled_job_dispatches d
             WHERE d.job_id = sj.id AND d.status = 'completed') ELSE 0 END AS spent
         FROM scheduled_jobs sj
@@ -46,11 +56,20 @@ export async function sweepDueScheduledJobs(input: {
         }
         const tz = row.tz || "UTC";
         const created = Date.parse(row.created_at);
-        const due = cronDueAtInZone(row.cron_expression, row.last_run_at ?? (Number.isFinite(created) ? created : now), horizon, tz);
+        const oneTime = oneTimeSchedule(row.params);
+        let runAt = oneTime.runAt;
+        if (oneTime.once && runAt === null && Number.isFinite(created)) {
+          // Move an older one-time row to run_at: the first time its pinned cron named after it was made.
+          runAt = computeNextRunInZone(row.cron_expression, created - 60_000, tz);
+          if (runAt !== null) await db.prepare("UPDATE scheduled_jobs SET params = json_set(params, '$._run_at', ?) WHERE id = ? AND tenant_id = ?")
+            .bind(runAt, row.id, row.tenant_id).run();
+        }
+        const due = runAt !== null ? (runAt <= horizon ? runAt : null)
+          : cronDueAtInZone(row.cron_expression, row.last_run_at ?? (Number.isFinite(created) ? created : now), horizon, tz);
         if (due === null) {
           // Nothing owed: remember when to look again.
           await db.prepare("UPDATE scheduled_jobs SET next_run_at = ? WHERE id = ? AND tenant_id = ?")
-            .bind(computeNextRunInZone(row.cron_expression, horizon, tz) ?? now + DAY_MS, row.id, row.tenant_id).run();
+            .bind(runAt ?? computeNextRunInZone(row.cron_expression, horizon, tz) ?? now + DAY_MS, row.id, row.tenant_id).run();
           continue;
         }
         const minutesLate = Math.max(0, Math.floor(now / 60_000) - Math.floor(due / 60_000));
