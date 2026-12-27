@@ -3,14 +3,14 @@
     "defect": "D-028",
     "generated_by": "tests/contract/helpers/d028-triage.ts (static analysis; regenerate with UPDATE_D028=1)",
     "note": "Heuristic. `likely_bug` = downstream spaces/agents declares an end-user member floor but the router allowlist (PRODUCT_END_USER_PATH_PATTERNS) does not list the path. `likely_owner_only` = admin/owner floor, explicit router gate, or no end-user floor at all. Verify against the shell UI that calls it before changing the allowlist.",
-    "unique_paths": 81,
-    "call_sites": 102,
+    "unique_paths": 82,
+    "call_sites": 103,
     "by_triage": {
-      "likely_owner_only": 63,
+      "likely_owner_only": 64,
       "unknown": 18
     },
     "by_principal": {
-      "owner_jwt_default": 55,
+      "owner_jwt_default": 56,
       "unknown": 18,
       "end_user_admin": 8
     }
@@ -264,7 +264,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1417"
+        "apps/shell/src/lib/api/spaces.ts:1418"
       ],
       "shell_functions": [
         "inheritSkills"
@@ -284,7 +284,7 @@
       "shell_caller_file": [
         "apps/shell/src/lib/api/businesses.ts:593",
         "apps/shell/src/lib/api/core.ts:263",
-        "apps/shell/src/lib/api/spaces.ts:165",
+        "apps/shell/src/lib/api/spaces.ts:166",
         "apps/shell/src/lib/api/threads.ts:116",
         "apps/shell/src/lib/api/threads.ts:398",
         "apps/shell/src/lib/api/threads.ts:411"
@@ -443,8 +443,8 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:409",
-        "apps/shell/src/lib/api/spaces.ts:1376"
+        "apps/shell/src/lib/api/spaces.ts:410",
+        "apps/shell/src/lib/api/spaces.ts:1377"
       ],
       "shell_functions": [
         "listAssistantChannels",
@@ -463,7 +463,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1332"
+        "apps/shell/src/lib/api/spaces.ts:1333"
       ],
       "shell_functions": [
         "listArtifactsPage"
@@ -501,12 +501,30 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1217",
-        "apps/shell/src/lib/api/spaces.ts:1225"
+        "apps/shell/src/lib/api/spaces.ts:1218",
+        "apps/shell/src/lib/api/spaces.ts:1226"
       ],
       "shell_functions": [
         "listGoalActivity",
         "listConversationGoalActivity"
+      ],
+      "triage": "likely_owner_only",
+      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+    },
+    "/v1/spaces/:p/assistant/memory${limit ? ": {
+      "router_route_exists": true,
+      "router_match": {
+        "method": "ALL",
+        "path": "/v1/spaces/:spaceId/assistant/*",
+        "concrete": false
+      },
+      "principal_required": "owner_jwt_default",
+      "downstream": null,
+      "shell_caller_file": [
+        "apps/shell/src/lib/api/spaces.ts:120"
+      ],
+      "shell_functions": [
+        "getAssistantMemory"
       ],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
@@ -541,7 +559,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1040"
+        "apps/shell/src/lib/api/spaces.ts:1041"
       ],
       "shell_functions": [
         "getSubAgentUsage"
@@ -985,7 +1003,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:533"
+        "apps/shell/src/lib/api/spaces.ts:534"
       ],
       "shell_functions": [
         "getExtensionPublisherRevocation"
@@ -1241,7 +1259,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1039"
+        "apps/shell/src/lib/api/spaces.ts:1040"
       ],
       "shell_functions": [
         "getSubAgentUsage"
@@ -1259,7 +1277,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:675"
+        "apps/shell/src/lib/api/spaces.ts:676"
       ],
       "shell_functions": [
         "listChannelExtensionInbox"
@@ -1300,7 +1318,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:602"
+        "apps/shell/src/lib/api/spaces.ts:603"
       ],
       "shell_functions": [
         "recoverStagedProjectExtensionUpdate"
@@ -1323,7 +1341,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:593"
+        "apps/shell/src/lib/api/spaces.ts:594"
       ],
       "shell_functions": [
         "getProjectExtensionUpdateReceipt"
@@ -1346,7 +1364,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:575"
+        "apps/shell/src/lib/api/spaces.ts:576"
       ],
       "shell_functions": [
         "reviewProjectExtensionUpdate"
@@ -1459,7 +1477,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:356"
+        "apps/shell/src/lib/api/spaces.ts:357"
       ],
       "shell_functions": [
         "reconcileScheduledJobRun"

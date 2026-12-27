@@ -13655,7 +13655,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
          FROM project_facts
          WHERE project_id = ? AND required_role_rank <= ? AND visibility IN (${visibilityList})
            AND (visibility <> 'owner_only' OR owner_user_id = ?) ORDER BY updated_at DESC LIMIT ?`,
-        recallUser, projectId, roleRank, ...visibilities, recallUser, limit,
+        recallUser, projectId, roleRank, ...visibilities, recallUser,
+        // The memory panel lists everything; recall keeps its small limit.
+        parseBoundedInteger(params.get("limit"), 5, 1, 2_000),
       );
       return Response.json({ data: rows.map(row => ({ ...row, relevance_score: 1 })) });
     }

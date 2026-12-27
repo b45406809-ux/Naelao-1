@@ -69,3 +69,14 @@ describe("D05.M7.1 where a fact was learned", () => {
     expect(await list("staff1")).toEqual([null]);
   });
 });
+
+describe("D05.M7.1 the whole list", () => {
+  it("lists more than the recall limit when asked, and recall stays small", async () => {
+    const { call } = setup();
+    await call("POST", "/threads", { id: "owner", space_id: "s1", project_id: "p1", created_by: "owner1", thread_tier: "tier_4_scratchpad" });
+    for (let i = 0; i < 60; i++) await call("POST", "/projects/p1/memory/facts?role_rank=0&user_id=owner1&thread_id=owner", fact(`item ${i}`, "refund window is 30 days"));
+    const count = async (query: string) => (await call("GET", `/projects/p1/memory/facts?role_rank=3&user_id=owner1&thread_id=owner&${query}`)).json.data?.length;
+    expect(await count("q=&list=true&limit=2000")).toBe(60);
+    expect(await count("q=refund&limit=2000")).toBeLessThanOrEqual(50);
+  });
+});

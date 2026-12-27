@@ -11406,7 +11406,7 @@ app.get("/spaces/:spaceId/assistant/memory", async (c) => {
   if (c.env.SPACES_WORKER && category !== "episodic") {
     try {
       const resp = await c.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
-        `http://spaces-worker/spaces/${spaceId}/projects/${ASSISTANT_MEMORY_SCOPE}/memory/facts?q=&limit=50&list=true&role_rank=${roleRankFor(effectiveRole)}&user_id=${encodeURIComponent(userId ?? "")}`,
+        `http://spaces-worker/spaces/${spaceId}/projects/${ASSISTANT_MEMORY_SCOPE}/memory/facts?q=&limit=${Math.min(Math.max(Number(c.req.query("limit")) || 50, 1), 2_000)}&list=true&role_rank=${roleRankFor(effectiveRole)}&user_id=${encodeURIComponent(userId ?? "")}`,
         {
           headers: {
             "x-naelao-tenant-id": tenantId,

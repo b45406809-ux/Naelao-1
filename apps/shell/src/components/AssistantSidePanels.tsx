@@ -1004,6 +1004,10 @@ function ConfigPanel({
   );
 }
 
+/** Search and export cover everything fetched; rows are drawn a page at a time. */
+const MEMORY_PANEL_LIMIT = 2_000;
+export const MEMORY_PAGE = 100;
+
 const memoryText = (m: MemoryFact) => typeof m.value === "string" ? m.value : JSON.stringify(m.value);
 
 export function filterMemory(memory: MemoryFact[], search: string): MemoryFact[] {
@@ -1047,10 +1051,10 @@ function MemoryPanel({ spaceId, session }: { spaceId: string; session: SessionCr
   const [error, setError] = React.useState<string | null>(null);
   const [search, setSearch] = React.useState("");
   const [editing, setEditing] = React.useState<{ id: string; value: string } | null>(null);
-  const reload = React.useCallback(() => getAssistantMemory(spaceId, session).then(setMemory), [spaceId, session]);
+  const reload = React.useCallback(() => getAssistantMemory(spaceId, session, MEMORY_PANEL_LIMIT).then(setMemory), [spaceId, session]);
   React.useEffect(() => {
     let cancelled = false;
-    getAssistantMemory(spaceId, session).then((m) => { if (!cancelled) setMemory(m); }).catch(() => { if (!cancelled) setMemory([]); });
+    getAssistantMemory(spaceId, session, MEMORY_PANEL_LIMIT).then((m) => { if (!cancelled) setMemory(m); }).catch(() => { if (!cancelled) setMemory([]); });
     return () => { cancelled = true; };
   }, [spaceId, session]);
   const change = (id: string, work: Promise<unknown>, failure: string) => {
@@ -1059,6 +1063,7 @@ function MemoryPanel({ spaceId, session }: { spaceId: string; session: SessionCr
     void work.then(() => { setEditing(null); return reload(); }).catch(() => setError(failure)).finally(() => setBusyId(null));
   };
   const shown = memory && filterMemory(memory, search);
+  const [drawn, setDrawn] = React.useState(MEMORY_PAGE);
   const exportAll = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(memory, null, 2)], { type: "application/json" }));
     const link = document.createElement("a");
@@ -1082,7 +1087,7 @@ function MemoryPanel({ spaceId, session }: { spaceId: string; session: SessionCr
       ) : shown.length === 0 ? (
         <div style={{ padding: "4px 14px", fontSize: 12, color: "var(--text3)" }}>{memory?.length ? "Nothing matches." : "No memory recorded yet."}</div>
       ) : (
-        shown.map((m) => (
+        shown.slice(0, drawn).map((m) => (
           <MemoryRow key={m.id ?? `${m.source ?? m.category}:${m.key}`} memory={m} busy={busyId === m.id}
             draft={editing && editing.id === m.id ? editing.value : null}
             onDraft={(value) => setEditing(value === null ? null : { id: m.id!, value })}
@@ -1090,6 +1095,9 @@ function MemoryPanel({ spaceId, session }: { spaceId: string; session: SessionCr
             onForget={() => change(m.id!, deleteAssistantMemory(spaceId, m.category, m.id!, session), "Could not remove this memory.")} />
         ))
       )}
+      {shown && shown.length > drawn ? (
+        <button type="button" onClick={() => setDrawn(drawn + MEMORY_PAGE)} style={{ margin: "4px 14px", fontSize: 11 }}>Show more ({shown.length - drawn} left)</button>
+      ) : null}
       {error ? <div role="alert" style={{ padding: "4px 14px", fontSize: 11.5, color: "#dc2626" }}>{error}</div> : null}
     </>
   );

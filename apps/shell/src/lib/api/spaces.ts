@@ -115,8 +115,9 @@ export interface MemoryFact {
   source_chat?: string;
 }
 
-export async function getAssistantMemory(spaceId: string, session: SessionCredentials): Promise<MemoryFact[]> {
-  const res = await apiFetch<{ entries: MemoryFact[]; count: number }>(`/v1/spaces/${spaceId}/assistant/memory`, { session });
+/** `limit` asks for more than the newest 50 shared facts, up to 2,000. */
+export async function getAssistantMemory(spaceId: string, session: SessionCredentials, limit?: number): Promise<MemoryFact[]> {
+  const res = await apiFetch<{ entries: MemoryFact[]; count: number }>(`/v1/spaces/${spaceId}/assistant/memory${limit ? `?limit=${limit}` : ""}`, { session });
   return res.entries;
 }
 
