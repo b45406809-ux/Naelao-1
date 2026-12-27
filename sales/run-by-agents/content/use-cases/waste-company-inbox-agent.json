@@ -1,0 +1,25 @@
+{
+  "slug": "waste-company-inbox-agent",
+  "title": "One inbox and drafted replies for a waste disposal company",
+  "category": "Support",
+  "added": "2026-12-27",
+  "seq": 1,
+  "agent": "Custom agent",
+  "summary": "A consultant built an agent for a waste disposal company that pulls WhatsApp, email and text messages into one screen, looks up the client's jobs and invoices in Jobber and drafts each reply.",
+  "who": "The owner of a waste disposal and compaction company who answered clients across three apps; built by a consultant from Toronto.",
+  "steps": [
+    "Gather messages from WhatsApp, email and text into one screen.",
+    "Look up the client, their jobs and their invoices in Jobber.",
+    "Link each message to the right job or invoice.",
+    "Draft a reply that uses those details."
+  ],
+  "result": "Before, answering one scheduling text meant checking at least three screens. The post shows a demo but reports no figures on time saved.",
+  "tools": ["Jobber", "WhatsApp", "email", "SMS"],
+  "prompt": "When a client message comes in by WhatsApp, email or text, find the client in my job software, list their open jobs and unpaid invoices, and draft a short reply that answers their question using those details. Show me the draft before anything is sent.",
+  "watch_out": "No measured results, and the post doesn't say whether the owner checks replies before they go out. A good first service to sell, but show the owner every draft at first.",
+  "source": {
+    "name": "\"Check out this AI agent I just shipped for a waste management company\"",
+    "platform": "Searchfunder",
+    "url": "https://www.searchfunder.com/post/check-out-this-ai-agent-i-just-shipped-for-a-waste-management-company"
+  }
+}

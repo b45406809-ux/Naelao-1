@@ -1,0 +1,32 @@
+{
+  "slug": "ad-studio",
+  "kind": "business-idea",
+  "title": "One-product ad creative studio",
+  "category": "Creative",
+  "added": "2026-12-24",
+  "summary": "A one-person studio that delivers a weekly pack of ad images and short videos for one product of an online store, or local versions of a national campaign for a franchise brand. An orchestrating agent plans each job and image and video models make it.",
+  "subtitle": "Weekly ad images and videos for an online store",
+  "price": "$750 to $1,500",
+  "price_note": "first sprint",
+  "start": "About $50",
+  "start_note": "in model credits",
+  "figures": [
+    {
+      "value": "$750 to $1,500",
+      "note": "paid first sprint for one product"
+    },
+    {
+      "value": "About 1¢",
+      "note": "per image in the demo, about $0.70 per 5-second video"
+    }
+  ],
+  "sections_html": "<div><h4>Who pays</h4><p>Online stores that already buy ad creative on Upwork and Fiverr, and franchise brands with 20 to 200 locations. A franchise pilot starts at five locations, for example $500 a month.</p></div>\n<div><h4>What the agents do</h4><ul><li>Read the brief and list what's missing.</li><li>Plan the shots, pick the image and video model for each, and track the budget.</li><li>Check every output against the brief and redo failures.</li><li>Keep a log of every decision and cost.</li></ul><p>You approve what goes to the client and own the relationship.</p></div>\n<div><h4>Start and first client</h4><p><b>Startup:</b> about $50 in model credits to make samples (our estimate). Marketplaces take a 5 to 15% fee, so price it in.</p><p><b>First client:</b> take a store's public ads, make a better private version and send a short before-and-after video. Start with a paid pilot on one product.</p></div>",
+  "watch_out_html": "The video was sponsored by an AI video company that supplied its credits, and its \"$3,000 a day\" title comes with no breakdown. The margin figures are the creator's projection.",
+  "naelao_fit_html": "A new template: \"AI creative studio\". The paid sprint can be a Whop product on the Naelao store, sold to stores abroad, with the orchestrator as a Naelao agent worker.",
+  "source_html": "Greg Isenberg, September 23, 2026, summarized by <a href=\"https://moderncreator.app/2026-09-23-greg-isenberg-the-3-000-day-solo-ai-business-with-astra-upwork\">Modern Creator</a>. Prices are the creator's examples.",
+  "source_urls": [
+    "https://moderncreator.app/2026-09-23-greg-isenberg-the-3-000-day-solo-ai-business-with-astra-upwork"
+  ],
+  "featured": false,
+  "seq": 3
+}

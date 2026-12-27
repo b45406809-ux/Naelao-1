@@ -1,0 +1,33 @@
+{
+  "slug": "pay-per-meeting",
+  "kind": "business-idea",
+  "title": "Pay-per-meeting sales agency",
+  "category": "Sales",
+  "added": "2026-12-24",
+  "summary": "Book sales meetings for business-to-business companies and get paid only for meetings that happen. Agents find the right companies, research each one and write and follow up on the first message. The client never pays for effort, only for meetings.",
+  "subtitle": "Agents find, research and write to buyers; you charge per meeting",
+  "price": "$50 to $200",
+  "price_note": "per meeting held",
+  "start": "About $80",
+  "start_note": "first month",
+  "figures": [
+    {
+      "value": "$50 to $200",
+      "note": "per meeting held"
+    },
+    {
+      "value": "About $80",
+      "note": "first month: email tool and domains (our estimate)"
+    }
+  ],
+  "sections_html": "<div><h4>Who pays</h4><p>Business service firms, software companies and agencies whose deals are worth thousands, so a meeting is cheap next to a closed deal. Paying per meeting makes the first yes easy.</p></div>\n<div><h4>What the agents do</h4><ul><li>Build a target list and research each company.</li><li>Write a short first message with one personal line.</li><li>Send, follow up and sort the replies.</li></ul><p>You answer warm replies, book the slot and hand over to the client.</p></div>\n<div><h4>Start and first client</h4><p><b>Startup:</b> a cold email tool from about $39 a month plus a few sending domains.</p><p><b>First client:</b> start with a niche you already have a list for, and offer the first few meetings at a low price so the client risks little.</p></div>",
+  "watch_out_html": "US email law has no business-to-business exception: every message needs a postal address and a working unsubscribe (FTC's CAN-SPAM guide). Mass messages on LinkedIn may break its rules and get the account limited.",
+  "naelao_fit_html": "The <a href=\"https://whop.com/naelao-6f94\">Naelao Whop store</a> sells lead packs, and this is the step after a list: the same research agents, paid per meeting instead of per lead.",
+  "source_html": "Brett Malinowski, YouTube, \"Seven AI agent businesses you can start solo right now\", summarized by <a href=\"https://trustedlibrary.com/digests/VPQnhIfvuzg/\">Trusted Library</a>, March 12, 2026. Tool cost from <a href=\"https://sublimecoding.com/blog/selling-websites-with-claude-math\">Jared Smith's write-up</a>, December 18, 2026.",
+  "source_urls": [
+    "https://trustedlibrary.com/digests/VPQnhIfvuzg/",
+    "https://sublimecoding.com/blog/selling-websites-with-claude-math"
+  ],
+  "featured": false,
+  "seq": 2
+}

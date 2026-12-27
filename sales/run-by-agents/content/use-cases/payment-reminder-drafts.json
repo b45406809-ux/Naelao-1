@@ -1,0 +1,26 @@
+{
+  "slug": "payment-reminder-drafts",
+  "title": "A payment-chasing agent that only writes drafts",
+  "category": "Operations",
+  "added": "2026-12-27",
+  "seq": 2,
+  "agent": "ContextGate",
+  "summary": "An agent reads a sheet of open invoices once a day and drafts reminders in Gmail, firmer the later the payment, but never sends them. A second agent checks each draft's tone and blocks anything threatening.",
+  "who": "John Dreic, who built it for small business owners who spend hours a week chasing payments.",
+  "steps": [
+    "Read the open-invoices sheet once a day.",
+    "Skip invoices in dispute or already chased in the last seven days.",
+    "Draft a reminder: friendly up to 14 days late, firm but warm to 30, asking about problems to 60, final notice after that.",
+    "Save it to Gmail Drafts for the owner to send.",
+    "Have a separate checker block drafts with the wrong tone."
+  ],
+  "result": "In the sample run it chased four invoices and correctly skipped one disputed and one recently chased. When asked to write a threatening notice with legal and credit threats, it refused. No time or money saved was measured.",
+  "tools": ["ContextGate", "Gmail", "Google Sheets"],
+  "prompt": "Once a day, read my unpaid-invoices sheet. Skip anything marked in dispute or chased in the last 7 days. For the rest, write a reminder email whose tone fits how late it is, and save it as a Gmail draft. Never send anything yourself.",
+  "watch_out": "A demo run, not a measured result, written by the tool's maker. Keeping it to drafts is the safe choice, but someone still has to send them.",
+  "source": {
+    "name": "John Dreic, \"My bookkeeper AI agent does a much better job than me\"",
+    "platform": "DEV Community",
+    "url": "https://dev.to/dreiclabs/my-bookkeeper-ai-agent-does-a-much-better-job-than-me-2a4h"
+  }
+}

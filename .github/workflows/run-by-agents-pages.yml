@@ -1,6 +1,7 @@
 name: Run by Agents (Pages)
 
-# Publishes the static Run by Agents ideas site in sales/run-by-agents to its own Cloudflare Pages
+# Builds (build.mjs, from content/*.json) and publishes the Run by Agents use-case directory in
+# sales/run-by-agents to its own Cloudflare Pages
 # project, the same way as the restaurant and law firm demos (owner request 2026-12-27). Static HTML,
 # no Worker, no model calls, no secrets beyond the Cloudflare deploy token.
 
@@ -35,6 +36,8 @@ jobs:
           node-version: "22"
       - name: Create the Pages project if it doesn't exist yet
         run: npx --yes wrangler@4 pages project create "$PAGES_PROJECT" --production-branch=main || echo "Project already exists"
+      - name: Build the directory
+        run: node sales/run-by-agents/build.mjs
       - name: Deploy the static site
         working-directory: sales/run-by-agents
-        run: npx --yes wrangler@4 pages deploy public --project-name="$PAGES_PROJECT" --branch=main --commit-dirty=true
+        run: npx --yes wrangler@4 pages deploy dist --project-name="$PAGES_PROJECT" --branch=main --commit-dirty=true
