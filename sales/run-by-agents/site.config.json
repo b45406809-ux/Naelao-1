@@ -11,9 +11,9 @@
   },
   "store": "https://whop.com/naelao-6f94",
   "newsletter": {
-    "formAction": "",
+    "formAction": "https://app.kit.com/forms/10391607/subscriptions",
     "emailField": "email_address",
-    "provider": ""
+    "provider": "Kit"
   },
   "categories": {
     "Agency": "Services one person sells to businesses, with agents doing most of the delivery.",

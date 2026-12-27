@@ -192,7 +192,7 @@ function card(it) {
 function signupBlock() {
   const n = cfg.newsletter;
   const form = n.formAction
-    ? `<form action="${esc(n.formAction)}" method="post"><label class="skip" for="nl-email">Email</label><input id="nl-email" type="email" name="${esc(n.emailField)}" placeholder="you@business.com" required autocomplete="email"><button class="btn" type="submit">Get the daily email</button></form><p class="note">One email a day with the newest use cases. Unsubscribe in one click.</p>`
+    ? `<form action="${esc(n.formAction)}" method="post"><label class="skip" for="nl-email">Email</label><input id="nl-email" type="email" name="${esc(n.emailField)}" placeholder="you@business.com" required autocomplete="email"><button class="btn" type="submit">Get the daily email</button></form><p class="note">We send one email first so you can confirm. Then one email a day with the newest use cases. Unsubscribe in one click.</p>`
     : `<p class="note" style="margin-top:0">The daily email is being set up. Until then, follow new entries by <a href="/feed.xml">RSS</a>.</p>`;
   return `<div class="signup"><div><p class="label">Daily email</p><h2 style="margin-top:6px">New agent use cases, every morning</h2><p style="color:var(--muted);margin-top:8px">A short list of what people got AI agents to do yesterday, each with its source.</p></div><div>${form}</div></div>`;
 }
@@ -446,6 +446,16 @@ write(
     body: `<section class="band"><div class="wrap">${signupBlock()}</div></section>`,
   })
 );
+
+// Newsletter thank-you pages (not indexed)
+const noindex = (html) => html.replace(/<link rel="canonical"[^>]+>\n/, '<meta name="robots" content="noindex">\n');
+const nlNote = (title, desc, text) => {
+  const p = `/newsletter/${title}/`;
+  mkdirSync(join(out, p), { recursive: true });
+  writeFileSync(join(out, p, "index.html"), noindex(page({ path: p, nav: "news", title: desc, description: desc, body: `<section class="band"><div class="wrap"><h1>${esc(desc)}</h1><p class="lead">${text}</p></div></section>` })));
+};
+nlNote("thanks", "Check your email", `We just sent you one email. Open it and press the button to confirm, and the daily email starts tomorrow morning. Meanwhile, <a href="/use-cases/">browse the use cases</a>.`);
+nlNote("confirmed", "You're subscribed", `Thanks for confirming. The first daily email arrives tomorrow morning. Meanwhile, <a href="/use-cases/">browse the use cases</a>.`);
 
 // 404
 writeFileSync(
