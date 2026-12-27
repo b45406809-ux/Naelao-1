@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml triggers.crons",
-    "rows": 41
+    "rows": 42
   },
   "crons": [
     {"worker":"agentport","scope":"production","script_name":"agentport-api-production (derived)","cron":"* * * * *"},
@@ -9,6 +9,7 @@
     {"worker":"agentport","scope":"top-level","script_name":"agentport-api","cron":"* * * * *"},
     {"worker":"agents","scope":"production","script_name":"naelao-agents-production (derived)","cron":"*/5 * * * *"},
     {"worker":"agents","scope":"production","script_name":"naelao-agents-production (derived)","cron":"0 * * * *"},
+    {"worker":"agents","scope":"staging","script_name":"naelao-agents-staging (derived)","cron":"* * * * *"},
     {"worker":"agents","scope":"staging","script_name":"naelao-agents-staging (derived)","cron":"*/5 * * * *"},
     {"worker":"agents","scope":"staging","script_name":"naelao-agents-staging (derived)","cron":"0 * * * *"},
     {"worker":"agents","scope":"top-level","script_name":"naelao-agents","cron":"*/5 * * * *"},

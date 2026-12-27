@@ -445,6 +445,7 @@ workers_dev = false
 # wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
 # entirely, so repeat any plain var an environment needs.
 [env.staging.vars]
+SCHEDULE_MINUTE_SWEEP = "true"
 INTERNAL_TOKEN_REPLAY = "log"
 INTERNAL_RECEIVER = "agents"
 # D14-07: every sender on staging signs v2, so v1 is refused here.
@@ -821,7 +822,8 @@ dead_letter_queue = "naelao-dlq-staging"
 # Hourly → poll webhook-less connectors (e.g. Gumroad) + drain each space's channel heartbeat
 # (unanswered messages) + Memory OS maintenance. (The old "0 2 * * *" daily trigger drove the
 # retired BusinessDO/ProductDO nightly Whop cycle — removed alongside those DOs.)
-crons = ["0 * * * *", "*/5 * * * *"]
+# "* * * * *" is the due sweep of scheduled jobs (SCHEDULE_MINUTE_SWEEP).
+crons = ["0 * * * *", "*/5 * * * *", "* * * * *"]
 
 
 [[env.staging.services]]

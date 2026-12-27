@@ -4,7 +4,7 @@
  * `case "scheduled_job"` moved verbatim (dedented), with the index-local helpers and wakePolicy
  * passed in through `deps` and `Date.now()` for the sweep instant routed through `deps.now`.
  */
-import { isCronDue } from "@naelao/events";
+import { cronDueAtInZone } from "@naelao/events";
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import {
   evaluateScheduledJobGate,
@@ -25,7 +25,7 @@ import type * as Index from "./index.js";
 
 export interface ScheduledJobRow {
   id: string; space_id: string; tenant_id: string; project_id: string;
-  cron_expression: string; script_name: string; params: string; last_run_at: number | null;
+  cron_expression: string; script_name: string; params: string; last_run_at: number | null; tz?: string | null;
   created_at: string; updated_at: string; consecutive_failures: number;
   /** Which agent's own DO/config to wake. NULL = "naelao-agent" (the Space Assistant),
    *  unchanged default behavior from before these columns existed (migration 0043). */
@@ -199,7 +199,7 @@ export async function handleScheduledJobMessage(
   const row = await env.PLATFORM_DB.prepare(
     `SELECT id, space_id, tenant_id, project_id, cron_expression, script_name, params, agent_id, goal,
             approved_actions_json, max_run_credits,
-            quiet_hours_start, quiet_hours_end, quiet_hours_timezone, last_run_at, created_at, updated_at, consecutive_failures
+            quiet_hours_start, quiet_hours_end, quiet_hours_timezone, last_run_at, created_at, updated_at, consecutive_failures, tz
        FROM scheduled_jobs WHERE id = ? AND space_id = ? AND tenant_id = ? AND enabled = 1`
   ).bind(msg.jobId, msg.spaceId, msg.tenantId).first<ScheduledJobRow>();
   const manual = msg.manual;
@@ -234,7 +234,7 @@ export async function handleScheduledJobMessage(
     claimToken = manual.claimToken;
   } else {
     const lastRunAt = row.last_run_at ?? parseTimestampMs(row.created_at) ?? now;
-    if (!isCronDue(row.cron_expression, lastRunAt, now)) return; // stale or duplicate queue delivery.
+    if (cronDueAtInZone(row.cron_expression, lastRunAt, now, row.tz || "UTC") === null) return; // stale or duplicate queue delivery.
     if (isWithinScheduledQuietHours({ start: row.quiet_hours_start, end: row.quiet_hours_end, timeZone: row.quiet_hours_timezone }, now)) return;
     // Project state lives in the owning SpaceDO, not PLATFORM_DB. Recheck at consumption so a
     // queued routine cannot keep invoking a planner/script after the project was archived or

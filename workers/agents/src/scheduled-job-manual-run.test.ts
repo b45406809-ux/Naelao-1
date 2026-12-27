@@ -23,7 +23,7 @@ function harness(options: { enabled?: number; goal?: string | null; busy?: boole
        updated_at TEXT NOT NULL DEFAULT (datetime('now')), consecutive_failures INTEGER NOT NULL DEFAULT 0,
        last_error TEXT, agent_id TEXT, goal TEXT, quiet_hours_start TEXT, quiet_hours_end TEXT,
        quiet_hours_timezone TEXT NOT NULL DEFAULT 'UTC', approved_actions_json TEXT NOT NULL DEFAULT '[]',
-       max_run_credits INTEGER NOT NULL DEFAULT 0)`,
+       max_run_credits INTEGER NOT NULL DEFAULT 0, tz TEXT NOT NULL DEFAULT 'UTC')`,
     `CREATE TABLE scheduled_job_runs (
        id TEXT PRIMARY KEY, job_id TEXT NOT NULL, space_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
        project_id TEXT NOT NULL, fired_at INTEGER NOT NULL, ok INTEGER NOT NULL, error TEXT,

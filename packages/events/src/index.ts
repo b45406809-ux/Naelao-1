@@ -633,19 +633,37 @@ export function computeNextRunInZone(
     const d = new Date(dayMs);
     const year = d.getUTCFullYear(), month = d.getUTCMonth() + 1, day = d.getUTCDate();
     if (!fieldMatches(cron.dayOfMonth, day) || !fieldMatches(cron.month, month) || !fieldMatches(cron.dayOfWeek, d.getUTCDay())) continue;
-    let best: number | null = null;
     for (const hour of hours) {
+      // Hours already well past on the first day cannot hold a later instant (2 h covers a DST step).
+      if (dayMs === firstDay && hour < startWall.hour - 2) continue;
       for (const minute of minutes) {
         // Only the first occurrence of a wall-clock minute is eligible (overlap rule): the second
         // pass through a repeated hour must not fire again.
         const instants = wallToInstants(year, month, day, hour, minute, tz);
         const first = instants[0]!;
-        if (first > afterMs && first <= afterMs + lookaheadMs && (best === null || first < best)) best = first;
+        // Instants never go backwards as the wall clock advances, so the first one found is the earliest.
+        if (first > afterMs && first <= afterMs + lookaheadMs) return first;
       }
     }
-    if (best !== null) return best;
   }
   return null;
+}
+
+/** The fire a job owes at `nowMs` given when it last ran, read in the job's own zone, or null when
+ * nothing is due. Missed fires older than the lookback are dropped, as `isCronDue` does. */
+export function cronDueAtInZone(cronExpression: string, lastRunAtMs: number, nowMs: number, tz: string): number | null {
+  const earliest = nowMs - CRON_DUE_MAX_LOOKBACK_MS;
+  const after = Number.isFinite(lastRunAtMs) ? Math.max(lastRunAtMs, earliest) : earliest;
+  // UTC has no clock changes, so a minute scan is enough and far cheaper than the zone arithmetic.
+  if (tz === "UTC") {
+    const cron = parseCronExpression(cronExpression);
+    for (let minute = Math.floor(after / 60_000) + 1; minute <= Math.floor(nowMs / 60_000); minute++) {
+      if (cronMatchesDate(cron, new Date(minute * 60_000))) return minute * 60_000;
+    }
+    return null;
+  }
+  const next = computeNextRunInZone(cronExpression, after, tz);
+  return next !== null && next <= nowMs ? next : null;
 }
 
 /** Write-time check for a schedule's expression and zone. Returns an error code/message or null. */

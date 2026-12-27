@@ -73,7 +73,8 @@ export { PackageEgress } from "./script-engine/package-egress.js";
 import { resolveSpaceContext, parseSpaceConfigForContext, loadSpaceContext, type SpaceContext } from "./launchpad/space-context.js";
 import { CONNECTOR_CATALOGUE, getConnector, pollableConnectorIds } from "./connectors/catalogue.js";
 import { deployedContainerCatalogue, deployedDynamicImages } from "./script-engine/container-catalogue.js";
-import { isCronDue } from "@naelao/events";
+import { cronDueAtInZone } from "@naelao/events";
+import { sweepDueScheduledJobs } from "./scheduled-job-sweep.js";
 import { handleScheduledJobMessage, type ScheduledJobRow } from "./scheduled-job-consumer.js";
 import { isWithinScheduledQuietHours } from "@naelao/types";
 import { activeScheduledJobDispatch, claimScheduledJobDispatch, manualScheduledJobClaimCurrent, manualScheduledJobSweepKey, markScheduledJobDispatchOutcomeUnknown, readScheduledJobDispatch, releaseScheduledJobDispatch, scheduledJobDispatchSnapshotCurrent, scheduledJobExecutionIdentity } from "./scheduled-job-dispatch.js";
@@ -413,6 +414,8 @@ export interface AgentsEnv extends Cloudflare.Env {
   BROWSER_WORKER?: Fetcher;
   ENVIRONMENT: string;
   QA_SEED_ENABLED?: string;
+  /** D09.8.9: enqueue due scheduled jobs every minute instead of in the hourly pass. Staging only so far. */
+  SCHEDULE_MINUTE_SWEEP?: string;
   QA_SEED_SECRET?: string;
   /** MS-18 / D8: per-goal credit ceiling and its raise route; off = the route answers not-found. */
   GOAL_CREDIT_CEILING_ENABLED?: string;
@@ -13552,6 +13555,17 @@ async function updateScheduledJobRunOutcome(
 // same event_triggers path every other structural mutation uses, so a builder can wire a
 // no-code notification to it — never throws, a failure recording its own failure must not
 // block the rest of the sweep either.
+async function sweepScheduledJobsNow(env: AgentsEnv, now: number): Promise<void> {
+  const messages: MessageSendRequest<AgentTickMessage>[] = [];
+  await sweepDueScheduledJobs({
+    db: env.PLATFORM_DB, now, pageSize: AGENT_TICKS_PAGE_SIZE,
+    quiet: (row, at) => isWithinScheduledQuietHours({ start: row.quiet_hours_start, end: row.quiet_hours_end, timeZone: row.quiet_hours_timezone }, at),
+    send: (body) => messages.push({ body }),
+    broken: (row, error) => recordScheduledJobFailure(env, { ...row, script_name: "", params: "{}", agent_id: null, goal: null } as unknown as ScheduledJobRow, now, error),
+  });
+  for (let i = 0; i < messages.length; i += 100) await env.AGENT_TICKS!.sendBatch(messages.slice(i, i + 100));
+}
+
 async function recordScheduledJobFailure(env: AgentsEnv, row: ScheduledJobRow, now: number, error: string): Promise<void> {
   // Also mirror it where the assistant can actually see it. consecutive_failures lives in D1 and
   // is only ever read by this same sweep — so a cron that has been failing all week was visible to
@@ -13665,19 +13679,20 @@ async function enqueueAgentTicks(env: AgentsEnv): Promise<void> {
   // Scheduled jobs — the isCronDue check itself runs HERE (pure computation, no subrequests);
   // only jobs that are actually due get a message. See A1.16.13 for the created_at floor and
   // failure-tracking semantics this reuses unchanged.
-  {
+  // With the minute sweep on, it alone enqueues scheduled jobs.
+  if (env.SCHEDULE_MINUTE_SWEEP !== "true") {
     let cursor = "";
     const now = Date.now();
     for (;;) {
       const { results: jobRows } = await env.PLATFORM_DB.prepare(
         `SELECT sj.id, sj.space_id, sj.tenant_id, sj.project_id, sj.cron_expression, sj.last_run_at, sj.created_at,
-                sj.quiet_hours_start, sj.quiet_hours_end, sj.quiet_hours_timezone, sj.consecutive_failures
+                sj.quiet_hours_start, sj.quiet_hours_end, sj.quiet_hours_timezone, sj.consecutive_failures, sj.tz
            FROM scheduled_jobs sj
            JOIN spaces s ON s.id = sj.space_id AND s.status = 'active'
           WHERE sj.enabled = 1 AND sj.id > ?
           ORDER BY sj.id
           LIMIT ?`
-      ).bind(cursor, AGENT_TICKS_PAGE_SIZE).all<{ id: string; space_id: string; tenant_id: string; project_id: string; cron_expression: string; last_run_at: number | null; created_at: string; quiet_hours_start: string | null; quiet_hours_end: string | null; quiet_hours_timezone: string; consecutive_failures: number }>();
+      ).bind(cursor, AGENT_TICKS_PAGE_SIZE).all<{ id: string; space_id: string; tenant_id: string; project_id: string; cron_expression: string; last_run_at: number | null; created_at: string; quiet_hours_start: string | null; quiet_hours_end: string | null; quiet_hours_timezone: string; consecutive_failures: number; tz: string | null }>();
       if (jobRows.length === 0) break;
       for (const row of jobRows) {
         try {
@@ -13690,7 +13705,7 @@ async function enqueueAgentTicks(env: AgentsEnv): Promise<void> {
           // daily revenue review each Launchpad business is provisioned with.
           const createdAtMs = parseTimestampMs(row.created_at);
           const lastRunAt = row.last_run_at ?? createdAtMs ?? now;
-          if (!isCronDue(row.cron_expression, lastRunAt, now)) continue;
+          if (cronDueAtInZone(row.cron_expression, lastRunAt, now, row.tz || "UTC") === null) continue;
           if (isWithinScheduledQuietHours({ start: row.quiet_hours_start, end: row.quiet_hours_end, timeZone: row.quiet_hours_timezone }, now)) continue;
         messages.push({ body: { kind: "scheduled_job", spaceId: row.space_id, tenantId: row.tenant_id, jobId: row.id, sweepKey: Math.floor(now / 3_600_000), request_id: crypto.randomUUID() } });
         } catch (err) {
@@ -14221,6 +14236,10 @@ export default {
     await handleCloudflareEmail(message, env);
   },
   async scheduled(controller: ScheduledController, env: AgentsEnv, _ctx: ExecutionContext): Promise<void> {
+    if (controller.cron === "* * * * *") {
+      if (env.SCHEDULE_MINUTE_SWEEP === "true") await sweepScheduledJobsNow(env, Date.now());
+      return;
+    }
     if (controller.cron === "*/5 * * * *") {
       const snapshotRetention = await sweepRuntimeSnapshotRetention(env.PLATFORM_DB).catch(() => -1);
       if (snapshotRetention > 0) console.log("workspace_runtime_snapshot_ttl_elapsed_unverified", { count: snapshotRetention });

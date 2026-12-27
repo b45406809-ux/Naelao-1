@@ -1,0 +1,56 @@
+import { computeNextRunInZone, cronDueAtInZone } from "@naelao/events";
+
+/** D09.8.9: the per-minute due sweep. `next_run_at` narrows the query; `last_run_at` decides what is due. */
+export interface DueSweepRow {
+  id: string; space_id: string; tenant_id: string; project_id: string; cron_expression: string; tz: string | null;
+  last_run_at: number | null; created_at: string; consecutive_failures: number;
+  quiet_hours_start: string | null; quiet_hours_end: string | null; quiet_hours_timezone: string;
+}
+
+export interface DueSweepMessage { kind: "scheduled_job"; spaceId: string; tenantId: string; jobId: string; sweepKey: number; request_id: string }
+
+/** Minutes after the due time at which an unfinished fire is offered again (busy bot, quiet hours). */
+export function isRetryMinute(minutesLate: number): boolean {
+  return minutesLate === 0 || minutesLate === 1 || minutesLate === 5 || minutesLate % 15 === 0;
+}
+
+const DAY_MS = 86_400_000;
+
+export async function sweepDueScheduledJobs(input: {
+  db: D1Database; now: number; pageSize: number;
+  quiet: (row: DueSweepRow, now: number) => boolean;
+  send: (message: DueSweepMessage) => void;
+  broken: (row: DueSweepRow, error: string) => Promise<void>;
+}): Promise<void> {
+  const { db, now } = input;
+  for (let cursor = "";;) {
+    const { results } = await db.prepare(`SELECT sj.id, sj.space_id, sj.tenant_id, sj.project_id, sj.cron_expression, sj.tz,
+          sj.last_run_at, sj.created_at, sj.quiet_hours_start, sj.quiet_hours_end, sj.quiet_hours_timezone, sj.consecutive_failures
+        FROM scheduled_jobs sj
+        JOIN spaces s ON s.id = sj.space_id AND s.status = 'active'
+       WHERE sj.enabled = 1 AND (sj.next_run_at IS NULL OR sj.next_run_at <= ?) AND sj.id > ?
+       ORDER BY sj.id LIMIT ?`).bind(now, cursor, input.pageSize).all<DueSweepRow>();
+    for (const row of results) {
+      try {
+        const tz = row.tz || "UTC";
+        const created = Date.parse(row.created_at);
+        const due = cronDueAtInZone(row.cron_expression, row.last_run_at ?? (Number.isFinite(created) ? created : now), now, tz);
+        if (due === null) {
+          // Nothing owed: remember when to look again.
+          await db.prepare("UPDATE scheduled_jobs SET next_run_at = ? WHERE id = ? AND tenant_id = ?")
+            .bind(computeNextRunInZone(row.cron_expression, now, tz) ?? now + DAY_MS, row.id, row.tenant_id).run();
+          continue;
+        }
+        const minutesLate = Math.floor(now / 60_000) - Math.floor(due / 60_000);
+        if (input.quiet(row, now) || !isRetryMinute(minutesLate)) continue;
+        // One key per attempt: a redelivered message cannot run twice, a later retry can still run.
+        input.send({ kind: "scheduled_job", spaceId: row.space_id, tenantId: row.tenant_id, jobId: row.id,
+          sweepKey: Math.floor(due / 60_000) + minutesLate, request_id: crypto.randomUUID() });
+      } catch (error) {
+        await input.broken(row, error instanceof Error ? error.message : "schedule_unreadable");
+      }
+    }
+    if (results.length < input.pageSize) return;
+    cursor = results[results.length - 1]!.id;
+  }
+}
