@@ -8,7 +8,7 @@ Outside changes seen: 02f941289, c0a2dc314 (sales pages and outreach, unrelated 
 
 **W4 checkpoint (2026-12-27, 40/45):** Four leaves stay partial and one blocked; no further step on them is possible within the present limits.
 - Blocked: D17.8.7 (NSB-1 with 30 skills × 40 tasks, about $4 at the observed $0.003 a chat) — resume when the test budget covers it (about $0.24 left).
-- Blocked: D07.8.14 (NPB-1, 30 tasks against CrewAI, spec cap $10) — resume when the owner sets that budget.
+- Done: D07.8.14 (NPB-1 run 2026-12-27, docs/quality/planning-bench.md).
 - Blocked: D05.8.21 (accuracy targets and mem0 comparison) — resume with model budget; retrieval work alone cannot close it.
 - Blocked: D17.8.10 (NSB-2) — no screen offers the reference templates and no public route installs them; resume when the owner decides to list them in Discover (asked 2026-12-27).
 - Blocked: D07.8.13 (flips production JUST_BASH_ENABLED) — resume on production authorization.
@@ -26,7 +26,7 @@ Outside changes seen: 02f941289, c0a2dc314 (sales pages and outreach, unrelated 
 | W1 | 45 | 28 | 12 | 1 | 0 | 4 | 62% |
 | W2 | 49 | 19 | 21 | 1 | 0 | 8 | 39% |
 | W3 | 32 | 4 | 6 | 0 | 0 | 22 | 12% |
-| W4 | 45 | 42 | 2 | 0 | 0 | 1 | 93% |
+| W4 | 45 | 43 | 1 | 0 | 0 | 1 | 96% |
 | W5 | 32 | 12 | 10 | 0 | 0 | 10 | 38% |
 | W6 | 54 | 14 | 9 | 1 | 0 | 30 | 26% |
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
