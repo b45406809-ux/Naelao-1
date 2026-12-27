@@ -399,7 +399,7 @@ export async function handleScheduledJobMessage(
         const oneShot = !!paramsValue && typeof paramsValue === "object"
           && (paramsValue as Record<string, unknown>)._one_shot === true;
         await env.PLATFORM_DB.prepare(
-          `UPDATE scheduled_jobs SET last_run_at = ?, consecutive_failures = 0, last_error = NULL${oneShot ? ", enabled = 0" : ""} WHERE id = ?`
+          `UPDATE scheduled_jobs SET last_run_at = ?, consecutive_failures = 0, last_error = NULL${oneShot ? ", enabled = 0, status = 'completed'" : ""} WHERE id = ?`
         ).bind(now, row.id).run();
         const receipt = JSON.stringify(directAttemptReceipt);
         await updateScheduledJobRunOutcome(env, serviceIdentity.runId, {
@@ -449,7 +449,7 @@ export async function handleScheduledJobMessage(
       let oneShot = false;
       try { oneShot = (JSON.parse(row.params || "{}") as Record<string, unknown>)["_one_shot"] === true; } catch { /* keep recurring */ }
       await env.PLATFORM_DB.prepare(
-        `UPDATE scheduled_jobs SET last_run_at = ?, consecutive_failures = 0, last_error = NULL${oneShot ? ", enabled = 0" : ""} WHERE id = ?`
+        `UPDATE scheduled_jobs SET last_run_at = ?, consecutive_failures = 0, last_error = NULL${oneShot ? ", enabled = 0, status = 'completed'" : ""} WHERE id = ?`
       ).bind(now, row.id).run();
       await recordRun({ ok: true, durationMs: Date.now() - dispatchStarted, firedAt: now });
       claimStatus = "completed";

@@ -50,6 +50,9 @@ function numArg(a: Record<string, unknown>, name: string): number | undefined {
   return undefined;
 }
 
+/** D09 T0-29: a pinned cron cannot say which year, so a wake is at most a year ahead. */
+const MAX_WAKE_DELAY_MINUTES = 366 * 24 * 60;
+
 /** A one-shot cron for a specific UTC minute ~delayMinutes from now: minute/hour/day-of-month/
  *  month pinned (fires at that date+time), day-of-week wildcard. Combined with params._one_shot,
  *  the dispatcher disables it after the first fire so it never recurs. */
@@ -91,7 +94,7 @@ export const schedule: PrebuiltScript = {
         cron = explicitCron;
       } else if (delayHours !== undefined || delayMinutes !== undefined) {
         const mins = (delayHours ?? 0) * 60 + (delayMinutes ?? 0);
-        if (mins <= 0) throw new Error("delay must be positive");
+        if (mins < 1 || mins > MAX_WAKE_DELAY_MINUTES) throw new Error("delay must be between 1 minute and 366 days");
         cron = cronForDelay(mins);
         oneShot = true;
       } else {

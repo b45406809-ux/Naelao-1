@@ -160,6 +160,13 @@ describe("schedule.wake_me (step 12)", () => {
     await expect(schedule.operations["schedule.wake_me"]!({ goal: "x" }, ctx)).rejects.toThrow(/delay|cron/);
   });
 
+  it("refuses a delay under a minute, negative or over a year (D09 T0-29)", async () => {
+    const ctx = makeScheduleCtx([], () => ({ id: "job-1" }));
+    for (const delay_minutes of [0.5, -1, 1e9]) {
+      await expect(schedule.operations["schedule.wake_me"]!({ goal: "check", delay_minutes }, ctx)).rejects.toThrow(/between 1 minute and 366 days|positive/);
+    }
+  });
+
   it("cancel deletes a job by id", async () => {
     const calls: Call[] = [];
     const ctx = makeScheduleCtx(calls);

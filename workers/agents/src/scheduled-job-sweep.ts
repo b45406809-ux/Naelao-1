@@ -5,6 +5,8 @@ export interface DueSweepRow {
   id: string; space_id: string; tenant_id: string; project_id: string; cron_expression: string; tz: string | null;
   last_run_at: number | null; created_at: string; consecutive_failures: number;
   quiet_hours_start: string | null; quiet_hours_end: string | null; quiet_hours_timezone: string;
+  /** 1 when this is a one-shot that already has a completed run. */
+  spent?: number;
 }
 
 export interface DueSweepMessage { kind: "scheduled_job"; spaceId: string; tenantId: string; jobId: string; sweepKey: number; request_id: string }
@@ -27,13 +29,21 @@ export async function sweepDueScheduledJobs(input: {
   const horizon = now + 60_000;
   for (let cursor = "";;) {
     const { results } = await db.prepare(`SELECT sj.id, sj.space_id, sj.tenant_id, sj.project_id, sj.cron_expression, sj.tz,
-          sj.last_run_at, sj.created_at, sj.quiet_hours_start, sj.quiet_hours_end, sj.quiet_hours_timezone, sj.consecutive_failures
+          sj.last_run_at, sj.created_at, sj.quiet_hours_start, sj.quiet_hours_end, sj.quiet_hours_timezone, sj.consecutive_failures,
+          CASE WHEN json_valid(sj.params) AND json_extract(sj.params, '$._one_shot') = 1 THEN EXISTS (SELECT 1 FROM scheduled_job_dispatches d
+            WHERE d.job_id = sj.id AND d.status = 'completed') ELSE 0 END AS spent
         FROM scheduled_jobs sj
         JOIN spaces s ON s.id = sj.space_id AND s.status = 'active'
        WHERE sj.enabled = 1 AND (sj.next_run_at IS NULL OR sj.next_run_at <= ?) AND sj.id > ?
        ORDER BY sj.id LIMIT ?`).bind(horizon, cursor, input.pageSize).all<DueSweepRow>();
     for (const row of results) {
       try {
+        // T0-28: a one-shot that ran never runs again, even if switching it off failed at the time.
+        if (row.spent) {
+          await db.prepare("UPDATE scheduled_jobs SET enabled = 0, status = 'completed' WHERE id = ? AND tenant_id = ?")
+            .bind(row.id, row.tenant_id).run();
+          continue;
+        }
         const tz = row.tz || "UTC";
         const created = Date.parse(row.created_at);
         const due = cronDueAtInZone(row.cron_expression, row.last_run_at ?? (Number.isFinite(created) ? created : now), horizon, tz);

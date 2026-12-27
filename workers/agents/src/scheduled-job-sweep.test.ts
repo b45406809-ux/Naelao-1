@@ -9,7 +9,11 @@ function db(jobs: Job[]) {
   return { prepare: (sql: string) => ({ bind: (...args: unknown[]) => ({
     all: async () => ({ results: jobs.filter((job) => (job.next_run_at === null || job.next_run_at <= (args[0] as number)) && job.id > (args[1] as string))
       .sort((a, b) => a.id.localeCompare(b.id)).slice(0, args[2] as number) }),
-    run: async () => { expect(sql).toContain("next_run_at = ?"); jobs.find((job) => job.id === args[1])!.next_run_at = args[0] as number; return {}; },
+    run: async () => {
+      if (sql.includes("status = 'completed'")) jobs.find((job) => job.id === args[0])!.next_run_at = Number.MAX_SAFE_INTEGER;
+      else jobs.find((job) => job.id === args[1])!.next_run_at = args[0] as number;
+      return {};
+    },
   }) }) } as unknown as D1Database;
 }
 
@@ -64,6 +68,18 @@ describe("per-minute due sweep (D09.8.9)", () => {
     const result = await sweep(jobs, Date.UTC(2027, 0, 1, 9, 59, 53));
     expect(result.delays).toEqual([7]);
     expect(result.sent[0]!.sweepKey).toBe(Date.UTC(2027, 0, 1, 10, 0) / 60_000);
+  });
+
+  // T0-27 / T0-28: busy for three attempts, fires on the fourth; a spent one-shot is switched off, not re-fired.
+  it("keeps offering a busy one-shot and never re-offers one that already ran", async () => {
+    const jobs = [job("once", "0 10 1 1 *", "UTC", Date.UTC(2027, 0, 1, 9, 0))];
+    const due = Date.UTC(2027, 0, 1, 10, 0);
+    let attempts = 0;
+    for (let late = 0; late < 20 && attempts < 4; late++) attempts += (await sweep(jobs, due + late * 60_000)).sent.length;
+    expect(attempts).toBe(4);
+    jobs[0]!.spent = 1;
+    expect((await sweep(jobs, due + 30 * 60_000)).sent).toEqual([]);
+    expect(jobs[0]!.next_run_at).toBe(Number.MAX_SAFE_INTEGER);
   });
 
   it("reports an unreadable schedule and carries on", async () => {
