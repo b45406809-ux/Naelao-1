@@ -506,12 +506,11 @@ export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, header
               data-canvas-picker-toggle
               className={["lp-cv-pill", pickerOpen ? "dark" : ""].filter(Boolean).join(" ")}
               aria-expanded={pickerOpen}
-              aria-label="Add a tab"
               title="Add a tab"
               onClick={() => setPickerOpen((open) => !open)}
             >
               <Icon name="plus" size={15} />
-              Tabs
+              Tabs<span className="naelao-sr-only">: add one</span>
             </button>
           )}
           {!isMobile && (

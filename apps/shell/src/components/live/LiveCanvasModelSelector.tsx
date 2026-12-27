@@ -92,7 +92,6 @@ export function LiveCanvasModelSelector({
         type="button"
         ref={trigger}
         className="lp-cv-model-trigger"
-        aria-label="Choose model and effort"
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? dialogId : undefined}
@@ -103,6 +102,7 @@ export function LiveCanvasModelSelector({
         </svg>
         <span>{selectedLabel}</span>
         <small>{effortLabel}</small>
+        <span className="naelao-sr-only">, choose model and effort</span>
       </button>
       {open && createPortal(
         <section ref={dialog} className="lp-cv-model-panel" role="dialog" aria-labelledby={titleId} id={dialogId}>

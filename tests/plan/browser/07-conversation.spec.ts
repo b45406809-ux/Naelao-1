@@ -133,9 +133,9 @@ test("J3.6: the Live Plan model panel is outside tabs, updates estimates and pre
   const composer = page.locator(".lpc-compose textarea");
   await composer.fill(draft);
   await expect(page.getByText(priorMessage, { exact: true })).toBeVisible();
-  const openModelSettings = page.getByRole("button", { name: "Choose model and effort", exact: true });
+  const openModelSettings = page.getByRole("button", { name: /, choose model and effort$/ });
   await expect(openModelSettings).toHaveCount(1);
-  await expect(page.locator(".lpc-compose").getByRole("button", { name: "Choose model and effort", exact: true })).toBeVisible();
+  await expect(page.locator(".lpc-compose").getByRole("button", { name: /, choose model and effort$/ })).toBeVisible();
   await openModelSettings.click();
   const modelPicker = page.getByRole("dialog", { name: "Model & effort", exact: true });
   await expect(modelPicker).toBeVisible();
