@@ -6,11 +6,8 @@
 **W5 started (2026-12-27, owner: go on to W5 while the rest of W4 waits).** The five open W4 leaves block no W5 leaf.
 Outside changes seen: 02f941289, c0a2dc314 (sales pages and outreach, unrelated to this plan).
 
-**W4 checkpoint (2026-12-27, 40/45):** Four leaves stay partial and one blocked; no further step on them is possible within the present limits.
-- Blocked: D17.8.7 (NSB-1 with 30 skills × 40 tasks, about $4 at the observed $0.003 a chat) — resume when the test budget covers it (about $0.24 left).
-- Done: D07.8.14 (NPB-1 run 2026-12-27, docs/quality/planning-bench.md).
-- Blocked: D05.8.21 (accuracy targets and mem0 comparison) — resume with model budget; retrieval work alone cannot close it.
-- Blocked: D17.8.10 (NSB-2) — no screen offers the reference templates and no public route installs them; resume when the owner decides to list them in Discover (asked 2026-12-27).
+**W4 checkpoint (2026-12-27, 43/45):** two leaves are left.
+- Blocked: D05.8.21 (NMB-1/2/4/6 are run and published; accuracy targets not met and the mem0 comparison not run) — resume with model budget for the mem0 run.
 - Blocked: D07.8.13 (flips production JUST_BASH_ENABLED) — resume on production authorization.
 
 **W3 checkpoint (2026-12-26, 30/32):** P24.6 and P24.9 closed. Project replies over five per Space wait visibly. Open: P24.4 (one live action on a connected account; resume when the owner connects an app in a Project), P24.8 (production order; resume when the owner authorizes production).
