@@ -285,6 +285,8 @@ export interface ScheduledJobRun {
   resolution_note: string | null;
   /** Set when someone started this run by hand ("Run from here"); null for a scheduled tick. */
   requested_by_user_id?: string | null;
+  /** What the run cost, when its usage is recorded. */
+  cost_credits?: number | null;
 }
 
 export interface ScheduledJobManualRun {
@@ -357,6 +359,29 @@ export async function listScheduledJobRuns(
     { session }
   );
   return res.data;
+}
+
+export interface ScheduledJobRevision {
+  id: string;
+  revision_no: number;
+  author_kind: string;
+  source_message_id: string | null;
+  source_chat_id: string | null;
+  instruction_text: string | null;
+  direction: string;
+  state: string;
+  cron_expression: string | null;
+  tz: string | null;
+  created_at: number | string;
+}
+
+/** Newest first. */
+export async function listScheduledJobRevisions(spaceId: string, job: { id: string; project_id?: string | null }, session: SessionCredentials): Promise<ScheduledJobRevision[]> {
+  const res = await apiFetch<{ revisions: ScheduledJobRevision[] }>(
+    `/v1/spaces/${spaceId}/projects/${encodeURIComponent(job.project_id ?? "")}/schedules/${encodeURIComponent(job.id)}/revisions`,
+    { session },
+  );
+  return res.revisions;
 }
 
 /** An owner/admin's evidence-backed resolution for one exact indeterminate scheduled attempt. */

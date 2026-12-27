@@ -462,13 +462,14 @@ export async function handleScheduledJobMessage(
       await env.PLATFORM_DB.prepare(
         `UPDATE scheduled_jobs SET last_run_at = ?, consecutive_failures = 0, last_error = NULL${oneShot ? ", enabled = 0, status = 'completed'" : ""} WHERE id = ?`
       ).bind(now, row.id).run();
-      await recordRun({ ok: true, durationMs: Date.now() - dispatchStarted, firedAt: now });
+      // The run id lets the history show what this run cost.
+      await recordRun({ ok: true, durationMs: Date.now() - dispatchStarted, firedAt: now, runId: serviceIdentity.runId });
       claimStatus = "completed";
     } else {
       const errText = await doResp.text().catch(() => `HTTP ${doResp.status}`);
       console.error(`[scheduled-jobs] fire failed job=${row.id} space=${row.space_id}: ${doResp.status}`);
       await recordScheduledJobFailure(env, row, now, errText);
-      await recordRun({ ok: false, error: errText, durationMs: Date.now() - dispatchStarted, firedAt: now });
+      await recordRun({ ok: false, error: errText, durationMs: Date.now() - dispatchStarted, firedAt: now, runId: serviceIdentity.runId });
       claimStatus = "failed";
     }
   } catch (err) {

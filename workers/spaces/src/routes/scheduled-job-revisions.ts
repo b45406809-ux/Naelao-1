@@ -22,6 +22,7 @@ import { requireSpaceMembership, resolveEndUserSpaceRole } from "../space-auth.j
 
 export const SCHEDULES_PATH = "/spaces/:spaceId/projects/:projectId/schedules";
 export const SCHEDULE_PATH = "/spaces/:spaceId/projects/:projectId/schedules/:jobId";
+export const SCHEDULE_REVISIONS_PATH = "/spaces/:spaceId/projects/:projectId/schedules/:jobId/revisions";
 export const SCHEDULE_DECISION_PATH = "/spaces/:spaceId/projects/:projectId/schedules/:jobId/revisions/:revisionId/:decision";
 
 /** Project-level gate supplied by the Spaces entry point (the SpaceDO automation-access check). */
@@ -347,6 +348,7 @@ export function registerScheduledJobRevisionRoutes<T extends { PLATFORM_DB: Db }
   app.use(SCHEDULES_PATH, requireSpaceMembership({ GET: "member", POST: "member" }));
   app.use(SCHEDULE_PATH, requireSpaceMembership({ PATCH: "member" }));
   app.use(SCHEDULE_DECISION_PATH, requireSpaceMembership({ POST: "member" }));
+  app.use(SCHEDULE_REVISIONS_PATH, requireSpaceMembership({ GET: "member" }));
 
   app.get(SCHEDULES_PATH, async (c) => {
     const { spaceId, projectId } = c.req.param();
@@ -359,6 +361,27 @@ export function registerScheduledJobRevisionRoutes<T extends { PLATFORM_DB: Db }
          FROM scheduled_jobs WHERE space_id = ? AND tenant_id = ? AND project_id = ? ORDER BY created_at DESC`,
     ).bind(spaceId, caller.tenantId, projectId).all();
     return c.json({ schedules: rows.results ?? [] });
+  });
+
+  // D09.M7.2: what changed, who changed it and from which message.
+  app.get(SCHEDULE_REVISIONS_PATH, async (c) => {
+    const { spaceId, projectId, jobId } = c.req.param();
+    const caller = await callerOf(c, spaceId);
+    if (!(await spaceInTenant(c.env.PLATFORM_DB, spaceId, caller.tenantId))) return errorJson(c, 404, "not_found", "Space not found");
+    const denied = await deps.requireAutomationProject(c, spaceId, projectId, "read");
+    if (denied) return denied;
+    const job = await c.env.PLATFORM_DB.prepare("SELECT id FROM scheduled_jobs WHERE id = ? AND space_id = ? AND tenant_id = ? AND project_id = ?")
+      .bind(jobId, spaceId, caller.tenantId, projectId).first<{ id: string }>();
+    if (!job) return errorJson(c, 404, "not_found", "Schedule not found");
+    const { results } = await c.env.PLATFORM_DB.prepare(
+      `SELECT id, revision_no, author_kind, source_message_id, source_chat_id, schedule_json, instruction_text, direction, state, created_at
+         FROM scheduled_job_revisions WHERE job_id = ? ORDER BY revision_no DESC LIMIT 50`,
+    ).bind(job.id).all<{ schedule_json: string }>();
+    return c.json({ revisions: (results ?? []).map(({ schedule_json, ...row }) => {
+      let schedule: { cron_expression?: string; cron?: string; tz?: string } = {};
+      try { schedule = JSON.parse(schedule_json) as typeof schedule; } catch { /* shown without a time */ }
+      return { ...row, cron_expression: schedule.cron_expression ?? schedule.cron ?? null, tz: schedule.tz ?? null };
+    }) });
   });
 
   // Create: the bot owner or a Space owner/admin may create. A Space manager's job has no owner

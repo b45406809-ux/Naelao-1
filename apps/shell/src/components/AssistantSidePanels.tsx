@@ -40,6 +40,7 @@ import {
   toggleScheduledJob,
   decideScheduledJobChange,
   deleteScheduledJob,
+  listScheduledJobRevisions,
   listScheduledJobRuns,
   reconcileScheduledJobRun,
   listAssistantChannels,
@@ -99,6 +100,7 @@ import {
   type DirectorySkill,
   type WorkspaceFileContent,
 } from "@/lib/api";
+import { revisionChanges, type RevisionChange } from "@/lib/schedule-revisions";
 import { useProduct } from "@/lib/product-context";
 import { canManageSpaceSettings } from "@/lib/roles";
 import { FileViewer } from "@/components/FileViewer";
@@ -1233,6 +1235,28 @@ function CronForm({
   );
 }
 
+function CronChanges({ spaceId, job, session }: { spaceId: string; job: ScheduledJob; session: SessionCredentials }) {
+  const [changes, setChanges] = React.useState<RevisionChange[]>([]);
+  React.useEffect(() => {
+    let cancelled = false;
+    listScheduledJobRevisions(spaceId, job, session)
+      .then((revisions) => { if (!cancelled) setChanges(revisionChanges(revisions)); })
+      .catch(() => { if (!cancelled) setChanges([]); });
+    return () => { cancelled = true; };
+  }, [spaceId, job, session]);
+  if (changes.length === 0) return null;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: "6px 0 0", borderTop: "1px solid var(--border)", marginTop: 6 }}>
+      {changes.map((change) => (
+        <div key={change.id} style={{ fontSize: 10.5, overflowWrap: "anywhere" }}>
+          <div style={{ fontWeight: 500 }}>{change.title}</div>
+          {change.changes.map((line) => <div key={line} style={{ color: "var(--text3)" }}>{line}</div>)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function CronRunHistory({ spaceId, jobId, session, canReconcile }: {
   spaceId: string; jobId: string; session: SessionCredentials; canReconcile: boolean;
 }) {
@@ -1291,6 +1315,7 @@ function CronRunHistory({ spaceId, jobId, session, canReconcile }: {
             </span>
             <span style={{ color: "var(--text3)", flexShrink: 0 }}>{new Date(r.fired_at).toLocaleString()}</span>
             {r.duration_ms != null && <span style={{ color: "var(--text3)", flexShrink: 0 }}>{r.duration_ms}ms</span>}
+            {r.cost_credits != null && <span style={{ color: "var(--text3)", flexShrink: 0 }}>{r.cost_credits} credits</span>}
             {r.error && <span style={{ color: r.outcome_status === "outcome_unknown" ? "#b45309" : "#dc2626", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.error}>{r.error}</span>}
           </div>
           {r.run_id && <div style={{ color: "var(--text3)", fontFamily: "monospace", fontSize: 9.5, overflowWrap: "anywhere" }}>Run: {r.run_id}</div>}
@@ -1543,6 +1568,7 @@ function CronsPanel({
                     </>
                   )}
                 </div>
+                {historyId === job.id && <CronChanges spaceId={spaceId} job={job} session={session} />}
                 {historyId === job.id && <CronRunHistory spaceId={spaceId} jobId={job.id} session={session} canReconcile={canEdit} />}
               </div>
             )

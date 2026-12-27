@@ -10453,9 +10453,10 @@ app.get("/spaces/:spaceId/scheduled-job-runs", async (c) => {
   const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(limitParam, 100) : 20;
   const { results } = await c.env.PLATFORM_DB.prepare(
     `SELECT id, run_id, fired_at, ok, error, duration_ms, skipped_busy, outcome_status,
-            attempt_receipt, resolved_at, resolved_by, resolution_note, requested_by_user_id FROM scheduled_job_runs
-       WHERE job_id = ? AND space_id = ? ORDER BY fired_at DESC LIMIT ?`
-  ).bind(jobId, spaceId, limit).all();
+            attempt_receipt, resolved_at, resolved_by, resolution_note, requested_by_user_id,
+            (SELECT SUM(u.cost_credits) FROM usage_events u WHERE u.org_id = ? AND u.run_id = scheduled_job_runs.run_id) AS cost_credits
+       FROM scheduled_job_runs WHERE job_id = ? AND space_id = ? ORDER BY fired_at DESC LIMIT ?`
+  ).bind(owned.tenantId, jobId, spaceId, limit).all();
   const unresolved = await c.env.PLATFORM_DB.prepare(
     `SELECT sweep_key, run_id, attempt_receipt, created_at FROM scheduled_job_dispatches
       WHERE job_id = ? AND status = 'outcome_unknown'`

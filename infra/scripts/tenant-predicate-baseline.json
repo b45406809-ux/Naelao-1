@@ -77,7 +77,7 @@
   "workers/sandboxes/src/runtime-usage.ts": 2,
   "workers/spaces/src/create-space.ts": 2,
   "workers/spaces/src/erasure-request-state.ts": 5,
-  "workers/spaces/src/index.ts": 18,
+  "workers/spaces/src/index.ts": 17,
   "workers/spaces/src/product-account-security-outbox.ts": 5,
   "workers/spaces/src/product-auth-email-outbox.ts": 6,
   "workers/spaces/src/product-auth-email-reconciler.ts": 1,
