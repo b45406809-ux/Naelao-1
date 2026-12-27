@@ -6,9 +6,11 @@
 **W5 started (2026-12-27, owner: go on to W5 while the rest of W4 waits).** The five open W4 leaves block no W5 leaf.
 Outside changes seen: 02f941289, c0a2dc314 (sales pages and outreach, unrelated to this plan).
 
-**W5 checkpoint (2026-12-27, 23/32 closed, 8 partial, 1 open):** pushed through 90b014c50, deployed to staging. D09.8.13 closed. Partial, with what each needs in the leaf ledger: D09.8.10 (recipient allowlist, live T3-3), D09.8.12 (live T3-5), D09.8.15 (reminders are not wired), D18.8.2, D18.8.3, D18.8.6 (two-account check), D18.8.7, D20.8.4 (other inbound paths). Open: D20.8.8 (hub sharding, only needed past 500 sockets per tenant).
+**W5 checkpoint (2026-12-27, 27/32 closed, 5 partial):** pushed through 0f77b125b, staging. Closed now: D18.8.2, D18.8.3, D18.8.6, D20.8.8. Partial: D09.8.10 (live T3-3) and D09.8.12 (live T3-5) wait for model budget (about $1.31 reserved since 12-26 against the owner's $0.50 top-up); D09.8.15 (no calling service exists, so reminders do not run); D18.8.7 (a real digest email needs a receiving inbox and staging email); D20.8.4 (other inbound paths). Next: W6 unless the owner funds the two live checks.
+Ruling: live-update hubs are sharded by Space for every tenant, not only past 500 sockets — a threshold switch would need two hubs to coordinate — cost if wrong: one more object per idle Space; a client reconnecting across the deploy may need a reload for events in that moment.
+Ruling: the other inbound paths keep their own tested duplicate guards (D20.8.4) — moving them changes no behaviour and risks dropped messages — cost if wrong: several guards to maintain.
 
-**Chat tabs rebuilt (2026-12-27, owner: the tabs still showed the old UI).** The contents of every list tab now use the board rows and pills (`components/live/PanelKit.tsx`, `app/live-panels.css`); the old markup is deleted. Fixed on the way: Tasks did nothing when tapped on a phone, Members listed ids instead of names. Still in the old style: the Terminal, Computer view and Web preview cards, the connect-a-channel forms (`ChannelConnect.tsx`), and the model list rows. Noticed, not fixed: a heartbeat's goal text is saved as a memory fact and shows in Memory.
+**Chat tabs rebuilt (2026-12-27, owner: the tabs still showed the old UI).** The contents of every list tab now use the board rows and pills (`components/live/PanelKit.tsx`, `app/live-panels.css`); the old markup is deleted. Fixed on the way: Tasks did nothing when tapped on a phone, Members listed ids instead of names. The Terminal, Code, Computer view, Web preview and model rows were rebuilt later the same day, and the heartbeat note no longer shows in Memory. Still in the old style: the connect-a-channel forms (`ChannelConnect.tsx`).
 Ruling: no second notification settings screen; the Activity page switches are the product's preferences — two screens for one thing confuse — cost if wrong: per-kind email choices have no screen.
 
 **W4 checkpoint (2026-12-27, 43/45):** two leaves are left.
@@ -29,7 +31,7 @@ Ruling: no second notification settings screen; the Activity page switches are t
 | W2 | 49 | 19 | 21 | 1 | 0 | 8 | 39% |
 | W3 | 32 | 4 | 6 | 0 | 0 | 22 | 12% |
 | W4 | 45 | 43 | 1 | 0 | 0 | 1 | 96% |
-| W5 | 32 | 23 | 8 | 0 | 0 | 1 | 72% |
+| W5 | 32 | 27 | 5 | 0 | 0 | 0 | 84% |
 | W6 | 54 | 14 | 9 | 1 | 0 | 30 | 26% |
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
