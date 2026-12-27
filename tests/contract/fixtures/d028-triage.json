@@ -246,7 +246,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/realtime.ts:14"
+        "apps/shell/src/lib/realtime.ts:16"
       ],
       "shell_functions": [
         "watchGroupChat"

@@ -231,18 +231,18 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D09.8.15 | D09 | 3900 | Reminder workflow idempotency + tests; Workflow harness tests for the 5 untested workflows. |  | partial | 2026-12-27: the reminder call carries reminder:<event>:<date> (T0-62, T0-63); replay tests for Dunning, QueueHealth, SpaceProvisioning, KbIngestion and DataErasure. Left: the reminder call ignores contact quiet hours and consent. Found: nothing starts the reminder workflow, spaces has no /internal/calendar/reminders route, and no calling service is bound, so reminders do not run. |
 | D09.8.16 | D09 | 3901 | Enable sweeper cron on staging. |  | closed |  2026-12-27: the minute cron and SCHEDULE_MINUTE_SWEEP are on in staging (deployed and timed). |
 | D18.8.1 | D18 | 4199 |  |  | closed |  |
-| D18.8.2 | D18 | 4199 | Preferences table/API + precedence (T0-4). |  | partial | module built; caller wiring pending |
-| D18.8.3 | D18 | 4199 | Quiet hours + digest (T0-5…T0-8). |  | partial | module built; caller wiring pending |
+| D18.8.2 | D18 | 4199 | Preferences table/API + precedence (T0-4). |  | partial | 2026-12-27: /internal/notify applies kind preferences, mutes and space defaults, and has read and write routes. Left: no screen or public route sets them; the product's settings are the Activity page switches, which drive browser push. Ruling: do not add a second settings screen. |
+| D18.8.3 | D18 | 4199 | Quiet hours + digest (T0-5…T0-8). |  | partial | 2026-12-27: quiet hours hold browser push (Activity page) and kind-based email and chat sends answer deliver_after. Left: nothing re-sends after deliver_after and the digest builder has no caller. |
 | D18.8.4 | D18 | 4199 | Fix D-021 re-dispatch semantics (T0-11…T0-13). |  | closed |  |
 | D18.8.5 | D18 | 4199 | Reconciler cron (T0-17). |  | closed |  |
 | D18.8.6 | D18 | 4199 | Privacy classes (T0-3, T2-1). |  | partial | module built; caller wiring pending |
-| D18.8.7 | D18 | 4199 | Unsubscribe headers. |  | partial | module built; caller wiring pending |
+| D18.8.7 | D18 | 4199 | Unsubscribe headers. |  | partial | 2026-12-27: header and token helpers built and tested. Left: there is no non-transactional notification email yet, so nothing adds them and there is no unsubscribe endpoint. |
 | D18.8.8 | D18 | 4199 | UI preferences page with tests. |  | open |  |
-| D20.8.1 | D20 | 4336 |  |  | partial | module built; caller wiring pending |
-| D20.8.2 | D20 | 4336 | Audience filtering in WsHubDO (T0-15, T2-1). |  | partial | module built; caller wiring pending |
-| D20.8.3 | D20 | 4336 | Seq + catch-up buffer (T0-16, T0-17). |  | partial | module built; caller wiring pending |
-| D20.8.4 | D20 | 4336 | Adopt `@naelao/idempotency` in one inbound path (Twilio) then all (T0-1…T0-3). |  | partial | module built; caller wiring pending |
-| D20.8.5 | D20 | 4336 | Remove secret from webhook queue message (load by delivery id). |  | open |  |
+| D20.8.1 | D20 | 4336 |  |  | closed | 2026-12-27: /broadcast takes only the signed internal token (constant time, one use), fails closed and needs a Space (d20-broadcast-auth tests). |
+| D20.8.2 | D20 | 4336 | Audience filtering in WsHubDO (T0-15, T2-1). |  | partial | 2026-12-27: the hub filters by audience and chat messages name their participants (d20-broadcast-audience tests); other events still go to the Space. Left: T2-1 with two browsers on staging. |
+| D20.8.3 | D20 | 4336 | Seq + catch-up buffer (T0-16, T0-17). |  | closed | 2026-12-27: the hub numbers and replays events (d20-event-log tests, T0-16/17); the chat client now sends its last number on reconnect and reads again on resync_required (realtime.test.ts). |
+| D20.8.4 | D20 | 4336 | Adopt `@naelao/idempotency` in one inbound path (Twilio) then all (T0-1…T0-3). |  | partial | 2026-12-27: Twilio uses @naelao/idempotency. Other inbound paths keep their own dedupe (channel messages, billing event keys, SpaceDO processed_webhook_events); they are not moved to the shared helper. |
+| D20.8.5 | D20 | 4336 | Remove secret from webhook queue message (load by delivery id). |  | closed | 2026-12-27: the queue message carries no secret; the consumer loads it by subscription id and fails closed (d20-8-5 tests). Nothing sends to it until D20.8.6. |
 | D20.8.6 | D20 | 4336 | Subscriptions API + delivery consumer + catalogue (T0-6…T0-11). |  | open |  |
 | D20.8.7 | D20 | 4336 | Consumer contract tests for each queue (T0-19). |  | open |  |
 | D20.8.8 | D20 | 4336 | Shard hub per space when large (T1-1). |  | open |  |
