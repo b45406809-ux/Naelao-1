@@ -54,4 +54,14 @@ describe("recipient-scoped Space notifications", () => {
     const seen = await (await space.fetch(new Request("http://space/notifications?viewer_user_id=member-a&viewer_own_only=true"))).json() as { data: Array<{ title: string; recipient_user_id: string | null }> };
     expect(seen.data.map((n) => [n.title, n.recipient_user_id]).sort()).toEqual([["Review", "member-a"], ["mine", null]]);
   });
+
+  // An approval raised with only the agent's id (the external API path) still says whose bot it is.
+  it("names the bot's maker from the source agent when a notice has no project", async () => {
+    const { space, storage } = setup();
+    storage.sql.exec("INSERT INTO projects (id, space_id, name, created_by, created_at) VALUES ('other','s1','Other','owner-b',datetime('now'))");
+    await space.fetch(new Request("http://space/notifications", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ space_id: "s1", kind: "approval_requested", title: "Send", body: "private", source_agent_id: "other" }) }));
+    const seen = await (await space.fetch(new Request("http://space/notifications?viewer_user_id=admin-a"))).json() as { data: Array<{ bot_name: string; bot_creator: string }> };
+    expect(seen.data).toMatchObject([{ bot_name: "Other", bot_creator: "owner-b" }]);
+  });
 });

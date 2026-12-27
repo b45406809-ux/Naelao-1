@@ -26,6 +26,14 @@ describe("composeUserDailyDigest", () => {
     expect(digest.body).not.toContain("Daily digest: yesterday");
   });
 
+  it("batches fifty items into one short digest (D18.M2.3, T0-7)", () => {
+    const many = Array.from({ length: 50 }, (_, i): DigestNotification => ({ id: String(i), kind: "run_completed", title: `Report ${i} finished`, status: "read", created_at: "2026-01-15T07:00:00Z" }));
+    const digest = composeUserDailyDigest(many, NOW)!;
+    expect(digest.done).toBe(50);
+    expect(digest.body).toContain("- and 47 more");
+    expect(digest.body.split("\n").length).toBeLessThan(10);
+  });
+
   it("returns null when nothing happened and nothing waits", () => {
     expect(composeUserDailyDigest([fixtures[5]!, fixtures[6]!], NOW)).toBeNull();
     expect(composeUserDailyDigest([], NOW)).toBeNull();

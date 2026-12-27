@@ -14668,8 +14668,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const rows = queryAll(
       this.ctx.storage.sql as never,
       // With a viewer, each row also says which bot it is about, for the worker's privacy pass.
-      `SELECT *${viewerUserId === null ? "" : `, (SELECT name FROM projects p WHERE p.id = notifications.project_id) AS bot_name,
-         (SELECT created_by FROM projects p WHERE p.id = notifications.project_id) AS bot_creator`}
+      `SELECT *${viewerUserId === null ? "" : `, (SELECT name FROM projects p WHERE p.id = COALESCE(notifications.project_id, notifications.source_agent_id)) AS bot_name,
+         (SELECT created_by FROM projects p WHERE p.id = COALESCE(notifications.project_id, notifications.source_agent_id)) AS bot_creator`}
        FROM notifications ${where} ORDER BY created_at DESC LIMIT ?`,
       ...args,
       limit
