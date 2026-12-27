@@ -1,8 +1,8 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { SpaceSharedExtensionApp, SpaceSharedExtensionCatalogEntry } from "@/lib/api";
-import { CatalogExtensionTile, InstalledExtensionTile } from "./ExtensionsDiscover";
+import type { SpaceSharedExtensionApp, SpaceSharedExtensionCatalogEntry, SpaceSharedExtensionInstallReview } from "@/lib/api";
+import { CatalogExtensionTile, InstallReviewPanel, InstalledExtensionTile } from "./ExtensionsDiscover";
 
 (globalThis as { React?: typeof React }).React = React;
 
@@ -26,5 +26,29 @@ describe("D17.8.9 extension tiles", () => {
     expect(entry({ version: "1.2.0" }, { reviewing: true })).toContain("Verifying…");
     expect(entry({})).toContain('aria-label="Install Board"');
     expect(entry({}, { busy: true, installing: true })).toContain('disabled=""');
+  });
+});
+
+const pkg = (over: object) => ({ extension_id: "ext_board", version: "1.0.0", manifest_sha256: "m", publisher_id: "p", publisher_key_id: "k", permissions: ["read"],
+  capabilities: [], shared_filesystem: [], connections: [], dependencies: [], is_requested: true, installed_state: "install_required", installable: true, ...over });
+const panel = (over: object) => renderToStaticMarkup(<InstallReviewPanel catalog={[]} installing={null} reviewing={null} entryId="ext_board" onReviewDependency={() => {}} onInstall={() => {}}
+  review={{ version: "1.0.0", requested_package: pkg({}), dependency_packages: [], unavailable_dependencies: [], dependency_resolution: { resolved: true, dependencies: [] },
+    ready_to_install: true, review_token: "t", review_expires_at: Date.now() + 60_000, ...over } as unknown as SpaceSharedExtensionInstallReview} />);
+
+describe("D17.8.9 package review before install", () => {
+  it("offers Install only for a ready review, and not once it has expired", () => {
+    expect(panel({})).toMatch(/<button[^>]*>Install reviewed package/);
+    expect(panel({})).toContain("Permissions: read.");
+    expect(panel({ review_expires_at: Date.now() - 1 })).toMatch(/<button[^>]*disabled=""[^>]*>Install reviewed package/);
+    const notReady = panel({ ready_to_install: false, review_token: undefined });
+    expect(notReady).not.toContain("Install reviewed package");
+    expect(notReady).toContain("then refresh this review");
+  });
+
+  it("says why a dependency blocks the install", () => {
+    const html = panel({ ready_to_install: false, dependency_packages: [pkg({ extension_id: "ext_dep", is_requested: false, installed_state: "pin_conflict" })],
+      unavailable_dependencies: [{ extension_id: "ext_gone", version: "2.0.0", manifest_sha256: "x", error: "not published" }] });
+    expect(html).toContain("Remove or resolve the conflicting installation");
+    expect(html).toContain("ext_gone@2.0.0: not published");
   });
 });

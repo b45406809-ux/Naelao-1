@@ -31,6 +31,55 @@ function runtimeLabel(primitive: SpaceSharedExtensionApp["runtime_primitive"]): 
   return primitive === "gadget" ? "Gadget" : primitive === "canvas" ? "Canvas" : "Extension";
 }
 
+/** The signed-package review shown before an install; Install appears only for a review that is ready and current. */
+export function InstallReviewPanel({ review, catalog, installing, reviewing, entryId, onReviewDependency, onInstall }: {
+  review: SpaceSharedExtensionInstallReview; catalog: SpaceSharedExtensionCatalogEntry[]; installing: string | null; reviewing: string | null;
+  entryId: string; onReviewDependency: (entry: SpaceSharedExtensionCatalogEntry) => void; onInstall: () => void;
+}) {
+  const reviewedPackages = [review.requested_package, ...review.dependency_packages];
+  const installStateLabel = (state: SpaceSharedExtensionInstallReviewPackage["installed_state"]) => state === "installed_exact" ? "Installed at exact pin"
+    : state === "installed_disabled" ? "Installed but paused" : state === "pin_conflict" ? "Conflicting version is installed" : "Must be installed first";
+  return <div role="status" style={{ marginTop: 12, padding: 12, border: "1px solid var(--border, #ddd)", borderRadius: 8, fontSize: 12 }}>
+          <strong>Signed package review · {review.version}</strong>
+          <p>Review is read-only. Publisher artifact signatures are verified for the requested package and each exact dependency. No package is installed by this review.</p>
+          {reviewedPackages.map(pkg => {
+            const dependencyEntry = !pkg.is_requested ? catalog.find(candidate => candidate.id === pkg.extension_id && candidate.version === pkg.version) : undefined;
+            return <section key={`${pkg.extension_id}@${pkg.version}`} style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--border, #ddd)" }}>
+              <strong>{pkg.is_requested ? "Requested package" : "Dependency"}: {pkg.extension_id}@{pkg.version}</strong>
+              <p>Publisher: {pkg.publisher_id} · signing key: {pkg.publisher_key_id} · manifest SHA-256: {pkg.manifest_sha256} · signature and artifact digest verified · {installStateLabel(pkg.installed_state)}</p>
+              <p>Permissions: {pkg.permissions.join(", ") || "none"}. Capabilities: {pkg.capabilities.join(", ") || "none"}.</p>
+              {(pkg.business_actions ?? []).length > 0 && <section aria-label="Business action review">
+                <strong>Host-executed business actions</strong>
+                <ul>{pkg.business_actions!.map(({ gadget_id, action }) => <li key={`${gadget_id}:${action.id}`}>
+                  <span><code>{gadget_id}.{action.id}</code> — {action.name}. Permission: <code>{action.permission}</code>; roles: {action.roles.join(", ")};
+                    data/install scope: {action.dataScope}/{action.installationScope}; effect: {action.effects}; idempotency: {action.idempotency}; approval: {action.approval}.</span>
+                  <details><summary>Input and output schemas</summary><pre>{JSON.stringify({ input: action.inputSchema, output: action.outputSchema }, null, 2)}</pre></details>
+                </li>)}</ul>
+              </section>}
+              <p>Shared folders: {pkg.shared_filesystem.map(grant => `${grant.path} (${grant.access})`).join(", ") || "none"}.</p>
+              <p>Provider connections: {pkg.connections.map(connection => `${connection.id} (${connection.provider}${connection.required ? ", required" : ""})`).join(", ") || "none"}.</p>
+              {!pkg.is_requested && pkg.installed_state === "install_required" && (dependencyEntry
+                ? <Button variant="secondary" disabled={reviewing !== null || installing !== null} onClick={() => onReviewDependency(dependencyEntry)}>
+                  {reviewing === dependencyEntry.id ? "Verifying dependency…" : `Review ${pkg.extension_id}@${pkg.version}`}
+                </Button>
+                : <p role="alert">This exact release is not available in the Space catalog, so it cannot be installed from this screen.</p>)}
+              {!pkg.is_requested && pkg.installed_state === "pin_conflict" && <p role="alert">Remove or resolve the conflicting installation before this package can be enabled.</p>}
+              {!pkg.is_requested && pkg.installed_state === "installed_disabled" && <p role="status">Resume this exact release from its installed extension card, then refresh this package review.</p>}
+              {!pkg.installable && <p role="alert">This package does not match the supported Space package installation contract.</p>}
+            </section>;
+          })}
+          {review.unavailable_dependencies.map(item => <p key={`${item.extension_id}@${item.version}`} role="alert">{item.extension_id}@{item.version}: {item.error}</p>)}
+          {!review.dependency_resolution.resolved && <p role="alert">Dependency closure cannot be verified: {review.dependency_resolution.error}.</p>}
+          <p>Package price terms: not declared by the current contract.</p>
+          {review.dependency_packages.some(pkg => pkg.installed_state === "install_required") && <p>Installing will add the exact missing dependencies listed above before the requested package. Dependencies receive no shared-folder grants; the requested package receives only the folders you selected.</p>}
+          {review.ready_to_install && review.review_token
+            ? <Button disabled={installing !== null || review.review_expires_at !== undefined && review.review_expires_at <= Date.now()} onClick={() => onInstall()}>
+              {installing === entryId ? "Installing…" : "Install reviewed package"}
+            </Button>
+            : <p>Resolve paused or conflicting dependency installations, then refresh this review.</p>}
+        </div>;
+}
+
 /** An installed extension: it opens only while it is on and its publisher is trusted. */
 export function InstalledExtensionTile({ app, onOpen, onManage }: { app: SpaceSharedExtensionApp; onOpen: () => void; onManage: () => void }) {
   const blocked = app.publisher_trusted === false;
@@ -526,9 +575,6 @@ export function ExtensionsDiscover({ microApps = false, embedded = false, query 
           <div id="lc-ext-available">
     {!active && !loading && catalog.some(entry => !installedIds.has(entry.id)) ? <section className="lp-ext-section"><h2 className="lp-card-title lp-ext-heading">Available Space extensions</h2><div className="grid-3 lp-ext-grid">{catalog.filter(entry => !installedIds.has(entry.id)).map(entry => {
       const review = installReviews[entry.id];
-      const reviewedPackages = review ? [review.requested_package, ...review.dependency_packages] : [];
-      const installStateLabel = (state: SpaceSharedExtensionInstallReviewPackage["installed_state"]) => state === "installed_exact" ? "Installed at exact pin"
-        : state === "installed_disabled" ? "Installed but paused" : state === "pin_conflict" ? "Conflicting version is installed" : "Must be installed first";
       return <Card key={entry.id}>
         <CardTitle>{entry.name}</CardTitle><CardDesc>{entry.version ? `Signed release ${entry.version} from ${entry.publisher_id ?? "a trusted publisher"}. Its app and storage are isolated to the active Space.` : "Install this first-party Space-shared extension. Its app and storage are isolated to the active Space."}</CardDesc>
         {entry.dependencies?.length ? <p style={{ color: "var(--text3)", fontSize: 12 }}>Requires exact installed releases: {entry.dependencies.map(item => `${item.extensionId}@${item.version}`).join(", ")}.</p> : null}
@@ -536,45 +582,8 @@ export function ExtensionsDiscover({ microApps = false, embedded = false, query 
         {entry.version ? <Button variant="secondary" disabled={reviewingInstall !== null || installing !== null} onClick={() => void reviewInstall(entry)}>
           {reviewingInstall === entry.id ? "Verifying package…" : review ? "Refresh package review" : "Review package"}
         </Button> : <Button disabled={installing !== null} onClick={() => void install(entry)}>{installing === entry.id ? "Installing…" : "Install extension"}</Button>}
-        {review && <div role="status" style={{ marginTop: 12, padding: 12, border: "1px solid var(--border, #ddd)", borderRadius: 8, fontSize: 12 }}>
-          <strong>Signed package review · {review.version}</strong>
-          <p>Review is read-only. Publisher artifact signatures are verified for the requested package and each exact dependency. No package is installed by this review.</p>
-          {reviewedPackages.map(pkg => {
-            const dependencyEntry = !pkg.is_requested ? catalog.find(candidate => candidate.id === pkg.extension_id && candidate.version === pkg.version) : undefined;
-            return <section key={`${pkg.extension_id}@${pkg.version}`} style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--border, #ddd)" }}>
-              <strong>{pkg.is_requested ? "Requested package" : "Dependency"}: {pkg.extension_id}@{pkg.version}</strong>
-              <p>Publisher: {pkg.publisher_id} · signing key: {pkg.publisher_key_id} · manifest SHA-256: {pkg.manifest_sha256} · signature and artifact digest verified · {installStateLabel(pkg.installed_state)}</p>
-              <p>Permissions: {pkg.permissions.join(", ") || "none"}. Capabilities: {pkg.capabilities.join(", ") || "none"}.</p>
-              {(pkg.business_actions ?? []).length > 0 && <section aria-label="Business action review">
-                <strong>Host-executed business actions</strong>
-                <ul>{pkg.business_actions!.map(({ gadget_id, action }) => <li key={`${gadget_id}:${action.id}`}>
-                  <span><code>{gadget_id}.{action.id}</code> — {action.name}. Permission: <code>{action.permission}</code>; roles: {action.roles.join(", ")};
-                    data/install scope: {action.dataScope}/{action.installationScope}; effect: {action.effects}; idempotency: {action.idempotency}; approval: {action.approval}.</span>
-                  <details><summary>Input and output schemas</summary><pre>{JSON.stringify({ input: action.inputSchema, output: action.outputSchema }, null, 2)}</pre></details>
-                </li>)}</ul>
-              </section>}
-              <p>Shared folders: {pkg.shared_filesystem.map(grant => `${grant.path} (${grant.access})`).join(", ") || "none"}.</p>
-              <p>Provider connections: {pkg.connections.map(connection => `${connection.id} (${connection.provider}${connection.required ? ", required" : ""})`).join(", ") || "none"}.</p>
-              {!pkg.is_requested && pkg.installed_state === "install_required" && (dependencyEntry
-                ? <Button variant="secondary" disabled={reviewingInstall !== null || installing !== null} onClick={() => void reviewInstall(dependencyEntry)}>
-                  {reviewingInstall === dependencyEntry.id ? "Verifying dependency…" : `Review ${pkg.extension_id}@${pkg.version}`}
-                </Button>
-                : <p role="alert">This exact release is not available in the Space catalog, so it cannot be installed from this screen.</p>)}
-              {!pkg.is_requested && pkg.installed_state === "pin_conflict" && <p role="alert">Remove or resolve the conflicting installation before this package can be enabled.</p>}
-              {!pkg.is_requested && pkg.installed_state === "installed_disabled" && <p role="status">Resume this exact release from its installed extension card, then refresh this package review.</p>}
-              {!pkg.installable && <p role="alert">This package does not match the supported Space package installation contract.</p>}
-            </section>;
-          })}
-          {review.unavailable_dependencies.map(item => <p key={`${item.extension_id}@${item.version}`} role="alert">{item.extension_id}@{item.version}: {item.error}</p>)}
-          {!review.dependency_resolution.resolved && <p role="alert">Dependency closure cannot be verified: {review.dependency_resolution.error}.</p>}
-          <p>Package price terms: not declared by the current contract.</p>
-          {review.dependency_packages.some(pkg => pkg.installed_state === "install_required") && <p>Installing will add the exact missing dependencies listed above before the requested package. Dependencies receive no shared-folder grants; the requested package receives only the folders you selected.</p>}
-          {review.ready_to_install && review.review_token
-            ? <Button disabled={installing !== null || review.review_expires_at !== undefined && review.review_expires_at <= Date.now()} onClick={() => void install(entry)}>
-              {installing === entry.id ? "Installing…" : "Install reviewed package"}
-            </Button>
-            : <p>Resolve paused or conflicting dependency installations, then refresh this review.</p>}
-        </div>}
+        {review && <InstallReviewPanel review={review} catalog={catalog} installing={installing} reviewing={reviewingInstall} entryId={entry.id}
+          onReviewDependency={(dependency) => void reviewInstall(dependency)} onInstall={() => void install(entry)} />}
       </Card>;
     })}</div></section> : null}
           </div>
