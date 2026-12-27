@@ -515,10 +515,11 @@
     {"worker":"spaces","kind":"exact","path":"/worker-user-preferences","file":"workers/spaces/src/do/SpaceDO.ts","line":8138},
     {"worker":"spaces","kind":"exact","path":"/workflow-installation","file":"workers/spaces/src/do/SpaceDO.ts","line":7276},
     {"worker":"spaces","kind":"exact","path":"/workspace-events","file":"workers/spaces/src/do/SpaceDO.ts","line":8384},
-    {"worker":"ws-gateway","kind":"exact","path":"/broadcast","file":"workers/ws-gateway/src/index.ts","line":268},
-    {"worker":"ws-gateway","kind":"exact","path":"/ws","file":"workers/ws-gateway/src/index.ts","line":208},
-    {"worker":"ws-gateway","kind":"exact","path":"/ws","file":"workers/ws-gateway/src/index.ts","line":210},
-    {"worker":"ws-gateway","kind":"exact","path":"/ws","file":"workers/ws-gateway/src/index.ts","line":407}
+    {"worker":"ws-gateway","kind":"exact","path":"/broadcast","file":"workers/ws-gateway/src/index.ts","line":292},
+    {"worker":"ws-gateway","kind":"exact","path":"/ws","file":"workers/ws-gateway/src/index.ts","line":232},
+    {"worker":"ws-gateway","kind":"exact","path":"/ws","file":"workers/ws-gateway/src/index.ts","line":234},
+    {"worker":"ws-gateway","kind":"exact","path":"/ws","file":"workers/ws-gateway/src/index.ts","line":421},
+    {"worker":"ws-gateway","kind":"exact","path":"/ws","file":"workers/ws-gateway/src/index.ts","line":443}
   ],
   "routes": [
     {"worker":"admin","method":"GET","path":"/admin/audit","router_var":"app","file":"workers/admin/src/index.ts","line":287,"hints":[]},

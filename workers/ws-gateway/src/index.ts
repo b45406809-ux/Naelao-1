@@ -1,4 +1,4 @@
-// WebSocket Gateway via Durable Object — one WsHubDO per tenant, manages live WS connections
+// WebSocket Gateway via Durable Object — one WsHubDO per Space, manages live WS connections
 // Dashboard clients connect to receive live session/agent events.
 import { verifyWsTicket } from "./ws-ticket.js";
 import { DurableObject } from "cloudflare:workers";
@@ -50,6 +50,8 @@ function isAllowedOrigin(origin: string | null, env: Env): boolean {
 
 interface PresenceState extends Record<string, SqlStorageValue> { user_id: string; file_path: string | null; cursor_line: number | null; cursor_col: number | null; last_seen: number }
 
+const PRESENCE_INTERVAL_MS = 1_000;
+
 interface BroadcastBody {
   spaceId?: string;
   event: string;
@@ -69,7 +71,7 @@ function actionIsDocumentMutation(action: unknown): boolean {
   return action === "redline.accept_clause" || action === "redline.apply_patch";
 }
 
-// WsHubDO — one DO per tenant. Manages all WebSocket connections for that tenant.
+// WsHubDO — one DO per Space (D20.M3.4). Manages that Space's WebSocket connections.
 // Uses Hibernation API (ctx.acceptWebSocket) so the DO can hibernate between events
 // and connections are preserved across hibernation cycles.
 export class WsHubDO extends DurableObject<Env> {
@@ -79,6 +81,9 @@ export class WsHubDO extends DurableObject<Env> {
   private sessions = new Map<WebSocket, WsSessionMeta>();
   private presence = new Map<string, PresenceState>();
   private persistTimer: ReturnType<typeof setTimeout> | undefined;
+  /** When each user's presence last went out, and the send waiting for its turn. */
+  private readonly presenceSentAt = new Map<string, number>();
+  private readonly presencePending = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly eventLog: SpaceEventLog;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -105,6 +110,25 @@ export class WsHubDO extends DurableObject<Env> {
           value.cursor_line, value.cursor_col, value.last_seen);
       }
     }, 500);
+  }
+
+  /** At most one presence update per user per second; the newest position always goes out. */
+  private sendPresence(userId: string, spaceId: string | undefined): void {
+    if (this.presencePending.has(userId)) return;
+    const flush = () => {
+      this.presencePending.delete(userId);
+      const value = this.presence.get(userId);
+      if (!value) return;
+      this.presenceSentAt.set(userId, Date.now());
+      const payload = JSON.stringify({ event: "presence.update", data: value });
+      for (const [socket, meta] of this.sessions) {
+        if (meta.spaceId !== spaceId) continue;
+        try { socket.send(payload); } catch { this.sessions.delete(socket); }
+      }
+    };
+    const wait = (this.presenceSentAt.get(userId) ?? 0) + PRESENCE_INTERVAL_MS - Date.now();
+    if (wait <= 0) flush();
+    else this.presencePending.set(userId, setTimeout(flush, wait));
   }
 
   /** Rehydrate a hibernation-surviving socket into the active session index. The WebSocket
@@ -368,8 +392,7 @@ export class WsHubDO extends DurableObject<Env> {
         };
         this.presence.set(meta.userId, value);
         this.schedulePresencePersistence();
-        const payload = JSON.stringify({ event: "presence.update", data: value });
-        for (const [socket, socketMeta] of this.sessions) if (socketMeta.spaceId === meta.spaceId) socket.send(payload);
+        this.sendPresence(meta.userId, meta.spaceId);
       }
       if (parsed !== null && typeof parsed === "object" && (parsed as { type?: unknown }).type === "mcp.ui_action") {
         const meta = this.restoreSession(ws);
@@ -393,7 +416,20 @@ export class WsHubDO extends DurableObject<Env> {
   }
 }
 
-// Main worker — routes WebSocket upgrades and broadcast calls to the per-tenant WsHubDO
+/** The Space a request is about: the upgrade names it in the query, a broadcast in its body. */
+async function requestedSpaceId(request: Request, url: URL): Promise<string> {
+  if (url.pathname === "/ws") return url.searchParams.get("spaceId") ?? "";
+  if (url.pathname !== "/broadcast" || request.method !== "POST") return "";
+  try {
+    const bytes = await readBoundedRequestBytes(request.clone(), 1024 * 1024);
+    const spaceId = (JSON.parse(new TextDecoder().decode(bytes)) as BroadcastBody).spaceId;
+    return typeof spaceId === "string" ? spaceId : "";
+  } catch {
+    return ""; // the hub refuses it with the reason
+  }
+}
+
+// Main worker — routes WebSocket upgrades and broadcast calls to the Space's WsHubDO
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     if (!env.PLATFORM_SECRET) {
@@ -413,8 +449,10 @@ export default {
       );
     }
 
-    // One DO per tenant — stable DO name derived from tenantId
-    const doId = env.WS_HUB.idFromName(`ws:${tenantId}`);
+    // D20.M3.4: one hub per Space, so one busy tenant is not one object. Every socket and broadcast
+    // names its Space; a request without one reaches the tenant's hub, which refuses or ignores it.
+    const spaceId = await requestedSpaceId(request, url);
+    const doId = env.WS_HUB.idFromName(spaceId ? `ws:${tenantId}:${spaceId}` : `ws:${tenantId}`);
     const stub = env.WS_HUB.get(doId);
 
     // Forward the request to the DO, preserving all headers and body
