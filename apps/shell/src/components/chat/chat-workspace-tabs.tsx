@@ -52,7 +52,7 @@ export function workspaceTabIcon(tab: WorkspaceTab): string {
 
 export const BUILTIN_WORKSPACE_TABS = new Set<string>([
   "stats", "assistant", "threads", "messages", "model", "connectors", "members",
-  "config", "memory", "crons", "channels", "heartbeats", "sub-agents", "files",
+  "config", "memory", "crons", "channels", "heartbeats", "sub-agents", "tasks", "files",
   "artifacts", "skills", "notifications", "local-machine",
 ]);
 

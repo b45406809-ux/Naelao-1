@@ -36,3 +36,5 @@
 .lp-pk .sub-agent-item { border: 0; border-radius: 10px; background: var(--lp-surf, #f5f5f2); padding: 8px 10px; margin: 0; }
 .lp-pk .ws-dot { flex-shrink: 0; }
 .lp-pk summary { min-height: 28px; overflow-wrap: anywhere; }
+/* The workspace panel and the phone tabs have no card padding of their own. */
+.tp-body > .lp-pk, .tp-body > .lp-pk-note { padding: 14px; }
