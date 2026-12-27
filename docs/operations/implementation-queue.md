@@ -4,7 +4,7 @@
 **W3 owner decisions (2026-12-26, 28/32):** Staging only; production rollout is not authorized ("No production y3t just staging"). Business connections use Composio: built and on staging (Apps page lists the catalogue; each Project connects its own apps); a live action on a connected account waits for the owner to connect one. Per-Project browser logins and containers (rest of P24.09b) move to a later wave. Ruling: place them with W6 Reach, next to D16 computers — the spec names no later wave for them — cost if wrong: one ledger move.
 
 **W5 started (2026-12-27, owner: go on to W5 while the rest of W4 waits).** The five open W4 leaves block no W5 leaf.
-Outside changes seen: 02f941289 (sales page, unrelated to this plan).
+Outside changes seen: 02f941289, c0a2dc314 (sales pages and outreach, unrelated to this plan).
 
 **W4 checkpoint (2026-12-27, 40/45):** Four leaves stay partial and one blocked; no further step on them is possible within the present limits.
 - Blocked: D17.8.7 (NSB-1 with 30 skills × 40 tasks, about $4 at the observed $0.003 a chat) — resume when the test budget covers it (about $0.24 left).
@@ -27,7 +27,7 @@ Outside changes seen: 02f941289 (sales page, unrelated to this plan).
 | W2 | 49 | 19 | 21 | 1 | 0 | 8 | 39% |
 | W3 | 32 | 4 | 6 | 0 | 0 | 22 | 12% |
 | W4 | 45 | 42 | 2 | 0 | 0 | 1 | 93% |
-| W5 | 32 | 7 | 13 | 0 | 0 | 12 | 22% |
+| W5 | 32 | 12 | 10 | 0 | 0 | 10 | 38% |
 | W6 | 54 | 14 | 9 | 1 | 0 | 30 | 26% |
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
