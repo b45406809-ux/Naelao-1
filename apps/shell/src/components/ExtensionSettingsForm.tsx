@@ -11,6 +11,51 @@ type DraftSnapshot = { settings: Record<string, Value> | null; revision: number;
 type Snapshot = { schema: ExtensionSettingsSchema; settings: Record<string, Value>; revision: number; can_configure?: boolean; migration_required?: boolean;
   activation_policy?: "owner_publish"; active_revision?: number; draft?: DraftSnapshot | null; draft_revision?: number };
 
+/** What Save sends: a draft for owner-published settings, otherwise the settings themselves. */
+export function settingsSaveBody(ownerPublish: boolean, values: Record<string, Value>, revision: number, draftRevision: number) {
+  return ownerPublish
+    ? { action: "save_draft" as const, settings: values, draft_revision: draftRevision, base_active_revision: revision }
+    : { settings: values, revision };
+}
+
+/** The inputs for a settings schema; fields whose condition is not met are left out. */
+export function ExtensionSettingsFields({ fields, values, locale, disabled, onChange }: {
+  fields: readonly BlueprintSetupField[]; values: Record<string, Value>; locale: string; disabled: boolean;
+  onChange: (field: BlueprintSetupField, value: Value | undefined) => void;
+}) {
+  const shown = fields.filter((field) => {
+    const condition = "visibleWhen" in field ? field.visibleWhen : undefined;
+    return !condition || values[condition.fieldId] === condition.equals;
+  });
+  return <>{shown.map((field) => {
+    const value = values[field.id];
+    const label = localizedExtensionFieldLabel(field, locale);
+    const helpText = localizedExtensionFieldHelp(field, locale);
+    const help = helpText ? <small style={{ display: "block", color: "var(--text3)" }}>{helpText}</small> : null;
+    if (field.type === "boolean") return <label key={field.id} style={{ display: "block", margin: "12px 0" }}>
+      <input type="checkbox" checked={typeof value === "boolean" ? value : field.defaultValue ?? false} disabled={disabled}
+        onChange={event => onChange(field, event.target.checked)} /> {label}{help}
+    </label>;
+    if (field.type === "select") return <label key={field.id} style={{ display: "block", margin: "12px 0" }}>{label}
+      <select className="input" required={field.required} value={typeof value === "string" ? value : field.defaultValue ?? ""} disabled={disabled}
+        onChange={event => onChange(field, event.target.value || undefined)}>
+        {!field.required && <option value="">Choose later</option>}
+        {field.options.map(option => <option key={option.value} value={option.value}>{localizedExtensionOptionLabel(field, option.value, locale, option.label)}</option>)}
+      </select>{help}
+    </label>;
+    if (field.type === "number") return <label key={field.id} style={{ display: "block", margin: "12px 0" }}>{label}
+      <input className="input" type="number" required={field.required} min={field.minimum} max={field.maximum} step={field.integer ? 1 : "any"}
+        value={typeof value === "number" ? value : field.defaultValue ?? ""} disabled={disabled}
+        onChange={event => onChange(field, event.target.value === "" ? undefined : Number(event.target.value))} />{help}
+    </label>;
+    return <label key={field.id} style={{ display: "block", margin: "12px 0" }}>{label}
+      <input className="input" type="text" required={field.required} minLength={field.minLength} maxLength={field.maxLength}
+        value={typeof value === "string" ? value : field.defaultValue ?? ""} disabled={disabled}
+        onChange={event => onChange(field, event.target.value === "" && !field.required ? undefined : event.target.value)} />{help}
+    </label>;
+  })}</>;
+}
+
 export function ExtensionSettingsForm({ spaceId, appId, schema, session, canConfigure, projectScope, loadAudit }: {
   spaceId: string; appId: string; schema: ExtensionSettingsSchema; session: SessionCredentials; canConfigure: boolean;
   projectScope?: { projectId: string; installationId: string };
@@ -70,9 +115,7 @@ export function ExtensionSettingsForm({ spaceId, appId, schema, session, canConf
   async function save() {
     setSaving(true); setError(null); setNotice(null);
     try {
-      const snapshot = await request("PATCH", ownerPublish
-        ? { action: "save_draft", settings: values, draft_revision: draftRevision, base_active_revision: revision }
-        : { settings: values, revision }) as Snapshot;
+      const snapshot = await request("PATCH", settingsSaveBody(ownerPublish, values, revision, draftRevision)) as Snapshot;
       if (ownerPublish) {
         const draft = snapshot.draft;
         setValues(draft?.settings ?? snapshot.settings ?? values);
@@ -116,37 +159,6 @@ export function ExtensionSettingsForm({ spaceId, appId, schema, session, canConf
     catch (cause) { setAuditError(cause instanceof Error ? cause.message : "Could not load configuration history."); }
     finally { setAuditLoading(false); }
   }
-  function renderField(field: BlueprintSetupField) {
-    const value = values[field.id];
-    const label = localizedExtensionFieldLabel(field, locale);
-    const helpText = localizedExtensionFieldHelp(field, locale);
-    const help = helpText ? <small style={{ display: "block", color: "var(--text3)" }}>{helpText}</small> : null;
-    if (field.type === "boolean") return <label key={field.id} style={{ display: "block", margin: "12px 0" }}>
-      <input type="checkbox" checked={typeof value === "boolean" ? value : field.defaultValue ?? false} disabled={!mayConfigure || loading || saving}
-        onChange={event => change(field, event.target.checked)} /> {label}{help}
-    </label>;
-    if (field.type === "select") return <label key={field.id} style={{ display: "block", margin: "12px 0" }}>{label}
-      <select className="input" required={field.required} value={typeof value === "string" ? value : field.defaultValue ?? ""} disabled={!mayConfigure || loading || saving}
-        onChange={event => change(field, event.target.value || undefined)}>
-        {!field.required && <option value="">Choose later</option>}
-        {field.options.map(option => <option key={option.value} value={option.value}>{localizedExtensionOptionLabel(field, option.value, locale, option.label)}</option>)}
-      </select>{help}
-    </label>;
-    if (field.type === "number") return <label key={field.id} style={{ display: "block", margin: "12px 0" }}>{label}
-      <input className="input" type="number" required={field.required} min={field.minimum} max={field.maximum} step={field.integer ? 1 : "any"}
-        value={typeof value === "number" ? value : field.defaultValue ?? ""} disabled={!mayConfigure || loading || saving}
-        onChange={event => change(field, event.target.value === "" ? undefined : Number(event.target.value))} />{help}
-    </label>;
-    return <label key={field.id} style={{ display: "block", margin: "12px 0" }}>{label}
-      <input className="input" type="text" required={field.required} minLength={field.minLength} maxLength={field.maxLength}
-        value={typeof value === "string" ? value : field.defaultValue ?? ""} disabled={!mayConfigure || loading || saving}
-        onChange={event => change(field, event.target.value === "" && !field.required ? undefined : event.target.value)} />{help}
-    </label>;
-  }
-  function isVisible(field: BlueprintSetupField) {
-    const condition = "visibleWhen" in field ? field.visibleWhen : undefined;
-    return !condition || values[condition.fieldId] === condition.equals;
-  }
   return <section aria-label="Extension settings" style={{ border: "1px solid var(--border, #ddd)", borderRadius: 10, padding: 16, marginBottom: 16 }}>
     <h2 style={{ marginTop: 0 }}>Installation settings</h2>
     <p style={{ color: "var(--text3)", fontSize: 13 }}>These values are validated by the host and saved for this installation. Manage provider credentials in Connections.</p>
@@ -162,7 +174,7 @@ export function ExtensionSettingsForm({ spaceId, appId, schema, session, canConf
     </div>}
     {migrationRequired && <p role="status" style={{ color: "var(--warning, #8a5a00)", fontSize: 13 }}>This extension changed its settings schema. Review the compatible values and save to confirm the current configuration. Incompatible or retired fields are omitted from this form.</p>}
     {projectScope && !loading && serverCanConfigure === false && <p role="status" style={{ color: "var(--text3)", fontSize: 12 }}>You can review this installation's settings. Bot management permission is required to change them.</p>}
-    {loading ? <p role="status">Loading settings…</p> : schema.fields.filter(isVisible).map(renderField)}
+    {loading ? <p role="status">Loading settings…</p> : <ExtensionSettingsFields fields={schema.fields} values={values} locale={locale} disabled={!mayConfigure || loading || saving} onChange={change} />}
     {error && <p role="alert" style={{ color: "var(--danger, #c33)" }}>{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <div style={{ display: "flex", gap: 8 }}>
