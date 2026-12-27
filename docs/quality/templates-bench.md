@@ -3,9 +3,22 @@
 | Set | What it measures | Status |
 |---|---|---|
 | NSB-1 skill triggering | read precision and recall | **run small, 2026-12-27** (8 skills, not the 30 in the spec) |
-| NSB-2 template time to first success | minutes, clicks, errors per reference template | not run: no screen offers the reference templates (2026-12-27) |
+| NSB-2 template time to first success | minutes, clicks, errors per reference template | **run, 2026-12-27** |
 | NSB-3 conformance | install and activate success for published listings | **run, 2026-12-27** (limits below) |
 | NSB-4 marketplace search | nDCG@10 | not run: needs the listing search of D17 item 3 |
+
+## NSB-2, staging, 2026-12-27
+
+A fresh synthetic account, in a browser: Discover, Use template, name the Space, approve.
+
+| Template | Clicks | Seconds to installed | Errors |
+|---|---:|---:|---:|
+| Personal Assistant | 4 | 45 to 84 | 0 |
+| Software Development | 4 | 44 | 0 |
+| Naelao Foundry (with one extension) | 4 | 50 | 0 |
+
+Within the spec's 5 minutes and no errors. Limits: "success" means installed with its bot listed, not a first
+useful task; one run each; times include fixed waits in the script.
 
 ## NSB-3, staging, 2026-12-27
 

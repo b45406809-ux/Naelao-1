@@ -1090,30 +1090,32 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
         </Button>}
       </> : createdSpaceId ? <Button onClick={() => window.location.assign(`/p/${product.slug}/spaces/${createdSpaceId}`)}>Open Space</Button> : <><Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>Cancel</Button><Button onClick={() => void handleCreate()} disabled={creating || !newSpaceName.trim()}>{creating ? "Creating…" : "Create Space"}</Button></>}>
         <form onSubmit={handleCreate} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <label style={{ fontSize: 12 }}>Name<FormInput autoFocus maxLength={100} placeholder="What is this Space for?" value={newSpaceName} onChange={(event) => setNewSpaceName(event.target.value)} required /></label>
-          {templates.some((template) => template.price_cents === 0) && (
-            <label style={{ fontSize: 12 }}>Space Template (optional)<FormSelect value={templateId} onChange={(event) => {setTemplateId(event.target.value);setAssistantEmailMode("");}}>
-              <option value="">Start with a blank Space</option>
-              {templates.filter((template) => template.price_cents === 0).map((template) => <option key={template.id} value={template.id}>{template.name} · by {template.author_name}</option>)}
-            </FormSelect></label>
-          )}
-          {selectedTemplate && <div style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, fontSize: 11.5 }}>
-            <strong>Template prerequisites</strong>
-            {selectedTemplate.planGatedFeatures?.length ? <div style={{ marginTop: 5 }}>
-              Plan-gated features: {selectedTemplate.planGatedFeatures.join(", ")}. Availability depends on the Space subscription plan; this preview does not verify the current plan’s entitlement.
-            </div> : null}
-            {selectedTemplate.requirements ? <>
-              <div style={{ marginTop: 5 }}>Required extensions: {selectedTemplate.requirements.extensions.length
-                ? selectedTemplate.requirements.extensions.map(item => `${item.id}${item.version ? ` v${item.version}` : " (version pin missing)"}`).join(", ") : "none declared"}</div>
-              <div>Setup credentials: {selectedTemplate.requirements.credentials.length
-                ? selectedTemplate.requirements.credentials.map(item => `${item.name} (${item.required ? "required" : "optional"}) — ${item.description}`).join("; ") : "none declared"}</div>
-              <div>Project runtimes: {selectedTemplate.requirements.runtimes.length
-                ? selectedTemplate.requirements.runtimes.map(item => `${item.project_id} · ${item.id}${item.required ? " (required)" : " (optional)"}${item.capabilities.length ? ` [${item.capabilities.join(", ")}]` : ""}`).join("; ") : "none declared"}</div>
-              {selectedTemplate.requirements.runtime_profiles?.length ? <div>Runtime size: {selectedTemplate.requirements.runtime_profiles.map(item => `${item.project_id} · ${item.image_profile}${item.size_profile ? ` (${item.size_profile})` : ""}${item.minimum_plan && item.minimum_plan !== "free" ? ` needs the ${item.minimum_plan} plan or higher` : ""}${item.credits_per_hour !== null ? `, about ${item.credits_per_hour} credits per hour while running` : ""}${item.required ? "" : " (optional)"}`).join("; ")}</div> : null}
-            </> : <p style={{ margin: "5px 0 0" }}>This marketplace listing does not include prerequisite details.</p>}
-            <p style={{ margin: "6px 0 0", color: "var(--text3)" }}>This is the template’s declared setup. Naelao checks availability and asks you to review access before activation.</p>
-          </div>}
-          <p style={{ margin: 0, fontSize: 12, color: "var(--text3)" }}>You can install additional extensions and configure the Space after it is created.</p>
+          {!activationReview && <>
+            <label style={{ fontSize: 12 }}>Name<FormInput autoFocus maxLength={100} placeholder="What is this Space for?" value={newSpaceName} onChange={(event) => setNewSpaceName(event.target.value)} required /></label>
+            {templates.some((template) => template.price_cents === 0) && (
+              <label style={{ fontSize: 12 }}>Space Template (optional)<FormSelect value={templateId} onChange={(event) => {setTemplateId(event.target.value);setAssistantEmailMode("");}}>
+                <option value="">Start with a blank Space</option>
+                {templates.filter((template) => template.price_cents === 0).map((template) => <option key={template.id} value={template.id}>{template.name} · by {template.author_name}</option>)}
+              </FormSelect></label>
+            )}
+            {selectedTemplate && <div style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, fontSize: 11.5 }}>
+              <strong>Template prerequisites</strong>
+              {selectedTemplate.planGatedFeatures?.length ? <div style={{ marginTop: 5 }}>
+                Plan-gated features: {selectedTemplate.planGatedFeatures.join(", ")}. Availability depends on the Space subscription plan; this preview does not verify the current plan’s entitlement.
+              </div> : null}
+              {selectedTemplate.requirements ? <>
+                <div style={{ marginTop: 5 }}>Required extensions: {selectedTemplate.requirements.extensions.length
+                  ? selectedTemplate.requirements.extensions.map(item => `${item.id}${item.version ? ` v${item.version}` : " (version pin missing)"}`).join(", ") : "none declared"}</div>
+                <div>Setup credentials: {selectedTemplate.requirements.credentials.length
+                  ? selectedTemplate.requirements.credentials.map(item => `${item.name} (${item.required ? "required" : "optional"}) — ${item.description}`).join("; ") : "none declared"}</div>
+                <div>Project runtimes: {selectedTemplate.requirements.runtimes.length
+                  ? selectedTemplate.requirements.runtimes.map(item => `${item.project_id} · ${item.id}${item.required ? " (required)" : " (optional)"}${item.capabilities.length ? ` [${item.capabilities.join(", ")}]` : ""}`).join("; ") : "none declared"}</div>
+                {selectedTemplate.requirements.runtime_profiles?.length ? <div>Runtime size: {selectedTemplate.requirements.runtime_profiles.map(item => `${item.project_id} · ${item.image_profile}${item.size_profile ? ` (${item.size_profile})` : ""}${item.minimum_plan && item.minimum_plan !== "free" ? ` needs the ${item.minimum_plan} plan or higher` : ""}${item.credits_per_hour !== null ? `, about ${item.credits_per_hour} credits per hour while running` : ""}${item.required ? "" : " (optional)"}`).join("; ")}</div> : null}
+              </> : <p style={{ margin: "5px 0 0" }}>This marketplace listing does not include prerequisite details.</p>}
+              <p style={{ margin: "6px 0 0", color: "var(--text3)" }}>This is the template’s declared setup. Naelao checks availability and asks you to review access before activation.</p>
+            </div>}
+            <p style={{ margin: 0, fontSize: 12, color: "var(--text3)" }}>You can install additional extensions and configure the Space after it is created.</p>
+          </>}
           {createError && <p role="alert" style={{ margin: 0, fontSize: 12, color: "#dc2626" }}>{createError}</p>}
           {activationNotice && activationReview && <p role="status" style={{ margin: 0, fontSize: 12, color: "var(--text3)" }}>
             {activationNotice} <a href={`/p/${product.slug}/spaces/${activationReview.spaceId}?next=settings`}>Open Space Settings</a>.
