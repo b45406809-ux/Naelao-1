@@ -6,6 +6,8 @@ describe("automatic fact extraction", () => {
     expect(worthExtracting("My wife's birthday is 3 May")).toBe(true);
     expect(worthExtracting("אני גר בחיפה")).toBe(true);
     expect(worthExtracting("Summarise this page")).toBe(false);
+    expect(worthExtracting("The shop closes on Tuesdays.")).toBe(true);
+    expect(worthExtracting("When does the shop close?")).toBe(false);
   });
 
   it("keeps only complete, short facts", () => {

@@ -5,7 +5,10 @@ export interface ExtractedFact { entity: string; relation: string; attribute: st
 
 // ponytail: English plus "not Latin script" (let the model judge); other Latin-script languages need their own pronouns.
 export function worthExtracting(text: string): boolean {
-  return /\b(i|i'm|i've|my|mine|we|we're|our|us|me)\b/i.test(text) || /[^\P{L}\p{Script=Latin}]/u.test(text);
+  return /\b(i|i'm|i've|my|mine|we|we're|our|us|me)\b/i.test(text)
+    // A statement about their own workplace often has no pronoun: "The shop closes on Tuesdays".
+    || (/\b(the|this) (shop|store|business|office|company|team|clinic|salon|restaurant|bakery)\b/i.test(text) && !text.includes("?"))
+    || /[^\P{L}\p{Script=Latin}]/u.test(text);
 }
 
 export function extractionPrompt(message: string): string {
