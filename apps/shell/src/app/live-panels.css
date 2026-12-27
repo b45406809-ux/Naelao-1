@@ -38,3 +38,12 @@
 .lp-pk summary { min-height: 28px; overflow-wrap: anywhere; }
 /* The workspace panel and the phone tabs have no card padding of their own. */
 .tp-body > .lp-pk, .tp-body > .lp-pk-note { padding: 14px; }
+/* The connect-a-channel forms keep their own markup; here they take the card's buttons. */
+.lp-pk .btn-ghost, .lp-pk .btn-primary { min-height: 28px; padding: 0 12px; border: 1px solid var(--lp-line, #e3e4e8); border-radius: 999px; background: #fff; color: var(--lp-ink, #17181c); font-size: 12px; }
+.lp-pk .btn-primary { border-color: var(--lp-ink, #17181c); background: var(--lp-ink, #17181c); color: #fff; }
+/* The desktop "All tools" panel: its tab strip as the board's pills. */
+.chat-layout--canvas .tp-tabs { gap: 4px; padding: 10px 10px 6px; border: 0; background: #fff; }
+.chat-layout--canvas .tp-tab { border: 0; border-radius: 999px; padding: 6px 12px; font-size: 12px; color: var(--lp-muted, #5f636b); }
+.chat-layout--canvas .tp-tab.active { background: var(--lp-surf, #f5f5f2); color: var(--lp-ink, #17181c); font-weight: 600; }
+.chat-layout--canvas .tp-tab-actions { background: #fff; box-shadow: none; }
+.chat-layout--canvas .tp-tab-actions .tp-header-btn { border: 0; border-radius: 8px; }
