@@ -2637,7 +2637,7 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
 
 | ID | Dataset | Metric | Target | Baseline | Run | Cost |
 |---|---|---|---|---|---|---|
-| NPB-1 Naelao task suite | 30 owner-style multi-step tasks with deterministic checkers (files produced, numbers correct) | verified completion rate; tokens; wall time | ≥ CrewAI hierarchical on same GLM model (T4) | CrewAI local | T3/T4, n=30 × 1 | ~30 goals; cap $10 (proposed) |
+| NPB-1 Naelao task suite | 30 owner-style multi-step tasks with deterministic checkers (files produced, numbers correct) | verified completion rate; tokens; wall time | ≥ CrewAI hierarchical on same GLM model (T4) | CrewAI local | T3/T4, n=30 × 1 | ~30 goals; cap $2 (owner 2026-12-27: measured about $0.03 per Naelao plan) |
 | NPB-2 DAG fixtures | 20 shapes | correctness, parallelism achieved vs ideal | 100% / ≥ 0.9 | — | T0 | 0 |
 | NPB-3 Planner topology | goal-architecture-benchmark fixtures, rerun on GLM 5.3 Flash only | semantic coverage, repeatability | coverage ≥ 0.9 (proposed) | current results | T3 | small |
 | NPB-4 GAIA validation subset (optional) | GAIA (unverified licence/access) | accuracy | report only | published claims | T3 | larger; owner approval |
@@ -2802,7 +2802,7 @@ Scenario to beat: "fresh owner installs a template and gets a working customer-c
 
 | ID | Dataset | Metric | Target | Run |
 |---|---|---|---|---|
-| NSB-1 Skill triggering | 30 skills × 20 matching + 20 non-matching tasks | read precision/recall | ≥ 0.85 / ≥ 0.85 (proposed) | T3 GLM 5.3 Flash |
+| NSB-1 Skill triggering | 30 skills × 20 matching + 20 non-matching tasks (about $1.50 at the measured $0.0013 a chat) | read precision/recall | ≥ 0.85 / ≥ 0.85 (proposed) | T3 GLM 5.3 Flash |
 | NSB-2 Template time-to-first-success | every reference template | minutes, clicks, errors | ≤ 5 min, 0 errors | T2 |
 | NSB-3 Conformance | all published listings | install+activate success on clean Space | 100% | T2 |
 | NSB-4 Marketplace search | 1,000 listings + 100 labelled queries | nDCG@10 | ≥ 0.8 (proposed) | T1 |
