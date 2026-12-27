@@ -1,8 +1,8 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { SpaceSharedExtensionApp, SpaceSharedExtensionCatalogEntry, SpaceSharedExtensionInstallReview } from "@/lib/api";
-import { CatalogExtensionTile, InstallReviewPanel, InstalledExtensionTile } from "./ExtensionsDiscover";
+import type { SpaceSharedExtensionApp, SpaceSharedExtensionCatalogEntry, SpaceSharedExtensionInstallReview, SpaceSharedExtensionUpdateReview } from "@/lib/api";
+import { CatalogExtensionTile, InstallReviewPanel, InstalledExtensionTile, UpdateReviewPanel } from "./ExtensionsDiscover";
 
 (globalThis as { React?: typeof React }).React = React;
 
@@ -50,5 +50,35 @@ describe("D17.8.9 package review before install", () => {
       unavailable_dependencies: [{ extension_id: "ext_gone", version: "2.0.0", manifest_sha256: "x", error: "not published" }] });
     expect(html).toContain("Remove or resolve the conflicting installation");
     expect(html).toContain("ext_gone@2.0.0: not published");
+  });
+});
+
+const change = (added: string[] = []) => ({ added, removed: [], changed: [], current: [], candidate: [] });
+const update = (review: object, status = "disabled", expires = Date.now() + 60_000) => renderToStaticMarkup(<UpdateReviewPanel applying={null} rollingBack={false} onApply={() => {}}
+  installation={{ installation_id: "i", status }}
+  review={{ current: { version: "1.0.0", manifest_sha256: "m1", artifact_sha256: "a1" }, candidate: { version: "1.1.0", publisher_id: "p", manifest_sha256: "m2", artifact_sha256: "a2" },
+    permissions: change(["write"]), capabilities: change(), schema_changes: change(), shared_filesystem: change(), gadget_migrations: [], schema_migrations_retained: [], dependency_expansion: [],
+    dependencies: { package: { status: "unchanged", candidate_pins: [] }, provider_connections: change() }, price_terms: { status: "none" },
+    dependency_resolution: { candidate: { resolved: true, dependencies: [] } }, update_review_token: "t", update_review_expires_at: expires,
+    review: { apply_supported: true, authority_expanded: true, explicit_owner_approval_required: true, active_work_count: 0, apply_block_reason: null, ...review } } as unknown as SpaceSharedExtensionUpdateReview} />);
+const applyButton = /<button[^>]*>Apply selected release and keep paused/;
+const disabledApply = /<button[^>]*disabled=""[^>]*>Apply selected release and keep paused/;
+
+describe("D17.8.9 update review", () => {
+  it("shows added permissions and applies only a paused installation with a current review", () => {
+    const ready = update({});
+    expect(ready).toContain("Permissions added: write");
+    expect(ready).toContain("Owner approval is required");
+    expect(ready).toMatch(applyButton);
+    expect(ready).not.toMatch(disabledApply);
+    expect(update({}, "active")).toMatch(disabledApply);
+    expect(update({}, "disabled", Date.now() - 1)).toMatch(disabledApply);
+  });
+
+  it("offers no Apply when the host refuses the update, and says why", () => {
+    const refused = update({ apply_supported: false, apply_block_reason: "publisher changed", active_work_count: 2 });
+    expect(refused).not.toMatch(applyButton);
+    expect(refused).toContain("Update is unavailable: publisher changed");
+    expect(refused).toContain("2 admitted runtime operation(s)");
   });
 });

@@ -31,6 +31,56 @@ function runtimeLabel(primitive: SpaceSharedExtensionApp["runtime_primitive"]): 
   return primitive === "gadget" ? "Gadget" : primitive === "canvas" ? "Canvas" : "Extension";
 }
 
+/** What an update would change; Apply appears only when the host allows it, and works only while paused. */
+export function UpdateReviewPanel({ review, installation, applying, rollingBack, onApply }: {
+  review: SpaceSharedExtensionUpdateReview; installation: { installation_id: string; status: string };
+  applying: string | null; rollingBack: boolean; onApply: () => void;
+}) {
+  return <div role="status" style={{ marginTop: 12, fontSize: 12 }}>
+            <p>Verified publisher: {review.candidate.publisher_id} · {review.current.version} → {review.candidate.version} · source manifest {review.current.manifest_sha256.slice(0, 12)} · source artifact {review.current.artifact_sha256.slice(0, 12)} · candidate manifest {review.candidate.manifest_sha256.slice(0, 12)} · candidate artifact {review.candidate.artifact_sha256.slice(0, 12)}</p>
+            <p>Permissions added: {review.permissions.added.join(", ") || "none"}; removed: {review.permissions.removed.join(", ") || "none"}</p>
+            <p>Capabilities added: {review.capabilities.added.join(", ") || "none"}; removed: {review.capabilities.removed.join(", ") || "none"}</p>
+            <p>Schema changes — added: {review.schema_changes.added.join(", ") || "none"}; removed: {review.schema_changes.removed.join(", ") || "none"}; changed: {review.schema_changes.changed.join(", ") || "none"}</p>
+            {review.gadget_migrations.map(gadget => <section key={gadget.gadget_id} aria-label={`Additive migrations for ${gadget.gadget_id}`}>
+              <strong>Gadget {gadget.gadget_id}: additive data migrations</strong>
+              {gadget.migrations.map(migration => <div key={`${gadget.gadget_id}:${migration.version}`}>
+                <p>Version {migration.version} · {migration.description}</p>
+                <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 240, overflow: "auto" }}>{migration.up}</pre>
+              </div>)}
+            </section>)}
+            {review.schema_migrations_retained.map(gadget => <section key={`retained:${gadget.gadget_id}`} aria-label={`Retained migrations for ${gadget.gadget_id}`}>
+              <strong>Gadget {gadget.gadget_id}: schema stays forward</strong>
+              <p>These already-applied additive migrations and their data remain in place. No rollback SQL runs.</p>
+              {gadget.migrations.map(migration => <p key={`${gadget.gadget_id}:${migration.version}`}>Retained version {migration.version} · {migration.description}</p>)}
+            </section>)}
+            <p>Package dependencies: {review.dependencies.package.status}. Candidate pins: {review.dependencies.package.candidate_pins.map(pin => `${pin.extensionId}@${pin.version} (${pin.manifestSha256.slice(0, 12)})`).join(", ") || "none"}. Provider connection changes: {review.dependencies.provider_connections.added.length} added, {review.dependencies.provider_connections.removed.length} removed, {review.dependencies.provider_connections.changed.length} changed.</p>
+            {review.dependency_expansion.length > 0 && <section aria-label="Owner-approved dependency pin expansion">
+              <strong>Owner approval required: add exact dependency pins</strong>
+              <p>Only dependencies already active, signed and trusted in this Space are eligible. The update does not install, remove or change a child package. The resolved dependency closure is rechecked before the root package pin changes and stored in the durable receipt.</p>
+              <ul>{review.dependency_expansion.map(pin => <li key={pin.extensionId}><code>{pin.extensionId}@{pin.version}</code> · manifest SHA-256 {pin.manifestSha256}</li>)}</ul>
+            </section>}
+            {review.dependency_resolution.candidate.resolved && review.dependency_resolution.candidate.dependencies?.length > 0 && <p>Verified active dependency closure: {review.dependency_resolution.candidate.dependencies.map(pin => `${pin.extensionId}@${pin.version} (${pin.manifestSha256.slice(0, 12)})`).join(", ")}.</p>}
+            {!review.dependency_resolution.candidate.resolved && <p role="alert">Dependency closure is unresolved: {review.dependency_resolution.candidate.error}. The host will not activate this package.</p>}
+            <p>Shared folders — added: {review.shared_filesystem.added.join(", ") || "none"}; removed: {review.shared_filesystem.removed.join(", ") || "none"}; changed: {review.shared_filesystem.changed.join(", ") || "none"}</p>
+            <p>Price terms: {review.price_terms.status}. No package price is declared.</p>
+            {review.review.explicit_owner_approval_required && <p>Owner approval is required for this update review.</p>}
+            {review.review.apply_supported
+              ? <><p>{review.review.authority_expanded
+                ? <>This update adds only the listed top-level permissions and capabilities. It does not change publisher, dependencies, settings, provider connections, shared-drive grants or package configuration. Applying it records your approval against the exact source and candidate manifests and artifact. The installation stays paused; review the authority again before enabling it.</>
+                : review.dependency_expansion.length
+                  ? <>This candidate adds only the listed exact dependency pins. The current active dependency pins and all other permissions, capabilities, settings, provider connections, shared-drive grants and package configuration stay unchanged.</>
+                  : <>This candidate keeps the same permissions, capabilities, settings, dependencies, provider connections, shared-drive grants and package configuration.</>} {review.schema_migrations_retained.length
+                ? <>This code rollback leaves every listed schema migration and its data applied; no schema rollback SQL runs. Only the signed package release pin changes. Pause the installation and wait until all admitted runtime work has drained; it stays paused after the update.</>
+                : <>Any listed Gadget migrations use the signed candidate release and are limited to additive SQL. The host applies them to the exact installed Gadget actors, records a durable migration receipt, then updates the installation pin. Pause the installation and wait until all admitted runtime work has drained; it stays paused after the update.</>}</p>
+                <Button disabled={applying !== null || installation.status !== "disabled" || !review.update_review_token || (review.update_review_expires_at ?? 0) <= Date.now()}
+                  onClick={() => onApply()}>{applying === installation.installation_id ? "Applying reviewed release…" : rollingBack
+                    ? review.schema_migrations_retained.length ? "Roll back code; keep schema forward and paused" : "Roll back to selected release and keep paused" : review.gadget_migrations.length
+                      ? "Apply reviewed migrations and keep paused" : "Apply selected release and keep paused"}</Button></>
+              : <p>Update is unavailable: {review.review.apply_block_reason ?? "refresh the review"}. {review.review.active_work_count > 0
+                ? `${review.review.active_work_count} admitted runtime operation(s) still need to finish before review can issue an apply token.` : ""}</p>}
+          </div>;
+}
+
 /** The signed-package review shown before an install; Install appears only for a review that is ready and current. */
 export function InstallReviewPanel({ review, catalog, installing, reviewing, entryId, onReviewDependency, onInstall }: {
   review: SpaceSharedExtensionInstallReview; catalog: SpaceSharedExtensionCatalogEntry[]; installing: string | null; reviewing: string | null;
@@ -517,49 +567,8 @@ export function ExtensionsDiscover({ microApps = false, embedded = false, query 
             <Button variant="secondary" disabled={loadingReleaseHistory !== null} onClick={() => void loadReleaseHistory(app)}>Refresh history</Button>
           </div>}
           {releases && eligibleReleases.length === 0 && <p role="status">No other currently trusted signed release is available for this installation.</p>}
-          {review && <div role="status" style={{ marginTop: 12, fontSize: 12 }}>
-            <p>Verified publisher: {review.candidate.publisher_id} · {review.current.version} → {review.candidate.version} · source manifest {review.current.manifest_sha256.slice(0, 12)} · source artifact {review.current.artifact_sha256.slice(0, 12)} · candidate manifest {review.candidate.manifest_sha256.slice(0, 12)} · candidate artifact {review.candidate.artifact_sha256.slice(0, 12)}</p>
-            <p>Permissions added: {review.permissions.added.join(", ") || "none"}; removed: {review.permissions.removed.join(", ") || "none"}</p>
-            <p>Capabilities added: {review.capabilities.added.join(", ") || "none"}; removed: {review.capabilities.removed.join(", ") || "none"}</p>
-            <p>Schema changes — added: {review.schema_changes.added.join(", ") || "none"}; removed: {review.schema_changes.removed.join(", ") || "none"}; changed: {review.schema_changes.changed.join(", ") || "none"}</p>
-            {review.gadget_migrations.map(gadget => <section key={gadget.gadget_id} aria-label={`Additive migrations for ${gadget.gadget_id}`}>
-              <strong>Gadget {gadget.gadget_id}: additive data migrations</strong>
-              {gadget.migrations.map(migration => <div key={`${gadget.gadget_id}:${migration.version}`}>
-                <p>Version {migration.version} · {migration.description}</p>
-                <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 240, overflow: "auto" }}>{migration.up}</pre>
-              </div>)}
-            </section>)}
-            {review.schema_migrations_retained.map(gadget => <section key={`retained:${gadget.gadget_id}`} aria-label={`Retained migrations for ${gadget.gadget_id}`}>
-              <strong>Gadget {gadget.gadget_id}: schema stays forward</strong>
-              <p>These already-applied additive migrations and their data remain in place. No rollback SQL runs.</p>
-              {gadget.migrations.map(migration => <p key={`${gadget.gadget_id}:${migration.version}`}>Retained version {migration.version} · {migration.description}</p>)}
-            </section>)}
-            <p>Package dependencies: {review.dependencies.package.status}. Candidate pins: {review.dependencies.package.candidate_pins.map(pin => `${pin.extensionId}@${pin.version} (${pin.manifestSha256.slice(0, 12)})`).join(", ") || "none"}. Provider connection changes: {review.dependencies.provider_connections.added.length} added, {review.dependencies.provider_connections.removed.length} removed, {review.dependencies.provider_connections.changed.length} changed.</p>
-            {review.dependency_expansion.length > 0 && <section aria-label="Owner-approved dependency pin expansion">
-              <strong>Owner approval required: add exact dependency pins</strong>
-              <p>Only dependencies already active, signed and trusted in this Space are eligible. The update does not install, remove or change a child package. The resolved dependency closure is rechecked before the root package pin changes and stored in the durable receipt.</p>
-              <ul>{review.dependency_expansion.map(pin => <li key={pin.extensionId}><code>{pin.extensionId}@{pin.version}</code> · manifest SHA-256 {pin.manifestSha256}</li>)}</ul>
-            </section>}
-            {review.dependency_resolution.candidate.resolved && review.dependency_resolution.candidate.dependencies?.length > 0 && <p>Verified active dependency closure: {review.dependency_resolution.candidate.dependencies.map(pin => `${pin.extensionId}@${pin.version} (${pin.manifestSha256.slice(0, 12)})`).join(", ")}.</p>}
-            {!review.dependency_resolution.candidate.resolved && <p role="alert">Dependency closure is unresolved: {review.dependency_resolution.candidate.error}. The host will not activate this package.</p>}
-            <p>Shared folders — added: {review.shared_filesystem.added.join(", ") || "none"}; removed: {review.shared_filesystem.removed.join(", ") || "none"}; changed: {review.shared_filesystem.changed.join(", ") || "none"}</p>
-            <p>Price terms: {review.price_terms.status}. No package price is declared.</p>
-            {review.review.explicit_owner_approval_required && <p>Owner approval is required for this update review.</p>}
-            {review.review.apply_supported
-              ? <><p>{review.review.authority_expanded
-                ? <>This update adds only the listed top-level permissions and capabilities. It does not change publisher, dependencies, settings, provider connections, shared-drive grants or package configuration. Applying it records your approval against the exact source and candidate manifests and artifact. The installation stays paused; review the authority again before enabling it.</>
-                : review.dependency_expansion.length
-                  ? <>This candidate adds only the listed exact dependency pins. The current active dependency pins and all other permissions, capabilities, settings, provider connections, shared-drive grants and package configuration stay unchanged.</>
-                  : <>This candidate keeps the same permissions, capabilities, settings, dependencies, provider connections, shared-drive grants and package configuration.</>} {review.schema_migrations_retained.length
-                ? <>This code rollback leaves every listed schema migration and its data applied; no schema rollback SQL runs. Only the signed package release pin changes. Pause the installation and wait until all admitted runtime work has drained; it stays paused after the update.</>
-                : <>Any listed Gadget migrations use the signed candidate release and are limited to additive SQL. The host applies them to the exact installed Gadget actors, records a durable migration receipt, then updates the installation pin. Pause the installation and wait until all admitted runtime work has drained; it stays paused after the update.</>}</p>
-                <Button disabled={applyingUpdate !== null || app.status !== "disabled" || !review.update_review_token || (review.update_review_expires_at ?? 0) <= Date.now()}
-                  onClick={() => void applyUpdate(app)}>{applyingUpdate === app.installation_id ? "Applying reviewed release…" : rollingBack
-                    ? review.schema_migrations_retained.length ? "Roll back code; keep schema forward and paused" : "Roll back to selected release and keep paused" : review.gadget_migrations.length
-                      ? "Apply reviewed migrations and keep paused" : "Apply selected release and keep paused"}</Button></>
-              : <p>Update is unavailable: {review.review.apply_block_reason ?? "refresh the review"}. {review.review.active_work_count > 0
-                ? `${review.review.active_work_count} admitted runtime operation(s) still need to finish before review can issue an apply token.` : ""}</p>}
-          </div>}
+          {review && <UpdateReviewPanel review={review} installation={app} applying={applyingUpdate} rollingBack={rollingBack}
+            onApply={() => void applyUpdate(app)} />}
         </section>;
       })()}
       {updateReceipts.filter(receipt => receipt.installation_id === app.installation_id).slice(0, 5).map(receipt => <p key={receipt.request_id}
