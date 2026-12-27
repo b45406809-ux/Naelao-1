@@ -288,6 +288,25 @@ describe("outgoing message limits (D09.8.10)", () => {
     expect(storedRules(h, row(h, id).active_revision_id)).toBe(rules);
   });
 
+  it("keeps the limits given through the Space's own create route, and creates nothing for a bad one", async () => {
+    const h = harness();
+    const create = async (limits: unknown) => spacesWorker.fetch(new Request("https://spaces.test/spaces/space-1/scheduled-jobs", { method: "POST", headers: {
+      "content-type": "application/json", "x-naelao-tenant-id": "tenant-1", "x-naelao-user-id": "bot-owner",
+      "x-naelao-internal-token": await mintInternalToken(secret, "tenant-1"),
+    }, body: JSON.stringify({ name: "n", cron_expression: "0 9 * * *", goal: "g", project_id: "project-1", outbound: limits }) }), h.env as never, execCtx);
+    const jobs = () => (h.db.db.prepare("SELECT COUNT(*) AS n FROM scheduled_jobs").get() as { n: number }).n;
+    const before = jobs();
+    expect((await create({ recipients: ["bob"] })).status).toBe(400);
+    expect((await create({ max_messages_per_run: -1 })).status).toBe(400);
+    expect(jobs()).toBe(before);
+    const created = await create(outbound);
+    expect(created.status).toBe(201);
+    const { id } = await created.json() as { id: string };
+    const stored = JSON.parse(storedRules(h, row(h, id).active_revision_id)) as { outbound: { recipient_allowlist: string[]; max_messages_per_day: number } };
+    expect(stored.outbound.recipient_allowlist).toHaveLength(1);
+    expect(stored.outbound.max_messages_per_day).toBe(2);
+  });
+
   it("changes one limit without dropping the others, and reports limits as counts", async () => {
     const h = harness();
     const created = await call(h.env, "POST", base, "bot-owner", { ...createBody, outbound });

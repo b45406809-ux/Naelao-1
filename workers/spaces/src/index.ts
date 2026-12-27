@@ -78,7 +78,7 @@ import { memberIds, noticesForViewer, type ViewerNoticeRow } from "./notificatio
 import { registerNotificationKindRoutes, registerNotificationPreferenceRoutes } from "./routes/notification-preferences.js";
 import { insertScheduledJobRow } from "./scheduled-job-dao.js";
 import { registerBotAppGrantRoutes } from "./routes/bot-app-grants.js";
-import { applyScheduledJobEdit, recordInitialScheduledJobRevision, refreshScheduledJobNextRunAt, registerScheduledJobRevisionRoutes, scheduledJobNextRunAt, isIanaTimeZone } from "./routes/scheduled-job-revisions.js";
+import { applyScheduledJobEdit, outboundRules, recordInitialScheduledJobRevision, refreshScheduledJobNextRunAt, registerScheduledJobRevisionRoutes, scheduledJobNextRunAt, isIanaTimeZone } from "./routes/scheduled-job-revisions.js";
 import { registerWorkflowTemplateRoutes, resolveWorkflowTemplateJob } from "./routes/workflow-templates.js";
 import { registerSpacePlanRoutes, readPlanSubscription, initialPlanSubscription, parseConfig, enforcePlanGate, gateSettingsChange, shellPlanProjection, computerSettingsError } from "./routes/space-plan.js";
 import { registerDeskDropRoutes, pairedAdminContact, pairedAdminContacts } from "./routes/desk-drop.js";
@@ -10189,7 +10189,7 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
     enabled?: unknown;
     /** Discover → Workflows "Add to Space": the template supplies the schedule, goal, approved
      *  actions and per-run ceiling; the caller chooses only the bot (project) and may rename it. */
-    workflow_template_id?: string;
+    workflow_template_id?: string; outbound?: unknown;
   }>().catch(() => ({}) as Record<string, never>);
   let workflowTemplateId: string | null = null;
   if (body.workflow_template_id !== undefined) {
@@ -10235,6 +10235,14 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
       message: `This bot already has ${BOT_SCHEDULE_CAPACITY} active schedules. Cancel or pause one first.` }, 409);
   }
 
+  // Message limits are checked before anything is stored, so a bad address never leaves an unlimited job behind.
+  const outbound = body.outbound === undefined ? null : await outboundRules(body.outbound);
+  if (outbound && !outbound.ok) return c.json({ error_code: "bad_request", message: outbound.reason }, 400);
+  if (outbound) {
+    const checked = parseScheduledJobRulesV1({ max_run_credits: 50, outbound: outbound.outbound });
+    if (!checked.ok) return c.json({ error_code: "bad_request", message: checked.reason }, 400);
+  }
+
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   // created_by_user_id (migration 0319) lets the creator start their own job by hand later.
@@ -10255,6 +10263,7 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
   const initialRules = parseScheduledJobRulesV1({
     max_run_credits: grantConfig.maxRunCredits || 50,
     allowed_actions: grantConfig.approvedActions,
+    ...(outbound ? { outbound: outbound.outbound } : {}),
     quiet_hours: body.quiet_hours_start && body.quiet_hours_end
       ? { start: body.quiet_hours_start, end: body.quiet_hours_end, tz: body.quiet_hours_timezone ?? "UTC" } : null,
   });

@@ -238,7 +238,7 @@ export interface ScheduledJobEditInput {
 }
 
 /** Outgoing-message limits as a person writes them: addresses go in, only their hashes are stored (D09.M5.3). */
-async function outboundRules(value: unknown): Promise<{ ok: true; outbound: unknown } | { ok: false; reason: string }> {
+export async function outboundRules(value: unknown): Promise<{ ok: true; outbound: unknown } | { ok: false; reason: string }> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, reason: "outbound must be an object" };
   const { recipients, ...rest } = value as Record<string, unknown>;
   if (recipients === undefined) return { ok: true, outbound: rest };
