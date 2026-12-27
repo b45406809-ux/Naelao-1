@@ -25,6 +25,14 @@ import { memoryTokens, projectFactRelevance } from "@naelao/agent-sdk";
 import { rankMemoryResults } from "./memory/rank.js";
 
 /** The minimal DO SQLite surface this module needs (matches `this.ctx.storage.sql`). */
+/**
+ * SQL condition that leaves out the notes background wake-ups used to save from their own
+ * instructions ("Goal: Since your last wake-up: ..."). Nobody said them, so they are neither shown
+ * nor recalled. New ones are no longer written (see NaelaoAgentDO).
+ */
+export const notWakeNote = (column: string): string =>
+  `${column} NOT LIKE 'Goal: %Since your last wake-up:%' AND ${column} NOT LIKE 'Goal: %This is a recurring background session%'`;
+
 export interface SqlStorageLike {
   exec(query: string, ...params: unknown[]): { toArray(): unknown[] };
 }
@@ -390,7 +398,7 @@ export function buildMemoryStore(opts: MemoryOSOptions): MemoryStore {
       const episodicRows = episodicTokens.length
         ? opts.sql
           .exec(
-            `SELECT l.* FROM episodic_fts f JOIN episodic_log l ON l.id = f.id WHERE episodic_fts MATCH ? AND l.user_id IN (?, ?) AND l.promoted = 0 ORDER BY l.created_at DESC LIMIT ?`,
+            `SELECT l.* FROM episodic_fts f JOIN episodic_log l ON l.id = f.id WHERE episodic_fts MATCH ? AND l.user_id IN (?, ?) AND l.promoted = 0 AND ${notWakeNote("l.text")} ORDER BY l.created_at DESC LIMIT ?`,
             episodicTokens.map((t) => `"${t.replace(/"/g, '""')}"`).join(" OR "),
             userId,
             UNSCOPED,
@@ -399,7 +407,7 @@ export function buildMemoryStore(opts: MemoryOSOptions): MemoryStore {
           .toArray() as EpisodicRow[]
         : opts.sql
           .exec(
-            `SELECT * FROM episodic_log WHERE user_id IN (?, ?) AND promoted = 0 AND (${factTerms.map(() => `text LIKE ? ESCAPE '\\'`).join(" OR ")}) ORDER BY created_at DESC LIMIT ?`,
+            `SELECT * FROM episodic_log WHERE user_id IN (?, ?) AND promoted = 0 AND ${notWakeNote("text")} AND (${factTerms.map(() => `text LIKE ? ESCAPE '\\'`).join(" OR ")}) ORDER BY created_at DESC LIMIT ?`,
             userId,
             UNSCOPED,
             ...factTerms,

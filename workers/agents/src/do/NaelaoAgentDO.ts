@@ -211,7 +211,7 @@ import { bindCodeRpc, type CodeRpcBinding } from "../script-engine/code-rpc-brok
 import { resolveContainerBinary, resolveContainerCapabilities, containerRuntimeResourceKey, parseApprovedContainerImages, approvedContainer, sidecarKey, type InstalledContainer } from "../script-engine/container-policy.js";
 import { deployedContainerCatalogue, deployedDynamicImages, deployedProjectRuntimeImages } from "../script-engine/container-catalogue.js";
 import { createVaultProxy } from "../script-engine/vault-proxy.js";
-import { initMemorySchema, buildMemoryStore, runMemoryMaintenance } from "../script-engine/memory-os.js";
+import { initMemorySchema, buildMemoryStore, runMemoryMaintenance, notWakeNote } from "../script-engine/memory-os.js";
 import { buildProjectMemoryStore, buildHybridMemoryStore, roleRankFor } from "../script-engine/project-memory-client.js";
 import { parseJournal, renderJournal, emptyJournal, journalKey, appendActivity, validateProjectDecisionRefs } from "../script-engine/project-journal.js";
 import { putBytesCas, putTextCas, readBytesWithHash, readTextWithHash } from "../script-engine/r2-cas.js";
@@ -10223,7 +10223,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // promotion threshold `runMemoryMaintenance` uses to surface something into a wiki
         // article) — a background trail the model can recall on demand, not something that forces
         // itself into every future prompt. Best-effort, same posture as the Fabric write above.
-        if (!sharedRun) try {
+        // Only for runs a person started. A wake-up's "goal" is our own standing instructions, which
+        // then showed in Memory as if the person had said them. Its run digest above still records it.
+        const startedByPerson = !body.context?.["trigger"] || body.context["trigger"] === "inbound_channel";
+        if (!sharedRun && startedByPerson) try {
           await engineEnv.memoryStore.remember({
             ...(userId ? { userId } : {}),
             text: `Goal: ${userGoal.slice(0, 300)}\nOutcome: ${result.result.output.slice(0, 500)}`,
@@ -16515,7 +16518,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         updated_at: row.updated_at, source: "memory-os" as const }));
     const episodic = category && category !== "episodic" ? [] : this.safeMemoryRows<{
       id: string; user_id: string; text: string; importance: number; created_at: number;
-    }>(`SELECT id, user_id, text, importance, created_at FROM episodic_log WHERE ${memoryScopeClause} ORDER BY created_at DESC LIMIT 100`, ...memoryScopeArgs)
+    }>(`SELECT id, user_id, text, importance, created_at FROM episodic_log WHERE ${memoryScopeClause} AND ${notWakeNote("text")} ORDER BY created_at DESC LIMIT 100`, ...memoryScopeArgs)
       .map((row) => ({ key: row.text.slice(0, 80), category: "episodic", value: row.text,
         id: row.id, deletable: Boolean(actorId && row.user_id === actorId), confidence: row.importance,
         updated_at: row.created_at, source: "memory-os" as const }));

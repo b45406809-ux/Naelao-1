@@ -67,6 +67,19 @@ describe("GET /memory surfaces what the agent actually records", () => {
     expect(values.some((v: string) => v.includes("recorded the premium tier"))).toBe(true);
   });
 
+  it("leaves out notes a background wake-up saved from its own instructions", async () => {
+    const { doInstance, storage } = makeDO();
+    await getMemory(doInstance);
+    seedMemoryOs(storage);
+    for (const [id, text] of [
+      ["w1", "Goal: Since your last wake-up:\n- 8 of 97 runs failed\nOutcome: looked"],
+      ["w2", "Goal: \nThis is a recurring background session, not a live owner chat.\nOutcome: idle"],
+    ]) storage.sql.exec(`INSERT INTO episodic_log (id, text, importance, created_at) VALUES (?,?,0.3,3000)`, id, text);
+
+    const body = await getMemory(doInstance, "episodic");
+    expect(body.entries.map((e: { id: string }) => e.id)).toEqual(["e1"]);
+  });
+
   it("tags each entry with where it came from, so the two stores stay distinguishable", async () => {
     const { doInstance, storage } = makeDO();
     await getMemory(doInstance);
