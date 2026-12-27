@@ -1,0 +1,28 @@
+{
+  "name": "Run by Agents",
+  "tagline": "Everyday work that AI agents already do, written up so you can do it too.",
+  "baseUrl": "https://agentusecases.naelao.com",
+  "publisher": {
+    "name": "Naelao",
+    "url": "https://naelao.com",
+    "sameAs": ["https://whop.com/naelao-6f94"]
+  },
+  "store": "https://whop.com/naelao-6f94",
+  "newsletter": {
+    "formAction": "",
+    "emailField": "email_address",
+    "provider": ""
+  },
+  "categories": {
+    "Agency": "Services one person sells to businesses, with agents doing most of the delivery.",
+    "Marketing": "Finding buyers, writing posts and running campaigns with agents.",
+    "Sales": "Prospecting, outreach and follow-up handled by agents.",
+    "Creative": "Images, video and copy made by agents for real clients.",
+    "Product": "Digital products that agents research, write and package.",
+    "Operations": "Admin, bookkeeping, scheduling and the jobs that keep a business running.",
+    "Support": "Answering customers and booking appointments around the clock.",
+    "Research": "Agents that gather, compare and summarise information.",
+    "Coding": "Agents that write, test and ship software.",
+    "Personal": "Everyday life: travel, money, health admin and home."
+  }
+}
