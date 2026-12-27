@@ -827,7 +827,7 @@ export class ScriptToolSurface {
       if (visibleSkills.length + instructions.length >= 48) break;
     }
     // First, so the length limit below never cuts off the owner's own instructions.
-    if (instructions.length) rows.push(`The Space's own instructions. Before answering a task one of these covers, run \`skill read <name>\` and follow it: ${instructions.join("; ")}.`);
+    if (instructions.length) rows.push(`The Space's own instructions. Before answering a task one of these covers, open it first (Read the path \`skill://<name>\`) and follow it: ${instructions.join("; ")}.`);
     if (visibleSkills.length) rows.push(`Available learned skills: ${visibleSkills.map(name => `\`${name}\``).join(", ")}.`);
     const builtins = BUILTIN_PLATFORM_SKILLS.filter(skill => this.defaultSkills.has(skill.name) &&
       ((this.plannerScope && skill.role_target === "PLANNER_ORCHESTRATION") || (!this.plannerScope && skill.role_target === "WORKER_EXECUTION")));
@@ -1490,7 +1490,14 @@ export class ScriptToolSurface {
         }
         return asResult(true, { files: results });
       }
-      const path = workspaceRelative(args["path"] ?? args["file_path"] ?? args["filePath"] ?? args["file"] ?? many[0]);
+      const asked = args["path"] ?? args["file_path"] ?? args["filePath"] ?? args["file"] ?? many[0];
+      // A model without a shell opens a skill as if it were a file. A real file of that name still reads.
+      const skill = typeof asked === "string" ? /^(?:skill:\/\/|\/?skills\/)([A-Za-z0-9_.-]+?)(?:\/SKILL\.md|\.md)?\/?$/.exec(asked.trim())?.[1] : undefined;
+      if (skill) {
+        const opened = await this.runSkillCommand("skill.read", { name: skill, args: [] });
+        if (opened.ok) return asResult(true, opened.output);
+      }
+      const path = workspaceRelative(asked);
       if (!path) return asResult(false, null, "path is required, for example {\"path\": \"summary.json\"}");
       const query = typeof args["query"] === "string" ? args["query"].trim() : "";
       const spilled = path.replaceAll("\\", "/").startsWith("/.avos/tmp/tool_out_");

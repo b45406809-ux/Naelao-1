@@ -132,9 +132,14 @@ describe("role-targeted skill discovery", () => {
       description: "How to answer a customer asking for their money back.", domain: "imported", requires_tier: 1,
       manual_markdown: "# Refunds\n\nOffer a replacement first.", tags: ["space-instructions"],
     } });
-    for (const surface of [new ScriptToolSurface(env, [], { plannerScope: "space" }), new ScriptToolSurface(env, [])]) {
+    const planner = new ScriptToolSurface(env, [], { plannerScope: "space" });
+    for (const surface of [planner, new ScriptToolSurface(env, [])]) {
       expect(await surface.activeCatalog()).toContain("`refund-replies` (How to answer a customer asking for their money back.)");
       await expect(surface.run("Bash", { commands: "skill read refund-replies" })).resolves.toMatchObject({ ok: true, output: { content: expect.stringContaining("Offer a replacement first.") } });
+      // The ways a model without a shell tried to open it on staging.
+      if (surface === planner) for (const path of ["skill://refund-replies", "skills/refund-replies"]) {
+        await expect(surface.run("Read", { path })).resolves.toMatchObject({ ok: true, output: { content: expect.stringContaining("Offer a replacement first.") } });
+      }
     }
   });
 });
