@@ -1016,6 +1016,8 @@ export interface PlanState {
 
 /** Everything the engine needs from the host (NaelaoAgentDO) to operate. */
 export interface ScriptEngineEnv {
+  /** The chat this run answers, when there is one: what the bot writes can point back to it. */
+  sourceChatId?: string;
   /** Pinned socket factory for shell curl (D14-04). Absent means shell curl fails closed. */
   egressConnector?: import("@naelao/security").SocketConnector;
   /** D14.M1.4: the Space's typed spending and messaging limits, checked before approval. */

@@ -1251,6 +1251,7 @@ function CronChanges({ spaceId, job, session }: { spaceId: string; job: Schedule
         <div key={change.id} style={{ fontSize: 10.5, overflowWrap: "anywhere" }}>
           <div style={{ fontWeight: 500 }}>{change.title}</div>
           {change.changes.map((line) => <div key={line} style={{ color: "var(--text3)" }}>{line}</div>)}
+          {change.chatId ? <a href={"/sessions/" + encodeURIComponent(change.chatId)} style={{ textDecoration: "underline" }}>Open the chat it came from</a> : null}
         </div>
       ))}
     </div>

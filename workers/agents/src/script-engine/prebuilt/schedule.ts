@@ -38,6 +38,7 @@ async function spacesCall(
         // Spaces holds a bot's writes to the bot rules: a capacity, and loosening waits for the owner.
         "x-naelao-schedule-author": "bot",
         ...(ctx.env.runId ? { "x-naelao-source-message-id": ctx.env.runId } : {}),
+        ...(ctx.env.sourceChatId ? { "x-naelao-source-chat-id": ctx.env.sourceChatId } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     }), ctx.env.platformSecret ?? "")

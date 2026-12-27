@@ -8828,6 +8828,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       };
     }
     engineEnv.runId = runId;
+    if (sessionId) engineEnv.sourceChatId = sessionId;
     const runStartedIso = new Date().toISOString();
     // D07.P15.d.1: this session's row on the project (or bot) activity board. Best-effort, never awaited by the run.
     const boardOptions: BoardWriteOptions | null = !continuation && !isSubAgent && !sharedRun && sessionId && this.env.SPACES_WORKER && tenantId

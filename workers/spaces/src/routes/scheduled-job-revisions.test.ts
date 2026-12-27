@@ -288,3 +288,18 @@ describe("outgoing message limits (D09.8.10)", () => {
     expect(storedRules(h, row(h, id).active_revision_id)).toBe(rules);
   });
 });
+
+describe("where a bot's change came from (D09.M7.2)", () => {
+  it("keeps the chat with the revision, and ignores a malformed one", async () => {
+    const h = harness();
+    const bot = async (chat: string) => {
+      const response = await spacesWorker.fetch(new Request("https://spaces.test/spaces/space-1/scheduled-jobs", { method: "POST", headers: {
+        "content-type": "application/json", "x-naelao-tenant-id": "tenant-1", "x-naelao-user-id": "bot-owner",
+        "x-naelao-internal-token": await mintInternalToken(secret, "tenant-1"), "x-naelao-schedule-author": "bot", "x-naelao-source-chat-id": chat,
+      }, body: JSON.stringify({ name: "n", cron_expression: "0 9 * * *", goal: "g", project_id: "project-1" }) }), h.env as never, execCtx);
+      return { status: response.status, chats: h.db.db.prepare("SELECT source_chat_id FROM scheduled_job_revisions").all() };
+    };
+    expect(await bot("chat-1")).toEqual({ status: 201, chats: [{ source_chat_id: "chat-1" }] });
+    expect((await bot("../etc")).chats).toContainEqual({ source_chat_id: null });
+  });
+});

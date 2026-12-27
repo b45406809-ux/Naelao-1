@@ -678,10 +678,11 @@ registerInternalReconcileRoutes(app);
 const BOT_SCHEDULE_CAPACITY = 10;
 
 /** Set only by the bot's schedule tool. Claiming it from outside only makes the rules stricter. */
-function scheduleBotAuthor(c: { req: { header: (h: string) => string | undefined } }): { sourceMessageId: string | null } | undefined {
+function scheduleBotAuthor(c: { req: { header: (h: string) => string | undefined } }): { sourceMessageId: string | null; sourceChatId: string | null } | undefined {
   if (c.req.header("x-naelao-schedule-author") !== "bot") return undefined;
   const source = c.req.header("x-naelao-source-message-id") ?? "";
-  return { sourceMessageId: source && source.length <= 128 ? source : null };
+  const chat = c.req.header("x-naelao-source-chat-id") ?? "";
+  return { sourceMessageId: source && source.length <= 128 ? source : null, sourceChatId: /^[A-Za-z0-9_-]{1,128}$/.test(chat) ? chat : null };
 }
 
 function getCallerIdentity(c: { req: { header: (h: string) => string | undefined } }) {

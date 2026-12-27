@@ -3,7 +3,7 @@ import type { ScheduledJobRevision } from "./api";
 const AUTHORS: Record<string, string> = { bot: "The bot, asked in a chat", owner: "The bot owner", space_admin: "A Space admin", template: "A template", system: "Naelao" };
 const STATES: Record<string, string> = { active: "in use", pending_confirmation: "waiting for approval", superseded: "replaced", rejected: "rejected" };
 
-export interface RevisionChange { id: string; title: string; changes: string[] }
+export interface RevisionChange { id: string; title: string; changes: string[]; chatId: string | null }
 
 /** One line per revision, newest first, saying what differs from the one before it. */
 export function revisionChanges(revisions: ScheduledJobRevision[]): RevisionChange[] {
@@ -20,6 +20,6 @@ export function revisionChanges(revisions: ScheduledJobRevision[]): RevisionChan
       if (changes.length === 0) changes.push("Limits or permissions changed");
     }
     const state = STATES[revision.state] ?? revision.state;
-    return { id: revision.id, title: `${AUTHORS[revision.author_kind] ?? revision.author_kind} · ${state}`, changes };
+    return { id: revision.id, title: `${AUTHORS[revision.author_kind] ?? revision.author_kind} · ${state}`, changes, chatId: revision.source_chat_id };
   });
 }

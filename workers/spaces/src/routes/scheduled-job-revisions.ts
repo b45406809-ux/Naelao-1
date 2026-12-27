@@ -196,7 +196,7 @@ export interface InitialRevisionInput {
   /** Who made the job: a Space owner or admin (true) or a bot owner (false). */
   creatorIsManager: boolean;
   /** Set when the bot's schedule tool wrote it: the run that asked, for the history. */
-  bot?: { sourceMessageId: string | null };
+  bot?: { sourceMessageId: string | null; sourceChatId?: string | null };
   actorUserId: string | null;
   cron: string;
   tz: string;
@@ -217,8 +217,8 @@ export async function recordInitialScheduledJobRevision(db: Db, input: InitialRe
     db.prepare(
       `INSERT INTO scheduled_job_revisions (id, job_id, revision_no, parent_revision_id, author_kind, author_user_id,
          source_message_id, source_chat_id, schedule_json, rules_json, instruction_text, direction, state, created_at, decided_at, decided_by)
-       VALUES (?, ?, 1, NULL, ?, ?, ?, NULL, ?, ?, ?, 'initial', 'active', ?, ?, ?)`,
-    ).bind(revisionId, input.jobId, input.bot ? "bot" : input.creatorIsManager ? "space_admin" : "owner", input.actorUserId || null, input.bot?.sourceMessageId ?? null,
+       VALUES (?, ?, 1, NULL, ?, ?, ?, ?, ?, ?, ?, 'initial', 'active', ?, ?, ?)`,
+    ).bind(revisionId, input.jobId, input.bot ? "bot" : input.creatorIsManager ? "space_admin" : "owner", input.actorUserId || null, input.bot?.sourceMessageId ?? null, input.bot?.sourceChatId ?? null,
       JSON.stringify({ cron: input.cron, tz: input.tz }), JSON.stringify(input.rules), input.goal,
       input.nowMs, input.nowMs, input.actorUserId || null),
     db.prepare("UPDATE scheduled_jobs SET active_revision_id = ? WHERE id = ?").bind(revisionId, input.jobId),
@@ -234,7 +234,7 @@ export interface ScheduledJobEditInput {
   caller: ScheduledJobCaller;
   body: Record<string, unknown> | null;
   /** The bot's schedule tool made this edit: anything that loosens waits for the bot owner (D09.M7.1). */
-  bot?: { sourceMessageId: string | null };
+  bot?: { sourceMessageId: string | null; sourceChatId?: string | null };
 }
 
 /** Outgoing-message limits as a person writes them: addresses go in, only their hashes are stored (D09.M5.3). */
@@ -317,9 +317,9 @@ export async function applyScheduledJobEdit(db: Db, input: ScheduledJobEditInput
   const next = revisionNo?.next ?? 2;
   const insertSql = `INSERT INTO scheduled_job_revisions (id, job_id, revision_no, parent_revision_id, author_kind, author_user_id,
       source_message_id, source_chat_id, schedule_json, rules_json, instruction_text, direction, state, created_at, decided_at, decided_by)
-    SELECT ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM scheduled_jobs WHERE id = ? AND active_revision_id IS ? AND pending_revision_id IS ?)`;
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM scheduled_jobs WHERE id = ? AND active_revision_id IS ? AND pending_revision_id IS ?)`;
   const insertArgs = (state: "active" | "pending_confirmation") => [
-    revisionId, job.id, next, active.id, authorKind, caller.userId || null, input.bot?.sourceMessageId ?? null, JSON.stringify(newSchedule),
+    revisionId, job.id, next, active.id, authorKind, caller.userId || null, input.bot?.sourceMessageId ?? null, input.bot?.sourceChatId ?? null, JSON.stringify(newSchedule),
     JSON.stringify(newRules), goal, direction, state, now, state === "active" ? now : null,
     state === "active" ? (caller.userId || null) : null,
     job.id, active.id, job.pending_revision_id,

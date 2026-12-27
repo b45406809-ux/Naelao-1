@@ -9,7 +9,7 @@ describe("schedule revision history", () => {
   it("says what each revision changed, newest first", () => {
     const [newest, first] = revisionChanges([
       { ...base, id: "2", revision_no: 2, author_kind: "bot", state: "active", cron_expression: "0 9 * * 2", tz: "Europe/Lisbon" }, base]);
-    expect(newest).toEqual({ id: "2", title: "The bot, asked in a chat · in use",
+    expect(newest).toEqual({ id: "2", title: "The bot, asked in a chat · in use", chatId: null,
       changes: ["Schedule: 0 9 * * 1 → 0 9 * * 2", "Time zone: UTC → Europe/Lisbon"] });
     expect(first!.changes).toEqual(["Created", "Schedule: 0 9 * * 1 (UTC)"]);
   });
