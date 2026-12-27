@@ -8,7 +8,9 @@ export type ScrubbedBlueprint = Record<string, unknown> & {
 };
 
 const EMAIL = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
-const PHONE = /(?<![\w])(?:\+?\d[\d ().-]{7,}\d)(?![\w])/g;
+const PHONE = /(?<![\w])(?:\+?\d[\d ().-]{7,}\d)(?![\w])/;
+// The digits in the middle of an id can look like a phone number, so whole ids are matched first and kept.
+const ID_OR_PHONE = new RegExp(`\\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\\b|(${PHONE.source})`, "gi");
 const PRIVATE_KEY =
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g;
 const PROVIDER_SECRETS: Array<[RegExp, string, string]> = [
@@ -82,7 +84,7 @@ export function sanitizeAndScrubBlueprint(
       }
       text = text
         .replace(EMAIL, "{{CUSTOMER_EMAIL}}")
-        .replace(PHONE, "{{PHONE_NUMBER}}");
+        .replace(ID_OR_PHONE, (match, phone?: string) => (phone ? "{{PHONE_NUMBER}}" : match));
       return text;
     }
     if (Array.isArray(value) || (value && typeof value === "object")) {

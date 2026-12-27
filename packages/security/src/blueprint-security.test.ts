@@ -21,6 +21,12 @@ describe("blueprint scrubber", () => {
     expect(serialized).toContain("{{CUSTOMER_EMAIL}}");
     expect(result.requiredCredentials.map((item) => item.name)).toEqual(expect.arrayContaining(["STRIPE_API_KEY", "GITHUB_ACCESS_TOKEN", "WEBHOOK_SECRET", "SLACK_BOT_TOKEN", "CRM_TOKEN"]));
   });
+  it("keeps ids whose digits look like a phone number, and still removes real numbers beside them", () => {
+    const id = "22aa5a45-a85d-4125-8830-fbd2744d8256";
+    const result = sanitizeAndScrubBlueprint({ ...blueprint({ systemPrompt: `Project ${id}, call 415-555-1212.` }), id });
+    expect(result["id"]).toBe(id);
+    expect(JSON.stringify(result)).toContain(`Project ${id}, call {{PHONE_NUMBER}}.`);
+  });
 });
 
 describe("blueprint security gate", () => {

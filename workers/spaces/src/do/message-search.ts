@@ -11,6 +11,26 @@ const ASKING = new Set(("a an and are as at be been but by can could did do does
 const BESIDE = 0.5;
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
+const EXCERPT = 1_000;
+/** The part of a long message that holds the most of the words asked for, not just its beginning. */
+export function excerptFor(content: string, words: string[]): string {
+  if (content.length <= EXCERPT) return content;
+  const lower = content.toLowerCase();
+  // A word's first letters, so "invoices" also marks "invoice".
+  const hits = words.flatMap((word) => {
+    const stem = word.length > 5 ? word.slice(0, -2) : word, at: Array<{ at: number; word: string }> = [];
+    for (let i = lower.indexOf(stem); i >= 0 && at.length < 50; i = lower.indexOf(stem, i + stem.length)) at.push({ at: i, word });
+    return at;
+  }).sort((a, b) => a.at - b.at);
+  let start = 0, best = 0;
+  for (const hit of hits) {
+    const from = Math.max(0, hit.at - EXCERPT / 4);
+    const inside = new Set(hits.filter((other) => other.at >= from && other.at < from + EXCERPT).map((other) => other.word)).size;
+    if (inside > best) { best = inside; start = from; }
+  }
+  return `${start ? "…" : ""}${content.slice(start, start + EXCERPT)}${start + EXCERPT < content.length ? "…" : ""}`;
+}
+
 export function searchMessages(sql: Sql, sessionId: string, userId: string, query: string, limit: number) {
   const all = [...new Set(query.normalize("NFKC").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((word) => [...word].length > 1))].slice(0, 24);
   const asked = all.filter((word) => !ASKING.has(word)), words = asked.length ? asked : all;
@@ -30,21 +50,22 @@ export function searchMessages(sql: Sql, sessionId: string, userId: string, quer
       thread.project_id, sessionId)) sessions.add(row.session_id);
   }
   const ids = JSON.stringify([...sessions]);
-  const columns = "m.id AS message_id, m.session_id, m.role, m.created_at, substr(m.content, 1, 600) AS content";
+  const columns = "m.id AS message_id, m.session_id, m.role, m.created_at, substr(m.content, 1, 20000) AS content";
   const inScope = "m.session_id IN (SELECT value FROM json_each(?)) AND m.role IN ('user','assistant')";
   // ponytail: the word index keeps runs of Chinese or Japanese as one token, so those are matched as text.
-  if (CJK.test(query)) return queryAll<Record<string, unknown>>(sql, `SELECT ${columns} FROM messages m WHERE ${inScope} AND instr(m.content, ?) > 0 ORDER BY m.created_at DESC LIMIT ?`,
-      ids, query.trim(), limit);
+  const cut = (rows: Record<string, unknown>[]) => rows.map((row) => ({ ...row, content: excerptFor(String(row["content"] ?? ""), CJK.test(query) ? [query.trim().toLowerCase()] : words) }));
+  if (CJK.test(query)) return cut(queryAll<Record<string, unknown>>(sql, `SELECT ${columns} FROM messages m WHERE ${inScope} AND instr(m.content, ?) > 0 ORDER BY m.created_at DESC LIMIT ?`,
+      ids, query.trim(), limit));
   const hits = queryAll<{ rowid: number; score: number }>(sql, `SELECT m.rowid AS rowid, -bm25(message_words) AS score
     FROM message_words f JOIN messages m ON m.rowid = f.rowid WHERE message_words MATCH ? AND ${inScope} ORDER BY bm25(message_words), m.created_at DESC LIMIT 100`,
     words.map((word) => `"${word}"`).join(" OR "), ids);
   if (!hits.length) return [];
   // An answer often shares no word with the question it follows, so each match also counts, in part, for the messages beside it.
-  return queryAll<Record<string, unknown>>(sql, `WITH hit AS (SELECT json_extract(value,'$.rowid') AS id, json_extract(value,'$.score') AS score FROM json_each(?)),
+  return cut(queryAll<Record<string, unknown>>(sql, `WITH hit AS (SELECT json_extract(value,'$.rowid') AS id, json_extract(value,'$.score') AS score FROM json_each(?)),
       ranked AS (SELECT m.rowid AS id, m.session_id FROM messages m WHERE m.session_id IN (SELECT DISTINCT session_id FROM messages WHERE rowid IN (SELECT id FROM hit)) AND m.role IN ('user','assistant')),
       placed AS (SELECT id, LAG(id) OVER w AS before, LEAD(id) OVER w AS after FROM ranked WINDOW w AS (PARTITION BY session_id ORDER BY id)),
       scored AS (SELECT p.id, COALESCE(h.score,0) + ${BESIDE} * (COALESCE(b.score,0) + COALESCE(a.score,0)) AS score
         FROM placed p LEFT JOIN hit h ON h.id = p.id LEFT JOIN hit b ON b.id = p.before LEFT JOIN hit a ON a.id = p.after)
     SELECT ${columns} FROM scored s JOIN messages m ON m.rowid = s.id WHERE s.score > 0 ORDER BY s.score DESC, m.created_at DESC LIMIT ?`,
-    JSON.stringify(hits), limit);
+    JSON.stringify(hits), limit));
 }

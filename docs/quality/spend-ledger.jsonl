@@ -317,3 +317,5 @@
 {"type": "settlement", "id": "w4-npb3-2026-12-27", "date": "2026-12-27T06:20:00Z", "actual_usd": 0.005, "note": "5,307 input and 5,301 output tokens"}
 {"type": "note", "date": "2026-12-27T06:20:00Z", "note": "OpenRouter key reports 3.4165 used of the 4.00 cap, 0.0964 of it today: earlier estimates for today were too high"}
 {"type": "reservation", "id": "w4-memory-qa-2026-12-27", "date": "2026-12-27T06:25:00Z", "max_usd": 0.3, "note": "NMB-1 QA (200) and NMB-2 QA (100): answer and judge, GLM 5.3 Flash"}
+{"type": "reservation", "id": "w4-embeddings-2026-12-27", "date": "2026-12-27T07:00:00Z", "max_usd": 0.05, "note": "D05.8.19 multilingual embedding comparison, 3 models at 0.01 per million tokens"}
+{"type": "settlement", "id": "w4-memory-qa-2026-12-27", "date": "2026-12-27T07:20:00Z", "actual_usd": 0.038, "note": "three runs: 0.0125, 0.0109, 0.0146"}

@@ -231,6 +231,8 @@ Open: D23.M2.1 waitlist form with Turnstile (CTA is still `mailto:`), privacy an
 
 ### 2026-12-16 — W1–W9 — lane batch 2 checkpoint (ends `fe5b93c51`)
 Committed this batch: D13/D16 (`051285894`), D05/D07/D09/D12/D12b (`218599936`), D03/D04 server side (`f621e5066`), D21 release engineering (`e0a7b0081`), D21-02/03 workflow edit (`fe5b93c51`), D22/D23 (`883325ee1`), D24-06 (`faecede23`), realtime v2 token (`c21394891`), schema manifest entries 0347–0353 with a drift guard test (`7e9f917b0`). The staging deploy had been failing closed on "migration absent from manifest" since 0347; fixed.
+Outside changes seen (2026-12-27): `9a0a5d271` Run by Agents public site and Pages workflow (`sales/run-by-agents/`); unrelated to W4, merged unchanged.
+
 Outside changes seen: `32e8bef72` naelao.com company-factory page, `9884e3cd3` queue note on a naelao.com production deploy and DNS blocker (merged `48debd76b`); my D23 site tests and lint pass against it.
 Rulings: VAD noise floor trusted only after 500 ms of audio (a call may open with speech; constant hum from t=0 is not filtered); memory-os fake SQL gained no-op handlers for the new columns/FTS; D12.8.1 returns 503 so providers retry (cost: a message the DO already consumed can be re-delivered until D12.8.3 dedupe lands); `private-host` check shared in `@naelao/security` is now the stricter email-worker rule.
 Held back (red T0, no fix yet): `tests/unit/d21-router-index.test.ts` (request-id regex, bidi path), `tests/unit/d21-provisioner-queue.test.ts` (parallelism 4), `infra/scripts/test_d21_wrangler_env.py` (compat date bump on 17 workers, router `workers_dev`). Left untracked.

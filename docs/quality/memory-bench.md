@@ -93,7 +93,7 @@ no spend. Recall is the share of evidence messages returned.
 **Target 0.85 is not met.** Each step helped conversations 1-5 and 6-10 alike (0.689 and 0.656 now), so it is not
 fitted to one half; the weight 0.5 was the best of 0, 0.2, 0.35 and 0.5 on all ten, so it is lightly tuned.
 Questions needing several messages stay weak. Closing the gap needs meaning-based search over messages.
-LoCoMo-QA (a model answering and judging) and the mem0 comparison were not run: about 400 paid calls.
+The mem0 comparison was not run. The answering half is below.
 
 ## NMB-2 LongMemEval-S, retrieval only, 2026-12-27
 
@@ -111,4 +111,38 @@ left out. Same chat search as above, with nothing tuned on this set. No model, n
 | Several chats | 121 | 0.688 | 0.832 | 0.591 |
 | Preferences | 30 | 0.633 | 0.767 | 0.606 |
 
-This is not the spec's accuracy target (0.70 overall), which needs a model to answer: 100 to 500 paid calls, not run.
+This is not the spec's accuracy target, which needs a model to answer: see below.
+
+## NMB-1 and NMB-2, answers, 2026-12-27
+
+`scripts/memory-qa-bench.mjs`: GLM 5.3 Flash answers from what the chat search above returned, then GLM 5.3 Flash
+judges the answer against the dataset's. Cost $0.038 for three runs. One run each.
+
+| Set | Questions | Right | Target |
+|---|---|---|---|
+| LoCoMo | 200 | **0.640** | |
+| LongMemEval-S, first run | 99 | 0.545 | 0.70 |
+| LongMemEval-S, after the excerpt change (now in use) | 99 | **0.616** | 0.70 |
+
+**The overall target is not met.** LongMemEval by type, first run then now:
+
+| Type | n | First | Now | Target |
+|---|---|---|---|---|
+| One chat, said by the person | 13 | 12 | 13 | |
+| One chat, said by the assistant | 11 | 5 | 10 | |
+| Changed facts | 14 | 11 | 11 | 0.85 (0.786 now) |
+| Never said (should decline) | 6 | 5 | 5 | 0.85 (0.833 now) |
+| Time | 25 | 13 | 13 | |
+| Several chats | 24 | 6 | 7 | |
+| Preferences | 6 | 2 | 2 | |
+
+The excerpt change: search used to return the first 600 characters of a message, which cut the answer out of long
+replies. It now returns the 1,000 characters holding the most of the words asked for.
+
+Limits:
+- The excerpt change was made after reading the first run and measured on the same 99 questions, so 0.616 is not an
+  untouched-set result. LoCoMo was not rerun after it.
+- The groups are small (6 to 25), and one run does not show run-to-run variation.
+- The same model answers and judges, and nobody checked the judge by hand. These figures are not comparable with
+  published ones that use a stronger model.
+- This tests chat search plus one answer. The live bot can also search again and use saved facts.

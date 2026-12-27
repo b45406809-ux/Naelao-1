@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyMigrations, type SqlStorage } from "@naelao/db";
 import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
-import { searchMessages } from "./message-search.js";
+import { excerptFor, searchMessages } from "./message-search.js";
 import { SpaceDO, SPACE_DO_MIGRATIONS } from "./SpaceDO.js";
 
 // D05.M4.5-6: word forms are found, and a search reaches only the chats the conversation may reach.
@@ -53,5 +53,14 @@ describe("searching a bot's chats", () => {
     const found = searchMessages(storage.sql as never, "s", "u", "who was the flour supplier", 5).map((row) => row["message_id"]);
     expect(found).toEqual(["ask", "answer"]);
     expect(searchMessages(storage.sql as never, "s", "u", "what did you do", 5).length).toBeGreaterThan(0);
+  });
+
+  it("returns the part of a long message that matches, not only its beginning", () => {
+    const long = `${"Here is some general advice. ".repeat(80)}The boiler code is 4471.${" And more advice.".repeat(80)}`;
+    const cut = excerptFor(long, ["boiler", "code"]);
+    expect(cut).toContain("The boiler code is 4471.");
+    expect(cut.length).toBeLessThanOrEqual(1_002);
+    expect(excerptFor("short", ["x"])).toBe("short");
+    expect(excerptFor(long, ["absent"]).startsWith("Here is some general advice.")).toBe(true);
   });
 });
