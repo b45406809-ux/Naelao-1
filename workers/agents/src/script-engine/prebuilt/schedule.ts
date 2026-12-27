@@ -35,12 +35,37 @@ async function spacesCall(
         "x-naelao-tenant-id": ctx.env.tenantId,
         "x-naelao-internal-token": token,
         ...(ctx.env.userId ? { "x-naelao-user-id": ctx.env.userId } : {}),
+        // Spaces holds a bot's writes to the bot rules: a capacity, and loosening waits for the owner.
+        "x-naelao-schedule-author": "bot",
+        ...(ctx.env.runId ? { "x-naelao-source-message-id": ctx.env.runId } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     }), ctx.env.platformSecret ?? "")
   );
   const json = await readBoundedResponseJson(resp, 2 * 1024 * 1024).catch(() => ({}));
   return { ok: resp.ok, status: resp.status, json };
+}
+
+function spacesError(res: { status: number; json: unknown }, what: string): string {
+  const body = res.json as { error_code?: string; message?: string } | null;
+  return body?.message ? `${what}: ${body.message}` : `${what}: HTTP ${res.status}`;
+}
+
+async function editSchedule(c: PrebuiltOpContext, what: string, id: unknown, change: Record<string, unknown>): Promise<unknown> {
+  if (!c.env.projectId) throw new Error(`schedule.${what} requires a project-scoped run`);
+  const jobId = String(id ?? "").trim();
+  if (!jobId) throw new Error(`schedule.${what} requires an id`);
+  // Only this bot's schedules: the Space route alone would edit any bot's.
+  const listed = await spacesCall(c, "GET", `/spaces/${c.env.spaceId}/scheduled-jobs?project_id=${encodeURIComponent(c.env.projectId)}`);
+  if (!listed.ok) return { ok: false, error: spacesError(listed, "failed to list schedules") };
+  const jobs = (listed.json as { scheduled_jobs?: Array<{ id: string }>; data?: Array<{ id: string }> } | Array<{ id: string }>);
+  const rows = Array.isArray(jobs) ? jobs : jobs.scheduled_jobs ?? jobs.data ?? [];
+  if (!rows.some((job) => job.id === jobId)) return { ok: false, error: `no schedule ${jobId} for this bot` };
+  const res = await spacesCall(c, "PATCH", `/spaces/${c.env.spaceId}/scheduled-jobs/${encodeURIComponent(jobId)}`, change);
+  if (!res.ok) return { ok: false, error: spacesError(res, `failed to ${what} schedule`) };
+  return res.status === 202
+    ? { ok: true, id: jobId, state: "pending_confirmation", note: "Not in force yet: the owner has to approve this change." }
+    : { ok: true, id: jobId };
 }
 
 function numArg(a: Record<string, unknown>, name: string): number | undefined {
@@ -75,8 +100,12 @@ export const schedule: PrebuiltScript = {
       "goal (string, REQUIRED — the follow-up instruction to run when you wake, e.g. \"check " +
       "whether the research sub-agent finished and summarize it\"). ONE of: delay_minutes " +
       "(number) / delay_hours (number) for a one-shot wake, OR cron (5-field string) for a " +
-      "recurring schedule. name (string, optional). Note: wakes fire on the platform's hourly " +
-      "heartbeat, so anything sooner than ~1 hour fires on the next heartbeat.",
+      "recurring schedule. name (string, optional). Note: a wake can take up to an hour past its " +
+      "time.",
+    "schedule.create": "goal (string, REQUIRED), cron (5-field string, REQUIRED, UTC), name (string, optional). A recurring schedule.",
+    "schedule.update": "id (string, REQUIRED). Any of goal, cron, name. A change that widens what the schedule does waits for the owner's approval.",
+    "schedule.pause": "id (string, REQUIRED).",
+    "schedule.resume": "id (string, REQUIRED). Only the owner can resume; this says so.",
     "schedule.list": "no parameters. Lists your scheduled wakes/jobs in this project (or space-wide).",
     "schedule.cancel": "id (string, REQUIRED — a job id from schedule.list).",
   },
@@ -113,7 +142,7 @@ export const schedule: PrebuiltScript = {
         project_id: c.env.projectId,
         ...(oneShot ? { params: { _one_shot: true } } : {}),
       });
-      if (!res.ok) return { ok: false, error: `failed to schedule wake: HTTP ${res.status}` };
+      if (!res.ok) return { ok: false, error: spacesError(res, "failed to schedule wake") };
       const created = res.json as { id?: string };
       return {
         ok: true,
@@ -125,6 +154,21 @@ export const schedule: PrebuiltScript = {
           : "Scheduled a recurring wake. Use schedule.cancel with the id when it's no longer needed.",
       };
     },
+    "schedule.create": async (a, c) => {
+      if (!String(a["cron"] ?? "").trim()) throw new Error("schedule.create requires a cron expression");
+      return schedule.operations["schedule.wake_me"]!({ goal: a["goal"], cron: a["cron"], name: a["name"] }, c);
+    },
+    "schedule.update": async (a, c) => {
+      const change = {
+        ...(typeof a["goal"] === "string" && a["goal"].trim() ? { goal: a["goal"].trim() } : {}),
+        ...(typeof a["cron"] === "string" && a["cron"].trim() ? { cron_expression: a["cron"].trim() } : {}),
+        ...(typeof a["name"] === "string" && a["name"].trim() ? { name: a["name"].trim() } : {}),
+      };
+      if (!Object.keys(change).length) throw new Error("schedule.update requires goal, cron or name");
+      return editSchedule(c, "update", a["id"], change);
+    },
+    "schedule.pause": async (a, c) => editSchedule(c, "pause", a["id"], { enabled: false }),
+    "schedule.resume": async (a, c) => editSchedule(c, "resume", a["id"], { enabled: true }),
     "schedule.list": async (_a, c) => {
       if (!c.env.projectId) throw new Error("schedule.list requires a project-scoped run");
       const qs = `?project_id=${encodeURIComponent(c.env.projectId)}`;

@@ -194,6 +194,8 @@ export interface InitialRevisionInput {
   ownerUserId: string | null;
   /** Who made the job: a Space owner or admin (true) or a bot owner (false). */
   creatorIsManager: boolean;
+  /** Set when the bot's schedule tool wrote it: the run that asked, for the history. */
+  bot?: { sourceMessageId: string | null };
   actorUserId: string | null;
   cron: string;
   tz: string;
@@ -214,8 +216,8 @@ export async function recordInitialScheduledJobRevision(db: Db, input: InitialRe
     db.prepare(
       `INSERT INTO scheduled_job_revisions (id, job_id, revision_no, parent_revision_id, author_kind, author_user_id,
          source_message_id, source_chat_id, schedule_json, rules_json, instruction_text, direction, state, created_at, decided_at, decided_by)
-       VALUES (?, ?, 1, NULL, ?, ?, NULL, NULL, ?, ?, ?, 'initial', 'active', ?, ?, ?)`,
-    ).bind(revisionId, input.jobId, input.creatorIsManager ? "space_admin" : "owner", input.actorUserId || null,
+       VALUES (?, ?, 1, NULL, ?, ?, ?, NULL, ?, ?, ?, 'initial', 'active', ?, ?, ?)`,
+    ).bind(revisionId, input.jobId, input.bot ? "bot" : input.creatorIsManager ? "space_admin" : "owner", input.actorUserId || null, input.bot?.sourceMessageId ?? null,
       JSON.stringify({ cron: input.cron, tz: input.tz }), JSON.stringify(input.rules), input.goal,
       input.nowMs, input.nowMs, input.actorUserId || null),
     db.prepare("UPDATE scheduled_jobs SET active_revision_id = ? WHERE id = ?").bind(revisionId, input.jobId),
@@ -230,6 +232,8 @@ export interface ScheduledJobEditInput {
   jobId: string;
   caller: ScheduledJobCaller;
   body: Record<string, unknown> | null;
+  /** The bot's schedule tool made this edit: anything that loosens waits for the bot owner (D09.M7.1). */
+  bot?: { sourceMessageId: string | null };
 }
 
 /** The one edit path for scheduled job rules (D09.M1.6). Creates a revision for every real change:
@@ -277,25 +281,25 @@ export async function applyScheduledJobEdit(db: Db, input: ScheduledJobEditInput
   const direction = compareRules(
     { rules: oldRules, firesPerDay: firesPerDay(oldSchedule.cron), instructionText: active.instruction_text ?? "" },
     { rules: newRules, firesPerDay: firesPerDay(cron), instructionText: goal ?? "" },
-    { authorIsOwner: isOwner },
+    { authorIsOwner: isOwner && !input.bot },
   );
   if (!DIRECTIONS.has(direction)) return outcome(409, "scheduled_job_rules_invalid", "Could not classify the change");
   const needsConfirmation = direction === "loosen" || direction === "mixed";
   // A Space admin may only tighten (D09.M1.6, decision 2); anything loosening needs the bot owner.
-  if (!isOwner && needsConfirmation) return outcome(403, "owner_confirmation_required", "Only the bot owner can loosen this schedule");
+  if (!isOwner && !input.bot && needsConfirmation) return outcome(403, "owner_confirmation_required", "Only the bot owner can loosen this schedule");
 
   const revisionId = crypto.randomUUID();
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
-  const authorKind = isOwner ? "owner" : "space_admin";
+  const authorKind = input.bot ? "bot" : isOwner ? "owner" : "space_admin";
   const revisionNo = await db.prepare("SELECT COALESCE(MAX(revision_no), 0) + 1 AS next FROM scheduled_job_revisions WHERE job_id = ?")
     .bind(job.id).first<{ next: number }>();
   const next = revisionNo?.next ?? 2;
   const insertSql = `INSERT INTO scheduled_job_revisions (id, job_id, revision_no, parent_revision_id, author_kind, author_user_id,
       source_message_id, source_chat_id, schedule_json, rules_json, instruction_text, direction, state, created_at, decided_at, decided_by)
-    SELECT ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM scheduled_jobs WHERE id = ? AND active_revision_id IS ? AND pending_revision_id IS ?)`;
+    SELECT ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM scheduled_jobs WHERE id = ? AND active_revision_id IS ? AND pending_revision_id IS ?)`;
   const insertArgs = (state: "active" | "pending_confirmation") => [
-    revisionId, job.id, next, active.id, authorKind, caller.userId || null, JSON.stringify(newSchedule),
+    revisionId, job.id, next, active.id, authorKind, caller.userId || null, input.bot?.sourceMessageId ?? null, JSON.stringify(newSchedule),
     JSON.stringify(newRules), goal, direction, state, now, state === "active" ? now : null,
     state === "active" ? (caller.userId || null) : null,
     job.id, active.id, job.pending_revision_id,

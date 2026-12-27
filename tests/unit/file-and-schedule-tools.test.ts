@@ -121,6 +121,21 @@ describe("cronForDelay (step 12)", () => {
   });
 });
 
+describe("schedule edits (D09.M7.1)", () => {
+  const listed = () => ({ data: [{ id: "mine" }], count: 1 });
+
+  it("edits only this bot's schedules and says when a change is waiting for approval", async () => {
+    const calls: Call[] = [];
+    const ctx = makeScheduleCtx(calls, (call) => (call.method === "GET" ? listed() : {}));
+    await expect(schedule.operations["schedule.pause"]!({ id: "theirs" }, ctx)).resolves.toMatchObject({ ok: false });
+    expect(calls.map((call) => call.method)).toEqual(["GET"]);
+    await expect(schedule.operations["schedule.update"]!({ id: "mine", cron: "0 8 * * *" }, ctx)).resolves.toEqual({ ok: true, id: "mine" });
+    expect(calls.at(-1)).toMatchObject({ method: "PATCH", body: { cron_expression: "0 8 * * *" } });
+    await expect(schedule.operations["schedule.update"]!({ id: "mine" }, ctx)).rejects.toThrow(/goal, cron or name/);
+    await expect(schedule.operations["schedule.create"]!({ goal: "post" }, ctx)).rejects.toThrow(/cron/);
+  });
+});
+
 describe("schedule.wake_me (step 12)", () => {
   it("creates a one-shot goal-based job addressed at the current agent/project", async () => {
     const calls: Call[] = [];

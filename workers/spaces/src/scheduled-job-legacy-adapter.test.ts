@@ -46,10 +46,11 @@ function harness() {
   return { db, env };
 }
 
-async function call(env: unknown, method: string, path: string, user: string, body?: unknown) {
+async function call(env: unknown, method: string, path: string, user: string, body?: unknown, extra: Record<string, string> = {}) {
   const headers: Record<string, string> = {
     "content-type": "application/json", "x-naelao-tenant-id": "tenant-1", "x-naelao-role": "product_end_user",
     "x-naelao-user-id": user, "x-naelao-internal-token": await mintInternalToken(secret, "tenant-1"),
+    ...extra,
   };
   return spacesWorker.fetch(new Request(`https://spaces.test${path}`, {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body),
@@ -136,5 +137,55 @@ describe("legacy scheduled-job routes are adapters over revisions (D09.8.6)", ()
     expect((await call(h.env, "PATCH", `${legacy}/${id}`, "space-admin", { name: "Renamed" })).status).toBe(200);
     expect(revisions(h, id)).toHaveLength(1);
     expect(job(h, id).name).toBe("Renamed");
+  });
+});
+
+// D09.M7.1: what changes when the bot's schedule tool is the one writing.
+describe("writes made by the bot's schedule tool", () => {
+  const bot = { "x-naelao-role": "", "x-naelao-schedule-author": "bot", "x-naelao-source-message-id": "run-7" };
+  // The tool sends no action grants or credit ceiling: only a Space admin may give those.
+  const botJob = { name: "Digest", cron_expression: "0 9 * * *", project_id: "project-1", goal: "Post the daily digest." };
+
+  it("records the bot and the run, and refuses the eleventh active schedule (T0-57)", async () => {
+    const h = harness();
+    for (let i = 0; i < 10; i++) {
+      const made = await call(h.env, "POST", legacy, "bot-owner", botJob, bot); expect([made.status, made.status === 201 ? "" : await made.text()]).toEqual([201, ""]);
+    }
+    const eleventh = await call(h.env, "POST", legacy, "bot-owner", botJob, bot);
+    expect(eleventh.status).toBe(409);
+    expect(await eleventh.json()).toMatchObject({ error_code: "schedule_capacity_reached" });
+    expect(h.db.db.prepare("SELECT DISTINCT author_kind, source_message_id FROM scheduled_job_revisions").all())
+      .toEqual([{ author_kind: "bot", source_message_id: "run-7" }]);
+    // A person is not held to the bot's capacity.
+    expect((await call(h.env, "POST", legacy, "space-admin", jobBody)).status).toBe(201);
+  });
+
+  it("holds a loosening for the owner even when the owner's own chat asked, and applies a tightening", async () => {
+    const h = harness();
+    const id = ((await (await call(h.env, "POST", legacy, "bot-owner", botJob, bot)).json()) as { id: string }).id;
+    h.db.db.prepare("UPDATE scheduled_jobs SET owner_user_id = 'bot-owner' WHERE id = ?").run(id);
+    const looser = await call(h.env, "PATCH", `${legacy}/${id}`, "bot-owner", { cron_expression: "* * * * *" }, bot);
+    expect(looser.status).toBe(202);
+    expect(job(h, id).cron_expression).toBe("0 9 * * *");
+    expect(revisions(h, id).at(-1)).toMatchObject({ state: "pending_confirmation", author_kind: "bot" });
+    expect((await call(h.env, "PATCH", `${legacy}/${id}`, "bot-owner", { cron_expression: "0 9 1 * *" }, bot)).status).toBe(200);
+    expect(job(h, id).cron_expression).toBe("0 9 1 * *");
+  });
+
+  it("lets the bot pause but never resume", async () => {
+    const h = harness();
+    const id = ((await (await call(h.env, "POST", legacy, "bot-owner", botJob, bot)).json()) as { id: string }).id;
+    h.db.db.prepare("UPDATE scheduled_jobs SET owner_user_id = 'bot-owner' WHERE id = ?").run(id);
+    expect((await call(h.env, "PATCH", `${legacy}/${id}`, "bot-owner", { enabled: false }, bot)).status).toBe(200);
+    expect((await call(h.env, "PATCH", `${legacy}/${id}`, "bot-owner", { enabled: true }, bot)).status).toBe(403);
+    expect(job(h, id).enabled).toBe(0);
+  });
+
+  it("acts for a Space admin, and refuses someone with no right to the schedule", async () => {
+    const h = harness();
+    const id = await createLegacyJob(h, "space-admin");
+    expect((await call(h.env, "PATCH", `${legacy}/${id}`, "stranger", { enabled: false }, bot)).status).toBe(403);
+    expect(job(h, id).enabled).toBe(1);
+    expect((await call(h.env, "PATCH", `${legacy}/${id}`, "space-admin", { enabled: false }, bot)).status).toBe(200);
   });
 });

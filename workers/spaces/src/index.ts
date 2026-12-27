@@ -671,6 +671,17 @@ registerChatRetentionRoutes(app);
 registerInternalReconcileRoutes(app);
 
 // Extract caller identity from headers (set by router worker after JWT validation)
+/** D09.M7.1: how many switched-on schedules one bot may have the schedule tool create. Ruling R-D09-8's
+ * free default, for every plan until plans carry a schedule capacity. */
+const BOT_SCHEDULE_CAPACITY = 10;
+
+/** Set only by the bot's schedule tool. Claiming it from outside only makes the rules stricter. */
+function scheduleBotAuthor(c: { req: { header: (h: string) => string | undefined } }): { sourceMessageId: string | null } | undefined {
+  if (c.req.header("x-naelao-schedule-author") !== "bot") return undefined;
+  const source = c.req.header("x-naelao-source-message-id") ?? "";
+  return { sourceMessageId: source && source.length <= 128 ? source : null };
+}
+
 function getCallerIdentity(c: { req: { header: (h: string) => string | undefined } }) {
   return {
     tenantId: c.req.header("x-naelao-tenant-id") ?? "",
@@ -10202,6 +10213,14 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
   const quietHoursError = validateScheduledQuietHours({ start: body.quiet_hours_start, end: body.quiet_hours_end, timeZone: body.quiet_hours_timezone ?? "UTC" });
   if (quietHoursError) return c.json({ error_code: "bad_request", message: quietHoursError }, 400);
 
+  const bot = scheduleBotAuthor(c);
+  if (bot) {
+    const active = await c.env.PLATFORM_DB.prepare("SELECT COUNT(*) AS n FROM scheduled_jobs WHERE space_id = ? AND tenant_id = ? AND project_id = ? AND enabled = 1")
+      .bind(spaceId, owned.tenantId, body.project_id).first<{ n: number }>();
+    if ((active?.n ?? 0) >= BOT_SCHEDULE_CAPACITY) return c.json({ error_code: "schedule_capacity_reached",
+      message: `This bot already has ${BOT_SCHEDULE_CAPACITY} active schedules. Cancel or pause one first.` }, 409);
+  }
+
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   // created_by_user_id (migration 0319) lets the creator start their own job by hand later.
@@ -10227,7 +10246,7 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
   });
   if (!initialRules.ok) return c.json({ error_code: "bad_request", message: initialRules.reason }, 400);
   const revisionId = await recordInitialScheduledJobRevision(c.env.PLATFORM_DB, {
-    jobId: id, ownerUserId: !creatorIsManager && identity.userId ? identity.userId : null, creatorIsManager,
+    jobId: id, ownerUserId: !creatorIsManager && identity.userId ? identity.userId : null, creatorIsManager, ...(bot ? { bot } : {}),
     actorUserId: identity.userId || null, cron: body.cron_expression, tz: "UTC", goal: body.goal ?? null,
     rules: initialRules.rules, enabled: body.enabled !== false, nowMs: Date.parse(now),
   });
@@ -10297,8 +10316,13 @@ app.patch("/spaces/:spaceId/scheduled-jobs/:jobId", async (c) => {
   if (!grantConfig || (grantConfig.approvedActions.length > 0 || grantConfig.maxRunCredits > 0) && !effectiveGoal)
     return c.json({ error_code: "scheduled_job_grant_config_invalid", message: "Explicit action grants and per-run ceilings require a goal-based job." }, 400);
   const identity = getCallerIdentity(c);
-  const callerRole = identity.role === "product_end_user" && identity.userId
+  const botAuthor = scheduleBotAuthor(c);
+  // The bot's tool names the person it acts for but sends no role, so their role is read here.
+  const callerRole = (identity.role === "product_end_user" || botAuthor) && identity.userId
     ? await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, identity.userId, owned.tenantId) : identity.role;
+  if (botAuthor && existing.owner_user_id !== identity.userId && callerRole !== "owner" && callerRole !== "admin") {
+    return c.json({ error_code: "scheduled_job_edit_forbidden", message: "Only the bot owner or a Space admin can change this schedule" }, 403);
+  }
   if (body.approved_actions !== undefined || body.max_run_credits !== undefined) {
     if (callerRole !== "owner" && callerRole !== "admin") return c.json({ error_code: "space_admin_required_for_scheduled_job_grants" }, 403);
   }
@@ -10311,7 +10335,7 @@ app.patch("/spaces/:spaceId/scheduled-jobs/:jobId", async (c) => {
 
   // Resuming a paused job adds runs, so it is a loosening: only the bot owner may do it (D09.M1.6).
   const callerIsBotOwner = existing.owner_user_id !== null && identity.userId !== "" && existing.owner_user_id === identity.userId;
-  if (body.enabled === true && existing.enabled === 0 && !callerIsBotOwner) {
+  if (body.enabled === true && existing.enabled === 0 && (!callerIsBotOwner || botAuthor)) {
     return c.json({ error_code: "owner_confirmation_required", message: "Only the bot owner can resume this schedule" }, 403);
   }
 
@@ -10330,7 +10354,7 @@ app.patch("/spaces/:spaceId/scheduled-jobs/:jobId", async (c) => {
   if (Object.keys(ruleBody).length > 0) {
     ruleOutcome = await applyScheduledJobEdit(c.env.PLATFORM_DB, {
       spaceId, tenantId: owned.tenantId, projectId: existing.project_id, jobId,
-      caller: { tenantId: owned.tenantId, userId: identity.userId ?? "", role: callerRole ?? "" }, body: ruleBody,
+      caller: { tenantId: owned.tenantId, userId: identity.userId ?? "", role: callerRole ?? "" }, body: ruleBody, ...(botAuthor ? { bot: botAuthor } : {}),
     });
     if (ruleOutcome.status >= 400) return c.json(ruleOutcome.body, ruleOutcome.status as 400 | 403 | 404 | 409);
   }
