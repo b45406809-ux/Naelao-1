@@ -75,7 +75,7 @@ const BOTS_SHOWN = 6;
 
 function Avatar({ id, name, avatarKey, tone }: { id: string; name: string; avatarKey?: string | null | undefined; tone?: LiveBotEntry["tone"] }) {
   return (
-    <span className="lp-avatar" style={{ width: 24, height: 24, background: "transparent" }}>
+    <span className="lp-avatar" aria-hidden="true" style={{ width: 24, height: 24, background: "transparent" }}>
       <LiveBotAvatar id={id} name={name} avatarKey={avatarKey} size={24} />
       {tone ? <span className={`lp-avatar-dot lp-dot-${tone}`} /> : null}
     </span>
@@ -188,17 +188,19 @@ export function LiveSidebar(props: LiveSidebarProps) {
               .filter(Boolean)
               .join(" ")}
             aria-current={props.activeKey === item.key ? "page" : undefined}
-            // The name starts with the words shown, badge included, so speech input can say what it sees.
-            aria-label={item.badge ? `${item.label} ${item.badge} waiting` : item.label}
+            // Expanded, the words shown are the name, so speech input can say what it sees. The
+            // icon rail shows none, so it needs one written out.
+            aria-label={collapsed ? (item.badge ? `${item.label}, ${item.badge} waiting` : item.label) : undefined}
             title={item.label}
             onClick={() => props.onNavigate(item.key)}
           >
             <LiveIcon name={item.icon} />
             <span className="lp-text">{item.label}</span>
             {item.badge ? (
-              <span className="lp-badge" aria-label={`${item.badge} waiting`}>
-                {item.badge}
-              </span>
+              <>
+                <span className="lp-badge">{item.badge}</span>
+                <span className="naelao-sr-only"> waiting</span>
+              </>
             ) : null}
           </button>
         ))}
@@ -236,7 +238,7 @@ export function LiveSidebar(props: LiveSidebarProps) {
                     className="lp-bot-row"
                     onClick={() => props.onOpenBot(bot.id)}
                     title={subtitle ? `${bot.name} · ${subtitle}` : bot.name}
-                    aria-label={subtitle ? `${bot.name} ${subtitle}` : bot.name}
+                    aria-label={collapsed ? (subtitle ? `${bot.name}, ${subtitle}` : bot.name) : undefined}
                   >
                     <Avatar id={bot.id} name={bot.name} avatarKey={bot.avatarKey} tone={bot.tone} />
                     <span className="lp-bot-text lp-text">
@@ -311,7 +313,7 @@ export function LiveSidebar(props: LiveSidebarProps) {
                 .join(" ")}
               onClick={() => props.onOpenGroup(group.threadId, group.botId)}
               title={group.name}
-              aria-label={`${group.name} ${group.meta ?? "Group"}`}
+              aria-label={collapsed ? `${group.name}, ${group.meta ?? "Group"}` : undefined}
             >
               <span className="lp-group-avatar">
                 {[
