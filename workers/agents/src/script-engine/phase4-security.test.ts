@@ -151,3 +151,15 @@ describe("declarative pipelines", () => {
     expect(result).toEqual({ ok: false, failures: [{ command: "pnpm test", error: "tests failed" }] });
   });
 });
+
+// D09 T3-5: customers, guests and public chats get no schedule operation, whatever a page they read says.
+describe("who may schedule", () => {
+  const schedules = (env: object, context: object = {}) => new ScriptToolSurface({ scriptsBucket: bucket, spaceId: "s", agentId: "a", tenantId: "t", ...env } as never, ["schedule"], context)
+    .availableOperations().filter((name) => name.startsWith("schedule."));
+  it("offers a viewer or a public chat none, and an owner chat all", () => {
+    expect(schedules({ effectiveRole: "viewer" })).toEqual([]);
+    expect(schedules({ effectiveRole: "viewer", groupMemberInvocationReadOnly: true })).toEqual([]);
+    expect(schedules({}, { roomType: "public_channel" })).toEqual([]);
+    expect(schedules({})).toEqual(expect.arrayContaining(["schedule.create", "schedule.wake_me", "schedule.list"]));
+  });
+});

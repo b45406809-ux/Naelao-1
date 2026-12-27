@@ -686,6 +686,8 @@ export class ScriptToolSurface {
       if (this.allowsProjectBoard(name)) return true;
       return GROUP_MEMBER_READ_ONLY_OPERATIONS.has(name) || (Boolean(this.env.groupGuestFileAccess) && (name === "Write" || (name === "Edit" && this.env.groupGuestFileAccess !== "shared_files_add_only")));
     }
+    // A schedule's goals are the owner's own instructions: a viewer may not read them.
+    if (name === "schedule.list") return false;
     if (isReadSafeOperation(name)) return true;
     if (this.env.groupGuestFileAccess === "shared_files_add_only") return name === "Write";
     if (this.env.groupGuestFileAccess === "edit_named_target") return ["Edit", "Write"].includes(name);
