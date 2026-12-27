@@ -9816,7 +9816,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // the job revision loaded for this run; a denied action is refused before its tool runs.
         ...(scheduledJobGrants ? { authorizeAction: async (name: string, params: Record<string, unknown>) => {
           const granted = scheduledJobActionDecision(scheduledJobGrants!, name);
-          return granted.allow && scheduledJobLimits ? scheduledJobLimits(name, params) : granted;
+          const decision = granted.allow && scheduledJobLimits ? await scheduledJobLimits(name, params) : granted;
+          // D09.M5.2: a refused action is recorded (the run goes on). Names and reason only, never the parameters.
+          if (!decision.allow) console.log(JSON.stringify({ event: "scheduled_action_refused", run_id: runId, action: name, reason: decision.reason ?? "action_denied" }));
+          return decision;
         } } : {}),
         ...(config.pipelines ? { pipeline: config.pipelines } : {}),
         // Check stop state per step for interactive runs, and revalidate the scheduled job or
