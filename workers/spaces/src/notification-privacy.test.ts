@@ -34,7 +34,7 @@ describe("notices about another member's bot", () => {
 describe("the Space's members", () => {
   it("reads them from the members table as it is migrated, for that Space and account only", async () => {
     const table = readFileSync(new URL("../../../infra/migrations/0021_space_members.sql", import.meta.url), "utf8").split("CREATE INDEX")[0]!;
-    const fake = createFakeD1([table, "ALTER TABLE space_members ADD COLUMN suspended_at TEXT"]);
+    const fake = createFakeD1([table]);
     for (const [id, space, tenant, user] of [["1", "s1", "t1", "owner"], ["2", "s1", "t2", "other-account"], ["3", "s2", "t1", "other-space"]]) {
       fake.db.prepare("INSERT INTO space_members (id, space_id, tenant_id, end_user_id) VALUES (?, ?, ?, ?)").run(id!, space!, tenant!, user!);
     }
