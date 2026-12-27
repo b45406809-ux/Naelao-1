@@ -160,6 +160,7 @@ function page({ path, title, description, body, jsonld = [], type = "website", n
 <link rel="canonical" href="${url(path)}">
 <meta property="og:type" content="${type}"><meta property="og:site_name" content="${esc(cfg.name)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${url(path)}">
 <meta name="twitter:card" content="summary">
+${cfg.verification?.google ? `<meta name="google-site-verification" content="${esc(cfg.verification.google)}">` : ""}${cfg.verification?.bing ? `<meta name="msvalidate.01" content="${esc(cfg.verification.bing)}">` : ""}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="alternate" type="application/rss+xml" title="${esc(cfg.name)}" href="/feed.xml">
 <link rel="alternate" type="application/feed+json" title="${esc(cfg.name)}" href="/feed.json">
@@ -191,7 +192,7 @@ function card(it) {
 function signupBlock() {
   const n = cfg.newsletter;
   const form = n.formAction
-    ? `<form action="${esc(n.formAction)}" method="post"><label class="skip" for="nl-email">Email</label><input id="nl-email" type="email" name="${esc(n.emailField)}" placeholder="you@business.com" required autocomplete="email"><button class="btn" type="submit">Get the daily email</button></form><p class="note">One email a day with the newest use cases. Unsubscribe in one click.</p>`
+    ? `<form action="${esc(n.formAction)}" method="post"><label class="skip" for="nl-email">Email</label><input id="nl-email" type="email" name="${esc(n.emailField)}" placeholder="you@business.com" required autocomplete="email"><button class="btn" type="submit">Get the daily email</button></form><p class="note">We send one email first so you can confirm. Then one email a day with the newest use cases. Unsubscribe in one click.</p>`
     : `<p class="note" style="margin-top:0">The daily email is being set up. Until then, follow new entries by <a href="/feed.xml">RSS</a>.</p>`;
   return `<div class="signup"><div><p class="label">Daily email</p><h2 style="margin-top:6px">New agent use cases, every morning</h2><p style="color:var(--muted);margin-top:8px">A short list of what people got AI agents to do yesterday, each with its source.</p></div><div>${form}</div></div>`;
 }
@@ -445,6 +446,16 @@ write(
     body: `<section class="band"><div class="wrap">${signupBlock()}</div></section>`,
   })
 );
+
+// Newsletter thank-you pages (not indexed)
+const noindex = (html) => html.replace(/<link rel="canonical"[^>]+>\n/, '<meta name="robots" content="noindex">\n');
+const nlNote = (title, desc, text) => {
+  const p = `/newsletter/${title}/`;
+  mkdirSync(join(out, p), { recursive: true });
+  writeFileSync(join(out, p, "index.html"), noindex(page({ path: p, nav: "news", title: desc, description: desc, body: `<section class="band"><div class="wrap"><h1>${esc(desc)}</h1><p class="lead">${text}</p></div></section>` })));
+};
+nlNote("thanks", "Check your email", `We just sent you one email. Open it and press the button to confirm your subscription. Meanwhile, <a href="/use-cases/">browse the use cases</a>.`);
+nlNote("confirmed", "You're subscribed", `Thanks for confirming. New use cases will come to your inbox. Meanwhile, <a href="/use-cases/">browse the use cases</a>.`);
 
 // 404
 writeFileSync(

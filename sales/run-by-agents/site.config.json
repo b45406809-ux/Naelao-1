@@ -5,13 +5,15 @@
   "publisher": {
     "name": "Naelao",
     "url": "https://naelao.com",
-    "sameAs": ["https://whop.com/naelao-6f94"]
+    "sameAs": [
+      "https://whop.com/naelao-6f94"
+    ]
   },
   "store": "https://whop.com/naelao-6f94",
   "newsletter": {
-    "formAction": "",
+    "formAction": "https://app.kit.com/forms/10391607/subscriptions",
     "emailField": "email_address",
-    "provider": ""
+    "provider": "Kit"
   },
   "categories": {
     "Agency": "Services one person sells to businesses, with agents doing most of the delivery.",
@@ -24,5 +26,9 @@
     "Research": "Agents that gather, compare and summarise information.",
     "Coding": "Agents that write, test and ship software.",
     "Personal": "Everyday life: travel, money, health admin and home."
+  },
+  "verification": {
+    "google": "iYXv6drejW7M6YNR2nFvKUgwtcnZDb_AMwH3RGgaqbM",
+    "bing": "41AFEF6709E11FFB4F42507FB473CA49"
   }
 }
