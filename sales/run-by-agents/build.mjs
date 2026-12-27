@@ -454,8 +454,8 @@ const nlNote = (title, desc, text) => {
   mkdirSync(join(out, p), { recursive: true });
   writeFileSync(join(out, p, "index.html"), noindex(page({ path: p, nav: "news", title: desc, description: desc, body: `<section class="band"><div class="wrap"><h1>${esc(desc)}</h1><p class="lead">${text}</p></div></section>` })));
 };
-nlNote("thanks", "Check your email", `We just sent you one email. Open it and press the button to confirm, and the daily email starts tomorrow morning. Meanwhile, <a href="/use-cases/">browse the use cases</a>.`);
-nlNote("confirmed", "You're subscribed", `Thanks for confirming. The first daily email arrives tomorrow morning. Meanwhile, <a href="/use-cases/">browse the use cases</a>.`);
+nlNote("thanks", "Check your email", `We just sent you one email. Open it and press the button to confirm your subscription. Meanwhile, <a href="/use-cases/">browse the use cases</a>.`);
+nlNote("confirmed", "You're subscribed", `Thanks for confirming. New use cases will come to your inbox. Meanwhile, <a href="/use-cases/">browse the use cases</a>.`);
 
 // 404
 writeFileSync(
