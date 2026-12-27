@@ -1014,6 +1014,47 @@ async function sendEmailNow(
 
 // ── Queue consumer ────────────────────────────────────────────────────────────
 
+interface DeferredNotification { type: "deferred_notify"; tenantId: string; deliverAfter: string; request: Record<string, unknown> }
+
+/** Queue messages are capped at 128 KB and at a 12 h delay; a longer wait is re-queued when it arrives. */
+const MAX_DEFERRED_BYTES = 100_000;
+const MAX_QUEUE_DELAY_SECONDS = 43_200;
+
+async function deferNotification(env: NotificationsEnv, tenantId: string, request: Record<string, unknown>, deliverAfter: string): Promise<boolean> {
+  if (!env.NOTIFICATIONS_QUEUE || JSON.stringify(request).length > MAX_DEFERRED_BYTES) return false;
+  const seconds = Math.ceil((Date.parse(deliverAfter) - Date.now()) / 1000);
+  try {
+    await env.NOTIFICATIONS_QUEUE.send({ type: "deferred_notify", tenantId, deliverAfter, request } satisfies DeferredNotification,
+      { delaySeconds: Math.min(Math.max(seconds, 0), MAX_QUEUE_DELAY_SECONDS) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function handleDeferredNotification(message: Message<DeferredNotification>, env: NotificationsEnv, deadLettered: boolean): Promise<void> {
+  const { tenantId, deliverAfter, request } = message.body;
+  if (deadLettered) { message.ack(); return; }
+  try {
+    if (Date.parse(deliverAfter) > Date.now() + 1000) {
+      if (!(await deferNotification(env, tenantId, request, deliverAfter))) throw new Error("defer_failed");
+      message.ack();
+      return;
+    }
+    // The gate runs again: a mute or a new quiet window set meanwhile is honoured.
+    const response = await app.fetch(new Request("http://notifications-worker/internal/notify", {
+      method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId }, body: JSON.stringify(request),
+    }), env);
+    await response.body?.cancel().catch(() => undefined);
+    // 503 means the outcome ledger could not be reached and nothing was sent.
+    if (response.status === 503) message.retry();
+    else message.ack();
+  } catch (error) {
+    console.error("[notifications/queue] deferred notification failed:", error instanceof Error ? error.message : "unknown");
+    message.retry();
+  }
+}
+
 /** D20.M2.2: one attempt at delivering an event to a subscriber's endpoint. */
 async function handleEventDelivery(message: Message<WebhookQueueMessage>, env: NotificationsEnv, deadLettered: boolean): Promise<void> {
   const body = message.body;
@@ -1056,6 +1097,10 @@ export async function queue(
   for (const message of batch.messages) {
     if ((message.body as { type?: string }).type === "webhook_delivery") {
       await handleEventDelivery(message as unknown as Message<WebhookQueueMessage>, env, deadLetterBatch);
+      continue;
+    }
+    if ((message.body as { type?: string }).type === "deferred_notify") {
+      await handleDeferredNotification(message as unknown as Message<DeferredNotification>, env, deadLetterBatch);
       continue;
     }
     const msg = message.body;
@@ -1598,8 +1643,10 @@ app.post("/internal/notify", async (c) => {
     if (!gate.allow) {
       if (gate.reason === "quiet_hours") {
         const outcomeRecorded = await record("not_sent", { failureCode: "quiet_hours" });
+        // D18.8.3: held, then sent once when the window ends, under the same id (not_sent may be re-dispatched).
+        const deferred = await deferNotification(c.env, tenantId, { ...body, notification_id: notificationId }, gate.deliverAfter);
         return c.json({ delivered: false, outcome: "not_sent", channel: descriptor.channel,
-          notification_id: notificationId, reason: "quiet_hours", deliver_after: gate.deliverAfter,
+          notification_id: notificationId, reason: "quiet_hours", deliver_after: gate.deliverAfter, deferred,
           outcome_recorded: outcomeRecorded }, 409);
       }
       return notSent(gate.reason);
