@@ -6,7 +6,7 @@
 **W5 started (2026-12-27, owner: go on to W5 while the rest of W4 waits).** The five open W4 leaves block no W5 leaf.
 Outside changes seen: 02f941289, c0a2dc314 (sales pages and outreach, unrelated to this plan).
 
-**W5 checkpoint (2026-12-27, 21/32 closed, 10 partial, 1 open):** pushed through 1501a85cd. Done today: D09 revision limits in the run gate, the bot's schedule tool and its staging fixes, approve/reject and time zone in Routines, legacy cron removal, Workflow replay tests, chat catch-up after reconnect. Left: the partial notes in the leaf ledger; open D18.8.8, D20.8.6, D20.8.7, D20.8.8. The live schedule and billing checks passed. Next: D20.8.7.
+**W5 checkpoint (2026-12-27, 21/32 closed, 10 partial, 1 open):** pushed through 21c3cb513, deployed to staging. Closed today include one-time schedules, scheduled-run billing, queue consumer contracts, event webhooks and the preferences page. Partial, with what each needs in the leaf ledger: D09.8.10 (recipient allowlist, live T3-3), D09.8.12 (live T3-5), D09.8.13 (browser T2-4..6, source link), D09.8.15 (reminders are not wired), D18.8.2, D18.8.3, D18.8.6, D18.8.7, D20.8.2 (two-browser T2-1), D20.8.4 (other inbound paths). Open: D20.8.8 (hub sharding, only needed past 500 sockets per tenant). Next: D20.8.2 live check, D20.8.4, D09.8.10.
 Ruling: no second notification settings screen; the Activity page switches are the product's preferences — two screens for one thing confuse — cost if wrong: per-kind email choices have no screen.
 
 **W4 checkpoint (2026-12-27, 43/45):** two leaves are left.
