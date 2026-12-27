@@ -1,8 +1,8 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { SpaceSharedExtensionApp, SpaceSharedExtensionCatalogEntry, SpaceSharedExtensionInstallReview, SpaceSharedExtensionUpdateReview } from "@/lib/api";
-import { CatalogExtensionTile, InstallReviewPanel, InstalledExtensionTile, UpdateReviewPanel } from "./ExtensionsDiscover";
+import type { SpaceSharedExtensionApp, SpaceSharedExtensionCatalogEntry, SpaceSharedExtensionImportReview, SpaceSharedExtensionInstallReview, SpaceSharedExtensionUpdateReview } from "@/lib/api";
+import { CatalogExtensionTile, FolderAccessEditor, ImportReviewPanel, InstallReviewPanel, InstalledExtensionTile, confirmRemoval, UpdateReviewPanel } from "./ExtensionsDiscover";
 
 (globalThis as { React?: typeof React }).React = React;
 
@@ -80,5 +80,41 @@ describe("D17.8.9 update review", () => {
     expect(refused).not.toMatch(applyButton);
     expect(refused).toContain("Update is unavailable: publisher changed");
     expect(refused).toContain("2 admitted runtime operation(s)");
+  });
+});
+
+const folders = (selected: Array<{ path: string; access: "READ" | "READ_WRITE" }>, onSave?: () => void) => renderToStaticMarkup(<FolderAccessEditor saving={false} onToggle={() => {}}
+  requested={[{ path: "/shared/reports", access: "READ_WRITE" }]} selected={selected} {...(onSave ? { onSave } : {})} />);
+
+describe("D17.8.9 folder access", () => {
+  it("starts with nothing allowed and offers a level only once a folder is ticked", () => {
+    const none = folders([]);
+    expect(none).toContain("No access");
+    expect(none).not.toContain('checked=""');
+    expect(none).not.toContain("Access level for");
+    const allowed = folders([{ path: "/shared/reports", access: "READ" }], () => {});
+    expect(allowed).toContain('checked=""');
+    expect(allowed).toContain("Access level for /shared/reports");
+    expect(allowed).toContain("Save access");
+  });
+});
+
+describe("D17.8.9 import review", () => {
+  const review = (expires: number) => renderToStaticMarkup(<ImportReviewPanel importing={false} onImport={() => {}}
+    review={{ source_space_id: "a", destination_space_id: "b", expires_at: expires, packages: [{ extension_id: "ext_board", version: "1.0.0", publisher_id: "p", publisher_key_id: "k", manifest_sha256: "m", artifact_sha256: "x" }] } as unknown as SpaceSharedExtensionImportReview} />);
+
+  it("lists each release and refuses an expired review", () => {
+    expect(review(Date.now() + 60_000)).toContain("ext_board@1.0.0");
+    expect(review(Date.now() + 60_000)).not.toContain('disabled=""');
+    expect(review(Date.now() - 1)).toContain('disabled=""');
+  });
+});
+
+describe("D17.8.9 removal", () => {
+  it("says what removal does and only goes ahead on yes", () => {
+    const asked: string[] = [];
+    expect(confirmRemoval("Board", (message) => { asked.push(message); return false; })).toBe(false);
+    expect(confirmRemoval("Board", () => true)).toBe(true);
+    expect(asked[0]).toContain("Its access and grants will be revoked");
   });
 });

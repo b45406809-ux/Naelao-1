@@ -31,6 +31,44 @@ function runtimeLabel(primitive: SpaceSharedExtensionApp["runtime_primitive"]): 
   return primitive === "gadget" ? "Gadget" : primitive === "canvas" ? "Canvas" : "Extension";
 }
 
+/** Removal revokes access, so it happens only on an explicit yes. */
+export function confirmRemoval(name: string, ask: (message: string) => boolean): boolean {
+  return ask(`Remove ${name} from this Space? Its access and grants will be revoked. Stored extension data will be retained.`);
+}
+
+/** The folders an extension asks for; nothing is ticked unless the owner ticks it. */
+export function FolderAccessEditor({ requested, selected, saving, onToggle, onSave }: {
+  requested: SharedFilesystemGrant[]; selected: SharedFilesystemGrant[]; saving: boolean;
+  onToggle: (grant: SharedFilesystemGrant, access: "READ" | "READ_WRITE" | undefined) => void; onSave?: () => void;
+}) {
+  if (!requested.length) return <p style={{ color: "var(--text3)", fontSize: 12 }}>This extension requests no shared-drive access.</p>;
+  return <div style={{ margin: "12px 0", padding: 12, border: "1px solid var(--border, #ddd)", borderRadius: 8 }}>
+    <strong>Shared drive access</strong><p style={{ color: "var(--text3)", fontSize: 12 }}>Approve only the folders this extension needs. Access is limited to this installation and can be revoked later.</p>
+    {requested.map(grant => {
+      const access = selected.find(item => item.path === grant.path)?.access;
+      return <div key={grant.path} style={{ display: "flex", alignItems: "center", gap: 8, margin: "8px 0" }}>
+        <input aria-label={`Allow ${grant.path}`} type="checkbox" checked={Boolean(access)} onChange={event => onToggle(grant, event.target.checked ? (grant.access === "READ" ? "READ" : "READ_WRITE") : undefined)} />
+        <code>{grant.path}</code><span style={{ color: "var(--text3)", fontSize: 12 }}>{access ?? "No access"}</span>
+        {grant.access === "READ_WRITE" && access && <select aria-label={`Access level for ${grant.path}`} value={access} onChange={event => onToggle(grant, event.target.value as "READ" | "READ_WRITE")}><option value="READ">Read only</option><option value="READ_WRITE">Read and write</option></select>}
+      </div>;
+    })}
+    {onSave && <Button variant="secondary" disabled={saving} onClick={onSave}>{saving ? "Saving…" : "Save access"}</Button>}
+  </div>;
+}
+
+/** What copying signed releases from another Space would bring; nothing is copied until the button is pressed. */
+export function ImportReviewPanel({ review, importing, onImport }: { review: SpaceSharedExtensionImportReview; importing: boolean; onImport: () => void }) {
+  return <div role="status" style={{ marginTop: 12, padding: 12, border: "1px solid var(--border, #ddd)", borderRadius: 8, fontSize: 12 }}>
+    <strong>Verified release closure · {review.source_space_id} → {review.destination_space_id}</strong>
+    <p>Review is read only. Every package signature and artifact digest was checked; destination trust was checked for each exact active publisher key. Nothing has been copied yet.</p>
+    {review.packages.map(pkg => <p key={`${pkg.extension_id}@${pkg.version}`}>{pkg.extension_id}@{pkg.version} · publisher {pkg.publisher_id} · key {pkg.publisher_key_id} · manifest SHA-256 {pkg.manifest_sha256} · artifact SHA-256 {pkg.artifact_sha256}</p>)}
+    <p>Import copies release artifacts and immutable release metadata. It does not install packages, enable them, or grant shared-folder access. Installation remains a separate review and approval step.</p>
+    <Button disabled={importing || review.expires_at <= Date.now()} onClick={onImport}>
+      {importing ? "Copying verified packages…" : "Import reviewed package closure"}
+    </Button>
+  </div>;
+}
+
 /** What an update would change; Apply appears only when the host allows it, and works only while paused. */
 export function UpdateReviewPanel({ review, installation, applying, rollingBack, onApply }: {
   review: SpaceSharedExtensionUpdateReview; installation: { installation_id: string; status: string };
@@ -312,7 +350,7 @@ export function ExtensionsDiscover({ microApps = false, embedded = false, query 
   }
   async function remove(app: SpaceSharedExtensionApp) {
     if (!credentials || removing) return;
-    if (!window.confirm(`Remove ${app.name} from this Space? Its access and grants will be revoked. Stored extension data will be retained.`)) return;
+    if (!confirmRemoval(app.name, (message) => window.confirm(message))) return;
     setRemoving(app.installation_id); setError(null);
     try { await removeSpaceSharedExtension(activeSpaceId, app.installation_id, credentials); setActive(null); await refresh(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Could not remove extension."); }
@@ -394,22 +432,10 @@ export function ExtensionsDiscover({ microApps = false, embedded = false, query 
     finally { setApplyingUpdate(null); }
   }
   function grantsEditor(key: string, requested: SharedFilesystemGrant[], current: SharedFilesystemGrant[], allowSave = false) {
-    if (!requested.length) return <p style={{ color: "var(--text3)", fontSize: 12 }}>This extension requests no shared-drive access.</p>;
-    const selected = selectedGrants[key] ?? current;
-    return <div style={{ margin: "12px 0", padding: 12, border: "1px solid var(--border, #ddd)", borderRadius: 8 }}>
-      <strong>Shared drive access</strong><p style={{ color: "var(--text3)", fontSize: 12 }}>Approve only the folders this extension needs. Access is limited to this installation and can be revoked later.</p>
-      {requested.map(grant => {
-        const access = selected.find(item => item.path === grant.path)?.access;
-        return <div key={grant.path} style={{ display: "flex", alignItems: "center", gap: 8, margin: "8px 0" }}>
-          <input aria-label={`Allow ${grant.path}`} type="checkbox" checked={Boolean(access)} onChange={event => toggleGrant(key, grant, event.target.checked ? (grant.access === "READ" ? "READ" : "READ_WRITE") : undefined)} />
-          <code>{grant.path}</code><span style={{ color: "var(--text3)", fontSize: 12 }}>{access ?? "No access"}</span>
-          {grant.access === "READ_WRITE" && access && <select aria-label={`Access level for ${grant.path}`} value={access} onChange={event => toggleGrant(key, grant, event.target.value as "READ" | "READ_WRITE")}><option value="READ">Read only</option><option value="READ_WRITE">Read and write</option></select>}
-        </div>;
-      })}
-      {allowSave && <Button variant="secondary" disabled={savingGrants === key} onClick={() => { const app = apps.find(item => item.installation_id === key); if (app) void saveGrants(app); }}>{savingGrants === key ? "Saving…" : "Save access"}</Button>}
-    </div>;
+    return <FolderAccessEditor requested={requested} selected={selectedGrants[key] ?? current} saving={savingGrants === key}
+      onToggle={(grant, access) => toggleGrant(key, grant, access)}
+      {...(allowSave ? { onSave: () => { const app = apps.find(item => item.installation_id === key); if (app) void saveGrants(app); } } : {})} />;
   }
-
 
   const q = (embedded ? query ?? "" : search).trim().toLowerCase();
   const matches = (name: string, id: string) => !q || name.toLowerCase().includes(q) || id.toLowerCase().includes(q);
@@ -606,15 +632,7 @@ export function ExtensionsDiscover({ microApps = false, embedded = false, query 
         <Button variant="secondary" disabled={reviewingImport || importingPackage || !importSourceSpaceId.trim() || !importExtensionId.trim() || !importVersion.trim()}
           onClick={() => void reviewImport()}>{reviewingImport ? "Verifying source package…" : importReview ? "Refresh import review" : "Review import"}</Button>
       </div>
-      {importReview && <div role="status" style={{ marginTop: 12, padding: 12, border: "1px solid var(--border, #ddd)", borderRadius: 8, fontSize: 12 }}>
-        <strong>Verified release closure · {importReview.source_space_id} → {importReview.destination_space_id}</strong>
-        <p>Review is read only. Every package signature and artifact digest was checked; destination trust was checked for each exact active publisher key. Nothing has been copied yet.</p>
-        {importReview.packages.map(pkg => <p key={`${pkg.extension_id}@${pkg.version}`}>{pkg.extension_id}@{pkg.version} · publisher {pkg.publisher_id} · key {pkg.publisher_key_id} · manifest SHA-256 {pkg.manifest_sha256} · artifact SHA-256 {pkg.artifact_sha256}</p>)}
-        <p>Import copies release artifacts and immutable release metadata. It does not install packages, enable them, or grant shared-folder access. Installation remains a separate review and approval step.</p>
-        <Button disabled={importingPackage || importReview.expires_at <= Date.now()} onClick={() => void importReviewedPackage()}>
-          {importingPackage ? "Copying verified packages…" : "Import reviewed package closure"}
-        </Button>
-      </div>}
+      {importReview && <ImportReviewPanel review={importReview} importing={importingPackage} onImport={() => void importReviewedPackage()} />}
       {importCompleted && <p role="status">Imported package releases: {importCompleted.join(", ")}. Review and install them from Available Space extensions.</p>}
     </section>}
         </div>
