@@ -1,0 +1,81 @@
+name: Run by Agents custom domain
+
+# Attaches a custom domain (default agentusecases.naelao.com) to the run-by-agents Cloudflare Pages
+# project (owner request 2026-12-27). Run by hand only. It:
+#   1. finds the zone for the domain's apex in the Cloudflare account,
+#   2. adds a proxied CNAME <name> -> run-by-agents.pages.dev if no record exists yet,
+#   3. adds the domain to the Pages project, and prints the domain's status.
+# It never prints the token. Each step reports the API's success flag and error messages only, so a
+# missing permission shows up as a readable error rather than a silent failure.
+
+on:
+  workflow_dispatch:
+    inputs:
+      domain:
+        description: "Custom domain to attach"
+        required: true
+        default: "agentusecases.naelao.com"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: run-by-agents-domain
+  cancel-in-progress: false
+
+jobs:
+  attach:
+    name: Attach custom domain
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      CF_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+      PAGES_PROJECT: run-by-agents
+      DOMAIN: ${{ inputs.domain }}
+    steps:
+      - name: Attach the domain
+        shell: bash
+        run: |
+          set -uo pipefail
+          api() { curl -sS -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" "$@"; }
+          summary() { jq -c '{success, errors: [.errors[]? | {code, message}]}'; }
+          case "$DOMAIN" in *[!a-z0-9.-]*|"") echo "Bad domain"; exit 1;; esac
+          APEX=$(echo "$DOMAIN" | awk -F. '{print $(NF-1)"."$NF}')
+          echo "Domain: $DOMAIN  apex: $APEX"
+
+          echo "== Token check"
+          api "https://api.cloudflare.com/client/v4/user/tokens/verify" | summary
+
+          echo "== Zone lookup"
+          ZONES=$(api "https://api.cloudflare.com/client/v4/zones?name=$APEX")
+          echo "$ZONES" | jq -c '{success, count: (.result | length), zones: [.result[]? | {name, status, account: .account.id}], errors: [.errors[]? | {code, message}]}'
+          ZONE_ID=$(echo "$ZONES" | jq -r '.result[0].id // empty')
+
+          if [ -n "$ZONE_ID" ]; then
+            echo "== Existing DNS records for $DOMAIN"
+            EXISTING=$(api "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records?name=$DOMAIN")
+            echo "$EXISTING" | jq -c '{success, records: [.result[]? | {type, content, proxied}], errors: [.errors[]? | {code, message}]}'
+            if [ "$(echo "$EXISTING" | jq '.result | length')" = "0" ]; then
+              echo "== Creating CNAME"
+              api -X POST "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records" \
+                --data "$(jq -nc --arg n "$DOMAIN" --arg c "$PAGES_PROJECT.pages.dev" '{type:"CNAME", name:$n, content:$c, proxied:true, ttl:1, comment:"Run by Agents Pages site"}')" | summary
+            else
+              echo "A record already exists; leaving it unchanged."
+            fi
+          else
+            echo "Zone $APEX not found in this account with this token; DNS record not created."
+          fi
+
+          echo "== Adding domain to Pages project"
+          api -X POST "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/pages/projects/$PAGES_PROJECT/domains" \
+            --data "$(jq -nc --arg n "$DOMAIN" '{name:$n}')" | summary
+
+          echo "== Domain status"
+          for i in 1 2 3 4 5 6; do
+            STATUS=$(api "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/pages/projects/$PAGES_PROJECT/domains/$DOMAIN")
+            echo "$STATUS" | jq -c '{success, status: .result.status, verification: .result.verification_data, validation: .result.validation_data, errors: [.errors[]? | {code, message}]}'
+            [ "$(echo "$STATUS" | jq -r '.result.status // empty')" = "active" ] && break
+            sleep 20
+          done
