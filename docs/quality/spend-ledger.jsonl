@@ -327,3 +327,4 @@
 {"type": "settlement", "id": "w4-nmb4-2026-12-27", "date": "2026-12-27T08:30:00Z", "actual_usd": 0.012, "note": "D05.8.9 NMB-4 runs with typesafe/jev-1.16"}
 {"type": "settlement", "id": "w4-d07-background-2026-12-27", "date": "2026-12-27T10:00:00Z", "actual_usd": 0.029, "note": "D07.8.9 staging check, one chat plan with three GLM workers"}
 {"type": "reservation", "id": "w4-nsb30-2026-12-27", "date": "2026-12-27T11:00:00Z", "max_usd": 0.40, "note": "D17.8.7 NSB-1, 30 skills, GLM 5.3 Flash; owner added $0.50"}
+{"type": "settlement", "id": "w4-nsb30-2026-12-27", "date": "2026-12-27T14:00:00Z", "actual_usd": 0.30, "note": "D17.8.7 NSB-1 30-skill run of 225 chats plus the void first run; from the OpenRouter key usage, upper figure"}
