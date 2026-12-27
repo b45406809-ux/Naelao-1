@@ -3,7 +3,7 @@
 | Set | What it measures | Status |
 |---|---|---|
 | NSB-1 skill triggering | read precision and recall | **run small, 2026-12-27** (8 skills, not the 30 in the spec) |
-| NSB-2 template time to first success | minutes, clicks, errors per reference template | not run |
+| NSB-2 template time to first success | minutes, clicks, errors per reference template | not run: no screen offers the reference templates (2026-12-27) |
 | NSB-3 conformance | install and activate success for published listings | **run, 2026-12-27** (limits below) |
 | NSB-4 marketplace search | nDCG@10 | not run: needs the listing search of D17 item 3 |
 
