@@ -11174,7 +11174,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return Response.json({ session_id: sessionId, queued: false, duplicate: true, internal: true });
       }
       const spaceId = body.spaceId, tenantId = body.tenantId, projectId = body.projectId;
-      sessionId=await (await import("../communications/conversations.js")).channelConversation(this.env as unknown as import("../index.js").AgentsEnv,{tenantId,spaceId,userId:verifiedChannelMemberId!,role:"product_end_user",...projectId?{projectId}:{}},norm.channel as "telegram" | "whatsapp");
+      try {
+        sessionId=await (await import("../communications/conversations.js")).channelConversation(this.env as unknown as import("../index.js").AgentsEnv,{tenantId,spaceId,userId:verifiedChannelMemberId!,role:"product_end_user",...projectId?{projectId}:{}},norm.channel as "telegram" | "whatsapp");
+      } catch (error) {
+        // D20 T0-2: nothing was started, so the provider's retry of this message must be taken.
+        releaseFoundryChannelEvent(this.ctx.storage.sql, { spaceId, channel: norm.channel, senderId: norm.channel_user_id, externalId: norm.external_id });
+        throw error;
+      }
 
       this.ctx.waitUntil((async () => {
         if (!await memberRouteStillCurrent()) return;
