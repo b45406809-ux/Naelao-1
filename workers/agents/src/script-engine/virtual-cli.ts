@@ -134,6 +134,20 @@ function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispat
     return { operation: "project_journal.list_sessions", params: {} };
   }
 
+  if (words[1] === "schedule") {
+    const usage = "usage: naelao schedule list | create --name <name> --cron '<5 fields, UTC>' --goal <text> | update <id> [--cron <c>] [--goal <text>] [--name <n>] | pause <id> | resume <id> | cancel <id>";
+    const action = words[2] ?? "list";
+    const { positional, body } = bodyAndFlags(words.slice(3));
+    const id = positional[0] ?? body.id;
+    if (action === "list") return { operation: "schedule.list", params: {} };
+    if (action === "create") {
+      if (typeof body.cron !== "string" || typeof body.goal !== "string") throw new Error(usage);
+      return { operation: "schedule.create", params: body };
+    }
+    if (!["update", "pause", "resume", "cancel"].includes(action) || typeof id !== "string" || !id) throw new Error(usage);
+    return { operation: `schedule.${action}`, params: { ...body, id } };
+  }
+
   if (words[1] === "project" && words[2] === "say") {
     const { positional, body } = bodyAndFlags(words.slice(3));
     const project = positional[0] ?? body.project;

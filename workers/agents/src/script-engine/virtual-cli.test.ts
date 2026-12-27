@@ -43,6 +43,14 @@ describe("VirtualCliDispatcher", () => {
       operation: "thread.list_project_agents", params: { query: "invoice reconciliation" },
     });
   });
+  it("maps `naelao schedule` words to the schedule operations (D09.M7.1)", () => {
+    expect(interceptPlatformCli('naelao schedule create --name "w5 check" --cron "0 9 * * 1" --goal "Say hello"'))
+      .toEqual({ operation: "schedule.create", params: { name: "w5 check", cron: "0 9 * * 1", goal: "Say hello" } });
+    expect(interceptPlatformCli("naelao schedule")).toEqual({ operation: "schedule.list", params: {} });
+    expect(interceptPlatformCli("naelao schedule pause job-1")).toEqual({ operation: "schedule.pause", params: { id: "job-1" } });
+    expect(() => interceptPlatformCli("naelao schedule create --goal x")).toThrow(/usage/);
+  });
+
   it("maps `naelao project sessions list` to the read-only board operation", () => {
     expect(interceptPlatformCli("naelao project sessions list")).toEqual({ operation: "project_journal.list_sessions", params: {} });
     expect(interceptPlatformCli("naelao project sessions")).toEqual({ operation: "project_journal.list_sessions", params: {} });
