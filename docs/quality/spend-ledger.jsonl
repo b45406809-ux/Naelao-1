@@ -305,3 +305,5 @@
 {"type": "settlement", "id": "w4-chip-2026-12-27", "date": "2026-12-27T03:40:00Z", "actual_usd": 0.02, "note": "estimate; recorded after the checks"}
 {"type": "reservation", "id": "w4-extract-2026-12-27", "date": "2026-12-27T05:00:00Z", "max_usd": 0.1, "note": "12-message fact learning check on staging"}
 {"type": "settlement", "id": "w4-extract-2026-12-27", "date": "2026-12-27T05:10:00Z", "actual_usd": 0.05, "note": "estimate; recorded after the run"}
+{"type": "reservation", "id": "w4-checks-2026-12-27b", "date": "2026-12-27T00:10:00Z", "max_usd": 0.05, "note": "source chat and relay checks on staging"}
+{"type": "settlement", "id": "w4-checks-2026-12-27b", "date": "2026-12-27T00:25:00Z", "actual_usd": 0.02, "note": "estimate; recorded after the runs"}
