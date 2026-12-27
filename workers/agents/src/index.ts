@@ -3053,6 +3053,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         ...appToolFields,
         ...(groupExecution ? { groupExecution } : {}),
         ...(signedGroupMentionDispatch ? { signedGroupMentionDispatch: true, groupChainContext } : {}),
+        // The caller waits for this reply (a chat app, a script): a long plan must not move to the background unasked.
+        ...(preferSync ? { replyAwaited: true } : {}),
         // Where a chat app's live updates go; the run checks its signature.
         ...((rawBody as { channel_updates?: unknown }).channel_updates ? { channelUpdates: (rawBody as { channel_updates?: unknown }).channel_updates } : {}),
         // The id returned to the client below. Without sending it, the DO minted its own and

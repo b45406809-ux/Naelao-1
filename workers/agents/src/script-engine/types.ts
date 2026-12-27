@@ -1037,6 +1037,8 @@ export interface ScriptEngineEnv {
   steeringParentDoId?:string;
   /** Starts a plan as its own turn after this one's reply. Set only for a signed-in person's own chat. */
   startBackgroundGoal?: (objective: string, tasks: unknown) => Promise<string>;
+  /** Long plans go to the background unasked: only when nobody is waiting on this request for the result. */
+  backgroundLongPlans?: boolean;
   /** Server-resolved per-worker session token ceiling from the tenant's subscription plan. */
   workerTokenBudget?: number;
   /** Canonical AVOS/Cowork mode resolved by the host; both modes share this kernel. */

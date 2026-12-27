@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NaelaoAgentDO } from "./NaelaoAgentDO.js";
 import { goalPlanner } from "../script-engine/prebuilt/goal-planner.js";
+import { isLongPlan } from "../script-engine/background-goal.js";
 
 const tasks = [{ id: "t1", title: "Check prices", subtask_spec: "Check them", assigned_role: "researcher" }];
 
@@ -11,6 +12,22 @@ describe("background goals", () => {
       { env: { startBackgroundGoal: async (objective: string) => { started.push(objective); return "bg-1"; } } } as never) as { status: string; goal_id: string };
     expect(result).toMatchObject({ status: "started", goal_id: "bg-1" });
     expect(started).toEqual(["Prices"]);
+  });
+
+  it("moves a long plan to the background unasked, only when nobody is waiting for the reply", async () => {
+    const chain = [0, 1, 2].map((i) => ({ ...tasks[0]!, id: `t${i}`, dependencies: i ? [`t${i - 1}`] : [] }));
+    const run = (args: Record<string, unknown>, backgroundLongPlans: boolean) => {
+      const started: string[] = [];
+      return goalPlanner.operations["engine.plan_and_delegate_goal"]!({ objective: "Prices", tasks: chain, ...args },
+        { env: { backgroundLongPlans, startBackgroundGoal: async (objective: string) => { started.push(objective); return "bg-1"; } } } as never)
+        .then(() => started.length, () => started.length);
+    };
+    expect(await run({}, true)).toBe(1);
+    expect(await run({ background: false }, true)).toBe(0);
+    expect(await run({}, false)).toBe(0);
+    expect(isLongPlan(chain.slice(0, 2))).toBe(false);
+    expect(isLongPlan(Array.from({ length: 8 }, (_, i) => ({ id: `${i}` })))).toBe(false);
+    expect(isLongPlan(Array.from({ length: 9 }, (_, i) => ({ id: `${i}` })))).toBe(true);
   });
 
   it("runs the plan as its own turn and says so when it cannot start", async () => {

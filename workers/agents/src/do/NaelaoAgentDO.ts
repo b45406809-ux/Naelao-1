@@ -8948,6 +8948,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (body.context?.["memory"] === "off") this.ctx.storage.sql.exec("INSERT OR IGNORE INTO memory_off (session_id) VALUES (?)", sessionId ?? "");
     if (this.ctx.storage.sql.exec("SELECT 1 FROM memory_off WHERE session_id = ?", sessionId ?? "").toArray().length) delete engineEnv.memoryStore;
     if (userId && callerRole && !isSubAgent && !sharedRun && !verifiedGroupExecution && !body.context?.["trigger"]) {
+      engineEnv.backgroundLongPlans = (body as { replyAwaited?: unknown }).replyAwaited !== true;
       engineEnv.startBackgroundGoal = async (objective, tasks) => {
         const goalId = `bg-${crypto.randomUUID()}`;
         const work = this.runBackgroundGoal({ goalId, objective, tasks, spaceId, agentId, tenantId, userId, callerRole,
