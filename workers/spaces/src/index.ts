@@ -74,7 +74,7 @@ import { registerRecipeRoutes } from "./routes/recipes.js";
 import { registerMarketplaceRoutes } from "./routes/marketplace.js";
 import { loadPlanCatalog } from "./plan-catalog.js";
 import { registerPlanClassRoutes } from "./routes/plan-classes.js";
-import { noticesForViewer, type ViewerNoticeRow } from "./notification-privacy.js";
+import { memberIds, noticesForViewer, type ViewerNoticeRow } from "./notification-privacy.js";
 import { registerNotificationKindRoutes, registerNotificationPreferenceRoutes } from "./routes/notification-preferences.js";
 import { insertScheduledJobRow } from "./scheduled-job-dao.js";
 import { registerBotAppGrantRoutes } from "./routes/bot-app-grants.js";
@@ -11067,10 +11067,7 @@ app.get("/internal/spaces/:spaceId/notifications", async (c) => {
 async function viewerNotifications(env: Env, spaceId: string, tenantId: string, viewerUserId: string, res: Response): Promise<Response> {
   if (!res.ok || !viewerUserId) return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
   const listed = await res.json<{ data?: ViewerNoticeRow[] }>();
-  const members = await env.PLATFORM_DB.prepare(
-    "SELECT sm.user_id FROM space_members sm JOIN spaces s ON s.id = sm.space_id WHERE sm.space_id = ? AND s.tenant_id = ?",
-  ).bind(spaceId, tenantId).all<{ user_id: string }>();
-  const data = noticesForViewer(listed.data ?? [], viewerUserId, new Set((members.results ?? []).map((row) => row.user_id)));
+  const data = noticesForViewer(listed.data ?? [], viewerUserId, await memberIds(env.PLATFORM_DB, spaceId, tenantId));
   return Response.json({ ...listed, data, count: data.length });
 }
 

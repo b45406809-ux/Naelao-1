@@ -12,6 +12,13 @@ const SUMMARY: Record<string, (bot: string) => string> = {
   channel_extension_review_required: (bot) => `A conversation with ${bot} needs review`,
 };
 
+/** The end users who belong to the Space, suspended ones included: their bots are still theirs. */
+export async function memberIds(db: D1Database, spaceId: string, tenantId: string): Promise<Set<string>> {
+  const rows = await db.prepare("SELECT end_user_id FROM space_members WHERE space_id = ? AND tenant_id = ?")
+    .bind(spaceId, tenantId).all<{ end_user_id: string }>();
+  return new Set((rows.results ?? []).map((row) => row.end_user_id));
+}
+
 export interface ViewerNoticeRow {
   kind?: unknown;
   title?: unknown;
