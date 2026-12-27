@@ -188,7 +188,8 @@ export function LiveSidebar(props: LiveSidebarProps) {
               .filter(Boolean)
               .join(" ")}
             aria-current={props.activeKey === item.key ? "page" : undefined}
-            aria-label={item.label}
+            // The name starts with the words shown, badge included, so speech input can say what it sees.
+            aria-label={item.badge ? `${item.label} ${item.badge} waiting` : item.label}
             title={item.label}
             onClick={() => props.onNavigate(item.key)}
           >
@@ -235,7 +236,7 @@ export function LiveSidebar(props: LiveSidebarProps) {
                     className="lp-bot-row"
                     onClick={() => props.onOpenBot(bot.id)}
                     title={subtitle ? `${bot.name} · ${subtitle}` : bot.name}
-                    aria-label={bot.name}
+                    aria-label={subtitle ? `${bot.name} ${subtitle}` : bot.name}
                   >
                     <Avatar id={bot.id} name={bot.name} avatarKey={bot.avatarKey} tone={bot.tone} />
                     <span className="lp-bot-text lp-text">
@@ -310,7 +311,7 @@ export function LiveSidebar(props: LiveSidebarProps) {
                 .join(" ")}
               onClick={() => props.onOpenGroup(group.threadId, group.botId)}
               title={group.name}
-              aria-label={`Group ${group.name}`}
+              aria-label={`${group.name} ${group.meta ?? "Group"}`}
             >
               <span className="lp-group-avatar">
                 {[
