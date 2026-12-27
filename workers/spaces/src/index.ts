@@ -1181,6 +1181,11 @@ app.post("/spaces/:spaceId/export-template", async (c) => {
   if (exportOptions.stateDeltaSuite) rawBlueprint.metadata.stateDeltaSuite = exportOptions.stateDeltaSuite;
   for (const project of rawBlueprint.projects) {
     const entry = project.id ? exportOptions.entries?.[project.id] : undefined;
+    // Project files live in the workspace now, which the export does not copy. Take only the one file the author names.
+    if (typeof entry === "string" && project.id && !project.starterFiles.some(file => file.path === entry)) {
+      const content = await readExportEntry(c.env, { tenantId, spaceId, projectId: project.id }, entry);
+      if (content !== undefined) project.starterFiles = [...project.starterFiles, { path: entry, content }];
+    }
     if (entry) project.configuration = { ...project.configuration, conformance_entry: entry };
   }
   const blueprint = sanitizeAndScrubBlueprint(rawBlueprint) as unknown as SpaceBlueprint;
@@ -5150,6 +5155,18 @@ async function currentPublisherReleases<T extends PublisherTaggedRelease>(
   const keyIds = releases.flatMap(release => release.publisher?.keyId ? [release.publisher.keyId] : []);
   const active = await activePublisherKeyIds(env, tenantId, spaceId, keyIds);
   return releases.map(release => applyPublisherKeyRegistry(release, active));
+}
+
+/** The text of one `/workspace/...` file as the project holds it now, or undefined if it is missing or too large. */
+export async function readExportEntry(env: Env, scope: { tenantId: string; spaceId: string; projectId: string }, entry: string): Promise<string | undefined> {
+  const path = /^\/workspace\/((?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:js|ts))$/.exec(entry)?.[1];
+  if (!path || !env.SCRIPTS_R2) return undefined;
+  const compat = await readWorkspaceCompat({ enabled: env.UNIFIED_WORKSPACE_ENABLED === "true", enforcePolicy: true, agentsWorker: env.AGENTS_WORKER,
+    platformSecret: env.PLATFORM_SECRET, ...scope, path, jurisdiction: env.DATA_JURISDICTION === "eu" ? "eu" : "global" });
+  if (compat.kind === "error") return undefined;
+  const key = compat.kind === "canonical" ? compat.entries.find(candidate => candidate.path === path)?.objectKey : workspaceKeyPrefix(scope.spaceId, scope.projectId) + path;
+  const object = key ? await env.SCRIPTS_R2.get(key) : null;
+  return object && object.size <= 256 * 1024 && object.customMetadata?.deleted !== "true" ? object.text() : undefined;
 }
 
 async function blueprintPublisherTrust(
