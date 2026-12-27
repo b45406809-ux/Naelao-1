@@ -3,7 +3,7 @@
 // requireSpaceMembership (member for both methods); the row is keyed by the authenticated caller's
 // user id, so nobody can read or change another person's preferences. Same route shape as the
 // existing /spaces/:spaceId/push-notifications route.
-import { readBoundedRequestText, requireInternalHmac, RequestBodyTooLargeError, upgradeInternalRequest } from "@naelao/http";
+import { readBoundedRequestText, requireInternalHmac, RequestBodyTooLargeError, signInternalRequest } from "@naelao/http";
 import {
   DIGEST_CHANNELS,
   notificationPreferencesFromRow,
@@ -131,7 +131,7 @@ export function registerNotificationKindRoutes<T extends NotificationPreferenceR
       const owner = encodeURIComponent(scope === "user" ? userId : spaceId);
       const url = `http://notifications-worker/internal/preferences/${scope}/${owner}${kind ? `/${encodeURIComponent(kind)}` : ""}`;
       try {
-        const res = await withTrace(c.env.NOTIFICATIONS_WORKER, traceparentFor(c.req.raw.headers)).fetch(await upgradeInternalRequest(new Request(url, {
+        const res = await withTrace(c.env.NOTIFICATIONS_WORKER, traceparentFor(c.req.raw.headers)).fetch(await signInternalRequest(new Request(url, {
           method, headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId }, ...(body === undefined ? {} : { body }),
         }), c.env.PLATFORM_SECRET));
         return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });

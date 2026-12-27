@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Hono } from "hono";
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, verifyInternalRequest } from "@naelao/http";
 import { registerNotificationKindRoutes, registerNotificationPreferenceRoutes, type NotificationPreferenceRoutesEnv } from "./notification-preferences.js";
 
 function fixture() {
@@ -87,6 +87,8 @@ describe("notification kind routes", () => {
       return null;
     } }) }) } as unknown as D1Database;
     const NOTIFICATIONS_WORKER = { fetch: async (request: Request) => {
+      // The notifications worker refuses an unsigned call, so the stub does too.
+      if (!(await verifyInternalRequest(request, "tenant-a", "secret"))) return new Response(null, { status: 403 });
       sent.push({ method: request.method, path: new URL(request.url).pathname, body: await request.text() });
       return Response.json({ ok: true });
     } } as unknown as Fetcher;
