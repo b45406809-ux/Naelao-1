@@ -1,0 +1,28 @@
+{
+  "slug": "google-ads-agency",
+  "kind": "business-idea",
+  "title": "Google Ads agency for one trade",
+  "category": "Agency",
+  "added": "2026-12-24",
+  "summary": "You run Google search ads for one type of local business, here septic pumping and repair. Because every client sells the same jobs to the same kind of customer, one keyword list, one set of ads and one landing page carry across all of them.",
+  "subtitle": "Search ads for septic companies only",
+  "price": "$497/mo",
+  "price_note": "per client",
+  "start": "About $30",
+  "start_note": "to start",
+  "figures": [
+    {
+      "value": "$297 + $497/mo",
+      "note": "Naelao's test price, month to month"
+    }
+  ],
+  "sections_html": "<div><h4>Who pays</h4><p>Owners of septic companies who already get calls from Google Maps but run no ads, or run them badly. One pump job averages about $423 and a repair about $1,830 (Angi), so two or three extra jobs a month cover the fee.</p><p>The client pays Google for clicks from their own account. Your fee is only for running it.</p></div>\n<div><h4>What the agents do</h4><ul><li>List every septic company in a region from Google Maps, with rating and review count.</li><li>Check which ones run ads in Google's public ads library, and what rivals say.</li><li>Draft keywords, negative keywords, ads and a one-page landing page per client.</li><li>Send the owner a weekly report: calls, cost per call, booked jobs.</li></ul><p>You handle the sales call, account access and any change to the budget.</p></div>\n<div><h4>Start and first client</h4><p><b>Startup:</b> about $30 for the first month, a Claude plan and a domain (our estimate).</p><p><b>First client:</b> pick a well-reviewed company with no ads whose rivals run several, and send a free audit showing the calls they are missing. Greg Isenberg's own route is a daily YouTube video aimed at searches like \"Google Ads for septic companies\".</p></div>",
+  "watch_out_html": "Home-service leads are not cheap. Plumbing leads on Google averaged about $129 each (LocaliQ, April 2024 to March 2025), so a client spending under $1,000 a month will see only a handful.",
+  "naelao_fit_html": "One of the first business templates Naelao is building, with agents that find the companies, write the ads and send the weekly report.",
+  "source_html": "Greg Isenberg, YouTube Short \"Business idea: Google Ads agency for XYZ\", June 2, 2024 (summary of the episode on <a href=\"https://startupideasagent.substack.com/p/episode_2024-06-02\">Startup Ideas Agent</a>). Prices and lead costs added by our own research.",
+  "source_urls": [
+    "https://startupideasagent.substack.com/p/episode_2024-06-02"
+  ],
+  "featured": true,
+  "seq": 5
+}

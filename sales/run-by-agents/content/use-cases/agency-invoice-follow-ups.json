@@ -1,0 +1,26 @@
+{
+  "slug": "agency-invoice-follow-ups",
+  "title": "An agent chases overdue invoices for a four-person agency",
+  "category": "Operations",
+  "added": "2026-12-27",
+  "seq": 3,
+  "agent": "OpenClaw",
+  "summary": "A small creative agency let an agent check FreshBooks every day for overdue invoices and send a reminder whose tone depends on how late the payment is. Average time to get paid fell from 28 days to 14.",
+  "who": "A four-person creative agency that bills through FreshBooks, set up by Alex Wu of Anythoughts.ai.",
+  "steps": [
+    "Pull unpaid invoices from FreshBooks and work out how many days late each one is.",
+    "Pick a tone: a gentle nudge at 1 to 7 days, a firmer note at 8 to 14, a flag for a person at 15 to 30, and a hand-off to the founder after 30.",
+    "Write a short personal email with the client's name, invoice number and amount.",
+    "Send it and log each reminder in a Google Sheet."
+  ],
+  "result": "After six weeks, average days to payment dropped from 28 to 14, no follow-up was missed, and the founder stopped spending about 2 hours a week chasing payments. One email came out too casual, so they tightened the instructions for later reminders.",
+  "tools": ["FreshBooks", "OpenClaw", "Resend", "Google Sheets"],
+  "prompt": "Every morning, list my unpaid invoices and how many days late each is. For 1 to 7 days, draft a friendly reminder. For 8 to 14 days, draft a firmer one that quotes the invoice number. For anything later, don't write to the client; tell me instead. Keep each email to three sentences and log what you sent.",
+  "watch_out": "One agency over six weeks, reported by the company that built it. Reminders went out without a person reading them in the early tiers, so a wrong tone reaches the client.",
+  "source": {
+    "name": "Alex Wu, \"How we automated invoice follow-ups for a boutique agency\"",
+    "platform": "DEV Community",
+    "date": "2026-04-03",
+    "url": "https://dev.to/alex_wu_anythoughts_ai/how-we-automated-invoice-follow-ups-for-a-boutique-agency-step-by-step-3m5"
+  }
+}

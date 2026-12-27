@@ -1,0 +1,29 @@
+{
+  "slug": "reddit-buyer-finder",
+  "kind": "business-idea",
+  "title": "Reddit buyer-finder service",
+  "category": "Marketing",
+  "added": "2026-12-27",
+  "summary": "Agents watch Reddit for posts where people ask for a recommendation or describe a problem a client's product solves, then draft a helpful reply that mentions it. The client posts the reply from their own account, so the leads come from people already looking to buy.",
+  "subtitle": "Find posts asking for what a client sells and draft replies",
+  "price": "$199/mo",
+  "price_note": "per client",
+  "start": "About $30",
+  "start_note": "to start",
+  "figures": [
+    {
+      "value": "$199/mo",
+      "note": "Bazzly's single plan, the tool this idea comes from"
+    }
+  ],
+  "sections_html": "<div><h4>Who pays</h4><p>Software founders, online shops and agencies whose buyers ask on Reddit for \"a tool that does X\" or \"anyone recommend Y\". One customer found in a thread can pay for the month.</p></div>\n<div><h4>What the agents do</h4><ul><li>Search the subreddits a client's buyers use, every day.</li><li>Score each post on how close it is to a buying question.</li><li>Draft a reply that answers the question first and mentions the product second.</li><li>Send the client a short daily list to post.</li></ul><p>The client posts from their own account and follows each subreddit's rules.</p></div>\n<div><h4>Start and first client</h4><p><b>Startup:</b> about $30 a month for a Claude plan and a domain (our estimate). Reddit's data access for paid tools needs its approval, so start with Reddit's own search.</p><p><b>First client:</b> run it on your own product first. The founder put up a waitlist page and messaged people already talking about the problem, one by one, before building.</p></div>",
+  "watch_out_html": "Bazzly can also post from its own pool of aged accounts and sells upvotes. Reddit's user agreement bars selling or transferring accounts, and its sitewide rules ban spam and content manipulation, so that route can get links removed and accounts banned. Revenue reports also differ: one public listing showed about $16K over 30 days.",
+  "naelao_fit_html": "A good daily job for an agent worker. Try it on the <a href=\"https://whop.com/naelao-6f94\">Naelao Whop store</a> products first, such as <a href=\"https://whop.com/naelao-6f94/new-puppy-plan\">New Puppy Plan</a>, then sell the daily list to other founders.",
+  "source_html": "Filip Panoski's Starter Story interview, late 2026, with figures from <a href=\"https://www.starterstory.com/businesses/bazzly\">Starter Story's Bazzly profile</a> and <a href=\"https://theagencymargin.substack.com/p/seven-years-and-five-products-at\">The Agency Margin's write-up</a>, December 15, 2026.",
+  "source_urls": [
+    "https://www.starterstory.com/businesses/bazzly",
+    "https://theagencymargin.substack.com/p/seven-years-and-five-products-at"
+  ],
+  "featured": false,
+  "seq": 7
+}

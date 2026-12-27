@@ -1,0 +1,25 @@
+{
+  "slug": "claude-code-monthly-bookkeeping",
+  "title": "Claude Code reconciles a month of business books",
+  "category": "Operations",
+  "added": "2026-12-27",
+  "seq": 4,
+  "agent": "Claude Code",
+  "summary": "A small-business owner had Claude Code build a repeatable bookkeeping routine: pull the month's transactions, match each to a receipt, suggest a category with a reason and flag the unsure ones. It got 189 of 200 transactions right.",
+  "who": "Ken Imoto, an engineer who runs a few small businesses and prepares his own monthly books for tax filing.",
+  "steps": [
+    "Pull the month's transactions from the accounting software through a connector.",
+    "Match each bank line to a receipt or invoice by amount and date.",
+    "Suggest a category for each line with a one-line reason.",
+    "Flag the lines it is unsure about instead of guessing."
+  ],
+  "result": "200 transactions reconciled with 11 wrong, a 94.5% hit rate. It flagged 18 lines for review, and 7 of the 11 mistakes were among them. Every mistake was a judgment call, such as whether a laptop was for business or personal use, never arithmetic.",
+  "tools": ["Claude Code", "an accounting platform connected through MCP"],
+  "prompt": "Each month, pull my transactions from my accounting software. Match every bank line to a receipt or invoice by amount and date. Suggest a category for each with a one-line reason. If you are not sure, flag the line for me instead of guessing. Give me a table of flagged lines first.",
+  "watch_out": "One person's results over one month. He still reviewed every flagged line, spot-checked the rest and approved anything tax-related himself. The post also promotes his book.",
+  "source": {
+    "name": "Ken Imoto, \"I let Claude Code run a month of my business books\"",
+    "platform": "DEV Community",
+    "url": "https://dev.to/kenimo49/i-let-claude-code-run-a-month-of-my-business-books-it-reconciled-200-transactions-and-513d"
+  }
+}
