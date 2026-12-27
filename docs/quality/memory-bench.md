@@ -119,6 +119,34 @@ Limits: this does not isolate the new step. Run summaries already shared between
 answers, and the untuned NMB-4 figure (3 of 12) has not been remeasured with the real model. Facts older than the
 200 newest are not offered to the pick. The 0.5 cut-off is not calibrated.
 
+## NMB-4 with the real decision model (D05.8.9), 2026-12-27
+
+`tests/unit/memory-bench/nmb4-meaning.bench.test.ts`: the same year of 492 facts through the Space store, the recall
+client a chat turn uses and `typesafe/jev-1.16`. Three sets of 12 questions about the planted facts, and 12 that
+nothing answers. About $0.015 a run.
+
+| Questions | First run | After |
+|---|---|---|
+| Tuned on earlier | 11 of 12 | 12 of 12 |
+| Second set (word matching was never tuned on it) | 4 of 12 | 9 of 12 |
+| Third set, written after the change, run once | 7 of 12 (after the first change only) | **12 of 12** |
+| Wrong facts returned for these | 0 | 0 |
+| Facts returned for the 12 unanswerable questions | not run | **0** |
+
+33 of 36 answerable questions, 0.92 (target 0.90). Two changes: the pick was only offered the 200 newest facts, so
+an older one with no word in common could not be chosen (it now gets up to 1,000, in parallel calls of 200, about
+$0.00013 each, only when word matching finds nothing); and plain requests ("I need the accountant's name") now
+count as asking. The three misses are bare phrases such as "market stall location".
+
+Cut-off of the pick, over the 34 questions that reached it (22 answerable):
+
+| Cut-off | 0 to 0.9 | 0.95 | 0.99 |
+|---|---|---|---|
+| Precision | 1.00 | 1.00 | 1.00 |
+| Recall of the pick step | 0.86 | 0.82 | 0.77 |
+
+The cut-off stays at 0.5. Limits: one synthetic year, English, one author for facts and questions.
+
 ## NMB-1 LoCoMo, retrieval only, 2026-12-27
 
 `workers/spaces/src/do/nmb1-locomo-retrieval.bench.test.ts` (set `LOCOMO_PATH`; the dataset is CC BY-NC 4.0 and is

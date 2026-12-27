@@ -1,30 +1,10 @@
 /** NMB-4 (master spec D05): a year of one owner's facts through the Space memory store. No model, no spend. */
 import { describe, expect, it } from "vitest";
 import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
+import { HELD_OUT, PLANTED } from "../../../../tests/fixtures/nmb4-facts.js";
 import { SpaceDO } from "./SpaceDO.js";
 
 const LIMIT = 8;
-/** [subject, what about it, value, later value, question in ordinary words] */
-const PLANTED: Array<[string, string, string, string, string]> = [
-  ["dentist", "is", "Dr. Okafor", "Dr. Lindqvist", "who is my dentist?"],
-  ["landlord", "is", "Sam Reyes", "Ana Petrov", "what's my landlord called"],
-  ["accountant", "is", "Dana Levi", "Kofi Mensah", "can you remind me who the accountant is"],
-  ["shop", "closes on", "Mondays", "Tuesdays", "which day does the shop close?"],
-  ["invoices", "are sent in", "euros", "pounds", "what currency do we send invoices in"],
-  ["delivery van", "registration is", "AB12 CDE", "XY34 ZKL", "what is the registration of the delivery van"],
-  ["supplier for flour", "is", "Moinho Alto", "Farinha Sul", "who is our flour supplier"],
-  ["card reader", "provider is", "SumUp", "Square", "which card reader provider do we use"],
-  ["wifi network", "is named", "BakeryNet", "OvenNet", "what's the wifi network name"],
-  ["insurance", "renews in", "March", "September", "when does the insurance renew"],
-  ["oven", "service company is", "HeatFix", "Calor Lda", "who services the oven"],
-  ["market stall", "is at", "Praça Nova", "Largo do Rio", "where is the market stall"],
-];
-
-/** Written before any tuning and never tuned on: the same facts asked another way. */
-const HELD_OUT = ["tell me the dentist", "who's the landlord these days", "I need the accountant's name", "shop closing day?",
-  "which currency are invoices in", "delivery van registration number please", "where do we buy flour from", "card reader company?",
-  "what is our wifi called", "insurance renewal month", "oven service company", "market stall location"];
-
 async function harness() {
   const storage = createDOStorage();
   const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "nmb4" } as never);
