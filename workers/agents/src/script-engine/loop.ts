@@ -1141,7 +1141,9 @@ export async function runScriptLoop(
     // Our own tool list reads as instructions to an agent, which is what it is: the judge withheld it from
     // ordinary chats. App tools are the one part written by someone else, so with those it is still judged.
     const ownToolList = !env.appTools?.length && (name === "tools.search" || name === "tools.describe" || (name === "Discover" && params["kind"] === "tools"));
-    const verdict = await classifyToolResult(text, ownToolList ? async () => false : judge);
+    // The owner's own instructions are addressed to the agent on purpose; the pattern check still reads them.
+    const trusted = ownToolList || (tools.isOwnerInstructions?.(text) ?? false);
+    const verdict = await classifyToolResult(text, trusted ? async () => false : judge);
     if (verdict.by === "judge_unavailable") notes.push(`safety check unavailable for '${name}'; pattern check only`);
     if (!verdict.flagged) return result;
     const kept = verdict.by === "judge" ? await withoutFlaggedPassages(text, judge) : undefined;

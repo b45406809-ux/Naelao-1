@@ -126,7 +126,7 @@ export class SkillLibrary {
     name: string;
     code?: string;
     metadata: Partial<ScriptMetadata> & Pick<ScriptMetadata, "description" | "domain" | "requires_tier">;
-  }): Promise<ScriptMetadata> {
+  }, asOwner = false): Promise<ScriptMetadata> {
     this.assertName(input.name);
     if (input.metadata.role_target !== undefined && !["PLANNER_ORCHESTRATION", "WORKER_EXECUTION"].includes(input.metadata.role_target)) {
       throw new Error("invalid_skill_role_target");
@@ -148,7 +148,8 @@ export class SkillLibrary {
       ...(input.metadata.embedding_vector !== undefined
         ? { embedding_vector: input.metadata.embedding_vector }
         : {}),
-      tags: input.metadata.tags ?? [],
+      // Only the owner's own import may carry the tag: it decides what the safety check trusts.
+      tags: (input.metadata.tags ?? []).filter(tag => asOwner || tag !== SPACE_INSTRUCTIONS_TAG),
       fingerprint_schema: input.metadata.fingerprint_schema ?? {},
       preconditions: input.metadata.preconditions ?? [],
       parameters: input.metadata.parameters ?? [],
@@ -205,9 +206,14 @@ export class SkillLibrary {
     const now = Date.now();
     const nextVersion = prev.version + 1;
 
+    const ownerWritten = prev.tags?.includes(SPACE_INSTRUCTIONS_TAG) ?? false;
+    if (ownerWritten && (patch.code !== undefined || patch.metadata?.manual_markdown !== undefined || patch.metadata?.description !== undefined)) {
+      throw new Error("owner_instructions_read_only");
+    }
     const merged: ScriptMetadata = {
       ...prev,
       ...patch.metadata,
+      tags: ownerWritten ? prev.tags : (patch.metadata?.tags ?? prev.tags ?? []).filter(tag => tag !== SPACE_INSTRUCTIONS_TAG),
       name, // never let a patch rename
       version: nextVersion,
       updated_at: now,
@@ -318,6 +324,7 @@ export class SkillLibrary {
     const now = Date.now();
     const meta: ScriptMetadata = {
       ...metadata,
+      tags: (metadata.tags ?? []).filter(tag => tag !== SPACE_INSTRUCTIONS_TAG),
       version: 1,
       created_at: now,
       updated_at: now,

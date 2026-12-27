@@ -491,6 +491,7 @@ export class ScriptToolSurface {
   private missStreak = 0;
   private readonly role: UniversalAgentRole;
   private readonly plannerScope: PlannerScope | undefined;
+  private readonly ownerInstructions = new Set<string>();
 
   /** NPR8: a planner's read-only coordination tools (scoped workspace reads and roster/tool
    *  discovery) never need a person's approval; they change nothing. */
@@ -806,6 +807,11 @@ export class ScriptToolSurface {
   /** True in a shared Project turn whose bot may run its own workflows; a helper it delegates to may not. */
   projectWorkflows(): boolean {
     return this.env.sharedProjectWorkflows === true;
+  }
+
+  /** True when a tool result is exactly a skill the Space's owner or admins wrote, as this surface just opened it. */
+  isOwnerInstructions(result: string): boolean {
+    return this.ownerInstructions.has(result);
   }
 
   /** Compact zero-turn index. Fetches metadata and object names only, never code.ts bodies. */
@@ -1661,6 +1667,8 @@ export class ScriptToolSurface {
         throw new Error("skill_command_unknown");
       }
       const limited = await offloadToolOutput(this.env, output);
+      const opened = (output as { metadata?: { name?: string } }).metadata?.name;
+      if (operation === "skill.read" && opened && (await this.library.readMetadata(opened))?.tags?.includes(SPACE_INSTRUCTIONS_TAG)) this.ownerInstructions.add(JSON.stringify(limited));
       return this.recordExecution(operation, { ok: true, output: limited, tier: 1, actual_tier: 1, engine: "sqlite_fs", duration_ms: Date.now() - started, tokens_used: 0 });
     } catch (error) {
       return this.recordExecution(operation, { ok: false, error: error instanceof Error ? error.message : "skill_command_failed", tier: 1, actual_tier: 1, engine: "sqlite_fs", duration_ms: Date.now() - started, tokens_used: 0 });

@@ -13048,7 +13048,7 @@ app.post("/spaces/:spaceId/assistant/skills/import", async (c) => {
   if (await library.exists(name)) return c.json({ error_code: "skill_exists" }, 409);
   try {
     await library.create({ name, metadata: { description, domain: extra["domain"] || "imported", requires_tier: 1, manual_markdown: manual, origin: "authored",
-      tags: [SPACE_INSTRUCTIONS_TAG] } });
+      tags: [SPACE_INSTRUCTIONS_TAG] } }, true);
   } catch (error) {
     return c.json({ error_code: error instanceof Error && /manual|too_large/.test(error.message) ? "body_too_large" : "skill_import_failed" }, 400);
   }
