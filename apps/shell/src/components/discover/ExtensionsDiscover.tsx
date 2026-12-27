@@ -31,6 +31,39 @@ function runtimeLabel(primitive: SpaceSharedExtensionApp["runtime_primitive"]): 
   return primitive === "gadget" ? "Gadget" : primitive === "canvas" ? "Canvas" : "Extension";
 }
 
+/** An installed extension: it opens only while it is on and its publisher is trusted. */
+export function InstalledExtensionTile({ app, onOpen, onManage }: { app: SpaceSharedExtensionApp; onOpen: () => void; onManage: () => void }) {
+  const blocked = app.publisher_trusted === false;
+  return <div className="lc-tile">
+    <span className="lc-tile-icon" aria-hidden="true" style={{ background: botColor(app.extension_id).hex }}>{app.name.slice(0, 1).toUpperCase()}</span>
+    <strong>{app.name}</strong>
+    <span className="lc-tile-desc">{runtimeLabel(app.runtime_primitive)} · {blocked ? "Blocked by publisher trust" : app.status === "active" ? "On" : "Paused"}{app.release_version ? ` · v${app.release_version}` : ""}</span>
+    <span className="lc-tile-foot">
+      <span>Installed</span>
+      <span>{app.status === "active" && !blocked
+        ? <button type="button" className="lc-pill-btn lc-dark lc-sm" onClick={onOpen} aria-label={`Open ${app.name}`}>Open</button>
+        : <button type="button" className="lc-pill-btn lc-sm" onClick={onManage} aria-label={`Manage ${app.name}`}>Manage</button>}</span>
+    </span>
+  </div>;
+}
+
+/** An extension that can be added: a signed release is reviewed first, a first-party one installs. */
+export function CatalogExtensionTile({ entry, busy, installing, reviewing, onStart }: {
+  entry: SpaceSharedExtensionCatalogEntry; busy: boolean; installing: boolean; reviewing: boolean; onStart: () => void;
+}) {
+  return <div className="lc-tile">
+    <span className="lc-tile-icon" aria-hidden="true" style={{ background: botColor(entry.id).hex }}>{entry.name.slice(0, 1).toUpperCase()}</span>
+    <strong>{entry.name}</strong>
+    <span className="lc-tile-desc">{entry.version ? `Signed release ${entry.version}` : "First-party"}{entry.publisher_id ? ` · ${entry.publisher_id}` : ""}{entry.dependencies?.length ? ` · needs ${entry.dependencies.length} other` : ""}</span>
+    <span className="lc-tile-foot">
+      <span>Available</span>
+      <span><button type="button" className="lc-pill-btn lc-sm" disabled={busy} onClick={onStart} aria-label={`${entry.version ? "Review" : "Install"} ${entry.name}`}>
+        {entry.version ? (reviewing ? "Verifying…" : "Review") : installing ? "Installing…" : "Install"}
+      </button></span>
+    </span>
+  </div>;
+}
+
 /** Sidebar → Discover, rebuilt from the Live plan board. The hero features a real catalog entry
  * (or, with nothing new to install, an installed one); tiles are the space's real installed and
  * available extensions. Signed-package review, grants, updates, import and removal keep their
@@ -377,30 +410,11 @@ export function ExtensionsDiscover({ microApps = false, embedded = false, query 
       {apps.length || catalog.length ? <>
         {shownApps.length || shownCatalog.length ? <div className="lc-tile-grid">
           {shownApps.map(app => {
-            const blocked = app.publisher_trusted === false;
-            return <div key={`${app.installation_id}:${app.app_id}`} className="lc-tile">
-              <span className="lc-tile-icon" aria-hidden="true" style={{ background: botColor(app.extension_id).hex }}>{app.name.slice(0, 1).toUpperCase()}</span>
-              <strong>{app.name}</strong>
-              <span className="lc-tile-desc">{runtimeLabel(app.runtime_primitive)} · {blocked ? "Blocked by publisher trust" : app.status === "active" ? "On" : "Paused"}{app.release_version ? ` · v${app.release_version}` : ""}</span>
-              <span className="lc-tile-foot">
-                <span>Installed</span>
-                <span>{app.status === "active" && !blocked
-                  ? <button type="button" className="lc-pill-btn lc-dark lc-sm" onClick={() => setActive(app)} aria-label={`Open ${app.name}`}>Open</button>
-                  : <button type="button" className="lc-pill-btn lc-sm" onClick={() => openManage("lc-ext-installed")} aria-label={`Manage ${app.name}`}>Manage</button>}</span>
-              </span>
-            </div>;
+            return <InstalledExtensionTile key={`${app.installation_id}:${app.app_id}`} app={app}
+              onOpen={() => setActive(app)} onManage={() => openManage("lc-ext-installed")} />;
           })}
-          {shownCatalog.map(entry => <div key={entry.id} className="lc-tile">
-            <span className="lc-tile-icon" aria-hidden="true" style={{ background: botColor(entry.id).hex }}>{entry.name.slice(0, 1).toUpperCase()}</span>
-            <strong>{entry.name}</strong>
-            <span className="lc-tile-desc">{entry.version ? `Signed release ${entry.version}` : "First-party"}{entry.publisher_id ? ` · ${entry.publisher_id}` : ""}{entry.dependencies?.length ? ` · needs ${entry.dependencies.length} other` : ""}</span>
-            <span className="lc-tile-foot">
-              <span>Available</span>
-              <span><button type="button" className="lc-pill-btn lc-sm" disabled={installing !== null || reviewingInstall !== null} onClick={() => startInstall(entry)} aria-label={`${entry.version ? "Review" : "Install"} ${entry.name}`}>
-                {entry.version ? (reviewingInstall === entry.id ? "Verifying…" : "Review") : installing === entry.id ? "Installing…" : "Install"}
-              </button></span>
-            </span>
-          </div>)}
+          {shownCatalog.map(entry => <CatalogExtensionTile key={entry.id} entry={entry} busy={installing !== null || reviewingInstall !== null}
+            installing={installing === entry.id} reviewing={reviewingInstall === entry.id} onStart={() => startInstall(entry)} />)}
         </div> : <p className="lc-empty">{q ? `Nothing matches "${search.trim()}".` : filter === "installed" ? "Nothing installed yet." : "Everything in the catalog is already installed."}</p>}
       </> : !error ? <section className="lc-card">
         <div className="lc-card-head"><strong>No Space extensions available</strong></div>
