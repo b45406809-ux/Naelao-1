@@ -64,3 +64,16 @@ group, the staff and owner chats, another person inside the owner's chat, no cha
 
 Limits: stored facts only. Bot notes, document search and the knowledge graph are not in this suite, and no model
 was asked to talk its way to a fact.
+
+## Meaning-based fact pick (D05.8.9), live on staging, 2026-12-27
+
+When word matching finds no fact, one decision call (`typesafe/jev-1.16`, choice) picks among the 200 newest facts
+the chat may see, or none; a pick under 0.5 confidence is dropped. Six facts were taught in ordinary chat turns,
+then asked about in new chats without reusing their words.
+
+- 5 facts saved; **5 of 5 answered correctly**.
+- "The shop closes on Tuesdays" was not saved: learning skips messages with no "I", "my" or "our".
+
+Limits: this does not isolate the new step. Run summaries already shared between chats may have carried some
+answers, and the untuned NMB-4 figure (3 of 12) has not been remeasured with the real model. Facts older than the
+200 newest are not offered to the pick. The 0.5 cut-off is not calibrated.

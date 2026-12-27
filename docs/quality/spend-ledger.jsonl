@@ -309,3 +309,5 @@
 {"type": "settlement", "id": "w4-checks-2026-12-27b", "date": "2026-12-27T00:25:00Z", "actual_usd": 0.02, "note": "estimate; recorded after the runs"}
 {"type": "reservation", "id": "w4-checks-2026-12-27c", "date": "2026-12-27T01:05:00Z", "max_usd": 0.03, "note": "fact learning billing check on staging"}
 {"type": "settlement", "id": "w4-checks-2026-12-27c", "date": "2026-12-27T01:12:00Z", "actual_usd": 0.01, "note": "estimate; recorded after the run"}
+{"type": "reservation", "id": "w4-meaning-2026-12-27", "date": "2026-12-27T02:30:00Z", "max_usd": 0.12, "note": "meaning-based recall check, 12 chat turns"}
+{"type": "settlement", "id": "w4-meaning-2026-12-27", "date": "2026-12-27T02:40:00Z", "actual_usd": 0.06, "note": "estimate; recorded after the run"}
