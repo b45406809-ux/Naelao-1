@@ -16216,13 +16216,18 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
    * This does not grant access to session settings, approvals, private files, or arbitrary runs. */
   private async announceGroupMessage(sessionId: string, tenantId: string): Promise<void> {
     if (!this.env.WS_GATEWAY || !tenantId) return;
-    const thread = queryOne<{ id: string; space_id: string }>(this.ctx.storage.sql as never,
-      "SELECT id, space_id FROM threads WHERE session_id = ? AND status = 'active'", sessionId);
+    const thread = queryOne<{ id: string; space_id: string; project_id: string | null }>(this.ctx.storage.sql as never,
+      "SELECT id, space_id, project_id FROM threads WHERE session_id = ? AND status = 'active'", sessionId);
     if (!thread) return;
-    const userIds = queryAll<{ bot_owner_user_id: string }>(this.ctx.storage.sql as never,
+    const groupOwners = queryAll<{ bot_owner_user_id: string }>(this.ctx.storage.sql as never,
       "SELECT DISTINCT bot_owner_user_id FROM bot_group_memberships WHERE group_thread_id = ? AND status = 'accepted'", thread.id)
       .map((row) => row.bot_owner_user_id)
       .filter((userId) => this.hasActiveAcceptedGroupSessionAccess(thread.id, userId));
+    // A shared Project replaced the group chat: its people are its active human members.
+    const members = queryAll<{ principal_id: string }>(this.ctx.storage.sql as never,
+      "SELECT principal_id FROM shared_project_memberships WHERE project_id = ? AND principal_type = 'human' AND status = 'active'", thread.project_id)
+      .map((row) => row.principal_id);
+    const userIds = [...new Set([...groupOwners, ...members])];
     if (userIds.length === 0) return;
     await broadcastSpaceEvent(this.env, tenantId, thread.space_id, "chat.message", { thread_id: thread.id, session_id: sessionId }, { kind: "chat_participants", userIds });
   }

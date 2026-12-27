@@ -52,3 +52,19 @@ describe("P24.03 shared Projects", () => {
     expect((await space.fetch(new Request(`https://space/projects/${made.id}/learnings?viewer_id=u1`))).status).toBe(404);
   });
 });
+
+// D20.M3.2: a new message in a shared Project is announced to its people and nobody else.
+describe("shared Project chat.message audience", () => {
+  it("names the Project's active members", async () => {
+    const storage = createDOStorage();
+    applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
+    const sent: Array<{ event: string; audience: unknown }> = [];
+    const gateway = { fetch: async (request: Request) => { sent.push(await request.json() as { event: string; audience: unknown }); return new Response("{}"); } };
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "p24", WS_GATEWAY: gateway } as never);
+    const post = (path: string, body: unknown) => space.fetch(new Request(`https://space${path}`, { method: "POST", headers: { "x-naelao-tenant-id": "t1" }, body: JSON.stringify(body) }));
+    const made = await (await post("/shared-projects", { space_id: "s1", title: "Launch", idempotency_key: "k1", created_by: "u1" })).json() as { thread_id: string };
+    expect((await post("/sessions", { id: "chat-1", space_id: "s1", tenant_id: "t1", thread_id: made.thread_id, end_user_id: "u1" })).status).toBe(201);
+    expect((await post("/sessions/chat-1/messages", { role: "user", content: "hello", end_user_id: "u1" })).status).toBeLessThan(300);
+    expect(sent.filter((event) => event.event === "chat.message").map((event) => event.audience)).toEqual([{ kind: "chat_participants", userIds: ["u1"] }]);
+  });
+});

@@ -1758,9 +1758,9 @@ export function Chat({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fires once when the surface is ready.
   }, [initialMessage, initializing]);
 
-  // D04.W10: a group chat re-reads when told there is something new, and now and then in case it was not.
+  // D04.W10: a group or shared Project chat re-reads when told there is something new, and now and then in case it was not.
   React.useEffect(() => {
-    if (!group || !chatSessionId || isLoading) return;
+    if (!(group || sharedProject) || !chatSessionId || isLoading) return;
     const reread = () => {
       if (document.visibilityState !== "visible") return;
       void getMessages(spaceId, chatSessionId, session).then((newest) => setMessages((current) => mergeNewest(current, newest))).catch(() => {});
@@ -1768,7 +1768,7 @@ export function Chat({
     const stop = watchGroupChat(spaceId, chatSessionId, session, reread);
     const timer = window.setInterval(reread, 15_000);
     return () => { stop(); window.clearInterval(timer); };
-  }, [Boolean(group), chatSessionId, isLoading, spaceId, session.sessionToken]);
+  }, [Boolean(group), Boolean(sharedProject), chatSessionId, isLoading, spaceId, session.sessionToken]);
   // D04.M2.2: a full first page may have older messages behind it.
   const [historyStart, setHistoryStart] = React.useState<string | null>(null);
   const [loadingEarlier, setLoadingEarlier] = React.useState(false);
