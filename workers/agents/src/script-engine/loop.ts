@@ -752,7 +752,7 @@ export interface RunLoopOptions {
   alwaysGatedActions?: string[];
   refreshApprovalPolicy?: () => Promise<{ requiresApprovalFor: string[]; approvalMode: ApprovalMode; alwaysGatedActions?: string[]; policyVersion?: string }>;
   /** D09.8.10: a host action gate checked before every tool action; a denial is a refusal, never a run. */
-  authorizeAction?: (name: string) => { allow: boolean; reason?: string } | Promise<{ allow: boolean; reason?: string }>;
+  authorizeAction?: (name: string, params: Record<string, unknown>) => { allow: boolean; reason?: string } | Promise<{ allow: boolean; reason?: string }>;
   /**
    * Resuming a run that suspended waiting on a human: the actions a human has since approved.
    * The gate lets these through once without re-asking — otherwise every resume would open a
@@ -1044,7 +1044,7 @@ export async function runScriptLoop(
       }
     }
     if (opts.authorizeAction) {
-      const decision = await opts.authorizeAction(name);
+      const decision = await opts.authorizeAction(name, params);
       if (!decision.allow) {
         notes.push(`Action ${name} was refused by the scheduled job gate (${decision.reason ?? "denied"})`);
         return { verdict: "denied", reason: decision.reason ?? "action_denied" };

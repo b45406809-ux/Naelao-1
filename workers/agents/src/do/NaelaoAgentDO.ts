@@ -9813,9 +9813,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         sessionId,
         // D09.8.10: every tool action of a scheduled run is checked against the exact approved grants of
         // the job revision loaded for this run; a denied action is refused before its tool runs.
-        ...(scheduledJobGrants ? { authorizeAction: async (name: string) => {
+        ...(scheduledJobGrants ? { authorizeAction: async (name: string, params: Record<string, unknown>) => {
           const granted = scheduledJobActionDecision(scheduledJobGrants!, name);
-          return granted.allow && scheduledJobLimits ? scheduledJobLimits(name) : granted;
+          return granted.allow && scheduledJobLimits ? scheduledJobLimits(name, params) : granted;
         } } : {}),
         ...(config.pipelines ? { pipeline: config.pipelines } : {}),
         // Check stop state per step for interactive runs, and revalidate the scheduled job or

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createFakeD1 } from "../stubs/d1-sqlite.js";
 import { scheduledJobLimitChecker } from "../../workers/agents/src/scheduled-job-limits.js";
+import { scheduledContactHash } from "../../packages/security/src/scheduled-contact.js";
 import { scheduledJobRunStartDecision } from "../../workers/agents/src/scheduled-job-consumer.js";
 
 const migration = readFileSync(join(__dirname, "../../infra/migrations/0363_scheduled_job_outbound_counts.sql"), "utf8");
@@ -72,5 +73,44 @@ describe("scheduled run limits", () => {
     expect(await scheduledJobRunStartDecision(db, row, now)).toEqual({ allow: true });
     add.run(now, "failed");
     expect(await scheduledJobRunStartDecision(db, row, now)).toEqual({ allow: false, reason: "runs_per_day_exhausted" });
+  });
+});
+
+// T0-51: the allowlist matches the address, however it is written, and nothing else.
+describe("scheduled run recipient list", () => {
+  const listed = async (...addresses: string[]) => {
+    const hashes = await Promise.all(addresses.map(async (a) => (await scheduledContactHash(a))!));
+    return check(database(email(10, 10, { recipient_allowlist: hashes })).db);
+  };
+  const no = { allow: false, reason: "recipient_not_allowed" };
+
+  it("normalizes email case and phone format", async () => {
+    expect(await scheduledContactHash("Ann <Ann@Example.com>")).toBe(await scheduledContactHash("ann@example.com"));
+    expect(await scheduledContactHash("0033 6 12 34 56 78")).toBe(await scheduledContactHash("+33 (6) 12-34-56-78"));
+    expect(await scheduledContactHash("not an address")).toBeNull();
+  });
+
+  it("allows only listed addresses, including copies", async () => {
+    const gate = await listed("ann@example.com");
+    expect(await gate("agentmail.send", { to: "ANN@example.com" })).toEqual({ allow: true });
+    expect(await gate("agentmail.send", { to: ["ann@example.com"], bcc: "eve@example.com" })).toEqual(no);
+    expect(await gate("agentmail.send", {})).toEqual(no);
+    expect(await gate("agentmail.send", { to: "ann@example.com, eve@example.com" })).toEqual(no);
+    expect(await gate("mail.send", { id: "draft" })).toEqual(no);
+    expect(await gate("agentmail.reply", { messageId: "m" })).toEqual(no);
+  });
+
+  it("reads a call's number from the tenant's own saved draft", async () => {
+    const built = database(rules({ outbound: { channels: ["phone"], max_messages_per_run: 5, max_messages_per_day: 5,
+      recipient_allowlist: [await scheduledContactHash("0033612345678")] } }));
+    built.raw.exec(`CREATE TABLE assistant_communication_identities (id TEXT, tenant_id TEXT);
+      CREATE TABLE assistant_phone_bindings (id TEXT, identity_id TEXT);
+      CREATE TABLE assistant_phone_actions (id TEXT, binding_id TEXT, recipient TEXT);
+      INSERT INTO assistant_communication_identities VALUES ('i','t'),('o','other');
+      INSERT INTO assistant_phone_bindings VALUES ('b','i'),('ob','o');
+      INSERT INTO assistant_phone_actions VALUES ('mine','b','+33612345678'),('theirs','ob','+33612345678')`);
+    const gate = check(built.db);
+    expect(await gate("phone.send", { id: "mine" })).toEqual({ allow: true });
+    expect(await gate("phone.send", { id: "theirs" })).toEqual(no);
   });
 });

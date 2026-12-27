@@ -15,7 +15,7 @@
 
 import { writeAudit } from "@naelao/security";
 import type { Context, Hono } from "hono";
-import { compareRules, parseScheduledJobRulesV1, scheduledJobGoalWarnings, type RevisionDirection, type ScheduledJobRulesV1 } from "@naelao/security";
+import { compareRules, parseScheduledJobRulesV1, scheduledContactHash, scheduledJobGoalWarnings, type RevisionDirection, type ScheduledJobRulesV1 } from "@naelao/security";
 import { computeNextRunInZone, cronMatchesDate, parseCronExpression, validateCronExpression } from "@naelao/events";
 import { insertScheduledJobRow } from "../scheduled-job-dao.js";
 import { requireSpaceMembership, resolveEndUserSpaceRole } from "../space-auth.js";
@@ -237,6 +237,21 @@ export interface ScheduledJobEditInput {
   bot?: { sourceMessageId: string | null };
 }
 
+/** Outgoing-message limits as a person writes them: addresses go in, only their hashes are stored (D09.M5.3). */
+async function outboundRules(value: unknown): Promise<{ ok: true; outbound: unknown } | { ok: false; reason: string }> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, reason: "outbound must be an object" };
+  const { recipients, ...rest } = value as Record<string, unknown>;
+  if (recipients === undefined) return { ok: true, outbound: rest };
+  if (!Array.isArray(recipients) || recipients.length > 100) return { ok: false, reason: "outbound.recipients must be a list of at most 100 addresses" };
+  const hashes: string[] = [];
+  for (const recipient of recipients) {
+    const hash = typeof recipient === "string" ? await scheduledContactHash(recipient) : null;
+    if (!hash) return { ok: false, reason: "Each recipient must be an email address or a full phone number starting with +" };
+    hashes.push(hash);
+  }
+  return { ok: true, outbound: { ...rest, recipient_allowlist: hashes } };
+}
+
 /** The one edit path for scheduled job rules (D09.M1.6). Creates a revision for every real change:
  * tighten or neutral applies at once (200); loosen or mixed waits for the bot owner (202); a Space
  * admin who is not the bot owner cannot loosen (403 owner_confirmation_required). */
@@ -266,8 +281,11 @@ export async function applyScheduledJobEdit(db: Db, input: ScheduledJobEditInput
   if (goal !== null && typeof goal !== "string") return outcome(400, "bad_request", "goal must be a string");
   if (typeof goal === "string" && goal.length > MAX_GOAL_LENGTH) return outcome(400, "bad_request", "goal is too long");
 
+  const outbound = body.outbound === undefined ? null : await outboundRules(body.outbound);
+  if (outbound && !outbound.ok) return outcome(400, "bad_request", outbound.reason);
   const parsed = parseScheduledJobRulesV1({
     ...oldRules,
+    ...(outbound ? { outbound: outbound.outbound } : {}),
     max_run_credits: body.max_run_credits === undefined ? oldRules.max_run_credits : body.max_run_credits,
     allowed_actions: body.approved_actions === undefined ? oldRules.allowed_actions : body.approved_actions,
     quiet_hours: body.quiet_hours === undefined ? oldRules.quiet_hours : body.quiet_hours,
@@ -404,7 +422,10 @@ export function registerScheduledJobRevisionRoutes<T extends { PLATFORM_DB: Db }
     if (cronError) return errorJson(c, 400, "bad_request", `Invalid cron_expression: ${cronError}`);
     if (!isIanaTimeZone(tz)) return errorJson(c, 400, "bad_request", "tz must be an IANA zone");
     const quiet = body.quiet_hours === undefined || body.quiet_hours === null ? null : body.quiet_hours;
+    const outbound = body.outbound === undefined ? null : await outboundRules(body.outbound);
+    if (outbound && !outbound.ok) return errorJson(c, 400, "bad_request", outbound.reason);
     const parsed = parseScheduledJobRulesV1({
+      ...(outbound ? { outbound: outbound.outbound } : {}),
       max_run_credits: body.max_run_credits, allowed_actions: body.approved_actions ?? [], quiet_hours: quiet,
     });
     if (!parsed.ok) return errorJson(c, 400, "bad_request", parsed.reason);

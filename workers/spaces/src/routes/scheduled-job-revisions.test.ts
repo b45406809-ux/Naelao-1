@@ -267,3 +267,24 @@ describe("scheduled-job revisions (D09.8.6)", () => {
     expect(row(h, id).max_run_credits).toBe(3);
   });
 });
+
+// D09.M5.3: the recipient list is written as addresses and stored as hashes; widening it needs approval.
+describe("outgoing message limits (D09.8.10)", () => {
+  const outbound = { channels: ["email"], max_messages_per_run: 1, max_messages_per_day: 2, recipients: ["Ann@Example.com"] };
+  const storedRules = (h: ReturnType<typeof harness>, id: unknown) => (h.db.db.prepare("SELECT rules_json FROM scheduled_job_revisions WHERE id = ?")
+    .get(id as string) as { rules_json: string }).rules_json;
+
+  it("stores hashes only, rejects a non-address, and holds a wider list for approval", async () => {
+    const h = harness();
+    expect((await call(h.env, "POST", base, "bot-owner", { ...createBody, outbound: { ...outbound, recipients: ["bob"] } })).status).toBe(400);
+    const created = await call(h.env, "POST", base, "bot-owner", { ...createBody, outbound });
+    expect(created.status).toBe(201);
+    const { id } = await created.json() as { id: string };
+    const rules = storedRules(h, row(h, id).active_revision_id);
+    expect(rules).not.toContain("example.com");
+    expect((JSON.parse(rules) as { outbound: { recipient_allowlist: string[] } }).outbound.recipient_allowlist).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/)]);
+    const wider = await call(h.env, "PATCH", `${base}/${id}`, "bot-owner", { outbound: { ...outbound, recipients: ["ann@example.com", "eve@example.com"] } });
+    expect(wider.status).toBe(202);
+    expect(storedRules(h, row(h, id).active_revision_id)).toBe(rules);
+  });
+});
