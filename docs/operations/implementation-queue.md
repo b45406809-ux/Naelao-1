@@ -6,7 +6,7 @@
 **W5 started (2026-12-27, owner: go on to W5 while the rest of W4 waits).** The five open W4 leaves block no W5 leaf.
 Outside changes seen: 02f941289, c0a2dc314 (sales pages and outreach, unrelated to this plan).
 
-**W5 checkpoint (2026-12-27, 21/32 closed, 10 partial, 1 open):** pushed through 21c3cb513, deployed to staging. Closed today include one-time schedules, scheduled-run billing, queue consumer contracts, event webhooks and the preferences page. Partial, with what each needs in the leaf ledger: D09.8.10 (recipient allowlist, live T3-3), D09.8.12 (live T3-5), D09.8.13 (browser T2-4..6, source link), D09.8.15 (reminders are not wired), D18.8.2, D18.8.3, D18.8.6, D18.8.7, D20.8.2 (two-browser T2-1), D20.8.4 (other inbound paths). Open: D20.8.8 (hub sharding, only needed past 500 sockets per tenant). Next: D20.8.2 live check, D20.8.4, D09.8.10.
+**W5 checkpoint (2026-12-27, 22/32 closed, 9 partial, 1 open):** pushed through 1649ac175, deployed to staging. Closed today include one-time schedules, scheduled-run billing, queue consumer contracts, event webhooks and the preferences page. Partial, with what each needs in the leaf ledger: D09.8.10 (recipient allowlist, live T3-3), D09.8.12 (live T3-5), D09.8.13 (browser T2-4..6, source link), D09.8.15 (reminders are not wired), D18.8.2, D18.8.3, D18.8.6, D18.8.7, D20.8.4 (other inbound paths). Open: D20.8.8 (hub sharding, only needed past 500 sockets per tenant). Next: D09.8.12 live T3-5, D09.8.10 live T3-3, then the browser checks.
 Ruling: no second notification settings screen; the Activity page switches are the product's preferences — two screens for one thing confuse — cost if wrong: per-kind email choices have no screen.
 
 **W4 checkpoint (2026-12-27, 43/45):** two leaves are left.
@@ -27,7 +27,7 @@ Ruling: no second notification settings screen; the Activity page switches are t
 | W2 | 49 | 19 | 21 | 1 | 0 | 8 | 39% |
 | W3 | 32 | 4 | 6 | 0 | 0 | 22 | 12% |
 | W4 | 45 | 43 | 1 | 0 | 0 | 1 | 96% |
-| W5 | 32 | 21 | 10 | 0 | 0 | 1 | 66% |
+| W5 | 32 | 22 | 9 | 0 | 0 | 1 | 69% |
 | W6 | 54 | 14 | 9 | 1 | 0 | 30 | 26% |
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
