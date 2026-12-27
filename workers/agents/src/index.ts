@@ -14171,9 +14171,24 @@ async function queueBudgetStopped(env: AgentsEnv, messageId: string, label: stri
   return true;
 }
 
+const AGENT_TICK_KINDS: ReadonlySet<string> = new Set<AgentTickMessage["kind"]>(["heartbeat", "scheduled_job", "connector_poll",
+  "daily_digest", "user_daily_digest", "project_steward_review", "extension_job"]);
+
+function isAgentTickMessage(body: unknown): body is AgentTickMessage {
+  const value = body as Partial<AgentTickMessage> | null;
+  return !!value && typeof value === "object" && AGENT_TICK_KINDS.has(value.kind ?? "")
+    && typeof value.spaceId === "string" && value.spaceId.length > 0 && typeof value.tenantId === "string" && value.tenantId.length > 0;
+}
+
 async function handleAgentTicksQueue(batch: MessageBatch<AgentTickMessage>, env: AgentsEnv): Promise<void> {
   for (const message of batch.messages) {
     try {
+      // D20.8.7: a message no handler understands goes to the dead-letter queue, where it is recorded.
+      if (!isAgentTickMessage(message.body)) {
+        console.warn(JSON.stringify({ event: "agent_tick_invalid" }));
+        message.retry();
+        continue;
+      }
       if (await queueBudgetStopped(env, message.id, `tick:${message.body.kind}`)) { message.ack(); continue; }
       await handleAgentTick(env, message.body);
       message.ack();

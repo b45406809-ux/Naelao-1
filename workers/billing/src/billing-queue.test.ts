@@ -30,3 +30,27 @@ describe("billing meter queue consumer", () => {
     db.db.close();
   });
 });
+
+// D20.8.7 (T0-19): ack and retry per kind of billing message.
+describe("billing queue contract", () => {
+  const run = async (body: unknown, send: () => Promise<void> = async () => {}) => {
+    const entry = { body, ack: vi.fn(), retry: vi.fn() };
+    const quiet = [vi.spyOn(console, "warn").mockImplementation(() => {}), vi.spyOn(console, "error").mockImplementation(() => {})];
+    try {
+      await (billing as unknown as { queue(batch: unknown, env: unknown): Promise<void> }).queue({ messages: [entry] },
+        { PLATFORM_DB: createFakeD1([usageTable]), DUNNING_EVENTS: { send } });
+    } finally { quiet.forEach((spy) => spy.mockRestore()); }
+    return entry;
+  };
+
+  it.each([
+    ["an unknown type", { type: "mystery" }],
+    ["a meter event without identity", { type: "meter", org_id: "tenant-a" }],
+    ["a meter event that has no usage row", { type: "meter", org_id: "tenant-a", event_id: "missing", event_type: "llm_tokens" }],
+    ["a malformed dunning event", { type: "dunning", org_id: "tenant-a" }],
+  ])("sends %s towards the dead-letter queue", async (_name, body) => {
+    const entry = await run(body);
+    expect(entry.retry).toHaveBeenCalledOnce();
+    expect(entry.ack).not.toHaveBeenCalled();
+  });
+});

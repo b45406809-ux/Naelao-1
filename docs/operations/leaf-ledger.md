@@ -244,7 +244,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D20.8.4 | D20 | 4336 | Adopt `@naelao/idempotency` in one inbound path (Twilio) then all (T0-1…T0-3). |  | partial | 2026-12-27: Twilio uses @naelao/idempotency. Other inbound paths keep their own dedupe (channel messages, billing event keys, SpaceDO processed_webhook_events); they are not moved to the shared helper. |
 | D20.8.5 | D20 | 4336 | Remove secret from webhook queue message (load by delivery id). |  | closed | 2026-12-27: the queue message carries no secret; the consumer loads it by subscription id and fails closed (d20-8-5 tests). Nothing sends to it until D20.8.6. |
 | D20.8.6 | D20 | 4336 | Subscriptions API + delivery consumer + catalogue (T0-6…T0-11). |  | open |  |
-| D20.8.7 | D20 | 4336 | Consumer contract tests for each queue (T0-19). |  | open |  |
+| D20.8.7 | D20 | 4336 | Consumer contract tests for each queue (T0-19). |  | closed | 2026-12-27: every queue consumer has contract tests (ticks, channel sessions, workflow events, billing, notifications, provisioning, analytics, admin dead-letter record). Fixed: an unknown or incomplete agent tick was acknowledged and lost; it now goes to the dead-letter queue. |
 | D20.8.8 | D20 | 4336 | Shard hub per space when large (T1-1). |  | open |  |
 
 ## W6
