@@ -74,6 +74,7 @@ import { registerRecipeRoutes } from "./routes/recipes.js";
 import { registerMarketplaceRoutes } from "./routes/marketplace.js";
 import { loadPlanCatalog } from "./plan-catalog.js";
 import { registerPlanClassRoutes } from "./routes/plan-classes.js";
+import { noticesForViewer, type ViewerNoticeRow } from "./notification-privacy.js";
 import { registerNotificationKindRoutes, registerNotificationPreferenceRoutes } from "./routes/notification-preferences.js";
 import { insertScheduledJobRow } from "./scheduled-job-dao.js";
 import { registerBotAppGrantRoutes } from "./routes/bot-app-grants.js";
@@ -11059,8 +11060,19 @@ app.get("/internal/spaces/:spaceId/notifications", async (c) => {
   }
   const query = params.toString();
   const res = await forwardToSpaceDO(stub, `/notifications${query ? `?${query}` : ""}`, "GET");
-  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+  return viewerNotifications(c.env, spaceId, tenantId, viewer ?? "", res);
 });
+
+// The list a person reads: another member's bot shows as metadata only (notification-privacy.ts).
+async function viewerNotifications(env: Env, spaceId: string, tenantId: string, viewerUserId: string, res: Response): Promise<Response> {
+  if (!res.ok || !viewerUserId) return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+  const listed = await res.json<{ data?: ViewerNoticeRow[] }>();
+  const members = await env.PLATFORM_DB.prepare(
+    "SELECT sm.user_id FROM space_members sm JOIN spaces s ON s.id = sm.space_id WHERE sm.space_id = ? AND s.tenant_id = ?",
+  ).bind(spaceId, tenantId).all<{ user_id: string }>();
+  const data = noticesForViewer(listed.data ?? [], viewerUserId, new Set((members.results ?? []).map((row) => row.user_id)));
+  return Response.json({ ...listed, data, count: data.length });
+}
 
 app.use("/spaces/:spaceId/notifications", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.use("/spaces/:spaceId/notifications", requireSpaceMembership({ GET: "member", POST: "member" }));
@@ -11079,7 +11091,7 @@ app.get("/spaces/:spaceId/notifications", async (c) => {
   }
   const qs = `?${params.toString()}`;
   const res = await forwardToSpaceDO(stub, `/notifications${qs}`, "GET");
-  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+  return viewerNotifications(c.env, spaceId, tenantId, c.req.header("x-naelao-role") === "product_end_user" ? c.req.header("x-naelao-user-id") ?? "" : "", res);
 });
 // POST is restricted to the mark_read shape only — a caller reaching this without an internal
 // HMAC token (every real business-member caller) can never fabricate a notification, only mark
