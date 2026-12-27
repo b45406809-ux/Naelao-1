@@ -332,3 +332,5 @@
 {"type": "reservation", "id": "w4-npb1-crewai-2026-12-27", "date": "2026-12-27T11:30:00Z", "max_usd": 0.20, "note": "D07.8.14 NPB-1 CrewAI hierarchical comparison, 30 tasks, GLM 5.3 Flash"}
 {"type": "settlement", "id": "w4-npb1-pilot-2026-12-27", "date": "2026-12-27T12:00:00Z", "actual_usd": 0.012, "note": "NPB-1 pilot, 10 tasks"}
 {"type": "settlement", "id": "w4-npb1-crewai-2026-12-27", "date": "2026-12-27T12:00:00Z", "actual_usd": 0.064, "note": "NPB-1 full run, 30 Naelao and 30 CrewAI tasks together (the runs overlapped), from the key usage"}
+{"type": "reservation", "id": "w5-d09-staging-2026-12-27", "date": "2026-12-27T12:00:00Z", "max_usd": 0.05, "note": "W5 staging checks: schedule tool from chat and one scheduled run, GLM 5.3 Flash"}
+{"type": "settlement", "id": "w5-d09-staging-2026-12-27", "date": "2026-12-27T12:50:00Z", "actual_usd": 0.05, "note": "estimate at the reserved maximum: about 6 short runs; the key usage could not be read from this session"}
