@@ -286,7 +286,8 @@ export type ScheduledJobGateDenial =
   | "outbound_channel_denied"
   | "recipient_not_allowed"
   | "outbound_run_cap"
-  | "outbound_day_cap";
+  | "outbound_day_cap"
+  | "rules_unreadable";
 
 export type ScheduledJobGateDecision = { allow: true } | { allow: false; reason: ScheduledJobGateDenial };
 

@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0362_kb_embedding_model",
+  "requiredSchemaVersion": "0363_scheduled_job_outbound_counts",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1451,6 +1451,10 @@
     {
       "filename": "0362_kb_embedding_model.sql",
       "sha256": "b5669e09cbdbbcc1d75185505545d1a61c8a077c5d35c28b5f4de2e087d3b81c"
+    },
+    {
+      "filename": "0363_scheduled_job_outbound_counts.sql",
+      "sha256": "998246d2f5b80738537b1601f1c69e80ec9d032ef134d5a1831dc335dd00c0e7"
     }
   ]
 }

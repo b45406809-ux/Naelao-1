@@ -20,6 +20,7 @@ import {
   claimScheduledJobDispatch, manualScheduledJobClaimCurrent, markScheduledJobDispatchOutcomeUnknown,
   releaseScheduledJobDispatch, scheduledJobDispatchSnapshotCurrent, scheduledJobExecutionIdentity,
 } from "./scheduled-job-dispatch.js";
+import { scheduledJobRevisionLimits } from "./scheduled-job-limits.js";
 // Type-only: no runtime cycle with index.ts, which imports this module.
 import type * as Index from "./index.js";
 
@@ -58,16 +59,20 @@ export function scheduledJobRunStartRules(row: Pick<ScheduledJobRow, "max_run_cr
 /** Counts this job's recorded runs since UTC midnight and asks the gate whether a new run may start. */
 export async function scheduledJobRunStartDecision(
   db: D1Database,
-  row: Pick<ScheduledJobRow, "id" | "max_run_credits">,
+  row: Pick<ScheduledJobRow, "id" | "tenant_id" | "max_run_credits">,
   now: number,
 ): Promise<ScheduledJobGateDecision> {
   const dayStart = Math.floor(now / 86_400_000) * 86_400_000;
+  const limits = await scheduledJobRevisionLimits(db, row.id, row.tenant_id);
+  if (limits.kind === "unreadable") return { allow: false, reason: "rules_unreadable" };
+  // Skips (busy, refused) are not runs.
   const counted = await db
-    .prepare("SELECT COUNT(*) AS n FROM scheduled_job_runs WHERE job_id = ? AND fired_at >= ?")
+    .prepare("SELECT COUNT(*) AS n FROM scheduled_job_runs WHERE job_id = ? AND fired_at >= ? AND outcome_status != 'skipped'")
     .bind(row.id, dayStart)
     .first<{ n: number }>();
+  const rules = scheduledJobRunStartRules(row);
   return evaluateScheduledJobGate(
-    scheduledJobRunStartRules(row),
+    limits.kind === "rules" ? { ...rules, max_runs_per_day: limits.rules.max_runs_per_day } : rules,
     { runCreditsUsed: 0, runsToday: Number(counted?.n ?? 0), outboundThisRun: 0, outboundToday: 0 },
     { kind: "run_start" },
   );
@@ -249,7 +254,10 @@ export async function handleScheduledJobMessage(
     // D09.8.10: the run-start gate is checked before a claim is taken. Manual runs were claimed by the route.
     const gate = await scheduledJobRunStartDecision(env.PLATFORM_DB, row, now);
     if (!gate.allow) {
-      await recordScheduledJobRun(env, row, { ok: false, outcomeStatus: "skipped", error: gate.reason, firedAt: now });
+      // The minute sweep offers a refused fire again; say why once a day, not on every offer.
+      const last = await env.PLATFORM_DB.prepare("SELECT error FROM scheduled_job_runs WHERE job_id=? AND tenant_id=? AND fired_at>=? ORDER BY fired_at DESC LIMIT 1")
+        .bind(row.id, row.tenant_id, Math.floor(now / 86_400_000) * 86_400_000).first<{ error: string | null }>();
+      if (last?.error !== gate.reason) await recordScheduledJobRun(env, row, { ok: false, outcomeStatus: "skipped", error: gate.reason, firedAt: now });
       return;
     }
     sweepKey = msg.sweepKey ?? Math.floor(now / 3_600_000);

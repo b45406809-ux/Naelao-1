@@ -135,6 +135,7 @@ import { reserveWorkflowBudget, finalizeWorkflowBudget } from "../workflows/repo
 import { validPhoneExtensionEvent } from "../communications/phone-extension-event.js";
 import { verifyHeartbeatSession } from "../communications/heartbeat-scope.js";
 import { reserveScheduledRunAllowance, scheduledJobActionDecision } from "../scheduled-job-consumer.js";
+import { scheduledJobLimitChecker } from "../scheduled-job-limits.js";
 import { connectorPollIsCurrent, reconcileScheduledServiceResumeContext, scheduledDirectScriptGrantConfig, scheduledGoalIsCurrent,
   scheduledGoalGrantConfig } from "../scheduled-direct-authorization.js";
 import { parseSessionSpendStatus } from "../session-spend-status.js";
@@ -8632,6 +8633,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return this.finishScriptFailure(runId, "goal and spaceId are required", 400, "bad_request");
     }
     let scheduledJobGrants: ScheduledJobGrantConfig | null = null;
+    let scheduledJobLimits: ReturnType<typeof scheduledJobLimitChecker> | null = null;
     if(body.context?.["trigger"]==="scheduled_job"||body.context?.["trigger"]==="space_trigger"){
       const serviceIdentity = body.context?.["trigger"] === "scheduled_job"
         ? { id: body.context["service_identity_id"], authorizationRevision: body.context["authorization_revision"] }
@@ -8656,6 +8658,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         } catch { return this.finishScriptFailure(runId,"Scheduled job authority is unavailable",503,"scheduled_job_authority_unavailable"); }
         if (!current) return this.finishScriptFailure(runId,"Scheduled job was changed or revoked before this action resumed",409,"scheduled_job_authorization_changed");
         scheduledJobGrants = current;
+        scheduledJobLimits = scheduledJobLimitChecker({ db: this.env.PLATFORM_DB, tenantId, spaceId,
+          jobId: serviceIdentity.id.slice("scheduled_job:".length) });
       }
     }
     const scheduledRunCreditCeiling = scheduledJobGrants?.maxRunCredits ? scheduledJobGrants.maxRunCredits : undefined;
@@ -9809,7 +9813,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         sessionId,
         // D09.8.10: every tool action of a scheduled run is checked against the exact approved grants of
         // the job revision loaded for this run; a denied action is refused before its tool runs.
-        ...(scheduledJobGrants ? { authorizeAction: (name: string) => scheduledJobActionDecision(scheduledJobGrants!, name) } : {}),
+        ...(scheduledJobGrants ? { authorizeAction: async (name: string) => {
+          const granted = scheduledJobActionDecision(scheduledJobGrants!, name);
+          return granted.allow && scheduledJobLimits ? scheduledJobLimits(name) : granted;
+        } } : {}),
         ...(config.pipelines ? { pipeline: config.pipelines } : {}),
         // Check stop state per step for interactive runs, and revalidate the scheduled job or
         // connector revision before every autonomous service step. This blocks later actions
