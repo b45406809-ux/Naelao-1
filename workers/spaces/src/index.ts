@@ -11047,8 +11047,16 @@ app.get("/internal/spaces/:spaceId/notifications", async (c) => {
   const spaceId = c.req.param("spaceId");
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  const qs = new URL(c.req.url).search;
-  const res = await forwardToSpaceDO(stub, `/notifications${qs}`, "GET");
+  const params = new URL(c.req.url).searchParams;
+  // D18.M1.2: a digest read for one person follows the same rule as that person's own list.
+  params.delete("viewer_own_only");
+  const viewer = params.get("viewer_user_id");
+  if (viewer) {
+    const role = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, viewer, tenantId);
+    if (role === "member" || role === "viewer") params.set("viewer_own_only", "true");
+  }
+  const query = params.toString();
+  const res = await forwardToSpaceDO(stub, `/notifications${query ? `?${query}` : ""}`, "GET");
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 
@@ -11061,6 +11069,12 @@ app.get("/spaces/:spaceId/notifications", async (c) => {
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const params = new URL(c.req.url).searchParams;
   params.set("viewer_user_id", c.req.header("x-naelao-user-id") ?? "");
+  // D18.M1.2: Space-wide notices are for the Space's owner and admins; a member sees their own and their bots'.
+  params.delete("viewer_own_only");
+  if (c.req.header("x-naelao-role") === "product_end_user") {
+    const role = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, c.req.header("x-naelao-user-id") ?? "", tenantId);
+    if (role !== "owner" && role !== "admin") params.set("viewer_own_only", "true");
+  }
   const qs = `?${params.toString()}`;
   const res = await forwardToSpaceDO(stub, `/notifications${qs}`, "GET");
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });

@@ -3205,7 +3205,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           // always knows what's going on, and uses a channel script to tell the user." Fire this
           // concurrently with the poll below (never awaited) — a slow/failed notification must
           // never delay or fail the approval flow itself.
-          this.ctx.waitUntil(this.notifyApprovalRequested(spaceId, tenantId, agentId, approval_id, params.actionName, params.description, params.approverUserId));
+          this.ctx.waitUntil(this.notifyApprovalRequested(spaceId, tenantId, agentId, approval_id, params.actionName, params.description, params.approverUserId, projectId));
 
           // Short courtesy poll, not a deadline. Someone already looking at the approval answers
           // within seconds, and holding the request open for them keeps the common interactive
@@ -3283,7 +3283,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           if (!createResp.ok) return { questionId: "", reason: `questionnaire_unavailable: ${createResp.status}` };
           const { approval_id } = await readBoundedResponseJson<{ approval_id: string }>(createResp, 2 * 1024 * 1024);
           // In a chat-app conversation the question is the reply itself; a second notice would repeat it.
-          if (!params.sessionId?.startsWith("channel-")) this.ctx.waitUntil(this.notifyApprovalRequested(spaceId, tenantId, agentId, approval_id, "AskUser", params.question));
+          if (!params.sessionId?.startsWith("channel-")) this.ctx.waitUntil(this.notifyApprovalRequested(spaceId, tenantId, agentId, approval_id, "AskUser", params.question, undefined, projectId));
           const deadline = Date.now() + APPROVAL_INLINE_WAIT_MS;
           while (Date.now() < deadline) {
             await new Promise<void>((r) => setTimeout(r, 2_000));
@@ -12658,7 +12658,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     approvalId: string,
     actionName: string,
     description: string,
-    recipientUserId?: string
+    recipientUserId?: string,
+    projectId?: string
   ): Promise<void> {
     // A question is not something to approve: no tool names, ids or approve buttons.
     const question = actionName === "AskUser";
@@ -12673,6 +12674,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         title,
         body: note,
         severity: "warning",
+        projectId: projectId ?? null,
         sourceAgentId: agentId,
         relatedId: approvalId,
         recipientUserId,
@@ -12689,6 +12691,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       title,
       body: note,
       severity: "warning",
+      projectId: projectId ?? null,
       sourceAgentId: agentId,
       relatedId: approvalId,
     });

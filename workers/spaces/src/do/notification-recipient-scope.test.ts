@@ -40,4 +40,18 @@ describe("recipient-scoped Space notifications", () => {
     await markRead("owner-b");
     expect((storage.sql.exec("SELECT status FROM notifications WHERE id=?", privateId).toArray()[0] as { status: string }).status).toBe("read");
   });
+
+  // D18.M1.2 (T0-3): a plain member sees what is addressed to them and notices about their own bots.
+  it("keeps Space-wide notices from a plain member except for their own bot", async () => {
+    const { space, create, storage } = setup();
+    await create(null);
+    await create("member-a");
+    storage.sql.exec("INSERT INTO projects (id, space_id, name, created_by, created_at) VALUES ('mine','s1','Mine','member-a',datetime('now')), ('other','s1','Other','owner-b',datetime('now'))");
+    for (const project_id of ["mine", "other"]) await space.fetch(new Request("http://space/notifications", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ space_id: "s1", kind: "approval_requested", title: project_id, project_id }),
+    }));
+    const seen = await (await space.fetch(new Request("http://space/notifications?viewer_user_id=member-a&viewer_own_only=true"))).json() as { data: Array<{ title: string; recipient_user_id: string | null }> };
+    expect(seen.data.map((n) => [n.title, n.recipient_user_id]).sort()).toEqual([["Review", "member-a"], ["mine", null]]);
+  });
 });

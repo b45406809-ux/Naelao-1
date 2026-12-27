@@ -14649,7 +14649,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const clauses: string[] = [];
     const args: unknown[] = [];
     const viewerUserId = params.get("viewer_user_id");
-    if (viewerUserId !== null) {
+    if (viewerUserId !== null && params.get("viewer_own_only") === "true") {
+      clauses.push("(recipient_user_id = ? OR (recipient_user_id IS NULL AND project_id IN (SELECT id FROM projects WHERE created_by = ?)))");
+      args.push(viewerUserId, viewerUserId);
+    } else if (viewerUserId !== null) {
       clauses.push("(recipient_user_id IS NULL OR recipient_user_id = ?)");
       args.push(viewerUserId);
     }
