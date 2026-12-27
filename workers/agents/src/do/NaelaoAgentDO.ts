@@ -25,6 +25,7 @@ import { dynamicSandboxNamespace } from "../script-engine/dynamic-containers.js"
 import { sandboxInstanceName, workspaceBranchScope } from "../script-engine/sandbox-routing.js";
 import { containerWorkerConcurrency, validateContainerScope, type ContainerInvocationScope } from "../script-engine/container-policy.js";
 import { createBoardRun, noticeSignature, readSessionBoard, type BoardWriteOptions } from "../script-engine/session-activity-client.js";
+import { parkedContinuationGoal } from "../script-engine/parked-continuation.js";
 import { boardRowsForRun, composeNotifications } from "../script-engine/session-notifications.js";
 import { buildRunDigest } from "../script-engine/run-digest.js";
 import { childFanout, issueDelegationContract, verifyDelegationContract, type DelegationContract } from "../script-engine/delegation-contract.js";
@@ -7045,9 +7046,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const key = `${row.parent_run_id}:worker:${workerId}:a${row.attempt}`;
       if (this.ctx.storage.sql.exec("INSERT OR IGNORE INTO parked_continuations (key, created_at) VALUES (?, ?)", key, Date.now()).rowsWritten === 0) return true;
       const text = typeof output === "string" ? output : output === undefined || output === null ? "" : JSON.stringify(output);
-      const goal = status === "done"
-        ? `The step you delegated and the person approved has finished.${text.trim() ? `\nResult:\n${text.trim().slice(0, 4000)}` : ""}\nContinue the person's earlier request using this result and give them the final answer.`
-        : `The step you delegated and the person approved ran, but the worker did not finish: ${String(error ?? "unknown error").slice(0, 500)}\nTell the person what happened and what to do next.`;
+      const goal = parkedContinuationGoal(status, text, error);
       const runId = `${row.parent_run_id}-cont-${workerId.slice(0, 12)}-a${row.attempt}`;
       const projectId = typeof saved["projectId"] === "string" ? saved["projectId"] : undefined;
       const started = (async () => {

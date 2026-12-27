@@ -32,3 +32,16 @@ Limits: tasks of equal length, no failures, retries or resource waits; those are
 
 Coverage is a small word check written with the objectives, counted on valid graphs; workers were simulated. The
 three invalid graphs were refused by the validator, not run.
+
+## Wording after a late approval (D07.8.3), 2026-12-27
+
+`scripts/approval-wording-bench.mjs`: ten made-up requests whose approved step finished (7) or failed (3) after the
+planner's run had ended. GLM 5.3 Flash with the production planner prompt, tools, reply limit and continuation text,
+called directly, not through a deployed bot. Cost $0.009 for two runs.
+
+- **0 of 10 said the step was still waiting.** 9 of 10 passed the automatic check. The tenth explained that the
+  channel did not exist and asked which one to use, which the check counts as a miss.
+- The first run used a 3,000-token reply limit instead of production's 8,000 and stopped at the first tool call. It
+  scored 7 of 10: one drew a chart first and two came back empty. None of those said "waiting" either. The limit was
+  corrected and the run repeated.
+- Some answers added small details the result did not state, such as "nothing was corrupted". Not scored here.
