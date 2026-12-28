@@ -1,0 +1,27 @@
+{
+  "slug": "replit-agent-funded-companies-map",
+  "title": "Replit Agent builds a searchable map of funded local shops",
+  "category": "Coding",
+  "added": "2026-12-28",
+  "seq": 2,
+  "agent": "Replit Agent",
+  "summary": "A software engineer used Replit Agent to build and host a map of funded brick-and-mortar businesses in about 3 hours for about $22. She thinks it would have taken her 4 to 5 hours by hand, but the agent wasted credits chasing the wrong fixes.",
+  "who": "Makena Kong, a full-stack engineer at Wefunder, who wanted an easier way to browse its funded local businesses.",
+  "steps": [
+    "Describe the map app and point the agent at the company data.",
+    "Let it set up the project and draw the map, list and search box.",
+    "Fix the data problem by hand when the live data wouldn't load, and give it a fixed list instead.",
+    "Tidy the look with small follow-up requests.",
+    "Have the agent publish and host the site."
+  ],
+  "result": "A working, hosted map in about 3 hours for about $22, with each request costing $0.30 to $2.00. Search was still unfinished when her credits ran low, and most of the spend went on wrong debugging paths and full reloads after small changes.",
+  "tools": ["Replit Agent", "Leaflet"],
+  "prompt": "Build a simple web app that shows the places in the list I paste on a map. Each pin shows the name, a one-line description and a link, and a search box filters by name and city. Tell me what each change will cost before you make it, and stop to ask if the data won't load instead of trying fix after fix.",
+  "watch_out": "Costs can climb when the agent loops on a bug. Give it clean data up front and make small layout edits yourself; she found manual edits faster and free.",
+  "source": {
+    "name": "Makena Kong, \"Building an interactive map with Replit Agent\"",
+    "platform": "DEV Community",
+    "date": "2025-11-17",
+    "url": "https://dev.to/kenakingkong/building-an-interactive-map-with-replit-agent-a-software-engineer-tests-vibe-coding-efficiency-3068"
+  }
+}

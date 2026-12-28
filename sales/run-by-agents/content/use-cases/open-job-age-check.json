@@ -1,0 +1,26 @@
+{
+  "slug": "open-job-age-check",
+  "title": "An agent measures how long jobs stay open at five tech companies",
+  "category": "Research",
+  "added": "2026-12-28",
+  "seq": 3,
+  "agent": "OpenKrill Company Jobs Finder",
+  "summary": "An agent read 25 open roles each at Stripe, Airbnb, Figma, Databricks and Anthropic and worked out how long every one had been posted. At Figma and Anthropic, 16 of the 25 had been up for more than 60 days.",
+  "who": "The OpenKrill team, checking public job boards as a test of their own job-search tool.",
+  "steps": [
+    "Read each company's public Greenhouse job board.",
+    "Take the first 25 open roles in the order the board lists them.",
+    "Count each role's age from the date the board says it was first published.",
+    "Report per company how many are over 60 days old, the median age and the oldest role."
+  ],
+  "result": "As of the Dec 15, 2026 update, roles over 60 days old: Stripe 11 of 25, Airbnb 4, Figma 16, Databricks 8, Anthropic 16. Median ages ran from 33 days at Airbnb to 242 at Figma, and the oldest role found was 1,099 days old at Databricks.",
+  "tools": ["OpenKrill Company Jobs Finder", "Greenhouse job boards"],
+  "prompt": "For each company I list, open its public careers page, take about 25 open roles and find how long each has been posted. Give me a table per company with the share older than 60 days, the median age and the oldest role, and tell me where posting dates weren't shown.",
+  "watch_out": "Only 25 roles per company, and a reposted job gets a fresh date. An old listing isn't proof of a fake job; some roles stay open on purpose. The post promotes the tool that ran the check, and the numbers change between updates.",
+  "source": {
+    "name": "OpenKrill, \"Greenhouse open jobs and job age\"",
+    "platform": "OpenKrill blog",
+    "date": "2026-12-15",
+    "url": "https://tools.openkrill.app/blog/greenhouse-open-jobs-and-job-age"
+  }
+}

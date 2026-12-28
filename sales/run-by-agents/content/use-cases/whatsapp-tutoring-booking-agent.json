@@ -1,0 +1,26 @@
+{
+  "slug": "whatsapp-tutoring-booking-agent",
+  "title": "A WhatsApp agent books lessons for a tutoring company",
+  "category": "Agency",
+  "added": "2026-12-28",
+  "seq": 1,
+  "agent": "Custom agent (LangChain)",
+  "summary": "An agency owner built a WhatsApp agent that books tutoring sessions straight into a calendar and says he delivered it in two days. He reports charging the client $5,000.",
+  "who": "MarcoKueks on Hacker News, an agency owner who says he isn't an engineer, building for a tutoring business.",
+  "steps": [
+    "Connect a WhatsApp gateway so customer messages reach the agent.",
+    "Ask the customer which lesson and time they want.",
+    "Check the calendar for open slots under the client's booking rules.",
+    "Book the slot and send a confirmation back on WhatsApp."
+  ],
+  "result": "Delivered in two days for a reported $5,000 fee, against about a week and a half for a similar earlier job. Most of the two days went on the client's booking rules, not on linking WhatsApp to the calendar.",
+  "tools": ["LangChain", "WhatsApp gateway", "Google Calendar", "a database"],
+  "prompt": "When a customer messages on WhatsApp, ask which lesson and what time they'd like, check my calendar for a free slot that fits my booking rules, and offer the nearest two options. Book the one they pick and send a short confirmation. Test it with a few pretend customers and show me the results before it talks to real ones.",
+  "watch_out": "The fee and timing are one person's claims in a comment that also promotes his own platform. Write the booking rules down clearly first, since that was the slow part.",
+  "source": {
+    "name": "MarcoKueks, comment on Hacker News",
+    "platform": "Hacker News",
+    "date": "2026-04-14",
+    "url": "https://news.ycombinator.com/item?id=47763262"
+  }
+}
