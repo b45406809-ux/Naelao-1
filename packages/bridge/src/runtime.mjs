@@ -9,6 +9,8 @@ import { createContainerSandboxExecutor } from "./container-sandbox.mjs";
 import { readMachineArtifact, writeMachineArtifact } from "./artifact-transfer.mjs";
 
 const FRAME_LIMIT = 65536, OUTPUT_LIMIT = 1048576;
+// The hub's own limits (LocalTunnelDO): a command may take a minute, a job 30 minutes and print 16 MB.
+const SYNC_DEADLINE_MS = 60_000, JOB_DEADLINE_MS = 30 * 60_000, JOB_OUTPUT_LIMIT = 16 * 1048576;
 const executeLocalIsolated = createLinuxSandboxExecutor();
 const executeContainerIsolated = createContainerSandboxExecutor();
 const PINNED_SANDBOX_IMAGE = /^[a-z0-9][a-z0-9./:_-]*@sha256:[a-f0-9]{64}$/;
@@ -271,7 +273,9 @@ export async function connectBridge(options, dependencies = {}) {
             if (frame.type === "ready") {
               connectionGeneration = frame.generation; backoff = 1000;
               heartbeat = setInterval(() => send({ type: "heartbeat", generation: connectionGeneration }), 15000);
-              renewal = setTimeout(() => connection.close(1000, "authenticate a fresh session"), Math.max(1000, frame.expiresAt - Date.now() - 15000));
+              // Closing stops whatever is running, so a fresh session waits until nothing is. Heartbeats keep this one alive.
+              const renew = () => { if (active.size) renewal = setTimeout(renew, 5000); else connection.close(1000, "authenticate a fresh session"); };
+              renewal = setTimeout(renew, Math.max(1000, frame.expiresAt - Date.now() - 15000));
               // Return prior durable receipts, never re-run their commands on reconnect.
               for (const file of (await readdir(journalDir)).filter(name => name.endsWith(".json")).slice(-128)) {
                 const prior = JSON.parse(await readFile(join(journalDir, file), "utf8"));
@@ -297,9 +301,10 @@ export async function connectBridge(options, dependencies = {}) {
               send({ type: "response", generation, request_id: frame.request_id, status: previous.status === "prepared" ? "indeterminate" : previous.status,
                 ok: previous.status === "succeeded", result: previous.result, error: previous.error }); return;
             }
+            const job = frame.invocation?.mode === "job" && frame.op === "exec";
             if (await tunnelHash(JSON.stringify([frame.op, frame.params, frame.execution_roots ?? null])) !== frame.payload_hash || !Number.isFinite(frame.invocation?.deadline)
               || frame.invocation.requestId !== frame.request_id || !frame.invocation.actorId || !frame.invocation.runId
-              || frame.invocation.deadline <= Date.now() || frame.invocation.deadline > Date.now() + 60000) throw new Error("bridge_request_scope_invalid");
+              || frame.invocation.deadline <= Date.now() || frame.invocation.deadline > Date.now() + (job ? JOB_DEADLINE_MS : SYNC_DEADLINE_MS)) throw new Error("bridge_request_scope_invalid");
             const record = { id: frame.request_id, payloadHash: frame.payload_hash, generation, invocation: frame.invocation, status: "prepared" };
             await atomicJson(path, record);
             const controller = new AbortController(); active.set(frame.request_id, controller);
@@ -308,7 +313,7 @@ export async function connectBridge(options, dependencies = {}) {
             const output = (stream, chunk) => {
               const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
               outputBytes += Buffer.byteLength(text);
-              if (outputBytes > OUTPUT_LIMIT) { controller.abort(); throw new Error("bridge_output_limit"); }
+              if (outputBytes > (job ? JOB_OUTPUT_LIMIT : OUTPUT_LIMIT)) { controller.abort(); throw new Error("bridge_output_limit"); }
               let part = "", length = 0;
               const flush = () => { if (part) send({ type: "output", generation, request_id: frame.request_id, sequence: sequence++, stream, chunk: part }); part = ""; length = 0; };
               for (const character of text) { const size = Buffer.byteLength(character); if (length + size > 8192) flush(); part += character; length += size; }

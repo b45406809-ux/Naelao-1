@@ -21,7 +21,7 @@ const remove = async (id) => console.log(`deleted ${id}: ${(await control(`/inst
 for (const row of (await control("/instances?limit=100"))?.data ?? []) if (row.name === NAME) await remove(row.id);
 
 const created = await control("/instances", "POST", { template: "agent37-base", type: "default", resources: { cpu: 2, memory: 4 },
-  name: NAME, auto_sleep: true, idle_timeout_seconds: 300, auto_delete_seconds: 3600, public_ports: [] });
+  name: NAME, auto_sleep: true, idle_timeout_seconds: 1800, auto_delete_seconds: 3600, public_ports: [] });
 const id = created.id;
 console.log(`created ${id} (${created.status})`);
 let failed = true;
@@ -39,6 +39,11 @@ try {
   const run = await exec("cd /tmp/w6 && node --test --test-reporter=tap *.mjs 2>&1");
   console.log(run.stdout.split("\n").filter((line) => /^# (tests|pass|fail|skipped)|^\s*not ok|^\s*(error|expected|actual):|SKIP/.test(line)).slice(0, 60).join("\n"));
   failed = run.exit_code !== 0;
+  // D16.8.4: a 10-minute job in the real sandbox, through the program's own limits.
+  const job = await exec("cd /tmp/w6 && JOB_SECONDS=600 node --test --test-reporter=tap job-mode.test.mjs 2>&1");
+  console.log(`10-minute job: ${job.exit_code === 0 ? "finished" : "FAILED"} ${job.stdout.match(/duration_ms [0-9.]+/)?.[0] ?? ""}`);
+  if (job.exit_code !== 0) console.log(job.stdout.slice(-1500));
+  failed ||= job.exit_code !== 0;
   const times = [];
   for (let i = 0; i < 30; i += 1) { const start = performance.now(); await exec("true"); times.push(performance.now() - start); }
   times.sort((a, b) => a - b);
