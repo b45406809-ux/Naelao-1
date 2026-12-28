@@ -1,4 +1,4 @@
-import { SVG_BOT, nextFocusIndex, randomId, reconnectDelayMs, renderEmptyHtml, renderRowHtml, renderTailHtml, visitorTokenKey, widgetDir } from "./widget-core";
+import { SVG_BOT, nextFocusIndex, randomId, reconnectDelayMs, repliedAfter, renderEmptyHtml, renderRowHtml, renderTailHtml, visitorTokenKey, widgetDir } from "./widget-core";
 import { WidgetClient } from "./widget-client";
 
 // G-W01..W08: <naelao-chat> — zero-dependency embeddable chat web component.
@@ -276,7 +276,9 @@ class NaelaoChat extends HTMLElement {
       let answered = false, dropped = 0;
       while (!answered && Date.now() < deadline) {
         await sleep(dropped ? reconnectDelayMs(dropped) : 1_500);
+        // The background refresh may be the one that fetched the reply, so look at the log as well.
         try { answered = await this.refresh(); dropped = 0; } catch { dropped += 1; }
+        answered ||= repliedAfter(this.messages, id);
       }
       if (!answered) this.errorMsg = "No reply yet. It will appear here when it arrives.";
     } catch (err) {

@@ -27,6 +27,12 @@ export function renderEmptyHtml(): string {
 
 // The single transient row at the end of the log: the streaming reply, the typing dots, or the error. It is replaced
 // on each change; it sits in a live-off region so each token is not announced.
+/** True once a reply follows the visitor's message `id`, whichever refresh fetched it. */
+export function repliedAfter(messages: Array<{ id: string; role: string }>, id: string): boolean {
+  const sent = messages.findIndex((message) => message.id === id);
+  return sent >= 0 && messages.slice(sent + 1).some((message) => message.role === "assistant");
+}
+
 export function renderTailHtml(state: { runStatus: "idle" | "loading" | "streaming"; streamingText: string; errorMsg: string; notice?: string }): string {
   if (state.notice && !state.errorMsg && state.runStatus === "idle") return `<div class="notice-msg" role="status">${escapeHtml(state.notice)}</div>`;
   let html = "";

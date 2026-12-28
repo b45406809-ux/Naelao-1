@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { visitorTokenKey, nextFocusIndex, reconnectDelayMs, renderRowHtml, widgetDir } from "./widget-core";
+import { repliedAfter, visitorTokenKey, nextFocusIndex, reconnectDelayMs, renderRowHtml, widgetDir } from "./widget-core";
 
 describe("D22.W9 focus trap while the panel is open (D22.M5.1)", () => {
   it("moves forward through the focusable controls and wraps to the first", () => {
@@ -72,5 +72,14 @@ describe("D22.W9 wiring in the element", () => {
     for (const name of ["nextFocusIndex", "reconnectDelayMs", "visitorTokenKey", "widgetDir"]) {
       expect(src, name).toContain(name);
     }
+  });
+});
+
+describe("D12.M8 the typing dots end with the reply", () => {
+  const log = [{ id: "old", role: "assistant" }, { id: "m1", role: "user" }];
+  it("counts only a reply that follows the sent message, whoever fetched it", () => {
+    expect(repliedAfter(log, "m1")).toBe(false);
+    expect(repliedAfter([...log, { id: "r1", role: "assistant" }], "m1")).toBe(true);
+    expect(repliedAfter(log, "missing")).toBe(false);
   });
 });
