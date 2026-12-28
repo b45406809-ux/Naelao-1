@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0364_event_subscriptions",
+  "requiredSchemaVersion": "0365_sms_suppressions",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1459,6 +1459,10 @@
     {
       "filename": "0364_event_subscriptions.sql",
       "sha256": "e94598af220fa23de285725cbff668ccfd4e3bb6abfa1468df632dae3ad9aa5a"
+    },
+    {
+      "filename": "0365_sms_suppressions.sql",
+      "sha256": "705a656bac8ab1e0039791bebb88faeec9ed7b7dafcbad37a4c89fb39aec3b0d"
     }
   ]
 }

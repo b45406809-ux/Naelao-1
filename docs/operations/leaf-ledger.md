@@ -274,7 +274,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D12.8.6 | D12 | 4819 | Outbound formatter + splitter module `workers/notifications/src/channel-format.ts`, used for every channel; bu |  | open |  |
 | D12.8.7 | D12 | 4820 | Retry/429 + receipts + status webhooks |  | open |  |
 | D12.8.8 | D12 | 4821 | WhatsApp 24-h window tracker + template send |  | open |  |
-| D12.8.9 | D12 | 4822 | SMS STOP/HELP/START + suppression |  | open |  |
+| D12.8.9 | D12 | 4822 | SMS STOP/HELP/START + suppression |  | partial | STOP/START block every Telnyx text locally (`communications/sms-opt-out.test.ts`). The confirmation and HELP reply are left to the carrier and not verified; no live number tested |
 | D12.8.10 | D12 | 4823 | Shard customer chats across DOs |  | open |  |
 | D12.8.11 | D12 | 4824 | Widget auth |  | open |  |
 | D12.8.12 | D12 | 4825 | Remove stale AI Gateway comments in channel paths |  | closed | No AI Gateway comment or `NAELAO_AIG_TOKEN` left in channel paths (checked 2026-12-28) |

@@ -10182,8 +10182,7 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
         model: wakeContext.model,
         ...(wakeContext.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: wakeContext.openRouterCapabilityEvidence } : {}),
         // Lets the DO kick an immediate heartbeat drain (see handleChannelInbound) instead of
-        // waiting for the hourly cron. LLM credentials come from the DO's own NAELAO_AIG_TOKEN
-        // (CF AI Gateway stored key) — no provider apiKey is threaded through this body.
+        // waiting for the hourly cron. The DO resolves the model key itself; none is passed in this body.
         apiKey: "",
       }),
     }), c.env.PLATFORM_SECRET));

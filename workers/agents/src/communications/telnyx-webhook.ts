@@ -1,4 +1,5 @@
 import type { Context, Hono } from "hono";
+import { applySmsKeyword, smsKeyword } from "./sms-opt-out.js";
 import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
 import { withReceipt } from "@naelao/idempotency";
@@ -95,6 +96,14 @@ async function dispatchEvent(c: WebhookContext, binding: AssistantPhoneBinding, 
       .bind(id, policy.maxDailyInboundMessages).run();
     if (!quota.meta.changes) throw new Error("phone_daily_limit");
     const eventId = `telnyx-${event.eventId}`;
+    const keyword = smsKeyword(text);
+    if (keyword) {
+      await applySmsKeyword(c.env.PLATFORM_DB, binding.phone_number!, from, keyword);
+      const key = await storeBody(c.env, identity, eventId, { text, untrusted: true });
+      await c.env.PLATFORM_DB.prepare("INSERT INTO assistant_phone_events(id,binding_id,kind,sender,status,body_key) VALUES(?,?,'sms',?,?,?)")
+        .bind(eventId, id, from, keyword === "stop" ? "opted_out" : "opted_in", key).run();
+      return; // a keyword is for the carrier and this list, not for the bot
+    }
     const verification = binding.purpose === "assistant" && policy.allowWebsiteVerification
       ? await (await import("./verification.js")).receiveSmsVerification(c.env, identity, id, from, text, eventId) : null;
     const privateCode = binding.purpose === "assistant" && (verification !== null ||

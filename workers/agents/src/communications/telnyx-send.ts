@@ -1,4 +1,5 @@
 import type { AgentsEnv } from "../index.js";
+import { smsOptedOut } from "./sms-opt-out.js";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
 import { TelnyxTelephony } from "../voice/telnyx-telephony.js";
 import { PhoneProviderError } from "./phone-provider.js";
@@ -39,6 +40,7 @@ export async function sendApprovedTelnyxSms(env: AgentsEnv, identity: Communicat
   try {
     if (!(await scopeAccess(env, scope, true)) || !(await channelPreferences(env, scope)).enabled.phone
       || await isSpaceNetworkEgressDenied(env.PLATFORM_DB, scope.spaceId)) throw new PhoneProviderError(false, "phone_access_revoked");
+    if (await smsOptedOut(env.PLATFORM_DB, binding.phone_number, row.recipient)) throw new PhoneProviderError(false, "sms_recipient_opted_out");
     if (binding.payer === "managed") {
       reservationId = row.carrier_reservation_id;
       if (!reservationId) {
