@@ -7,6 +7,7 @@
  * a message from an unpaired chat reaching someone else's business.
  */
 
+import { replayIngress } from "../../workers/agents/src/channels/ingress-queue.js";
 import { describe, it, expect } from "vitest";
 import { app } from "../../workers/agents/src/index.js";
 import type { AgentsEnv } from "../../workers/agents/src/index.js";
@@ -227,6 +228,23 @@ describe("POST /channels/platform-inbound/:channel", () => {
     const res = await postInbound(env, "telegram", telegramUpdate(1234, "hello?"));
     expect(await res.json()).toMatchObject({ skipped: "unpaired" });
     expect(forwarded).toHaveLength(0);
+  });
+
+  it("with the ingress queue on, answers at once and does the pairing when the queue replays it", async () => {
+    const sent: Array<Parameters<typeof replayIngress>[1]> = [];
+    const { env, kv, pairings } = makeEnv({ CHANNEL_INGRESS_QUEUE_ENABLED: "true",
+      CHANNEL_SESSIONS: { send: async (message: never) => { sent.push(message); } } } as never);
+    const token = await issuePairingToken(kv as unknown as KVNamespace, {
+      spaceId: "space-a", tenantId: "tenant-a", channel: "telegram", userId: "u1",
+    });
+    expect((await postInbound(env, "telegram", telegramUpdate(999, `/start ${token}`), "wrong-secret")).status).toBe(401);
+    const res = await postInbound(env, "telegram", telegramUpdate(999, `/start ${token}`));
+    expect(await res.json()).toEqual({ ok: true, queued: true });
+    expect(pairings.size).toBe(0);
+    expect(sent).toHaveLength(1);
+    await replayIngress(env as never, sent[0]!, async (request) => app.fetch(request, env as never));
+    expect(pairings.get("telegram:999")).toMatchObject({ space_id: "space-a" });
+    expect(sent).toHaveLength(1);
   });
 
   it("refuses a message whose signature doesn't check out", async () => {

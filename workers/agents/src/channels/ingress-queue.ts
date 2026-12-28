@@ -6,13 +6,17 @@
 export interface ChannelIngressQueueMessage {
   type: "channel_ingress";
   channel: string;
+  /** "platform" for the shared platform bot, whose Space is only known once the message is handled. */
   spaceId: string;
-  objectKey: string;
+  /** A Space's webhook is stored in R2 under its prefix. */
+  objectKey?: string;
+  /** A platform webhook has no Space prefix to be erased with, so it travels in the message itself. */
+  stored?: Stored;
   request_id?: string;
 }
 
 export const INGRESS_MARKER_HEADER = "x-naelao-ingress-replay";
-type Stored = { headers: Record<string, string>; rawBody: string };
+export type Stored = { headers: Record<string, string>; rawBody: string };
 
 const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -49,21 +53,43 @@ export async function enqueueIngress(
   }
 }
 
+/** As above, for the shared platform bot. A body too large for a queue message is handled inline. */
+export async function enqueuePlatformIngress(
+  env: { CHANNEL_SESSIONS?: { send(message: ChannelIngressQueueMessage): Promise<unknown> } | undefined },
+  input: { channel: string; headers: Record<string, string>; rawBody: string; requestId?: string | undefined },
+): Promise<boolean> {
+  const stored: Stored = { headers: input.headers, rawBody: input.rawBody };
+  if (!env.CHANNEL_SESSIONS || new TextEncoder().encode(JSON.stringify(stored)).byteLength > 100_000) return false;
+  try {
+    await env.CHANNEL_SESSIONS.send({ type: "channel_ingress", channel: input.channel, spaceId: "platform", stored,
+      ...(input.requestId ? { request_id: input.requestId } : {}) });
+    return true;
+  } catch (error) {
+    console.error(`[channel-ingress] could not queue platform channel=${input.channel}:`, error instanceof Error ? error.message : String(error));
+    return false;
+  }
+}
+
 /** Throws when the message should be tried again. */
 export async function replayIngress(
   env: { SCRIPTS_R2?: R2Bucket | undefined; PLATFORM_SECRET: string },
   message: ChannelIngressQueueMessage,
   deliver: (request: Request) => Promise<Response>,
 ): Promise<void> {
-  if (!env.SCRIPTS_R2) throw new Error("channel_ingress_storage_unavailable");
-  const object = await env.SCRIPTS_R2.get(message.objectKey);
-  if (!object) return; // Already handled.
-  const stored = JSON.parse(await object.text()) as Stored;
-  const response = await deliver(new Request(`http://agents-worker/channels/${encodeURIComponent(message.channel)}/inbound/${encodeURIComponent(message.spaceId)}`, {
+  let stored = message.stored;
+  let path = `/channels/platform-inbound/${encodeURIComponent(message.channel)}`;
+  if (!stored) {
+    if (!env.SCRIPTS_R2 || !message.objectKey) throw new Error("channel_ingress_storage_unavailable");
+    const object = await env.SCRIPTS_R2.get(message.objectKey);
+    if (!object) return; // Already handled.
+    stored = JSON.parse(await object.text()) as Stored;
+    path = `/channels/${encodeURIComponent(message.channel)}/inbound/${encodeURIComponent(message.spaceId)}`;
+  }
+  const response = await deliver(new Request(`http://agents-worker${path}`, {
     method: "POST",
     headers: { ...stored.headers, [INGRESS_MARKER_HEADER]: await ingressMarker(env.PLATFORM_SECRET, message.channel, message.spaceId, stored.rawBody) },
     body: stored.rawBody,
   }));
   if (response.status >= 500 || response.status === 429) throw new Error(`channel_ingress_replay_${response.status}`);
-  await env.SCRIPTS_R2.delete(message.objectKey);
+  if (message.objectKey) await env.SCRIPTS_R2!.delete(message.objectKey);
 }

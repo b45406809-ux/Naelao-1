@@ -173,7 +173,7 @@ import { mediaModelsFromConfigJson } from "./shared/media-models.js";
 import { EMAIL_OCR_MAX_BYTES, EMAIL_OCR_MODEL, VIDEO_FRAME_ANALYSIS_MAX_FRAMES, EmailOcrError, extractEmailImageOcr, queryEmailImage, rasterImageDimensions, reserveEmailOcrAttempt, reserveEmailOcrAttempts } from "./channels/email-ocr.js";
 import { revokeExtensionProviderAccess } from "./channels/provider-revocation.js";
 import { auditBudgetCheck, type AuditGateEnv } from "./shared/audit-gate.js";
-import { enqueueIngress, INGRESS_MARKER_HEADER, isIngressReplay, replayIngress } from "./channels/ingress-queue.js";
+import { enqueueIngress, enqueuePlatformIngress, INGRESS_MARKER_HEADER, isIngressReplay, replayIngress } from "./channels/ingress-queue.js";
 import { handleChannelSessionQueue, type ChannelSessionQueueMessage, type ProviderEventReferenceQueueMessage } from "./channels/session-queue.js";
 import { stableChannelSessionId as createStableChannelSessionId } from "./channels/channel-session-id.js";
 import { providerEventRuntimeAgentId } from "./channels/agentport-event-subscription.js";
@@ -9325,7 +9325,9 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
   // naelao-router rewrites the path before forwarding. Reconstruct it from our own public origin,
   // which is what the operator configures as the webhook.
   const signedUrl = `${(c.env.PUBLIC_AGENTS_URL ?? "").replace(/\/$/, "")}/channels/platform-inbound/${channel}`;
-  if (!(await activeAdapter.verifySignature({ rawBody, headers, secret, url: signedUrl }))) {
+  // Our own queue replays a webhook that was verified when it arrived; its signature may be too old by now.
+  const replay = await isIngressReplay(c.env.PLATFORM_SECRET, channel, "platform", rawBody, headers[INGRESS_MARKER_HEADER]);
+  if (!replay && !(await activeAdapter.verifySignature({ rawBody, headers, secret, url: signedUrl }))) {
     return c.json({ error_code: "invalid_signature" }, 401);
   }
 
@@ -9348,6 +9350,12 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
   let raw = channel === "slack" && parsed["event"] ? (parsed["event"] as Record<string, unknown>) : parsed;
   let inbound = activeAdapter.normalizeInbound(raw);
   if (!inbound) return c.json({ ok: true, skipped: "not_a_message" });
+  // Ack fast, work later (D12.M1.2): everything below has side effects.
+  if (!replay && c.env.CHANNEL_INGRESS_QUEUE_ENABLED === "true"
+    && await enqueuePlatformIngress(c.env, { channel, headers, rawBody, requestId: c.get("requestId") })) {
+    if (channel === "discord" && parsed["type"] === 2) return c.json({ type: 4, data: { content: "Got it. The reply will follow here.", flags: 64 } });
+    return c.json({ ok: true, queued: true });
+  }
 
   // Phone-test commands and active test turns take precedence over every pairing, verification,
   // member-selection and executive-command route. The customer-test session pins its exact
