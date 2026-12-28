@@ -1,4 +1,5 @@
 import { receiveAssistantEmail } from "./communications/inbound.js";
+import { revokeTunnelRoute } from "./tunnels/revoke-route.js";
 import { noteWhatsAppInbound } from "./communications/whatsapp-window.js";
 import { botTelegramStatus, connectBotTelegram, disconnectBotTelegram, linkBotTelegram, receiveBotTelegram, type BotTelegramPorts } from "./communications/bot-telegram.js";
 import { registerPhoneWebhooks } from "./communications/phone-webhooks.js";
@@ -1251,6 +1252,7 @@ async function forwardQaArtifactBatch(c: Context<{ Bindings: AgentsEnv }>, mode:
 }
 app.post("/internal/qa/seed/artifacts", c => forwardQaArtifactBatch(c, "seed"));
 app.post("/internal/qa/unseed/artifacts", c => forwardQaArtifactBatch(c, "unseed"));
+app.post("/internal/tunnels/revoke", revokeTunnelRoute);
 app.post("/internal/runtime/compute-admissions", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))

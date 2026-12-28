@@ -9020,7 +9020,15 @@ app.post("/spaces/:spaceId/tunnels/:machineId/:action", async c => {
   if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
   const body = await c.req.json<{ name?: string; grants?: unknown }>();
   const stub = await spaceDoStub(c.env, c.req.param("spaceId"), tenantId);
-  return stub.fetch(new Request("http://space-do/machine-authority", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, tenantId, spaceId: c.req.param("spaceId"), actorId: identity.userId, machineId: c.req.param("machineId"), name: body.name, grants: body.grants }) }));
+  const response = await stub.fetch(new Request("http://space-do/machine-authority", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, tenantId, spaceId: c.req.param("spaceId"), actorId: identity.userId, machineId: c.req.param("machineId"), name: body.name, grants: body.grants }) }));
+  // D16.M7: the authority already refuses a revoked machine; this also closes its open connection now.
+  if (response.ok && (action === "revoke" || action === "remove") && c.env.AGENTS_WORKER) {
+    await withTrace(c.env.AGENTS_WORKER, traceparentFor(c.req.raw.headers)).fetch(await signInternalRequest(new Request("http://agents-worker/internal/tunnels/revoke", {
+      method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+      body: JSON.stringify({ spaceId: c.req.param("spaceId"), machineId: c.req.param("machineId") }),
+    }), c.env.PLATFORM_SECRET)).catch((error: unknown) => console.warn("[tunnels] revoke push failed; the 60-second authority check will close it:", error instanceof Error ? error.message : String(error)));
+  }
+  return response;
 });
 app.post("/spaces/:spaceId/tunnel-authority", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";

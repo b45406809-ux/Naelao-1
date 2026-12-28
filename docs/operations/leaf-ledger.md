@@ -296,10 +296,10 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D13.8.7 | D13 | 5131 | Unify STT default selection from B16 table; one constant |  | blocked | B16 STT table needs spend under the ledger gate |
 | D13.8.8 | D13 | 5132 | AI disclosure default + consent tests |  | partial | see lane O report |
 | D13.8.9 | D13 | 5133 | Run B14–B17; record results. |  | open |  |
-| D16.8.1 | D16 | 5311 | T0 test counting authority calls per 100 output frames (expect 100+ today); add a 60 s authority cache + push  |  | open |  |
-| D16.8.2 | D16 | 5312 | Heartbeat extends `expiresAt` (hard cap 24 h) |  | open |  |
-| D16.8.3 | D16 | 5313 | Path fuzz test + Windows/macOS normalization in `allowed()` and the daemon |  | open |  |
-| D16.8.4 | D16 | 5314 | Job mode with R2 output and 30 min cap |  | open |  |
+| D16.8.1 | D16 | 5311 | T0 test counting authority calls per 100 output frames (expect 100+ today); add a 60 s authority cache + push  |  | closed | 60-second authority cache plus a push on revoke that now reaches the open connection (`tunnels/revoke-route.test.ts`, `LocalTunnelDO.test.ts`) |
+| D16.8.2 | D16 | 5312 | Heartbeat extends `expiresAt` (hard cap 24 h) |  | closed | Heartbeats extend the session up to 24 h (`LocalTunnelDO.test.ts`) |
+| D16.8.3 | D16 | 5313 | Path fuzz test + Windows/macOS normalization in `allowed()` and the daemon |  | closed | 10,000-path fuzz with no escapes, Windows and macOS forms handled in `allowed()`. The machine daemon is not in this repository |
+| D16.8.4 | D16 | 5314 | Job mode with R2 output and 30 min cap |  | partial | The hub side takes 30-minute jobs and spills output to R2 (`LocalTunnelDO.test.ts`); no machine daemon here runs job mode, and the 10-minute run is not done |
 | D16.8.5 | D16 | 5315 | AgentPort MCP version negotiation + annotations |  | closed | T0 |
 | D16.8.6 | D16 | 5316 | CLI |  | closed | T0 |
 | D16.8.7 | D16 | 5317 | AgentPort events via queue push instead of cron-only |  | partial | see lane O report |
