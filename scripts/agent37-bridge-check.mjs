@@ -40,7 +40,10 @@ try {
   console.log(run.stdout.split("\n").filter((line) => /^# (tests|pass|fail|skipped)|^\s*not ok|^\s*(error|expected|actual):|SKIP/.test(line)).slice(0, 60).join("\n"));
   failed = run.exit_code !== 0;
   // D16.8.4: a 10-minute job in the real sandbox, through the program's own limits.
-  const job = await exec("cd /tmp/w6 && JOB_SECONDS=600 node --test --test-reporter=tap job-mode.test.mjs 2>&1");
+  // Started in the background and polled: fetch gives up on a reply after five minutes, and a retry would start it again.
+  await exec("cd /tmp/w6 && (JOB_SECONDS=600 nohup node --test --test-reporter=tap job-mode.test.mjs > job.log 2>&1; echo $? > job.exit) > /dev/null 2>&1 &");
+  for (let i = 0; i < 26 && (await exec("cat /tmp/w6/job.exit 2>/dev/null")).stdout.trim() === ""; i += 1) await new Promise((resolve) => setTimeout(resolve, 30_000));
+  const job = await exec("cd /tmp/w6; cat job.log; exit $(cat job.exit 2>/dev/null || echo 1)");
   console.log(`10-minute job: ${job.exit_code === 0 ? "finished" : "FAILED"} ${job.stdout.match(/duration_ms [0-9.]+/)?.[0] ?? ""}`);
   if (job.exit_code !== 0) console.log(job.stdout.slice(-1500));
   failed ||= job.exit_code !== 0;
