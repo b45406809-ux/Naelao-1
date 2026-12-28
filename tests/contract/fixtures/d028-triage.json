@@ -708,7 +708,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/knowledge.ts:691"
+        "apps/shell/src/lib/api/knowledge.ts:693"
       ],
       "shell_functions": [
         "getTenantCustomOAuthRedirectUri"
@@ -731,7 +731,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/knowledge.ts:681"
+        "apps/shell/src/lib/api/knowledge.ts:683"
       ],
       "shell_functions": [
         "startTenantCustomOAuth"
@@ -749,7 +749,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/knowledge.ts:641"
+        "apps/shell/src/lib/api/knowledge.ts:643"
       ],
       "shell_functions": [
         "getConnectorDirectory"

@@ -37,7 +37,7 @@ export function InlineConnectorCard({
         if (cancelled) return;
         const found = list.find((c) => c.id === connectorId) ?? null;
         setConnector(found);
-        setConnected(!!found?.connected);
+        setConnected(!!found?.connected && !found.needs_reconnect);
       })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -91,12 +91,12 @@ export function InlineConnectorCard({
     >
       <span aria-hidden style={{ fontSize: 16 }}>🔌</span>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text)" }}>Connect {connectorName}</div>
-        <div style={{ fontSize: 11.5, color: "var(--text3)" }}>Needed to do what was just asked.</div>
+        <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text)" }}>{connector?.needs_reconnect ? "Reconnect" : "Connect"} {connectorName}</div>
+        <div style={{ fontSize: 11.5, color: "var(--text3)" }}>{connector?.needs_reconnect ? "Its sign-in has expired." : "Needed to do what was just asked."}</div>
       </div>
       {!manualKeyOpen ? (
         <button type="button" className="btn btn-primary btn-sm" onClick={handleConnect} disabled={busy || !connector}>
-          {busy ? "…" : "Connect"}
+          {busy ? "…" : connector?.needs_reconnect ? "Reconnect" : "Connect"}
         </button>
       ) : (
         <div style={{ display: "flex", gap: 6 }}>

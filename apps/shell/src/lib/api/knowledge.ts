@@ -463,6 +463,8 @@ export interface ConnectorInfo {
   status: "available" | "coming_soon";
   summary: string;
   connected?: boolean;
+  /** The provider no longer accepts the saved sign-in; its owner has to sign in again. */
+  needs_reconnect?: boolean;
   /** Real provider logo, resolved server-side from whichever provider brokers this app. Absent
    *  for a connector neither brokers (Whop, Gumroad) — the card falls back to its initial. */
   logo?: string;

@@ -11,6 +11,8 @@
 import * as React from "react";
 
 export interface AppCardModel {
+  /** The saved sign-in was refused; the card asks to reconnect. */
+  expired?: boolean;
   /** What the connect routes take: a curated connector id, or `{provider}:{slug}`. */
   id: string;
   name: string;

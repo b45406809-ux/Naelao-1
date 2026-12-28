@@ -174,6 +174,7 @@ import { EMAIL_OCR_MAX_BYTES, EMAIL_OCR_MODEL, VIDEO_FRAME_ANALYSIS_MAX_FRAMES, 
 import { revokeExtensionProviderAccess } from "./channels/provider-revocation.js";
 import { auditBudgetCheck, type AuditGateEnv } from "./shared/audit-gate.js";
 import { refreshOnce, type StoredTokens } from "./connectors/oauth-refresh-lock.js";
+import { platformsNeedingReauth, setReauth, signInRefused } from "./connectors/reauth.js";
 import { enqueueIngress, enqueuePlatformIngress, INGRESS_MARKER_HEADER, isIngressReplay, replayIngress } from "./channels/ingress-queue.js";
 import { handleChannelSessionQueue, type ChannelSessionQueueMessage, type ProviderEventReferenceQueueMessage } from "./channels/session-queue.js";
 import { stableChannelSessionId as createStableChannelSessionId } from "./channels/channel-session-id.js";
@@ -6442,8 +6443,11 @@ app.get("/connectors/status", async (c) => {
   // curatedLogos(); a lookup failure costs an icon, never the list.
   const logos: Record<string, string> = await curatedLogos({ ...c.env, cache: c.env.AGENT_CACHE }).catch(() => ({}));
 
+  const expired = await platformsNeedingReauth(c.env.AGENT_CACHE, tenantId, spaceId, CONNECTOR_CATALOGUE.filter((conn) => conn.oauth).map((conn) => conn.id));
+
   return c.json({
     connectors: CONNECTOR_CATALOGUE.map((conn) => ({
+      ...(expired.has(conn.id) ? { needs_reconnect: true } : {}),
       ...conn,
       ...(logos[conn.id] ? { logo: logos[conn.id] } : {}),
       ...(connectedProviders.has(conn.id) ? { connected_provider: connectedProviders.get(conn.id) } : {}),
@@ -8489,6 +8493,7 @@ app.get("/connectors/:platform/oauth/callback", async (c) => {
       description: `${connector.name} OAuth tokens (connector)`,
     });
     if (!credResp.ok && credResp.status !== 409) return failRedirect("credential_store_failed");
+    await setReauth(c.env.AGENT_CACHE, ticket.tenantId, ticket.spaceId, connector.id, false);
 
     const mcpInternalToken = await mintInternalToken(c.env.PLATFORM_SECRET, ticket.tenantId);
     const listResp = await c.env.MCP_HUB.fetch(
@@ -8855,6 +8860,7 @@ async function refreshConnectorTokens(c: Context<{ Bindings: AgentsEnv }>, tenan
 
   try {
     const tokens = await refreshTokens({ tokenUrl: connector.oauth.token_url, clientId, clientSecret, refreshToken: body.refresh_token });
+    await setReauth(c.env.AGENT_CACHE, tenantId, body.space_id, body.platform, false);
     if (!c.env.CREDENTIALS_WORKER) return c.json({ error_code: "credentials_unavailable" }, 503);
     // Whop rotates the refresh token on every use — if this persist fails, the OLD refresh
     // token (already invalidated by Whop) is the only one left in the vault, permanently
@@ -8878,6 +8884,7 @@ async function refreshConnectorTokens(c: Context<{ Bindings: AgentsEnv }>, tenan
     }
     return c.json({ access_token: tokens.access_token, expires_at: tokens.expires_at });
   } catch (err) {
+    if (signInRefused(err)) await setReauth(c.env.AGENT_CACHE, tenantId, body.space_id, body.platform, true);
     return c.json({ error_code: "refresh_failed", message: (err as Error).message }, 502);
   }
 }

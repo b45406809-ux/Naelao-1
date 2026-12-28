@@ -308,6 +308,7 @@ export default function ConnectorsPage() {
         logo: c.logo,
         provider: connectorProvider(c),
         connected: Boolean(c.connected),
+        expired: Boolean(c.needs_reconnect),
         recommended: true,
         personal: c.scope_model === "user",
       })),
@@ -699,7 +700,14 @@ function AppTile({ app, busy, onConnect }: { app: AppCardModel; busy: boolean; o
         </span>
       </div>
       <div className="lca-app-foot">
-        {app.connected ? (
+        {app.expired ? (
+          <>
+            <span className="lca-pill lca-pill-off">Sign-in expired</span>
+            <button type="button" className="lca-btn lca-btn-sm" onClick={onConnect} disabled={busy} aria-label={`Reconnect ${app.name}`}>
+              {busy ? "Connecting…" : "Reconnect"}
+            </button>
+          </>
+        ) : app.connected ? (
           <span className="lca-pill lca-pill-good">Connected</span>
         ) : (
           <>
