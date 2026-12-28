@@ -323,7 +323,7 @@ for (const c of cats) {
 // Detail pages
 function detailBody(it) {
   if (it.kind === "business-idea") {
-    return `<div class="figs">${it.figures.map((f) => `<div class="card"><b>${esc(f.value)}</b><small>${esc(f.note)}</small></div>`).join("")}<div class="card"><b>${esc(it.start)}</b><small>${esc(it.start_note)}</small></div></div>
+    return `<div class="figs">${it.figures.map((f) => `<div class="card"><b>${esc(f.value)}</b><small>${esc(f.note)}</small></div>`).join("")}${it.figures.some((f) => f.value === it.start) ? "" : `<div class="card"><b>${esc(it.start)}</b><small>${esc(it.start_note)}</small></div>`}</div>
 <div class="cols">${it.sections_html}</div>
 <div class="two"><div class="box warn"><h4>Watch out</h4><p>${it.watch_out_html}</p></div><div class="box fit"><h4>Where it fits Naelao</h4><p>${it.naelao_fit_html}</p></div></div>
 <p class="src">Source: ${it.source_html}</p>`;
