@@ -37,6 +37,13 @@ export interface DOStorage {
 
 function buildStorage(db: InstanceType<typeof DatabaseSync>): DOStorage {
   let alarm: number | null = null;
+  // Real DO SQLite keeps compiled statements between calls; so does this double, for load tests to mean anything.
+  const statements = new Map<string, ReturnType<InstanceType<typeof DatabaseSync>["prepare"]>>();
+  const prepared = (query: string) => {
+    let statement = statements.get(query);
+    if (!statement) statements.set(query, statement = db.prepare(query));
+    return statement;
+  };
   const pragma = (name: string) => Number(Object.values(db.prepare(`PRAGMA ${name}`).get() as Record<string, number>)[0] ?? 0);
   const sql: DOSqlStorage = {
     get databaseSize() { return pragma("page_count") * pragma("page_size"); },
@@ -53,12 +60,12 @@ function buildStorage(db: InstanceType<typeof DatabaseSync>): DOStorage {
       // was missing and try to add a column already present in its CREATE TABLE statement.
       // "WITH ... SELECT" is a read as well; a WITH that writes keeps the path below.
       if (/^(?:select|with\b(?![\s\S]*\b(?:insert|update|delete|replace)\s)|pragma\s+table_info\b|explain\s+query\s+plan\b)/i.test(trimmed)) {
-        return { toArray: () => db.prepare(trimmed).all(...(params as never[])) as never[], rowsWritten: 0 };
+        return { toArray: () => prepared(trimmed).all(...(params as never[])) as never[], rowsWritten: 0 };
       }
       // INSERT/UPDATE/DELETE ... RETURNING yields rows on real DO SQLite (production uses it to claim rows,
       // because DO rowsWritten also counts index writes and cannot mean "rows changed").
       if (/\breturning\b/i.test(trimmed) && /^(?:insert|update|delete|replace)\b/i.test(trimmed)) {
-        const rows = db.prepare(trimmed).all(...(params as never[])) as never[];
+        const rows = prepared(trimmed).all(...(params as never[])) as never[];
         return { toArray: () => rows, rowsWritten: rows.length };
       }
       if (params.length === 0) {
@@ -72,7 +79,7 @@ function buildStorage(db: InstanceType<typeof DatabaseSync>): DOStorage {
         db.exec(stripped);
         return { toArray: () => [], rowsWritten: 0 };
       }
-      const stmt = db.prepare(trimmed);
+      const stmt = prepared(trimmed);
       const result = stmt.run(...(params as never[]));
       return { toArray: () => [], rowsWritten: Number(result.changes ?? 0) };
     },

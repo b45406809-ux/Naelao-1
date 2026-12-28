@@ -334,6 +334,19 @@ export async function getDOName(
 
 // ── HMAC-SHA256 signing ──────────────────────────────────────────────────────
 
+// A busy object signs with the same handful of secrets thousands of times; importing each once per isolate keeps
+// that off its CPU (D12.8.10). The key cannot be read back out, and the cache is small.
+const hmacKeys = new Map<string, Promise<CryptoKey>>();
+function hmacKey(secret: string): Promise<CryptoKey> {
+  let key = hmacKeys.get(secret);
+  if (!key) {
+    if (hmacKeys.size >= 64) hmacKeys.clear();
+    hmacKeys.set(secret, key = crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]));
+    key.catch(() => hmacKeys.delete(secret));
+  }
+  return key;
+}
+
 export async function signHmac(
   payload: string,
   secret: string
@@ -341,13 +354,7 @@ export async function signHmac(
   if (typeof payload !== "string" || typeof secret !== "string" || !secret) {
     throw new Error("hmac_secret_required");
   }
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
+  const key = await hmacKey(secret);
   const sig = await crypto.subtle.sign(
     "HMAC",
     key,
