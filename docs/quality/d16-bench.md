@@ -13,6 +13,19 @@ and delivery code on SQLite with all webhook migrations, a simulated clock, ever
 Target (0 lost, p95 ≤ 5 s): met for brief failures. A receiver that stays down is retried by the minute sweep with
 doubling gaps, 50 notifications a sweep, so those events arrive minutes later. Not measured: real network latency.
 
-## B18, B19, B20
+## B20 grant safety (2026-12-28, local, $0)
+
+10,000 generated paths against the server's grant check (`LocalTunnelDO.test.ts`) and 30 escape attempts against real
+folders and links on Linux (`packages/bridge/test/grant-escapes.test.mjs`). The first run found two ways out, now fixed:
+
+- The server compared a cleaned-up form of the path but the computer opens the text it is sent, so
+  `/home/owner\project` or a look-alike letter passed for the granted folder.
+- The computer checked only its own consented folders, so a link inside a granted folder led outside the grant
+  (within what the computer's owner had consented to).
+
+Escapes after the fix: 0. The second fix needs the updated `packages/bridge` program on the computer. Not run on
+macOS or Windows.
+
+## B18, B19
 
 Not run. B19 needs spend beyond the budget.

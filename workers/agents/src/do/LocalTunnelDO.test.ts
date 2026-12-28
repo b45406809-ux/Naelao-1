@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { posix } from "node:path";
 import { mintInternalToken } from "@naelao/http";
 import { LocalTunnelDO } from "./LocalTunnelDO.js";
 
@@ -249,6 +250,29 @@ describe("LocalTunnelDO correlation and multiplexing", () => {
     }
     expect(allowedCount).toBeGreaterThan(0);
     expect(escapes).toBe(0);
+  });
+
+  it("B20: never allows a path the computer would open outside the granted folder", async () => {
+    const f = await fixture();
+    const tunnel = f.tunnel as unknown as { allowed: (machine: unknown, invocation: unknown, op: string, params: Record<string, unknown>) => unknown };
+    // The computer opens the text it is sent. Comparing a cleaned-up form alone let a look-alike or a backslash
+    // name a different folder.
+    const tokens = ["home", "owner", "project", "\uFF50roject", "owner\\project", "home\\owner", "pro\u00ADject", "..", "a", "x\\..\\y", "%70roject", ""];
+    let seed = 7;
+    const random = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+    const invocation = { actorId: "owner", projectId: "project", runId: "run", requestId: "fuzz", deadline: Date.now() + 60000 };
+    const machine = { ...f.machine, status: "active", sequence: 1, keyVersion: 1 };
+    const outside: string[] = [];
+    let allowed = 0;
+    for (let i = 0; i < 10_000; i += 1) {
+      const path = (random(2) ? "/home/owner/project/" : "/") + Array.from({ length: 1 + random(4) }, () => tokens[random(tokens.length)]!).join("/");
+      if (!tunnel.allowed(machine, invocation, "read_file", { path })) continue;
+      allowed += 1;
+      const opened = posix.resolve(path);
+      if (opened !== "/home/owner/project" && !opened.startsWith("/home/owner/project/")) outside.push(path);
+    }
+    expect(allowed).toBeGreaterThan(0);
+    expect(outside.slice(0, 5)).toEqual([]);
   });
 
   it("denies drive-relative, UNC and device-namespace paths and Windows dot-space traversal", async () => {

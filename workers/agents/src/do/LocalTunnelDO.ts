@@ -29,6 +29,8 @@ export function normalizeMachinePath(input: string): string | undefined {
   }
   return (path.startsWith("/") ? "/" : "") + segments.join("/");
 }
+/** The text the computer will open: only a Windows drive path treats a backslash as a separator. */
+const literalPath = (path: string) => (/^[A-Za-z]:/.test(path) ? path.replaceAll("\\", "/") : path).replace(/\/{2,}/g, "/").replace(/(.)\/$/, "$1");
 const fold = (path: string) => /^[A-Za-z]:/.test(path) ? path.toLowerCase() : path;
 export class LocalTunnelError extends Error { readonly code = "local_machine_unavailable"; }
 export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
@@ -103,7 +105,9 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
       return grant.roots.some(root => {
         const base = normalizeMachinePath(root.path);
         if (base === undefined || !(root.access === "readwrite" || root.access === (op === "read_file" ? "read" : "write"))) return false;
-        return fold(target) === fold(base) || fold(target).startsWith(fold(base) + "/");
+        // Both forms must be inside: the cleaned one refuses disguised traversal, the literal one is what gets opened.
+        return [[target, base], [literalPath(params.path as string), literalPath(root.path)]].every(([file, folder]) =>
+          fold(file!) === fold(folder!) || fold(file!).startsWith(fold(folder!) + "/"));
       });
     });
   }
@@ -184,9 +188,9 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
         const machine = await this.authority(identity, { action: "lookup", actorId: body.invocation.actorId }), op = body.op ?? "", params = body.params ?? {};
         const grant = this.allowed(machine, body.invocation, op, params);
         if (!grant) throw new Error("tunnel_machine_grant_denied");
-        // Shell execution receives only the roots in the matching, current host grant. The
-        // daemon intersects these with its own local consent before constructing the OS jail.
-        const executionRoots = op === "exec" ? grant.roots : undefined;
+        // The computer receives the roots in the matching, current host grant. It intersects them with its own local
+        // consent before building the OS jail, and checks a file's real location against them (a link can point out).
+        const executionRoots = op === "inference" ? undefined : grant.roots;
         const payloadHash = await tunnelHash(JSON.stringify([op, params, executionRoots ?? null]));
         const socket = this.target(identity, machine.sequence);
         if (!socket) return Response.json({ ok: false, error: "local_machine_offline", machineId: machine.machineId }, { status: 503 });

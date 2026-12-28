@@ -191,17 +191,33 @@ export function decodeBridgeArgument(value, maximumBytes) {
   try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
   catch { throw new Error("bridge_encoded_argument_invalid"); }
 }
-async function consentedPath(path, roots, writing = false) {
+export async function consentedPath(path, roots, writing = false) {
   const absolute = resolve(String(path));
   let actual;
   try { actual = await realpath(absolute); }
-  catch (error) { if (!writing || error.code !== "ENOENT") throw error; actual = join(await realpath(dirname(absolute)), basename(absolute)); }
+  catch (error) {
+    if (!writing || error.code !== "ENOENT") throw error;
+    // A link to a file that does not exist yet would be followed by the write.
+    if (await lstat(absolute).then(entry => entry.isSymbolicLink(), () => false)) throw new Error("bridge_folder_consent_denied");
+    actual = join(await realpath(dirname(absolute)), basename(absolute));
+  }
   if (!roots.some(root => { const suffix = relative(root, actual); return suffix === "" || !isAbsolute(suffix) && suffix !== ".." && !suffix.startsWith(".." + sep); })) throw new Error("bridge_folder_consent_denied");
   return actual;
 }
 function pathWithin(root, target) {
   const suffix = relative(root, target);
   return suffix === "" || !isAbsolute(suffix) && suffix !== ".." && !suffix.startsWith(".." + sep);
+}
+/** The file's real location must also be inside a folder the bot was granted, not only one consented here. */
+export async function grantedPath(file, serverRoots, writing = false) {
+  if (serverRoots === undefined) return file; // A host that does not send its grant.
+  if (!Array.isArray(serverRoots) || serverRoots.length > 32) throw new Error("bridge_execution_roots_invalid");
+  for (const grant of serverRoots) {
+    if (!grant || typeof grant.path !== "string" || !(grant.access === "readwrite" || grant.access === (writing ? "write" : "read"))) continue;
+    const root = await realpath(grant.path).catch(() => undefined);
+    if (root && pathWithin(root, file)) return file;
+  }
+  throw new Error("bridge_folder_grant_denied");
 }
 async function intersectExecutionRoots(localRoots, serverRoots) {
   if (!Array.isArray(serverRoots) || serverRoots.length > 32) throw new Error("bridge_execution_roots_invalid");
@@ -301,7 +317,7 @@ export async function connectBridge(options, dependencies = {}) {
             try {
               let result;
               if (frame.op === "read_file") {
-                const file = await consentedPath(frame.params.path, state.consent.roots);
+                const file = await grantedPath(await consentedPath(frame.params.path, state.consent.roots), frame.execution_roots);
                 const size = (await lstat(file)).size;
                 if (frame.params.encoding === "base64") {
                   result = await readMachineArtifact(file, frame.params);
@@ -310,7 +326,7 @@ export async function connectBridge(options, dependencies = {}) {
                   result = await readFile(file, "utf8");
                 }
               } else if (frame.op === "write_file") {
-                const file = await consentedPath(frame.params.path, state.consent.roots, true);
+                const file = await grantedPath(await consentedPath(frame.params.path, state.consent.roots, true), frame.execution_roots, true);
                 if (frame.params.encoding === "base64") {
                   result = await writeMachineArtifact(file, frame.params, controller.signal);
                 } else {
