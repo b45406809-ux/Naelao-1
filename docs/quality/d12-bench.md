@@ -19,10 +19,11 @@ other workers is zero.
 
 ## D12.M3.3 sharding: what it has to move
 
-Splitting a bot's customer chats over several Durable Objects is not only routing. Today one object also holds:
+Splitting a bot's customer chats over several Durable Objects is more than routing. Today one object also holds:
 
-- the project's daily spend cap (splitting it would let each part spend the whole cap);
-- the inbox, takeover, notes, export and human replies (each would have to ask every part);
+- the inbox, takeover, notes, export and human replies (each would have to ask every part, or find the right one);
+- the hourly drain (it would have to visit every part);
 - the existing conversations (they stay where they are unless moved).
 
-The spend cap has to move to one place first. That is the order to build it in.
+The daily spend cap is not in the way: the drain checks and reserves it in the Space's own object. The bot object's
+`project_spend` table is only a local tally, which would need to be read from that central one.
