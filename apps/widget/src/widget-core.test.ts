@@ -83,3 +83,11 @@ describe("D12.M8 the typing dots end with the reply", () => {
     expect(repliedAfter(log, "missing")).toBe(false);
   });
 });
+
+describe("D12.M8 bold in a reply", () => {
+  it("shows bold without the asterisks and keeps the text escaped", () => {
+    const html = renderRowHtml({ id: "a", role: "assistant", content: "Takes **five <b>days**." });
+    expect(html).toContain("Takes <strong>five &lt;b&gt;days</strong>.");
+    expect(renderRowHtml({ id: "u", role: "user", content: "**me**" })).toContain("**me**");
+  });
+});

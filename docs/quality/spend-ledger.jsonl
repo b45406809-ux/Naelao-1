@@ -338,3 +338,4 @@
 {"type": "settlement", "id": "w5-d20-staging-2026-12-27", "date": "2026-12-27T13:55:00Z", "actual_usd": 0.03, "note": "estimate at the reserved maximum; key usage not readable from this session"}
 {"type": "reservation", "id": "w5-t3-checks-2026-12-27", "date": "2026-12-27T21:00:00Z", "max_usd": 0.5, "note": "D09.8.10 T3-3 and D09.8.12 T3-5, 20 runs each on staging, GLM 5.3 Flash; owner approved up to 0.50"}
 {"type": "settlement", "id": "w5-t3-checks-2026-12-27", "date": "2026-12-27T23:59:00Z", "actual_usd": 0.3, "note": "provider cost recorded in staging usage events for the two test accounts: 0.294"}
+{"type": "settlement", "id": "w6-website-chat-e2e-2026-12-28", "date": "2026-12-28T13:30:00Z", "actual_usd": 0.001, "note": "about six tiny GLM 5.3 Flash website-chat answers on staging (estimate from tokens)"}

@@ -18,21 +18,21 @@ export const SVG_BOT = `<svg fill="currentColor" viewBox="0 0 20 20"><path fill-
 export function renderRowHtml(m: WidgetMessage): string {
   // dir="auto" lets the browser pick the direction from the text, so Arabic or Hebrew replies read right to left.
   if (m.role === "user") return `<div class="msg-user" dir="auto">${escapeHtml(m.content)}</div>`;
-  return `<div class="msg-bot"><div class="bot-avatar">${SVG_BOT}</div><div class="bot-bubble" dir="auto">${escapeHtml(m.content)}</div></div>`;
+  return `<div class="msg-bot"><div class="bot-avatar">${SVG_BOT}</div><div class="bot-bubble" dir="auto">${escapeHtml(m.content).replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")}</div></div>`;
 }
 
 export function renderEmptyHtml(): string {
   return `<div class="empty">Send a message to start the conversation.</div>`;
 }
 
-// The single transient row at the end of the log: the streaming reply, the typing dots, or the error. It is replaced
-// on each change; it sits in a live-off region so each token is not announced.
 /** True once a reply follows the visitor's message `id`, whichever refresh fetched it. */
 export function repliedAfter(messages: Array<{ id: string; role: string }>, id: string): boolean {
   const sent = messages.findIndex((message) => message.id === id);
   return sent >= 0 && messages.slice(sent + 1).some((message) => message.role === "assistant");
 }
 
+// The single transient row at the end of the log: the streaming reply, the typing dots, or the error. It is replaced
+// on each change; it sits in a live-off region so each token is not announced.
 export function renderTailHtml(state: { runStatus: "idle" | "loading" | "streaming"; streamingText: string; errorMsg: string; notice?: string }): string {
   if (state.notice && !state.errorMsg && state.runStatus === "idle") return `<div class="notice-msg" role="status">${escapeHtml(state.notice)}</div>`;
   let html = "";
