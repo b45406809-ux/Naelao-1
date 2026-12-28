@@ -32,7 +32,7 @@ async function harness(flag: boolean, bindingStatus = "active") {
   };
   // A table the flag-off fixture never creates counts as zero.
   const count = async (sql: string) => { try { return (await f.db.prepare(sql).first<{ n: number }>())!.n; } catch { return 0; } };
-  return { f, post, event, reserve, count };
+  return { f, post, event, reserve, count, identity };
 }
 
 describe("Telnyx managed route through the provider event module (MS-49)", () => {
@@ -55,7 +55,7 @@ describe("Telnyx managed route through the provider event module (MS-49)", () =>
 
   it("flag on: an event already in processed_webhook_events is a duplicate before any side effect (no reservation, no journal row)", async () => {
     const h = await harness(true);
-    await h.f.db.prepare("INSERT INTO processed_webhook_events(provider,event_id,event_type) VALUES('telnyx','ev-7','message.received')").run();
+    await h.f.db.prepare("INSERT INTO processed_webhook_events(provider,event_id,event_type) VALUES('telnyx',?,'message.received')").bind(`${h.identity.tenant_id}:ev-7`).run();
     const response = await h.post(h.event("ev-7"));
     expect(response.status).toBe(200); expect(await response.json()).toEqual({ accepted: true, duplicate: true });
     expect(h.reserve).not.toHaveBeenCalled();

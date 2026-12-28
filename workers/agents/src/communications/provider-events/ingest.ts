@@ -37,8 +37,10 @@ export async function ingestProviderEvent(env: { PLATFORM_DB: D1Database }, adap
   const envelope: ProviderEventEnvelope = { id: eventId, type: event.eventType, version: 1, tenant_id: resource.tenantId, resource_id: resource.resourceId,
     provider: adapter.provider, occurred_at: event.occurredAt, data: event.data };
   if (input.grantActive && !await input.grantActive(envelope, resource)) return { outcome: "grant_revoked", status: 204, envelope };
-  if (!await claimProviderEvent(env.PLATFORM_DB, adapter.provider, eventId, event.eventType)) return { outcome: "duplicate", status: 204, envelope };
-  const release = () => releaseProviderEvent(env.PLATFORM_DB, adapter.provider, eventId, event.eventType).catch(() => undefined);
+  // D20.M1.1: the claim is scoped to the tenant, so one account's event id can never suppress another's.
+  const claimId = `${resource.tenantId}:${eventId}`;
+  if (!await claimProviderEvent(env.PLATFORM_DB, adapter.provider, claimId, event.eventType)) return { outcome: "duplicate", status: 204, envelope };
+  const release = () => releaseProviderEvent(env.PLATFORM_DB, adapter.provider, claimId, event.eventType).catch(() => undefined);
   let delivered: DeliverResult;
   try { delivered = await input.deliver(envelope, resource); }
   catch (error) {
