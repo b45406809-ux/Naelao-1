@@ -19,6 +19,8 @@ export const requestId = createMiddleware(async (c, next) => {
     : crypto.randomUUID();
   c.set("requestId", id);
   await next();
+  // A WebSocket upgrade cannot be rebuilt: the copy would lose the socket, and 101 is refused.
+  if (c.res.status === 101) return;
   // Routes that return a service-binding fetch() response directly through (proxyTo and
   // everything built on it, across every worker using this shared middleware) hand back a
   // Response whose headers the Workers runtime treats as immutable once the body starts

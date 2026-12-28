@@ -53,3 +53,31 @@ test("a job with a long deadline runs to the end, across the point where the ses
   assert.equal(frame.result.exitCode, 0);
   if (seconds) { assert.equal(frame.result.stdout.trim(), "finished"); assert.ok(Date.now() - started >= seconds * 1000); }
 });
+
+// Node raises "error" again when a socket that never opened is closed; the program used to close it from the handler
+// and overflow the stack instead of trying again.
+test("a refused connection is retried, not a crash", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "naelao-refused-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, "pass"), "a-long-enough-test-passphrase", { mode: 0o600 });
+  await writeFile(join(dir, "ticket.json"), JSON.stringify({ tenantId: "t1", spaceId: "s1", name: "box", enrollmentToken: "x", expiresAt: Date.now() + 60_000 }));
+  const machine = { tenantId: "t1", spaceId: "s1", machineId: "m1", name: "box", keyVersion: 1, sequence: 1 };
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  globalThis.fetch = async () => Response.json({ machine, ticket: "one-use" });
+  const options = { url: "https://hub.example", name: "box", identityFile: join(dir, "identity.json"), enrollmentFile: join(dir, "ticket.json"),
+    passphraseFile: join(dir, "pass"), allowDirs: [dir], allowCommands: [], models: [], modelProfiles: [], capabilities: [] };
+  await enrollBridge(options);
+  let attempts = 0;
+  class Refused extends EventTarget {
+    readyState = 0;
+    constructor() { super(); attempts += 1; setTimeout(() => this.dispatchEvent(new Event("error")), 5); }
+    send() {}
+    close() { this.dispatchEvent(new Event("error")); this.readyState = 3; this.dispatchEvent(new Event("close")); }
+  }
+  const run = connectBridge(options, { WebSocket: Refused });
+  while (attempts < 2) await new Promise((done) => setTimeout(done, 100));
+  process.emit("SIGTERM");
+  await run;
+  assert.ok(attempts >= 2);
+});

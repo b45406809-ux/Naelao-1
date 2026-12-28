@@ -265,7 +265,9 @@ export async function connectBridge(options, dependencies = {}) {
         await new Promise((resolveConnection, rejectConnection) => {
           const finish = () => { clearInterval(heartbeat); clearTimeout(renewal); for (const controller of active.values()) controller.abort(); resolveConnection(); };
           ws.addEventListener("close", finish, { once: true });
-          ws.addEventListener("error", () => { if (ws.readyState !== 1) { ws.close(); rejectConnection(new Error("bridge_connection_failed")); } });
+          // Once only: closing a socket that never opened raises "error" again, from inside close().
+          let failed = false;
+          ws.addEventListener("error", () => { if (failed || ws.readyState === 1) return; failed = true; rejectConnection(new Error("bridge_connection_failed")); ws.close(); });
           ws.addEventListener("message", event => { const task = (async () => {
             const text = String(event.data);
             if (Buffer.byteLength(text) > FRAME_LIMIT) throw new Error("bridge_inbound_frame_limit");
@@ -365,6 +367,7 @@ export async function connectBridge(options, dependencies = {}) {
       } catch (error) {
         if (shutdown.signal.aborted) break;
         if (/revoked|unauthorized|expired_or_used/.test(String(error.message))) throw error;
+        process.stderr.write(`naelao-bridge: ${String(error.message).slice(0, 200)}; trying again\n`);
       }
       if (!shutdown.signal.aborted) await new Promise(resolveWait => {
         const timer = setTimeout(resolveWait, backoff + Math.floor(Math.random() * 500));
