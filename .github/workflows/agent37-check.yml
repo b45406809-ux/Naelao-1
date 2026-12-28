@@ -1,27 +1,36 @@
 name: Agent37 check (staging)
 
+# Runs the connector program's safety tests on a throwaway Agent37 computer (under 1 cent a run), then deletes it.
 on:
   push:
     branches: [Mcbt5s-Backup-2]
     paths:
       - ".github/workflows/agent37-check.yml"
       - "scripts/agent37-*.mjs"
+      - "packages/bridge/**"
 
 permissions:
   contents: read
 
+concurrency:
+  group: agent37-check
+  cancel-in-progress: false
+
 jobs:
-  probe:
+  bridge:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Which Agent37 key is set, and does the account answer
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bundle the connector tests
+        run: |
+          npx --yes esbuild@0.24.0 packages/bridge/test/*.test.mjs --bundle --platform=node --format=esm \
+            --outdir="$RUNNER_TEMP/bundle" --out-extension:.js=.mjs --alias:@naelao/agent-sdk=./packages/agent-sdk/src/tunnel-protocol.ts
+          tar -czf "$RUNNER_TEMP/bundle.tgz" -C "$RUNNER_TEMP/bundle" .
+      - name: Run them on an Agent37 computer
         env:
           AGENT37_API_KEY: ${{ secrets.AGENT37_API_KEY }}
-          AGENT37_INSTANCE_KEY: ${{ secrets.AGENT37_INSTANCE_KEY }}
-          AGENT37_KEY: ${{ secrets.AGENT37_KEY }}
-          AGENT37_APIKEY: ${{ secrets.AGENT37_APIKEY }}
-          A37_API_KEY: ${{ secrets.A37_API_KEY }}
-          AGENT_37_API_KEY: ${{ secrets.AGENT_37_API_KEY }}
-        run: node scripts/agent37-probe.mjs
+        run: node scripts/agent37-bridge-check.mjs "$RUNNER_TEMP/bundle.tgz"
