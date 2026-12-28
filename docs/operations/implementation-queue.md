@@ -2,7 +2,8 @@
 
 W5 closed 2026-12-28: 30/30 W5 leaves closed; D09.8.15 moved to W6 by the owner. Naelao mail stays on in staging for
 `mail-staging.naelao.com` (test inbox `digest@`, synthetic). Open findings, not leaves: all bots in a Space share one
-routine run slot; a chat run refused by a billing limit (402) on the queued path writes nothing into the chat.
+routine run slot. A chat run refused by a plan limit (402, quota_exceeded) shows the billing notice live but leaves
+no reply in the chat history, so after a reload the message looks ignored (checked 2026-12-28).
 
 W5 update 2026-12-28 (owner): D09.8.15 moves to W6 with calling; D20.8.4 closed; D18.8.7 code is done and waits for
 a real delivery. Resume condition: the owner adds `mail-staging.naelao.com` with a `digest@` rule to the Worker
