@@ -26,6 +26,12 @@ folders and links on Linux (`packages/bridge/test/grant-escapes.test.mjs`). The 
 Escapes after the fix: 0. The second fix needs the updated `packages/bridge` program on the computer. Not run on
 macOS or Windows.
 
+## Real Linux computer (2026-12-28, Agent37)
+
+`.github/workflows/agent37-check.yml` creates a throwaway Agent37 computer (2 vCPU, 4 GB, gVisor, Node 24), runs
+the connector program's tests on it and deletes it; it runs when `packages/bridge` changes. 15 of 15 passed,
+including the two bubblewrap sandbox tests that are skipped where bubblewrap is missing, and B20's 30 escapes.
+
 ## B18, B19
 
 Not run. B19 needs spend beyond the budget.
