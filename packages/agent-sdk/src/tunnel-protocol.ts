@@ -33,6 +33,8 @@ export interface MachineGrant {
   commands: readonly string[]; inference: boolean;
   /** Owner-approved shell capability; Linux still runs it inside the local folder/network jail. */
   shellAccess?: "sandboxed";
+  /** See the screen, or see it and use the mouse and keyboard (D16.M12). Absent means neither. */
+  screen?: "view" | "control";
   /** Owner-consented scheduler use; absent means explicit named commands only. */
   externalUse?: readonly ("capability" | "fallback")[];
 }
@@ -89,6 +91,7 @@ export function validateMachineGrants(grants: readonly MachineGrant[], now = Dat
       || grant.projectId && !MACHINE_ID.test(grant.projectId) || !Number.isFinite(grant.expiresAt) || grant.expiresAt <= now
       || !Array.isArray(grant.commands) || grant.commands.length > 128 || grant.commands.some((cmd: unknown) => typeof cmd !== "string" || !cmd.trim() || cmd.length > 8192)
       || typeof grant.inference !== "boolean" || grant.shellAccess !== undefined && grant.shellAccess !== "sandboxed"
+      || grant.screen !== undefined && grant.screen !== "view" && grant.screen !== "control"
       || !Array.isArray(grant.roots) || grant.roots.length > 32) throw new Error("tunnel_grant_invalid");
     if (grant.externalUse !== undefined && (!Array.isArray(grant.externalUse) || grant.externalUse.length > 2 || grant.externalUse.some((value: unknown) => (typeof value !== "string" || !["capability", "fallback"].includes(value))))) throw new Error("tunnel_external_use_invalid");
     ids.add(grant.id);

@@ -17,6 +17,10 @@ macOS and Windows can opt into a digest-pinned, preloaded Docker Desktop sandbox
    `--allow-inference`. To enable capability-aware selection among local workers, add one
    owner-reviewed `--model-profile` JSON value per installed model, for example
    `--model-profile '{"id":"qwen2.5:7b","inputModalities":["text","image"],"outputModalities":["text"],"contextTokens":32768,"toolCalling":true}'`.
+   Screen access is separate (D16.M12): `--allow-screen` lets the owner see the screen in Naelao, `--allow-control`
+   also lets them use the mouse and keyboard, and the host grant must allow it too. Pictures are taken one at a time,
+   only while asked, and are not written to disk. Linux needs X11 with `xdotool` and ImageMagick; macOS needs
+   `cliclick` and the Screen Recording and Accessibility permissions; Windows needs nothing extra.
 3. Run `connect --identity IDENTITY.json`. Encrypted Ed25519 credentials and a
    request journal persist beside the identity. Only one daemon can hold its lock.
    Never delete a lock until its recorded process has stopped.

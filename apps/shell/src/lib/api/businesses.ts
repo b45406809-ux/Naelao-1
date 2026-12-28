@@ -623,7 +623,7 @@ export async function mintLocalTunnelConnectToken(spaceId: string, session: Sess
 export interface NamedMachineGrant {
   id: string; actorId: string; projectId?: string; expiresAt: number;
   roots: Array<{ path: string; access: "read" | "write" | "readwrite" }>;
-  commands: string[]; inference: boolean; shellAccess?: "sandboxed";
+  commands: string[]; inference: boolean; shellAccess?: "sandboxed"; screen?: "view" | "control";
   externalUse?: Array<"capability" | "fallback">;
 }
 export interface NamedTunnel {
@@ -663,4 +663,14 @@ export async function saveActionLimits(spaceId: string, session: SessionCredenti
     method: "PUT", session, body: JSON.stringify({ limits, confirm_loosening: confirmLoosening }),
   });
   return result.limits;
+}
+
+export interface ScreenPicture { image: string; mime: string; width: number; height: number }
+export interface ScreenReply { ok: boolean; error?: string; result?: Partial<ScreenPicture> & { done?: string } }
+
+/** D16.M12: a picture of a connected computer's screen, or one input when `input` is given. */
+export function computerScreen(spaceId: string, machineId: string, session: SessionCredentials,
+  body: { projectId: string; input?: Record<string, unknown> }): Promise<ScreenReply> {
+  return apiFetch<ScreenReply>(`/v1/spaces/${encodeURIComponent(spaceId)}/tunnels/${encodeURIComponent(machineId)}/screen`,
+    { method: "POST", body: JSON.stringify(body), session, retries: 0 });
 }

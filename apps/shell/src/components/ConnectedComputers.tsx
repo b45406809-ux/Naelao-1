@@ -1,6 +1,7 @@
 "use client";
 import * as React from "react";
 import { API_URL, type SessionCredentials } from "@/lib/api";
+import { ComputerScreen } from "@/components/ComputerScreen";
 import { createTunnelEnrollment, listNamedTunnels, updateNamedTunnel, type NamedTunnel, type TunnelEnrollment } from "@/lib/api/businesses";
 
 /** A computer signs in every 15 s; after 45 s without one it is not connected (the same rule the hub uses). */
@@ -14,8 +15,10 @@ export function ConnectedComputers({ spaceId, projectId, session }: { spaceId: s
   const [machines, setMachines] = React.useState<NamedTunnel[] | null>(null);
   const [name, setName] = React.useState("");
   const [folder, setFolder] = React.useState("");
-  const [ticket, setTicket] = React.useState<{ ticket: TunnelEnrollment; folder: string } | null>(null);
+  const [ticket, setTicket] = React.useState<{ ticket: TunnelEnrollment; folder: string; screen: boolean } | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [screen, setScreen] = React.useState(false);
+  const [viewing, setViewing] = React.useState<string | null>(null);
   const [message, setMessage] = React.useState("");
   const creds = React.useMemo(() => ({ sessionToken: session.sessionToken, endUserId: session.endUserId }), [session.sessionToken, session.endUserId]);
 
@@ -45,8 +48,8 @@ export function ConnectedComputers({ spaceId, projectId, session }: { spaceId: s
     void act(async () => {
       const made = await createTunnelEnrollment(spaceId, creds, { name, grants: [{
         id: `grant-${crypto.randomUUID()}`, actorId: session.endUserId, projectId, expiresAt: Date.now() + GRANT_DAYS * 86_400_000,
-        roots: [{ path, access: "readwrite" }], commands: [], shellAccess: "sandboxed", inference: false }] });
-      setTicket({ ticket: made, folder: path });
+        roots: [{ path, access: "readwrite" }], commands: [], shellAccess: "sandboxed", inference: false, ...(screen ? { screen: "control" as const } : {}) }] });
+      setTicket({ ticket: made, folder: path, screen });
       setName(""); setFolder("");
     }, "Could not add the computer. Only an owner or admin can, and each name can be used once.");
   };
@@ -60,7 +63,7 @@ export function ConnectedComputers({ spaceId, projectId, session }: { spaceId: s
 
   const hub = API_URL.replace(/\/v1\/?$/, "").replace(/\/$/, "");
   const quoted = (value: string) => `"${value.replace(/["\\$`]/g, "\\$&")}"`;
-  const command = ticket && `naelao-bridge login --url ${hub} --name ${ticket.ticket.name} --enrollment-file naelao-ticket.json --allow-dir ${quoted(ticket.folder)} --allow-sandboxed-shell && naelao-bridge connect --name ${ticket.ticket.name}`;
+  const command = ticket && `naelao-bridge login --url ${hub} --name ${ticket.ticket.name} --enrollment-file naelao-ticket.json --allow-dir ${quoted(ticket.folder)} --allow-sandboxed-shell${ticket.screen ? " --allow-control" : ""} && naelao-bridge connect --name ${ticket.ticket.name}`;
 
   return (
     <section aria-label="Your own computers" style={{ marginBottom: 16, fontSize: 13 }}>
@@ -75,17 +78,25 @@ export function ConnectedComputers({ spaceId, projectId, session }: { spaceId: s
           {machines.map((machine) => {
             const state = machine.status === "revoked" ? "Revoked" : machine.heartbeatAt && Date.now() - machine.heartbeatAt < ONLINE_MS ? "Online" : "Offline";
             const roots = machine.grants.flatMap((grant) => grant.roots.map((root) => root.path));
+            // Screen access is the owner's alone, and only where the computer was added with it.
+            const sees = machine.ownerId === session.endUserId ? machine.grants.find((grant) => grant.actorId === session.endUserId && grant.screen)?.screen : undefined;
             return (
               <li key={machine.machineId} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <strong>{machine.name}</strong>
                 <span aria-label={`${machine.name} is ${state.toLowerCase()}`}>{state}</span>
                 <span style={{ color: "var(--text2)", flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{roots.join(", ")}</span>
+                {sees && state === "Online" && viewing !== machine.machineId &&
+                  <button type="button" className="btn btn-secondary btn-sm" aria-label={`View screen of ${machine.name}`} onClick={() => setViewing(machine.machineId)}>View screen</button>}
                 <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
                   aria-label={`${machine.status === "revoked" ? "Remove" : "Revoke"} ${machine.name}`}
                   onClick={() => void act(async () => { await updateNamedTunnel(spaceId, machine.machineId, machine.status === "revoked" ? "remove" : "revoke", creds); },
                     "Could not change that computer. Only an owner or admin can.")}>
                   {machine.status === "revoked" ? "Remove" : "Revoke"}
                 </button>
+                {sees && state === "Online" && viewing === machine.machineId && <div style={{ flexBasis: "100%" }}>
+                  <ComputerScreen spaceId={spaceId} projectId={projectId} machineId={machine.machineId} name={machine.name}
+                    control={sees === "control"} session={session} onClose={() => setViewing(null)} />
+                </div>}
               </li>
             );
           })}
@@ -96,6 +107,10 @@ export function ConnectedComputers({ spaceId, projectId, session }: { spaceId: s
         </label>
         <label style={{ display: "grid", gap: 4, flex: 1, minWidth: 200 }}>Folder bots may use
           <input value={folder} onChange={(event) => setFolder(event.target.value)} placeholder="/home/me/projects" maxLength={1024} />
+        </label>
+        <label style={{ display: "flex", gap: 6, alignItems: "center", flexBasis: "100%" }}>
+          <input type="checkbox" checked={screen} onChange={(event) => setScreen(event.target.checked)} />
+          Also let me and my bots see the screen and use the mouse and keyboard
         </label>
         <button type="submit" className="btn btn-secondary btn-sm" disabled={busy || !name || !folder}>Add computer</button>
       </form>

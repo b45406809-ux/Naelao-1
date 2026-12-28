@@ -7,6 +7,7 @@ import { machineProofBytes, tunnelHash, validateMachineApps, validateMachineHard
 import { createLinuxSandboxExecutor } from "./linux-sandbox.mjs";
 import { createContainerSandboxExecutor } from "./container-sandbox.mjs";
 import { readMachineArtifact, writeMachineArtifact } from "./artifact-transfer.mjs";
+import { captureScreen, sendScreenInput } from "./screen.mjs";
 
 const FRAME_LIMIT = 65536, OUTPUT_LIMIT = 1048576;
 // The hub's own limits (LocalTunnelDO): a command may take a minute, a job 30 minutes and print 16 MB.
@@ -105,7 +106,9 @@ async function consent(options) {
   if (options.allowSandboxedShell === true && ["darwin", "win32"].includes(platform()) && !PINNED_SANDBOX_IMAGE.test(containerImage ?? "")) throw new Error("bridge_pinned_container_image_required");
   return { roots, commands: options.allowCommands ?? [], sandboxedShell: options.allowSandboxedShell === true,
     ...(options.allowSandboxedShell === true && ["darwin", "win32"].includes(platform()) && containerImage && PINNED_SANDBOX_IMAGE.test(containerImage) ? { sandboxImage: containerImage } : {}), inference,
-    ...(inference ? { inferenceUrl: loopbackUrl(options.inferenceUrl).toString() } : {}) };
+    ...(inference ? { inferenceUrl: loopbackUrl(options.inferenceUrl).toString() } : {}),
+    // Seeing the screen and using the mouse and keyboard are separate choices; control includes seeing.
+    ...(options.allowControl === true ? { screen: "control" } : options.allowScreen === true ? { screen: "view" } : {}) };
 }
 export async function enrollBridge(options) {
   if (await lstat(options.identityFile).then(() => true).catch(error => { if (error.code === "ENOENT") return false; throw error; })) throw new Error("bridge_identity_already_exists");
@@ -310,7 +313,9 @@ export async function connectBridge(options, dependencies = {}) {
               || frame.invocation.requestId !== frame.request_id || !frame.invocation.actorId || !frame.invocation.runId
               || frame.invocation.deadline <= Date.now() || frame.invocation.deadline > Date.now() + (job ? JOB_DEADLINE_MS : SYNC_DEADLINE_MS)) throw new Error("bridge_request_scope_invalid");
             const record = { id: frame.request_id, payloadHash: frame.payload_hash, generation, invocation: frame.invocation, status: "prepared" };
-            await atomicJson(path, record);
+            // Looking changes nothing, and a live view asks every second or two: those requests are not written down.
+            const keep = frame.op === "screen_capture" ? async () => {} : () => atomicJson(path, record);
+            await keep();
             const controller = new AbortController(); active.set(frame.request_id, controller);
             const deadline = setTimeout(() => controller.abort(), Math.max(1, frame.invocation.deadline - Date.now()));
             let sequence = 0, outputBytes = 0;
@@ -352,13 +357,22 @@ export async function connectBridge(options, dependencies = {}) {
                 const executionRoots = await intersectExecutionRoots(state.consent.roots, frame.execution_roots);
                 const execute = dependencies.executeIsolated ?? (state.consent.sandboxImage ? executeContainerIsolated : executeLocalIsolated);
                 result = await execute({ ...frame.params, ...(state.consent.sandboxImage ? { sandboxImage: state.consent.sandboxImage } : {}) }, { signal: controller.signal, roots: executionRoots, output });
+              } else if (frame.op === "screen_capture") {
+                if (!state.consent.screen) throw new Error("bridge_screen_consent_required");
+                const { data, ...picture } = await (dependencies.captureScreen ?? captureScreen)({ signal: controller.signal });
+                output("stdout", data); // too large for one frame; the hub puts it back together
+                result = picture;
+              } else if (frame.op === "screen_input") {
+                if (state.consent.screen !== "control") throw new Error("bridge_control_consent_required");
+                result = await (dependencies.sendScreenInput ?? sendScreenInput)(frame.params, { signal: controller.signal });
+                process.stdout.write(`naelao-bridge: screen ${result.done} from Naelao\n`);
               } else throw new Error("bridge_operation_unknown");
               if (controller.signal.aborted) throw new Error("bridge_request_cancelled");
               record.status = "succeeded"; record.result = result;
-              await atomicJson(path, record); send({ type: "response", generation, request_id: frame.request_id, ok: true, result });
+              await keep(); send({ type: "response", generation, request_id: frame.request_id, ok: true, result });
             } catch (error) {
               record.status = controller.signal.aborted ? "indeterminate" : "failed"; record.error = String(error.message ?? error).slice(0, 2000);
-              await atomicJson(path, record); send({ type: "response", generation, request_id: frame.request_id, status: record.status, ok: false, error: record.error });
+              await keep(); send({ type: "response", generation, request_id: frame.request_id, status: record.status, ok: false, error: record.error });
             } finally { clearTimeout(deadline); active.delete(frame.request_id); }
             } finally { claimed.delete(frame.request_id); }
           })().catch(() => connection.close(1008, "bridge protocol rejected"));
@@ -390,6 +404,8 @@ export async function runBridge(argv) {
     const flag = argv[index], value = argv[index + 1];
     if (flag === "--allow-inference") { options.allowInference = true; continue; }
     if (flag === "--allow-sandboxed-shell") { options.allowSandboxedShell = true; continue; }
+    if (flag === "--allow-screen") { options.allowScreen = true; continue; }
+    if (flag === "--allow-control") { options.allowControl = true; continue; }
     if (!value || value.startsWith("--")) throw new Error("bridge_option_value_required:" + flag);
     const fields = { "--url": "url", "--name": "name", "--identity": "identityFile", "--enrollment-file": "enrollmentFile", "--passphrase-file": "passphraseFile", "--inference-url": "inferenceUrl", "--inventory-file": "inventoryFile", "--container-image": "containerImage" };
     const arrays = { "--allow-dir": "allowDirs", "--allow-command": "allowCommands", "--model": "models", "--capability": "capabilities" };
@@ -407,7 +423,7 @@ export async function runBridge(argv) {
     else throw new Error("bridge_unknown_option:" + flag);
     index++;
   }
-  if (operation === "help") { process.stdout.write("naelao-bridge login --url https://agents.example --name machine-name --enrollment-file ticket.json [--allow-dir path | --allow-dir-base64 utf8-base64] [--allow-command exact-command | --allow-command-base64 utf8-base64 | --allow-sandboxed-shell [--container-image registry/image@sha256:<64-hex>]] [--allow-inference --inference-url http://127.0.0.1:11434/v1/chat/completions] [--model-profile '{\"id\":\"qwen2.5:7b\",\"inputModalities\":[\"text\"],\"outputModalities\":[\"text\"],\"contextTokens\":32768,\"toolCalling\":true}']\nnaelao-bridge connect|rotate|remove --identity path [--passphrase-file path]\n"); return; }
+  if (operation === "help") { process.stdout.write("naelao-bridge login --url https://agents.example --name machine-name --enrollment-file ticket.json [--allow-dir path | --allow-dir-base64 utf8-base64] [--allow-command exact-command | --allow-command-base64 utf8-base64 | --allow-sandboxed-shell [--container-image registry/image@sha256:<64-hex>]] [--allow-screen | --allow-control] [--allow-inference --inference-url http://127.0.0.1:11434/v1/chat/completions] [--model-profile '{\"id\":\"qwen2.5:7b\",\"inputModalities\":[\"text\"],\"outputModalities\":[\"text\"],\"contextTokens\":32768,\"toolCalling\":true}']\nnaelao-bridge connect|rotate|remove --identity path [--passphrase-file path]\n"); return; }
   if (!options.identityFile) {
     if (!options.name || !/^[a-z][a-z0-9-]{1,62}$/.test(options.name)) throw new Error("bridge_named_identity_required");
     options.identityFile = join(homedir(), ".naelao", "bridge", options.name + ".json");

@@ -10,6 +10,7 @@ export interface TunnelRequestRecord {
 export interface TunnelJournalStorage {
   get<T>(key: string): Promise<T | undefined>;
   put<T>(key: string, value: T): Promise<void>;
+  delete(key: string): Promise<unknown>;
   transaction<T>(fn: (tx: TunnelJournalStorage) => Promise<T>): Promise<T>;
 }
 export class TunnelRequestJournal {
@@ -43,6 +44,15 @@ export class TunnelRequestJournal {
       // A late authenticated result can reconcile an indeterminate command; never re-send it.
       const next = { ...record, ...patch, updatedAt: Date.now() };
       await tx.put(key, next); return next;
+    });
+  }
+  /** Drops the kept output; a finished read-only request is removed altogether. */
+  async dropOutput(id: string): Promise<void> {
+    await this.storage.transaction(async tx => {
+      const key = this.key(id), record = await tx.get<TunnelRequestRecord>(key);
+      if (!record) return;
+      if (["succeeded", "failed", "cancelled"].includes(record.status)) await tx.delete(key);
+      else if (record.stdout) await tx.put(key, { ...record, stdout: "" });
     });
   }
   async output(id: string, generation: number, sequence: number, stream: "stdout" | "stderr", chunk: string,

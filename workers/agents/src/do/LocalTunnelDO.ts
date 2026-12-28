@@ -100,6 +100,8 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
       if (grant.actorId !== invocation.actorId || grant.projectId && grant.projectId !== invocation.projectId || grant.expiresAt <= Date.now()) return false;
       if (op === "inference") return grant.inference && typeof params.model === "string" && machine.hardware.models.includes(params.model);
       if (op === "exec") return typeof params.command === "string" && (grant.commands.includes(params.command) || grant.shellAccess === "sandboxed");
+      if (op === "screen_capture") return grant.screen === "view" || grant.screen === "control";
+      if (op === "screen_input") return grant.screen === "control";
       if (op !== "read_file" && op !== "write_file") return false;
       if (typeof params.path !== "string") return false;
       const target = normalizeMachinePath(params.path);
@@ -193,7 +195,7 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
         if (!grant) throw new Error("tunnel_machine_grant_denied");
         // The computer receives the roots in the matching, current host grant. It intersects them with its own local
         // consent before building the OS jail, and checks a file's real location against them (a link can point out).
-        const executionRoots = op === "inference" ? undefined : grant.roots;
+        const executionRoots = op === "inference" || op === "screen_capture" || op === "screen_input" ? undefined : grant.roots;
         const payloadHash = await tunnelHash(JSON.stringify([op, params, executionRoots ?? null]));
         const socket = this.target(identity, machine.sequence);
         if (!socket) return Response.json({ ok: false, error: "local_machine_offline", machineId: machine.machineId }, { status: 503 });
@@ -220,7 +222,12 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
             if (record && ["succeeded", "failed", "cancelled", "indeterminate"].includes(record.status)) { this.waiting.get(record.id)?.(); this.waiting.delete(record.id); }
           });
         });
-        return this.receipt((await this.journal.get(prepared.record.id))!);
+        const finished = (await this.journal.get(prepared.record.id))!;
+        if (op !== "screen_capture") return this.receipt(finished);
+        // A picture is handed to whoever asked and not kept: a live view would otherwise fill the journal with them.
+        await this.journal.dropOutput(finished.id);
+        if (finished.status !== "succeeded") return this.receipt({ ...finished, stdout: "" });
+        return this.receipt({ ...finished, result: { ...(finished.result as object), image: finished.stdout } });
       }
       return Response.json({ error: "not_found" }, { status: 404 });
     } catch (error) {

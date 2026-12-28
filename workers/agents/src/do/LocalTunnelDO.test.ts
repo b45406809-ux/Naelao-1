@@ -352,6 +352,22 @@ describe("LocalTunnelDO correlation and multiplexing", () => {
     expect(all).toBe(chunks.join(""));
   });
 
+  it("shows the screen only with a screen grant, takes input only with control, and keeps no picture (D16.M12)", async () => {
+    const f = await fixture();
+    const send = (requestId: string, op: string, params: Record<string, unknown>) => f.tunnel.fetch(new Request("https://tunnel/exec", { method: "POST", headers: f.headers,
+      body: JSON.stringify({ op, params, invocation: f.invocation(requestId) }) }));
+    expect(await (await send("no-grant", "screen_capture", {})).json()).toMatchObject({ error: "tunnel_machine_grant_denied" });
+    f.machine.grants = f.machine.grants.map((grant) => ({ ...grant, screen: "view" as const }));
+    expect(await (await send("view-input", "screen_input", { type: "click", x: 1, y: 1 })).json()).toMatchObject({ error: "tunnel_machine_grant_denied" });
+    const pending = send("picture", "screen_capture", {});
+    await vi.waitFor(() => expect(f.outbox).toHaveLength(1));
+    for (const [sequence, chunk] of ["AAAA", "BBBB"].entries())
+      await f.tunnel.webSocketMessage(f.socket as never, JSON.stringify({ type: "output", request_id: "picture", generation: 1, sequence, stream: "stdout", chunk }));
+    await f.tunnel.webSocketMessage(f.socket as never, JSON.stringify({ type: "response", request_id: "picture", generation: 1, ok: true, result: { width: 800, height: 600 } }));
+    expect(await (await pending).json()).toMatchObject({ status: "succeeded", result: { width: 800, image: "AAAABBBB" } });
+    expect(await f.storage.get("tunnel-request:picture")).toBeUndefined();
+  });
+
   it("releases timed-out durable active slots after marking the result indeterminate", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));

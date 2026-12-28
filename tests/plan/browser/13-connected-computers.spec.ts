@@ -29,7 +29,7 @@ test("D16.M11: add a computer, see it online, revoke it", async ({ page }, testI
   let sent: { name?: string; grants?: Array<Record<string, unknown>> } = {};
   const machine = () => ({ machineId: "m1", name: "office-laptop", status, ownerId: session.end_user_id,
     hardware: { platform: "linux", arch: "x64", cpuCount: 4, memoryBytes: 8e9, capabilities: [] },
-    grants: status === "active" ? [{ id: "g1", actorId: session.end_user_id, expiresAt: Date.now() + 1e9, roots: [{ path: "/home/me/projects", access: "readwrite" }], commands: [], inference: false }] : [],
+    grants: status === "active" ? [{ id: "g1", actorId: session.end_user_id, expiresAt: Date.now() + 1e9, roots: [{ path: "/home/me/projects", access: "readwrite" }], commands: [], inference: false, screen: "control" }] : [],
     heartbeatAt: Date.now() });
   await page.route(`**/v1/spaces/*/tunnels`, (route) => route.fulfill({ json: { machines: status === "none" ? [] : [machine()] } }));
   await page.route(`**/v1/spaces/*/tunnels/enrollment`, (route) => {
@@ -48,9 +48,10 @@ test("D16.M11: add a computer, see it online, revoke it", async ({ page }, testI
   await panel.getByRole("button", { name: "Add computer" }).click();
   await expect(panel.getByRole("status")).toContainText("not the whole disk");
   await panel.getByLabel("Folder bots may use").fill("/home/me/projects");
+  await panel.getByLabel(/see the screen/).check();
   await panel.getByRole("button", { name: "Add computer" }).click();
-  await expect(panel.getByLabel("Connect command")).toContainText('--name office-laptop --enrollment-file naelao-ticket.json --allow-dir "/home/me/projects" --allow-sandboxed-shell');
-  expect(sent.grants?.[0]).toMatchObject({ actorId: session.end_user_id, projectId: project, commands: [], shellAccess: "sandboxed", inference: false,
+  await expect(panel.getByLabel("Connect command")).toContainText('--name office-laptop --enrollment-file naelao-ticket.json --allow-dir "/home/me/projects" --allow-sandboxed-shell --allow-control');
+  expect(sent.grants?.[0]).toMatchObject({ actorId: session.end_user_id, projectId: project, commands: [], shellAccess: "sandboxed", inference: false, screen: "control",
     roots: [{ path: "/home/me/projects", access: "readwrite" }] });
   await expect(panel.getByLabel("office-laptop is online")).toBeVisible({ timeout: 10_000 });
   const download = page.waitForEvent("download");
@@ -59,6 +60,28 @@ test("D16.M11: add a computer, see it online, revoke it", async ({ page }, testI
 
   const { violations } = await new AxeBuilder({ page }).include('[aria-label="Your own computers"]').withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target) }))).toEqual([]);
+
+  // D16.M12: the screen appears, and a click on the picture lands at the matching point of the real screen.
+  const inputs: Array<Record<string, unknown>> = [];
+  const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  await page.route(`**/v1/spaces/*/tunnels/m1/screen`, (route) => {
+    const body = route.request().postDataJSON() as { input?: Record<string, unknown> };
+    if (body.input) { inputs.push(body.input); return route.fulfill({ json: { ok: true, result: { done: body.input.type } } }); }
+    return route.fulfill({ json: { ok: true, result: { image: pixel, mime: "image/png", width: 800, height: 600 } } });
+  });
+  await panel.getByRole("button", { name: "View screen of office-laptop" }).click();
+  const image = panel.getByRole("img", { name: "Current screen of office-laptop" });
+  await expect(image).toBeVisible();
+  const box = (await image.boundingBox())!;
+  await image.click({ position: { x: box.width / 2, y: box.height / 4 } });
+  await panel.getByLabel("Text to type").fill("hello");
+  await panel.getByRole("button", { name: "Type", exact: true }).click();
+  await expect.poll(() => inputs.length).toBe(2);
+  expect(inputs[0]).toMatchObject({ type: "click" });
+  expect(Math.abs((inputs[0]!.x as number) - 400)).toBeLessThanOrEqual(3);
+  expect(Math.abs((inputs[0]!.y as number) - 150)).toBeLessThanOrEqual(3);
+  expect(inputs[1]).toEqual({ type: "type", text: "hello" });
+  await panel.getByRole("button", { name: "Close screen" }).click();
 
   await panel.getByRole("button", { name: "Revoke office-laptop" }).click();
   await expect(panel.getByLabel("office-laptop is revoked")).toBeVisible({ timeout: 5_000 });

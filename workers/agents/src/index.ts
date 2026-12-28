@@ -71,7 +71,7 @@ import type { TraceStep } from "./script-engine/types.js";
 import { HITLApprovalDO } from "./do/HITLApprovalDO.js";
 import { TaskDO } from "./do/TaskDO.js";
 import { LocalTunnelDO } from "./do/LocalTunnelDO.js";
-import { namedTunnelStub } from "./tunnels/host.js";
+import { namedTunnelStub, createNamedTunnelGateway } from "./tunnels/host.js";
 export { CodeRpcBroker } from "./script-engine/code-rpc-broker.js";
 export { PackageEgress } from "./script-engine/package-egress.js";
 import { resolveSpaceContext, parseSpaceConfigForContext, loadSpaceContext, type SpaceContext } from "./launchpad/space-context.js";
@@ -4748,6 +4748,30 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/browser-live", async (c) =>
   if (typeof body.id !== "string" || !["watch", "control", "handback"].includes(String(body.action))) return c.json({ error_code: "bad_request" }, 400);
   const response = await browserLiveCall(c, tenantId, "action", { id: body.id, action: body.action });
   return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+});
+
+// ── D16.M12: the screen of a connected computer, for the person who connected it ──────────────
+// One picture, or one click/key/text, per request. Only the computer's owner, and only what both the host grant and
+// the program's own flags allow.
+app.post("/spaces/:spaceId/tunnels/:machineId/screen", async (c) => {
+  const tenantId = await requireVerifiedTenant(c);
+  const spaceId = c.req.param("spaceId"), userId = c.req.header("x-naelao-user-id") ?? "";
+  if (!userId) throw unauthorized("Missing user identity");
+  const space = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<{ id: string }>();
+  if (!space) throw notFound("Space");
+  const body = await c.req.json<{ input?: unknown; projectId?: unknown }>().catch(() => ({} as { input?: unknown; projectId?: unknown }));
+  const gateway = createNamedTunnelGateway(c.env, { tenantId, spaceId, actorId: userId,
+    ...(typeof body.projectId === "string" ? { projectId: body.projectId } : {}), runId: () => `screen-${userId}`, authorize: async () => true });
+  const headers = { "cache-control": "no-store" };
+  try {
+    const machine = await gateway.lookup(c.req.param("machineId"));
+    if (machine.ownerId !== userId) return c.json({ error_code: "forbidden", message: "Only the person who connected this computer can see its screen." }, 403, headers);
+    const input = body.input && typeof body.input === "object" ? body.input as Record<string, unknown> : undefined;
+    const reply = await gateway.exec({ machine: machine.machineId, op: input ? "screen_input" : "screen_capture", params: input ?? {} });
+    return c.json(reply, reply.ok ? 200 : 409, headers);
+  } catch (error) {
+    return c.json({ ok: false, error: error instanceof Error ? error.message : "screen_unavailable" }, 409, headers);
+  }
 });
 
 // ── GET /spaces/:spaceId/sessions/:sessionId/agent/active-run ─────────────────
