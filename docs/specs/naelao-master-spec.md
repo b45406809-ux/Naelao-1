@@ -137,7 +137,7 @@ deploy, flag, spend or change to Part 12 wave order is authorized by this addend
 
 The [Cold Outreach template specification](naelao-cold-outreach-template-spec.md) records a D17 Project
 template for cold email. The main version is Managed: Naelao resells the mailboxes so the user needs no
-outside account, at a target of $29 per month, United States only at launch (owner, 2026-12-28), with the
+outside account, at a target of $29 per month as an add-on to a paid plan, United States only at launch (owner, 2026-12-28), with the
 controls that must exist first. Two options serve advanced users: Starter (the bot sends from the user's
 connected mailboxes) and Scale (the user's own Instantly account). It also covers a reusable Connect
 button for template credentials. Included volume, vendor, legal review and Gmail use are open owner

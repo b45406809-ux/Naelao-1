@@ -31,7 +31,8 @@ answers questions about the offer and customer and approves the campaign.
 **Owner decisions (2026-12-28).**
 
 - Managed is the main version.
-- Target price: **$29 per month**.
+- Target price: **$29 per month, as an add-on to a paid Naelao plan**. It is not sold alone or on the
+  free plan. AI usage comes from the plan's normal allowance.
 - Launch country: **United States only**.
 
 **Proposal.** US only applies to both sides: the customer is a US business and every recipient is in the
@@ -105,10 +106,11 @@ Limits are enforced where the send happens, not by bot instructions.
 
 ## 6. Open questions (owner decisions; do not invent answers)
 
-Decided 2026-12-28: Managed is the default, the target is $29 per month, and launch is US only.
+Decided 2026-12-28: Managed is the default, the target is $29 per month as an add-on to a
+paid Naelao plan, and launch is US only.
 
 1. What $29 includes, and refund rules. Proposal: 3 mailboxes, 1 domain and a cap of about 790 emails a
-   month once warmed up, with AI usage from the plan's normal allowance. Is a Naelao plan also required?
+   month once warmed up.
 2. Which vendor, after written permission to resell? No contract or purchase is approved here.
 3. Who does the legal review of the terms, and when?
 4. Does the customer keep the domains when they leave? Proposal: yes, by transfer.
