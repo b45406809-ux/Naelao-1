@@ -40,3 +40,7 @@ artifacts/
 .qa-storage-state/
 !.env.qa-accounts.example
 apps/shell/public/widget/
+
+# Python bytecode
+__pycache__/
+*.pyc
