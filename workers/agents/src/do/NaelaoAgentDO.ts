@@ -1645,6 +1645,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     try { this.ctx.storage.sql.exec(`ALTER TABLE channel_messages ADD COLUMN task_id TEXT`); } catch { /* exists */ }
     this.ctx.storage.sql.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_channel_msg_dedupe ON channel_messages(session_id, direction, external_id)`);
     this.ctx.storage.sql.exec(`CREATE INDEX IF NOT EXISTS idx_channel_msg_unanswered ON channel_messages(direction, answered, created_at)`);
+    // A claim (answered = 2) belongs to a turn of one instance of this object. This is a new instance, so any claim
+    // left over is from a turn that died; without this the message would never be looked at again.
+    this.ctx.storage.sql.exec(`UPDATE channel_messages SET answered = 0 WHERE answered = 2`);
     initUsageEventOutbox(this.ctx.storage.sql as unknown as UsageEventOutboxSql);
     this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS foundry_channel_events (
       space_id TEXT NOT NULL, channel TEXT NOT NULL, sender_id TEXT NOT NULL, external_id TEXT NOT NULL,
@@ -15078,6 +15081,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                 m.channel_extension_instance_id, m.channel_extension_sha256, m.provider_connection_id, m.recipient_id, m.thread_id, m.text, m.task_id, m.created_at
          FROM channel_messages m JOIN channel_sessions s ON s.id = m.session_id
          WHERE m.direction = 'inbound' AND m.answered = 0 AND s.human_takeover = 0${channelFilter}
+           -- One turn at a time per chat (D12.M3.2): a chat with a message in progress waits for it.
+           AND NOT EXISTS (SELECT 1 FROM channel_messages busy WHERE busy.session_id = m.session_id AND busy.direction = 'inbound' AND busy.answered = 2)
          ORDER BY m.created_at ASC LIMIT ?`,
         ...(body.channel ? [body.channel, limit] : [limit])
       )
@@ -15225,6 +15230,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     for (const msg of authorizedPending) {
       let channelRuntimeLeaseAttempted = false;
       try {
+      // An earlier message of this batch may have handed the chat to a person.
+      if (this.ctx.storage.sql.exec("SELECT 1 AS held FROM channel_sessions WHERE id=? AND human_takeover=1", msg.session_id).toArray().length) continue;
       if (await tenantSuspended()) {
         return stopForSuspension();
       }
@@ -15819,6 +15826,17 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // The inner per-message finally handles ordinary retries. This outer guard covers failures
       // during batch setup (config, pricing, policy, or quota checks) before that loop begins.
       releasePendingClaims();
+      // Messages that arrived while their chat was busy were skipped by their own drain, so take them now.
+      const ids = pending.map((m) => m.id), sessions = [...new Set(pending.map((m) => m.session_id))];
+      const arrived = this.ctx.storage.sql.exec(
+        `SELECT 1 AS found FROM channel_messages m JOIN channel_sessions s ON s.id = m.session_id
+         WHERE m.direction = 'inbound' AND m.answered = 0 AND s.human_takeover = 0
+           AND m.session_id IN (${sessions.map(() => "?").join(",")}) AND m.id NOT IN (${ids.map(() => "?").join(",")}) LIMIT 1`,
+        ...sessions, ...ids,
+      ).toArray().length > 0;
+      if (arrived) this.ctx.waitUntil(this.handleChannelHeartbeat(new Request("http://agent-do/channels/heartbeat", {
+        method: "POST", headers: request.headers, body: JSON.stringify(body),
+      })).catch((error) => console.error(`[channels] follow-up drain failed space=${spaceId}:`, (error as Error).message)));
     }
   }
 
