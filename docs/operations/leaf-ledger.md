@@ -270,7 +270,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D12.8.2 | D12 | 4815 | Introduce `channel-ingress` queue |  | open |  |
 | D12.8.3 | D12 | 4816 | Move dedupe claim before transcription/LLM for all channels (generalize `ingestProviderEvent`) |  | partial | A redelivered WhatsApp voice note is transcribed once (7-day transcript cache, `launchpad/whatsapp-media.test.ts`). Two simultaneous deliveries can still both pay, and other channels claim only at the chat insert |
 | D12.8.4 | D12 | 4817 | Fix BYO Telegram media token |  | closed | The Space's own bot token now fetches its media (`channels/byo-telegram-media.test.ts`); not tried with a live second bot |
-| D12.8.5 | D12 | 4818 | Discord |  | partial | Signed PING answered (`channels/discord-ping.test.ts`). Ruling: Discord is interactions only (no Gateway socket); slash commands are not yet turned into messages, and no live Discord app has verified the endpoint |
+| D12.8.5 | D12 | 4818 | Discord |  | partial | Signed PING answered, slash commands become messages and get Discord's reply shape, and replies go to the channel (they were sent to the person's id) (`discord-ping.test.ts`, `discord-commands.test.ts`). Ruling: interactions only, no Gateway socket. Commands are not registered for the owner and no live Discord app has verified it |
 | D12.8.6 | D12 | 4819 | Outbound formatter + splitter module `workers/notifications/src/channel-format.ts`, used for every channel; bu |  | closed | All chat sends are split per channel, buttons capped at 3 with 20-character labels, bold converted for WhatsApp and Slack, Telegram formatted by `telegramText` (`notifications` tests). No list-message fallback is needed: only up to 3 fixed actions are sent |
 | D12.8.7 | D12 | 4820 | Retry/429 + receipts + status webhooks |  | partial | 429 and 5xx retries, provider ids (WhatsApp ids were being dropped) and Meta delivery reports on a Space's own number (`whatsapp-statuses.test.ts`); no Twilio callbacks and no reports for the shared platform number |
 | D12.8.8 | D12 | 4821 | WhatsApp 24-h window tracker + template send |  | partial | A send more than 24 hours after the person's last message is refused before the provider with `whatsapp_window_closed` (`notifications/src/whatsapp-window.test.ts`). No template send yet, and no live WhatsApp number tested |
@@ -303,7 +303,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D16.8.5 | D16 | 5315 | AgentPort MCP version negotiation + annotations |  | closed | T0 |
 | D16.8.6 | D16 | 5316 | CLI |  | closed | T0 |
 | D16.8.7 | D16 | 5317 | AgentPort events via queue push instead of cron-only |  | partial | see lane O report |
-| D16.8.8 | D16 | 5318 | Playwright tests for `ProjectComputersPanel` |  | open |  |
+| D16.8.8 | D16 | 5318 | Playwright tests for `ProjectComputersPanel` |  | blocked | There is no screen for named computers (only the API client) and no machine daemon to enroll, so there is nothing to test yet |
 | D16.8.9 | D16 | 5319 | Run B18–B21; record. |  | open |  |
 
 ## W7

@@ -10204,6 +10204,8 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
     console.error(`[channels] inbound forward failed channel=${channel} space=${spaceId}:`, (err as Error).message);
     return c.json({ error_code: "channel_forward_unavailable" }, 503);
   }
+  // A slash command must be answered in Discord's own shape or Discord shows "the application did not respond".
+  if (channel === "discord" && parsed["type"] === 2) return c.json({ type: 4, data: { content: "Got it. The reply will follow here.", flags: 64 } });
   return c.json({ ok: true });
   };
   if (channel !== "whatsapp" || !providerEventModuleEnabled(c.env)) return proceed();
