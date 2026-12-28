@@ -3,15 +3,15 @@
     "defect": "D-028",
     "generated_by": "tests/contract/helpers/d028-triage.ts (static analysis; regenerate with UPDATE_D028=1)",
     "note": "Heuristic. `likely_bug` = downstream spaces/agents declares an end-user member floor but the router allowlist (PRODUCT_END_USER_PATH_PATTERNS) does not list the path. `likely_owner_only` = admin/owner floor, explicit router gate, or no end-user floor at all. Verify against the shell UI that calls it before changing the allowlist.",
-    "unique_paths": 78,
-    "call_sites": 97,
+    "unique_paths": 75,
+    "call_sites": 94,
     "by_triage": {
       "likely_owner_only": 60,
-      "unknown": 18
+      "unknown": 15
     },
     "by_principal": {
       "owner_jwt_default": 52,
-      "unknown": 18,
+      "unknown": 15,
       "end_user_admin": 8
     }
   },
@@ -26,8 +26,8 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:78",
-        "apps/shell/src/components/ProjectComputersPanel.tsx:127"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:79",
+        "apps/shell/src/components/ProjectComputersPanel.tsx:128"
       ],
       "shell_functions": [
         "ProjectComputersPanel",
@@ -46,7 +46,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:227"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:228"
       ],
       "shell_functions": [
         "remove"
@@ -64,7 +64,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:189"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:190"
       ],
       "shell_functions": [
         "revokeAgentPortShare"
@@ -82,7 +82,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:170"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:171"
       ],
       "shell_functions": [
         "shareWithAgentPort"
@@ -100,7 +100,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:210"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:211"
       ],
       "shell_functions": [
         "reconcileTransition"
@@ -118,8 +118,8 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:85",
-        "apps/shell/src/components/ProjectComputersPanel.tsx:246"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:86",
+        "apps/shell/src/components/ProjectComputersPanel.tsx:247"
       ],
       "shell_functions": [
         "ProjectComputersPanel",
@@ -138,7 +138,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:320"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:321"
       ],
       "shell_functions": [
         "revokeConnection"
@@ -156,7 +156,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:291"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:292"
       ],
       "shell_functions": [
         "fetchProviderUsage"
@@ -174,7 +174,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:272"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:273"
       ],
       "shell_functions": [
         "verifyConnection"
@@ -228,7 +228,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:84"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:85"
       ],
       "shell_functions": [
         "ProjectComputersPanel"
@@ -1428,79 +1428,6 @@
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
-    "/v1/spaces/:p/tunnels": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "unknown",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "GET": "member"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/businesses.ts:638"
-      ],
-      "shell_functions": [
-        "listNamedTunnels"
-      ],
-      "triage": "unknown",
-      "basis": "exported API wrapper listNamedTunnels has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
-    },
-    "/v1/spaces/:p/tunnels/:p/:p": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "unknown",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "GET": "member",
-          "POST": "admin",
-          "DELETE": "admin"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/businesses.ts:645"
-      ],
-      "shell_functions": [
-        "updateNamedTunnel"
-      ],
-      "triage": "unknown",
-      "basis": "exported API wrapper updateNamedTunnel has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
-    },
-    "/v1/spaces/:p/tunnels/enrollment": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "unknown",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "GET": "member",
-          "POST": "admin",
-          "DELETE": "admin"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/businesses.ts:642"
-      ],
-      "shell_functions": [
-        "createTunnelEnrollment"
-      ],
-      "triage": "unknown",
-      "basis": "exported API wrapper createTunnelEnrollment has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
-    },
     "/v1/usage": {
       "router_route_exists": true,
       "router_match": {
@@ -1511,7 +1438,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:307"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:308"
       ],
       "shell_functions": [
         "fetchRuntimeCredits"

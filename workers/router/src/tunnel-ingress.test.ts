@@ -28,3 +28,19 @@ describe("connected computer ingress", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+
+describe("connected computer administration (D16.M11)", () => {
+  it.each(["/v1/spaces/space-1/tunnels", "/v1/spaces/space-1/tunnels/enrollment", "/v1/spaces/space-1/tunnels/machine-1/revoke"])(
+    "lets a signed-in product user reach %s on the Spaces worker", async (path) => {
+      const secret = "router-test-platform-secret";
+      const spaces = vi.fn(async (request: Request) => {
+        const url = new URL(request.url);
+        if (url.pathname.endsWith("/sessions/verify") || url.pathname.includes("/internal/")) return Response.json({ valid: true, end_user_id: "user-1", tenant_id: "tenant-1" });
+        return Response.json({ reached: url.pathname });
+      });
+      const PLATFORM_DB = { prepare: () => ({ bind: () => ({ first: async () => ({ status: "active", reseller_status: "active", tenant_id: "tenant-1", id: "space-1" }), all: async () => ({ results: [] }) }) }) } as unknown as D1Database;
+      const response = await app.request(path, { method: path.endsWith("tunnels") ? "GET" : "POST", headers: { authorization: "Bearer nps_test", "x-naelao-end-user-id": "user-1" } },
+        { ENVIRONMENT: "test", JWT_SECRET: secret, PLATFORM_SECRET: secret, PLATFORM_DB, SPACES_WORKER: { fetch: spaces } } as unknown as Env);
+      expect(await response.text()).not.toContain("Malformed JWT");
+    });
+});

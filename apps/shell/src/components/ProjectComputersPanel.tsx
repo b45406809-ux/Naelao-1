@@ -2,6 +2,7 @@
 import { type SessionCredentials, apiFetch } from "@/lib/api";
 import { isProductPanelAuthUnavailable, PRODUCT_PANEL_UNAVAILABLE_MESSAGE } from "@/lib/product-panel-auth";
 import * as React from "react";
+import { ConnectedComputers } from "@/components/ConnectedComputers";
 
 type Computer = {
   id: string;
@@ -344,6 +345,7 @@ export function ProjectComputersPanel({
       <div className="section-label" style={{ marginTop: 0 }}>
         Project computers
       </div>
+      <ConnectedComputers spaceId={spaceId} projectId={projectId} session={session} />
       <p style={{ color: "var(--text3)", fontSize: 13, margin: "0 0 12px" }}>
         Computer configuration is stored per project. Provider allocation,
         execution, desktop control, and workspace sync become available after a

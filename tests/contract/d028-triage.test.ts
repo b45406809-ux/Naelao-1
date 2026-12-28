@@ -37,18 +37,10 @@ describe("D-028 triage fixture", () => {
     }
   });
 
-  it("does not count unused Shell tunnel API wrappers as proven Product-user flows", () => {
-    const expected: Array<[string, string]> = [
-      ["/v1/spaces/:p/tunnels", "listNamedTunnels"],
-      ["/v1/spaces/:p/tunnels/enrollment", "createTunnelEnrollment"],
-      ["/v1/spaces/:p/tunnels/:p/:p", "updateNamedTunnel"],
-    ];
-    for (const [path, fn] of expected) {
-      expect(built.paths[path]?.shell_functions, path).toContain(fn);
-      expect(built.paths[path]?.triage, path).toBe("unknown");
-      expect(built.paths[path]?.basis, path).toContain(
-        "no caller elsewhere under apps/shell/src"
-      );
+  it("counts the Shell tunnel API wrappers as reachable now that a screen uses them (D16.M11)", () => {
+    // They were listed as unproven while nothing called them. ConnectedComputers does, and the router allows them.
+    for (const path of ["/v1/spaces/:p/tunnels", "/v1/spaces/:p/tunnels/enrollment", "/v1/spaces/:p/tunnels/:p/:p"]) {
+      expect(built.paths[path], path).toBeUndefined();
     }
   });
 

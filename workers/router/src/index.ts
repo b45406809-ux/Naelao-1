@@ -1099,6 +1099,10 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // pricing/products routes above (identity here, authorization there).
   /^\/spaces\/([^/]+)\/local-grants(\/|$)/,
   /^\/spaces\/([^/]+)\/local-tunnel\/connect-token$/,
+  // D16.M11: the computers a person has connected. The Spaces worker lets members read and admins change them.
+  /^\/spaces\/([^/]+)\/tunnels$/,
+  /^\/spaces\/([^/]+)\/tunnels\/enrollment$/,
+  /^\/spaces\/([^/]+)\/tunnels\/[^/]+\/[^/]+$/,
   // Per-business connector connect (BYO Whop account — no Naelao Platforms invite needed):
   // additionally gated by requireSpaceMembership on the spaces worker exactly like the
   // routes above (status is member-level read, connect is admin-level write).
