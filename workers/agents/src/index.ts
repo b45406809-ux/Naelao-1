@@ -10113,7 +10113,10 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
       }
     } else if (channel === "telegram") {
       try {
-        files = await downloadTelegramAttachments(raw, { ...(c.env.TELEGRAM_BOT_TOKEN ? { botToken: c.env.TELEGRAM_BOT_TOKEN } : {}) });
+        // D12.8.4: a file sent to the owner's own bot can only be fetched with that bot's token,
+        // the one replies are sent with, never the platform bot's.
+        const botToken = await resolveConnectorCredential(c.env, space.tenant_id, spaceId, "TELEGRAM_BOT_TOKEN");
+        files = await downloadTelegramAttachments(raw, { ...(botToken ? { botToken } : {}) });
       } catch (error) {
         const reason = error instanceof Error ? error.message : "telegram_media_download_failed";
         const rejected = reason === "telegram_media_rejected" || reason === "telegram_media_url_rejected" ||

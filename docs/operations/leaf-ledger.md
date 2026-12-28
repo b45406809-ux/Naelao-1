@@ -269,7 +269,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D12.8.1 | D12 | 4814 | T0 test for E-3 (forward throws → must not 200) |  | closed | 503 on failed forward |
 | D12.8.2 | D12 | 4815 | Introduce `channel-ingress` queue |  | open |  |
 | D12.8.3 | D12 | 4816 | Move dedupe claim before transcription/LLM for all channels (generalize `ingestProviderEvent`) |  | open |  |
-| D12.8.4 | D12 | 4817 | Fix BYO Telegram media token |  | open |  |
+| D12.8.4 | D12 | 4817 | Fix BYO Telegram media token |  | closed | The Space's own bot token now fetches its media (`channels/byo-telegram-media.test.ts`); not tried with a live second bot |
 | D12.8.5 | D12 | 4818 | Discord |  | open |  |
 | D12.8.6 | D12 | 4819 | Outbound formatter + splitter module `workers/notifications/src/channel-format.ts`, used for every channel; bu |  | open |  |
 | D12.8.7 | D12 | 4820 | Retry/429 + receipts + status webhooks |  | open |  |
@@ -277,7 +277,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D12.8.9 | D12 | 4822 | SMS STOP/HELP/START + suppression |  | open |  |
 | D12.8.10 | D12 | 4823 | Shard customer chats across DOs |  | open |  |
 | D12.8.11 | D12 | 4824 | Widget auth |  | open |  |
-| D12.8.12 | D12 | 4825 | Remove stale AI Gateway comments in channel paths |  | open |  |
+| D12.8.12 | D12 | 4825 | Remove stale AI Gateway comments in channel paths |  | closed | No AI Gateway comment or `NAELAO_AIG_TOKEN` left in channel paths (checked 2026-12-28) |
 | D12.8.13 | D12 | 4826 | Split `ChannelConnect.tsx` per channel and add Playwright tests. |  | open |  |
 | D12.8.14 | D12 | 4827 | Run B6–B9, record in `docs/quality/` results. |  | open |  |
 | D12b.8.1 | D12b | 4923 | T0 header-matrix tests for loop guard; implement guard in the agents email→chat path |  | closed | email to chat path |
