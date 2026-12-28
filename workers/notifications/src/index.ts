@@ -263,6 +263,15 @@ async function sendChatMessageOnce(
   // Twilio-backed WhatsApp authenticates with an account SID + auth token rather than a single
   // credential, so it is resolved separately — and BEFORE the gate below, which would otherwise
   // reject a perfectly working channel for lacking a Meta token it does not use.
+  // D12.M5.3: Meta only takes a free-form message within 24 hours of the person's last one. A person
+  // never recorded is left to the provider's own rule.
+  if (channel === "whatsapp") {
+    const last = await env.PLATFORM_DB.prepare("SELECT received_at FROM whatsapp_last_inbound WHERE space_id = ? AND phone = ?")
+      .bind(opts.spaceId, to.replace(/\D/g, "")).first<{ received_at: number }>().catch(() => null);
+    if (typeof last?.received_at === "number" && Date.now() / 1000 - last.received_at > 24 * 3600) {
+      return { delivered: false, reason: "whatsapp_window_closed: this person last wrote more than 24 hours ago, so WhatsApp only allows an approved template until they write again" };
+    }
+  }
   const whatsappTransport = channel === "whatsapp"
     ? await resolveChannelCredential(env, opts.tenantId, opts.spaceId, "WHATSAPP_TRANSPORT")
     : null;

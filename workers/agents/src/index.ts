@@ -1,4 +1,5 @@
 import { receiveAssistantEmail } from "./communications/inbound.js";
+import { noteWhatsAppInbound } from "./communications/whatsapp-window.js";
 import { botTelegramStatus, connectBotTelegram, disconnectBotTelegram, linkBotTelegram, receiveBotTelegram, type BotTelegramPorts } from "./communications/bot-telegram.js";
 import { registerPhoneWebhooks } from "./communications/phone-webhooks.js";
 import { registerTelnyxWebhook } from "./communications/telnyx-webhook.js";
@@ -9580,6 +9581,7 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
   ).bind(paired.spaceId, paired.tenantId, channel).first<{ enabled: number; project_id: string | null; member_routing_mode?: string }>();
   if (!channelLink || channelLink.enabled !== 1) return c.json({ ok: true, skipped: "channel_disabled" });
   if (channelLink.project_id !== paired.projectId) return c.json({ ok: true, skipped: "channel_scope_mismatch" });
+  if (channel === "whatsapp") await noteWhatsAppInbound(c.env.PLATFORM_DB, paired.spaceId, inbound.channel_user_id);
 
   const space = await c.env.PLATFORM_DB.prepare(
     "SELECT s.status FROM spaces s JOIN orgs o ON o.id=s.tenant_id AND o.status='active' WHERE s.id = ?"
@@ -10088,6 +10090,7 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
   // signature is verified above; provider media IDs are resolved only through their authenticated
   // APIs and bounded before the bytes enter R2. Never fetch an arbitrary URL from webhook JSON.
   const normalizedInbound = adapter.normalizeInbound(normalizedRaw);
+  if (channel === "whatsapp" && normalizedInbound) await noteWhatsAppInbound(c.env.PLATFORM_DB, spaceId, normalizedInbound.channel_user_id);
   const whatsappMessages = (raw.entry as Array<{ changes?: Array<{ value?: { messages?: Array<Record<string, unknown>> } }> }> | undefined)?.[0]?.changes?.[0]?.value?.messages ?? [];
   const hasWhatsAppMedia = channel === "whatsapp" && whatsappMessages.some((message) =>
     ["image", "document", "audio", "video", "sticker"].includes(String(message.type)));
