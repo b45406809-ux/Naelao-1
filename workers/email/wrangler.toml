@@ -35,7 +35,7 @@ NAELAO_EMAIL_BOUNCE_ADDRESS = ""
 # NEMAIL_WEBHOOK_KEY (>= 32 chars; encrypts webhook signing secrets) is set with: wrangler secret put NEMAIL_WEBHOOK_KEY
 
 [env.staging]
-vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "email", ENVIRONMENT = "staging", NAELAO_EMAIL_ENABLED = "false", NAELAO_EMAIL_DOMAINS = "", NAELAO_EMAIL_BOUNCE_ADDRESS = "" }
+vars = { INTERNAL_TOKEN_V1 = "reject", INTERNAL_TOKEN_REPLAY = "log", INTERNAL_RECEIVER = "email", ENVIRONMENT = "staging", NAELAO_EMAIL_ENABLED = "true", NAELAO_EMAIL_DOMAINS = "mail-staging.naelao.com", NAELAO_EMAIL_BOUNCE_ADDRESS = "" }
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
 database_name = "naelao-platform-staging"
