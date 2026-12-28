@@ -1,3 +1,4 @@
+import { withReceipt } from "@naelao/idempotency";
 import { claimProviderEvent, deadLetterProviderEvent, releaseProviderEvent, resolveProviderResource, type ResolvedResource } from "./store.js";
 import { sha256Hex, type HeaderBag, type ProviderEventAdapter, type ProviderEventEnvelope } from "./types.js";
 
@@ -39,17 +40,24 @@ export async function ingestProviderEvent(env: { PLATFORM_DB: D1Database }, adap
   if (input.grantActive && !await input.grantActive(envelope, resource)) return { outcome: "grant_revoked", status: 204, envelope };
   // D20.M1.1: the claim is scoped to the tenant, so one account's event id can never suppress another's.
   const claimId = `${resource.tenantId}:${eventId}`;
-  if (!await claimProviderEvent(env.PLATFORM_DB, adapter.provider, claimId, event.eventType)) return { outcome: "duplicate", status: 204, envelope };
-  const release = () => releaseProviderEvent(env.PLATFORM_DB, adapter.provider, claimId, event.eventType).catch(() => undefined);
-  let delivered: DeliverResult;
-  try { delivered = await input.deliver(envelope, resource); }
-  catch (error) {
-    await release();
+  // A failed or refused delivery releases the claim so the provider's retry is processed, not dropped.
+  let claimed = false;
+  let run;
+  try {
+    run = await withReceipt({
+      claim: async () => (claimed = await claimProviderEvent(env.PLATFORM_DB, adapter.provider, claimId, event.eventType)),
+      failed: () => releaseProviderEvent(env.PLATFORM_DB, adapter.provider, claimId, event.eventType),
+    }, async () => {
+      const value = await input.deliver(envelope, resource);
+      return { value, retry: !!(value?.release || (value?.response && !value.response.ok)) };
+    });
+  } catch (error) {
+    if (!claimed) throw error;
     return { outcome: "failed", status: 503, envelope, error };
   }
-  const response = delivered?.response;
-  if (delivered?.release || (response && !response.ok)) {
-    await release();
+  if (run.duplicate) return { outcome: "duplicate", status: 204, envelope };
+  const response = run.value?.response;
+  if (run.value?.release || (response && !response.ok)) {
     return { outcome: "failed", status: response?.status ?? 503, envelope, ...(response ? { response } : {}) };
   }
   return { outcome: "delivered", status: response?.status ?? 204, envelope, ...(response ? { response } : {}) };

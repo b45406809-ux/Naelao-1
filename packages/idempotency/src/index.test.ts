@@ -3,8 +3,7 @@ import {
   D1IdempotencyStore,
   type IdempotencyRecord,
   type IdempotencyStore,
-  withIdempotency,
-} from "./index.js";
+  withIdempotency, withReceipt } from "./index.js";
 
 function d1Stub(options: { row?: unknown; changes?: number } = {}) {
   const statements: Array<{ sql: string; values: unknown[] }> = [];
@@ -232,5 +231,45 @@ describe("idempotent execution races", () => {
     ).rejects.toThrow("invalid_idempotency_response_body");
     expect(complete).not.toHaveBeenCalled();
     expect(fail).toHaveBeenCalledWith("key", "tenant", "execution_failed");
+  });
+});
+
+describe("withReceipt (D20.M1.1 over a caller-kept receipt)", () => {
+  const receipts = () => {
+    const rows = new Map<string, string>();
+    const of = (scope: string) => ({
+      claim: () => (rows.has(scope) ? false : (rows.set(scope, "claimed"), true)),
+      done: () => { rows.set(scope, "completed"); },
+      failed: () => { rows.delete(scope); },
+    });
+    return { rows, of };
+  };
+
+  it("T0-1 runs once for 100 concurrent deliveries", async () => {
+    const { of } = receipts();
+    let ran = 0;
+    const all = await Promise.all(Array.from({ length: 100 }, () => withReceipt(of("t:e"), async () => ({ value: ++ran }))));
+    expect(ran).toBe(1);
+    expect(all.filter((r) => r.duplicate)).toHaveLength(99);
+  });
+
+  it("T0-2 releases on a throw or a retry result, so the retry runs", async () => {
+    const { of, rows } = receipts();
+    await expect(withReceipt(of("t:e"), async () => { throw new Error("boom"); })).rejects.toThrow("boom");
+    expect(rows.size).toBe(0);
+    await withReceipt(of("t:e"), async () => ({ value: 503, retry: true }));
+    expect(rows.size).toBe(0);
+    expect(await withReceipt(of("t:e"), async () => ({ value: 1 }))).toEqual({ duplicate: false, value: 1 });
+    expect(rows.get("t:e")).toBe("completed");
+  });
+
+  it("T0-3 keeps tenants apart, and keeps a receipt that must not be replayed", async () => {
+    const { of } = receipts();
+    await withReceipt(of("a:e"), async () => ({ value: 1 }));
+    expect((await withReceipt(of("b:e"), async () => ({ value: 2 }))).duplicate).toBe(false);
+    const kept = receipts();
+    const once = { claim: kept.of("x").claim };
+    await expect(withReceipt(once, async () => { throw new Error("after effect"); })).rejects.toThrow();
+    expect((await withReceipt(once, async () => ({ value: 1 }))).duplicate).toBe(true);
   });
 });

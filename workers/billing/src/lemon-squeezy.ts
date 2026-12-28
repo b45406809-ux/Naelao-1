@@ -1,3 +1,4 @@
+import { withReceipt } from "@naelao/idempotency";
 /**
  * Lemon Squeezy webhook handler (spec Appendix H / CLAUDE.md #9).
  *
@@ -504,6 +505,14 @@ export async function markEventProcessedOnce(
   return (result.meta?.changes ?? 0) > 0;
 }
 
+/** The processed_webhook_events row as a shared-helper receipt: released only when the money effect failed. */
+export function webhookReceipt(provider: string, eventId: string, eventType: string, db: D1Database) {
+  return {
+    claim: () => markEventProcessedOnce(provider, eventId, eventType, db),
+    failed: () => unmarkEventProcessed(provider, eventId, db),
+  };
+}
+
 /**
  * Reverse markEventProcessedOnce so a later delivery of the same event is reprocessed. Called when
  * a money side-effect failed TRANSIENTLY (see handleLemonSqueezyWebhook): the event was reserved to
@@ -576,17 +585,18 @@ export async function handleLemonSqueezyWebhook(
     // cancellation, and expiry can all share it. Hash the signed body for delivery dedupe while
     // retaining providerEventId separately for subscription matching and money-ledger joins.
     const planEventId = `body:${await sha256Hex(rawBody)}`;
-    const firstDelivery = await markEventProcessedOnce("lemon_squeezy", planEventId, event.type, env.PLATFORM_DB);
-    if (!firstDelivery) {
-      console.log(`[billing/ls] Duplicate delivery of platform-plan event=${planEventId} — no-op`);
-      return Response.json({ ok: true, duplicate: true });
-    }
     try {
-      if (topCustom["kind"] === "platform_plan") await recordPlatformPlanSubscription(event, env);
-      else await recordProductUserPlanSubscription(event, env);
+      const run = await withReceipt(webhookReceipt("lemon_squeezy", planEventId, event.type, env.PLATFORM_DB), async () => {
+        if (topCustom["kind"] === "platform_plan") await recordPlatformPlanSubscription(event, env);
+        else await recordProductUserPlanSubscription(event, env);
+        return { value: null };
+      });
+      if (run.duplicate) {
+        console.log(`[billing/ls] Duplicate delivery of platform-plan event=${planEventId} — no-op`);
+        return Response.json({ ok: true, duplicate: true });
+      }
     } catch (err) {
       console.error("[billing/ls] platform plan recording failed:", (err as Error).message);
-      await unmarkEventProcessed("lemon_squeezy", planEventId, env.PLATFORM_DB);
       return Response.json({ error: "processing_failed", failed: ["platform plan recording"] }, { status: 500 });
     }
       return Response.json({ ok: true, kind: topCustom["kind"] });
@@ -597,14 +607,17 @@ export async function handleLemonSqueezyWebhook(
   if (topCustom["kind"] === "marketplace_license") {
     const webhookBodySha256 = await sha256Hex(rawBody);
     const licenseEventId = `body:${webhookBodySha256}`;
-    const firstDelivery = await markEventProcessedOnce("lemon_squeezy", licenseEventId, event.type, env.PLATFORM_DB);
-    if (!firstDelivery) return Response.json({ ok: true, duplicate: true, kind: "marketplace_license" });
     try {
-      if (event.type === "refund.issued") await recordMarketplaceLicenseRefundEvent(event, webhookBodySha256, env);
-      else await settleMarketplaceLicenseEvent(event, env);
+      const run = await withReceipt(webhookReceipt("lemon_squeezy", licenseEventId, event.type, env.PLATFORM_DB), async () => {
+        if (event.type === "refund.issued") await recordMarketplaceLicenseRefundEvent(event, webhookBodySha256, env);
+        else await settleMarketplaceLicenseEvent(event, env);
+        return { value: null };
+      });
+      if (run.duplicate) {
+        return Response.json({ ok: true, duplicate: true, kind: "marketplace_license" });
+      }
     } catch (err) {
       console.error("[billing/ls] marketplace license event failed:", (err as Error).message);
-      await unmarkEventProcessed("lemon_squeezy", licenseEventId, env.PLATFORM_DB);
       return Response.json({ error: "processing_failed", failed: ["marketplace license event"] }, { status: 500 });
     }
     return Response.json({ ok: true, kind: "marketplace_license" });
@@ -620,15 +633,18 @@ export async function handleLemonSqueezyWebhook(
   const isTemplateSubscriptionRefund = event.providerEventType === "subscription_payment_refunded";
   if (templateSubscriptionId || isTemplateSubscriptionRefund) {
     const templateEventId = `body:${await sha256Hex(rawBody)}`;
-    const firstDelivery = await markEventProcessedOnce("lemon_squeezy", templateEventId, event.type, env.PLATFORM_DB);
-    if (!firstDelivery) return Response.json({ ok: true, duplicate: true, kind: "template_subscription" });
     try {
-      if (event.type === "payment.success") await settleNativeTemplateRoyalty(event, env);
-      else if (event.type.startsWith("subscription.")) await syncNativeTemplateSubscriptionStatus(event, env);
-      else if (isTemplateSubscriptionRefund) await recordNativeTemplateSubscriptionRefund(event, await sha256Hex(rawBody), env);
+      const run = await withReceipt(webhookReceipt("lemon_squeezy", templateEventId, event.type, env.PLATFORM_DB), async () => {
+        if (event.type === "payment.success") await settleNativeTemplateRoyalty(event, env);
+        else if (event.type.startsWith("subscription.")) await syncNativeTemplateSubscriptionStatus(event, env);
+        else if (isTemplateSubscriptionRefund) await recordNativeTemplateSubscriptionRefund(event, await sha256Hex(rawBody), env);
+        return { value: null };
+      });
+      if (run.duplicate) {
+        return Response.json({ ok: true, duplicate: true, kind: "template_subscription" });
+      }
     } catch (err) {
       console.error("[billing/ls] template royalty/status failed:", (err as Error).message);
-      await unmarkEventProcessed("lemon_squeezy", templateEventId, env.PLATFORM_DB);
       return Response.json({ error: "processing_failed", failed: ["template subscription settlement"] }, { status: 500 });
     }
     return Response.json({ ok: true, kind: "template_subscription" });

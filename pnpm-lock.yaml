@@ -1019,6 +1019,9 @@ importers:
       '@naelao/http':
         specifier: workspace:*
         version: link:../../packages/http
+      '@naelao/idempotency':
+        specifier: workspace:*
+        version: link:../../packages/idempotency
       '@naelao/security':
         specifier: workspace:*
         version: link:../../packages/security

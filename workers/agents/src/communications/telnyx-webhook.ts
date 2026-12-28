@@ -1,6 +1,7 @@
 import type { Context, Hono } from "hono";
 import { mintInternalToken, readBoundedRequestText, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
+import { withReceipt } from "@naelao/idempotency";
 import type { AgentsEnv } from "../index.js";
 import { authenticatedTelnyxEvent, ingestProviderEvent, providerEventModuleEnabled, telnyxProviderEventAdapter } from "./provider-events/index.js";
 import { isE164 } from "../voice/twilio-telephony.js";
@@ -22,25 +23,40 @@ function targetNumber(event: TelnyxEvent): string | null {
   return typeof value?.phone_number === "string" && isE164(value.phone_number) ? value.phone_number : null;
 }
 
+/** Run a signed phone event once. A failure after the claim is marked indeterminate and never
+ * replayed (the handler may already have acted); only the call-cost receipt is re-taken. */
+async function telnyxOnce(c: WebhookContext, bindingId: string, eventId: string, raw: string,
+  options: { retryIndeterminateCostEvent?: boolean }, failureCode: string, handle: () => Promise<void>) {
+  const db = c.env.PLATFORM_DB;
+  let state = "claimed";
+  let claimFailed = false;
+  try {
+    const run = await withReceipt({
+      claim: async () => {
+        try {
+          const claim = await claimTelnyxIngress(db, bindingId, eventId, raw, options);
+          state = claim.state;
+          return claim.acquired;
+        } catch (error) { claimFailed = true; throw error; }
+      },
+      done: () => finishTelnyxIngress(db, bindingId, eventId, "completed"),
+      failed: () => finishTelnyxIngress(db, bindingId, eventId, "indeterminate"),
+    }, async () => { await handle(); return { value: null }; });
+    if (run.duplicate) return state === "completed" ? c.json({ accepted: true, duplicate: true }) : c.json({ error_code: "event_reconciliation_required" }, 409);
+    return c.json({ accepted: true });
+  } catch {
+    return claimFailed ? c.json({ error_code: "event_conflict_or_storage_unavailable" }, 409) : c.json({ error_code: failureCode }, 503);
+  }
+}
+
 /** Both shared managed carrier callbacks and owner-entered BYO callbacks converge here, after
  * their different webhook authentication and number-to-binding lookup paths. */
 async function dispatchEvent(c: WebhookContext, binding: AssistantPhoneBinding, identity: CommunicationIdentity,
   event: TelnyxEvent, raw: string) {
   const id = binding.id;
   if (event.eventType.startsWith("call.") || event.eventType.startsWith("streaming.")) {
-    let claim;
-    try { claim = await claimTelnyxIngress(c.env.PLATFORM_DB, id, event.eventId, raw,
-      { retryIndeterminateCostEvent: event.eventType === "call.cost" }); }
-    catch { return c.json({ error_code: "event_conflict_or_storage_unavailable" }, 409); }
-    if (!claim.acquired) return claim.state === "completed" ? c.json({ accepted: true, duplicate: true }) : c.json({ error_code: "event_reconciliation_required" }, 409);
-    try {
-      await dispatchTelnyxVoiceEvent(c.env, binding, identity, event);
-      await finishTelnyxIngress(c.env.PLATFORM_DB, id, event.eventId, "completed");
-      return c.json({ accepted: true });
-    } catch {
-      await finishTelnyxIngress(c.env.PLATFORM_DB, id, event.eventId, "indeterminate").catch(() => undefined);
-      return c.json({ error_code: "call_event_reconciliation_required" }, 503);
-    }
+    return telnyxOnce(c, id, event.eventId, raw, { retryIndeterminateCostEvent: event.eventType === "call.cost" },
+      "call_event_reconciliation_required", async () => { await dispatchTelnyxVoiceEvent(c.env, binding, identity, event); });
   }
   if (event.eventType !== "message.received") return c.json({ error_code: "event_not_supported" }, 422);
   const payload = event.payload;
@@ -56,18 +72,15 @@ async function dispatchEvent(c: WebhookContext, binding: AssistantPhoneBinding, 
     const handler = await c.env.PLATFORM_DB.prepare("SELECT binding_id FROM assistant_phone_extension_handlers WHERE binding_id=? AND status='active'").bind(id).first();
     if (!handler) return c.json({ error_code: "handler_unavailable" }, 503);
   }
-  let claim;
-  try { claim = await claimTelnyxIngress(c.env.PLATFORM_DB, id, event.eventId, raw); }
-  catch { return c.json({ error_code: "event_conflict_or_storage_unavailable" }, 409); }
-  if (!claim.acquired) return claim.state === "completed" ? c.json({ accepted: true, duplicate: true }) : c.json({ error_code: "event_reconciliation_required" }, 409);
-  try {
+  return telnyxOnce(c, id, event.eventId, raw, {}, "event_reconciliation_required", async () => {
+    const text = payload.text as string; // checked above; the narrowing does not reach this closure
     const policy = validatePhonePolicy(JSON.parse(binding.policy_json));
     if (binding.payer === "managed") {
       const providerMessageId = payload.id;
       if (typeof providerMessageId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(providerMessageId)) throw new Error("telnyx_message_id_invalid");
       const reservationId = await managedMessageReservationId(binding.id, providerMessageId);
       const priceVersion = binding.managed_price_version;
-      const reservedCredits = managedSmsCreditsPerSegment(c.env, binding) * managedSmsSegments(payload.text);
+      const reservedCredits = managedSmsCreditsPerSegment(c.env, binding) * managedSmsSegments(text);
       await reserveManagedCarrierCredits(c.env, scope, reservationId, reservedCredits, managedCarrierBudgetKey(binding));
       const receivedAt = Math.floor(Date.now() / 1000);
       await c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO assistant_managed_telnyx_message_costs(provider_message_id,binding_id,direction,sender,carrier_reservation_id,reserved_credits,price_version,status,next_at,created_at,updated_at) VALUES(?,?,'inbound',?,?,?,?,'pending',?,?,?)")
@@ -83,11 +96,11 @@ async function dispatchEvent(c: WebhookContext, binding: AssistantPhoneBinding, 
     if (!quota.meta.changes) throw new Error("phone_daily_limit");
     const eventId = `telnyx-${event.eventId}`;
     const verification = binding.purpose === "assistant" && policy.allowWebsiteVerification
-      ? await (await import("./verification.js")).receiveSmsVerification(c.env, identity, id, from, payload.text, eventId) : null;
+      ? await (await import("./verification.js")).receiveSmsVerification(c.env, identity, id, from, text, eventId) : null;
     const privateCode = binding.purpose === "assistant" && (verification !== null ||
-      (/\b(?:code|pin|passcode|otp|verification)\b/i.test(payload.text) && /(?<!\d)\d{4,8}(?!\d)/.test(payload.text)));
-    const bodyKey = await storeBody(c.env, identity, eventId, { text: privateCode ? "[private account verification message]" : payload.text,
-      ...(privateCode ? { private_text: payload.text, private_actor_id: verification?.actorId ?? identity.owner_user_id } : {}), untrusted: true });
+      (/\b(?:code|pin|passcode|otp|verification)\b/i.test(text) && /(?<!\d)\d{4,8}(?!\d)/.test(text)));
+    const bodyKey = await storeBody(c.env, identity, eventId, { text: privateCode ? "[private account verification message]" : text,
+      ...(privateCode ? { private_text: text, private_actor_id: verification?.actorId ?? identity.owner_user_id } : {}), untrusted: true });
     await c.env.PLATFORM_DB.prepare("INSERT INTO assistant_phone_events(id,binding_id,kind,sender,status,body_key) VALUES(?,?,'sms',?,'received',?)")
       .bind(eventId, id, from, bodyKey).run();
     if (binding.purpose === "assistant") {
@@ -99,13 +112,12 @@ async function dispatchEvent(c: WebhookContext, binding: AssistantPhoneBinding, 
         await c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO assistant_communication_commands(id,identity_id,message_id,controller_user_id) VALUES(?,?,?,?)")
           .bind(`cmd_${eventId}`, identity.id, eventId, controller.user_id).run();
       }
-      await finishTelnyxIngress(c.env.PLATFORM_DB, id, event.eventId, "completed");
-      return c.json({ accepted: true });
+      return;
     }
     const dispatched = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", { method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenant_id,
         "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenant_id) },
-      body: JSON.stringify({ spaceId: identity.space_id, bindingId: id, event: { id: eventId, type: "message.received", payload: { caller: from, text: payload.text, media: [] } } }) }), c.env.PLATFORM_SECRET));
+      body: JSON.stringify({ spaceId: identity.space_id, bindingId: id, event: { id: eventId, type: "message.received", payload: { caller: from, text: text, media: [] } } }) }), c.env.PLATFORM_SECRET));
     if (!dispatched.ok) throw new Error("extension_dispatch_unknown");
     const result = await readBoundedResponseJson<{ message?: unknown }>(dispatched, 8192);
     const reply = typeof result.message === "string" ? result.message.trim().slice(0, 1600) : "";
@@ -117,12 +129,7 @@ async function dispatchEvent(c: WebhookContext, binding: AssistantPhoneBinding, 
     }
     await c.env.PLATFORM_DB.prepare("UPDATE assistant_phone_events SET status=? WHERE id=? AND binding_id=?")
       .bind(reply ? "reply_draft" : "extension_no_reply", eventId, id).run();
-    await finishTelnyxIngress(c.env.PLATFORM_DB, id, event.eventId, "completed");
-    return c.json({ accepted: true });
-  } catch {
-    await finishTelnyxIngress(c.env.PLATFORM_DB, id, event.eventId, "indeterminate").catch(() => undefined);
-    return c.json({ error_code: "event_reconciliation_required" }, 503);
-  }
+  });
 }
 
 const MANAGED_BINDING_STATES = "'active','billing_hold','indeterminate'";
