@@ -1,0 +1,53 @@
+name: QA digest inbox
+# Staging check for the daily digest email: makes one AgentMail test inbox, waits for the digest, and
+# reports only whether it carries the unsubscribe header and link. Never prints the key or a token.
+on:
+  push:
+    branches: ["ccr-49553d4f-p1hgc9"]
+    paths: [".github/workflows/qa-digest-inbox.yml"]
+permissions:
+  contents: read
+jobs:
+  inbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Create the inbox and wait for the digest
+        env:
+          AGENTMAIL_API_KEY: ${{ secrets.AGENTMAIL_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, time, urllib.request, urllib.error
+          key = os.environ.get("AGENTMAIL_API_KEY", "")
+          if not key:
+              sys.exit("no AGENTMAIL_API_KEY secret")
+          def call(path, body=None):
+              req = urllib.request.Request("https://api.agentmail.to/v0" + path, data=json.dumps(body).encode() if body else None,
+                  headers={"authorization": "Bearer " + key, "content-type": "application/json", "user-agent": "qa-check"})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      return r.status, json.load(r)
+              except urllib.error.HTTPError as e:
+                  return e.code, {"error": e.read()[:200].decode("utf-8", "replace")}
+          status, box = call("/inboxes", {"username": "naelao-qa-digest-d7k3q", "client_id": "naelao-qa-digest-d7k3q"})
+          print("inbox", status, box.get("inbox_id") or box, flush=True)
+          if status >= 300:
+              sys.exit(1)
+          inbox = box["inbox_id"]
+          deadline = time.time() + 110 * 60
+          while time.time() < deadline:
+              status, listed = call(f"/inboxes/{inbox}/messages?limit=10")
+              found = [m for m in listed.get("messages", []) if "digest" in (m.get("subject") or "").lower()]
+              if found:
+                  status, m = call(f"/inboxes/{inbox}/messages/{urllib.request.quote(found[0]['message_id'], safe='')}")
+                  headers = {k.lower(): v for k, v in (m.get("headers") or {}).items()}
+                  text = (m.get("text") or "") + (m.get("html") or "")
+                  print("subject:", m.get("subject"))
+                  print("fields:", sorted(m.keys()), "header names:", sorted(headers))
+                  print("List-Unsubscribe header:", "list-unsubscribe" in headers)
+                  print("List-Unsubscribe-Post header:", "list-unsubscribe-post" in headers)
+                  print("unsubscribe link in body:", "/v1/unsubscribe?token=" in text)
+                  sys.exit(0)
+              time.sleep(60)
+          sys.exit("no digest arrived")
+          PY
