@@ -73,7 +73,7 @@ server; no OAuth for outside apps was found.
 | Smartlead | [Its FAQ says yes](https://www.smartlead.ai/faq/agencies-and-white-label), with white-label from Pro. Full terms not reviewed. | [$94/month Pro plus $29/month per client](https://www.smartlead.ai/pricing.md). Base ($39) has no API. |
 | Infraforge | [Has a reseller program](https://www.infraforge.ai/whitelabel): white-label, 20% revenue share. Customers pay through its white-label site. | [About $4/month per mailbox, 10 minimum, domains $14/year](https://www.infraforge.ai/pricing) |
 | Zapmail | [Standard terms](https://zapmail.ai/Terms-&-Conditions) do not allow it: the licence is for internal business operations, non-sublicensable (21.2), with no selling unless expressly permitted (21.3). Its owner, Outbox Labs, runs the reseller program below. | [$39/month for 10 mailboxes, $99 for 30](https://zapmail.ai/pricing), before discounts |
-| Cold Mail Reseller (Outbox Labs) | [Built for resale](https://coldmailreseller.com/): white-label, REST API for domains, DNS, mailboxes and warmup, webhooks. Terms not reviewed. **First choice to contact.** | Price not published. Its page shows "$15 per mailbox" in a margin example; if that is the real base price, 3 mailboxes cost $45 and the $29 target fails. |
+| Cold Mail Reseller (Outbox Labs) | **Yes, confirmed by email 2026-12-28**: under our own brand, through the API, subject to its [reseller terms](https://coldmailreseller.com/coldmail-reseller/terms). First choice; see 4.1. | $3/month per mailbox up to 1,000, then $2.70; Google mailboxes $4.50 after 12 months. Warmup $1/month per mailbox. New .com $11.99, renewal about $15. |
 
 **Consequence.** Instantly stays bring-your-own (Scale). Smartlead resale costs at least $29 per
 customer before mailboxes, so it cannot be the cheap option. The cheap Managed design is wholesale
@@ -84,11 +84,41 @@ carry that role unless a reseller agreement says otherwise. Scraped or purchased
 basis are banned (17). Abuse queries must be answered within 5 business days, including list sources and
 sending logs (17.1). Accounts can be ended for convenience (24.3), and refunds are discretionary (7).
 
-**Illustrative cost against the $29 target.** It uses Zapmail's retail prices, not reseller prices. Three mailboxes at $3.30 to $4.50 plus one domain at about
-$1.20/month is about $11 to $15 per customer per month. At 12 cold emails per mailbox per weekday that is
-about 790 emails a month. Not included: model usage, card fees, lead data, continuing warmup, refunds,
-abuse losses and the vendor's minimum plan. That leaves about $14 to $18 per customer to cover those items,
-so the margin is unproven until they are measured.
+**Cost against the $29 target (3 mailboxes, 1 domain, quoted 2026-12-28).** At 12 cold emails per mailbox
+per weekday, this is about 790 emails a month.
+
+| Per customer per month | First 12 months | After 12 months (Google) |
+| --- | --- | --- |
+| Mailboxes | $9.00 | $13.50 |
+| Warmup | $3.00 | $3.00 |
+| Domain | $1.00 | about $1.25 |
+| **Vendor cost** | **$13.00** | **about $17.75** |
+| Left from $29 | $16.00 | about $11.25 |
+
+What is left must cover card fees, AI usage, lead data, refunds, replacement mailboxes and abuse losses.
+The domain is paid for a year up front, so a customer who leaves early leaves part of it unrecovered.
+
+### 4.1 Cold Mail Reseller: what the email and terms say
+
+- **Wallet.** At least $300 prepaid, needed for the sandbox and kept topped up when live. Payments are
+  non-refundable (5.1). A top-up is a purchase and needs owner authorization.
+- **Separation.** Each customer is a separate user, and each domain has its own Google or Microsoft workspace.
+- **Suspension.** Immediate and without notice, with no reactivation (8.1, 8.3). Suspended mailboxes are not
+  refunded or replaced. The effect on our whole reseller account of one bad customer is not stated.
+- **Responsibility.** Naelao must make sure customers comply, gives them first support and indemnifies the
+  vendor. Vendor liability is capped at 30 days of fees.
+- **Only Google and Microsoft** mailboxes are offered, and their policies decide suspensions.
+
+**Unresolved conflicts between the email and the published terms (terms last updated 2025-11-20):**
+
+1. Domains: the email allows renewal and transfer out. The terms say one year only, no renewals and no
+   transfers (2.2, 4.2), and ban migrating service outside its ecosystem (7). The email says to follow the
+   email, but the terms call themselves the complete agreement.
+2. Mailboxes: the email prices them after 12 months. The terms give no renewal beyond one year (4.3).
+3. Use: the email says the mailboxes are built for B2B outreach. The terms ban "unsolicited bulk email" (7)
+   and require following Google and Microsoft policy, and Gmail's bans unsolicited commercial mail.
+
+Get these fixed in a signed agreement or amended terms before any top-up.
 
 ## 5. Protecting Naelao (Managed mode)
 
@@ -117,9 +147,11 @@ paid Naelao plan, and launch is US only.
 
 1. What $29 includes, and refund rules. Proposal: 3 mailboxes, 1 domain and a cap of about 790 emails a
    month once warmed up.
-2. Which vendor, after written permission to resell? No contract or purchase is approved here.
+2. Is Cold Mail Reseller the vendor, once the section 4.1 conflicts are fixed in a signed agreement? No
+   contract, sign-up or wallet top-up is approved here.
 3. Who does the legal review of the terms, and when?
-4. Does the customer keep the domains when they leave? Proposal: yes, by transfer.
+4. Does the customer keep the domains when they leave? Proposal: yes, by transfer, if the signed agreement
+   allows it. Do not promise it before then.
 5. **Gmail policy.** [Gmail's policy](https://www.google.com/gmail/about/policy/) prohibits unsolicited
    commercial mail. This also affects Managed if its vendor supplies Google mailboxes, so ask the vendor
    about it and compare non-Google mailboxes. Starter must refuse personal Gmail accounts and a customer's main company domain.
