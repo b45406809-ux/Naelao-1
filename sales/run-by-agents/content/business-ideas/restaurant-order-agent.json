@@ -1,0 +1,30 @@
+{
+  "slug": "restaurant-order-agent",
+  "kind": "business-idea",
+  "title": "Order-taking agent for restaurant chains",
+  "category": "Agency",
+  "added": "2026-12-28",
+  "summary": "An agent that takes customer orders for restaurants with several locations, from takeaway shops to chains abroad. It asks which location, warns about allergens, checks the delivery address and reads the order and total back before the customer confirms.",
+  "subtitle": "Takes orders for multi-location restaurants",
+  "price": "No price given",
+  "price_note": "in the source",
+  "start": "About $20",
+  "start_note": "a month to start",
+  "figures": [
+    {
+      "value": "7 locations",
+      "note": "in the source's example, a sushi chain"
+    },
+    {
+      "value": "About $20",
+      "note": "a month for a Claude plan to start"
+    }
+  ],
+  "sections_html": "<div><h4>Who pays</h4><p>Restaurants with more than one location, from takeaway shops to chains abroad, where staff spend busy hours on the phone or in chat taking orders.</p></div>\n<div><h4>What the agents do</h4><ul><li>Take each order and ask which location it is for.</li><li>Warn the customer about allergens in what they picked.</li><li>Check the delivery address is inside that location's zone.</li><li>Read back the order and total so the customer can confirm it.</li></ul><p>You load each restaurant's menu, hours and promotions, sell the service and watch for mistakes.</p></div>\n<div><h4>Start and first client</h4><p><b>Startup:</b> about $20 a month for a Claude plan.</p><p><b>First client:</b> pick a local chain with three or more locations and show the owner a short demo of the agent taking an order for one of their dishes.</p></div>",
+  "watch_out_html": "Allergen warnings are only as good as the menu data you load, so have the restaurant check them, and keep a person watching orders in the first weeks.",
+  "naelao_fit_html": "It sits beside the booking demos and the $49 clickable demo offer on the <a href=\"https://whop.com/naelao-6f94\">Naelao Whop store</a>: the demo shows the agent taking an order, and the setup is the paid next step.",
+  "source_html": "Agent Use Cases newsletter, December 27, 2026, from a Reddit post about a seven-location sushi chain.",
+  "source_urls": [],
+  "featured": false,
+  "seq": 8
+}
