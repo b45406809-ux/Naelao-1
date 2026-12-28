@@ -76,6 +76,12 @@ export async function discoverLocalModelIds(options, fetchImpl = fetch) {
   }
   return [];
 }
+/** What a connection advertises follows what was consented to at sign-up, not the flags of this run: without this a
+ *  computer lost "bash" on every connect, and no command could be sent to it. */
+export function consentedDiscovery(consent) {
+  return { allowInference: consent.inference === true, inferenceUrl: consent.inferenceUrl,
+    allowSandboxedShell: consent.sandboxedShell === true, containerImage: consent.sandboxImage };
+}
 async function discoveredHardware(options) {
   const discovered = await discoverLocalModelIds(options);
   const models = [...new Set([...(options.models ?? []), ...discovered])].slice(0, 64);
@@ -174,7 +180,7 @@ export async function recoverBridgeRotation(options) {
     try {
       const consented = await readIdentity(options.identityFile);
       const { state } = await authenticate(options, "connect", await discoveredHardware({ ...options,
-        allowInference: consented.consent.inference === true, inferenceUrl: consented.consent.inferenceUrl }));
+        ...consentedDiscovery(consented.consent) }));
       await rm(options.identityFile + ".rotation-pending");
       return { recovered: true, machineId: state.machine.machineId, keyVersion: state.machine.keyVersion };
     } catch (error) {
@@ -253,7 +259,7 @@ export async function connectBridge(options, dependencies = {}) {
       try {
         const consented = await readIdentity(identityFile);
         const { state, response } = await authenticate({ ...options, identityFile }, "connect", await discoveredHardware({ ...options,
-          allowInference: consented.consent.inference === true, inferenceUrl: consented.consent.inferenceUrl }));
+          ...consentedDiscovery(consented.consent) }));
         const url = new URL(state.endpoint); url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
         url.pathname = "/tunnel/" + [state.machine.tenantId, state.machine.spaceId, state.machine.machineId].map(encodeURIComponent).join("/") + "/connect";
         url.searchParams.set("ticket", response.ticket);

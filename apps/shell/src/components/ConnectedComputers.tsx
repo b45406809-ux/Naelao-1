@@ -70,7 +70,7 @@ export function ConnectedComputers({ spaceId, projectId, session }: { spaceId: s
       <div className="section-label" style={{ marginTop: 0 }}>Your own computers</div>
       <p style={{ color: "var(--text2)", margin: "0 0 8px" }}>
         Let bots in this project work in one folder on a computer of yours. It needs the Naelao connector
-        (<code>@naelao/bridge</code>) installed.
+        (<code>@naelao/bridge</code>) installed. To run commands there, this project&apos;s execution level must be 6 (project settings).
       </p>
       {machines === null ? <p role="status">Loading your computers…</p> : machines.length === 0
         ? <p style={{ color: "var(--text2)" }}>No computer connected yet.</p>
