@@ -28,6 +28,7 @@ import {
 } from "../communications/phone-provider.js";
 import type { CommunicationIdentity } from "../communications/core.js";
 import type { AssistantPhoneBinding } from "../communications/phones.js";
+import { spokenReply, withFiller } from "./spoken-summary.js";
 
 const VoiceAgent = withVoice(Agent, {
   historyLimit: 2,
@@ -312,7 +313,7 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
     const task = /^task:([-a-zA-Z0-9._]+):completed$/.exec(body.eventId);
     if (task && (await this.turns.ownsTask(task[1]!)))
       return Response.json({ delivered: true, coalesced: true });
-    await this.speak(connection, "Assistant update. " + body.message);
+    await this.speak(connection, "Assistant update. " + spokenReply(body.message));
     return Response.json({ delivered: true });
   }
   override async onInterrupt(
@@ -379,7 +380,7 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
             !watcher.signal.aborted &&
             (await this.allowed(ticket))
           )
-            await this.speak(connection, reply);
+            await this.speak(connection, spokenReply(reply));
           if (!(await this.turns.pending())) return;
         }
       })().catch(() => {})
@@ -420,7 +421,9 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
       .bind(Date.now()+900000,ticket.tenantId,ticket.spaceId,ticket.projectId??"",ticket.userId,context.connection.id).run();
     let reply: string;
     try {
-      reply = await this.turns.turn(ticket, transcript, context.signal);
+      reply = await withFiller(this.turns.turn(ticket, transcript, context.signal), async () => {
+        if (!context.signal.aborted && this.audioConnectionId === context.connection.id) await this.speak(context.connection, "Let me check that.");
+      });
     } catch (error) {
       if (context.signal.aborted) throw error;
       reply =
@@ -432,7 +435,7 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
     }
     if (await this.turns.pending())
       this.watchCompletion(ticket, context.connection);
-    return reply;
+    return spokenReply(reply, transcript);
   }
   override async alarm(): Promise<void> {
     this.watcher?.abort();

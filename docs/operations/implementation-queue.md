@@ -24,6 +24,8 @@ Ruling: permanent receipts stay in their own tables behind `withReceipt` — mov
 24 h key store would let an old event run again — two shapes of the shared helper instead of one.
 Outside changes seen: c092f2b1e..66cc00bf1 ("Run by Agents" docs commits; no overlap with this work).
 
+- 2026-12-28: `f7b6fc9be` (five Run by Agents use-case files under `content/`) merged into 54bf69474. It does not touch the active plan.
+
 
 **W3 owner decisions (2026-12-26, 28/32):** Staging only; production rollout is not authorized ("No production y3t just staging"). Business connections use Composio: built and on staging (Apps page lists the catalogue; each Project connects its own apps); a live action on a connected account waits for the owner to connect one. Per-Project browser logins and containers (rest of P24.09b) move to a later wave. Ruling: place them with W6 Reach, next to D16 computers — the spec names no later wave for them — cost if wrong: one ledger move.
 
