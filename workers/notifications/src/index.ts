@@ -3,7 +3,7 @@ import { telegramText } from "./telegram-text.js";
 import { isNotificationKind, type NotificationKind } from "./catalogue.js";
 import { parseChannels } from "./preferences.js";
 import { checkDispatchGate } from "./dispatch-gate.js";
-import { CHANNEL_MAX_LENGTH, splitForChannel, type OutboundChannel } from "./channel-format.js";
+import { CHANNEL_MAX_LENGTH, splitForChannel, toWhatsAppFormat, type OutboundChannel } from "./channel-format.js";
 import { reconcileDeliveryAttempts, type DeliveryReconcileReport } from "./delivery-reconciler.js";
 import { badRequest, errorResponse, mintInternalToken, requestId, requireInternalHmac, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { Hono, type Context } from "hono";
@@ -231,6 +231,8 @@ type ChatSendOptions = { voice?: { base64: string; filename: string } | undefine
  *  Buttons go on the last part. A failed part stops the sequence and reports how many parts were already accepted. */
 async function sendChatMessage(env: NotificationsEnv, opts: ChatSendOptions): Promise<{ delivered: boolean; reason?: string; status?: number; providerReceiptId?: string }> {
   if (opts.photo || opts.voice || !(opts.channel in CHANNEL_MAX_LENGTH)) return sendChatMessageOnce(env, opts);
+  // WhatsApp and Slack write bold with one asterisk. Telegram is formatted by telegramText.
+  if (opts.channel === "whatsapp" || opts.channel === "slack") opts = { ...opts, message: toWhatsAppFormat(opts.message) };
   const parts = splitForChannel(opts.message, opts.channel as OutboundChannel);
   if (parts.length <= 1) return sendChatMessageOnce(env, { ...opts, message: parts[0] ?? opts.message });
   let last: Awaited<ReturnType<typeof sendChatMessageOnce>> = { delivered: false, reason: "no parts" };
