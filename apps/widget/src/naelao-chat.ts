@@ -1,24 +1,16 @@
-import { SVG_BOT, endUserStorageKey, nextFocusIndex, randomId, reconnectDelayMs, renderEmptyHtml, renderRowHtml, renderTailHtml, widgetDir } from "./widget-core";
-
-// Network failures on the run poll are retried this many times, with backoff, before the reply is given up.
-const MAX_RECONNECT_ATTEMPTS = 3;
+import { SVG_BOT, nextFocusIndex, randomId, reconnectDelayMs, renderEmptyHtml, renderRowHtml, renderTailHtml, visitorTokenKey, widgetDir } from "./widget-core";
+import { WidgetClient } from "./widget-client";
 
 // G-W01..W08: <naelao-chat> — zero-dependency embeddable chat web component.
 // Usage: <script src="naelao-chat.js"></script>
-//        <naelao-chat space-id="spc_xxx" api-url="https://api.naelao.com"></naelao-chat>
+//        <naelao-chat widget-id="wid_xxx" api-url="https://api.naelao.com"></naelao-chat>
+// The website must be on the widget's list in the dashboard (D12.M8).
 // Target: < 10KB gzipped. No React, no dependencies.
 
 interface NaelaoChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
-}
-
-interface AgentRunResponse {
-  id: string;
-  status?: string;
-  final_answer?: string;
-  error?: string;
 }
 
 type RunStatus = "idle" | "loading" | "streaming";
@@ -92,15 +84,13 @@ const SVG_CLOSE = `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><p
 
 class NaelaoChat extends HTMLElement {
   private shadow: ShadowRoot;
-  private spaceId = "";
-  private apiUrl = "";
-  private sessionId: string | null = null;
-  private endUserId: string = "";
+  private client: WidgetClient | null = null;
   private messages: NaelaoChatMessage[] = [];
   private runStatus: RunStatus = "idle";
   private errorMsg = "";
   private isOpen = false;
   private streamingText = "";
+  private watcher: ReturnType<typeof setInterval> | null = null;
   // D22.W9: committed rows already in the log, and the single transient tail row.
   private committedCount = 0;
   private tailEl: HTMLElement | null = null;
@@ -116,58 +106,39 @@ class NaelaoChat extends HTMLElement {
     this.shadow = this.attachShadow({ mode: "open" });
   }
 
-  static get observedAttributes() {
-    return ["space-id", "api-url"];
-  }
-
-  attributeChangedCallback(name: string, _old: string, val: string) {
-    if (name === "space-id") this.spaceId = val;
-    if (name === "api-url") this.apiUrl = val;
-  }
-
   connectedCallback() {
-    this.spaceId = this.getAttribute("space-id") ?? "";
-    this.apiUrl = this.getAttribute("api-url") ?? (window.location.origin);
-    this.endUserId = this.loadOrCreateEndUserId();
+    const widgetId = this.getAttribute("widget-id") ?? "";
+    if (widgetId) this.client = new WidgetClient(this.getAttribute("api-url") ?? window.location.origin, widgetId, visitorTokenKey(widgetId));
     this.render();
-    void this.initSession();
   }
 
-  private loadOrCreateEndUserId(): string {
-    try {
-      const key = endUserStorageKey(this.spaceId);
-      const existing = localStorage.getItem(key);
-      if (existing) return existing;
-      const id = randomId("euid_", globalThis.crypto);
-      localStorage.setItem(key, id);
-      return id;
-    } catch {
-      return randomId("euid_", undefined);
+  disconnectedCallback() {
+    this.stopWatching();
+  }
+
+  /** While the panel is open, replies that arrive late (or from a person) still show up. */
+  private watch() {
+    this.stopWatching();
+    const look = () => void this.refresh().catch(() => undefined);
+    look();
+    this.watcher = setInterval(look, 10_000);
+  }
+
+  private stopWatching() {
+    if (this.watcher) clearInterval(this.watcher);
+    this.watcher = null;
+  }
+
+  /** True once there is nothing more to wait for. A dropped connection throws. */
+  private async refresh(): Promise<boolean> {
+    if (!this.client || (!this.messages.length && !this.client.returning)) return false;
+    const { added, replied, held } = await this.client.poll(new Set(this.messages.map((m) => m.id)));
+    if (added.length) this.messages.push(...added);
+    if (added.length || held) {
+      this.errorMsg = held && !replied ? "A person will reply to you here." : "";
+      this.renderMessages();
     }
-  }
-
-  private async initSession() {
-    if (!this.spaceId) return;
-    try {
-      const res = await this.apiFetch<{ id: string }>(`/v1/spaces/${this.spaceId}/sessions`, {
-        method: "POST", body: JSON.stringify({}),
-        headers: { "x-naelao-end-user-id": this.endUserId },
-      });
-      this.sessionId = res.id;
-    } catch { /* retry on first message */ }
-  }
-
-  private async apiFetch<T>(path: string, opts: RequestInit = {}): Promise<T> {
-    const res = await fetch(`${this.apiUrl}${path}`, {
-      ...opts,
-      headers: { "Content-Type": "application/json", ...(opts.headers as Record<string, string> | undefined) },
-    });
-    if (!res.ok) {
-      let msg = `Error ${res.status}`;
-      try { const b = await res.json() as { message?: string }; msg = b.message ?? msg; } catch { /* ignore */ }
-      throw new Error(msg);
-    }
-    return res.json() as Promise<T>;
+    return replied || held;
   }
 
   private render() {
@@ -234,11 +205,13 @@ class NaelaoChat extends HTMLElement {
     this.isOpen = true;
     this.panel.removeAttribute("hidden");
     this.textarea.focus();
+    this.watch();
   }
 
   private closePanel() {
     this.isOpen = false;
     this.panel.setAttribute("hidden", "");
+    this.stopWatching();
   }
 
   private renderMessages() {
@@ -288,130 +261,25 @@ class NaelaoChat extends HTMLElement {
     this.textarea.style.height = "auto";
     this.sendBtn.disabled = true;
 
-    this.messages.push({ id: `u_${Date.now()}`, role: "user", content });
+    const id = randomId("m_", globalThis.crypto);
+    this.messages.push({ id, role: "user", content });
     this.runStatus = "loading";
     this.renderMessages();
 
     try {
-      // Ensure session
-      if (!this.sessionId) await this.initSession();
-      if (!this.sessionId) throw new Error("Could not create session.");
-
-      // Post user message
-      await this.apiFetch(`/v1/spaces/${this.spaceId}/sessions/${this.sessionId}/messages`, {
-        method: "POST", body: JSON.stringify({ role: "user", content }),
-      });
-
-      // Start agent run
-      const run = await this.apiFetch<AgentRunResponse>(
-        `/v1/spaces/${this.spaceId}/sessions/${this.sessionId}/agent/run`,
-        { method: "POST", body: JSON.stringify({ session_id: this.sessionId }) }
-      );
-
-      const runId = run.id;
-
-      // Try SSE first
-      if (typeof EventSource !== "undefined") {
-        await this.streamViaSSE(runId);
-      } else {
-        await this.pollRun(runId);
+      if (!this.client) throw new Error("This chat is not set up yet.");
+      await this.client.send(id, content);
+      const deadline = Date.now() + 90_000;
+      let answered = false, dropped = 0;
+      while (!answered && Date.now() < deadline) {
+        await sleep(dropped ? reconnectDelayMs(dropped) : 1_500);
+        try { answered = await this.refresh(); dropped = 0; } catch { dropped += 1; }
       }
+      if (!answered) this.errorMsg = "No reply yet. It will appear here when it arrives.";
     } catch (err) {
-      this.runStatus = "idle";
       this.errorMsg = err instanceof Error ? err.message : "Something went wrong.";
-      this.renderMessages();
-    }
-  }
-
-  private streamViaSSE(runId: string): Promise<void> {
-    return new Promise((resolve) => {
-      const url = `${this.apiUrl}/v1/spaces/${this.spaceId}/sessions/${this.sessionId}/agent/runs/${runId}/stream`;
-      const es = new EventSource(url);
-      let accumulated = "";
-      this.runStatus = "streaming";
-
-      es.onmessage = (evt) => {
-        try {
-          const data = JSON.parse(evt.data) as { type: string; content?: string; message?: string };
-          if (data.type === "delta" && data.content) {
-            accumulated += data.content;
-            this.streamingText = accumulated;
-            this.renderMessages();
-          } else if (data.type === "done") {
-            es.close();
-            this.streamingText = "";
-            this.runStatus = "idle";
-            if (accumulated) {
-              this.messages.push({ id: `a_${Date.now()}`, role: "assistant", content: accumulated });
-            }
-            this.renderMessages();
-            resolve();
-          } else if (data.type === "error") {
-            es.close();
-            this.streamingText = "";
-            this.runStatus = "idle";
-            this.errorMsg = data.message ?? "Agent error.";
-            this.renderMessages();
-            resolve();
-          }
-        } catch { /* ignore */ }
-      };
-
-      es.onerror = () => {
-        es.close();
-        this.streamingText = "";
-        // If we got content already, commit it; otherwise fall back to poll
-        if (accumulated) {
-          this.runStatus = "idle";
-          this.messages.push({ id: `a_${Date.now()}`, role: "assistant", content: accumulated });
-          this.renderMessages();
-          resolve();
-        } else {
-          this.runStatus = "loading";
-          void this.pollRun(runId).then(resolve);
-        }
-      };
-    });
-  }
-
-  private async pollRun(runId: string): Promise<void> {
-    const deadline = Date.now() + 60_000;
-    let transientFailures = 0;
-    while (Date.now() < deadline) {
-      await sleep(1500);
-      try {
-        const run = await this.apiFetch<AgentRunResponse>(
-          `/v1/spaces/${this.spaceId}/sessions/${this.sessionId}/agent/runs/${runId}`
-        );
-        transientFailures = 0;
-        if (run.status === "running") {
-          if (run.final_answer) { this.streamingText = run.final_answer; this.renderMessages(); }
-          continue;
-        }
-        this.streamingText = "";
-        this.runStatus = "idle";
-        if (run.status === "completed" && run.final_answer) {
-          this.messages.push({ id: `a_${Date.now()}`, role: "assistant", content: run.final_answer });
-        } else {
-          this.errorMsg = run.error ?? "Agent error.";
-        }
-        this.renderMessages();
-        return;
-      } catch (err) {
-        // A dropped connection (fetch rejects with a TypeError) is retried with backoff rather than ending the reply.
-        if (err instanceof TypeError && transientFailures < MAX_RECONNECT_ATTEMPTS) {
-          transientFailures += 1;
-          await sleep(reconnectDelayMs(transientFailures));
-          continue;
-        }
-        this.runStatus = "idle";
-        this.errorMsg = err instanceof Error ? err.message : "Poll error.";
-        this.renderMessages();
-        return;
-      }
     }
     this.runStatus = "idle";
-    this.errorMsg = "Agent timed out. Please try again.";
     this.renderMessages();
   }
 }

@@ -1,4 +1,5 @@
 import { receiveAssistantEmail } from "./communications/inbound.js";
+import { normalizeOrigin, websiteWidgetRoutes } from "./channels/website-widget.js";
 import { recordWhatsAppStatuses } from "./communications/whatsapp-statuses.js";
 import { revokeTunnelRoute } from "./tunnels/revoke-route.js";
 import { noteWhatsAppInbound } from "./communications/whatsapp-window.js";
@@ -8948,6 +8949,8 @@ const CHANNEL_SECRET_CREDENTIAL: Record<ChannelType, string> = {
   // Telegram doesn't sign payloads — this is the secret token the bot owner sets when registering
   // the webhook, echoed back on every request. See telegramAdapter's own note.
   telegram: "TELEGRAM_WEBHOOK_SECRET",
+  // The website chat has no provider secret; both connect routes refuse to store one for it.
+  website: "WEBSITE_CHAT_HAS_NO_SECRET",
 };
 
 // POST /channels/:channel/connect — store the channel's signing secret in the vault and mark
@@ -8958,7 +8961,7 @@ app.post("/channels/:channel/connect", async (c) => {
   const tenantId = await requireVerifiedTenant(c);
   const { userId } = getCallerIdentity(c);
   const channel = c.req.param("channel");
-  if (!isChannelType(channel)) throw notFound("Channel");
+  if (!isChannelType(channel) || channel === "website") throw notFound("Channel");
   if (!c.env.CREDENTIALS_WORKER) return c.json({ error_code: "unavailable", message: "credentials not bound" }, 503);
 
   type ConnectChannelBody = { space_id: string; secret: string; project_id?: string; media_access_token?: string };
@@ -9960,6 +9963,39 @@ const PLATFORM_CHANNEL_SECRET: Record<PairableChannel, string> = {
 // channel's own signature scheme IS the auth (ChannelAdapter.verifySignature). Mirrors the
 // connector webhook route above: resolve the space, resolve the per-space secret from the
 // vault, verify, normalize, forward to the owning NaelaoAgentDO's channel inbox.
+/** D12.M8: the public website chat. The routes check the visitor; the message then takes the same customer
+ *  path as every other channel, under the Space's installed channel handler. */
+app.route("/", websiteWidgetRoutes({
+  async deliver(c, widget, inbound) {
+    const env = c.env as AgentsEnv;
+    const wake = await resolveWakeContext(env, inbound.spaceId, inbound.tenantId, "website");
+    const link = await env.PLATFORM_DB.prepare(`SELECT project_id, extension_instance_id, extension_script_sha256 FROM channel_links
+      WHERE tenant_id = ? AND space_id = ? AND channel = 'website' AND enabled = 1`).bind(inbound.tenantId, inbound.spaceId)
+      .first<{ project_id: string | null; extension_instance_id: string | null; extension_script_sha256: string | null }>();
+    if (wake.airGappedOnly || !link) return Response.json({ error_code: "widget_unavailable" }, { status: 503 });
+    const stub = await getAgentDOForSpace(env, inbound.tenantId, inbound.spaceId, "naelao-agent");
+    return stub.fetch(await upgradeInternalRequest(new Request("http://agent-do/channels/website/inbound", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        raw: { visitor_id: inbound.visitorId, id: inbound.messageId, text: inbound.text },
+        projectId: link.project_id ?? undefined,
+        extensionInstanceId: link.extension_instance_id ?? undefined,
+        extensionScriptSha256: link.extension_script_sha256 ?? undefined,
+        spaceId: inbound.spaceId, tenantId: inbound.tenantId, channel: "website", allowExecutiveRouting: false,
+        model: wake.model, ...(wake.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: wake.openRouterCapabilityEvidence } : {}),
+        apiKey: "",
+      }),
+    }), env.PLATFORM_SECRET));
+  },
+  async list(c, widget, visitorId, after) {
+    const env = c.env as AgentsEnv;
+    const stub = await getAgentDOForSpace(env, widget.tenant_id, widget.space_id, "naelao-agent");
+    return stub.fetch(await upgradeInternalRequest(new Request(
+      `http://agent-do/channels/website/messages?visitor=${encodeURIComponent(visitorId)}&after=${after}`), env.PLATFORM_SECRET));
+  },
+}));
+
 app.post("/channels/:channel/inbound/:spaceId", async (c) => {
   const channel = c.req.param("channel");
   const spaceId = c.req.param("spaceId");
@@ -11691,6 +11727,13 @@ app.get("/spaces/:spaceId/assistant/channels", async (c) => {
     : await c.env.PLATFORM_DB.prepare(
         "SELECT channel, enabled, created_at, project_id, model_override, extension_instance_id, member_routing_mode, member_routing_revision FROM channel_links WHERE tenant_id=? AND space_id = ? ORDER BY channel"
       ).bind(tenantId, spaceId).all();
+  // D12.M8: the website chat's id and sites, so the settings screen can show the snippet again.
+  const rows = results as Array<Record<string, unknown>>;
+  if (rows.some(row => row["channel"] === "website")) {
+    const widget = await c.env.PLATFORM_DB.prepare("SELECT public_id, allowed_origins FROM website_widgets WHERE space_id = ? AND tenant_id = ?")
+      .bind(spaceId, tenantId).first<{ public_id: string; allowed_origins: string }>();
+    for (const row of rows) if (row["channel"] === "website" && widget) Object.assign(row, { widget_id: widget.public_id, allowed_origins: JSON.parse(widget.allowed_origins) as string[] });
+  }
   return c.json({ data: results });
 });
 
@@ -12057,11 +12100,12 @@ app.post("/spaces/:spaceId/assistant/channels", async (c) => {
     media_access_token?: string;
     whatsapp_phone_number_id?: string;
     whatsapp_access_token?: string;
+    allowed_origins?: unknown[];
   };
   const body = await c.req.raw.clone().json<ChannelActionBody>().catch(() => ({}) as ChannelActionBody);
 
   const channel = String(body.channel ?? "");
-  if (!isChannelType(channel)) throw badRequest("channel must be one of: email, slack, discord, whatsapp, telegram");
+  if (!isChannelType(channel)) throw badRequest("channel must be one of: email, slack, discord, whatsapp, telegram, website");
   const action = body.action ?? "connect";
 
   if (action === "begin_member_customer_test") {
@@ -12578,6 +12622,34 @@ app.post("/spaces/:spaceId/assistant/channels", async (c) => {
       ]);
     } else await c.env.PLATFORM_DB.batch(disconnectChannelStatements(c.env.PLATFORM_DB, tenantId, spaceId, channel));
     return c.json({ channel, enabled: action === "enable" });
+  }
+
+  if (channel === "website") {
+    // D12.M8: turning on the website chat opens a public door that spends the Space's credits.
+    const { role: callerRole } = getCallerIdentity(c);
+    const role = callerRole === "product_end_user" ? await resolveCallerSpaceRole(c, spaceId) : callerRole;
+    if (!userId || !["owner", "admin"].includes(role ?? "")) throw forbidden("Setting up the website chat requires Space owner or admin access");
+    const projectId = body.project_id ?? "";
+    if (!projectId) throw badRequest("project_id is required");
+    await requireProjectAccessForManagedProfile(c, spaceId, projectId, false);
+    const listed = Array.isArray(body.allowed_origins) ? body.allowed_origins.map(normalizeOrigin) : [];
+    if (!listed.length || listed.length > 20 || listed.some(origin => !origin))
+      return c.json({ error_code: "allowed_origins_invalid", message: "Add 1 to 20 website addresses, each starting with https://" }, 400);
+    const origins = [...new Set(listed as string[])];
+    await c.env.PLATFORM_DB.batch([
+      c.env.PLATFORM_DB.prepare(`INSERT INTO channel_links (space_id, tenant_id, channel, enabled, project_id) VALUES (?, ?, 'website', 1, ?)
+        ON CONFLICT (space_id, channel) DO UPDATE SET enabled = 1, project_id = excluded.project_id,
+          extension_instance_id = CASE WHEN channel_links.project_id IS excluded.project_id THEN channel_links.extension_instance_id ELSE NULL END,
+          extension_script_sha256 = CASE WHEN channel_links.project_id IS excluded.project_id THEN channel_links.extension_script_sha256 ELSE NULL END`)
+        .bind(spaceId, tenantId, projectId),
+      c.env.PLATFORM_DB.prepare(`INSERT INTO website_widgets (space_id, tenant_id, public_id, allowed_origins, updated_at) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (space_id) DO UPDATE SET allowed_origins = excluded.allowed_origins, updated_at = excluded.updated_at
+        WHERE website_widgets.tenant_id = excluded.tenant_id`)
+        .bind(spaceId, tenantId, `wid_${crypto.randomUUID().replace(/-/g, "")}`, JSON.stringify(origins), new Date().toISOString()),
+    ]);
+    const widget = await c.env.PLATFORM_DB.prepare("SELECT public_id FROM website_widgets WHERE space_id = ? AND tenant_id = ?")
+      .bind(spaceId, tenantId).first<{ public_id: string }>();
+    return c.json({ channel, connected: true, project_id: projectId, widget_id: widget?.public_id, allowed_origins: origins }, 201);
   }
 
   if (!c.env.CREDENTIALS_WORKER) return c.json({ error_code: "unavailable", message: "credentials not bound" }, 503);

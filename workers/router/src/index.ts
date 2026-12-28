@@ -205,6 +205,14 @@ async function isDynamicOriginAllowed(env: Env, origin: string): Promise<boolean
   return allowed;
 }
 
+// D12.M8: the website chat is called from customers' own sites, so it must answer before the dashboard's
+// CORS allowlist below. The agents worker checks the site against that widget's own list and sets the header.
+app.all("/v1/widget/:publicId/*", async (c) => {
+  const u = new URL(c.req.url);
+  u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
+  return withTrace(c.env.AGENTS_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request(u.toString(), { method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
+});
+
 // F11: cors(["*"]) allowed any origin to drive cross-origin requests carrying a Bearer JWT.
 // The static allowlist is env-driven (CORS_ALLOWLIST, comma-separated) because it must be read
 // per request from c.env — a static cors(...) factory bakes its list in at module-load time,

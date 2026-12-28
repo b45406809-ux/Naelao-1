@@ -1,0 +1,61 @@
+/** The widget's side of the public website-chat API: a visitor token kept in this browser, send, and poll. */
+export interface ChatLine { id: string; role: "user" | "assistant"; content: string }
+
+export class WidgetClient {
+  private token = "";
+  /** Whether this browser has chatted here before, so there is history worth asking for. */
+  returning = false;
+
+  constructor(private apiUrl: string, private widgetId: string, private storageKey: string,
+    private request: typeof fetch = (...args) => fetch(...args)) {
+    try { this.token = localStorage.getItem(storageKey) ?? ""; } catch { /* storage blocked */ }
+    this.returning = !!this.token;
+  }
+
+  private call(path: string, init: RequestInit = {}): Promise<Response> {
+    return this.request(`${this.apiUrl}/v1/widget/${encodeURIComponent(this.widgetId)}/${path}`, {
+      ...init, headers: { "content-type": "application/json", ...(this.token ? { authorization: `Bearer ${this.token}` } : {}) },
+    });
+  }
+
+  private async renew(): Promise<void> {
+    const response = await this.call("session", { method: "POST" });
+    if (!response.ok) throw new Error(response.status === 403 ? "This chat is not allowed on this website." : "The chat is unavailable right now.");
+    this.token = ((await response.json()) as { token: string }).token;
+    try { localStorage.setItem(this.storageKey, this.token); } catch { /* storage blocked */ }
+  }
+
+  /** One authorised call, renewing an expired token once. */
+  private async authorised(path: string, init?: RequestInit): Promise<Response> {
+    if (!this.token) await this.renew();
+    let response = await this.call(path, init);
+    if (response.status === 401) { await this.renew(); response = await this.call(path, init); }
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as { message?: string };
+      throw new Error(body.message ?? "The chat is unavailable right now.");
+    }
+    return response;
+  }
+
+  async send(id: string, text: string): Promise<void> {
+    await this.authorised("messages", { method: "POST", body: JSON.stringify({ id, text }) });
+  }
+
+  private seen = new Set<string>();
+  private first = true;
+
+  /** New lines for the log. The first call restores history; later ones add only replies, since the
+   *  visitor's own lines are already on screen. `replied` is true when a new reply arrived. */
+  async poll(shown: Set<string>): Promise<{ added: ChatLine[]; replied: boolean; held: boolean }> {
+    const data = (await (await this.authorised("messages")).json()) as { held?: boolean; messages?: Array<{ id: string; role: ChatLine["role"]; text: string }> };
+    const history = this.first && shown.size === 0;
+    this.first = false;
+    const added: ChatLine[] = [];
+    for (const line of data.messages ?? []) {
+      if (this.seen.has(line.id)) continue;
+      this.seen.add(line.id);
+      if (history || line.role === "assistant") added.push({ id: line.id, role: line.role, content: line.text });
+    }
+    return { added, replied: added.some((line) => line.role === "assistant"), held: data.held === true };
+  }
+}

@@ -19,7 +19,7 @@ import { verifyMetaSignature } from "../communications/provider-events/meta.js";
 
 export { toNormalizedInboundMessage } from "../../../../packages/agent-sdk/src/channel-envelope.js";
 
-export type ChannelType = "email" | "slack" | "discord" | "whatsapp" | "telegram";
+export type ChannelType = "email" | "slack" | "discord" | "whatsapp" | "telegram" | "website";
 
 export interface NormalizedInbound {
   channel: ChannelType;
@@ -171,6 +171,22 @@ const slackAdapter: ChannelAdapter = {
     } catch {
       return false;
     }
+  },
+};
+
+/** The website chat (D12.M8). Only the agents worker builds these, after checking the visitor's token,
+ *  so there is no provider signature and the public webhook route can never accept one. */
+const websiteAdapter: ChannelAdapter = {
+  type: "website",
+  normalizeInbound(raw) {
+    const visitor = str(raw, "visitor_id"), text = str(raw, "text"), id = str(raw, "id");
+    return visitor && text && id ? { channel: "website", channel_user_id: visitor, text, external_id: id, timestamp: Date.now() } : null;
+  },
+  formatOutbound(msg) {
+    return { text: msg.text };
+  },
+  async verifySignature() {
+    return false;
   },
 };
 
@@ -391,6 +407,7 @@ const ADAPTERS: Record<ChannelType, ChannelAdapter> = {
   email: emailAdapter,
   slack: slackAdapter,
   discord: discordAdapter,
+  website: websiteAdapter,
   whatsapp: whatsappAdapter,
   telegram: telegramAdapter,
 };
@@ -400,7 +417,7 @@ export function getAdapter(type: string): ChannelAdapter | undefined {
 }
 
 export function isChannelType(t: string): t is ChannelType {
-  return t === "email" || t === "slack" || t === "discord" || t === "whatsapp" || t === "telegram";
+  return t === "email" || t === "slack" || t === "discord" || t === "whatsapp" || t === "telegram" || t === "website";
 }
 
 /**

@@ -2047,6 +2047,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (method === "POST" && channelInboundMatch?.[1]) {
         return this.handleChannelInbound(channelInboundMatch[1], request);
       }
+      if (method === "GET" && url.pathname === "/channels/website/messages") {
+        return this.handleWebsiteMessages(url.searchParams);
+      }
       if (method === "GET" && url.pathname === "/channels/sessions") {
         return this.handleListChannelSessions();
       }
@@ -11562,7 +11565,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return Response.json({ error_code: "channel_reply_host_unavailable" }, { status: 503 });
     }
     try {
-      const delivery = await new ScriptToolSurface(engineEnv, ["notifications"]).run(`notify.${event.channel}`,
+      const delivery = await this.deliverToChannel(new ScriptToolSurface(engineEnv, ["notifications"]), event.channel,
         this.notifyParamsFor(event.channel, event.channel_user_id, text, { installationId, providerConnectionId: event.provider_connection_id,
           recipientId: event.recipient_id, threadId: event.thread_id }));
       if (!delivery.ok) {
@@ -11636,9 +11639,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (await this.ctx.storage.get<string>(key) === pause) return;
     // Recorded before sending: a failed or unconfirmed send is not repeated.
     await this.ctx.storage.put(key, pause);
-    const delivery = await tools.run(`notify.${msg.channel}`, this.notifyParamsFor(msg.channel, msg.channel_user_id, text,
+    const delivery = await this.deliverToChannel(tools, msg.channel, this.notifyParamsFor(msg.channel, msg.channel_user_id, text,
       { installationId: msg.channel_extension_instance_id, providerConnectionId: msg.provider_connection_id ?? null, recipientId: msg.recipient_id ?? null, threadId: msg.thread_id ?? null }));
     if (!delivery.ok) console.error(`[channels] away message not sent channel=${msg.channel}`);
+    // A website visitor reads the conversation itself, so the away message has to be in it.
+    else if (msg.channel === "website") this.ctx.storage.sql.exec(`INSERT INTO channel_messages (id, session_id, direction, text, external_id, answered, created_at)
+      VALUES (?, ?, 'outbound', ?, NULL, 1, ?)`, crypto.randomUUID(), msg.session_id, text, Date.now());
   }
 
   /** Resolve, re-authorize, run and validate extension widget handlers for one host event. */
@@ -14325,6 +14331,24 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     );
   }
 
+  /** D12.M8: one website visitor's own conversation. The visitor id comes from their verified token. */
+  private handleWebsiteMessages(query: URLSearchParams): Response {
+    const visitor = query.get("visitor") ?? "", after = Number(query.get("after") ?? 0) || 0;
+    const session = this.ctx.storage.sql.exec("SELECT id, human_takeover FROM channel_sessions WHERE channel='website' AND channel_user_id=? ORDER BY last_seen DESC LIMIT 1", visitor)
+      .toArray()[0] as { id: string; human_takeover: number } | undefined;
+    if (!session) return Response.json({ messages: [], held: false });
+    const rows = this.ctx.storage.sql.exec(`SELECT id, direction, text, created_at FROM channel_messages
+      WHERE session_id IN (SELECT id FROM channel_sessions WHERE channel='website' AND channel_user_id=?) AND created_at > ?
+      ORDER BY created_at ASC LIMIT 100`, visitor, after).toArray() as Array<{ id: string; direction: string; text: string; created_at: number }>;
+    return Response.json({ held: session.human_takeover === 1,
+      messages: rows.map(row => ({ id: row.id, role: row.direction === "inbound" ? "user" : "assistant", text: row.text, at: row.created_at })) });
+  }
+
+  /** A website visitor has no provider to send to: keeping the reply in the conversation is its delivery. */
+  private async deliverToChannel(tools: Pick<ScriptToolSurface, "run">, channel: string, params: Record<string, unknown>): Promise<{ ok: boolean }> {
+    return channel === "website" ? { ok: true } : tools.run(`notify.${channel}`, params);
+  }
+
   private markOutbound(sessionId: string, messageId: string, text: string): void {
     this.ctx.storage.sql.exec(
       `INSERT INTO channel_messages (id, session_id, direction, text, external_id, answered, created_at) VALUES (?, ?, 'outbound', ?, NULL, 1, ?)`,
@@ -15713,7 +15737,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         takeover("The member's customer-test access or pinned extension changed before delivery. The handler reply was not sent.");
         escalated++; continue;
       }
-      const delivery = await deliveryTools.run(`notify.${msg.channel}`, this.notifyParamsFor(msg.channel, msg.channel_user_id, replyText,
+      const delivery = await this.deliverToChannel(deliveryTools, msg.channel, this.notifyParamsFor(msg.channel, msg.channel_user_id, replyText,
         { installationId: msg.channel_extension_instance_id ?? "", providerConnectionId: msg.provider_connection_id, recipientId: msg.recipient_id, threadId: msg.thread_id }));
         if (msg.project_id) {
           try {

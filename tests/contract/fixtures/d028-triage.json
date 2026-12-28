@@ -264,7 +264,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1465"
+        "apps/shell/src/lib/api/spaces.ts:1468"
       ],
       "shell_functions": [
         "inheritSkills"
@@ -443,8 +443,8 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:457",
-        "apps/shell/src/lib/api/spaces.ts:1424"
+        "apps/shell/src/lib/api/spaces.ts:460",
+        "apps/shell/src/lib/api/spaces.ts:1427"
       ],
       "shell_functions": [
         "listAssistantChannels",
@@ -463,7 +463,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1380"
+        "apps/shell/src/lib/api/spaces.ts:1383"
       ],
       "shell_functions": [
         "listArtifactsPage"
@@ -501,8 +501,8 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1265",
-        "apps/shell/src/lib/api/spaces.ts:1273"
+        "apps/shell/src/lib/api/spaces.ts:1268",
+        "apps/shell/src/lib/api/spaces.ts:1276"
       ],
       "shell_functions": [
         "listGoalActivity",
@@ -559,7 +559,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1088"
+        "apps/shell/src/lib/api/spaces.ts:1091"
       ],
       "shell_functions": [
         "getSubAgentUsage"
@@ -966,7 +966,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:581"
+        "apps/shell/src/lib/api/spaces.ts:584"
       ],
       "shell_functions": [
         "getExtensionPublisherRevocation"
@@ -1222,7 +1222,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:1087"
+        "apps/shell/src/lib/api/spaces.ts:1090"
       ],
       "shell_functions": [
         "getSubAgentUsage"
@@ -1240,7 +1240,7 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:723"
+        "apps/shell/src/lib/api/spaces.ts:726"
       ],
       "shell_functions": [
         "listChannelExtensionInbox"
@@ -1281,7 +1281,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:650"
+        "apps/shell/src/lib/api/spaces.ts:653"
       ],
       "shell_functions": [
         "recoverStagedProjectExtensionUpdate"
@@ -1304,7 +1304,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:641"
+        "apps/shell/src/lib/api/spaces.ts:644"
       ],
       "shell_functions": [
         "getProjectExtensionUpdateReceipt"
@@ -1327,7 +1327,7 @@
         }
       },
       "shell_caller_file": [
-        "apps/shell/src/lib/api/spaces.ts:623"
+        "apps/shell/src/lib/api/spaces.ts:626"
       ],
       "shell_functions": [
         "reviewProjectExtensionUpdate"

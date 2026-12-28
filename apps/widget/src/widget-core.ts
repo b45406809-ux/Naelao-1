@@ -68,9 +68,9 @@ export function reconnectDelayMs(attempt: number): number {
   return Math.min(500 * 2 ** Math.min(safe, 10), 8000);
 }
 
-// The visitor id is stored per space, so two sites embedding different spaces on one origin keep separate ids.
-// Only letters, digits, underscore and hyphen survive from the space id, so it cannot break out of the storage key.
-export function endUserStorageKey(spaceId: string): string {
+// The visitor's token is stored per widget, so two sites embedding different widgets on one origin stay separate.
+// Only letters, digits, underscore and hyphen survive from the id, so it cannot break out of the storage key.
+export function visitorTokenKey(spaceId: string): string {
   const safe = spaceId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
   return `naelao_euid:${safe || "default"}`;
 }
