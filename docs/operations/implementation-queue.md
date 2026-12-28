@@ -24,6 +24,11 @@ Blocked: staging long-job and bot screen checks — the OpenRouter key's $4.50 t
 resume when the owner raises the limit.
 Ruling: B9 met without sharding (af13c1042, p95 2.9-3.0 s) — signing keys were re-derived per message — cost if wrong:
 thin margin; D12.8.10 stays partial until sharded or the owner accepts this. Next: the smaller W6 items.
+W6 update 2026-12-29: helpers can now use a connected computer (9404bba7a; the tool group was planner-only). The
+staging bot job still does not complete: one run hit the test project's spend cap, one ran 9 steps without an
+answer, one failed with `questionnaire_unavailable`. Next: find why a question cannot be opened on an API-driven run
+and re-run `scripts/staging-computer-check.mjs --job`. Cheaper direct-test model recorded in CLAUDE.md; OpenRouter
+input/output logging is on for the workspace (owner) — turn it off before real users' chats use that key.
 W5 closed 2026-12-28: 30/30 W5 leaves closed; D09.8.15 moved to W6 by the owner. Naelao mail stays on in staging for
 `mail-staging.naelao.com` (test inbox `digest@`, synthetic). Open findings, not leaves: all bots in a Space share one
 routine run slot. Fixed 2026-12-28 (568bebd00): a chat message refused by a plan limit now gets a saved usage-limit reply; checked on staging.

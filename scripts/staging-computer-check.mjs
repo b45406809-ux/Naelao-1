@@ -65,6 +65,7 @@ try {
   console.log("still connected after 35 s");
   if (job) {
     const chat = (await call("POST", `/v1/spaces/${space}/sessions`, { metadata: { title: "computer job check" } })).id;
+    if (process.env.TRACE) console.log(`projects ${JSON.stringify((await call("GET", `/v1/spaces/${space}/projects`)), (k, v) => ["id", "name", "kind", "daily_spend_cap_credits", "projects", "data"].includes(k) || /^\d*$/.test(k) ? v : undefined)}`);
     const ask = async (goal) => {
       await call("POST", `/v1/spaces/${space}/sessions/${chat}/messages`, { role: "user", content: goal, client_message_id: crypto.randomUUID() });
       const run = await call("POST", `/v1/spaces/${space}/sessions/${chat}/agent/run`, { session_id: chat, goal });
@@ -85,8 +86,8 @@ try {
       }
       const messages = await call("GET", `/v1/spaces/${space}/sessions/${chat}/messages`);
       const reply = (messages.data ?? messages.messages ?? []).filter((m) => m.role === "assistant").at(-1)?.content ?? "";
-      if (process.env.TRACE) console.log(`TRACE ${JSON.stringify(await call("GET", `/v1/spaces/${space}/sessions/${chat}/agent/runs/${id}/trace`)).slice(0, 12000)}`);
-      console.log(`run ${state.status}${state.status === "failed" ? ` (${JSON.stringify(state.error ?? state.error_code ?? state.failure_reason ?? state.result ?? null).slice(0, 300)})` : ""}; bot said: ${reply.slice(0, 500)}`);
+      if (process.env.TRACE) console.log(`TRACE ${JSON.stringify(await call("GET", `/v1/spaces/${space}/sessions/${chat}/agent/runs/${id}/trace`)).slice(0, Number(process.env.TRACE_BYTES ?? 12000))}`);
+      console.log(`run ${state.status}${state.status === "failed" ? ` (${JSON.stringify(state.error ?? state.error_code ?? state.failure_reason ?? state.result ?? null).slice(0, 300)})` : ""}; bot said: ${reply.slice(0, Number(process.env.SAID ?? 500))}`);
       return reply;
     };
     await ask(`Run the command \`sleep 90; echo W6-JOB-DONE\` on my connected computer ${name}, as a long job. Just start it and tell me it started.`);
