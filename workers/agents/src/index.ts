@@ -1,4 +1,5 @@
 import { receiveAssistantEmail } from "./communications/inbound.js";
+import { recordWhatsAppStatuses } from "./communications/whatsapp-statuses.js";
 import { revokeTunnelRoute } from "./tunnels/revoke-route.js";
 import { noteWhatsAppInbound } from "./communications/whatsapp-window.js";
 import { botTelegramStatus, connectBotTelegram, disconnectBotTelegram, linkBotTelegram, receiveBotTelegram, type BotTelegramPorts } from "./communications/bot-telegram.js";
@@ -10013,6 +10014,7 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
   }
   // Discord checks the endpoint with a signed PING (D12.M1.1).
   if (channel === "discord" && parsed["type"] === 1) return c.json({ type: 1 });
+  if (channel === "whatsapp") await recordWhatsAppStatuses(c.env.PLATFORM_DB, space.tenant_id, parsed);
   // An installed extension connection is selected by the signed Slack workspace ID. If the
   // workspace is claimed by an extension but that installation is no longer valid, fail closed
   // rather than falling through to a legacy Space channel binding.

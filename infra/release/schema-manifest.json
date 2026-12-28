@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0366_whatsapp_last_inbound",
+  "requiredSchemaVersion": "0367_delivery_status",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1467,6 +1467,10 @@
     {
       "filename": "0366_whatsapp_last_inbound.sql",
       "sha256": "abd36ecf0f59604768847067e8537fac9000e9e82c4b955c8952f76294a1ab5d"
+    },
+    {
+      "filename": "0367_delivery_status.sql",
+      "sha256": "a05693c19e00b82475cd4b5dc1590785574b668e3a28f98feab912f5b99002cc"
     }
   ]
 }

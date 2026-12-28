@@ -140,7 +140,7 @@ function safeErrorName(error: unknown): string {
 
 function safeProviderReceiptId(value: unknown): string | undefined {
   const candidate = typeof value === "string" || typeof value === "number" ? String(value) : "";
-  return /^[A-Za-z0-9._:-]{1,128}$/.test(candidate) ? candidate : undefined;
+  return /^[A-Za-z0-9._:=+\/-]{1,128}$/.test(candidate) ? candidate : undefined;
 }
 
 /** Sign the Credentials worker's short-lived v3 resolver token for this Space. The generic
@@ -485,7 +485,7 @@ async function recordNotificationDeliveryAttempt(
   if ((message.subscriptionScope && outcome !== "dead_lettered") || !/^[A-Za-z0-9_-]{1,128}$/.test(message.tenantId)
     || !/^[A-Za-z0-9._:-]{1,200}$/.test(notificationId)) return false;
   const now = new Date().toISOString();
-  const receipt = details.providerReceiptId && /^[A-Za-z0-9._:-]{1,128}$/.test(details.providerReceiptId)
+  const receipt = details.providerReceiptId && /^[A-Za-z0-9._:=+\/-]{1,128}$/.test(details.providerReceiptId)
     ? details.providerReceiptId : null;
   const channel = details.channel && /^[a-z0-9_-]{1,32}$/.test(details.channel)
     ? details.channel : message.type;
@@ -1507,7 +1507,7 @@ async function finishSynchronousNotification(
   details: { httpStatus?: number; providerReceiptId?: string; failureCode?: string } = {},
 ): Promise<boolean> {
   const now = new Date().toISOString();
-  const receipt = details.providerReceiptId && /^[A-Za-z0-9._:-]{1,128}$/.test(details.providerReceiptId)
+  const receipt = details.providerReceiptId && /^[A-Za-z0-9._:=+\/-]{1,128}$/.test(details.providerReceiptId)
     ? details.providerReceiptId : null;
   const failureCode = details.failureCode && /^[a-z0-9_-]{1,80}$/i.test(details.failureCode)
     ? details.failureCode : null;
