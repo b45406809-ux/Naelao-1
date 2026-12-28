@@ -120,6 +120,12 @@ session, or a specific blocker leaves no ready work.
 
 ## Test model
 
+Owner (2026-12-28): use a cheaper agentic model than GLM 5.3 Flash. A check that calls OpenRouter directly uses
+`deepseek/deepseek-v4.1-flash-1214` (12/12 on `scripts/qa/model-compare.mjs`, about a third cheaper and faster than
+GLM; `docs/quality/model-compare.md`). Free models (`:free`) only where few calls are needed: the account is limited
+to 50 free requests a day. A check that runs through the product uses the rule below until that model is in the plan
+catalog. Changing the product's default model is a separate owner decision.
+
 Every test or live check that calls an LLM uses GLM 5.3 Flash through OpenRouter on the cheapest
 provider: model id `z-ai/glm-5.3-flash` (stored in Naelao as `openrouter/z-ai/glm-5.3-flash`; not
 `-flashx`, `:batch` or `z-ai/glm-5.3`) with request body `provider: { sort: "price",

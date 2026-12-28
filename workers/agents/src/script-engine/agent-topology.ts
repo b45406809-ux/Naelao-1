@@ -23,8 +23,10 @@ export const UNIVERSAL_PLANNER_PREBUILTS = [
   "execution-environments", "goal-planner", "sub-agent", "project-coordination", "model-race", "executive-cabinet", "generative-ui", "image",
 ] as const;
 
-/** The planner groups a worker never gets. `image` is not one: a worker's program may draw, transcribe or ask a model. */
-export const PLANNER_ONLY_PREBUILTS: readonly string[] = UNIVERSAL_PLANNER_PREBUILTS.filter((name) => name !== "image");
+/** The planner groups a worker never gets. `image` is not one: a worker's program may draw, transcribe or ask a model.
+ *  Nor is `execution-environments`: the planner only hands work out, so a connected computer is usable only by a
+ *  worker (each command and every mouse or key press is still checked against the machine's grant and approvals). */
+export const PLANNER_ONLY_PREBUILTS: readonly string[] = UNIVERSAL_PLANNER_PREBUILTS.filter((name) => name !== "image" && name !== "execution-environments");
 
 export const UNIVERSAL_AGENT_BASELINE_PREBUILTS = [
   ...UNIVERSAL_PLANNER_PREBUILTS,
