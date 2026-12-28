@@ -5894,6 +5894,21 @@ D16.M1 Enrollment and identity · D16.M2 Connect and session · D16.M3 Grants an
 - *Tests*: T3 n=10 per task on 10 small OSWorld-style tasks in the Tier-6 image (open file, edit text, save) with GLM 5.3 Flash (vision default) → record success; T0 action outside screen bounds → rejected.
 - *Metrics*: task success %, steps per task, $ per task.
 
+**D16.M12 Screen view and control of a connected computer** (owner, 2026-12-28: "can we use the connected PC … no
+VNC preview, things like that … if not tackle it now")
+- *Contract*: the person who connected a computer can watch its screen in the app and click, type, scroll and press
+  keys on it; a bot can look at the screen and do the same, asking first (D14). Separate consent on both sides: the
+  host grant carries `screen: "view" | "control"` and the program only answers when started with `--allow-screen`
+  (view) or `--allow-control` (input). No inbound port and no VNC server: pictures and input travel over the existing
+  outbound connection, one picture per request, only while someone is looking or a bot asks. Pictures are never
+  stored by the hub beyond the request record and never written to logs; the program shows what it did in its own
+  output. Only the computer's owner may view or control it from the app.
+- *Platforms*: Linux X11 (`import`, `xdotool`), macOS (`screencapture`, `cliclick`), Windows (PowerShell). Wayland
+  and locked screens answer with a plain error.
+- *Tests*: T0 no `--allow-screen` → refused; view consent cannot send input; a non-owner gets 403; input outside the
+  screen rejected. T1 a real X11 display: capture, click, type, verify by a second capture. T2 the app shows the
+  picture and a click lands.
+
 **D16.M11 UI**
 - *Contract*: computers panel shows online/offline, grants, last actions, revoke button; enrollment wizard copies one command.
 - *Code*: `ProjectComputersPanel.tsx` (no test).
