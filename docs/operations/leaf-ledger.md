@@ -268,7 +268,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D11.8.15 | D11 | 4631 | UI tests for connectors page and inline card (Playwright T2) + axe. |  | open |  |
 | D12.8.1 | D12 | 4814 | T0 test for E-3 (forward throws → must not 200) |  | closed | 503 on failed forward |
 | D12.8.2 | D12 | 4815 | Introduce `channel-ingress` queue |  | open |  |
-| D12.8.3 | D12 | 4816 | Move dedupe claim before transcription/LLM for all channels (generalize `ingestProviderEvent`) |  | open |  |
+| D12.8.3 | D12 | 4816 | Move dedupe claim before transcription/LLM for all channels (generalize `ingestProviderEvent`) |  | partial | A redelivered WhatsApp voice note is transcribed once (7-day transcript cache, `launchpad/whatsapp-media.test.ts`). Two simultaneous deliveries can still both pay, and other channels claim only at the chat insert |
 | D12.8.4 | D12 | 4817 | Fix BYO Telegram media token |  | closed | The Space's own bot token now fetches its media (`channels/byo-telegram-media.test.ts`); not tried with a live second bot |
 | D12.8.5 | D12 | 4818 | Discord |  | partial | Signed PING answered (`channels/discord-ping.test.ts`). Ruling: Discord is interactions only (no Gateway socket); slash commands are not yet turned into messages, and no live Discord app has verified the endpoint |
 | D12.8.6 | D12 | 4819 | Outbound formatter + splitter module `workers/notifications/src/channel-format.ts`, used for every channel; bu |  | open |  |
