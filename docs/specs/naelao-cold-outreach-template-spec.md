@@ -72,13 +72,19 @@ server; no OAuth for outside apps was found.
 | Instantly | [Terms](https://instantly.ai/terms) forbid resale. Clause 4.11 allows agencies serving their own clients, but not resale as a standalone product outside its white-label features. Serving clients through an API integration without disclosing them on request needs a signed agreement. | [$47/month](https://instantly.ai/pricing.md) Growth |
 | Smartlead | [Its FAQ says yes](https://www.smartlead.ai/faq/agencies-and-white-label), with white-label from Pro. Full terms not reviewed. | [$94/month Pro plus $29/month per client](https://www.smartlead.ai/pricing.md). Base ($39) has no API. |
 | Infraforge | [Has a reseller program](https://www.infraforge.ai/whitelabel): white-label, 20% revenue share. Customers pay through its white-label site. | [About $4/month per mailbox, 10 minimum, domains $14/year](https://www.infraforge.ai/pricing) |
-| Zapmail | Has an API and MCP server. Resale terms not found; ask in writing. | [$39/month for 10 mailboxes, $99 for 30](https://zapmail.ai/pricing), before discounts |
+| Zapmail | [Standard terms](https://zapmail.ai/Terms-&-Conditions) do not allow it: the licence is for internal business operations, non-sublicensable (21.2), with no selling unless expressly permitted (21.3). Its owner, Outbox Labs, runs the reseller program below. | [$39/month for 10 mailboxes, $99 for 30](https://zapmail.ai/pricing), before discounts |
+| Cold Mail Reseller (Outbox Labs) | [Built for resale](https://coldmailreseller.com/): white-label, REST API for domains, DNS, mailboxes and warmup, webhooks. Terms not reviewed. **First choice to contact.** | Price not published. Its page shows "$15 per mailbox" in a margin example; if that is the real base price, 3 mailboxes cost $45 and the $29 target fails. |
 
 **Consequence.** Instantly stays bring-your-own (Scale). Smartlead resale costs at least $29 per
 customer before mailboxes, so it cannot be the cheap option. The cheap Managed design is wholesale
 mailboxes from a vendor that agrees in writing, with the Naelao bot doing the sending as in Starter.
 
-**Illustrative cost against the $29 target.** Three mailboxes at $3.30 to $4.50 plus one domain at about
+**Zapmail terms to plan for.** The account holder is the sender of every message (17), so Naelao may
+carry that role unless a reseller agreement says otherwise. Scraped or purchased lists without a lawful
+basis are banned (17). Abuse queries must be answered within 5 business days, including list sources and
+sending logs (17.1). Accounts can be ended for convenience (24.3), and refunds are discretionary (7).
+
+**Illustrative cost against the $29 target.** It uses Zapmail's retail prices, not reseller prices. Three mailboxes at $3.30 to $4.50 plus one domain at about
 $1.20/month is about $11 to $15 per customer per month. At 12 cold emails per mailbox per weekday that is
 about 790 emails a month. Not included: model usage, card fees, lead data, continuing warmup, refunds,
 abuse losses and the vendor's minimum plan. That leaves about $14 to $18 per customer to cover those items,
