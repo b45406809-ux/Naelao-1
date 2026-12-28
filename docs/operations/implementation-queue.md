@@ -1278,6 +1278,24 @@ Done and pushed: D05 search across chats, notes across chats, headed summaries, 
 Staging model checks run by turning `allow_quota_overage` on for the synthetic QA organisation and off again straight after (the owner approved extra test allowance). Passed 2026-12-26: fact learning with edit and forget, temporary chat, SKILL.md import and export. Still unchecked: seed-fact activation, stopping a worker, D07 wording (n=10), memory and planning benches.
 Ruling: no browser-DOM test library added for settings-form click tests — static render tests only — cost if wrong: form regressions seen only on staging.
 
+## Checkpoint 2026-12-28 (W6, connected computers and email)
+
+Done and pushed; staging deploy passed at the end of this checkpoint:
+- Connected computers could not work on staging at all: no router route, product users refused, WebSocket upgrade
+  turned into a 500, the connector crashed on a refused connection, long jobs refused or cut at 285 s. All fixed;
+  `scripts/staging-computer-check.mjs` passes from here and from a real Agent37 computer (`agent37-check.yml`).
+  New screen "Your own computers" (D16.8.8 closed).
+- D12b B10-B12 run (`docs/quality/d12b-bench.md`), quote stripping and header-less mail loops fixed.
+- D11.8.9 reconnect prompt; D12.8.3 closed.
+Outside changes seen: none new.
+Ruling: the failed staging migration lock of run 52358953155 was removed by hand (one conditional DELETE) — its
+own error was a Cloudflare D1 internal error before any migration started, last applied 0369 — cost if wrong: none
+found; the re-run applied cleanly.
+Left in W6: D12.8.10 sharding (B9 p95 3.6 s vs 3 s); D16.8.4 (nothing sends a job yet); D11.8.11, .12, .14;
+D12b.8.5 adapters; D13.8.5 streaming. Needs the owner: publishing `@naelao/bridge` to npm, Turnstile keys, spend for
+B8/B14-B17/B19, B13 approval, a calling provider for D09.8.15.
+Next action: D12.8.10.
+
 ## Checkpoint 2026-12-24 — W3, Part 24 (not finished)
 
 Done and checked on staging: a bot posts in a shared project and tells its other chats (P24.13b/c); eligible Groups
