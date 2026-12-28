@@ -14,5 +14,7 @@ chmodSync(join(out, "dist/cli.js"), 0o755);
 cpSync(join(from, "services"), join(out, "services"), { recursive: true });
 cpSync(join(from, "README.md"), join(out, "README.md"));
 const { name, version, description, type, engines, bin } = JSON.parse(readFileSync(join(from, "package.json"), "utf8"));
-writeFileSync(join(out, "package.json"), JSON.stringify({ name, version, description, type, engines, bin,
+writeFileSync(join(out, "package.json"), JSON.stringify({ name, version, description, type, engines,
+  // npm rewrites a leading "./" in bin paths and warns about it.
+  bin: Object.fromEntries(Object.entries(bin).map(([command, path]) => [command, path.replace(/^\.\//, "")])),
   exports: { ".": "./dist/index.js" }, files: ["dist", "services"], publishConfig: { access: "public" } }, null, 2) + "\n");
