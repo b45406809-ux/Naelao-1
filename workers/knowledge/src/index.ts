@@ -791,15 +791,17 @@ async function searchPublishedCollection(
     let data: PublishedCollectionSearchHit[] = [];
     if (docs.results.length) {
       const embedding = await embedText(embedClient(env), input.query.trim());
-      const matches = await env.KB_VECTORS.query(embedding.embedding, {
+      const scope = { tenant_id: { $eq: input.tenantId }, space_id: { $eq: input.spaceId }, project_id: { $eq: input.projectId } };
+      let matches = await env.KB_VECTORS.query(embedding.embedding, {
         topK: Math.min(100, Math.max(input.topK * 4, input.topK)), returnMetadata: "indexed",
-        filter: {
-          tenant_id: { $eq: input.tenantId }, space_id: { $eq: input.spaceId }, project_id: { $eq: input.projectId },
-          doc_id: { $in: docs.results.map(doc => doc.id) },
-        },
+        filter: { ...scope, doc_id: { $in: docs.results.map(doc => doc.id) } },
       });
+      // Vectors written before the index had a doc_id field are invisible to that filter. The rows below are
+      // limited to this publication's documents, so ranking the whole project stays inside the boundary.
+      if (!matches.matches?.length) matches = await env.KB_VECTORS.query(embedding.embedding, { topK: 100, returnMetadata: "indexed", filter: scope });
       const ids = [...new Set((matches.matches ?? []).map(match => match.id))];
       if (ids.length) {
+        ids.splice(80); // D1 takes at most 100 parameters; these are the best ranked.
         const placeholders = ids.map(() => "?").join(",");
         const rows = await env.PLATFORM_DB.prepare(
           `SELECT k.id,k.document_id,k.content,k.content_hash,k.byte_start,k.byte_end,k.line_start,k.line_end,k.heading_path,

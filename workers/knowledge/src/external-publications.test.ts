@@ -150,6 +150,19 @@ describe("owner-published external Knowledge collections", () => {
     }));
   });
 
+  it("still finds a publication whose vectors predate the doc_id index field", async () => {
+    const h = env();
+    const query = (h.env as unknown as { KB_VECTORS: { query: ReturnType<typeof vi.fn> } }).KB_VECTORS.query;
+    query.mockResolvedValueOnce({ matches: [] });
+    const response = await worker.fetch(await request("/internal/spaces/space-1/kb/projects/project-1/external-search", {
+      publication_id: "course_material", query: "How do I manage risk?",
+    }, "owner", "POST"), h.env, {} as ExecutionContext);
+    expect((await response.json() as { data: unknown[] }).data).toHaveLength(1);
+    expect(query).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+      filter: { tenant_id: { $eq: "tenant-1" }, space_id: { $eq: "space-1" }, project_id: { $eq: "project-1" } },
+    }));
+  });
+
   it("fails closed when an extension grant refers to an older publication revision", async () => {
     const h = env({ collectionRevision: 4 });
     const response = await worker.fetch(await request("/internal/spaces/space-1/kb/projects/project-1/external-search", {

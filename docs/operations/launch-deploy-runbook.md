@@ -656,7 +656,7 @@ Knowledge search filters on metadata, so its index also needs these fields, crea
 (vectors written earlier are not found through them; re-index those documents):
 
 ```bash
-for f in space_id tenant_id project_id visibility; do
+for f in space_id tenant_id project_id visibility doc_id; do
   npx wrangler vectorize create-metadata-index naelao-kb-vectors-production --property-name=$f --type=string
 done
 ```
