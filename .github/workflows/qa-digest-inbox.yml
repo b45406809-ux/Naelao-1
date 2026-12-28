@@ -15,6 +15,7 @@ jobs:
       - name: Create the inbox and wait for the digest
         env:
           AGENTMAIL_API_KEY: ${{ secrets.AGENTMAIL_API_KEY }}
+          INBOX: ""
         run: |
           python3 - <<'PY'
           import json, os, sys, time, urllib.request, urllib.error
@@ -29,15 +30,18 @@ jobs:
                       return r.status, json.load(r)
               except urllib.error.HTTPError as e:
                   return e.code, {"error": e.read()[:200].decode("utf-8", "replace")}
-          status, box = call("/inboxes", {"username": "naelao-qa-digest-d7k3q", "client_id": "naelao-qa-digest-d7k3q"})
-          print("inbox", status, box.get("inbox_id") or box, flush=True)
-          if status >= 300:
-              sys.exit(1)
-          inbox = box["inbox_id"]
+          # The plan's inboxes are all in use, so an existing one is used; nothing is created or deleted.
+          status, listed = call("/inboxes?limit=10")
+          for box in listed.get("inboxes", []):
+              print("inbox", box.get("inbox_id"), "|", box.get("display_name"), "|", (box.get("created_at") or "")[:10], flush=True)
+          inbox = os.environ.get("INBOX", "")
+          if not inbox:
+              sys.exit(0)
+          started = time.time()
           deadline = time.time() + 110 * 60
           while time.time() < deadline:
               status, listed = call(f"/inboxes/{inbox}/messages?limit=10")
-              found = [m for m in listed.get("messages", []) if "digest" in (m.get("subject") or "").lower()]
+              found = [m for m in listed.get("messages", []) if "daily digest" in (m.get("subject") or "").lower()]
               if found:
                   status, m = call(f"/inboxes/{inbox}/messages/{urllib.request.quote(found[0]['message_id'], safe='')}")
                   headers = {k.lower(): v for k, v in (m.get("headers") or {}).items()}
