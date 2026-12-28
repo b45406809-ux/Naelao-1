@@ -100,7 +100,8 @@ export function ConnectedComputers({ spaceId, projectId, session }: { spaceId: s
         <button type="submit" className="btn btn-secondary btn-sm" disabled={busy || !name || !folder}>Add computer</button>
       </form>
       {command && <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
-        <p style={{ margin: 0 }}>1. Download the one-use file to that computer. 2. In the same place, set a passphrase in <code>NAELAO_BRIDGE_KEY_PASSPHRASE</code> and run:</p>
+        <p style={{ margin: 0, fontSize: 12, color: "var(--text2)" }}>The computer needs Node 22. Install the program once with <code>npm install -g @naelao/bridge</code>.</p>
+          <p style={{ margin: 0 }}>1. Download the one-use file to that computer. 2. In the same place, set a passphrase in <code>NAELAO_BRIDGE_KEY_PASSPHRASE</code> and run:</p>
         <button type="button" className="btn btn-ghost btn-sm" style={{ justifySelf: "start" }} onClick={download}>Download the file</button>
         <pre aria-label="Connect command" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 }}>{command}</pre>
         <button type="button" className="btn btn-ghost btn-sm" style={{ justifySelf: "start" }} onClick={() => void navigator.clipboard.writeText(command).then(() => setMessage("Copied."))}>Copy command</button>

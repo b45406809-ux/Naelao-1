@@ -1,5 +1,6 @@
 // D16 on staging: a synthetic account enrolls a computer, the connector program signs in and stays connected, the
-// list shows it online, and revoking it stops it. Prints no token. Arguments: the connector's bundled cli.mjs.
+// list shows it online, and revoking it stops it. Prints no token. Arguments: the connector's bundled cli.mjs, and
+// optionally --job to have the account's bot start a long job on the computer (one cheap model turn or two).
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -9,6 +10,7 @@ import { join } from "node:path";
 const HUB = "https://naelao-router-staging.crzzphillip.workers.dev";
 const PRODUCT = "5e6dd7ed-966d-40a6-8021-1cb90bd9c21e";
 const cli = process.argv[2];
+const job = process.argv.includes("--job");
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let session;
 async function call(method, path, body) {
@@ -34,7 +36,7 @@ if (!space) throw new Error("no active space after two minutes");
 const dir = await mkdtemp(join(tmpdir(), "naelao-computer-"));
 const name = "check-box";
 const ticket = await call("POST", `/v1/spaces/${space}/tunnels/enrollment`, { name, grants: [{ id: "grant-1", actorId: session.end_user_id,
-  expiresAt: Date.now() + 3_600_000, roots: [{ path: dir, access: "readwrite" }], commands: ["echo hello"], inference: false }] });
+  expiresAt: Date.now() + 3_600_000, roots: [{ path: dir, access: "readwrite" }], commands: ["echo hello"], inference: false, ...(job ? { shellAccess: "sandboxed" } : {}) }] });
 await writeFile(join(dir, "ticket.json"), JSON.stringify(ticket), { mode: 0o600 });
 await writeFile(join(dir, "pass"), randomBytes(24).toString("base64url"), { mode: 0o600 });
 const common = ["--url", HUB, "--name", name, "--identity", join(dir, "identity.json"), "--passphrase-file", join(dir, "pass")];
@@ -43,7 +45,8 @@ const finished = (child) => new Promise((resolve) => { let out = ""; child.stdou
 
 let daemon, result = "FAILED";
 try {
-  const login = await finished(run(["login", ...common, "--enrollment-file", join(dir, "ticket.json"), "--allow-dir", dir, "--allow-command", "echo hello"]));
+  const login = await finished(run(["login", ...common, "--enrollment-file", join(dir, "ticket.json"), "--allow-dir", dir, "--allow-command", "echo hello",
+    ...(job ? ["--allow-sandboxed-shell"] : [])]));
   if (login.code !== 0) throw new Error(`login failed: ${login.out.slice(-300)}`);
   console.log("enrolled");
   const listed = async () => (await call("GET", `/v1/spaces/${space}/tunnels`)).machines?.find((m) => m.name === name);
@@ -60,6 +63,39 @@ try {
   machine = await listed();
   if (!(machine.heartbeatAt > first)) throw new Error("the connection did not stay up");
   console.log("still connected after 35 s");
+  if (job) {
+    const chat = (await call("POST", `/v1/spaces/${space}/sessions`, { metadata: { title: "computer job check" } })).id;
+    const ask = async (goal) => {
+      await call("POST", `/v1/spaces/${space}/sessions/${chat}/messages`, { role: "user", content: goal, client_message_id: crypto.randomUUID() });
+      const run = await call("POST", `/v1/spaces/${space}/sessions/${chat}/agent/run`, { session_id: chat, goal });
+      const id = run.id ?? run.run_id ?? run.task_id;
+      let state = run;
+      // A command outside the computer's named ones waits for the person (D16.M3.2): approve it as they would, and
+      // keep waiting while the run carries on.
+      const approved = new Set();
+      for (let i = 0; i < 60 && ["running", "queued", "pending", "awaiting_approval", undefined].includes(state.status); i += 1) {
+        await wait(5000);
+        const waiting = (await call("GET", `/v1/spaces/${space}/sessions/inbox/approvals`)).approvals?.filter((a) => a.status === "pending" && !approved.has(a.id)) ?? [];
+        for (const one of waiting) {
+          await call("PUT", `/v1/spaces/${space}/sessions/inbox/approvals/${one.id}/approve`);
+          approved.add(one.id);
+          console.log(`approved: ${String(one.action ?? one.title ?? one.description ?? one.id).slice(0, 160)}`);
+        }
+        state = await call("GET", `/v1/spaces/${space}/sessions/${chat}/agent/runs/${id}`);
+      }
+      const messages = await call("GET", `/v1/spaces/${space}/sessions/${chat}/messages`);
+      const reply = (messages.data ?? messages.messages ?? []).filter((m) => m.role === "assistant").at(-1)?.content ?? "";
+      if (process.env.TRACE) console.log(`TRACE ${JSON.stringify(await call("GET", `/v1/spaces/${space}/sessions/${chat}/agent/runs/${id}/trace`)).slice(0, 12000)}`);
+      console.log(`run ${state.status}${state.status === "failed" ? ` (${JSON.stringify(state.error ?? state.error_code ?? state.failure_reason ?? state.result ?? null).slice(0, 300)})` : ""}; bot said: ${reply.slice(0, 500)}`);
+      return reply;
+    };
+    await ask(`Run this exact shell command on my computer named ${name} as a long job: naelao tunnel exec ${name} --command "sleep 90; echo W6-JOB-DONE" --job . Then tell me the request id and run id it returned.`);
+    await wait(100_000);
+    const answer = await ask("Check that job now with naelao tunnel status, using its request id and run id, and tell me exactly what it printed.");
+    // The command itself contains the marker, so look for it as the job's output, not as a quoted command.
+    if (!answer.replace(/echo W6-JOB-DONE/g, "").includes("W6-JOB-DONE")) throw new Error("the bot did not report the job's output");
+    console.log("long job: started by the bot and its output read in a later turn");
+  }
   await call("POST", `/v1/spaces/${space}/tunnels/${machine.machineId}/revoke`, {});
   const stopped = await Promise.race([daemonDone, wait(70_000).then(() => null)]);
   console.log(stopped ? "revoked: the program stopped" : "revoked: the program is still running (it may retry and be refused)");

@@ -1,0 +1,29 @@
+# Publishes the connected-computer program to npm. Run by hand (Actions → Publish @naelao/bridge → Run workflow).
+# Needs the repository secret NPM_TOKEN: an npm granular access token allowed to publish in the @naelao scope.
+name: Publish @naelao/bridge
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+      - name: Build the package
+        run: node scripts/pack-bridge.mjs "$RUNNER_TEMP/bridge"
+      - name: Check it installs and starts
+        run: |
+          npm pack "$RUNNER_TEMP/bridge" --pack-destination "$RUNNER_TEMP"
+          npm install --prefix "$RUNNER_TEMP/try" "$RUNNER_TEMP"/naelao-bridge-*.tgz
+          "$RUNNER_TEMP/try/node_modules/.bin/naelao-bridge" 2>&1 | grep -i -E "usage|command"
+      - name: Publish
+        working-directory: ${{ runner.temp }}/bridge
+        run: npm publish --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
