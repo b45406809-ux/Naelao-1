@@ -299,11 +299,11 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D16.8.1 | D16 | 5311 | T0 test counting authority calls per 100 output frames (expect 100+ today); add a 60 s authority cache + push  |  | closed | 60-second authority cache plus a push on revoke that now reaches the open connection (`tunnels/revoke-route.test.ts`, `LocalTunnelDO.test.ts`) |
 | D16.8.2 | D16 | 5312 | Heartbeat extends `expiresAt` (hard cap 24 h) |  | closed | Heartbeats extend the session up to 24 h (`LocalTunnelDO.test.ts`) |
 | D16.8.3 | D16 | 5313 | Path fuzz test + Windows/macOS normalization in `allowed()` and the daemon |  | closed | 10,000-path fuzz with no escapes, Windows and macOS forms handled in `allowed()`. The machine daemon is not in this repository |
-| D16.8.4 | D16 | 5314 | Job mode with R2 output and 30 min cap |  | partial | 2026-12-28: the connector program refused any deadline over 60 s and closed its own session at 285 s; both fixed. A 10-minute sandboxed job finished on a real Linux computer (Agent37 check). Left: nothing in the product sends a job yet, and no run through the staging hub |
+| D16.8.4 | D16 | 5314 | Job mode with R2 output and 30 min cap |  | partial | 2026-12-28: the connector refused any deadline over 60 s and closed its own session at 285 s; both fixed. A 10-minute sandboxed job finished on a real Linux computer; a computer now enrolls and stays connected to the staging hub. Left: nothing in the product sends a job yet |
 | D16.8.5 | D16 | 5315 | AgentPort MCP version negotiation + annotations |  | closed | T0 |
 | D16.8.6 | D16 | 5316 | CLI |  | closed | T0 |
 | D16.8.7 | D16 | 5317 | AgentPort events via queue push instead of cron-only |  | partial | see lane O report |
-| D16.8.8 | D16 | 5318 | Playwright tests for `ProjectComputersPanel` |  | blocked | There is no screen for named computers (only the API client) and no machine daemon to enroll, so there is nothing to test yet |
+| D16.8.8 | D16 | 5318 | Playwright tests for `ProjectComputersPanel` |  | closed | 2026-12-28: a "Your own computers" section in the project's Computers panel (add with a one-use file and one command, online/offline, revoke, remove); `13-connected-computers.spec.ts` enroll/revoke and axe on desktop and phone, hub served by fixtures. Real hub: `scripts/staging-computer-check.mjs` passes. The connector program is not published to npm yet. |
 | D16.8.9 | D16 | 5319 | Run B18–B21; record. |  | partial | B20 and B21 run and recorded (`docs/quality/d16-bench.md`). B20 found two ways out of a granted folder, both fixed (0 escapes; Linux only). B21: 0 of 1,000 lost. Left: B18, B19 (needs spend) |
 
 ## W7

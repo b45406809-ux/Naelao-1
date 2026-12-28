@@ -47,6 +47,12 @@ try {
   console.log(`10-minute job: ${job.exit_code === 0 ? "finished" : "FAILED"} ${job.stdout.match(/duration_ms [0-9.]+/)?.[0] ?? ""}`);
   if (job.exit_code !== 0) console.log(job.stdout.slice(-1500));
   failed ||= job.exit_code !== 0;
+  // D16: the same computer joins the staging hub with the real program, stays online and is revoked.
+  const program = readFileSync(process.argv[3]).toString("base64"), check = readFileSync(new URL("./staging-computer-check.mjs", import.meta.url)).toString("base64");
+  await exec(`printf '%s' '${program}' | base64 -d | gunzip > /tmp/w6/cli.mjs && printf '%s' '${check}' | base64 -d > /tmp/w6/hub-check.mjs`);
+  const hub = await exec("cd /tmp/w6 && node hub-check.mjs cli.mjs 2>&1");
+  console.log(hub.stdout.split("\n").filter((line) => /enrolled|online|connected|revoked|Error/.test(line)).slice(0, 12).join("\n"));
+  failed ||= hub.exit_code !== 0;
   const times = [];
   for (let i = 0; i < 30; i += 1) { const start = performance.now(); await exec("true"); times.push(performance.now() - start); }
   times.sort((a, b) => a - b);

@@ -36,6 +36,13 @@ The same run does one 10-minute job (`sleep 600` in the sandbox, through the pro
 limits, against a stand-in hub): finished after 600 s. A command sent to the computer through Agent37's own API
 took p50 0.39 s, p95 0.44 s; that is Agent37's path, not the Naelao tunnel, so it is not B18.
 
+## Staging hub (2026-12-28)
+
+`scripts/staging-computer-check.mjs` (synthetic account): enroll, connect, stay connected, revoke. It could not
+work before today: the router had no route for the program's three addresses, signed-in users were refused on the
+computer routes, the shared request-id step turned the WebSocket upgrade into a 500, and the program crashed on a
+refused connection. Now passing: online 7.2 s after `connect` (19.5 s before the first heartbeat was sent at once).
+
 ## B18, B19
 
 Not run. B19 needs spend beyond the budget.

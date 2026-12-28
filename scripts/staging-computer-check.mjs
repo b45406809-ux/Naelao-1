@@ -38,7 +38,7 @@ const ticket = await call("POST", `/v1/spaces/${space}/tunnels/enrollment`, { na
 await writeFile(join(dir, "ticket.json"), JSON.stringify(ticket), { mode: 0o600 });
 await writeFile(join(dir, "pass"), randomBytes(24).toString("base64url"), { mode: 0o600 });
 const common = ["--url", HUB, "--name", name, "--identity", join(dir, "identity.json"), "--passphrase-file", join(dir, "pass")];
-const run = (args) => spawn(process.execPath, [...(process.env.PRELOAD ? ["--import", process.env.PRELOAD] : []), cli, ...args], { stdio: ["ignore", "pipe", "pipe"] });
+const run = (args) => spawn(process.execPath, [cli, ...args], { stdio: ["ignore", "pipe", "pipe"] });
 const finished = (child) => new Promise((resolve) => { let out = ""; child.stdout.on("data", (d) => { out += d; }); child.stderr.on("data", (d) => { out += d; }); child.on("close", (code) => resolve({ code, out })); });
 
 let daemon, result = "FAILED";
@@ -52,7 +52,7 @@ try {
   const daemonDone = finished(daemon);
   let machine;
   for (let i = 0; i < 40; i += 1) { await wait(500); machine = await listed(); if (machine?.heartbeatAt) break; }
-  if (!machine?.heartbeatAt) { daemon.kill("SIGTERM"); throw new Error(`never came online: ${(await daemonDone).out.slice(0, 1500)}`); }
+  if (!machine?.heartbeatAt) { daemon.kill("SIGTERM"); throw new Error(`never came online: ${(await daemonDone).out.slice(-300)}`); }
   console.log(`online after ${((Date.now() - started) / 1000).toFixed(1)} s`);
   // Two heartbeats later it is still connected.
   const first = machine.heartbeatAt;

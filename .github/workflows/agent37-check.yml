@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/agent37-check.yml"
       - "scripts/agent37-*.mjs"
+      - "scripts/staging-computer-check.mjs"
       - "packages/bridge/**"
 
 permissions:
@@ -30,7 +31,10 @@ jobs:
           npx --yes esbuild@0.24.0 packages/bridge/test/*.test.mjs --bundle --platform=node --format=esm \
             --outdir="$RUNNER_TEMP/bundle" --out-extension:.js=.mjs --alias:@naelao/agent-sdk=./packages/agent-sdk/src/tunnel-protocol.ts
           tar -czf "$RUNNER_TEMP/bundle.tgz" -C "$RUNNER_TEMP/bundle" .
+          npx --yes esbuild@0.24.0 packages/bridge/src/cli.ts --bundle --platform=node --format=esm \
+            --outfile="$RUNNER_TEMP/cli.mjs" --alias:@naelao/agent-sdk=./packages/agent-sdk/src/tunnel-protocol.ts
+          gzip -9 "$RUNNER_TEMP/cli.mjs"
       - name: Run them on an Agent37 computer
         env:
           AGENT37_API_KEY: ${{ secrets.AGENT37_API_KEY }}
-        run: node scripts/agent37-bridge-check.mjs "$RUNNER_TEMP/bundle.tgz"
+        run: node scripts/agent37-bridge-check.mjs "$RUNNER_TEMP/bundle.tgz" "$RUNNER_TEMP/cli.mjs.gz"

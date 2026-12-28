@@ -274,7 +274,9 @@ export async function connectBridge(options, dependencies = {}) {
             const frame = JSON.parse(text);
             if (frame.type === "ready") {
               connectionGeneration = frame.generation; backoff = 1000;
-              heartbeat = setInterval(() => send({ type: "heartbeat", generation: connectionGeneration }), 15000);
+              const beat = () => send({ type: "heartbeat", generation: connectionGeneration });
+              beat(); // The computer counts as online from its first heartbeat, so it does not wait 15 s for one.
+              heartbeat = setInterval(beat, 15000);
               // Closing stops whatever is running, so a fresh session waits until nothing is. Heartbeats keep this one alive.
               const renew = () => { if (active.size) renewal = setTimeout(renew, 5000); else connection.close(1000, "authenticate a fresh session"); };
               renewal = setTimeout(renew, Math.max(1000, frame.expiresAt - Date.now() - 15000));
