@@ -865,9 +865,11 @@ export interface LocalTunnelGateway {
     requestId?: string;
     op: string;
     params: Record<string, unknown>;
-  }): Promise<{ ok: boolean; status?: string; request_id?: string; result?: unknown; error?: string }>;
+    /** A long job: answers at once with a request id and runs for up to this many minutes (D16.M4.2). */
+    jobMinutes?: number;
+  }): Promise<{ ok: boolean; status?: string; request_id?: string; run_id?: string; result?: unknown; error?: string }>;
   status(machine: string): Promise<{ connected: boolean }>;
-  requestStatus(machine: string, requestId: string, originalRunId?: string): Promise<unknown>;
+  requestStatus(machine: string, requestId: string, originalRunId?: string, page?: number): Promise<unknown>;
   cancel(machine: string, requestId: string): Promise<unknown>;
 }
 

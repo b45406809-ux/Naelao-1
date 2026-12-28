@@ -326,7 +326,30 @@ describe("LocalTunnelDO correlation and multiplexing", () => {
     expect((await pending).status).toBe(202);
     await f.tunnel.webSocketMessage(f.socket as never, JSON.stringify({ type: "response", request_id: "job-output", generation: 1, ok: true, result: { exitCode: 0 } }));
     const status = await f.tunnel.fetch(new Request("https://tunnel/request/status", { method: "POST", headers: f.headers, body: JSON.stringify({ invocation: f.invocation("job-output") }) }));
-    expect(await status.json()).toMatchObject({ result: { status: "succeeded", outputKeys: expect.any(Array) } });
+    expect(await status.json()).toMatchObject({ result: { status: "succeeded", outputKeys: expect.any(Array) }, output: { page: 0, pages: 2 } });
+    expect(put.mock.calls.every((call) => String((call as unknown[])[0]).startsWith("spaces/"))).toBe(true);
+  });
+
+  it("reads a long job's whole output back in order, a page at a time", async () => {
+    const stored = new Map<string, string>();
+    const f = await fixture();
+    (f.env as unknown as { SCRIPTS_R2?: unknown }).SCRIPTS_R2 = { put: async (key: string, value: string) => { stored.set(key, value); },
+      get: async (key: string) => stored.has(key) ? { text: async () => stored.get(key)! } : null };
+    const pending = f.tunnel.fetch(new Request("https://tunnel/exec", { method: "POST", headers: f.headers,
+      body: JSON.stringify({ op: "exec", params: { command: "task1" }, invocation: { ...f.invocation("job-pages"), deadline: Date.now() + 25 * 60_000, mode: "job" } }) }));
+    await vi.waitFor(() => expect(f.outbox).toHaveLength(1));
+    // Big chunks fill the kept part; a small one that would still fit there must not jump ahead of the spilled ones.
+    const chunks = ["a".repeat(16_384), "b".repeat(16_000), "c".repeat(16_000), "d", "e".repeat(8_000), "f".repeat(8_000), "g"];
+    for (const [sequence, chunk] of chunks.entries())
+      await f.tunnel.webSocketMessage(f.socket as never, JSON.stringify({ type: "output", request_id: "job-pages", generation: 1, sequence, stream: "stdout", chunk }));
+    await pending;
+    await f.tunnel.webSocketMessage(f.socket as never, JSON.stringify({ type: "response", request_id: "job-pages", generation: 1, ok: true, result: { exitCode: 0 } }));
+    const read = async (page: number) => (await (await f.tunnel.fetch(new Request("https://tunnel/request/status", { method: "POST", headers: f.headers,
+      body: JSON.stringify({ page, invocation: f.invocation("job-pages") }) }))).json()) as { output: { pages: number; stdout: string } };
+    const first = await read(0);
+    let all = first.output.stdout;
+    for (let page = 1; page < first.output.pages; page += 1) all += (await read(page)).output.stdout;
+    expect(all).toBe(chunks.join(""));
   });
 
   it("releases timed-out durable active slots after marking the result indeterminate", async () => {

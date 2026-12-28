@@ -3,7 +3,9 @@ import { DurableObject } from "cloudflare:workers";
 import { mintInternalToken, readBoundedRequestText, RequestBodyTooLargeError, verifyInternalRequest, signInternalRequest } from "@naelao/http";
 import { assertMachineIdentity, machineSocketKey, tunnelHash, type NamedMachine, type MachineGrant, type MachineProof } from "@naelao/agent-sdk";
 import { TunnelRequestJournal, type TunnelRequestRecord } from "../tunnels/request-journal.js";
-interface LocalTunnelEnv { PLATFORM_SECRET: string; SPACES_WORKER?: Fetcher; TUNNEL_OUTPUT?: R2Bucket }
+interface LocalTunnelEnv { PLATFORM_SECRET: string; SPACES_WORKER?: Fetcher; SCRIPTS_R2?: R2Bucket; TUNNEL_OUTPUT?: R2Bucket }
+/** Output chunks of up to 8 KB each, returned together when a long job's output is read. */
+const OUTPUT_PAGE_CHUNKS = 4;
 const INLINE_OUTPUT_BYTES = 32768, JOB_OUTPUT_BYTES = 16 * 1024 * 1024, JOB_DEADLINE_MS = 30 * 60000, SYNC_DEADLINE_MS = 60000;
 interface Identity { tenantId: string; spaceId: string; machineId: string }
 interface SocketState extends Identity { generation: number; keyVersion: number; connectedAt: number; expiresAt: number; heartbeatAt: number }
@@ -173,7 +175,7 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
         return Response.json({ connected: machine.status === "active" && machine.sequence === generation && Boolean(this.target(identity, generation)), machineId: machine.machineId, name: machine.name, hardware: machine.hardware });
       }
       const text = await readBoundedRequestText(request, 65536);
-      const body = JSON.parse(text) as { op?: string; params?: Record<string, unknown>; invocation: Invocation };
+      const body = JSON.parse(text) as { op?: string; params?: Record<string, unknown>; invocation: Invocation; page?: number };
       this.invocation(body.invocation);
       const existing = await this.journal.get(body.invocation.requestId);
       if (url.pathname === "/request/status" || url.pathname === "/cancel") {
@@ -182,7 +184,8 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
           await this.journal.update(existing.id, existing.generation, { status: "indeterminate", error: "cancel_requested_awaiting_machine_ack" });
           this.target(identity, existing.generation)?.send(JSON.stringify({ type: "cancel", request_id: existing.id, generation: existing.generation }));
         }
-        return Response.json({ ok: true, result: await this.journal.get(existing.id) });
+        const record = (await this.journal.get(existing.id))!;
+        return Response.json({ ok: true, result: record, ...(record.mode === "job" ? { output: await this.outputPage(record, body.page) } : {}) });
       }
       if (url.pathname === "/exec" && request.method === "POST") {
         const machine = await this.authority(identity, { action: "lookup", actorId: body.invocation.actorId }), op = body.op ?? "", params = body.params ?? {};
@@ -229,6 +232,19 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
       return Response.json({ ok: false, error: code }, { status });
     }
   }
+  /** Page 0 is what is kept with the request; later pages are the stored chunks, in the order they arrived. */
+  private async outputPage(record: TunnelRequestRecord, wanted: unknown): Promise<{ page: number; pages: number; stdout: string; stderr: string }> {
+    const keys = record.outputKeys ?? [], pages = 1 + Math.ceil(keys.length / OUTPUT_PAGE_CHUNKS);
+    const page = Number.isSafeInteger(wanted) && (wanted as number) >= 0 && (wanted as number) < pages ? wanted as number : 0;
+    if (page === 0) return { page, pages, stdout: record.stdout, stderr: record.stderr };
+    const store = this.env.TUNNEL_OUTPUT ?? this.env.SCRIPTS_R2;
+    const out = { page, pages, stdout: "", stderr: "" };
+    for (const key of keys.slice((page - 1) * OUTPUT_PAGE_CHUNKS, page * OUTPUT_PAGE_CHUNKS)) {
+      const text = await (await store?.get(key))?.text() ?? "";
+      out[key.endsWith("-stderr") ? "stderr" : "stdout"] += text;
+    }
+    return out;
+  }
   private receipt(record: TunnelRequestRecord): Response {
     const complete = ["succeeded", "failed", "cancelled"].includes(record.status);
     return Response.json({ ok: record.status !== "indeterminate" && record.status !== "failed" && record.status !== "cancelled", status: record.status, request_id: record.id, result: complete ? record.result
@@ -272,9 +288,12 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
         const record = await this.journal.get(frame.request_id);
         const job = record?.mode === "job";
         const inline = record ? new TextEncoder().encode(record[frame.stream!]).byteLength : 0;
-        const spillKey = job && this.env.TUNNEL_OUTPUT && inline + new TextEncoder().encode(frame.chunk).byteLength > INLINE_OUTPUT_BYTES
-          ? `tunnel-output/${frame.request_id}/${state.generation}/${frame.sequence}-${frame.stream}` : undefined;
-        if (spillKey) await this.env.TUNNEL_OUTPUT!.put(spillKey, frame.chunk);
+        // Once anything has spilled, everything after it spills too, so the output reads back in order.
+        // Under the Space's prefix, so erasing the Space erases it.
+        const store = this.env.TUNNEL_OUTPUT ?? this.env.SCRIPTS_R2;
+        const spillKey = job && store && record && (record.outputKeys?.length || inline + new TextEncoder().encode(frame.chunk).byteLength > INLINE_OUTPUT_BYTES)
+          ? `spaces/${state.spaceId}/tunnel-output/${frame.request_id}/${state.generation}/${frame.sequence}-${frame.stream}` : undefined;
+        if (spillKey) await store!.put(spillKey, frame.chunk);
         await this.journal.output(frame.request_id, state.generation, frame.sequence!, frame.stream!, frame.chunk, { spillKey, maxBytes: job ? JOB_OUTPUT_BYTES : undefined }); return;
       }
       if (frame.type === "response") {

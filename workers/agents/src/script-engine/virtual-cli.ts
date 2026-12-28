@@ -47,7 +47,7 @@ function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispat
     const { positional, body } = bodyAndFlags(words.slice(3));
     if (!["list", "inspect", "exec", "status", "cancel"].includes(action)) throw new Error("usage: naelao tunnel list|inspect|exec|status|cancel");
     if (action !== "list" && !positional[0]) throw new Error("tunnel requires an explicit machine name");
-    if (action === "exec" && typeof body.command !== "string") throw new Error("usage: naelao tunnel exec <machine> --command <command> [--request-id <id>]");
+    if (action === "exec" && typeof body.command !== "string") throw new Error("usage: naelao tunnel exec <machine> --command <command> [--job] [--minutes <n>] [--request-id <id>]");
     if (action === "cancel" && !body.request_id) throw new Error("cancel requires --request-id");
     return { operation: "tunnel." + action, params: { ...body, machine: positional[0] } };
   }

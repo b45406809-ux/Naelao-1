@@ -56,6 +56,16 @@ describe("named tunnel host gateway", () => {
     expect(exec.headers.get("x-naelao-internal-token")).toBeTruthy();
   });
 
+  it("asks for a long job when minutes are given, and says which run can check it (D16.M4.2)", async () => {
+    const f = fixture();
+    const result = await f.gateway.exec({ machine: "workstation", op: "exec", params: { command: "build" }, jobMinutes: 45 });
+    expect(result).toMatchObject({ run_id: "run-1" });
+    const body = await f.calls.find((request) => new URL(request.url).pathname === "/exec")!.json() as { invocation: { mode?: string; deadline: number } };
+    expect(body.invocation.mode).toBe("job");
+    expect(body.invocation.deadline - Date.now()).toBeGreaterThan(28 * 60_000);
+    expect(body.invocation.deadline - Date.now()).toBeLessThanOrEqual(29 * 60_000);
+  });
+
   it("reconciles durable requests using the original run identity after the caller resumes", async () => {
     const f = fixture();
     await f.gateway.requestStatus("workstation", "request-1", "original-run");

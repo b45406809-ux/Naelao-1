@@ -54,28 +54,33 @@ export function createNamedTunnelGateway(
     const machine = matches[0]!;
     return { machine, stub: await namedTunnelStub(env, machine) };
   }
-  async function call(machineName: string, path: string, op?: string, params?: Record<string, unknown>, requestId: string = crypto.randomUUID(), originalRunId?: string) {
+  async function call(machineName: string, path: string, op?: string, params?: Record<string, unknown>, requestId: string = crypto.randomUUID(), originalRunId?: string, more: { jobMinutes?: number | undefined; page?: number | undefined } = {}) {
     if (!await scope.authorize()) throw new Error("tunnel_actor_grant_required");
     const runId = originalRunId ?? scope.runId();
     if (!runId) throw new Error("tunnel_run_scope_required");
     const { machine, stub } = await selected(machineName);
     const response = await stub.fetch(await upgradeInternalRequest(new Request("https://tunnel" + path, { method: "POST", headers: await headers(),
-      body: JSON.stringify({ op, params, invocation: { actorId: scope.actorId, projectId: scope.projectId, runId, requestId, deadline: Date.now() + 60000 } }) }), env.PLATFORM_SECRET));
+      body: JSON.stringify({ op, params, ...(more.page !== undefined ? { page: more.page } : {}), invocation: { actorId: scope.actorId, projectId: scope.projectId, runId, requestId,
+        // A minute short of the hub's 30, so clock drift between workers cannot push a job over it.
+        deadline: Date.now() + (more.jobMinutes !== undefined ? Math.min(29, Math.max(1, more.jobMinutes)) * 60000 : 60000),
+        ...(more.jobMinutes !== undefined ? { mode: "job" } : {}) } }) }), env.PLATFORM_SECRET));
     const value = await response.json<{ ok: boolean; status?: string; request_id?: string; result?: unknown; error?: string }>();
     // A 202 is an accepted request with its durable ID, not a completed command.
-    return { ...value, machine_id: machine.machineId, request_id: value.request_id ?? requestId };
+    return { ...value, machine_id: machine.machineId, request_id: value.request_id ?? requestId,
+      // A job is checked from a later turn, and the hub only answers the run that started it.
+      ...(more.jobMinutes !== undefined ? { run_id: runId } : {}) };
   }
   return {
     list,
     lookup,
-    exec: ({ machine, op, params, requestId }) => call(machine, "/exec", op, params, requestId),
+    exec: ({ machine, op, params, requestId, jobMinutes }) => call(machine, "/exec", op, params, requestId, undefined, { jobMinutes }),
     status: async machineName => {
       const { stub } = await selected(machineName);
       const response = await stub.fetch(await upgradeInternalRequest(new Request("https://tunnel/status", { headers: await headers() }), env.PLATFORM_SECRET));
       if (!response.ok) throw new Error("tunnel_status_unavailable");
       return response.json<{ connected: boolean }>();
     },
-    requestStatus: (machine, requestId, originalRunId) => call(machine, "/request/status", undefined, undefined, requestId, originalRunId),
+    requestStatus: (machine, requestId, originalRunId, page) => call(machine, "/request/status", undefined, undefined, requestId, originalRunId, { page }),
     cancel: (machine, requestId) => call(machine, "/cancel", undefined, undefined, requestId),
   };
 }
