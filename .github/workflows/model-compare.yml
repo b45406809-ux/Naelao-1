@@ -1,0 +1,27 @@
+name: Compare cheap models on tool tasks (OpenRouter)
+
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: Comma-separated OpenRouter model ids
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run the tool tasks (stops itself at $0.10)
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          MODELS: ${{ inputs.models }}
+        run: node scripts/qa/model-compare.mjs "$RUNNER_TEMP/model-compare.json" "$MODELS"
