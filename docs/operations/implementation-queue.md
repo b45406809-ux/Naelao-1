@@ -1,5 +1,9 @@
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
+W5 closed 2026-12-28: 30/30 W5 leaves closed; D09.8.15 moved to W6 by the owner. Naelao mail stays on in staging for
+`mail-staging.naelao.com` (test inbox `digest@`, synthetic). Open findings, not leaves: all bots in a Space share one
+routine run slot; a chat run refused by a billing limit (402) on the queued path writes nothing into the chat.
+
 W5 update 2026-12-28 (owner): D09.8.15 moves to W6 with calling; D20.8.4 closed; D18.8.7 code is done and waits for
 a real delivery. Resume condition: the owner adds `mail-staging.naelao.com` with a `digest@` rule to the Worker
 `naelao-email-staging`; then turn Naelao mail on for staging, create that inbox, verify a synthetic member with it,
