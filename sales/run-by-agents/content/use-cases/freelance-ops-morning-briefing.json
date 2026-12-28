@@ -1,0 +1,26 @@
+{
+  "slug": "freelance-ops-morning-briefing",
+  "title": "A freelancer's admin agent sends a morning briefing and drafts client updates",
+  "category": "Operations",
+  "added": "2026-12-28",
+  "seq": 5,
+  "agent": "OpenClaw",
+  "summary": "A freelance DevOps engineer reports cutting weekly admin from about 9 hours to about 20 minutes with an agent that briefs him each morning and drafts client status emails. Nothing goes to a client until he replies \"send\" on Telegram.",
+  "who": "Farooq Shabbir, a freelance DevOps engineer, running the agent on an always-on Mac Mini.",
+  "steps": [
+    "Every weekday at 8 AM, sort open GitHub pull requests and pull action items out of a Slack channel.",
+    "Send that summary to Telegram as a morning briefing.",
+    "Every Friday afternoon, read the week's merged pull requests and closed Linear tickets and draft a status email per client.",
+    "Send each draft to Telegram and only email it after he approves or edits it.",
+    "Point out client emails left unanswered for more than two days and offer a follow-up draft."
+  ],
+  "result": "He reports, by his own estimate, admin falling from about 9 hours a week to about 20 minutes, with setup taking 47 minutes. The client email tone took two rounds of tweaking before it sounded right.",
+  "tools": ["OpenClaw", "Claude", "Telegram", "GitHub", "Slack", "Linear", "Gmail"],
+  "prompt": "Each weekday morning, send me a short briefing: open pull requests that need me, action items from my team chat, and client emails I haven't answered in two days. Every Friday, draft one status email per client from what got finished this week and show me each draft. Don't send anything until I say send.",
+  "watch_out": "Time savings are the author's own estimates, and the follow-up step isn't shown working in the post. He ran it with sandboxing turned off so it had full shell access, which he flags as a risk; start with fewer permissions.",
+  "source": {
+    "name": "Farooq Shabbir, \"I built a 24/7 freelance operations agent with OpenClaw\"",
+    "platform": "DEV Community",
+    "url": "https://dev.to/farooqshabbir/i-built-a-247-freelance-operations-agent-with-openclaw-it-runs-my-business-while-i-sleep-4lde"
+  }
+}

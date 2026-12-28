@@ -1,0 +1,27 @@
+{
+  "slug": "chatgpt-agent-movie-date-night",
+  "title": "ChatGPT Agent books a movie night and sorts the babysitting",
+  "category": "Personal",
+  "added": "2026-12-28",
+  "seq": 4,
+  "agent": "ChatGPT Agent",
+  "summary": "A tech writer had ChatGPT Agent plan a Saturday cinema trip in under ten minutes: tickets bought, calendar invites sent and grandparent babysitting booked. It stopped twice for him, once to enter payment details and once to confirm the purchase.",
+  "who": "Eric Hal Schwartz, a TechRadar writer, planning an evening out with his wife.",
+  "steps": [
+    "Ask which showing and seats he wanted at the chosen theater.",
+    "Open the theater's site, pick two seats and wait while he entered his payment details.",
+    "Ask once more before buying the tickets.",
+    "Add the film and a childcare drop-off to his calendar and invite his wife and her parents.",
+    "Make a simple invitation slide with the details."
+  ],
+  "result": "Under ten minutes from request to booked tickets, calendar events and sent invitation. It first got the theater wrong and he had to correct it, and the invitation's wording came out over the top.",
+  "tools": ["ChatGPT Agent", "a cinema booking site", "Google Calendar", "Google Slides"],
+  "prompt": "Plan a cinema evening for two this Saturday: find showings of the film I name at my local theater around 7 PM and suggest two seats together. Let me type my payment details myself and show me the order before you buy. Afterwards, add the film to my calendar and invite the people I list.",
+  "watch_out": "One person's test in a magazine review. Check the theater and showing before you approve, since it picked the wrong theater at first, and read any invitation before it goes out.",
+  "source": {
+    "name": "Eric Hal Schwartz, \"I tried using ChatGPT Agent to plan a date night\"",
+    "platform": "TechRadar",
+    "date": "2025-07-18",
+    "url": "https://www.techradar.com/computing/artificial-intelligence/i-tried-using-chatgpt-agent-to-plan-a-date-night-and-it-worked-surprisingly-well"
+  }
+}
