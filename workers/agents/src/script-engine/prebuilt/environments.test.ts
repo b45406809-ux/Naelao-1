@@ -354,4 +354,16 @@ describe("environment tool host integration", () => {
     await expect(execute({ session_id: "session", action_id: "step", command: "python train.py", capabilities: ["cuda"], mode: "capability" }, ctx)).rejects.toThrow("shell_permission_denied");
     expect(ctx.env.localTunnel!.exec).not.toHaveBeenCalled();
   });
+
+  it("looks at a connected computer's screen and sends one input to it (D16.M12)", async () => {
+    const { ctx } = fixture();
+    ctx.env.localTunnel!.exec = vi.fn(async (input: { op: string }) => input.op === "screen_capture"
+      ? { ok: true, status: "succeeded", request_id: "r", result: { image: "AAAA", mime: "image/jpeg", width: 2560, height: 1440 } }
+      : { ok: true, status: "succeeded", request_id: "r2", result: { done: "click" } }) as never;
+    await expect(environments.operations["environment.screen"]!({ machine_id: "gpu" }, ctx))
+      .resolves.toMatchObject({ ok: true, image_base64: "AAAA", screen_width: 2560, note: expect.stringContaining("by 2.000") });
+    await expect(environments.operations["environment.screen_input"]!({ machine_id: "gpu", type: "click", x: "5", y: 6, extra: "x" }, ctx)).resolves.toEqual({ ok: true, done: "click" });
+    expect(ctx.env.localTunnel!.exec).toHaveBeenLastCalledWith({ machine: "gpu", op: "screen_input", params: { type: "click", x: 5, y: 6 } });
+    await expect(environments.operations["environment.screen"]!({ machine_id: "other" }, ctx)).rejects.toThrow("environment_machine_unavailable");
+  });
 });

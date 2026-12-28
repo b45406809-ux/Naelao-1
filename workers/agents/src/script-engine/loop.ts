@@ -2270,7 +2270,8 @@ export function stableStringify(value: unknown): string {
 
 /** These ask a person in every approval mode. `mcp.register` adds a new outside server to the Space,
  *  so a bot never activates one on its own (D11.M1.1). */
-const ALWAYS_ASKS: readonly string[] = ["blackboard.publish", "blackboard.request", "blackboard.respond", "mcp.register"];
+const ALWAYS_ASKS: readonly string[] = ["blackboard.publish", "blackboard.request", "blackboard.respond", "mcp.register",
+  "environment.screen_input"]; // D16.M12: the mouse and keyboard of a person's own computer
 
 export function approvalPolicyFingerprint(mode: ApprovalMode, actionNames: readonly string[], policyVersion?: string, alwaysGatedActions: readonly string[] = []): string {
   return stableStringify({ mode, actionNames: [...actionNames].sort(), alwaysGatedActions: [...alwaysGatedActions].sort(), ...(policyVersion ? { policyVersion } : {}) });
