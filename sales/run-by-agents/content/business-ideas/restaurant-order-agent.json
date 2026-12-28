@@ -16,8 +16,8 @@
       "note": "in the source's example, a sushi chain"
     },
     {
-      "value": "About $20",
-      "note": "a month for a Claude plan to start"
+      "value": "4 checks",
+      "note": "on every order: location, allergens, delivery zone and read-back"
     }
   ],
   "sections_html": "<div><h4>Who pays</h4><p>Restaurants with more than one location, from takeaway shops to chains abroad, where staff spend busy hours on the phone or in chat taking orders.</p></div>\n<div><h4>What the agents do</h4><ul><li>Take each order and ask which location it is for.</li><li>Warn the customer about allergens in what they picked.</li><li>Check the delivery address is inside that location's zone.</li><li>Read back the order and total so the customer can confirm it.</li></ul><p>You load each restaurant's menu, hours and promotions, sell the service and watch for mistakes.</p></div>\n<div><h4>Start and first client</h4><p><b>Startup:</b> about $20 a month for a Claude plan.</p><p><b>First client:</b> pick a local chain with three or more locations and show the owner a short demo of the agent taking an order for one of their dishes.</p></div>",
