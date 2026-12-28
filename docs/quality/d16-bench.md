@@ -32,6 +32,10 @@ macOS or Windows.
 the connector program's tests on it and deletes it; it runs when `packages/bridge` changes. 15 of 15 passed,
 including the two bubblewrap sandbox tests that are skipped where bubblewrap is missing, and B20's 30 escapes.
 
+The same run does one 10-minute job (`sleep 600` in the sandbox, through the program's own session and deadline
+limits, against a stand-in hub): finished after 600 s. A command sent to the computer through Agent37's own API
+took p50 0.39 s, p95 0.44 s; that is Agent37's path, not the Naelao tunnel, so it is not B18.
+
 ## B18, B19
 
 Not run. B19 needs spend beyond the budget.

@@ -252,7 +252,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | Leaf | Domain | Spec line | Title | Depends | Status | Note |
 |---|---|---:|---|---|---|---|
 | D11.8.1 | D11 | 4617 | Add failing T0 test proving E-1 (register + credential → bearer to arbitrary host) |  | closed |  |
-| D11.8.2 | D11 | 4618 | Fix E-1 |  | partial | Owner/admin only for people; `mcp.register` now asks a person in every mode (`script-engine/mcp-register-asks.test.ts`). The approval is the pending state (no separate row); not yet checked on staging |
+| D11.8.2 | D11 | 4618 | Fix E-1 |  | partial | Owner/admin only for people; `mcp.register` now asks a person in every mode (`script-engine/mcp-register-asks.test.ts`). The approval is the pending state (no separate row); not yet checked on staging 2026-12-28 on staging: a default bot and its worker have no `mcp.register` to call (nothing registered, no approval row), so the approval card could not be triggered there. |
 | D11.8.3 | D11 | 4619 | Add `allowed_hosts_json` to `space_credentials` (migration) and enforce in `/plaintext` caller contexts and `/ |  | closed | Migration 0351; host list enforced on `/plaintext` and `/outbound` (`credentials/plaintext-host-binding.test.ts`). Checked against code 2026-12-28 |
 | D11.8.4 | D11 | 4620 | Extract `McpHttpClient` (initialize, session, SSE, pagination, exact URL) into `workers/mcp-hub/src/mcp-client |  | closed |  |
 | D11.8.5 | D11 | 4621 | Session store |  | closed | `McpSessionDO` wired through mcp-hub; reuse and re-initialise-on-404 tested with a stub server (`mcp-session-store.test.ts`). Checked 2026-12-28 |
@@ -299,7 +299,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D16.8.1 | D16 | 5311 | T0 test counting authority calls per 100 output frames (expect 100+ today); add a 60 s authority cache + push  |  | closed | 60-second authority cache plus a push on revoke that now reaches the open connection (`tunnels/revoke-route.test.ts`, `LocalTunnelDO.test.ts`) |
 | D16.8.2 | D16 | 5312 | Heartbeat extends `expiresAt` (hard cap 24 h) |  | closed | Heartbeats extend the session up to 24 h (`LocalTunnelDO.test.ts`) |
 | D16.8.3 | D16 | 5313 | Path fuzz test + Windows/macOS normalization in `allowed()` and the daemon |  | closed | 10,000-path fuzz with no escapes, Windows and macOS forms handled in `allowed()`. The machine daemon is not in this repository |
-| D16.8.4 | D16 | 5314 | Job mode with R2 output and 30 min cap |  | partial | 2026-12-28: the connector program refused any deadline over 60 s and closed its own session at 285 s, so no long job could finish on a real computer; both fixed (`packages/bridge/test/job-mode.test.mjs`). Left: nothing in the product sends a job yet, and no run through the staging hub |
+| D16.8.4 | D16 | 5314 | Job mode with R2 output and 30 min cap |  | partial | 2026-12-28: the connector program refused any deadline over 60 s and closed its own session at 285 s; both fixed. A 10-minute sandboxed job finished on a real Linux computer (Agent37 check). Left: nothing in the product sends a job yet, and no run through the staging hub |
 | D16.8.5 | D16 | 5315 | AgentPort MCP version negotiation + annotations |  | closed | T0 |
 | D16.8.6 | D16 | 5316 | CLI |  | closed | T0 |
 | D16.8.7 | D16 | 5317 | AgentPort events via queue push instead of cron-only |  | partial | see lane O report |
