@@ -286,7 +286,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D12b.8.4 | D12b | 4926 | Unify inbound parsing on `workers/email/src/inbound.ts`; delete `channels/cloudflare-email.ts` parser after ca | callers move. Accept | closed | The chat path parses with `workers/email/src/parse.ts` and only applies its own tighter limits (`cloudflare-email.test.ts`, communications tests) |
 | D12b.8.5 | D12b | 4927 | `EmailProvider` interface over Naelao Email and AgentMail |  | partial | Contract and Naelao Email adapter pass; no AgentMail or connected-mailbox adapter yet, and nothing calls the interface |
 | D12b.8.6 | D12b | 4928 | `Auto-Submitted` + `List-Unsubscribe` headers on bot mail |  | closed | Naelao Email sends |
-| D12b.8.7 | D12b | 4929 | Run B10–B12; B13 only with owner approval (outward messages gate). |  | open |  |
+| D12b.8.7 | D12b | 4929 | Run B10–B12; B13 only with owner approval (outward messages gate). |  | partial | 2026-12-28 docs/quality/d12b-bench.md: B10 1,183/1,183; B12 at most 3 replies (header-less loop fixed); B11 F1 0.358 → 0.933 (0.963 excluding two keep-the-signature cases that D12b.M1.7 contradicts). Open: B13 needs owner approval; Enron chains for B10. |
 | D13.8.1 | D13 | 5125 | T0 test |  | closed | T0 |
 | D13.8.2 | D13 | 5126 | Make backpressure and bad frames non-fatal; queue 3 utterances |  | closed | T0 |
 | D13.8.3 | D13 | 5127 | Adaptive VAD + configurable end-silence |  | partial | see lane O report |

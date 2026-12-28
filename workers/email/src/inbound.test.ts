@@ -257,3 +257,42 @@ describe("Naelao Email inbound (MS-32)", () => {
 async function sha256Of(bytes: Uint8Array) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource)), b => b.toString(16).padStart(2, "0")).join("");
 }
+
+describe("B10 threading", () => {
+  // Synthetic chains, delivered interleaved. Each reply names its parent the way real clients do, including ones that
+  // keep only In-Reply-To or only a trimmed References list. Messages that share a subject but no id stay apart.
+  const CHAINS = Number(process.env["B10_CHAINS"] ?? 40);
+  it(`puts every message of ${CHAINS} chains in the right thread`, async () => {
+    const f = fixture();
+    await seed(f, "t1", "bot@mail.naelao.test");
+    let seed_ = 5;
+    const random = (n: number) => { seed_ = (seed_ * 48271) % 2147483647; return seed_ % n; };
+    const queue = Array.from({ length: CHAINS }, (_, chain) => ({ chain, sent: 0, length: 2 + random(5) }));
+    const open = [...queue];
+    const expected = new Map<string, number>();
+    while (open.length) {
+      const item = open[random(open.length)]!;
+      const id = `c${item.chain}-m${item.sent}@example.com`;
+      const ancestors = Array.from({ length: item.sent }, (_, i) => `<c${item.chain}-m${i}@example.com>`);
+      const style = item.sent ? random(3) : -1;
+      await deliver(f, mime({
+        id, subject: `${item.sent ? "Re: " : ""}Order ${item.chain % 7}`,
+        ...(style === 0 || style === 1 ? { inReplyTo: `c${item.chain}-m${item.sent - 1}@example.com` } : {}),
+        ...(style === 0 ? { refs: ancestors.join(" ") } : style === 2 ? { refs: ancestors.slice(-2).join(" ") } : {}),
+      })).done;
+      expected.set(`<${id}>`, item.chain);
+      if (++item.sent >= item.length) open.splice(open.indexOf(item), 1);
+    }
+    const threadOfChain = new Map<number, unknown>();
+    let right = 0;
+    for (const row of msgs(f)) {
+      const header = String(row["message_id_header"]);
+      const chain = expected.get(header) ?? expected.get(`<${header}>`)!;
+      if (!threadOfChain.has(chain)) threadOfChain.set(chain, row["thread_id"]);
+      if (threadOfChain.get(chain) === row["thread_id"]) right += 1;
+    }
+    expect(new Set(threadOfChain.values()).size).toBe(CHAINS);
+    expect(right).toBe(expected.size);
+    process.stdout.write(`B10 chains=${CHAINS} messages=${expected.size} correct=${right}\n`);
+  }, 120_000);
+});

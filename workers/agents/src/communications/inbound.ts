@@ -13,7 +13,7 @@ import {
 } from "./core.js";
 import { dispatchCommunicationCommand } from "./routes.js";
 // D12b.8.1-3: pure modules built by lane L in workers/email/src (no worker-specific imports).
-import { botReplyAllowed, classifyAutoReply } from "../../../email/src/loop-guard.js";
+import { botReplyAllowed, classifyAutoReply, looksLikeMachineLoop } from "../../../email/src/loop-guard.js";
 import { CLOUDFLARE_AUTHSERV_ID, parseAuthenticationResults, senderVerified } from "../../../email/src/auth-results.js";
 import { stripQuotedText } from "../../../email/src/quote-strip.js";
 /** Returns false without consuming the stream when the address belongs to the legacy reply path. */
@@ -295,7 +295,13 @@ export async function receiveAssistantEmail(
   )
     .bind(identity.id, prior?.thread ?? id)
     .first<{ n: number }>();
-  const mayWake = !autoReply && botReplyAllowed(threadBotReplies?.n ?? 0);
+  const lastDay = await env.PLATFORM_DB.prepare(
+    "SELECT direction, created_at FROM assistant_communication_messages WHERE identity_id=? AND thread_id=? AND created_at>=datetime('now','-1 day') ORDER BY created_at DESC LIMIT 40"
+  )
+    .bind(identity.id, prior?.thread ?? id)
+    .all<{ direction: string; created_at: string }>();
+  const mayWake = !autoReply && botReplyAllowed(threadBotReplies?.n ?? 0)
+    && !looksLikeMachineLoop((lastDay.results ?? []).reverse().map((row) => ({ direction: row.direction, at: Date.parse(`${row.created_at.replace(" ", "T")}Z`) })));
   // Approved owner commands already start their own run. Ordinary inbound email uses the same
   // durable wake queue as messaging channels and is scoped to the Space or project assistant.
   if (!commandDispatched && mayWake && env.CHANNEL_SESSIONS) {

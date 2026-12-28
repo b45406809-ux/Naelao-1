@@ -67,3 +67,20 @@ export function botReplyHeaders(): Record<string, string> {
 export function botReplyAllowed(repliesInLastHour: number): boolean {
   return repliesInLastHour < MAX_BOT_REPLIES_PER_THREAD_PER_HOUR;
 }
+
+/** How soon after our reply an answer has to arrive to look like a machine's. */
+const INSTANT_ANSWER_MS = 60_000;
+
+/**
+ * A responder that sends none of the RFC 3834 headers still gives itself away: it answers within seconds, again and
+ * again. True once a third such answer arrives (spec B12: at most 3 messages back and forth in a thread).
+ * `times` are one thread's messages of the last day, oldest first, ending with the one that just arrived.
+ */
+export function looksLikeMachineLoop(times: Array<{ direction: string; at: number }>): boolean {
+  let instant = 0;
+  for (let index = 1; index < times.length; index += 1) {
+    const before = times[index - 1]!, now = times[index]!;
+    if (now.direction === "inbound" && before.direction === "outbound" && now.at - before.at <= INSTANT_ANSWER_MS) instant += 1;
+  }
+  return instant >= MAX_BOT_REPLIES_PER_THREAD_PER_HOUR;
+}
