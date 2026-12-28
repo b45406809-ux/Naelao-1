@@ -4,7 +4,14 @@
 **W6 started 2026-12-28** (owner goal: start and finish W6 — D11, D12, D12b, D13, D16 and D09.8.15). The ledger's
 "open" rows lag the code (earlier lane passes built many), so each leaf is checked against code and tests before any
 build. Pushed: 095a07bc4 (D11.8.9 ticket claim, D11.8.10 replay), e11def564 (D11.8.2). D11 checked: 8.2, 8.9, 8.11,
-8.12, 8.14 partial with reasons in the ledger; 8.15 (connector UI tests) open. Next: check D12, D12b, D13, D16.
+8.12, 8.14 partial with reasons in the ledger; 8.15 (connector UI tests) open.
+Also pushed: D12.8.4, 8.5 (Discord replies and slash commands), 8.7 (WhatsApp ids and delivery reports), 8.8, 8.9,
+8.12, D12b.8.2 and 8.4, D13.8.6 (D-024), D16.8.1-8.3 (a revoked machine's connection now closes). Not live-tested.
+Left to build: D11.8.15; D12.8.2 (ingress queue), 8.10 (sharding), 8.11 (website widget: anonymous visitors still get
+401; needs a visitor session that runs under the customer-chat tool limits, never a member's), 8.13 browser tests,
+8.14 benchmarks; D13.8.5 (voice fast path), 8.9; D16.8.9. Blocked: D13.8.7 (spend for the STT table), D16.8.8 (no
+named-computer screen and no daemon). Seen: the weekly "full test inventory" run has failed every week since at least
+2026-11-09 (connected agent-authorization and router-dependencies jobs); not from W6, not yet investigated.
 W5 closed 2026-12-28: 30/30 W5 leaves closed; D09.8.15 moved to W6 by the owner. Naelao mail stays on in staging for
 `mail-staging.naelao.com` (test inbox `digest@`, synthetic). Open findings, not leaves: all bots in a Space share one
 routine run slot. Fixed 2026-12-28 (568bebd00): a chat message refused by a plan limit now gets a saved usage-limit reply; checked on staging.
