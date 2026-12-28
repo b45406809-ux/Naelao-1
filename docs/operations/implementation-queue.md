@@ -12,6 +12,16 @@ streaming left). Left to build: D11.8.15; D12.8.2 (ingress queue), 8.10 (shardin
 8.14 B6, B8, B9; D13.8.5 (voice fast path), 8.9; D16.8.9. Blocked: D13.8.7 (spend for the STT table), D16.8.8 (no
 named-computer screen and no daemon). Seen: the weekly "full test inventory" run has failed every week since at least
 2026-11-09 (connected agent-authorization and router-dependencies jobs); not from W6, not yet investigated.
+W6 update 2026-12-28 (owner: connected computer screen and control now). D16.M12 (added to the spec) is built
+and pushed: `--allow-screen`/`--allow-control`, the grant's `screen`, the owner's viewer in the Computers panel, and
+`environment.screen`/`environment.screen_input` for bots (37542082f, cd197dd90). Real X11 capture, click and typing
+tested; the app flow tested on desktop and phone; not yet run on staging end to end, macOS and Windows untested.
+Ruling: every bot click or key press asks the person, in every approval mode — it is their own computer's mouse and
+keyboard — cost if wrong: tedious multi-step control, loosened by removing it from ALWAYS_ASKS.
+Blocked: publishing `@naelao/bridge` 0.2.0 (needed for the new flags) — the session's permission check refused the
+publish workflow; resume when the owner allows it or runs "Publish connector" in GitHub Actions.
+Blocked: staging long-job and bot screen checks — the OpenRouter key's $4.50 total limit is used up (2026-12-28);
+resume when the owner raises the limit. Next: D12.8.10 sharding for B9.
 W5 closed 2026-12-28: 30/30 W5 leaves closed; D09.8.15 moved to W6 by the owner. Naelao mail stays on in staging for
 `mail-staging.naelao.com` (test inbox `digest@`, synthetic). Open findings, not leaves: all bots in a Space share one
 routine run slot. Fixed 2026-12-28 (568bebd00): a chat message refused by a plan limit now gets a saved usage-limit reply; checked on staging.
