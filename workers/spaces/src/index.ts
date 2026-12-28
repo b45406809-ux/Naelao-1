@@ -4023,8 +4023,9 @@ app.post("/internal/extensions/runtime-work", async c => {
   if (body.tenantId !== tenantId || typeof body.spaceId !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(body.spaceId))
     return c.json({ error_code: "extension_runtime_work_request_invalid" }, 400);
   const stub = await spaceDoStub(c.env, body.spaceId, tenantId);
-  return stub.fetch(await upgradeInternalRequest(new Request("http://space-do/extension-runtime-work", { method: "POST",
-    headers: { "content-type": "application/json", "x-naelao-internal-token": c.req.header("x-naelao-internal-token") ?? "" }, body: bytes }), c.env.PLATFORM_SECRET));
+  // The caller's token is bound to this route's path (D14-07), so the request to the Space is signed anew.
+  return stub.fetch(await signInternalRequest(new Request("http://space-do/extension-runtime-work", { method: "POST",
+    headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId }, body: bytes }), c.env.PLATFORM_SECRET));
 });
 
 app.use("/spaces/:spaceId/shared-extension-installations/:instanceId", requireInternalHmac(c => c.env.PLATFORM_SECRET ?? ""));
