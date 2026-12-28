@@ -49,7 +49,8 @@ export interface QueueMessageLike {
   id: string;
   body: unknown;
   ack(): void;
-  retry(): void;
+  attempts?: number;
+  retry(options?: { delaySeconds: number }): void;
 }
 
 export interface ChannelSessionQueueDeps {
@@ -138,7 +139,9 @@ export async function handleChannelSessionQueue(
         `[channel-sessions] dispatch failed type=${message.body.type}${message.body.request_id ? ` request_id=${message.body.request_id}` : ""}`,
         error
       );
-      message.retry();
+      // A stored channel message waits longer each time (30 s, 2 min, 8 min), so a short outage does not use up its retries.
+      if (message.body.type === "channel_ingress") message.retry({ delaySeconds: 30 * 4 ** Math.min(2, (message.attempts ?? 1) - 1) });
+      else message.retry();
     }
   }
 }

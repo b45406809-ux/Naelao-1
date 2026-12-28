@@ -90,3 +90,13 @@ describe("channel session queue", () => {
     expect(logError).toHaveBeenCalledOnce();
   });
 });
+
+describe("channel ingress retries", () => {
+  it("waits longer before each retry of a stored channel message", async () => {
+    const delays: unknown[] = [];
+    const body = { type: "channel_ingress", channel: "slack", spaceId: "space-a", objectKey: "spaces/space-a/channel-ingress/slack/a.json" };
+    await handleChannelSessionQueue([1, 2, 3, 4].map(attempts => ({ id: `m${attempts}`, body, attempts, ack: () => {}, retry: (options?: unknown) => { delays.push(options); } })),
+      { process: async () => { throw new Error("agent-do unavailable"); }, logError: () => {} });
+    expect(delays).toEqual([30, 120, 480, 480].map(delaySeconds => ({ delaySeconds })));
+  });
+});
