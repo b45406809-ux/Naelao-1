@@ -24,6 +24,9 @@ Ruling: permanent receipts stay in their own tables behind `withReceipt` — mov
 24 h key store would let an old event run again — two shapes of the shared helper instead of one.
 Outside changes seen: c092f2b1e..66cc00bf1 ("Run by Agents" docs commits; no overlap with this work).
 
+- 2026-12-28: `593c1f32a` (ignore Python bytecode caches) merged into ecbe8a9bc. It does not touch the active plan.
+- Ruling: website chat ships with hard limits and no Turnstile — Turnstile keys are the owner's to create — cost if wrong: a script can send up to the daily limit of 200 messages per Space.
+- Voice (2026-12-28, public-project comparison): 4bb63023b streams speech and fixes the filler. Next levers, in order: stream the planner's tokens; end-of-turn by meaning (Smart Turn, BSD-2) instead of 650 ms silence, which needs somewhere to run it; resume after a false interruption.
 - 2026-12-28: `f7b6fc9be` (five Run by Agents use-case files under `content/`) merged into 54bf69474. It does not touch the active plan.
 
 
