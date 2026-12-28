@@ -148,6 +148,18 @@ app.get("/v1/realtime", async (c) => {
   return c.env.WS_GATEWAY.fetch(new Request(`http://ws-gateway/ws${new URL(c.req.url).search}`, { headers }));
 });
 
+// D16: the three routes a connected computer calls (@naelao/bridge). It has no user sign-in: a one-use enrollment
+// ticket, then proofs signed with the computer's own key, are checked by the Agents and Spaces workers. Registered up
+// here because the last one is a WebSocket.
+const forwardConnectedComputer = async (c: Context<{ Bindings: Env }>) => {
+  const headers = new Headers(c.req.raw.headers);
+  stripNaelaoRequestHeaders(headers);
+  return withTrace(c.env.AGENTS_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request(c.req.url, { method: c.req.method, headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
+};
+app.post("/tunnel/enroll", forwardConnectedComputer);
+app.post("/tunnel/authenticate", forwardConnectedComputer);
+app.get("/tunnel/:tenantId/:spaceId/:machineId/connect", forwardConnectedComputer);
+
 // Security audit follow-up: CORS_ALLOWLIST was one static platform-wide env var — fine for the
 // two fixed platform frontends (dashboard, portal) but can't scale to arbitrary Space
 // custom domains or even the platform's own {slug}.naelao.com subdomains (which were
