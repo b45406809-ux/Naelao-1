@@ -9326,6 +9326,8 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
   if (channel === "slack" && parsed["type"] === "url_verification") {
     return c.json({ challenge: parsed["challenge"] });
   }
+  // Discord checks the endpoint with a signed PING (D12.M1.1).
+  if (channel === "discord" && parsed["type"] === 1) return c.json({ type: 1 });
   let raw = channel === "slack" && parsed["event"] ? (parsed["event"] as Record<string, unknown>) : parsed;
   let inbound = activeAdapter.normalizeInbound(raw);
   if (!inbound) return c.json({ ok: true, skipped: "not_a_message" });
@@ -10003,6 +10005,8 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
   if (channel === "slack" && parsed["type"] === "url_verification") {
     return c.json({ challenge: parsed["challenge"] });
   }
+  // Discord checks the endpoint with a signed PING (D12.M1.1).
+  if (channel === "discord" && parsed["type"] === 1) return c.json({ type: 1 });
   // An installed extension connection is selected by the signed Slack workspace ID. If the
   // workspace is claimed by an extension but that installation is no longer valid, fail closed
   // rather than falling through to a legacy Space channel binding.
