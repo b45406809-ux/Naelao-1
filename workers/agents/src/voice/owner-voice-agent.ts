@@ -53,7 +53,32 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
   );
   private watcher: AbortController | null = null;
   private audioConnectionId: string | null = null;
+  private async *streamSpeech(text: string, signal?: AbortSignal): AsyncGenerator<ArrayBuffer> {
+    await this.mayStillSpeak();
+    let first = true;
+    for await (const chunk of this.speech().synthesizeStream(text, signal)) {
+      if (first) { await this.mayStillSpeak(); first = false; }
+      else if (!this.activeTicket) throw new Error("voice_access_revoked");
+      yield chunk;
+    }
+  }
+  private speech(): OpenRouterLiveTTS {
+    if (!this.audio || !this.activeProfile) throw new Error("voice_call_not_initialized");
+    return new OpenRouterLiveTTS({
+      audio: this.audio, model: this.activeProfile.speechModel, voice: this.activeProfile.speechVoice,
+      ...(this.activePreferences?.deliveryInstructions ? { instructions: this.activePreferences.deliveryInstructions } : {}),
+      priceUsdPerMillionCharacters: this.activeProfile.priceUsdPerMillionCharacters,
+      speed: this.activePreferences?.speed ?? 1, sampleRate: this.activeProfile.sampleRate,
+      requestId: () => crypto.randomUUID(),
+    });
+  }
+  private async mayStillSpeak(): Promise<void> {
+    if (!this.activeTicket || !(await this.allowed(this.activeTicket))) throw new Error("voice_access_revoked");
+    if (!(await this.loadPreferences(this.activeTicket))) throw new Error("voice_disabled_or_unavailable");
+  }
   tts = {
+    // The voice pipeline prefers this: audio is sent as the provider produces it, not after the whole sentence.
+    synthesizeStream: (text: string, signal?: AbortSignal): AsyncGenerator<ArrayBuffer> => this.streamSpeech(text, signal),
     synthesize: async (
       text: string,
       signal?: AbortSignal
@@ -62,13 +87,7 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
         throw new Error("voice_access_revoked");
       if (!(await this.loadPreferences(this.activeTicket))) throw new Error("voice_disabled_or_unavailable");
       if (!this.audio || !this.activeProfile) throw new Error("voice_call_not_initialized");
-      const audio = await new OpenRouterLiveTTS({
-        audio: this.audio, model: this.activeProfile.speechModel, voice: this.activeProfile.speechVoice,
-        ...(this.activePreferences?.deliveryInstructions ? { instructions: this.activePreferences.deliveryInstructions } : {}),
-        priceUsdPerMillionCharacters: this.activeProfile.priceUsdPerMillionCharacters,
-        speed: this.activePreferences?.speed ?? 1, sampleRate: this.activeProfile.sampleRate,
-        requestId: () => crypto.randomUUID(),
-      }).synthesize(text, signal);
+      const audio = await this.speech().synthesize(text, signal);
       if (!this.activeTicket || !(await this.allowed(this.activeTicket)))
         throw new Error("voice_access_revoked");
       if (!(await this.loadPreferences(this.activeTicket))) throw new Error("voice_disabled_or_unavailable");

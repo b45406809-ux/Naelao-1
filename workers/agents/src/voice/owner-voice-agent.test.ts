@@ -81,4 +81,11 @@ describe("live voice planner permission checks", () => {
     expect(abort.signal.aborted).toBe(true);
     expect(f.turn).not.toHaveBeenCalled();
   });
+  it("sends no streamed speech once the caller has lost access", async () => {
+    const f = setup();
+    f.allowed.mockResolvedValue(false);
+    const agent = f.agent as unknown as { activeTicket: unknown; streamSpeech(text: string): AsyncGenerator<ArrayBuffer> };
+    agent.activeTicket = ticket;
+    await expect(agent.streamSpeech("Hello there.").next()).rejects.toThrow("voice_access_revoked");
+  });
 });
