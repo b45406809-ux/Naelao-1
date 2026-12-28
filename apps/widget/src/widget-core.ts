@@ -27,7 +27,8 @@ export function renderEmptyHtml(): string {
 
 // The single transient row at the end of the log: the streaming reply, the typing dots, or the error. It is replaced
 // on each change; it sits in a live-off region so each token is not announced.
-export function renderTailHtml(state: { runStatus: "idle" | "loading" | "streaming"; streamingText: string; errorMsg: string }): string {
+export function renderTailHtml(state: { runStatus: "idle" | "loading" | "streaming"; streamingText: string; errorMsg: string; notice?: string }): string {
+  if (state.notice && !state.errorMsg && state.runStatus === "idle") return `<div class="notice-msg" role="status">${escapeHtml(state.notice)}</div>`;
   let html = "";
   if (state.runStatus === "streaming" && state.streamingText) {
     html += `<div class="msg-bot"><div class="bot-avatar">${SVG_BOT}</div><div class="bot-bubble streaming">${escapeHtml(state.streamingText)}</div></div>`;

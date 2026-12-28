@@ -67,6 +67,7 @@ const WIDGET_CSS = `
 .typing-dot:nth-child(3){animation-delay:.4s;}
 @keyframes bounce{0%,80%,100%{transform:scale(0)}40%{transform:scale(1)}}
 .error-msg { align-self:stretch; font-size:12px; color:#dc2626; background:#fef2f2; padding:6px 10px; border-radius:8px; border:1px solid #fecaca; }
+.notice-msg { align-self:center; font-size:12px; color:#6b7280; padding:4px 10px; text-align:center; }
 .empty { flex:1; display:flex; align-items:center; justify-content:center; color:#9ca3af; font-size:13px; text-align:center; padding:20px; }
 
 .input-area { flex-shrink:0; padding:10px 12px; border-top:1px solid #f3f4f6; display:flex; gap:8px; align-items:flex-end; }
@@ -88,6 +89,7 @@ class NaelaoChat extends HTMLElement {
   private messages: NaelaoChatMessage[] = [];
   private runStatus: RunStatus = "idle";
   private errorMsg = "";
+  private notice = "";
   private isOpen = false;
   private streamingText = "";
   private watcher: ReturnType<typeof setInterval> | null = null;
@@ -135,7 +137,8 @@ class NaelaoChat extends HTMLElement {
     const { added, replied, held } = await this.client.poll(new Set(this.messages.map((m) => m.id)));
     if (added.length) this.messages.push(...added);
     if (added.length || held) {
-      this.errorMsg = held && !replied ? "A person will reply to you here." : "";
+      this.errorMsg = "";
+      this.notice = held && !replied ? "A person will reply to you here." : "";
       this.renderMessages();
     }
     return replied || held;
@@ -216,7 +219,7 @@ class NaelaoChat extends HTMLElement {
 
   private renderMessages() {
     if (!this.msgList) return;
-    if (this.messages.length === 0 && this.runStatus === "idle") {
+    if (this.messages.length === 0 && this.runStatus === "idle" && !this.notice) {
       this.msgList.innerHTML = renderEmptyHtml();
       this.committedCount = 0;
       this.tailEl = null;
@@ -240,7 +243,7 @@ class NaelaoChat extends HTMLElement {
 
     this.tailEl?.remove();
     this.tailEl = null;
-    const tailHtml = renderTailHtml({ runStatus: this.runStatus, streamingText: this.streamingText, errorMsg: this.errorMsg });
+    const tailHtml = renderTailHtml({ runStatus: this.runStatus, streamingText: this.streamingText, errorMsg: this.errorMsg, notice: this.notice });
     if (tailHtml) {
       const holder = document.createElement("div");
       holder.className = "tail";
