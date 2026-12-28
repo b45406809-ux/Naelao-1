@@ -173,6 +173,7 @@ import { mediaModelsFromConfigJson } from "./shared/media-models.js";
 import { EMAIL_OCR_MAX_BYTES, EMAIL_OCR_MODEL, VIDEO_FRAME_ANALYSIS_MAX_FRAMES, EmailOcrError, extractEmailImageOcr, queryEmailImage, rasterImageDimensions, reserveEmailOcrAttempt, reserveEmailOcrAttempts } from "./channels/email-ocr.js";
 import { revokeExtensionProviderAccess } from "./channels/provider-revocation.js";
 import { auditBudgetCheck, type AuditGateEnv } from "./shared/audit-gate.js";
+import { refreshOnce, type StoredTokens } from "./connectors/oauth-refresh-lock.js";
 import { enqueueIngress, enqueuePlatformIngress, INGRESS_MARKER_HEADER, isIngressReplay, replayIngress } from "./channels/ingress-queue.js";
 import { handleChannelSessionQueue, type ChannelSessionQueueMessage, type ProviderEventReferenceQueueMessage } from "./channels/session-queue.js";
 import { stableChannelSessionId as createStableChannelSessionId } from "./channels/channel-session-id.js";
@@ -8817,6 +8818,18 @@ app.post("/internal/connectors/oauth/refresh", async (c) => {
   const body = await c.req.json<RefreshBody>().catch(() => ({ space_id: "", platform: "", refresh_token: "" } as RefreshBody));
   if (!body.space_id || !body.platform || !body.refresh_token) return c.json({ error_code: "bad_request" }, 400);
   if (!await isActiveTenantSpace(c.env, body.space_id, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
+  const tokensName = body.platform.startsWith("custom-oauth:")
+    ? (validTenantOAuthId(body.platform.slice(13)) ? tenantOAuthCredentialName(body.platform.slice(13), "tokens") : undefined)
+    : getConnector(body.platform)?.oauth?.credential_name;
+  const refresh = async () => refreshConnectorTokens(c, tenantId, body);
+  if (!tokensName) return refresh();
+  const spent = await crypto.subtle.digest("SHA-256", new TextEncoder().encode([tenantId, body.space_id, body.platform, body.refresh_token].join("\u0000")));
+  return refreshOnce({ db: c.env.PLATFORM_DB, key: Array.from(new Uint8Array(spent), byte => byte.toString(16).padStart(2, "0")).join(""), spending: body.refresh_token, refresh,
+    readStored: async () => JSON.parse(await resolveConnectorCredential(c.env, tenantId, body.space_id, tokensName) ?? "null") as StoredTokens | undefined });
+});
+
+async function refreshConnectorTokens(c: Context<{ Bindings: AgentsEnv }>, tenantId: string,
+  body: { space_id: string; platform: string; refresh_token: string }): Promise<Response> {
   if (body.platform.startsWith("custom-oauth:")) {
     const id = body.platform.slice("custom-oauth:".length);
     if (!validTenantOAuthId(id) || !body.refresh_token || !body.space_id) return c.json({ error_code: "bad_request" }, 400);
@@ -8867,7 +8880,7 @@ app.post("/internal/connectors/oauth/refresh", async (c) => {
   } catch (err) {
     return c.json({ error_code: "refresh_failed", message: (err as Error).message }, 502);
   }
-});
+}
 
 // POST /connectors/:platform/webhook/:spaceId — generic inbound webhook ingress (#3).
 // UNAUTHENTICATED: external platforms can't carry a JWT, so the HMAC signature IS the auth. The
