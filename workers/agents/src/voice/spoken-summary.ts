@@ -27,14 +27,23 @@ export function spokenReply(answer: string, asked = ""): string {
   return `${end > kept.length / 3 ? kept.slice(0, end + 1) : `${kept}.`} The rest is in your chat.`;
 }
 
-/** Say something short when the answer takes a while, so the call is not silent (spec D13.M3.1). */
-export async function withFiller<T>(work: Promise<T>, say: () => Promise<unknown>, afterMs = 1_500): Promise<T> {
-  let spoken: Promise<unknown> | undefined;
-  const timer = setTimeout(() => { spoken = say().catch(() => {}); }, afterMs);
-  try {
-    return await work;
-  } finally {
-    clearTimeout(timer);
-    await spoken;
-  }
+const SLOW = Symbol("slow");
+
+/**
+ * The reply handed to the voice pipeline (spec D13.M3.1). The pipeline speaks a stream sentence by sentence,
+ * so the first one is heard while the rest is still being synthesized. If the answer takes a while, a filler
+ * goes first in the same stream. It must not use `speak()`: that starts a new pipeline and cancels this turn.
+ */
+export async function spokenStream(work: Promise<string>, afterMs = 1_500): Promise<string | AsyncIterable<string>> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const first = await Promise.race([work, new Promise<typeof SLOW>((resolve) => { timer = setTimeout(() => resolve(SLOW), afterMs); })])
+    .finally(() => { if (timer !== null) clearTimeout(timer); });
+  // A single short sentence has nothing to split.
+  if (first !== SLOW && !/[.!?]\s/.test(first)) return first;
+  if (first !== SLOW) return (async function* () { yield first; })();
+  work.catch(() => {}); // Reported when the stream is read.
+  return (async function* () {
+    yield "Let me check that. ";
+    yield await work;
+  })();
 }

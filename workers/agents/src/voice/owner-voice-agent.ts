@@ -28,7 +28,7 @@ import {
 } from "../communications/phone-provider.js";
 import type { CommunicationIdentity } from "../communications/core.js";
 import type { AssistantPhoneBinding } from "../communications/phones.js";
-import { spokenReply, withFiller } from "./spoken-summary.js";
+import { spokenReply, spokenStream } from "./spoken-summary.js";
 
 const VoiceAgent = withVoice(Agent, {
   historyLimit: 2,
@@ -392,6 +392,15 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
       connection: Parameters<Agent<AgentsEnv>["onConnect"]>[0];
       signal: AbortSignal;
     }
+  ): Promise<string | AsyncIterable<string>> {
+    return spokenStream(this.answerTurn(transcript, context));
+  }
+  private async answerTurn(
+    transcript: string,
+    context: {
+      connection: Parameters<Agent<AgentsEnv>["onConnect"]>[0];
+      signal: AbortSignal;
+    }
   ): Promise<string> {
     this.watcher?.abort();
     const ticket = context.connection.state as OwnerVoiceTicket | null;
@@ -421,9 +430,7 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
       .bind(Date.now()+900000,ticket.tenantId,ticket.spaceId,ticket.projectId??"",ticket.userId,context.connection.id).run();
     let reply: string;
     try {
-      reply = await withFiller(this.turns.turn(ticket, transcript, context.signal), async () => {
-        if (!context.signal.aborted && this.audioConnectionId === context.connection.id) await this.speak(context.connection, "Let me check that.");
-      });
+      reply = await this.turns.turn(ticket, transcript, context.signal);
     } catch (error) {
       if (context.signal.aborted) throw error;
       reply =

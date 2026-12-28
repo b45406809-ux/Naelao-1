@@ -291,7 +291,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D13.8.2 | D13 | 5126 | Make backpressure and bad frames non-fatal; queue 3 utterances |  | closed | T0 |
 | D13.8.3 | D13 | 5127 | Adaptive VAD + configurable end-silence |  | partial | see lane O report |
 | D13.8.4 | D13 | 5128 | Streaming TTS playback and low-pass resampler |  | closed | T0 |
-| D13.8.5 | D13 | 5129 | Owner voice fast path |  | partial | Spoken answers are capped at about 60 words unless all of it is asked for (the chat keeps the full text), and a filler is spoken after 1.5 s (`spoken-summary.test.ts`). Left: streaming the planner sentence by sentence (the planner call is still one request) and a live call |
+| D13.8.5 | D13 | 5129 | Owner voice fast path |  | partial | Spoken answers are capped at about 60 words unless all of it is asked for (the chat keeps the full text), the reply is synthesized sentence by sentence, and after 1.5 s a filler goes first in the same stream (`spoken-summary.test.ts`). Left: streaming the planner's own tokens (the planner call is still one request) and a live call |
 | D13.8.6 | D13 | 5130 | Remove `/api/voice/transcribe` (D-023) and fix D-024 reconciliation |  | closed | No `/api/voice/transcribe` route exists (D-023 was a false positive); a timed-out first try is charged at its estimate with the fallback (D-024 fixed) |
 | D13.8.7 | D13 | 5131 | Unify STT default selection from B16 table; one constant |  | blocked | B16 STT table needs spend under the ledger gate |
 | D13.8.8 | D13 | 5132 | AI disclosure default + consent tests |  | partial | see lane O report |

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { spokenReply, withFiller } from "./spoken-summary.js";
+import { spokenReply, spokenStream } from "./spoken-summary.js";
 
 const long = Array.from({ length: 120 }, (_, i) => `Meeting ${i} is at noon.`).join(" ");
 
@@ -13,17 +13,26 @@ describe("spoken form of an answer (D13.M3.1)", () => {
     expect(spokenReply(long, "read me the whole list").split(" ").length).toBeGreaterThan(500);
     expect(spokenReply("## Today\n- **Call** [Sam](https://x.example/a)\n```js\n1\n```")).toBe("Today Call Sam (code is in your chat)");
   });
-  it("speaks a filler only when the answer is slow", async () => {
+  it("streams sentences, and puts a filler first only when the answer is slow", async () => {
     vi.useFakeTimers();
-    const say = vi.fn(async () => {});
-    const quick = withFiller(new Promise(r => setTimeout(() => r("a"), 1_000)), say);
+    const read = async (reply: string | AsyncIterable<string>) => {
+      if (typeof reply === "string") return [reply];
+      const parts: string[] = [];
+      for await (const part of reply) parts.push(part);
+      return parts;
+    };
+    const later = (text: string, ms: number) => new Promise<string>((resolve) => setTimeout(() => resolve(text), ms));
+    const quick = spokenStream(later("Done", 1_000));
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(await quick).toBe("a");
-    expect(say).not.toHaveBeenCalled();
-    const slow = withFiller(new Promise(r => setTimeout(() => r("b"), 4_000)), say);
-    await vi.advanceTimersByTimeAsync(4_000);
-    expect(await slow).toBe("b");
-    expect(say).toHaveBeenCalledTimes(1);
+    expect(await quick).toBe("Done");
+    const two = spokenStream(later("Two meetings. One at noon.", 100));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(typeof await two).not.toBe("string");
+    const slow = spokenStream(later("You are free.", 4_000));
+    await vi.advanceTimersByTimeAsync(1_500);
+    const parts = read(await slow);
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(await parts).toEqual(["Let me check that. ", "You are free."]);
     vi.useRealTimers();
   });
 });
