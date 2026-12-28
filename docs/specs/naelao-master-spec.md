@@ -133,6 +133,16 @@ promotion rules, template format, client billing and payouts. Product direction 
 Part 24 governs identity, membership and isolation; no implementation, schema, payment flow,
 deploy, flag, spend or change to Part 12 wave order is authorized by this addendum.
 
+#### Cold Outreach template (owner direction 2026-12-28)
+
+The [Cold Outreach template specification](naelao-cold-outreach-template-spec.md) records a D17 Project
+template for cold email with two modes: Starter (the bot sends from the user's connected mailboxes) and
+Scale (the user's own Instantly account), plus a reusable Connect button for template credentials. It
+also proposes a Managed mode, where Naelao resells the mailboxes so the user needs no outside account,
+with the controls that must exist first. Managed mode, prices, vendor, countries and Gmail use are open
+owner decisions. Product direction and proposals only: no implementation, purchase, vendor contract,
+outward message, flag, spend or change to Part 12 wave order is authorized by this addendum.
+
 #### Browser approval and delegated-worker resume (owner direction 2026-12-20)
 
 A delegated browser worker that needs a person's approval must put that approval where the person
