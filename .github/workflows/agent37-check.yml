@@ -1,0 +1,27 @@
+name: Agent37 check (staging)
+
+on:
+  push:
+    branches: [Mcbt5s-Backup-2]
+    paths:
+      - ".github/workflows/agent37-check.yml"
+      - "scripts/agent37-*.mjs"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Which Agent37 key is set, and does the account answer
+        env:
+          AGENT37_API_KEY: ${{ secrets.AGENT37_API_KEY }}
+          AGENT37_INSTANCE_KEY: ${{ secrets.AGENT37_INSTANCE_KEY }}
+          AGENT37_KEY: ${{ secrets.AGENT37_KEY }}
+          AGENT37_APIKEY: ${{ secrets.AGENT37_APIKEY }}
+          A37_API_KEY: ${{ secrets.A37_API_KEY }}
+          AGENT_37_API_KEY: ${{ secrets.AGENT_37_API_KEY }}
+        run: node scripts/agent37-probe.mjs
