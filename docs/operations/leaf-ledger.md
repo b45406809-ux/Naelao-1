@@ -252,7 +252,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | Leaf | Domain | Spec line | Title | Depends | Status | Note |
 |---|---|---:|---|---|---|---|
 | D11.8.1 | D11 | 4617 | Add failing T0 test proving E-1 (register + credential → bearer to arbitrary host) |  | closed |  |
-| D11.8.2 | D11 | 4618 | Fix E-1 |  | partial | see lane L report |
+| D11.8.2 | D11 | 4618 | Fix E-1 |  | partial | Owner/admin only for people; `mcp.register` now asks a person in every mode (`script-engine/mcp-register-asks.test.ts`). The approval is the pending state (no separate row); not yet checked on staging |
 | D11.8.3 | D11 | 4619 | Add `allowed_hosts_json` to `space_credentials` (migration) and enforce in `/plaintext` caller contexts and `/ |  | partial | see lane L report |
 | D11.8.4 | D11 | 4620 | Extract `McpHttpClient` (initialize, session, SSE, pagination, exact URL) into `workers/mcp-hub/src/mcp-client |  | closed |  |
 | D11.8.5 | D11 | 4621 | Session store |  | open |  |

@@ -396,7 +396,7 @@ export async function hitlGate(
   forcedReason?: string,
 ): Promise<GateOutcome> {
   // Publishing project content outside its project requires a person to approve the exact card.
-  if (!forcedReason && !["blackboard.publish", "blackboard.request", "blackboard.respond"].includes(actionName) && !alwaysGatedActions.has(actionName) && !isGated(actionName, gatedActions, mode)) return { verdict: "proceed" };
+  if (!forcedReason && !ALWAYS_ASKS.includes(actionName) && !alwaysGatedActions.has(actionName) && !isGated(actionName, gatedActions, mode)) return { verdict: "proceed" };
   if (!gateway) {
     notes.push(`HITL unavailable: '${actionName}' is gated and cannot run without an approval service`);
     return { verdict: "denied", reason: "approval service unavailable" };
@@ -979,7 +979,7 @@ export async function runScriptLoop(
    * be safe: on a resume the model is shown its completed steps, but showing is not preventing.
    */
   const classifyForRehearsal = (name: string): { mode: RehearsalMode; reason: RehearsalReason } => {
-    if (alwaysGatedActions.has(name) || ["blackboard.publish", "blackboard.request", "blackboard.respond"].includes(name))
+    if (alwaysGatedActions.has(name) || ALWAYS_ASKS.includes(name))
       return { mode: "asks_you", reason: "always_asks" };
     if (tools.isPlannerReadOnlyOperation?.(name)) return { mode: "alone", reason: "read_only" };
     return isGated(name, gatedActions, approvalMode) ? { mode: "asks_you", reason: "needs_approval" } : { mode: "alone", reason: "allowed" };
@@ -2267,6 +2267,10 @@ export function stableStringify(value: unknown): string {
   const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => compareCodePoints(a, b));
   return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(",")}}`;
 }
+
+/** These ask a person in every approval mode. `mcp.register` adds a new outside server to the Space,
+ *  so a bot never activates one on its own (D11.M1.1). */
+const ALWAYS_ASKS: readonly string[] = ["blackboard.publish", "blackboard.request", "blackboard.respond", "mcp.register"];
 
 export function approvalPolicyFingerprint(mode: ApprovalMode, actionNames: readonly string[], policyVersion?: string, alwaysGatedActions: readonly string[] = []): string {
   return stableStringify({ mode, actionNames: [...actionNames].sort(), alwaysGatedActions: [...alwaysGatedActions].sort(), ...(policyVersion ? { policyVersion } : {}) });
