@@ -445,6 +445,8 @@ workers_dev = false
 # wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
 # entirely, so repeat any plain var an environment needs.
 [env.staging.vars]
+# D12.M1.2: verified channel webhooks are acknowledged once stored and queued. Staging only.
+CHANNEL_INGRESS_QUEUE_ENABLED = "true"
 SCHEDULE_MINUTE_SWEEP = "true"
 INTERNAL_TOKEN_REPLAY = "log"
 INTERNAL_RECEIVER = "agents"

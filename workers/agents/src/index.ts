@@ -173,6 +173,7 @@ import { mediaModelsFromConfigJson } from "./shared/media-models.js";
 import { EMAIL_OCR_MAX_BYTES, EMAIL_OCR_MODEL, VIDEO_FRAME_ANALYSIS_MAX_FRAMES, EmailOcrError, extractEmailImageOcr, queryEmailImage, rasterImageDimensions, reserveEmailOcrAttempt, reserveEmailOcrAttempts } from "./channels/email-ocr.js";
 import { revokeExtensionProviderAccess } from "./channels/provider-revocation.js";
 import { auditBudgetCheck, type AuditGateEnv } from "./shared/audit-gate.js";
+import { enqueueIngress, INGRESS_MARKER_HEADER, isIngressReplay, replayIngress } from "./channels/ingress-queue.js";
 import { handleChannelSessionQueue, type ChannelSessionQueueMessage, type ProviderEventReferenceQueueMessage } from "./channels/session-queue.js";
 import { stableChannelSessionId as createStableChannelSessionId } from "./channels/channel-session-id.js";
 import { providerEventRuntimeAgentId } from "./channels/agentport-event-subscription.js";
@@ -511,6 +512,8 @@ export interface AgentsEnv extends Cloudflare.Env {
   /** MS-45: run managed sends through the shared execution pipeline (approval bound to the payload hash, outcome receipts). Default off. */
   MANAGED_EXECUTION_PIPELINE_ENABLED?: string;
   PROVIDER_EVENT_MODULE_ENABLED?: string;
+  /** D12.M1.2: acknowledge a verified channel webhook at once and handle it from the queue. */
+  CHANNEL_INGRESS_QUEUE_ENABLED?: string;
   WORKER_BRANCH_RETENTION_ENABLED?: string;
   /** MS-21: delete finished run logs older than 90 days. Default off. */
   RUN_LOG_RETENTION_ENABLED?: string;
@@ -3843,6 +3846,13 @@ async function hashAgentPortThreadRef(threadRef:string):Promise<string>{
 }
 
 async function dispatchChannelSessionMessage(env: AgentsEnv, message: ChannelSessionQueueMessage, queueMessageId: string): Promise<void> {
+  if (message.type === "channel_ingress") {
+    const waiting: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (work: Promise<unknown>) => { waiting.push(work); }, passThroughOnException: () => {} } as unknown as ExecutionContext;
+    await replayIngress(env, message, async (request) => app.fetch(request, env, ctx));
+    await Promise.allSettled(waiting);
+    return;
+  }
   const inbound = message.type === "inbound_channel";
   const providerEvent=message.type==="provider_event_reference";
   const spaceId = inbound ? message.space_id : message.spaceId;
@@ -10033,7 +10043,9 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
   const headers: Record<string, string> = {};
   c.req.raw.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
   const verdicts = await Promise.all(secrets.map(secret => adapter.verifySignature({ rawBody, headers, secret })));
-  const matchedSecret = secrets[verdicts.findIndex(Boolean)];
+  // Our own queue replays a webhook that was verified when it arrived; its signature may be too old by now.
+  const replay = await isIngressReplay(c.env.PLATFORM_SECRET, channel, spaceId, rawBody, headers[INGRESS_MARKER_HEADER]);
+  const matchedSecret = secrets[verdicts.findIndex(Boolean)] ?? (replay ? secrets[0] : undefined);
   if (matchedSecret === undefined) return c.json({ error_code: "invalid_signature" }, 401);
 
   let parsed: Record<string, unknown> = {};
@@ -10094,6 +10106,12 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
   ).bind(space.tenant_id, spaceId, channel).first<{ enabled: number; project_id: string | null; extension_instance_id: string | null; extension_script_sha256: string | null; member_routing_mode?: string }>();
   if (!installedSlackConnection && !slackWorkspaceHasExtensionConnections && (!link || link.enabled !== 1)) {
     return c.json({ ok: true, skipped: link ? "channel_disabled" : "channel_not_configured" });
+  }
+
+  if (!replay && c.env.CHANNEL_INGRESS_QUEUE_ENABLED === "true"
+    && await enqueueIngress(c.env, { channel, spaceId, headers, rawBody, requestId: c.get("requestId") })) {
+    if (channel === "discord" && parsed["type"] === 2) return c.json({ type: 4, data: { content: "Got it. The reply will follow here.", flags: 64 } });
+    return c.json({ ok: true, queued: true });
   }
 
   // Everything from here on is the route's side-effecting work. With PROVIDER_EVENT_MODULE_ENABLED a WhatsApp (Meta) message first goes through

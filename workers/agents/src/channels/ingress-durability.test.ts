@@ -66,3 +66,23 @@ describe("E-3 channel ingress must not acknowledge a message whose forward faile
     expect(res.status).toBeGreaterThanOrEqual(500);
   });
 });
+
+describe("D12.M1.2 with the ingress queue on", () => {
+  it("acknowledges a verified message once it is queued, even though the Agent DO is down", async () => {
+    const rawBody = JSON.stringify({ entry: [{ changes: [{ value: { messages: [{ from: "165", id: "wamid.q1", timestamp: String(Math.floor(Date.now() / 1000)), text: { body: "hello" } }] } }] }] });
+    const sent: unknown[] = [];
+    const env = Object.assign(makeEnv(), {
+      CHANNEL_INGRESS_QUEUE_ENABLED: "true",
+      SCRIPTS_R2: { put: async () => {} },
+      CHANNEL_SESSIONS: { send: async (message: unknown) => { sent.push(message); } },
+    });
+    const post = async (signature: string) => app.fetch(new Request(`https://agents.naelao.com/channels/whatsapp/inbound/${SPACE_ID}`, {
+      method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": signature }, body: rawBody,
+    }), env);
+    expect((await post("sha256=bad")).status).toBe(401);
+    expect(sent).toEqual([]);
+    const res = await post(`sha256=${await hmacSha256Hex("whatsapp-app-secret", rawBody)}`);
+    expect(res.status).toBe(200);
+    expect(sent).toMatchObject([{ type: "channel_ingress", channel: "whatsapp", spaceId: SPACE_ID }]);
+  });
+});

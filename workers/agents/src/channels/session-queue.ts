@@ -1,3 +1,5 @@
+import type { ChannelIngressQueueMessage } from "./ingress-queue.js";
+
 export interface SessionQueueMessage {
   type: "inbound_channel";
   channel_type: string;
@@ -40,7 +42,8 @@ export interface ProviderEventReferenceQueueMessage {
 export type ChannelSessionQueueMessage =
   | SessionQueueMessage
   | SpaceTriggerQueueMessage
-  | ProviderEventReferenceQueueMessage;
+  | ProviderEventReferenceQueueMessage
+  | ChannelIngressQueueMessage;
 
 export interface QueueMessageLike {
   id: string;
@@ -101,6 +104,11 @@ export function isChannelSessionQueueMessage(
       value.message.length > 0 &&
       value.message.length <= 10_000
     );
+  }
+  if (value.type === "channel_ingress") {
+    return typeof value.channel === "string" && /^[a-z]{1,20}$/.test(value.channel)
+      && typeof value.spaceId === "string" && /^[A-Za-z0-9_-]{1,160}$/.test(value.spaceId)
+      && typeof value.objectKey === "string" && value.objectKey.startsWith(`spaces/${value.spaceId}/channel-ingress/`);
   }
   if(value.type==="provider_event_reference")return !["body","content","text","html","attachments","raw"].some(key=>key in value)&&["tenantId","spaceId","agentId","connectionId","accountId","subscriptionId","eventId","deliveryId","serviceId","eventType","threadRef","dataRef"].every(key=>typeof value[key]==="string"&&(value[key] as string).length>0&&(value[key] as string).length<=1024)&&(value.projectId===undefined||(typeof value.projectId==="string"&&value.projectId.length<=160));
   return false;
