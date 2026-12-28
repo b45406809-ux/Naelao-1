@@ -102,9 +102,10 @@ Reading the table: `closed` means T0 tests seen failing, code wired into its rea
 ### 2026-12-28 — Queued / not started — D17: Cold Outreach template (owner: "add the two-mode template to the spec and queue")
 Commit: this documentation checkpoint. Evidence: documentation and vendor pages only; no connection tested.
 Source: [Cold Outreach template addendum](../specs/naelao-cold-outreach-template-spec.md). It does not change the active wave.
-Ruling: Managed (resold) mode is recorded as a proposal, not approved work — the owner asked whether it is possible and how to protect Naelao — cost if wrong: one spec edit.
-Blocked: Managed mode — resume when the owner answers section 6 and a vendor permits resale in writing.
-Next action when promoted: section 7 step 1, the reusable Connect button with model-free contract tests.
+Owner decisions (2026-12-28): Managed (resold) is the main version, target price $29 per month, US only at launch. Starter and Scale are options for advanced users.
+Ruling: US only covers both customers and recipients, and unknown recipient countries are refused — it is the stricter reading — cost if wrong: one allow-list change.
+Blocked: Managed launch — resume when a vendor permits resale in writing, the legal review is done and the owner answers section 6.
+Next action when promoted: section 7 step 2, do-not-contact, caps and approvals with synthetic recipients; every mode needs them and no vendor does.
 
 ### 2026-12-21 — D04.W5 / test infra — agents suite is green: mention cap drift and a 5 s timeout that was too tight (owner: "figure it out, we shouldn't be having these problems")
 Cause / gap: (1) `mention-dispatch-cap.test.ts` failed for two real reasons. The mention-run handler had its own `MAX_MENTION_DISPATCH = 4` (commit `1f20fdc84`, 2026-12-04) while the shared parser constant `MAX_GROUP_MENTION_DISPATCH` in `@naelao/agent-sdk` is 5 (D04.W5), so only four bots ran. After that, the non-group path started all runs with `Promise.all`, each minting its own token first, so runs reached `/agent/run` out of mention order (`a1,a2,a4,a5,a3`). (2) Seven other files (`blackboard-ranking-fixtures`, `just-bash-shell`, `WorkspaceCoordinatorDO.checkpoint-cleanup`, `code-exec-run-js`, `workspace-bridge`, `telnyx-extension-voice-runtime`, `DynamicSandboxDO`) timed out only in the full run: alone they pass in 7.8 s, with slowest tests 2.6-3.8 s, and the default 5 s limit failed them when ~480 files shared 4 cores. Tests that import the whole worker entry (`index.ts`) take 5-6 s on a cold import even alone.
