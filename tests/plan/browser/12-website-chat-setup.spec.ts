@@ -36,17 +36,22 @@ test("D12.8.13: website chat takes the site addresses and gives the code to past
     return route.fulfill({ json: { channel: "website", connected: true } });
   });
   await page.goto(`/p/${PRODUCT_SLUG}/projects/${project}/threads/${thread}`, { waitUntil: "domcontentloaded" });
-  if (testInfo.project.name === "mobile-chromium") {
-    await page.getByRole("button", { name: "Chat options" }).click();
+  // Phones and tablets get the phone layout, so follow whichever one is on screen.
+  const options = page.getByRole("button", { name: "Chat options" });
+  const addTab = page.getByRole("button", { name: /^Tabs ?: add one$/ });
+  await expect(options.or(addTab).first()).toBeVisible();
+  const compact = await options.isVisible();
+  if (compact) {
+    await options.click();
     await page.getByRole("button", { name: /^Channels/ }).click();
     await page.getByRole("button", { name: "Done", exact: true }).click();
   } else {
-    await page.getByRole("button", { name: /^Tabs ?: add one$/ }).click();
+    await addTab.click();
     await page.getByRole("dialog", { name: "Add a tab to the canvas" }).getByRole("button", { name: /^Channels/ }).click();
   }
 
-  // A desktop shows the tab as its own canvas card; a phone shows it where the chat was.
-  const panel = page.getByRole("region", { name: testInfo.project.name === "mobile-chromium" ? "Chat" : "Channels" }).first();
+  // A desktop shows the tab as its own canvas card; the phone layout shows it where the chat was.
+  const panel = page.getByRole("region", { name: compact ? "Chat" : "Channels" }).first();
   // Website chat sits with the other channel connectors, behind "+ Connect".
   await panel.getByRole("button", { name: "+ Connect" }).click();
   await panel.getByLabel("Your website addresses, one per line").fill("https://www.example.com");
