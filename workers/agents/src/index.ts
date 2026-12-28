@@ -82,6 +82,7 @@ import { claimProjectStewardRun, finishProjectStewardRun } from "./project-stewa
 import { enqueueExtensionJobOutbox, handleExtensionJobTick, type ExtensionJobEnvironment } from "./workflows/extension-jobs.js";
 import { rankProjectStewardReviews } from "../../spaces/src/project-steward.js";
 import { admitAutonomousWake } from "./autonomous-wake-admission.js";
+import { saveUsageLimitReply } from "./usage-limit-reply.js";
 import { replyInSharedProject, SHARED_REPLY_MODEL } from "./communications/shared-reply.js";
 import { projectReplySlot } from "./communications/project-reply-slot.js";
 import { REHEARSAL_PROMPT_MAX_CHARS, rehearsalBotName, summarizeRehearsal } from "./rehearsal.js";
@@ -2415,6 +2416,16 @@ async function resolveGroupGuestExecutionAuthority(
     return null;
   }
 }
+
+// A message refused by a plan limit still gets a reply in the chat.
+app.use("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c, next) => {
+  await next();
+  if (c.req.method !== "POST" || (c.res.status !== 402 && c.res.status !== 429)) return;
+  await saveUsageLimitReply(c.env, {
+    tenantId: c.req.header("x-naelao-tenant-id") ?? "", spaceId: c.req.param("spaceId") ?? "", sessionId: c.req.param("sessionId") ?? "",
+    body: await c.res.clone().json().catch(() => null),
+  });
+});
 
 app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   const { tenantId, userId, role: callerRole } = getCallerIdentity(c);
@@ -5903,6 +5914,9 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
     if (doResponse.ok) c.executionCtx.waitUntil(recordOpenRouterInferenceEvidence(c.env, {
       tenantId: body.tenantId, spaceId: body.spaceId, model: body.model, ...(body.userId ? { userId: body.userId } : {}), runId: body.taskId, rawResult,
     }).catch(() => {}));
+    if (!doResponse.ok) await saveUsageLimitReply(c.env, {
+      tenantId: body.tenantId, spaceId: body.spaceId, sessionId: body.sessionId, agentId: body.agentId, runId: body.taskId, body: result,
+    });
     // A failed run used to leave only its status in the logs.
     if (doResponse.status >= 500) console.error(JSON.stringify({ event: "agent_task_run_failed", taskId, status: doResponse.status, detail: JSON.stringify(result).slice(0, 300) }));
     return c.json(result, doResponse.status as 200 | 201 | 400 | 402 | 403 | 404 | 422 | 500 | 503);
