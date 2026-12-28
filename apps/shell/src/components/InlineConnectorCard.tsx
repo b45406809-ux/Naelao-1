@@ -15,11 +15,14 @@ export function InlineConnectorCard({
   connectorId,
   connectorName,
   session,
+  onContinue,
 }: {
   spaceId: string;
   connectorId: string;
   connectorName: string;
   session: SessionCredentials;
+  /** Set while this is the newest reply: asks the bot to finish what it could not do without the app. */
+  onContinue?: (() => void) | undefined;
 }) {
   const [connector, setConnector] = React.useState<ConnectorInfo | null>(null);
   const [connected, setConnected] = React.useState(false);
@@ -69,7 +72,15 @@ export function InlineConnectorCard({
     }
   }
 
-  if (connected) return null; // already connected between load and now — nothing to show
+  if (connected) {
+    // Also how a hosted sign-in ends: the page comes back with the app connected and the task still waiting.
+    return onContinue ? (
+      <div style={{ marginTop: 6, maxWidth: 400, display: "flex", alignItems: "center", gap: 10, fontSize: 12.5, color: "var(--text)" }}>
+        <span style={{ flex: 1 }}>{connectorName} is connected.</span>
+        <button type="button" className="btn btn-primary btn-sm" onClick={onContinue}>Carry on</button>
+      </div>
+    ) : null;
+  }
 
   return (
     <div

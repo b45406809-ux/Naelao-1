@@ -1800,6 +1800,9 @@ export function Chat({
   // A chat app's live updates were for that app; its reply marks are internal.
   const visibleMessages = messages.filter((m) => m.role !== "system" && m.role !== "tool" && !(m.metadata as { channel_update?: boolean } | undefined)?.channel_update)
     .map((m) => { const content = hideReplyMarks(m.content); return content === m.content ? m : { ...m, content }; });
+  const carryOnFor = (m: Message) => m.id === visibleMessages[visibleMessages.length - 1]?.id
+    ? () => void send(`${m.metadata?.connector_name ?? m.metadata?.connector_id} is connected now. Please carry on.`)
+    : undefined;
   const earlierButton = chatSessionId && messages.length >= MESSAGE_PAGE && historyStart !== chatSessionId ? (
     <button type="button" className="secondary" style={{ alignSelf: "center" }} disabled={loadingEarlier} onClick={async () => {
       const sid = chatSessionId, first = messages[0]!.id;
@@ -1956,7 +1959,7 @@ export function Chat({
       ))}
       {m.role !== "user" && m.metadata?.needs_connector && m.metadata.connector_id && (
         <LiveAttachment>
-          <InlineConnectorCard spaceId={spaceId} connectorId={m.metadata.connector_id} connectorName={m.metadata.connector_name ?? m.metadata.connector_id} session={session} />
+          <InlineConnectorCard spaceId={spaceId} connectorId={m.metadata.connector_id} connectorName={m.metadata.connector_name ?? m.metadata.connector_id} session={session} onContinue={carryOnFor(m)} />
         </LiveAttachment>
       )}
       {m.metadata?.consulted_threads?.map((c) => (
@@ -2573,6 +2576,7 @@ export function Chat({
                       connectorId={m.metadata.connector_id}
                       connectorName={m.metadata.connector_name ?? m.metadata.connector_id}
                       session={session}
+                      onContinue={carryOnFor(m)}
                     />
                   )}
                   {/* item 79: where the assistant delegated to a project agent on the user's
