@@ -1,5 +1,13 @@
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
+W5 update 2026-12-28 (owner): D09.8.15 moves to W6 with calling; D20.8.4 closed; D18.8.7 code is done and waits for
+a real delivery. Resume condition: the owner adds `mail-staging.naelao.com` with a `digest@` rule to the Worker
+`naelao-email-staging`; then turn Naelao mail on for staging, create that inbox, verify a synthetic member with it,
+turn on the emailed digest and check the headers and unsubscribe link.
+Ruling: permanent receipts stay in their own tables behind `withReceipt` — moving money and carrier receipts to the
+24 h key store would let an old event run again — two shapes of the shared helper instead of one.
+Outside changes seen: c092f2b1e..66cc00bf1 ("Run by Agents" docs commits; no overlap with this work).
+
 
 **W3 owner decisions (2026-12-26, 28/32):** Staging only; production rollout is not authorized ("No production y3t just staging"). Business connections use Composio: built and on staging (Apps page lists the catalogue; each Project connects its own apps); a live action on a connected account waits for the owner to connect one. Per-Project browser logins and containers (rest of P24.09b) move to a later wave. Ruling: place them with W6 Reach, next to D16 computers — the spec names no later wave for them — cost if wrong: one ledger move.
 
