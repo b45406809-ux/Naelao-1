@@ -281,7 +281,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D12.8.13 | D12 | 4826 | Split `ChannelConnect.tsx` per channel and add Playwright tests. |  | open |  |
 | D12.8.14 | D12 | 4827 | Run B6–B9, record in `docs/quality/` results. |  | open |  |
 | D12b.8.1 | D12b | 4923 | T0 header-matrix tests for loop guard; implement guard in the agents email→chat path |  | closed | email to chat path |
-| D12b.8.2 | D12b | 4924 | Parse Authentication-Results; store verdicts; expose `sender_verified` to the bot prompt envelope |  | partial | no authserv-id allowlist |
+| D12b.8.2 | D12b | 4924 | Parse Authentication-Results; store verdicts; expose `sender_verified` to the bot prompt envelope |  | closed | Verdicts only from `mx.cloudflare.net` (name taken from real staging mail), stored by Naelao Email with `sender_verified`, shown in the bot prompt envelope on the agents path. Not yet rechecked with new mail on staging |
 | D12b.8.3 | D12b | 4925 | Quote stripping module + B11 |  | closed | email to chat path |
 | D12b.8.4 | D12b | 4926 | Unify inbound parsing on `workers/email/src/inbound.ts`; delete `channels/cloudflare-email.ts` parser after ca | callers move. Accept | partial | module built; agents wiring pending |
 | D12b.8.5 | D12b | 4927 | `EmailProvider` interface over Naelao Email and AgentMail |  | open |  |

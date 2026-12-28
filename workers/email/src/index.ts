@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { senderVerified, type AuthVerdicts } from "./auth-results.js";
 import { verifyInternalRequest } from "@naelao/http";
 import { handleInbound } from "./inbound.js";
 import { parseFields, performSend } from "./send.js";
@@ -344,8 +345,8 @@ function pageParams(c: AppContext) {
 const badPage = (c: AppContext) => c.json({ error_code: "invalid_request", message: "Invalid limit (1-100) or cursor." }, 400);
 const parseJson = <T>(s: string | null, fallback: T): T => { try { return s ? JSON.parse(s) as T : fallback; } catch { return fallback; } };
 
-interface MsgRow { id: string; inbox_id: string; thread_id: string | null; direction: string; message_id_header: string | null; in_reply_to: string | null; references_json: string | null; from_address: string | null; from_name: string | null; to_json: string | null; cc_json: string | null; subject: string | null; size_bytes: number; state: string; error_code: string | null; received_at: string; text_body?: string | null; html_body?: string | null }
-const MSG_COLS = "id,inbox_id,thread_id,direction,message_id_header,in_reply_to,references_json,from_address,from_name,to_json,cc_json,subject,size_bytes,state,error_code,received_at";
+interface MsgRow { id: string; inbox_id: string; thread_id: string | null; direction: string; message_id_header: string | null; in_reply_to: string | null; references_json: string | null; from_address: string | null; from_name: string | null; to_json: string | null; cc_json: string | null; subject: string | null; size_bytes: number; state: string; error_code: string | null; received_at: string; text_body?: string | null; html_body?: string | null; sender_auth_json?: string | null }
+const MSG_COLS = "id,inbox_id,thread_id,direction,message_id_header,in_reply_to,references_json,from_address,from_name,to_json,cc_json,subject,size_bytes,state,error_code,received_at,sender_auth_json";
 function messageJson(r: MsgRow, attachments?: unknown[]) {
   const out: Record<string, unknown> = {
     id: r.id, inbox_id: r.inbox_id, thread_id: r.thread_id, direction: r.direction, message_id: r.message_id_header, in_reply_to: r.in_reply_to,
@@ -354,6 +355,9 @@ function messageJson(r: MsgRow, attachments?: unknown[]) {
   };
   if (r.text_body !== undefined) out.text = r.text_body ?? "";
   if (r.html_body !== undefined) { out.html = r.html_body ?? ""; out.html_untrusted = true; }
+  // D12b.M1.2: only mail this worker received carries verdicts; a DMARC pass is the verified signal.
+  const auth = parseJson<AuthVerdicts | null>(r.sender_auth_json ?? null, null);
+  if (auth) { out.sender_auth = auth; out.sender_verified = senderVerified(auth); }
   if (attachments) out.attachments = attachments;
   return out;
 }

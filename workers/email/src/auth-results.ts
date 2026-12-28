@@ -12,6 +12,9 @@ export interface AuthVerdicts {
   dmarc: AuthResult;
 }
 
+/** The receiver's name on the header Cloudflare Email Routing adds (seen on staging mail, 2026-12-28). */
+export const CLOUDFLARE_AUTHSERV_ID = "mx.cloudflare.net";
+
 export interface MailHeaderLike {
   key: string;
   value: string;

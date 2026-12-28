@@ -13,6 +13,7 @@ function fixture() {
   db.exec("CREATE TABLE orgs(id TEXT PRIMARY KEY)");
   db.exec(mig("0294_naelao_email_core.sql"));
   db.exec(mig("0295_naelao_email_inbound.sql"));
+  db.exec(mig("0350_email_sender_auth.sql"));
   const stmt = (sql: string, values: unknown[]) => ({
     sql,
     first: async <T>() => db.prepare(sql).get(...(values as never[])) as T | undefined,
@@ -101,6 +102,14 @@ describe("Naelao Email inbound (MS-32)", () => {
     const ev = f.db.prepare("SELECT * FROM nemail_events").all() as Array<Record<string, unknown>>;
     expect(ev).toHaveLength(1);
     expect(ev[0]).toMatchObject({ event_type: "email.message.received", nemail_tenant_id: "t1", inbox_id: inboxId, message_id: m!.id, dispatched_at: null });
+  });
+
+  it("keeps the receiver's own sender verdicts and ignores a copy the sender wrote (D12b.M1.2)", async () => {
+    const f = fixture(), { key } = await seed(f, "t1", "bot@mail.naelao.test");
+    const raw = "Authentication-Results: mx.cloudflare.net; dkim=fail; dmarc=fail; spf=fail\r\nAuthentication-Results: mx.cloudflare.net; dmarc=pass\r\n" + mime({});
+    await deliver(f, raw).done;
+    const listed = await (await get(f, key, `/v1/inboxes/inb_t1/messages`)).json() as { data: Array<Record<string, unknown>> };
+    expect(listed.data[0]).toMatchObject({ sender_verified: false, sender_auth: { dkim: "fail", dmarc: "fail", spf: "fail" } });
   });
 
   it("duplicate delivery (same Message-ID, or same raw when no Message-ID) is stored once", async () => {

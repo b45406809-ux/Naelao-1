@@ -61,7 +61,7 @@ describe("D12b email inbound wiring", () => {
     const f = fixture();
     const identity = await ensureIdentity(f.env, scope);
     await receiveAssistantEmail(mail(identity.email_address!, {
-      headers: { "Authentication-Results": "mx.example.com; spf=pass smtp.mailfrom=example.com; dkim=pass; dmarc=pass header.from=example.com" },
+      headers: { "Authentication-Results": "mx.cloudflare.net; spf=pass smtp.mailfrom=example.com; dkim=pass; dmarc=pass header.from=example.com" },
     }), f.env);
     expect(f.env.CHANNEL_SESSIONS?.send).toHaveBeenCalledWith(expect.objectContaining({
       metadata: expect.objectContaining({ senderVerified: true, trustLevel: "unverified" }),
@@ -72,6 +72,17 @@ describe("D12b email inbound wiring", () => {
     const f = fixture();
     const identity = await ensureIdentity(f.env, scope);
     await receiveAssistantEmail(mail(identity.email_address!), f.env);
+    expect(f.env.CHANNEL_SESSIONS?.send).toHaveBeenCalledWith(expect.objectContaining({
+      metadata: expect.objectContaining({ senderVerified: false }),
+    }));
+  });
+
+  it("does not believe a verdict signed with another server's name", async () => {
+    const f = fixture();
+    const identity = await ensureIdentity(f.env, scope);
+    await receiveAssistantEmail(mail(identity.email_address!, {
+      headers: { "Authentication-Results": "mx.attacker.example; dmarc=pass header.from=example.com" },
+    }), f.env);
     expect(f.env.CHANNEL_SESSIONS?.send).toHaveBeenCalledWith(expect.objectContaining({
       metadata: expect.objectContaining({ senderVerified: false }),
     }));
