@@ -349,6 +349,8 @@ export class HITLApprovalDO extends DurableObject {
       // An app-tool call is finished by the app's result, never by an approval click.
       const kindRow = this.ctx.storage.sql.exec(`SELECT kind FROM approvals WHERE id = ?`, approveMatch[1]).toArray() as unknown as Array<{ kind: string }>;
       if (kindRow[0]?.kind === "app_tool") return Response.json({ error: "app_tool_needs_result" }, { status: 400 });
+      // "Approved" is no answer: the waiting run would fail with a question it thinks could not be asked.
+      if (kindRow[0]?.kind === "question") return Response.json({ error: "question_needs_answer" }, { status: 400 });
       return this.resolveApproval(approveMatch[1], "approved", null);
     }
 

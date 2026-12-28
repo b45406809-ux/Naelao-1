@@ -76,7 +76,7 @@ try {
       const approved = new Set();
       for (let i = 0; i < 60 && ["running", "queued", "pending", "awaiting_approval", undefined].includes(state.status); i += 1) {
         await wait(5000);
-        const waiting = (await call("GET", `/v1/spaces/${space}/sessions/inbox/approvals`)).approvals?.filter((a) => a.status === "pending" && !approved.has(a.id)) ?? [];
+        const waiting = (await call("GET", `/v1/spaces/${space}/sessions/inbox/approvals`)).approvals?.filter((a) => a.status === "pending" && a.kind !== "question" && !approved.has(a.id)) ?? [];
         for (const one of waiting) {
           await call("PUT", `/v1/spaces/${space}/sessions/inbox/approvals/${one.id}/approve`);
           approved.add(one.id);

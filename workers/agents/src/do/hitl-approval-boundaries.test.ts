@@ -123,6 +123,7 @@ describe("HITLApprovalDO request boundaries", () => {
     const instance = createApprovalDO();
     const created = await call(instance, "/requests", "POST", request("s", { kind: "question", question: "Continue?", ttl_ms: 1000 }));
     const id = created.json.approval_id as string;
+    expect((await call(instance, `/requests/${id}/approve`, "PUT")).json.error).toBe("question_needs_answer");
     expect((await call(instance, `/requests/${id}/reject`, "PUT", null)).response.status).toBe(400);
     expect((await call(instance, `/requests/${id}/consume`, "POST", null)).json.reason).toBe("bad_request");
     vi.advanceTimersByTime(1000);
