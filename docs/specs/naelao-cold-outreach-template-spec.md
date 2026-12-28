@@ -1,0 +1,118 @@
+# Naelao Cold Outreach template
+
+**Product direction recorded 2026-12-28 (owner).** A Project template that lets a person run cold
+email without learning domains, DNS, mailboxes, warmup or a sending tool, at a low price. The owner's
+comparison is Whop Ads: the seller never opens a Meta ad account because Whop owns it.
+
+This is product direction and design proposal, not an implementation or release authorization. The
+[master spec](naelao-master-spec.md) governs wave order, security, spend, testing and deployment. No
+leaf is closed, reordered or started here, and no price, vendor contract, purchase, flag or outward
+message is approved.
+
+**Owner direction** marks the owner's decision. **Proposal** still needs the owner's review. Vendor
+prices and terms were read on 2026-12-28 from the linked pages; recheck them before any commitment.
+
+## 1. Goal and modes
+
+**Owner direction.** One template, "Cold Outreach", with two modes:
+
+| Mode | Who sends | What the user connects | Status |
+| --- | --- | --- | --- |
+| Starter | The Naelao bot, a few emails a day on a schedule | Their own business mailboxes, by OAuth | Approved for the spec |
+| Scale | Instantly, through its MCP server | Their own Instantly account, by API key | Approved for the spec |
+
+**Owner direction.** It must be easy for people who do not understand email infrastructure, and cheap.
+Neither mode fully meets that: both ask the user to hold accounts elsewhere.
+
+**Proposal.** Add a third mode, **Managed**, and make it the default once its gates in section 6 pass.
+Naelao holds the vendor account, sets up domains and mailboxes, and charges one price on the Naelao
+bill. The user answers questions about the offer and customer and approves the campaign.
+
+## 2. What the template installs
+
+- An outreach bot with instructions for audience, copy, campaign launch and reply sorting.
+- Setup questions: offer, target customer, sender name, postal address, daily limit, countries.
+- A schedule that checks replies. It stops the sequence for anyone who replies or opts out.
+- Approval before each purchase and before each campaign starts. The approval shows the audience size,
+  the copy, the daily limit and the cost.
+- Do-not-contact and opt-out handling, on in every mode. The template cannot turn it off.
+
+## 3. Connect button (reusable by every template)
+
+Today a template lists `requiredCredentials` as a name, description and required flag only. Setup
+fields refuse secret wording by design, so a key cannot be collected there.
+
+**Proposal.** A template requirement names a provider and a connection method, and activation shows a
+"Connect <provider>" button:
+
+1. OAuth where the provider supports it for this use; otherwise a secure key form with a link to the
+   provider's key page.
+2. Naelao makes one read-only call to check the connection before showing "Connected".
+3. The key goes to the existing credential vault, never to setup fields, chat, logs or model context.
+4. The template stays inactive, with a plain reason, until its required connections work.
+
+[Instantly documents API-key login only](https://developer.instantly.ai/mcp/authentication) for its MCP
+server; no OAuth for outside apps was found.
+
+## 4. Can Naelao resell?
+
+| Vendor | Resale position found | Cost found |
+| --- | --- | --- |
+| Instantly | [Terms](https://instantly.ai/terms) forbid resale. Clause 4.11 allows agencies serving their own clients, but not resale as a standalone product outside its white-label features. Serving clients through an API integration without disclosing them on request needs a signed agreement. | [$47/month](https://instantly.ai/pricing.md) Growth |
+| Smartlead | [Its FAQ says yes](https://www.smartlead.ai/faq/agencies-and-white-label), with white-label from Pro. Full terms not reviewed. | [$94/month Pro plus $29/month per client](https://www.smartlead.ai/pricing.md). Base ($39) has no API. |
+| Infraforge | [Has a reseller program](https://www.infraforge.ai/whitelabel): white-label, 20% revenue share. Customers pay through its white-label site. | [About $4/month per mailbox, 10 minimum, domains $14/year](https://www.infraforge.ai/pricing) |
+| Zapmail | Has an API and MCP server. Resale terms not found; ask in writing. | [$39/month for 10 mailboxes, $99 for 30](https://zapmail.ai/pricing), before discounts |
+
+**Consequence.** Instantly stays bring-your-own (Scale). Smartlead resale costs at least $29 per
+customer before mailboxes, so it cannot be the cheap option. The cheap Managed design is wholesale
+mailboxes from a vendor that agrees in writing, with the Naelao bot doing the sending as in Starter.
+
+**Illustrative cost, not an approved price.** Three mailboxes at $3.30 to $4.50 plus one domain at about
+$1.20/month is about $11 to $15 per customer per month. At 12 cold emails per mailbox per weekday that is
+about 790 emails a month. Not included: model usage, card fees, lead data, continuing warmup, refunds,
+abuse losses and the vendor's minimum plan.
+
+## 5. Protecting Naelao (Managed mode)
+
+**Proposal.** Each control is required before the first outside customer.
+
+| Risk | Control |
+| --- | --- |
+| Complaints damage Naelao's own mail | Never send cold email from a Naelao domain, the Naelao Email worker or its Cloudflare account. Each customer gets separate domains and mailboxes, never shared or reassigned. |
+| One customer harms the rest | Separate vendor workspaces where offered, and at least two mailbox vendors before scale so one ban does not stop everyone. |
+| Spammers and scammers sign up | Paid plan and verified card, verified business identity and website, no free trial of sending, blocked categories, and manual review of early campaigns. |
+| Volume abuse | Hard limits in code, which the bot, user and template cannot raise: a per-mailbox daily cap, a slow ramp for new mailboxes and a per-Space cap. |
+| Bad lists | Verify addresses before sending and refuse lists above a set failure rate. |
+| Spam complaints and bounces | Automatic pause per mailbox, then per Space. Google says to [stay below 0.10% and never reach 0.30%](https://support.google.com/a/answer/81126) spam rate. Low volumes may not show in Postmaster Tools, so bounces and opt-outs also count. |
+| Legal claims | The customer is the named sender, with a real postal address and working opt-out in every email. Acceptable-use terms, customer indemnity and a country allow-list. Naelao may still share liability, so a lawyer reviews this first. |
+| Repeat contact after opt-out | A do-not-contact list checked immediately before every send, kept after campaign deletion subject to privacy review. |
+| Unpaid vendor bills | Prepay. Buy domains only after payment settles. A spend cap per customer and a platform-wide cap. |
+| A bot is tricked by a reply | Replies are untrusted content. They cannot change limits, recipients or approvals, or trigger purchases. |
+| An incident | One switch stops all Managed sending. Every send, approval, purchase and pause is audited. |
+
+Limits are enforced where the send happens, not by bot instructions.
+
+## 6. Open questions (owner decisions; do not invent answers)
+
+1. Is Managed approved, and does it become the default?
+2. Price, included volume and refund rules.
+3. Which vendor, after written permission to resell? No contract or purchase is approved here.
+4. Launch countries. Rules differ, and several require consent first.
+5. Who pays for legal review of the terms, and when?
+6. Does the customer keep the domains when they leave? Proposal: yes, by transfer.
+7. **Gmail policy.** [Gmail's policy](https://www.google.com/gmail/about/policy/) prohibits unsolicited
+   commercial mail. Starter must refuse personal Gmail accounts and a customer's main company domain.
+   Decide whether Starter accepts Google mailboxes at all, or only providers that allow this use. The
+   connector's own terms must also allow it.
+
+## 7. Suggested order and acceptance
+
+1. Connect button and connection check, with model-free contract tests.
+2. The template with do-not-contact, caps and approvals; synthetic recipients only.
+3. Starter: a scheduled sequence against a fake mailbox stops on reply, opt-out, bounce or cap.
+4. Scale: the Instantly connection, tested with a fake server and then an owner-supplied trial key.
+5. Managed: only after section 6 is answered, vendor permission is in writing and every section 5
+   control has a failing-first test.
+
+Sending to a real person, buying a domain or mailbox, signing with a vendor and production rollout each
+need separate owner authorization.
