@@ -6280,7 +6280,8 @@ const installChannelExtension = async (c: Context<{Bindings:Env}>) => {
     if (channels.some(channel => channel.attachmentAccess !== undefined) && body.attachmentAccessApproved !== true) {
       return c.json({ error_code: "channel_attachment_access_approval_required" }, 409);
     }
-    const supportedProviders = new Set(["whatsapp", "telegram", "slack", "discord", "email", "phone"]);
+    // "website" is Naelao's own chat button (D12.M8): there is no provider account to connect.
+    const supportedProviders = new Set(["whatsapp", "telegram", "slack", "discord", "email", "phone", "website"]);
     if (!bundle || !channels.length || channels.length > 8
       || bundle.primitives.some(primitive => primitive.kind !== "channel")
       || (bundle.workerRoles?.length ?? 0) > 0
@@ -6288,13 +6289,14 @@ const installChannelExtension = async (c: Context<{Bindings:Env}>) => {
       || manifest.capabilityRequirements.length !== 1 || manifest.capabilityRequirements[0] !== "channel.invoke"
       || manifest.gadgets.length > 0 || manifest.daemons.length > 0 || manifest.commands.length > 0
       || (manifest.containers?.length ?? 0) > 0
-      || channels.some(channel => !supportedProviders.has(channel.provider) || !channel.connectionId || (!projectId && channel.provider !== "phone"))
-      || (bundle.connections ?? []).some(connection => !supportedProviders.has(connection.provider))) {
+      || channels.some(channel => !supportedProviders.has(channel.provider) || (channel.provider === "website" ? !!channel.connectionId : !channel.connectionId) || (!projectId && channel.provider !== "phone"))
+      || (bundle.connections ?? []).some(connection => !supportedProviders.has(connection.provider) || connection.provider === "website")) {
       throw new Error("channel_package_must_be_restricted_and_have_host_connections");
     }
     const requiredConnections = new Set((bundle.connections ?? []).filter(connection => connection.required).map(connection => connection.id));
-    const usedConnections = new Set(channels.map(channel => channel.connectionId!));
-    if (channels.some(channel => !requiredConnections.has(channel.connectionId!))
+    const connected = channels.filter(channel => channel.provider !== "website");
+    const usedConnections = new Set(connected.map(channel => channel.connectionId!));
+    if (connected.some(channel => !requiredConnections.has(channel.connectionId!))
       || (bundle.connections ?? []).some(connection => !usedConnections.has(connection.id))) throw new Error("channel_connection_requirement_missing");
   } catch (error) {
     return c.json({ error_code: "channel_manifest_invalid", message: error instanceof Error ? error.message : "invalid_manifest" }, 400);

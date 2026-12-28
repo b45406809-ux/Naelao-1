@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { mintInternalToken } from "@naelao/http";
 import { describe, expect, it, vi } from "vitest";
 import spacesWorker from "../index.js";
@@ -168,6 +169,16 @@ describe("project channel-only extension install route", () => {
     expect((await post(h.env,"owner",packageManifest(),{scope:"SPACE_SHARED"},"https://spaces.test/spaces/space-a/channel-extensions")).status).toBe(400);
     expect((await post(h.env,"owner",packageManifest(),{scope:"PROJECT_BOUND"},"https://spaces.test/spaces/space-a/channel-extensions")).status).toBe(400);
     expect((await post(h.env,"member",packageManifest(),{scope:"SPACE_SHARED"},"https://spaces.test/spaces/space-a/channel-extensions")).status).toBe(403);
+  });
+
+  it("installs the website chat handler, which has no provider account (D12.M8)", async () => {
+    const h = setup("owner");
+    const manifest = JSON.parse(readFileSync(new URL("../../../../packages/agent-sdk/examples/customer-service-website/manifest.json", import.meta.url), "utf8"));
+    expect((await post(h.env, "owner", manifest)).status).toBe(201);
+    const whatsapp = packageManifest();
+    delete (whatsapp.bundle.primitives[0] as { connectionId?: string }).connectionId;
+    whatsapp.bundle.connections = [];
+    expect((await post(h.env, "owner", whatsapp)).status).toBe(400);
   });
 
   it("installs only channel primitives with server-derived identity and the channel-only grant", async () => {
