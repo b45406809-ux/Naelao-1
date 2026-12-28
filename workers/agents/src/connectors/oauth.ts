@@ -258,11 +258,15 @@ export async function issueOAuthTicket(kv: KVNamespace, data: OAuthTicket): Prom
   return ticket;
 }
 
-/** Single-use: reads and immediately deletes the ticket, so a replayed callback URL (e.g. from
- *  browser history or a proxy log) can never redeem the same ticket twice. */
-export async function consumeOAuthTicket(kv: KVNamespace, ticket: string): Promise<OAuthTicket | null> {
+/** Single-use, atomically (D11.M4.1): two callbacks can both read the ticket from KV, so the first
+ *  INSERT in D1 decides which one redeems it. Only a hash of the ticket is stored. */
+export async function consumeOAuthTicket(kv: KVNamespace, ticket: string, db: D1Database): Promise<OAuthTicket | null> {
   const raw = await kv.get(oauthTicketKey(ticket));
   if (!raw) return null;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ticket));
+  const claim = await db.prepare("INSERT OR IGNORE INTO processed_webhook_events (provider, event_id, event_type) VALUES ('connector_oauth_state', ?, 'consume')")
+    .bind(Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")).run();
+  if ((claim.meta?.changes ?? 0) === 0) return null;
   await kv.delete(oauthTicketKey(ticket));
   try {
     return JSON.parse(raw) as OAuthTicket;

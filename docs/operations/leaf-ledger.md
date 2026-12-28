@@ -259,8 +259,8 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D11.8.6 | D11 | 4622 | Replace hard-coded `REQUIRED_TOOL_SCOPES` with classification from annotations + override table; unknown = wri |  | closed |  |
 | D11.8.7 | D11 | 4623 | Route all tool calls (alias or server) through one resolver so scope gate cannot be bypassed |  | open |  |
 | D11.8.8 | D11 | 4624 | Fix project scope |  | closed |  |
-| D11.8.9 | D11 | 4625 | OAuth |  | partial | see lane L report |
-| D11.8.10 | D11 | 4626 | Webhook replay window + event dedupe |  | open |  |
+| D11.8.9 | D11 | 4625 | OAuth |  | partial | Ticket is now redeemed once through a D1 claim (`connectors/oauth-ticket.test.ts`); refresh is single-flight per isolate, not yet a DO lock, and the owner reconnect card is not verified |
+| D11.8.10 | D11 | 4626 | Webhook replay window + event dedupe |  | closed | Signed send time (when a connector declares one) refused after 5 minutes; platform event ids kept for good (`connectors/webhook-replay.test.ts`). No connector declares a webhook today |
 | D11.8.11 | D11 | 4627 | Collapse Composio clients into one module; add per-user connected accounts |  | open |  |
 | D11.8.12 | D11 | 4628 | Metering |  | open |  |
 | D11.8.13 | D11 | 4629 | Filter alias list to caller's own personal aliases |  | closed |  |

@@ -96,7 +96,7 @@ import { workflowRunStub, type DurableWorkflowHostEnv } from "./workflows/workfl
 import { agentTaskRecoverySummary } from "./workflows/agent-task-recovery-summary.js";
 import type { DurableWorkflowIdentity } from "@naelao/agent-sdk";
 import { promoteSkill, inheritTemplateSkills } from "./script-engine/federation.js";
-import { verifyWebhookSignature, normalizeWebhook, webhookGoal } from "./connectors/webhook-normalizer.js";
+import { verifyWebhookSignature, webhookEventId, normalizeWebhook, webhookGoal } from "./connectors/webhook-normalizer.js";
 import { deliverWebhookOnce, WebhookNotAccepted } from "./connectors/webhook-dedupe.js";
 import {
   generatePkce,
@@ -7861,7 +7861,7 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions/:installationId/connec
 });
 
 app.get("/extensions/oauth/slack/callback", async c => {
-  const ticket = c.req.query("state") ? await consumeOAuthTicket(c.env.AGENT_CACHE, c.req.query("state")!) : null;
+  const ticket = c.req.query("state") ? await consumeOAuthTicket(c.env.AGENT_CACHE, c.req.query("state")!, c.env.PLATFORM_DB) : null;
   if (!ticket || ticket.platform !== "extension-slack" || !ticket.extensionConnection) return c.html(pairingPage("This connection link expired or was already used.", "Return to the extension settings and start again."), 400);
   const connection = ticket.extensionConnection;
   const fail = (reason: string) => { const target = new URL(ticket.returnUrl); target.searchParams.set("extension_connection_error", reason); return c.redirect(target.toString(), 302); };
@@ -8329,7 +8329,7 @@ app.post("/connectors/custom-oauth/:connectorId/oauth/start", async (c) => {
 app.get("/connectors/custom-oauth/:connectorId/oauth/callback", async (c) => {
   const id = c.req.param("connectorId");
   if (!validTenantOAuthId(id)) return c.text("Unknown connector", 404);
-  const ticket = c.req.query("state") ? await consumeOAuthTicket(c.env.AGENT_CACHE, c.req.query("state")!) : null;
+  const ticket = c.req.query("state") ? await consumeOAuthTicket(c.env.AGENT_CACHE, c.req.query("state")!, c.env.PLATFORM_DB) : null;
   if (!ticket || ticket.platform !== `custom-oauth:${id}`) return c.text("This connection link expired or was already used. Try again.", 400);
   const fail = (reason: string) => { const url = new URL(ticket.returnUrl); url.searchParams.set(`${id}_oauth_error`, reason); return c.redirect(url.toString(), 302); };
   if (!await isActiveTenantSpace(c.env, ticket.spaceId, ticket.tenantId)) return fail("tenant_suspended");
@@ -8420,7 +8420,7 @@ app.get("/connectors/:platform/oauth/callback", async (c) => {
   const errorParam = c.req.query("error");
   if (!connector?.oauth) return c.text("Unknown connector", 404);
 
-  const ticket = state ? await consumeOAuthTicket(c.env.AGENT_CACHE, state) : null;
+  const ticket = state ? await consumeOAuthTicket(c.env.AGENT_CACHE, state, c.env.PLATFORM_DB) : null;
   if (!ticket || ticket.platform !== platform) {
     return c.text("This connection link has expired or was already used. Go back and try connecting again.", 400);
   }
@@ -8896,14 +8896,15 @@ app.post("/connectors/:platform/webhook/:spaceId", async (c) => {
     connector.webhook,
     rawBody,
     c.req.header(connector.webhook.signature_header) ?? null,
-    secret
+    secret,
+    connector.webhook.timestamp_header ? c.req.header(connector.webhook.timestamp_header) ?? null : null,
   );
   if (!valid) return c.json({ error_code: "invalid_signature" }, 401);
 
   // Normalize + wake the space's agent (same path as cron/LS triggers).
   const normalized = normalizeWebhook(platform, connector.webhook, rawBody);
   // A provider's retry of the same event must not wake the bot a second time.
-  const delivery = await deliverWebhookOnce(c.env.PLATFORM_DB, { tenantId: space.tenant_id, spaceId, platform, rawBody }, async () => {
+  const delivery = await deliverWebhookOnce(c.env.PLATFORM_DB, { tenantId: space.tenant_id, spaceId, platform, rawBody, eventId: webhookEventId(connector.webhook, normalized.payload) }, async () => {
     try {
       const stub = await getAgentDOForSpace(c.env, space.tenant_id, spaceId, "naelao-agent", c.get("requestId"));
       const run = await stub.fetch(await upgradeInternalRequest(new Request("http://agent-do/script/run", {
