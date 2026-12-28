@@ -292,7 +292,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D13.8.3 | D13 | 5127 | Adaptive VAD + configurable end-silence |  | partial | see lane O report |
 | D13.8.4 | D13 | 5128 | Streaming TTS playback and low-pass resampler |  | closed | T0 |
 | D13.8.5 | D13 | 5129 | Owner voice fast path |  | open |  |
-| D13.8.6 | D13 | 5130 | Remove `/api/voice/transcribe` (D-023) and fix D-024 reconciliation |  | partial | see lane O report |
+| D13.8.6 | D13 | 5130 | Remove `/api/voice/transcribe` (D-023) and fix D-024 reconciliation |  | closed | No `/api/voice/transcribe` route exists (D-023 was a false positive); a timed-out first try is charged at its estimate with the fallback (D-024 fixed) |
 | D13.8.7 | D13 | 5131 | Unify STT default selection from B16 table; one constant |  | blocked | B16 STT table needs spend under the ledger gate |
 | D13.8.8 | D13 | 5132 | AI disclosure default + consent tests |  | partial | see lane O report |
 | D13.8.9 | D13 | 5133 | Run B14–B17; record results. |  | open |  |

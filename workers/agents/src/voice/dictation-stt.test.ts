@@ -94,6 +94,18 @@ describe("dictation via OpenRouter STT", () => {
     expect(timeout.billingCalls.map((c) => c.path)).toEqual(["reserve"]);
   });
 
+  it("D-024: a timed-out first try is charged at its estimate on top of the fallback's receipt", async () => {
+    const h = harness();
+    let calls = 0;
+    const fetchImpl = (async () => {
+      if (calls++ === 0) throw new Error("timeout");
+      return new Response(JSON.stringify({ text: "ok", usage: { seconds: 2, cost: 0.00001 } }), { headers: { "x-generation-id": "gen-q" } });
+    }) as unknown as typeof fetch;
+    expect(await transcribeDictation(h.env, h.input({ fetchImpl }))).toMatchObject({ ok: true });
+    expect(h.billingCalls.map((c) => c.path)).toEqual(["reserve", "settle"]);
+    expect(h.billingCalls[1]!.body.cost_usd as number).toBeGreaterThan(0.00001);
+  });
+
   it("Whisper 5xx: retries once on qwen3-asr-0.6b, settles only that call, reports fell_back_from", async () => {
     const h = harness({ provider: (body) => body.model === "openai/whisper-large-v3-turbo" ? new Response("{}", { status: 503 })
       : new Response(JSON.stringify({ text: "ok", usage: { seconds: 2, cost: 0.00001 } }), { headers: { "x-generation-id": "gen-q" } }) });
