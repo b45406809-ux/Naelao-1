@@ -20,7 +20,9 @@ export async function eventWebhookSignature(secret: string, timestamp: string, b
 
 /** Sends metadata-only wake signals. A 2xx acknowledges the notification, not the event: the
  * runtime still claims and acknowledges work through the normal AgentPort event API. */
-export async function deliverEventNotifications(env: { PLATFORM_DB: D1Database; AGENTPORT_JWT_SECRET: string }, fetcher: typeof fetch = fetch) {
+export async function deliverEventNotifications(env: { PLATFORM_DB: D1Database; AGENTPORT_JWT_SECRET: string }, fetcher: typeof fetch = fetch,
+  /** Set for the push made when an event arrives: a brief failure gets one more try at once. */
+  pause?: (ms: number) => Promise<unknown>) {
   if (!env.AGENTPORT_JWT_SECRET) throw new Error("event_webhook_secret_unavailable");
   const db = env.PLATFORM_DB, now = new Date().toISOString();
   // A successful HTTP response confirms receipt of the signal. Until the runtime claims the
@@ -73,11 +75,22 @@ export async function deliverEventNotifications(env: { PLATFORM_DB: D1Database; 
         threadRef: row.thread_ref, dataRef: row.payload_ref, ...(sessionBinding ? { sessionBinding } : {}) });
       const timestamp = String(Math.floor(Date.now() / 1000));
       const secret = await eventWebhookSecret(env.AGENTPORT_JWT_SECRET, row.tenant_id, row.subscription_id);
-      const response = await fetcher(routing.webhookUrl, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(5000),
-        headers: { "content-type": "application/json", "x-agentport-timestamp": timestamp,
-          "x-agentport-signature": await eventWebhookSignature(secret, timestamp, payload) }, body: payload });
-      success = response.ok;
-      await response.body?.cancel().catch(() => {});
+      const signature = await eventWebhookSignature(secret, timestamp, payload);
+      const push = async () => {
+        const response = await fetcher(routing.webhookUrl as string, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(5000),
+          headers: { "content-type": "application/json", "x-agentport-timestamp": timestamp, "x-agentport-signature": signature }, body: payload });
+        await response.body?.cancel().catch(() => {});
+        return response;
+      };
+      // The next try after this is the minute sweep (B21). A receiver that was slow to fail is left to the backoff,
+      // so one dead endpoint cannot hold up the others.
+      const started = Date.now();
+      let response = await push().catch(() => null);
+      if (pause && (!response || response.status === 429 || response.status >= 500) && Date.now() - started < 1_000) {
+        await pause(1_000);
+        response = await push();
+      }
+      success = !!response?.ok;
     } catch { /* The durable notification is retried with bounded backoff. */ }
     const next = new Date(Date.now() + 60_000 * 2 ** Math.min(6, Math.max(0, (await db.prepare("SELECT attempts FROM agentport_event_notifications WHERE delivery_id=?").bind(row.delivery_id).first<{ attempts: number }>())?.attempts ?? 1) - 1)).toISOString();
     await db.prepare(`UPDATE agentport_event_notifications SET status=CASE WHEN ? THEN 'sent' WHEN attempts>=8 THEN 'dead_letter' ELSE 'pending' END,

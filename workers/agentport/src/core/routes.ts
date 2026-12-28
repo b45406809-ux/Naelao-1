@@ -18,7 +18,7 @@ const routes = new Hono<{ Bindings: AgentPortEnv; Variables: { tenantId: string 
  * next cron tick. The scheduled sweep remains the retry path, so a missing execution context is not an error. */
 function pushEventNotifications(c: Context<{ Bindings: AgentPortEnv; Variables: { tenantId: string } }>) {
   const env = { PLATFORM_DB: c.env.PLATFORM_DB, AGENTPORT_JWT_SECRET: c.env.AGENTPORT_JWT_SECRET ?? "" };
-  try { c.executionCtx.waitUntil(deliverEventNotifications(env).catch(() => undefined)); }
+  try { c.executionCtx.waitUntil(deliverEventNotifications(env, fetch, ms => new Promise(resolve => setTimeout(resolve, ms))).catch(() => undefined)); }
   catch { /* No execution context: the scheduled sweep delivers. */ }
 }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });

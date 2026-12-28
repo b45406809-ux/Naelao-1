@@ -304,7 +304,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D16.8.6 | D16 | 5316 | CLI |  | closed | T0 |
 | D16.8.7 | D16 | 5317 | AgentPort events via queue push instead of cron-only |  | partial | see lane O report |
 | D16.8.8 | D16 | 5318 | Playwright tests for `ProjectComputersPanel` |  | blocked | There is no screen for named computers (only the API client) and no machine daemon to enroll, so there is nothing to test yet |
-| D16.8.9 | D16 | 5319 | Run B18–B21; record. |  | open |  |
+| D16.8.9 | D16 | 5319 | Run B18–B21; record. |  | partial | B21 run and recorded (`docs/quality/d16-bench.md`): 0 of 1,000 lost; a quick retry brought brief-failure latency inside the target. Left: B18, B19 (needs spend), B20 |
 
 ## W7
 
