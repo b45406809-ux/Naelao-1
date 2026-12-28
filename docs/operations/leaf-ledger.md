@@ -253,18 +253,18 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 |---|---|---:|---|---|---|---|
 | D11.8.1 | D11 | 4617 | Add failing T0 test proving E-1 (register + credential → bearer to arbitrary host) |  | closed |  |
 | D11.8.2 | D11 | 4618 | Fix E-1 |  | partial | Owner/admin only for people; `mcp.register` now asks a person in every mode (`script-engine/mcp-register-asks.test.ts`). The approval is the pending state (no separate row); not yet checked on staging |
-| D11.8.3 | D11 | 4619 | Add `allowed_hosts_json` to `space_credentials` (migration) and enforce in `/plaintext` caller contexts and `/ |  | partial | see lane L report |
+| D11.8.3 | D11 | 4619 | Add `allowed_hosts_json` to `space_credentials` (migration) and enforce in `/plaintext` caller contexts and `/ |  | closed | Migration 0351; host list enforced on `/plaintext` and `/outbound` (`credentials/plaintext-host-binding.test.ts`). Checked against code 2026-12-28 |
 | D11.8.4 | D11 | 4620 | Extract `McpHttpClient` (initialize, session, SSE, pagination, exact URL) into `workers/mcp-hub/src/mcp-client |  | closed |  |
-| D11.8.5 | D11 | 4621 | Session store |  | open |  |
+| D11.8.5 | D11 | 4621 | Session store |  | closed | `McpSessionDO` wired through mcp-hub; reuse and re-initialise-on-404 tested with a stub server (`mcp-session-store.test.ts`). Checked 2026-12-28 |
 | D11.8.6 | D11 | 4622 | Replace hard-coded `REQUIRED_TOOL_SCOPES` with classification from annotations + override table; unknown = wri |  | closed |  |
-| D11.8.7 | D11 | 4623 | Route all tool calls (alias or server) through one resolver so scope gate cannot be bypassed |  | open |  |
+| D11.8.7 | D11 | 4623 | Route all tool calls (alias or server) through one resolver so scope gate cannot be bypassed |  | closed | One resolver for alias and server-id calls (`tool-scope-resolver.test.ts`). Checked 2026-12-28 |
 | D11.8.8 | D11 | 4624 | Fix project scope |  | closed |  |
 | D11.8.9 | D11 | 4625 | OAuth |  | partial | Ticket is now redeemed once through a D1 claim (`connectors/oauth-ticket.test.ts`); refresh is single-flight per isolate, not yet a DO lock, and the owner reconnect card is not verified |
 | D11.8.10 | D11 | 4626 | Webhook replay window + event dedupe |  | closed | Signed send time (when a connector declares one) refused after 5 minutes; platform event ids kept for good (`connectors/webhook-replay.test.ts`). No connector declares a webhook today |
-| D11.8.11 | D11 | 4627 | Collapse Composio clients into one module; add per-user connected accounts |  | open |  |
-| D11.8.12 | D11 | 4628 | Metering |  | open |  |
+| D11.8.11 | D11 | 4627 | Collapse Composio clients into one module; add per-user connected accounts |  | partial | Hub paths share `mcp-hub/composio.ts` and it has per-member ids; the agents worker still has its own client and there are no recorded Composio fixtures |
+| D11.8.12 | D11 | 4628 | Metering |  | partial | Platform-key calls are reserved before the provider call and refused when metering is down (`platform-key-reservation.test.ts`); the 100-call staging run is not done |
 | D11.8.13 | D11 | 4629 | Filter alias list to caller's own personal aliases |  | closed |  |
-| D11.8.14 | D11 | 4630 | Tool search (progressive disclosure) + B2 benchmark run, record results. |  | open |  |
+| D11.8.14 | D11 | 4630 | Tool search (progressive disclosure) + B2 benchmark run, record results. |  | partial | Tool search and progressive disclosure built (`tool-search.test.ts`); the B2 benchmark has not been run |
 | D11.8.15 | D11 | 4631 | UI tests for connectors page and inline card (Playwright T2) + axe. |  | open |  |
 | D12.8.1 | D12 | 4814 | T0 test for E-3 (forward throws → must not 200) |  | closed | 503 on failed forward |
 | D12.8.2 | D12 | 4815 | Introduce `channel-ingress` queue |  | open |  |
