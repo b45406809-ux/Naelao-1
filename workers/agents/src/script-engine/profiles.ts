@@ -279,6 +279,9 @@ ${BASE_AGENTS_MD}`,
         "assistant-phone",
         "browser-demonstrations",
         "code-exec",
+        // The person's connected computers and installed runtimes. Without it no helper could be given these
+        // operations, so a connected computer could not be used at all.
+        "execution-environments",
         "memory",
         "fabric",
         "wiki",
