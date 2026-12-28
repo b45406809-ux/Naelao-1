@@ -21,7 +21,9 @@ keyboard — cost if wrong: tedious multi-step control, loosened by removing it 
 Blocked: publishing `@naelao/bridge` 0.2.0 (needed for the new flags) — the session's permission check refused the
 publish workflow; resume when the owner allows it or runs "Publish connector" in GitHub Actions.
 Blocked: staging long-job and bot screen checks — the OpenRouter key's $4.50 total limit is used up (2026-12-28);
-resume when the owner raises the limit. Next: D12.8.10 sharding for B9.
+resume when the owner raises the limit.
+Ruling: B9 met without sharding (af13c1042, p95 2.9-3.0 s) — signing keys were re-derived per message — cost if wrong:
+thin margin; D12.8.10 stays partial until sharded or the owner accepts this. Next: the smaller W6 items.
 W5 closed 2026-12-28: 30/30 W5 leaves closed; D09.8.15 moved to W6 by the owner. Naelao mail stays on in staging for
 `mail-staging.naelao.com` (test inbox `digest@`, synthetic). Open findings, not leaves: all bots in a Space share one
 routine run slot. Fixed 2026-12-28 (568bebd00): a chat message refused by a plan limit now gets a saved usage-limit reply; checked on staging.

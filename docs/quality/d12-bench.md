@@ -27,3 +27,11 @@ Splitting a bot's customer chats over several Durable Objects is more than routi
 
 The daily spend cap is not in the way: the drain checks and reserves it in the Space's own object. The bot object's
 `project_spend` table is only a local tally, which would need to be read from that central one.
+
+## B9 after the signing-key caches (2026-12-28)
+
+1,000 customers x 3 messages, stubbed model (800 ms), one Durable Object in Node on the session container:
+p50 2.18 s / p95 2.90 s and p50 2.16 s / p95 2.97 s (before: p95 3.6 s). A CPU profile showed about 2 s of
+10 s spent deriving and importing the same signing keys per message, and about 1 s recompiling SQL in the test
+double (real Durable Object SQLite keeps compiled statements). Both removed. The margin is thin; sharding (D12.8.10)
+remains the way to more headroom.
