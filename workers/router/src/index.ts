@@ -845,6 +845,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/runtime\/compute-admissions$/,
   /^\/spaces\/([^/]+)\/kb\/projects\/[^/]+\/external-publications$/,
   /^\/spaces\/([^/]+)\/kb\/projects\/[^/]+\/external-publications\/[^/]+\/sources$/,
+  // Publish, unpublish and archive (the Knowledge screen's buttons). Knowledge requires Project manage authority.
+  /^\/spaces\/([^/]+)\/kb\/projects\/[^/]+\/external-publications\/[^/]+(?:\/archive)?$/,
   // Capability is a read-only Project-admin query; crawl preview/start operations remain outside
   // this allowlist until their explicit outbound-fetch authorization flow is reviewed.
   /^\/spaces\/([^/]+)\/kb\/projects\/[^/]+\/sources\/website\/crawl\/capability$/,

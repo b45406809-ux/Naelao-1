@@ -67,6 +67,8 @@ describe("product session routes for project detail panels", () => {
     "/spaces/s/projects/p/workspace-retention",
     "/spaces/s/projects/p/runtime/compute-admissions",
     "/spaces/s/kb/projects/p/external-publications",
+    "/spaces/s/kb/projects/p/external-publications/course_material",
+    "/spaces/s/kb/projects/p/external-publications/course_material/archive",
     "/spaces/s/kb/projects/p/external-publications/course_material/sources",
     "/spaces/s/kb/projects/p/sources/website/crawl/capability",
   ])("resolves Product session identity for the explicitly scoped project panel %s", path => {

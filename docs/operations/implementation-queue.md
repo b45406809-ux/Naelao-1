@@ -24,6 +24,8 @@ Ruling: permanent receipts stay in their own tables behind `withReceipt` — mov
 24 h key store would let an old event run again — two shapes of the shared helper instead of one.
 Outside changes seen: c092f2b1e..66cc00bf1 ("Run by Agents" docs commits; no overlap with this work).
 
+- 2026-12-28: `ab6f51cc4`, `0611b8fa8`, `af2fa4ef0` (more D17 Cold Outreach spec, owner direction). D17 only; left queued.
+- 2026-12-28: fixed in e626be129: installed channel and phone handlers could not take their runtime lease (the Spaces worker forwarded a path-bound token). Found by the live website-chat check.
 - 2026-12-28: `fdc2fce4d` (Cold Outreach template spec and queued D17 item, owner direction). It does not change the active wave; left queued.
 - 2026-12-28: `593c1f32a` (ignore Python bytecode caches) merged into ecbe8a9bc. It does not touch the active plan.
 - Ruling: website chat ships with hard limits and no Turnstile — Turnstile keys are the owner's to create — cost if wrong: a script can send up to the daily limit of 200 messages per Space.
