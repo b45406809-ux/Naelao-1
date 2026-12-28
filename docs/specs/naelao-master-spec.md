@@ -136,11 +136,12 @@ deploy, flag, spend or change to Part 12 wave order is authorized by this addend
 #### Cold Outreach template (owner direction 2026-12-28)
 
 The [Cold Outreach template specification](naelao-cold-outreach-template-spec.md) records a D17 Project
-template for cold email with two modes: Starter (the bot sends from the user's connected mailboxes) and
-Scale (the user's own Instantly account), plus a reusable Connect button for template credentials. It
-also proposes a Managed mode, where Naelao resells the mailboxes so the user needs no outside account,
-with the controls that must exist first. Managed mode, prices, vendor, countries and Gmail use are open
-owner decisions. Product direction and proposals only: no implementation, purchase, vendor contract,
+template for cold email. The main version is Managed: Naelao resells the mailboxes so the user needs no
+outside account, at a target of $29 per month as an add-on to a paid plan, United States only at launch (owner, 2026-12-28), with the
+controls that must exist first. Two options serve advanced users: Starter (the bot sends from the user's
+connected mailboxes) and Scale (the user's own Instantly account). It also covers a reusable Connect
+button for template credentials. Included volume, vendor, legal review and Gmail use are open owner
+decisions. Product direction and proposals only: no implementation, purchase, vendor contract,
 outward message, flag, spend or change to Part 12 wave order is authorized by this addendum.
 
 #### Browser approval and delegated-worker resume (owner direction 2026-12-20)
