@@ -25,15 +25,28 @@ export function initUsageEventOutbox(sql: UsageEventOutboxSql): void {
   sql.exec(`CREATE INDEX IF NOT EXISTS idx_billing_usage_outbox_retry ON billing_usage_event_outbox(status,next_attempt_at)`);
 }
 
+/** Two 64-bit FNV-1a passes. It only has to keep different accounting keys apart; nothing trusts it. */
+function digest(value: string): string {
+  return [0xcbf29ce484222325n, 0x84222325cbf29ce4n].map((seed) => {
+    let hash = seed;
+    for (let index = 0; index < value.length; index += 1)
+      hash = BigInt.asUintN(64, (hash ^ BigInt(value.charCodeAt(index))) * 0x100000001b3n);
+    return hash.toString(16).padStart(16, "0");
+  }).join("");
+}
+
 export function enqueueUsageEvent(
   sql: UsageEventOutboxSql,
   tenantId: string,
   event: Record<string, unknown>,
   now = Date.now(),
 ): string {
-  const key = typeof event.idempotency_key === "string" ? event.idempotency_key : "";
-  if (!key || key.length > 200) throw new Error("usage_event_idempotency_key_required");
-  const eventJson = JSON.stringify(event);
+  const given = typeof event.idempotency_key === "string" ? event.idempotency_key : "";
+  if (!given) throw new Error("usage_event_idempotency_key_required");
+  // Billing takes at most 200 characters. Keys built from installation ids are longer: the record was thrown away
+  // and never charged. A long key keeps its start and ends in a digest of the whole of it.
+  const key = given.length <= 200 ? given : `${given.slice(0, 120)}~${digest(given)}`;
+  const eventJson = JSON.stringify(key === given ? event : { ...event, idempotency_key: key });
   if (!eventJson || eventJson.length > 64_000) throw new Error("usage_event_payload_too_large");
   sql.exec(`INSERT OR IGNORE INTO billing_usage_event_outbox
     (idempotency_key,tenant_id,event_json,status,attempts,next_attempt_at,created_at)

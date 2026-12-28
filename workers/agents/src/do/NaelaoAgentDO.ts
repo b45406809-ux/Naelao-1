@@ -13762,8 +13762,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private async recordCanonicalUsageEvent(tenantId: string, event: Record<string, unknown>): Promise<void> {
     try {
       enqueueUsageEvent(this.ctx.storage.sql as unknown as UsageEventOutboxSql, tenantId, event);
-    } catch {
-      /* invalid or oversized accounting telemetry must never fail the completed user operation */
+    } catch (error) {
+      // Invalid or oversized accounting must never fail the completed user operation, but it must be visible.
+      console.log(JSON.stringify({ event: "usage_event_dropped", event_type: event.event_type,
+        reason: error instanceof Error ? error.message.slice(0, 120) : "unknown" }));
       return;
     }
     await this.flushCanonicalUsageOutbox(1);
