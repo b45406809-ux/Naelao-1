@@ -2,7 +2,7 @@
 // owner can connect. Components per channel live beside this file; ChannelConnect.tsx re-exports
 // CHANNELS so existing importers keep working.
 
-export type ChannelId = "telegram" | "slack" | "discord" | "whatsapp" | "email";
+export type ChannelId = "telegram" | "slack" | "discord" | "whatsapp" | "email" | "website";
 
 export const CHANNELS: Array<{
   id: ChannelId;
@@ -58,3 +58,13 @@ export const CHANNELS: Array<{
     where: "Your inbound email provider's webhook settings (e.g. Mailgun signing key)",
   },
 ];
+
+/** D12.M8: not a provider channel (nothing to pair and no secret), listed after them in channel settings. */
+export const WEBSITE_CHAT: (typeof CHANNELS)[number] = {
+  id: "website",
+  name: "Website chat",
+  pitch: "A chat button on your own website.",
+  pairable: false,
+  secretLabel: "",
+  where: "",
+};

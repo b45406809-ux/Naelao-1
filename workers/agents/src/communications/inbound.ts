@@ -14,7 +14,7 @@ import {
 import { dispatchCommunicationCommand } from "./routes.js";
 // D12b.8.1-3: pure modules built by lane L in workers/email/src (no worker-specific imports).
 import { botReplyAllowed, classifyAutoReply } from "../../../email/src/loop-guard.js";
-import { parseAuthenticationResults, senderVerified } from "../../../email/src/auth-results.js";
+import { CLOUDFLARE_AUTHSERV_ID, parseAuthenticationResults, senderVerified } from "../../../email/src/auth-results.js";
 import { stripQuotedText } from "../../../email/src/quote-strip.js";
 /** Returns false without consuming the stream when the address belongs to the legacy reply path. */
 export async function receiveAssistantEmail(
@@ -112,7 +112,7 @@ export async function receiveAssistantEmail(
   // legitimate sender without DMARC is shown as unverified.
   const topAuthResults = (message.headers.get("authentication-results") ?? "")
     .split(/,\s*(?=[a-z0-9][a-z0-9.-]*\s*;)/i)[0] ?? "";
-  const authVerdicts = parseAuthenticationResults(topAuthResults ? [{ key: "Authentication-Results", value: topAuthResults }] : []);
+  const authVerdicts = parseAuthenticationResults(topAuthResults ? [{ key: "Authentication-Results", value: topAuthResults }] : [], { trustedAuthServId: CLOUDFLARE_AUTHSERV_ID });
   const verifiedSender = senderVerified(authVerdicts);
   // D12b.8.1: RFC 3834 loop guard. Auto-generated or system mail is stored but never wakes the bot.
   const autoReply = classifyAutoReply({

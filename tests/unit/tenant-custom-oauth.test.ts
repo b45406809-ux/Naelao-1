@@ -27,6 +27,7 @@ function makeEnv() {
     PLATFORM_DB: {
       prepare: () => ({
         bind: () => ({
+          run: async () => ({ meta: { changes: 1 } }), // the one-time ticket claim
           first: async () => ({
             config_json: JSON.stringify({
               security: {

@@ -20,10 +20,13 @@ export interface WhatsAppMediaEnv {
   accessToken?: string;
   graphApiVersion?: string;
   ai?: VoiceAi;
+  /** D12.M2.2: keeps a transcript for a week, so a redelivered voice note is not paid for twice. */
+  transcripts?: KVNamespace | undefined;
   fetcher?: typeof fetch;
 }
 
 export interface TwilioWhatsAppMediaEnv {
+  transcripts?: KVNamespace | undefined;
   accountSid?: string;
   authToken?: string;
   ai?: VoiceAi;
@@ -177,10 +180,15 @@ async function readBounded(response: Response, maximum: number): Promise<ArrayBu
   return bytes.buffer;
 }
 
-async function transcribeBytes(bytes: ArrayBuffer, ai: VoiceAi, mimeType: string): Promise<string> {
+async function transcribeBytes(bytes: ArrayBuffer, ai: VoiceAi, mimeType: string, transcripts?: KVNamespace): Promise<string> {
+  // Keyed by the audio itself: only someone who already holds the recording can reach its transcript.
+  const key = transcripts && `voice-transcript:${Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+  const known = key ? await transcripts.get(key).catch(() => null) : null;
+  if (known) return known;
   const result = await runModalityTask(ai, {
     task: "transcribe", mimeType, bytes, maxOutputChars: 10_000, timeoutMs: 25_000,
   });
+  if (key && result.text) await transcripts.put(key, result.text, { expirationTtl: 7 * 86_400 }).catch(() => undefined);
   return result.text;
 }
 
@@ -218,7 +226,7 @@ export async function transcribeWhatsAppVoiceNote(raw: JsonObject, env: WhatsApp
   if (!mediaResponse.ok) throw new Error(`whatsapp_media_download_failed:${mediaResponse.status}`);
   const bytes = await readBounded(mediaResponse, MAX_VOICE_NOTE_BYTES);
   if (bytes.byteLength !== declaredBytes || bytes.byteLength > MAX_VOICE_NOTE_BYTES) throw new Error("whatsapp_media_size_mismatch");
-  const text = await transcribeBytes(bytes, env.ai, mimeType);
+  const text = await transcribeBytes(bytes, env.ai, mimeType, env.transcripts);
   const message = { ...detected.message, text: { body: text } };
   const entry = (raw.entry as JsonObject[])[0]!;
   const change = (entry.changes as JsonObject[])[0]!;
@@ -264,7 +272,7 @@ export async function transcribeTwilioWhatsAppVoice(fields: Record<string, strin
   const contentLength = Number(response.headers.get("content-length"));
   if (Number.isFinite(contentLength) && contentLength > MAX_VOICE_NOTE_BYTES) throw new Error("whatsapp_media_too_large");
   const bytes = await readBounded(response, MAX_VOICE_NOTE_BYTES);
-  const text = await transcribeBytes(bytes, env.ai, mediaType);
+  const text = await transcribeBytes(bytes, env.ai, mediaType, env.transcripts);
   return { ...fields, Body: text };
 }
 

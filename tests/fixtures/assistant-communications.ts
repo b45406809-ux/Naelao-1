@@ -61,6 +61,7 @@ export function fixture() {
     )
   );
   db.db.exec(readFileSync(new URL("../../infra/migrations/0136_phone_provider_identity.sql", import.meta.url), "utf8"));
+  db.db.exec(readFileSync(new URL("../../infra/migrations/0365_sms_suppressions.sql", import.meta.url), "utf8"));
   db.db.exec(readFileSync(new URL("../../infra/migrations/0137_telnyx_ingress_receipts.sql", import.meta.url), "utf8"));
   db.db.exec(readFileSync(new URL("../../infra/migrations/0138_telnyx_usage_receipts.sql", import.meta.url), "utf8"));
   db.db.exec(readFileSync(new URL("../../infra/migrations/0139_telnyx_cost_polling.sql", import.meta.url), "utf8"));

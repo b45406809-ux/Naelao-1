@@ -335,3 +335,40 @@ export async function withIdempotency<T>(
     throw err;
   }
 }
+
+/** A permanent receipt in the caller's own table, for events that must still be recognised after the
+ *  key store above has forgotten them (money, carrier and channel deliveries). */
+export interface Receipt {
+  /** Atomic first claim (INSERT OR IGNORE); false means the event was already taken. */
+  claim(): boolean | Promise<boolean>;
+  /** Records success. A throw here counts as a failure. */
+  done?(): unknown;
+  /** After a failure: delete the receipt so a retry runs, or mark it so nothing replays. Omit to keep it. */
+  failed?(): unknown;
+}
+
+/** withIdempotency over a permanent receipt: `execute` runs only for the first claim. It may return
+ *  `retry: true` to treat a result it did not throw for as a failure. The original error is preserved. */
+export async function withReceipt<T>(
+  receipt: Receipt,
+  execute: () => Promise<{ value: T; retry?: boolean }>
+): Promise<{ duplicate: true } | { duplicate: false; value: T }> {
+  if (!(await receipt.claim())) return { duplicate: true };
+  const failed = async () => {
+    try {
+      await receipt.failed?.();
+    } catch {
+      // The receipt stays claimed; the original outcome is what the caller needs.
+    }
+  };
+  let result: { value: T; retry?: boolean };
+  try {
+    result = await execute();
+    if (!result.retry) await receipt.done?.();
+  } catch (error) {
+    await failed();
+    throw error;
+  }
+  if (result.retry) await failed();
+  return { duplicate: false, value: result.value };
+}

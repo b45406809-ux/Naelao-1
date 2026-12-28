@@ -11,11 +11,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@naelao/types": "workspace:*",
-    "@naelao/http": "workspace:*",
-    "@naelao/security": "workspace:*",
     "@naelao/billing-core": "workspace:*",
     "@naelao/entitlements": "workspace:*",
+    "@naelao/http": "workspace:*",
+    "@naelao/idempotency": "workspace:*",
+    "@naelao/security": "workspace:*",
+    "@naelao/types": "workspace:*",
     "hono": "^4.6.0"
   },
   "devDependencies": {

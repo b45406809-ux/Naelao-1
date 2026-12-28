@@ -1,6 +1,30 @@
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 
+**W6 started 2026-12-28** (owner goal: start and finish W6 — D11, D12, D12b, D13, D16 and D09.8.15). The ledger's
+"open" rows lag the code (earlier lane passes built many), so each leaf is checked against code and tests before any
+build. Pushed: 095a07bc4 (D11.8.9 ticket claim, D11.8.10 replay), e11def564 (D11.8.2). D11 checked: 8.2, 8.9, 8.11,
+8.12, 8.14 partial with reasons in the ledger; 8.15 (connector UI tests) open.
+Also pushed: D12.8.4, 8.5 (Discord replies and slash commands), 8.7 (WhatsApp ids and delivery reports), 8.8, 8.9,
+8.12, D12b.8.2 and 8.4, D13.8.6 (D-024), D16.8.1-8.3 (a revoked machine's connection now closes). Not live-tested.
+D12.8.11 website chat built 306e4488d and checked on staging (held message; no handler reply yet; Turnstile and
+streaming left). Left to build: D11.8.15; D12.8.2 (ingress queue), 8.10 (sharding), 8.13 per-channel browser tests,
+8.14 B6, B8, B9; D13.8.5 (voice fast path), 8.9; D16.8.9. Blocked: D13.8.7 (spend for the STT table), D16.8.8 (no
+named-computer screen and no daemon). Seen: the weekly "full test inventory" run has failed every week since at least
+2026-11-09 (connected agent-authorization and router-dependencies jobs); not from W6, not yet investigated.
+W5 closed 2026-12-28: 30/30 W5 leaves closed; D09.8.15 moved to W6 by the owner. Naelao mail stays on in staging for
+`mail-staging.naelao.com` (test inbox `digest@`, synthetic). Open findings, not leaves: all bots in a Space share one
+routine run slot. Fixed 2026-12-28 (568bebd00): a chat message refused by a plan limit now gets a saved usage-limit reply; checked on staging.
+
+W5 update 2026-12-28 (owner): D09.8.15 moves to W6 with calling; D20.8.4 closed; D18.8.7 code is done and waits for
+a real delivery. Resume condition: the owner adds `mail-staging.naelao.com` with a `digest@` rule to the Worker
+`naelao-email-staging`; then turn Naelao mail on for staging, create that inbox, verify a synthetic member with it,
+turn on the emailed digest and check the headers and unsubscribe link.
+Ruling: permanent receipts stay in their own tables behind `withReceipt` — moving money and carrier receipts to the
+24 h key store would let an old event run again — two shapes of the shared helper instead of one.
+Outside changes seen: c092f2b1e..66cc00bf1 ("Run by Agents" docs commits; no overlap with this work).
+
+
 **W3 owner decisions (2026-12-26, 28/32):** Staging only; production rollout is not authorized ("No production y3t just staging"). Business connections use Composio: built and on staging (Apps page lists the catalogue; each Project connects its own apps); a live action on a connected account waits for the owner to connect one. Per-Project browser logins and containers (rest of P24.09b) move to a later wave. Ruling: place them with W6 Reach, next to D16 computers — the spec names no later wave for them — cost if wrong: one ledger move.
 
 **W5 started (2026-12-27, owner: go on to W5 while the rest of W4 waits).** The five open W4 leaves block no W5 leaf.

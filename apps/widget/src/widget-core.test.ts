@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { endUserStorageKey, nextFocusIndex, reconnectDelayMs, renderRowHtml, widgetDir } from "./widget-core";
+import { visitorTokenKey, nextFocusIndex, reconnectDelayMs, renderRowHtml, widgetDir } from "./widget-core";
 
 describe("D22.W9 focus trap while the panel is open (D22.M5.1)", () => {
   it("moves forward through the focusable controls and wraps to the first", () => {
@@ -39,13 +39,13 @@ describe("D22.W9 reconnect backoff", () => {
 
 describe("D22.W9 per-site end-user id", () => {
   it("scopes the stored visitor id to the space so two embedded sites do not share one", () => {
-    expect(endUserStorageKey("spc_alpha")).toBe("naelao_euid:spc_alpha");
-    expect(endUserStorageKey("spc_beta")).not.toBe(endUserStorageKey("spc_alpha"));
+    expect(visitorTokenKey("spc_alpha")).toBe("naelao_euid:spc_alpha");
+    expect(visitorTokenKey("spc_beta")).not.toBe(visitorTokenKey("spc_alpha"));
   });
 
   it("keeps only safe characters from the space id and falls back when it is empty", () => {
-    expect(endUserStorageKey('spc"><script>')).toBe("naelao_euid:spcscript");
-    expect(endUserStorageKey("")).toBe("naelao_euid:default");
+    expect(visitorTokenKey('spc"><script>')).toBe("naelao_euid:spcscript");
+    expect(visitorTokenKey("")).toBe("naelao_euid:default");
   });
 });
 
@@ -69,7 +69,7 @@ describe("D22.W9 wiring in the element", () => {
     const { dirname, join } = await import("node:path");
     const { fileURLToPath } = await import("node:url");
     const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "naelao-chat.ts"), "utf8");
-    for (const name of ["nextFocusIndex", "reconnectDelayMs", "endUserStorageKey", "widgetDir"]) {
+    for (const name of ["nextFocusIndex", "reconnectDelayMs", "visitorTokenKey", "widgetDir"]) {
       expect(src, name).toContain(name);
     }
   });

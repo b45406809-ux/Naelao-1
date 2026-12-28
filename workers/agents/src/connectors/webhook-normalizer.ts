@@ -21,6 +21,11 @@ export interface WebhookSpec {
   signature_prefix?: string;
   /** JSON path (dot notation) to the event type in the payload (e.g. "action" or "data.type"). */
   event_path: string;
+  /** Header with the send time in Unix seconds, when the platform sends one. The signature then
+   *  covers "<time>.<body>" and a delivery more than five minutes old is refused (D11.M8.1). */
+  timestamp_header?: string;
+  /** JSON path to the platform's event id, when it has one: the same id never wakes a bot twice. */
+  event_id_path?: string;
   /** Vault credential name holding the webhook signing secret for this platform. */
   secret_credential_name: string;
 }
@@ -58,14 +63,26 @@ function timingSafeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
+const TIMESTAMP_TOLERANCE_SECONDS = 300;
+
+/** The platform's own id for this event, if its spec says where to find one. */
+export function webhookEventId(spec: WebhookSpec, payload: unknown): string | undefined {
+  const id = spec.event_id_path ? getByPath(payload, spec.event_id_path) : undefined;
+  return typeof id === "string" && id && id.length <= 200 ? id : typeof id === "number" ? String(id) : undefined;
+}
+
 /** Verify the HMAC-SHA256 signature of a raw webhook body against the platform's secret. */
 export async function verifyWebhookSignature(
   spec: WebhookSpec,
   rawBody: string,
   signatureHeader: string | null,
-  secret: string
+  secret: string,
+  timestamp: string | null = null,
+  now = Date.now(),
 ): Promise<boolean> {
   if (!signatureHeader) return false;
+  if (spec.timestamp_header
+    && (!timestamp || !/^\d{1,12}$/.test(timestamp) || Math.abs(now / 1000 - Number(timestamp)) > TIMESTAMP_TOLERANCE_SECONDS)) return false;
   const provided = spec.signature_prefix && signatureHeader.startsWith(spec.signature_prefix)
     ? signatureHeader.slice(spec.signature_prefix.length)
     : signatureHeader;
@@ -73,7 +90,7 @@ export async function verifyWebhookSignature(
   const key = await crypto.subtle.importKey(
     "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
   );
-  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(rawBody));
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(spec.timestamp_header ? `${timestamp}.${rawBody}` : rawBody));
   const expected = spec.signature_encoding === "base64" ? toBase64(sig) : toHex(sig);
   return timingSafeEqual(provided.toLowerCase(), expected.toLowerCase());
 }

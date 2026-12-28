@@ -259,6 +259,7 @@ import {
   MAX_CONCURRENT_SUB_AGENT_TREES,
 } from "../script-engine/sub-agent-output.js";
 import { handleExecutiveInbound } from "../channels/executive-channel.js";
+import { withReceipt } from "@naelao/idempotency";
 import { claimFoundryChannelEvent, parseFoundryChannelCommand, releaseFoundryChannelEvent } from "../channels/foundry-command.js";
 
 import { handleDaemonMcp, treeSitterDaemonTarget } from "../script-engine/daemons/daemon-mcp.js";
@@ -2045,6 +2046,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const channelInboundMatch = url.pathname.match(/^\/channels\/([^/]+)\/inbound$/);
       if (method === "POST" && channelInboundMatch?.[1]) {
         return this.handleChannelInbound(channelInboundMatch[1], request);
+      }
+      if (method === "GET" && url.pathname === "/channels/website/messages") {
+        return this.handleWebsiteMessages(url.searchParams);
       }
       if (method === "GET" && url.pathname === "/channels/sessions") {
         return this.handleListChannelSessions();
@@ -11046,7 +11050,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         routeToRootAssistant: async (input) => {
           if (!/^FOUNDRY\s+RUN\b/i.test(input.text.trimStart())) return; // ordinary executive messages keep their existing inbox path
           foundryHandled = true;
-          if (!claimFoundryChannelEvent(this.ctx.storage.sql, { spaceId: input.spaceId, channel: input.channel, senderId: input.senderId, externalId: norm.external_id })) return;
+          // Only this delivery's first claim runs; `handle` releases it itself while nothing has started.
+          const handle = async () => {
           const command = parseFoundryChannelCommand(input.text);
           const reply = async (text: string) => {
             if (!this.env.NOTIFICATIONS_WORKER) throw new Error("executive_confirmation_channel_unavailable");
@@ -11110,6 +11115,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           })().catch((error) => {
             console.error("[foundry-channel] result notification failed:", error instanceof Error ? error.message : String(error));
           }));
+          };
+          await withReceipt({ claim: () => claimFoundryChannelEvent(this.ctx.storage.sql, { spaceId: input.spaceId, channel: input.channel, senderId: input.senderId, externalId: norm.external_id }) },
+            async () => { await handle(); return { value: null }; });
         },
         send: async ({ channel, senderId, text }) => {
           if (!this.env.NOTIFICATIONS_WORKER) throw new Error("executive_confirmation_channel_unavailable");
@@ -11177,17 +11185,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           contactId: body.memberContactId!, ...(body.memberRouteSelectionExpiresAt ? { routeSelectionExpiresAt: body.memberRouteSelectionExpiresAt } : {}) })
         : Promise.resolve(true);
       if (!await memberRouteStillCurrent()) return Response.json({ error_code: "member_channel_authority_changed" }, { status: 403 });
-      if (!claimFoundryChannelEvent(this.ctx.storage.sql, { spaceId: body.spaceId, channel: norm.channel, senderId: norm.channel_user_id, externalId: norm.external_id })) {
-        return Response.json({ session_id: sessionId, queued: false, duplicate: true, internal: true });
-      }
+      const delivery = { spaceId: body.spaceId, channel: norm.channel, senderId: norm.channel_user_id, externalId: norm.external_id };
       const spaceId = body.spaceId, tenantId = body.tenantId, projectId = body.projectId;
-      try {
-        sessionId=await (await import("../communications/conversations.js")).channelConversation(this.env as unknown as import("../index.js").AgentsEnv,{tenantId,spaceId,userId:verifiedChannelMemberId!,role:"product_end_user",...projectId?{projectId}:{}},norm.channel as "telegram" | "whatsapp");
-      } catch (error) {
-        // D20 T0-2: nothing was started, so the provider's retry of this message must be taken.
-        releaseFoundryChannelEvent(this.ctx.storage.sql, { spaceId, channel: norm.channel, senderId: norm.channel_user_id, externalId: norm.external_id });
-        throw error;
-      }
+      // D20 T0-2: if the chat cannot be opened nothing was started, so the provider's retry must be taken.
+      const opened = await withReceipt({
+        claim: () => claimFoundryChannelEvent(this.ctx.storage.sql, delivery),
+        failed: () => releaseFoundryChannelEvent(this.ctx.storage.sql, delivery),
+      }, async () => ({ value: await (await import("../communications/conversations.js")).channelConversation(this.env as unknown as import("../index.js").AgentsEnv,{tenantId,spaceId,userId:verifiedChannelMemberId!,role:"product_end_user",...projectId?{projectId}:{}},norm.channel as "telegram" | "whatsapp") }));
+      if (opened.duplicate) return Response.json({ session_id: sessionId, queued: false, duplicate: true, internal: true });
+      sessionId = opened.value;
 
       this.ctx.waitUntil((async () => {
         if (!await memberRouteStillCurrent()) return;
@@ -11250,14 +11256,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       : null;
     const mentionRoute = body.customerTestSessionId ? { turnHolder: null, referents: [] }
       : await routeMentionsWithSentry(envelope.payload.text, mentionDecisionEnv?.fastDecision);
-    const insertResult = this.ctx.storage.sql.exec(
+    const insert = () => this.ctx.storage.sql.exec(
       `INSERT OR IGNORE INTO channel_messages (id, session_id, direction, text, external_id, project_id, channel_extension_instance_id, channel_extension_sha256, provider_connection_id, recipient_id, thread_id, answered, created_at, turn_holder, referents, task_id)
        VALUES (?, ?, 'inbound', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
       crypto.randomUUID(), sessionId, envelope.payload.text, norm.external_id, body.projectId ?? null,
       body.extensionInstanceId ?? null, body.extensionScriptSha256 ?? null, body.providerConnectionId ?? null, norm.recipient_id ?? norm.channel_user_id, norm.thread_id ?? null, norm.timestamp,
       mentionRoute.turnHolder, JSON.stringify(mentionRoute.referents), body.taskId ?? null
     );
-    const isNewMessage = insertResult.rowsWritten > 0;
 
     // Kick a drain immediately rather than leaving this message for the next hourly cron
     // heartbeat — the difference between a customer getting a WhatsApp reply in seconds vs. up
@@ -11267,21 +11272,25 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // for a duplicate (isNewMessage false) — the message is already queued/answered, so a
     // redundant heartbeat sweep would just do wasted work (or, worse, contend with an
     // in-flight drain of the ORIGINAL delivery).
-    if (isNewMessage && body.spaceId && body.tenantId) {
-      const spaceId = body.spaceId, tenantId = body.tenantId, apiKey = body.apiKey ?? "";
-      this.ctx.waitUntil(
-        this.handleChannelHeartbeat(new Request("http://agent-do/channels/heartbeat", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          // Only the first mention receives execution dispatch. Referents remain persisted
-          // metadata and are never iterated/woken here.
-          body: JSON.stringify({ spaceId, agentId: mentionRoute.turnHolder ?? "naelao-agent", tenantId, channel: body.channel, apiKey,
-            model: body.model, openRouterCapabilityEvidence: body.openRouterCapabilityEvidence }),
-        })).catch((err) => {
-          console.error(`[channels] immediate drain failed space=${spaceId}:`, (err as Error).message);
-        })
-      );
-    }
+    const queued = await withReceipt({ claim: () => insert().rowsWritten > 0 }, async () => {
+      if (body.spaceId && body.tenantId) {
+        const spaceId = body.spaceId, tenantId = body.tenantId, apiKey = body.apiKey ?? "";
+        this.ctx.waitUntil(
+          this.handleChannelHeartbeat(new Request("http://agent-do/channels/heartbeat", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            // Only the first mention receives execution dispatch. Referents remain persisted
+            // metadata and are never iterated/woken here.
+            body: JSON.stringify({ spaceId, agentId: mentionRoute.turnHolder ?? "naelao-agent", tenantId, channel: body.channel, apiKey,
+              model: body.model, openRouterCapabilityEvidence: body.openRouterCapabilityEvidence }),
+          })).catch((err) => {
+            console.error(`[channels] immediate drain failed space=${spaceId}:`, (err as Error).message);
+          })
+        );
+      }
+      return { value: null };
+    });
+    const isNewMessage = !queued.duplicate;
 
     return Response.json({ session_id: sessionId, queued: true, duplicate: !isNewMessage });
   }
@@ -11556,7 +11565,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return Response.json({ error_code: "channel_reply_host_unavailable" }, { status: 503 });
     }
     try {
-      const delivery = await new ScriptToolSurface(engineEnv, ["notifications"]).run(`notify.${event.channel}`,
+      const delivery = await this.deliverToChannel(new ScriptToolSurface(engineEnv, ["notifications"]), event.channel,
         this.notifyParamsFor(event.channel, event.channel_user_id, text, { installationId, providerConnectionId: event.provider_connection_id,
           recipientId: event.recipient_id, threadId: event.thread_id }));
       if (!delivery.ok) {
@@ -11630,9 +11639,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (await this.ctx.storage.get<string>(key) === pause) return;
     // Recorded before sending: a failed or unconfirmed send is not repeated.
     await this.ctx.storage.put(key, pause);
-    const delivery = await tools.run(`notify.${msg.channel}`, this.notifyParamsFor(msg.channel, msg.channel_user_id, text,
+    const delivery = await this.deliverToChannel(tools, msg.channel, this.notifyParamsFor(msg.channel, msg.channel_user_id, text,
       { installationId: msg.channel_extension_instance_id, providerConnectionId: msg.provider_connection_id ?? null, recipientId: msg.recipient_id ?? null, threadId: msg.thread_id ?? null }));
     if (!delivery.ok) console.error(`[channels] away message not sent channel=${msg.channel}`);
+    // A website visitor reads the conversation itself, so the away message has to be in it.
+    else if (msg.channel === "website") this.ctx.storage.sql.exec(`INSERT INTO channel_messages (id, session_id, direction, text, external_id, answered, created_at)
+      VALUES (?, ?, 'outbound', ?, NULL, 1, ?)`, crypto.randomUUID(), msg.session_id, text, Date.now());
   }
 
   /** Resolve, re-authorize, run and validate extension widget handlers for one host event. */
@@ -14319,6 +14331,24 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     );
   }
 
+  /** D12.M8: one website visitor's own conversation. The visitor id comes from their verified token. */
+  private handleWebsiteMessages(query: URLSearchParams): Response {
+    const visitor = query.get("visitor") ?? "", after = Number(query.get("after") ?? 0) || 0;
+    const session = this.ctx.storage.sql.exec("SELECT id, human_takeover FROM channel_sessions WHERE channel='website' AND channel_user_id=? ORDER BY last_seen DESC LIMIT 1", visitor)
+      .toArray()[0] as { id: string; human_takeover: number } | undefined;
+    if (!session) return Response.json({ messages: [], held: false });
+    const rows = this.ctx.storage.sql.exec(`SELECT id, direction, text, created_at FROM channel_messages
+      WHERE session_id IN (SELECT id FROM channel_sessions WHERE channel='website' AND channel_user_id=?) AND created_at > ?
+      ORDER BY created_at ASC LIMIT 100`, visitor, after).toArray() as Array<{ id: string; direction: string; text: string; created_at: number }>;
+    return Response.json({ held: session.human_takeover === 1,
+      messages: rows.map(row => ({ id: row.id, role: row.direction === "inbound" ? "user" : "assistant", text: row.text, at: row.created_at })) });
+  }
+
+  /** A website visitor has no provider to send to: keeping the reply in the conversation is its delivery. */
+  private async deliverToChannel(tools: Pick<ScriptToolSurface, "run">, channel: string, params: Record<string, unknown>): Promise<{ ok: boolean }> {
+    return channel === "website" ? { ok: true } : tools.run(`notify.${channel}`, params);
+  }
+
   private markOutbound(sessionId: string, messageId: string, text: string): void {
     this.ctx.storage.sql.exec(
       `INSERT INTO channel_messages (id, session_id, direction, text, external_id, answered, created_at) VALUES (?, ?, 'outbound', ?, NULL, 1, ?)`,
@@ -15707,7 +15737,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         takeover("The member's customer-test access or pinned extension changed before delivery. The handler reply was not sent.");
         escalated++; continue;
       }
-      const delivery = await deliveryTools.run(`notify.${msg.channel}`, this.notifyParamsFor(msg.channel, msg.channel_user_id, replyText,
+      const delivery = await this.deliverToChannel(deliveryTools, msg.channel, this.notifyParamsFor(msg.channel, msg.channel_user_id, replyText,
         { installationId: msg.channel_extension_instance_id ?? "", providerConnectionId: msg.provider_connection_id, recipientId: msg.recipient_id, threadId: msg.thread_id }));
         if (msg.project_id) {
           try {

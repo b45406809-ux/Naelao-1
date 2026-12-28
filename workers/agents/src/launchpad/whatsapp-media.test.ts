@@ -27,6 +27,20 @@ describe("WhatsApp voice-note ingress", () => {
     expect(transcribe).toHaveBeenCalledWith(new Uint8Array([1, 2, 3]), "audio/ogg", expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 
+  it("transcribes a redelivered voice note once (D12.M2.2)", async () => {
+    const stored = new Map<string, string>();
+    const transcripts = { get: async (k: string) => stored.get(k) ?? null, put: async (k: string, v: string) => { stored.set(k, v); } } as unknown as KVNamespace;
+    const fetcher = vi.fn<typeof fetch>(async (input) => String(input).includes("graph.facebook.com")
+      ? Response.json({ url: "https://lookaside.fbsbx.com/media/1", mime_type: "audio/ogg", file_size: 3 })
+      : new Response(new Uint8Array([1, 2, 3])));
+    const transcribe = vi.fn(async (..._args: unknown[]) => "hello");
+    const env = { accessToken: "token", ai: fakeMedia("", transcribe), fetcher, transcripts };
+    const first = await transcribeWhatsAppVoiceNote(payload(), env);
+    const again = await transcribeWhatsAppVoiceNote(payload(), env);
+    expect(again).toEqual(first);
+    expect(transcribe).toHaveBeenCalledOnce();
+  });
+
   it("rejects untrusted media URLs before downloading them", async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ url: "https://attacker.example/audio", mime_type: "audio/ogg", file_size: 3 }));
     await expect(transcribeWhatsAppVoiceNote(payload(), { accessToken: "token", ai: fakeMedia(), fetcher }))

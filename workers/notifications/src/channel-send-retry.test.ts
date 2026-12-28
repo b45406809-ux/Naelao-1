@@ -44,6 +44,17 @@ describe("chat send: splitting and retry (D12.M5.1, D12.M5.2)", () => {
     expect(sent.join("\n\n").replace(/\s+/g, " ")).toBe(text.replace(/\s+/g, " ").trim());
   });
 
+  it("writes bold the way Slack reads it", async () => {
+    let sent = "";
+    vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => { sent = String(init?.body); return Response.json({ ok: true, ts: "1.2" }); }));
+    const response = await worker.fetch!(new Request("https://notifications/internal/notify", {
+      method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant" },
+      body: JSON.stringify({ channel: "slack", space_id: "space", to: "C1", body: "**Due today**" }),
+    }), { ...env(), SLACK_BOT_TOKEN: "slack-test" } as NotificationsEnv, {} as ExecutionContext);
+    expect(await response.json()).toMatchObject({ delivered: true });
+    expect(JSON.parse(sent).text).toBe("*Due today*");
+  });
+
   it("honours Telegram 429 retry_after by resending the same message after the wait", async () => {
     const calls: number[] = [];
     vi.stubGlobal("fetch", vi.fn(async () => {

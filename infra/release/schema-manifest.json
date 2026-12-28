@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0364_event_subscriptions",
+  "requiredSchemaVersion": "0368_website_widget",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1459,6 +1459,22 @@
     {
       "filename": "0364_event_subscriptions.sql",
       "sha256": "e94598af220fa23de285725cbff668ccfd4e3bb6abfa1468df632dae3ad9aa5a"
+    },
+    {
+      "filename": "0365_sms_suppressions.sql",
+      "sha256": "705a656bac8ab1e0039791bebb88faeec9ed7b7dafcbad37a4c89fb39aec3b0d"
+    },
+    {
+      "filename": "0366_whatsapp_last_inbound.sql",
+      "sha256": "abd36ecf0f59604768847067e8537fac9000e9e82c4b955c8952f76294a1ab5d"
+    },
+    {
+      "filename": "0367_delivery_status.sql",
+      "sha256": "a05693c19e00b82475cd4b5dc1590785574b668e3a28f98feab912f5b99002cc"
+    },
+    {
+      "filename": "0368_website_widget.sql",
+      "sha256": "bdf5dcca5d4634fb03d0d0bda6ad7d0fda9330888bb4b462b42088050b568275"
     }
   ]
 }

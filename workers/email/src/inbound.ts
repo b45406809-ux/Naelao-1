@@ -1,4 +1,5 @@
 import PostalMime from "postal-mime";
+import { CLOUDFLARE_AUTHSERV_ID, parseAuthenticationResults } from "./auth-results.js";
 import { sha256Hex } from "./keys.js";
 import { applyFeedback, parseFeedback } from "./feedback.js";
 
@@ -182,9 +183,11 @@ async function ingest(message: ForwardableEmailMessage, env: InboundEnv, x: Ctx)
       newThread
         ? db.prepare("INSERT INTO nemail_threads(id,nemail_tenant_id,inbox_id,subject,last_message_at) VALUES(?,?,?,?,?)").bind(threadId, x.tenantId, x.inboxId, subject, now)
         : db.prepare("UPDATE nemail_threads SET last_message_at=? WHERE id=? AND nemail_tenant_id=? AND inbox_id=?").bind(now, threadId, x.tenantId, x.inboxId),
-      db.prepare("INSERT INTO nemail_messages(id,nemail_tenant_id,inbox_id,thread_id,direction,message_id_header,in_reply_to,references_json,from_address,from_name,to_json,cc_json,subject,raw_r2_key,raw_sha256,size_bytes,state,text_body,html_body,received_at) VALUES(?,?,?,?, 'inbound', ?,?,?,?,?,?,?,?,?,?,?, 'parsed', ?,?,?)")
+      db.prepare("INSERT INTO nemail_messages(id,nemail_tenant_id,inbox_id,thread_id,direction,message_id_header,in_reply_to,references_json,from_address,from_name,to_json,cc_json,subject,raw_r2_key,raw_sha256,size_bytes,state,text_body,html_body,received_at,sender_auth_json) VALUES(?,?,?,?, 'inbound', ?,?,?,?,?,?,?,?,?,?,?, 'parsed', ?,?,?,?)")
         .bind(x.messageId, x.tenantId, x.inboxId, threadId, headerId, inReplyTo, JSON.stringify(refs), common.from, parsed.from?.name ?? null, base.to,
-          JSON.stringify((parsed.cc ?? []).map(c => addr(c)).filter(Boolean)), subject, x.rawKey, x.sha, x.bytes.byteLength, text, html, now.replace("T", " ").slice(0, 19)),
+          JSON.stringify((parsed.cc ?? []).map(c => addr(c)).filter(Boolean)), subject, x.rawKey, x.sha, x.bytes.byteLength, text, html, now.replace("T", " ").slice(0, 19),
+          // D12b.M1.2: the receiver's own SPF, DKIM and DMARC verdicts, never the sender's copy.
+          JSON.stringify(parseAuthenticationResults(parsed.headers.map(h => ({ key: h.key, value: h.value })), { trustedAuthServId: CLOUDFLARE_AUTHSERV_ID }))),
       ...attRows.map(r => db.prepare("INSERT INTO nemail_attachments(id,nemail_tenant_id,message_id,filename,content_type,size_bytes,r2_key,sha256,disposition) VALUES(?,?,?,?,?,?,?,?,?)")
         .bind(r.id, x.tenantId, x.messageId, r.filename, r.type, r.size, r.key, r.sha, r.disposition)),
       db.prepare("INSERT INTO nemail_events(id,nemail_tenant_id,event_type,inbox_id,message_id,thread_id) VALUES(?,?,?,?,?,?)")

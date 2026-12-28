@@ -29,7 +29,8 @@ import { projectExtensionRollbackReview } from "@/lib/extension-rollback-review"
 import { projectExtensionSetupStatusLabel, type ChannelExtensionInstallation, type ChannelExtensionInboxEvent, type ChannelExtensionInboxNote, type ChannelExtensionReplayResult, type ChannelLink, type ChannelMediaCapabilities, type ChannelPairing, type ContainerInstallation, type CustomerChannelSimulationResult, type ExtensionProviderConnection, type ExtensionProviderRevocationOutcome, type ExtensionPublisherKey, type ExtensionPublisherRevocationReceipt, type ExtensionRelease, type ProjectExtensionResourceGrantSnapshot, type ProjectExtensionResourceRequirement, type ProjectExtensionResourceUsageSnapshot, type ProjectExtensionUpdateReview, type RuntimeCatalogueEntry, type SessionCredentials, hasReviewableProjectExtensionResources, projectExtensionCapStatusLabel, approveProjectExtensionResourceGrant, callProjectExtensionSettingsAudit, getProjectExtensionResourceGrants, getProjectExtensionResourceUsage, getProjectExtensionUpdateReceipt, recoverStagedProjectExtensionUpdate, revokeProjectExtensionResourceGrant, setProjectExtensionResourceBudget, updateAssistantChannel, simulateAssistantChannelExtension, replayChannelExtensionEvent, pairAssistantChannel, getChannelMediaCapabilities, listChannelExtensionInstallations, listChannelExtensionInbox, assignChannelExtensionInboxEvent, takeOverChannelExtensionInboxEvent, deleteChannelExtensionConversation, replyToChannelExtensionEvent, exportChannelExtensionConversation, listProjectExtensionReleases, reviewProjectExtensionUpdate, rollbackProjectExtension, installProjectChannelExtension, installProjectCanvasExtension, getChannelExtensionSessionSummary, clearChannelExtensionSessionState, removeChannelExtension, listExtensionProviderRevocations, retryExtensionProviderRevocation, listContainerInstallations, setProjectExtensionEnabled, listExtensionPublisherKeys, getExtensionPublisherRevocation, registerExtensionPublisherKey, revokeExtensionPublisherKey, getExtensionProviderConnection, startExtensionSlackOAuth, disconnectExtensionProvider, listSpaceMembers, listChannelExtensionInboxNotes, addChannelExtensionInboxNote, listExtensionSlackRoutes, saveExtensionSlackRoutes, connectExtensionTelegram, connectExtensionWhatsApp, getChannelExtensionInboxSla, setChannelExtensionInboxSla, listRuntimeCatalogue, installRuntime } from "@/lib/api";
 import { modelLabel } from "@/components/ModelSelector";
 
-import { CHANNELS, type ChannelId } from "./channels/channel-catalog";
+import { CHANNELS, WEBSITE_CHAT, type ChannelId } from "./channels/channel-catalog";
+import { WebsiteChatSetup } from "./channels/WebsiteChatSetup";
 import { DiscordAttachmentSupport } from "./channels/DiscordAttachmentSupport";
 import { WhatsAppCustomerTest } from "./channels/WhatsAppCustomerTest";
 import { WhatsAppSetupFields } from "./channels/WhatsAppSetupFields";
@@ -781,6 +782,14 @@ export function ChannelConnect({
   onChanged: () => void;
 }) {
   const [open, setOpen] = React.useState<ChannelId | null>(null);
+  async function saveWebsiteChat(origins: string[]) {
+    setBusy(true); setError(null);
+    try {
+      await updateAssistantChannel(spaceId, session, { action: "connect", channel: "website", project_id: projectId ?? "", allowed_origins: origins });
+      onChanged();
+    } catch (err) { setError(err instanceof Error ? err.message : "Couldn't save the website chat."); }
+    finally { setBusy(false); }
+  }
   const [advanced, setAdvanced] = React.useState<ChannelId | null>(null);
   const [pairing, setPairing] = React.useState<ChannelPairing | null>(null);
   const [secret, setSecret] = React.useState("");
@@ -1522,7 +1531,7 @@ export function ChannelConnect({
           </div>;
         })}
       </details>}
-      {CHANNELS.map((ch) => {
+      {[...CHANNELS, WEBSITE_CHAT].map((ch) => {
         const link = byId.get(ch.id);
         const connected = !!link;
         const on = !!link?.enabled;
@@ -1568,7 +1577,7 @@ export function ChannelConnect({
                     >
                       {showing ? "Close" : connected ? "Add another" : "Connect"}
                     </button>
-                  ) : (
+                  ) : ch.id === "website" ? null : (
                     <span style={{ fontSize: 12, color: "var(--text3)" }}>Automatic</span>
                   )}
                 </div>
@@ -1576,6 +1585,8 @@ export function ChannelConnect({
                 <span style={{ fontSize: 12, color: "var(--text3)" }}>{on ? "On" : connected ? "Off" : "—"}</span>
               )}
             </div>
+            {ch.id === "website" && canManage && projectId && <WebsiteChatSetup widgetId={link?.widget_id} origins={link?.allowed_origins ?? []}
+              busy={busy} onSave={(origins) => void saveWebsiteChat(origins)} />}
             {ch.id === "whatsapp" && <WhatsAppMemberAccessPanel spaceId={spaceId} projectId={projectId ?? null}
               extensionInstanceId={boundInstallation?.instance_id ?? null} session={session}
               canManage={canManage} connected={connected} enabled={on}

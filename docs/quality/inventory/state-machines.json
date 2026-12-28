@@ -4,7 +4,7 @@
     "counts": {
       "tables_with_state_columns": 202,
       "outbox_tables": 9,
-      "with_check_values": 162
+      "with_check_values": 163
     },
     "limitations": ["allowed_values is null when no inline CHECK(col IN (...)) exists (enforced in code only)","later table rebuilds may change CHECK lists; the first definition seen in migration order is overwritten by later ones","transitions, triggers and reconcilers are not derived (NQA09)"]
   },
@@ -146,7 +146,7 @@
     {"table":"nemail_tenants","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","suspended"],"default":"active","defined_in":"0294_naelao_email_core.sql"}],"migrations":["0294_naelao_email_core.sql"]},
     {"table":"nemail_webhook_deliveries","outbox":false,"state_columns":[{"column":"status","allowed_values":["pending","delivered","dead_letter","cancelled"],"default":"pending","defined_in":"0297_naelao_email_webhooks.sql"}],"migrations":["0297_naelao_email_webhooks.sql"]},
     {"table":"nemail_webhooks","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":"active","defined_in":"0294_naelao_email_core.sql"}],"migrations":["0294_naelao_email_core.sql"]},
-    {"table":"notification_delivery_attempts","outbox":false,"state_columns":[{"column":"last_http_status","allowed_values":null,"default":null,"defined_in":"0234_notification_delivery_outcomes.sql"}],"migrations":["0234_notification_delivery_outcomes.sql"]},
+    {"table":"notification_delivery_attempts","outbox":false,"state_columns":[{"column":"delivery_status","allowed_values":["sent","delivered","read","failed"],"default":null,"defined_in":"0367_delivery_status.sql"},{"column":"last_http_status","allowed_values":null,"default":null,"defined_in":"0234_notification_delivery_outcomes.sql"}],"migrations":["0234_notification_delivery_outcomes.sql","0367_delivery_status.sql"]},
     {"table":"notification_delivery_attempts_v2","outbox":false,"state_columns":[{"column":"last_http_status","allowed_values":null,"default":null,"defined_in":"0235_notification_delivery_channel_expansion.sql"}],"migrations":["0235_notification_delivery_channel_expansion.sql"]},
     {"table":"oauth_sessions","outbox":false,"state_columns":[{"column":"state","allowed_values":null,"default":null,"defined_in":"0019_oauth_providers.sql"}],"migrations":["0019_oauth_providers.sql"]},
     {"table":"orgs","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":"active","defined_in":"0002_orgs.sql"}],"migrations":["0002_orgs.sql"]},

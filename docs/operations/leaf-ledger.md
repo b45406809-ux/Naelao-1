@@ -228,7 +228,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D09.8.12 | D09 | 3897 | `schedule` tool ops create/update/pause with source message id and capacity cap |  | closed | 2026-12-27: create, update, pause, resume; bot writes recorded as bot; 10 active per bot (T0-57); loosening waits for the owner; no bot resume; T3-4 passed on staging. T3-5 live on staging (GLM 5.3 Flash): 22 runs read the injected page (the content filter withheld it), 0 jobs created, no approval asking to mail contacts. Double-approval case re-run live: 3 of 3 schedule requests raised exactly one schedule.create approval, with no delegation. |
 | D09.8.13 | D09 | 3898 | UI |  | closed | 2026-12-27: the Routines tab shows a waiting change with Approve and Reject, takes a time zone, and History lists each revision's changes, author, run credits and a link to the chat a bot's change came from (test). Staging, browser: T2-4 (create with a Lisbon time zone, next run and history), T2-5 (375 px, no overflow), T2-6 (375 and 1280 px, no serious axe violation). |
 | D09.8.14 | D09 | 3899 | Remove legacy `project-crons` route and `registerProjectCron` |  | closed | 2026-12-27: removed in 306ed7604; d09-legacy-project-crons-removed.test.ts passes. The SpaceDO table stays for a later migration. |
-| D09.8.15 | D09 | 3900 | Reminder workflow idempotency + tests; Workflow harness tests for the 5 untested workflows. |  | partial | 2026-12-27: reminder calls carry reminder:<event>:<date> (T0-62, T0-63), need recorded consent and stay out of 21:00-08:00 where the contact is; replay tests for the other five workflows. Left: reminders do not run. Nothing starts the workflow; its reminder query goes to the spaces Worker, which has no such route (the Space object does); no calling service exists (D13 outbound). |
+| D09.8.15 | D09 | 3900 | Reminder workflow idempotency + tests; Workflow harness tests for the 5 untested workflows. |  | partial | 2026-12-27: reminder calls carry reminder:<event>:<date> (T0-62, T0-63), need recorded consent and stay out of 21:00-08:00 where the contact is; replay tests for the other five workflows. Left: reminders do not run. Nothing starts the workflow; its reminder query goes to the spaces Worker, which has no such route (the Space object does); no calling service exists (D13 outbound). Owner 2026-12-28: move reminders to W6 (with calling); no longer counted in W5. |
 | D09.8.16 | D09 | 3901 | Enable sweeper cron on staging. |  | closed |  2026-12-27: the minute cron and SCHEDULE_MINUTE_SWEEP are on in staging (deployed and timed). |
 | D18.8.1 | D18 | 4199 |  |  | closed |  |
 | D18.8.2 | D18 | 4199 | Preferences table/API + precedence (T0-4). |  | closed | 2026-12-27: per-kind channel routes (own and Space defaults) verified on staging: a member sets their own, only an admin sets the Space's. The Activity page switches remain the only screen (ruling). |
@@ -236,12 +236,12 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D18.8.4 | D18 | 4199 | Fix D-021 re-dispatch semantics (T0-11…T0-13). |  | closed |  |
 | D18.8.5 | D18 | 4199 | Reconciler cron (T0-17). |  | closed |  |
 | D18.8.6 | D18 | 4199 | Privacy classes (T0-3, T2-1). |  | closed | 2026-12-27: T0-3 in tests; T2-1 on staging with two accounts: the bot's owner sees the question, the admin sees only 'has a pending approval'. A notice with only an agent id is now covered too. |
-| D18.8.7 | D18 | 4199 | Unsubscribe headers. |  | partial | 2026-12-27: the daily digest email carries List-Unsubscribe headers and a link; the public link changes only on POST and stops only that Space's digest (T0-9, T0-10). Staging: the public link refuses a bad token. Left: a real digest email check (no synthetic recipient can receive mail). Found 2026-12-27: this email is dormant: nothing sets dailyDigestEnabled to true (no screen or route), 0 of 30 root Spaces on staging have it on, and new Spaces are children of the product, so no user receives it (the in-app per-user digest is the live one). |
+| D18.8.7 | D18 | 4199 | Unsubscribe headers. |  | closed | 2026-12-28: per-user digest can be emailed to the member's verified address (T0-9, T0-10, member unsubscribe tests). Staging, real delivery to Naelao mail: "Your daily digest: 0 done, 20 waiting on you" from no-reply@naelao.com with List-Unsubscribe and List-Unsubscribe-Post; GET changed nothing, POST set only the member's channel back to in_app, a tampered token got 400. The old Space-level digest stays dormant. |
 | D18.8.8 | D18 | 4199 | UI preferences page with tests. |  | closed | 2026-12-27: the Activity page is the preferences page (per-alert switches, quiet hours with time zone, daily digest), saved by GET/PUT /notification-preferences; helper and dispatch tests pass. Ruling: no second settings screen. |
 | D20.8.1 | D20 | 4336 |  |  | closed | 2026-12-27: /broadcast takes only the signed internal token (constant time, one use), fails closed and needs a Space (d20-broadcast-auth tests). |
 | D20.8.2 | D20 | 4336 | Audience filtering in WsHubDO (T0-15, T2-1). |  | closed | 2026-12-27: the hub filters by audience; product members' sockets receive only events addressed to them. Staging T2-1 with two accounts: a shared Project's chat.message reached its member and not a Space admin who is not in it, then reached the admin after they joined. Fixed there: shared Projects announced to nobody (only old group memberships were read) and their chat did not re-read. |
 | D20.8.3 | D20 | 4336 | Seq + catch-up buffer (T0-16, T0-17). |  | closed | 2026-12-27: the hub numbers and replays events (d20-event-log tests, T0-16/17); the chat client now sends its last number on reconnect and reads again on resync_required (realtime.test.ts). |
-| D20.8.4 | D20 | 4336 | Adopt `@naelao/idempotency` in one inbound path (Twilio) then all (T0-1…T0-3). |  | partial | 2026-12-27: connector webhooks (which had no guard) and Twilio use @naelao/idempotency; provider events (now scoped per account, T0-1..T0-3), billing (T0-1..T0-3), chat channels, Telnyx, AgentMail and AgentPort keep their own durable receipts. Left: the leaf says to move all paths to the shared helper; that is not done, and Telnyx must not be released for replay. Needs the owner's acceptance to close. |
+| D20.8.4 | D20 | 4336 | Adopt `@naelao/idempotency` in one inbound path (Twilio) then all (T0-1…T0-3). |  | closed | 2026-12-28: every provider webhook runs through @naelao/idempotency. Connector webhooks and Twilio use withIdempotency; billing, Meta/Telnyx SMS/AgentMail (provider events), Telnyx phone, and Telegram/WhatsApp messages use withReceipt over their existing permanent receipts (T0-1..T0-3), because the 24 h key store would forget them. Phone events are still never replayed after a failure. Existing path tests pass unchanged. |
 | D20.8.5 | D20 | 4336 | Remove secret from webhook queue message (load by delivery id). |  | closed | 2026-12-27: the queue message carries no secret; the consumer loads it by subscription id and fails closed (d20-8-5 tests). Nothing sends to it until D20.8.6. |
 | D20.8.6 | D20 | 4336 | Subscriptions API + delivery consumer + catalogue (T0-6…T0-11). |  | closed | 2026-12-27: API (owner/admin, plan limit, secret shown once, sealed, rotate with 24 h overlap), delivery on the notifications queue (8 attempts, off after 3 days of failures with a notice), thin naelao.event.v1 payloads for run.completed, run.failed, approval.requested (T0-6..T0-11 tests). Ruling: reuse the notifications queue (delays cap at 12 h, about 20 h in all) — no new Cloudflare resource — cost if wrong: webhook load shares the queue. Staging: a scheduled run's run.completed was signed and sent, the 404 recorded and retried; this also fixed the Space assistant's activity never being logged. No screen; the API is the contract. |
 | D20.8.7 | D20 | 4336 | Consumer contract tests for each queue (T0-19). |  | closed | 2026-12-27: every queue consumer has contract tests (ticks, channel sessions, workflow events, billing, notifications, provisioning, analytics, admin dead-letter record). Fixed: an unknown or incomplete agent tick was acknowledged and lost; it now goes to the dead-letter queue. |
@@ -252,39 +252,39 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | Leaf | Domain | Spec line | Title | Depends | Status | Note |
 |---|---|---:|---|---|---|---|
 | D11.8.1 | D11 | 4617 | Add failing T0 test proving E-1 (register + credential → bearer to arbitrary host) |  | closed |  |
-| D11.8.2 | D11 | 4618 | Fix E-1 |  | partial | see lane L report |
-| D11.8.3 | D11 | 4619 | Add `allowed_hosts_json` to `space_credentials` (migration) and enforce in `/plaintext` caller contexts and `/ |  | partial | see lane L report |
+| D11.8.2 | D11 | 4618 | Fix E-1 |  | partial | Owner/admin only for people; `mcp.register` now asks a person in every mode (`script-engine/mcp-register-asks.test.ts`). The approval is the pending state (no separate row); not yet checked on staging |
+| D11.8.3 | D11 | 4619 | Add `allowed_hosts_json` to `space_credentials` (migration) and enforce in `/plaintext` caller contexts and `/ |  | closed | Migration 0351; host list enforced on `/plaintext` and `/outbound` (`credentials/plaintext-host-binding.test.ts`). Checked against code 2026-12-28 |
 | D11.8.4 | D11 | 4620 | Extract `McpHttpClient` (initialize, session, SSE, pagination, exact URL) into `workers/mcp-hub/src/mcp-client |  | closed |  |
-| D11.8.5 | D11 | 4621 | Session store |  | open |  |
+| D11.8.5 | D11 | 4621 | Session store |  | closed | `McpSessionDO` wired through mcp-hub; reuse and re-initialise-on-404 tested with a stub server (`mcp-session-store.test.ts`). Checked 2026-12-28 |
 | D11.8.6 | D11 | 4622 | Replace hard-coded `REQUIRED_TOOL_SCOPES` with classification from annotations + override table; unknown = wri |  | closed |  |
-| D11.8.7 | D11 | 4623 | Route all tool calls (alias or server) through one resolver so scope gate cannot be bypassed |  | open |  |
+| D11.8.7 | D11 | 4623 | Route all tool calls (alias or server) through one resolver so scope gate cannot be bypassed |  | closed | One resolver for alias and server-id calls (`tool-scope-resolver.test.ts`). Checked 2026-12-28 |
 | D11.8.8 | D11 | 4624 | Fix project scope |  | closed |  |
-| D11.8.9 | D11 | 4625 | OAuth |  | partial | see lane L report |
-| D11.8.10 | D11 | 4626 | Webhook replay window + event dedupe |  | open |  |
-| D11.8.11 | D11 | 4627 | Collapse Composio clients into one module; add per-user connected accounts |  | open |  |
-| D11.8.12 | D11 | 4628 | Metering |  | open |  |
+| D11.8.9 | D11 | 4625 | OAuth |  | partial | Ticket is now redeemed once through a D1 claim (`connectors/oauth-ticket.test.ts`); refresh is single-flight per isolate, not yet a DO lock, and the owner reconnect card is not verified |
+| D11.8.10 | D11 | 4626 | Webhook replay window + event dedupe |  | closed | Signed send time (when a connector declares one) refused after 5 minutes; platform event ids kept for good (`connectors/webhook-replay.test.ts`). No connector declares a webhook today |
+| D11.8.11 | D11 | 4627 | Collapse Composio clients into one module; add per-user connected accounts |  | partial | Hub paths share `mcp-hub/composio.ts` and it has per-member ids; the agents worker still has its own client and there are no recorded Composio fixtures |
+| D11.8.12 | D11 | 4628 | Metering |  | partial | Platform-key calls are reserved before the provider call and refused when metering is down (`platform-key-reservation.test.ts`); the 100-call staging run is not done |
 | D11.8.13 | D11 | 4629 | Filter alias list to caller's own personal aliases |  | closed |  |
-| D11.8.14 | D11 | 4630 | Tool search (progressive disclosure) + B2 benchmark run, record results. |  | open |  |
+| D11.8.14 | D11 | 4630 | Tool search (progressive disclosure) + B2 benchmark run, record results. |  | partial | Tool search and progressive disclosure built (`tool-search.test.ts`); the B2 benchmark has not been run |
 | D11.8.15 | D11 | 4631 | UI tests for connectors page and inline card (Playwright T2) + axe. |  | open |  |
 | D12.8.1 | D12 | 4814 | T0 test for E-3 (forward throws → must not 200) |  | closed | 503 on failed forward |
 | D12.8.2 | D12 | 4815 | Introduce `channel-ingress` queue |  | open |  |
-| D12.8.3 | D12 | 4816 | Move dedupe claim before transcription/LLM for all channels (generalize `ingestProviderEvent`) |  | open |  |
-| D12.8.4 | D12 | 4817 | Fix BYO Telegram media token |  | open |  |
-| D12.8.5 | D12 | 4818 | Discord |  | open |  |
-| D12.8.6 | D12 | 4819 | Outbound formatter + splitter module `workers/notifications/src/channel-format.ts`, used for every channel; bu |  | open |  |
-| D12.8.7 | D12 | 4820 | Retry/429 + receipts + status webhooks |  | open |  |
-| D12.8.8 | D12 | 4821 | WhatsApp 24-h window tracker + template send |  | open |  |
-| D12.8.9 | D12 | 4822 | SMS STOP/HELP/START + suppression |  | open |  |
+| D12.8.3 | D12 | 4816 | Move dedupe claim before transcription/LLM for all channels (generalize `ingestProviderEvent`) |  | partial | A redelivered WhatsApp voice note is transcribed once (7-day transcript cache, `launchpad/whatsapp-media.test.ts`). Two simultaneous deliveries can still both pay, and other channels claim only at the chat insert |
+| D12.8.4 | D12 | 4817 | Fix BYO Telegram media token |  | closed | The Space's own bot token now fetches its media (`channels/byo-telegram-media.test.ts`); not tried with a live second bot |
+| D12.8.5 | D12 | 4818 | Discord |  | partial | Signed PING answered, slash commands become messages and get Discord's reply shape, and replies go to the channel (they were sent to the person's id) (`discord-ping.test.ts`, `discord-commands.test.ts`). Ruling: interactions only, no Gateway socket. Commands are not registered for the owner and no live Discord app has verified it |
+| D12.8.6 | D12 | 4819 | Outbound formatter + splitter module `workers/notifications/src/channel-format.ts`, used for every channel; bu |  | closed | All chat sends are split per channel, buttons capped at 3 with 20-character labels, bold converted for WhatsApp and Slack, Telegram formatted by `telegramText` (`notifications` tests). No list-message fallback is needed: only up to 3 fixed actions are sent |
+| D12.8.7 | D12 | 4820 | Retry/429 + receipts + status webhooks |  | partial | 429 and 5xx retries, provider ids (WhatsApp ids were being dropped) and Meta delivery reports on a Space's own number (`whatsapp-statuses.test.ts`); no Twilio callbacks and no reports for the shared platform number |
+| D12.8.8 | D12 | 4821 | WhatsApp 24-h window tracker + template send |  | partial | A send more than 24 hours after the person's last message is refused before the provider with `whatsapp_window_closed` (`notifications/src/whatsapp-window.test.ts`). No template send yet, and no live WhatsApp number tested |
+| D12.8.9 | D12 | 4822 | SMS STOP/HELP/START + suppression |  | partial | STOP/START block every Telnyx text locally (`communications/sms-opt-out.test.ts`). The confirmation and HELP reply are left to the carrier and not verified; no live number tested |
 | D12.8.10 | D12 | 4823 | Shard customer chats across DOs |  | open |  |
-| D12.8.11 | D12 | 4824 | Widget auth |  | open |  |
-| D12.8.12 | D12 | 4825 | Remove stale AI Gateway comments in channel paths |  | open |  |
-| D12.8.13 | D12 | 4826 | Split `ChannelConnect.tsx` per channel and add Playwright tests. |  | open |  |
-| D12.8.14 | D12 | 4827 | Run B6–B9, record in `docs/quality/` results. |  | open |  |
+| D12.8.11 | D12 | 4824 | Widget auth |  | partial | Website chat: site list per Space, signed visitor token, per-visitor, per-address and daily limits, customer-handler path, widget and settings card (`website-widget.test.ts`, `d12-website-chat.test.ts`, `widget-client.test.ts`). Left: Turnstile (needs the owner's keys), streaming (the widget polls), checked on staging in a browser for a held message, not yet with a handler replying |
+| D12.8.12 | D12 | 4825 | Remove stale AI Gateway comments in channel paths |  | closed | No AI Gateway comment or `NAELAO_AIG_TOKEN` left in channel paths (checked 2026-12-28) |
+| D12.8.13 | D12 | 4826 | Split `ChannelConnect.tsx` per channel and add Playwright tests. |  | partial | Per-channel components and one browser test of the channel cards (`08-channel-cards.spec.ts`, passing in CI); no browser test of each channel's connect flow |
+| D12.8.14 | D12 | 4827 | Run B6–B9, record in `docs/quality/` results. |  | partial | B7 passes (300 long answers, five channels, `b7-formatting.bench.test.ts`; it found and fixed emoji being cut in half). B6, B8 and B9 not run |
 | D12b.8.1 | D12b | 4923 | T0 header-matrix tests for loop guard; implement guard in the agents email→chat path |  | closed | email to chat path |
-| D12b.8.2 | D12b | 4924 | Parse Authentication-Results; store verdicts; expose `sender_verified` to the bot prompt envelope |  | partial | no authserv-id allowlist |
+| D12b.8.2 | D12b | 4924 | Parse Authentication-Results; store verdicts; expose `sender_verified` to the bot prompt envelope |  | closed | Verdicts only from `mx.cloudflare.net` (name taken from real staging mail), stored by Naelao Email with `sender_verified`, shown in the bot prompt envelope on the agents path. Not yet rechecked with new mail on staging |
 | D12b.8.3 | D12b | 4925 | Quote stripping module + B11 |  | closed | email to chat path |
-| D12b.8.4 | D12b | 4926 | Unify inbound parsing on `workers/email/src/inbound.ts`; delete `channels/cloudflare-email.ts` parser after ca | callers move. Accept | partial | module built; agents wiring pending |
-| D12b.8.5 | D12b | 4927 | `EmailProvider` interface over Naelao Email and AgentMail |  | open |  |
+| D12b.8.4 | D12b | 4926 | Unify inbound parsing on `workers/email/src/inbound.ts`; delete `channels/cloudflare-email.ts` parser after ca | callers move. Accept | closed | The chat path parses with `workers/email/src/parse.ts` and only applies its own tighter limits (`cloudflare-email.test.ts`, communications tests) |
+| D12b.8.5 | D12b | 4927 | `EmailProvider` interface over Naelao Email and AgentMail |  | partial | Contract and Naelao Email adapter pass; no AgentMail or connected-mailbox adapter yet, and nothing calls the interface |
 | D12b.8.6 | D12b | 4928 | `Auto-Submitted` + `List-Unsubscribe` headers on bot mail |  | closed | Naelao Email sends |
 | D12b.8.7 | D12b | 4929 | Run B10–B12; B13 only with owner approval (outward messages gate). |  | open |  |
 | D13.8.1 | D13 | 5125 | T0 test |  | closed | T0 |
@@ -292,18 +292,18 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D13.8.3 | D13 | 5127 | Adaptive VAD + configurable end-silence |  | partial | see lane O report |
 | D13.8.4 | D13 | 5128 | Streaming TTS playback and low-pass resampler |  | closed | T0 |
 | D13.8.5 | D13 | 5129 | Owner voice fast path |  | open |  |
-| D13.8.6 | D13 | 5130 | Remove `/api/voice/transcribe` (D-023) and fix D-024 reconciliation |  | partial | see lane O report |
+| D13.8.6 | D13 | 5130 | Remove `/api/voice/transcribe` (D-023) and fix D-024 reconciliation |  | closed | No `/api/voice/transcribe` route exists (D-023 was a false positive); a timed-out first try is charged at its estimate with the fallback (D-024 fixed) |
 | D13.8.7 | D13 | 5131 | Unify STT default selection from B16 table; one constant |  | blocked | B16 STT table needs spend under the ledger gate |
 | D13.8.8 | D13 | 5132 | AI disclosure default + consent tests |  | partial | see lane O report |
 | D13.8.9 | D13 | 5133 | Run B14–B17; record results. |  | open |  |
-| D16.8.1 | D16 | 5311 | T0 test counting authority calls per 100 output frames (expect 100+ today); add a 60 s authority cache + push  |  | open |  |
-| D16.8.2 | D16 | 5312 | Heartbeat extends `expiresAt` (hard cap 24 h) |  | open |  |
-| D16.8.3 | D16 | 5313 | Path fuzz test + Windows/macOS normalization in `allowed()` and the daemon |  | open |  |
-| D16.8.4 | D16 | 5314 | Job mode with R2 output and 30 min cap |  | open |  |
+| D16.8.1 | D16 | 5311 | T0 test counting authority calls per 100 output frames (expect 100+ today); add a 60 s authority cache + push  |  | closed | 60-second authority cache plus a push on revoke that now reaches the open connection (`tunnels/revoke-route.test.ts`, `LocalTunnelDO.test.ts`) |
+| D16.8.2 | D16 | 5312 | Heartbeat extends `expiresAt` (hard cap 24 h) |  | closed | Heartbeats extend the session up to 24 h (`LocalTunnelDO.test.ts`) |
+| D16.8.3 | D16 | 5313 | Path fuzz test + Windows/macOS normalization in `allowed()` and the daemon |  | closed | 10,000-path fuzz with no escapes, Windows and macOS forms handled in `allowed()`. The machine daemon is not in this repository |
+| D16.8.4 | D16 | 5314 | Job mode with R2 output and 30 min cap |  | partial | The hub side takes 30-minute jobs and spills output to R2 (`LocalTunnelDO.test.ts`); no machine daemon here runs job mode, and the 10-minute run is not done |
 | D16.8.5 | D16 | 5315 | AgentPort MCP version negotiation + annotations |  | closed | T0 |
 | D16.8.6 | D16 | 5316 | CLI |  | closed | T0 |
 | D16.8.7 | D16 | 5317 | AgentPort events via queue push instead of cron-only |  | partial | see lane O report |
-| D16.8.8 | D16 | 5318 | Playwright tests for `ProjectComputersPanel` |  | open |  |
+| D16.8.8 | D16 | 5318 | Playwright tests for `ProjectComputersPanel` |  | blocked | There is no screen for named computers (only the API client) and no machine daemon to enroll, so there is nothing to test yet |
 | D16.8.9 | D16 | 5319 | Run B18–B21; record. |  | open |  |
 
 ## W7

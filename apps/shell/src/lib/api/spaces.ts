@@ -417,6 +417,9 @@ export interface ChannelLink {
   extension_instance_id?: string | null;
   member_routing_mode?: "customer_service_only" | "staff_and_customers";
   member_routing_revision?: number;
+  /** Website chat only (D12.M8). */
+  widget_id?: string;
+  allowed_origins?: string[];
 }
 
 export interface ChannelMediaCapabilities {
@@ -863,7 +866,7 @@ export async function pairAssistantChannel(
 export async function updateAssistantChannel(
   spaceId: string,
   session: SessionCredentials,
-  body: { action: "connect" | "disconnect" | "enable" | "set_model" | "bind_extension" | "unbind_extension" | "set_member_routing_mode"; channel: string; secret?: string; project_id?: string; extension_instance_id?: string; media_access_token?: string; whatsapp_phone_number_id?: string; whatsapp_access_token?: string; model_override?: string | null; member_routing_mode?: "customer_service_only" | "staff_and_customers" }
+  body: { action: "connect" | "disconnect" | "enable" | "set_model" | "bind_extension" | "unbind_extension" | "set_member_routing_mode"; channel: string; secret?: string; project_id?: string; extension_instance_id?: string; media_access_token?: string; whatsapp_phone_number_id?: string; whatsapp_access_token?: string; model_override?: string | null; member_routing_mode?: "customer_service_only" | "staff_and_customers"; allowed_origins?: string[] }
 ): Promise<ChannelConnectResult> {
   return apiFetch<ChannelConnectResult>(`/v1/spaces/${spaceId}/assistant/channels`, {
     method: "POST",

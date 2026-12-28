@@ -7,7 +7,7 @@
 // Data is the space's real notification feed (GET /notifications, mark read). Alerts reach you by
 // browser push. Your per-alert switches, quiet hours and the daily digest are your own preferences
 // in this Space (GET/PUT /notification-preferences): switches and quiet hours decide which browser
-// pushes are sent (everything is still recorded in this feed); the digest is an in-app item. Each
+// pushes are sent (everything is still recorded in this feed); the digest is an in-app item, optionally emailed. Each
 // change saves at once, shows optimistically and rolls back with an error if the save fails.
 
 import * as React from "react";
@@ -426,8 +426,18 @@ export default function NotificationsPage() {
                     }}
                   />
                 </label>
+                <label className="lact-toggle-row">
+                  <span>Also email it to me</span>
+                  <input
+                    type="checkbox"
+                    checked={prefs.digest.channel === "email"}
+                    disabled={!prefs.digest.enabled}
+                    onChange={(event) => void savePrefs({ digest: { channel: event.target.checked ? "email" : "in_app" } })}
+                  />
+                  <span className="lact-switch" aria-hidden="true" />
+                </label>
                 <p className="lact-note">
-                  Delivered here in Activity ({prefs.timezone}). Email and WhatsApp delivery aren&rsquo;t offered for the digest.
+                  Delivered here in Activity ({prefs.timezone}), and to your verified email if you turn that on. WhatsApp isn&rsquo;t offered.
                 </p>
               </>
             ) : null}

@@ -8,7 +8,8 @@ import { buildModelCatalogPreview } from "./model-cost-preview.js";
 // every other money path. stripe.ts is deleted; /webhooks/stripe removed.
 import { Hono } from "hono";
 import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, llmReservationAdmission, sttReservationAdmission, quotaScope, getSttUsageSummary, LLM_PLAN_USAGE_PREDICATE } from "./quota.js";
-import { handleLemonSqueezyWebhook, markEventProcessedOnce, recordPlatformPlanSubscription, recordProductUserPlanSubscription, sha256Hex, unmarkEventProcessed } from "./lemon-squeezy.js";
+import { handleLemonSqueezyWebhook, recordPlatformPlanSubscription, recordProductUserPlanSubscription, sha256Hex, webhookReceipt } from "./lemon-squeezy.js";
+import { withReceipt } from "@naelao/idempotency";
 import { normalizePlanTier, PLANS, BILLING_CORE_RATE_CARD_VERSION, RATE_CARD_VERSION, chargeMicrosFromProviderCost, providerCostMicrosFromUsd } from "@naelao/billing-core";
 import { registerPartnerPortalRoutes } from "./partner-portal.js";
 import { reconcileDeveloperPayouts } from "./payout-reconciliation.js";
@@ -2523,19 +2524,12 @@ app.post("/webhooks/whop-platform-plan", async (c) => {
     QUOTA_CACHE: c.env.QUOTA_CACHE,
   };
   const eventKey = `body:${await sha256Hex(rawBody)}`;
-  if (!await markEventProcessedOnce("whop", eventKey, event.type, env.PLATFORM_DB)) {
-    return c.json({ ok: true, duplicate: true });
-  }
-  let handled: boolean;
-  try {
-    handled = event.metadata.kind === "product_user_plan"
+  const run = await withReceipt(webhookReceipt("whop", eventKey, event.type, env.PLATFORM_DB), async () => ({
+    value: event.metadata.kind === "product_user_plan"
       ? await recordProductUserPlanSubscription(event, env)
-      : await recordPlatformPlanSubscription(event, env);
-  } catch (err) {
-    await unmarkEventProcessed("whop", eventKey, env.PLATFORM_DB);
-    throw err;
-  }
-  return c.json({ ok: true, handled });
+      : await recordPlatformPlanSubscription(event, env),
+  }));
+  return c.json(run.duplicate ? { ok: true, duplicate: true } : { ok: true, handled: run.value });
 });
 
 // ── Error handler ─────────────────────────────────────────────────────────────

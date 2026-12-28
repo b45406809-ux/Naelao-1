@@ -186,7 +186,7 @@ export type NotificationAlertKind = "decision" | "failure" | "sign_in" | "credit
 export interface NotificationPreferences {
   alerts: Record<NotificationAlertKind, boolean>;
   quiet_hours: { enabled: boolean; start: string; end: string };
-  digest: { enabled: boolean; time: string; channel: "in_app" };
+  digest: { enabled: boolean; time: string; channel: "in_app" | "email" };
   timezone: string;
 }
 export interface NotificationPreferencesResponse {

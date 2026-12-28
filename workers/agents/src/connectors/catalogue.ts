@@ -50,6 +50,8 @@ export interface ConnectorWebhookSpec {
   signature_encoding: "hex" | "base64";
   signature_prefix?: string;
   event_path: string;
+  timestamp_header?: string;
+  event_id_path?: string;
   secret_credential_name: string;
 }
 

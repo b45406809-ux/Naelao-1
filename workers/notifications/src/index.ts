@@ -3,7 +3,7 @@ import { telegramText } from "./telegram-text.js";
 import { isNotificationKind, type NotificationKind } from "./catalogue.js";
 import { parseChannels } from "./preferences.js";
 import { checkDispatchGate } from "./dispatch-gate.js";
-import { CHANNEL_MAX_LENGTH, splitForChannel, type OutboundChannel } from "./channel-format.js";
+import { CHANNEL_MAX_LENGTH, splitForChannel, toWhatsAppFormat, type OutboundChannel } from "./channel-format.js";
 import { reconcileDeliveryAttempts, type DeliveryReconcileReport } from "./delivery-reconciler.js";
 import { badRequest, errorResponse, mintInternalToken, requestId, requireInternalHmac, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { Hono, type Context } from "hono";
@@ -140,7 +140,7 @@ function safeErrorName(error: unknown): string {
 
 function safeProviderReceiptId(value: unknown): string | undefined {
   const candidate = typeof value === "string" || typeof value === "number" ? String(value) : "";
-  return /^[A-Za-z0-9._:-]{1,128}$/.test(candidate) ? candidate : undefined;
+  return /^[A-Za-z0-9._:=+\/-]{1,128}$/.test(candidate) ? candidate : undefined;
 }
 
 /** Sign the Credentials worker's short-lived v3 resolver token for this Space. The generic
@@ -231,6 +231,8 @@ type ChatSendOptions = { voice?: { base64: string; filename: string } | undefine
  *  Buttons go on the last part. A failed part stops the sequence and reports how many parts were already accepted. */
 async function sendChatMessage(env: NotificationsEnv, opts: ChatSendOptions): Promise<{ delivered: boolean; reason?: string; status?: number; providerReceiptId?: string }> {
   if (opts.photo || opts.voice || !(opts.channel in CHANNEL_MAX_LENGTH)) return sendChatMessageOnce(env, opts);
+  // WhatsApp and Slack write bold with one asterisk. Telegram is formatted by telegramText.
+  if (opts.channel === "whatsapp" || opts.channel === "slack") opts = { ...opts, message: toWhatsAppFormat(opts.message) };
   const parts = splitForChannel(opts.message, opts.channel as OutboundChannel);
   if (parts.length <= 1) return sendChatMessageOnce(env, { ...opts, message: parts[0] ?? opts.message });
   let last: Awaited<ReturnType<typeof sendChatMessageOnce>> = { delivered: false, reason: "no parts" };
@@ -263,6 +265,15 @@ async function sendChatMessageOnce(
   // Twilio-backed WhatsApp authenticates with an account SID + auth token rather than a single
   // credential, so it is resolved separately — and BEFORE the gate below, which would otherwise
   // reject a perfectly working channel for lacking a Meta token it does not use.
+  // D12.M5.3: Meta only takes a free-form message within 24 hours of the person's last one. A person
+  // never recorded is left to the provider's own rule.
+  if (channel === "whatsapp") {
+    const last = await env.PLATFORM_DB.prepare("SELECT received_at FROM whatsapp_last_inbound WHERE space_id = ? AND phone = ?")
+      .bind(opts.spaceId, to.replace(/\D/g, "")).first<{ received_at: number }>().catch(() => null);
+    if (typeof last?.received_at === "number" && Date.now() / 1000 - last.received_at > 24 * 3600) {
+      return { delivered: false, reason: "whatsapp_window_closed: this person last wrote more than 24 hours ago, so WhatsApp only allows an approved template until they write again" };
+    }
+  }
   const whatsappTransport = channel === "whatsapp"
     ? await resolveChannelCredential(env, opts.tenantId, opts.spaceId, "WHATSAPP_TRANSPORT")
     : null;
@@ -474,7 +485,7 @@ async function recordNotificationDeliveryAttempt(
   if ((message.subscriptionScope && outcome !== "dead_lettered") || !/^[A-Za-z0-9_-]{1,128}$/.test(message.tenantId)
     || !/^[A-Za-z0-9._:-]{1,200}$/.test(notificationId)) return false;
   const now = new Date().toISOString();
-  const receipt = details.providerReceiptId && /^[A-Za-z0-9._:-]{1,128}$/.test(details.providerReceiptId)
+  const receipt = details.providerReceiptId && /^[A-Za-z0-9._:=+\/-]{1,128}$/.test(details.providerReceiptId)
     ? details.providerReceiptId : null;
   const channel = details.channel && /^[a-z0-9_-]{1,32}$/.test(details.channel)
     ? details.channel : message.type;
@@ -1496,7 +1507,7 @@ async function finishSynchronousNotification(
   details: { httpStatus?: number; providerReceiptId?: string; failureCode?: string } = {},
 ): Promise<boolean> {
   const now = new Date().toISOString();
-  const receipt = details.providerReceiptId && /^[A-Za-z0-9._:-]{1,128}$/.test(details.providerReceiptId)
+  const receipt = details.providerReceiptId && /^[A-Za-z0-9._:=+\/-]{1,128}$/.test(details.providerReceiptId)
     ? details.providerReceiptId : null;
   const failureCode = details.failureCode && /^[a-z0-9_-]{1,80}$/i.test(details.failureCode)
     ? details.failureCode : null;
@@ -1581,7 +1592,7 @@ app.post("/internal/notify", async (c) => {
     thread_ts?: string;
     message_thread_id?: string;
     reply_to_message_id?: string;
-    /** A subscription email that carries a one-click unsubscribe for this Space. */
+    /** A subscription email that carries a one-click unsubscribe: for this member when user_id is given, else for the Space. */
     unsubscribe?: "daily_digest";
     /** Optional web_push alert kind (decision, failure, sign_in, credits, routine). */
     alert_kind?: string;
@@ -1669,7 +1680,7 @@ app.post("/internal/notify", async (c) => {
     // D18.M2.4: scoped to this Space's digest, so the link can stop nothing else.
     let unsubscribeUrl: string | undefined;
     if (body.unsubscribe === "daily_digest" && body.space_id && c.env.PUBLIC_API_URL && c.env.PLATFORM_SECRET) {
-      const token = await signUnsubscribeToken(c.env.PLATFORM_SECRET, { tenantId, userId: `space:${body.space_id}`, kind: "daily_digest" });
+      const token = await signUnsubscribeToken(c.env.PLATFORM_SECRET, { tenantId, userId: body.user_id ? `member:${body.space_id}:${body.user_id}` : `space:${body.space_id}`, kind: "daily_digest" });
       unsubscribeUrl = `${c.env.PUBLIC_API_URL}/v1/unsubscribe?token=${token}`;
     }
     try {

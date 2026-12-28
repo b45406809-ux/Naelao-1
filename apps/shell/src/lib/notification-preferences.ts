@@ -14,7 +14,8 @@ export function mergePreferences(current: NotificationPreferences, update: Notif
 const MESSAGES: Record<string, string> = {
   quiet_hours_empty_window: "Quiet hours need different start and end times.",
   timezone_invalid: "That time zone isn't recognised.",
-  digest_channel_unavailable: "The digest can only be delivered here in Activity for now.",
+  digest_channel_unavailable: "The digest can't be delivered that way.",
+  digest_email_unverified: "Verify your email address first, then turn this on.",
   digest_time_invalid: "Pick a time for the digest.",
   quiet_hours_start_invalid: "Pick a start time for quiet hours.",
   quiet_hours_end_invalid: "Pick an end time for quiet hours.",

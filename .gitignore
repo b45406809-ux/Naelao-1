@@ -39,3 +39,4 @@ artifacts/
 .env.qa-accounts
 .qa-storage-state/
 !.env.qa-accounts.example
+apps/shell/public/widget/

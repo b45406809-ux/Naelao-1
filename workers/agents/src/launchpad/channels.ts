@@ -19,7 +19,7 @@ import { verifyMetaSignature } from "../communications/provider-events/meta.js";
 
 export { toNormalizedInboundMessage } from "../../../../packages/agent-sdk/src/channel-envelope.js";
 
-export type ChannelType = "email" | "slack" | "discord" | "whatsapp" | "telegram";
+export type ChannelType = "email" | "slack" | "discord" | "whatsapp" | "telegram" | "website";
 
 export interface NormalizedInbound {
   channel: ChannelType;
@@ -174,17 +174,41 @@ const slackAdapter: ChannelAdapter = {
   },
 };
 
+/** The website chat (D12.M8). Only the agents worker builds these, after checking the visitor's token,
+ *  so there is no provider signature and the public webhook route can never accept one. */
+const websiteAdapter: ChannelAdapter = {
+  type: "website",
+  normalizeInbound(raw) {
+    const visitor = str(raw, "visitor_id"), text = str(raw, "text"), id = str(raw, "id");
+    return visitor && text && id ? { channel: "website", channel_user_id: visitor, text, external_id: id, timestamp: Date.now() } : null;
+  },
+  formatOutbound(msg) {
+    return { text: msg.text };
+  },
+  async verifySignature() {
+    return false;
+  },
+};
+
 const discordAdapter: ChannelAdapter = {
   type: "discord",
   normalizeInbound(raw) {
-    const author = raw["author"] as Record<string, unknown> | undefined;
+    const command = raw["type"] === 2;
+    // A slash command names its sender under `member.user` in a server and `user` in a direct message.
+    const author = (command ? (raw["member"] as Record<string, unknown> | undefined)?.["user"] ?? raw["user"] : raw["author"]) as Record<string, unknown> | undefined;
     if (author?.["bot"]) return null;
     const userId = author ? str(author, "id") : undefined;
-    const text = str(raw, "content");
+    const data = command ? raw["data"] as { name?: unknown; options?: Array<{ value?: unknown }> } | undefined : undefined;
+    const options = (Array.isArray(data?.options) ? data.options : []).map(option => option?.value)
+      .filter(value => typeof value === "string" || typeof value === "number").join(" ");
+    const text = command ? options || (typeof data?.name === "string" ? `/${data.name}` : undefined) : str(raw, "content");
     const id = str(raw, "id");
     const hasAttachments = Array.isArray(raw["attachments"]) && raw["attachments"].length > 0;
     if (!userId || (text === undefined && !hasAttachments) || !id) return null;
-    return { channel: "discord", channel_user_id: userId, text: text ?? "", external_id: id, timestamp: Date.now() };
+    // Replies are posted to the channel the message came from, not to the person's id.
+    const conversation = str(raw, "channel_id");
+    return { channel: "discord", channel_user_id: userId, text: text ?? "", external_id: id, timestamp: Date.now(),
+      ...(conversation ? { recipient_id: conversation } : {}) };
   },
   formatOutbound(msg) {
     return { content: msg.text };
@@ -383,6 +407,7 @@ const ADAPTERS: Record<ChannelType, ChannelAdapter> = {
   email: emailAdapter,
   slack: slackAdapter,
   discord: discordAdapter,
+  website: websiteAdapter,
   whatsapp: whatsappAdapter,
   telegram: telegramAdapter,
 };
@@ -392,7 +417,7 @@ export function getAdapter(type: string): ChannelAdapter | undefined {
 }
 
 export function isChannelType(t: string): t is ChannelType {
-  return t === "email" || t === "slack" || t === "discord" || t === "whatsapp" || t === "telegram";
+  return t === "email" || t === "slack" || t === "discord" || t === "whatsapp" || t === "telegram" || t === "website";
 }
 
 /**

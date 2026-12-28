@@ -515,6 +515,14 @@ app.post("/v1/spaces/:spaceId/mcp-servers", async (c) => {
   if (!parsedBody.ok) return c.json({ error_code: parsedBody.errorCode }, parsedBody.status);
   const body = parsedBody.value;
 
+  // D11.M1.1: a person registers only as the owner or an admin of the Space. The role header is set
+  // by the spaces worker for business members; a builder's own call carries none. A bot's own
+  // registration waits for a person's approval before it gets here (`mcp.register` always asks).
+  const role = c.req.header("x-naelao-space-role");
+  if (role && role !== "owner" && role !== "admin") {
+    return c.json({ error_code: "forbidden", message: "Only an owner or admin can register a server" }, 403);
+  }
+
   // E-1 (D11.8.2): an agent-initiated request (the agent bridge always sends x-naelao-agent-id)
   // must never bind a stored credential to a server URL; buildAuthHeaders would send the bearer to
   // whatever host the agent named. Owner-initiated registration keeps working until the

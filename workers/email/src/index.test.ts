@@ -16,6 +16,7 @@ function fixture(over: Partial<Env> = {}) {
   db.exec("CREATE TABLE orgs(id TEXT PRIMARY KEY)");
   db.exec(MIGRATION);
   db.exec(MIGRATION_2);
+  db.exec(readFileSync(fileURLToPath(new URL("../../../infra/migrations/0350_email_sender_auth.sql", import.meta.url)), "utf8"));
   const stmt = (sql: string, values: unknown[]) => ({
     sql,
     first: async <T>() => db.prepare(sql).get(...(values as never[])) as T | undefined,

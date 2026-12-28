@@ -42,7 +42,7 @@ function fakeEnv() {
   return { env, inserts, credentialsWorker };
 }
 
-async function register(env: Env, body: Record<string, unknown>, agentId?: string) {
+async function register(env: Env, body: Record<string, unknown>, agentId?: string, role?: string) {
   return worker.fetch!(new Request("https://mcp/v1/spaces/space-a/mcp-servers", {
     method: "POST",
     headers: {
@@ -50,6 +50,7 @@ async function register(env: Env, body: Record<string, unknown>, agentId?: strin
       "x-naelao-tenant-id": "tenant-a",
       "x-naelao-internal-token": await mintInternalToken("secret", "tenant-a"),
       ...(agentId ? { "x-naelao-agent-id": agentId } : {}),
+      ...(role ? { "x-naelao-space-role": role } : {}),
     },
     body: JSON.stringify(body),
   }), env, {} as ExecutionContext);
@@ -82,6 +83,16 @@ describe("MCP registration authority (D11.M1.1, E-1)", () => {
     const { env, inserts } = fakeEnv();
     const response = await register(env, { name: "public-docs", url: "https://docs.example/mcp" }, "agent-7");
     expect(response.status).toBe(201);
+    expect(inserts).toHaveLength(1);
+  });
+
+  it("refuses a viewer or plain member who registers a server", async () => {
+    vi.stubGlobal("fetch", publicDnsFetch());
+    const { env, inserts } = fakeEnv();
+    for (const role of ["viewer", "member"]) {
+      expect((await register(env, { name: "x", url: "https://docs.example/mcp" }, undefined, role)).status).toBe(403);
+    }
+    expect((await register(env, { name: "x", url: "https://docs.example/mcp" }, undefined, "admin")).status).toBe(201);
     expect(inserts).toHaveLength(1);
   });
 

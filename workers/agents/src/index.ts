@@ -1,4 +1,8 @@
 import { receiveAssistantEmail } from "./communications/inbound.js";
+import { normalizeOrigin, websiteWidgetRoutes } from "./channels/website-widget.js";
+import { recordWhatsAppStatuses } from "./communications/whatsapp-statuses.js";
+import { revokeTunnelRoute } from "./tunnels/revoke-route.js";
+import { noteWhatsAppInbound } from "./communications/whatsapp-window.js";
 import { botTelegramStatus, connectBotTelegram, disconnectBotTelegram, linkBotTelegram, receiveBotTelegram, type BotTelegramPorts } from "./communications/bot-telegram.js";
 import { registerPhoneWebhooks } from "./communications/phone-webhooks.js";
 import { registerTelnyxWebhook } from "./communications/telnyx-webhook.js";
@@ -82,6 +86,7 @@ import { claimProjectStewardRun, finishProjectStewardRun } from "./project-stewa
 import { enqueueExtensionJobOutbox, handleExtensionJobTick, type ExtensionJobEnvironment } from "./workflows/extension-jobs.js";
 import { rankProjectStewardReviews } from "../../spaces/src/project-steward.js";
 import { admitAutonomousWake } from "./autonomous-wake-admission.js";
+import { saveUsageLimitReply } from "./usage-limit-reply.js";
 import { replyInSharedProject, SHARED_REPLY_MODEL } from "./communications/shared-reply.js";
 import { projectReplySlot } from "./communications/project-reply-slot.js";
 import { REHEARSAL_PROMPT_MAX_CHARS, rehearsalBotName, summarizeRehearsal } from "./rehearsal.js";
@@ -95,7 +100,7 @@ import { workflowRunStub, type DurableWorkflowHostEnv } from "./workflows/workfl
 import { agentTaskRecoverySummary } from "./workflows/agent-task-recovery-summary.js";
 import type { DurableWorkflowIdentity } from "@naelao/agent-sdk";
 import { promoteSkill, inheritTemplateSkills } from "./script-engine/federation.js";
-import { verifyWebhookSignature, normalizeWebhook, webhookGoal } from "./connectors/webhook-normalizer.js";
+import { verifyWebhookSignature, webhookEventId, normalizeWebhook, webhookGoal } from "./connectors/webhook-normalizer.js";
 import { deliverWebhookOnce, WebhookNotAccepted } from "./connectors/webhook-dedupe.js";
 import {
   generatePkce,
@@ -1249,6 +1254,7 @@ async function forwardQaArtifactBatch(c: Context<{ Bindings: AgentsEnv }>, mode:
 }
 app.post("/internal/qa/seed/artifacts", c => forwardQaArtifactBatch(c, "seed"));
 app.post("/internal/qa/unseed/artifacts", c => forwardQaArtifactBatch(c, "unseed"));
+app.post("/internal/tunnels/revoke", revokeTunnelRoute);
 app.post("/internal/runtime/compute-admissions", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   if (!tenantId || !await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))
@@ -2415,6 +2421,16 @@ async function resolveGroupGuestExecutionAuthority(
     return null;
   }
 }
+
+// A message refused by a plan limit still gets a reply in the chat.
+app.use("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c, next) => {
+  await next();
+  if (c.req.method !== "POST" || (c.res.status !== 402 && c.res.status !== 429)) return;
+  await saveUsageLimitReply(c.env, {
+    tenantId: c.req.header("x-naelao-tenant-id") ?? "", spaceId: c.req.param("spaceId") ?? "", sessionId: c.req.param("sessionId") ?? "",
+    body: await c.res.clone().json().catch(() => null),
+  });
+});
 
 app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   const { tenantId, userId, role: callerRole } = getCallerIdentity(c);
@@ -5903,6 +5919,9 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
     if (doResponse.ok) c.executionCtx.waitUntil(recordOpenRouterInferenceEvidence(c.env, {
       tenantId: body.tenantId, spaceId: body.spaceId, model: body.model, ...(body.userId ? { userId: body.userId } : {}), runId: body.taskId, rawResult,
     }).catch(() => {}));
+    if (!doResponse.ok) await saveUsageLimitReply(c.env, {
+      tenantId: body.tenantId, spaceId: body.spaceId, sessionId: body.sessionId, agentId: body.agentId, runId: body.taskId, body: result,
+    });
     // A failed run used to leave only its status in the logs.
     if (doResponse.status >= 500) console.error(JSON.stringify({ event: "agent_task_run_failed", taskId, status: doResponse.status, detail: JSON.stringify(result).slice(0, 300) }));
     return c.json(result, doResponse.status as 200 | 201 | 400 | 402 | 403 | 404 | 422 | 500 | 503);
@@ -7847,7 +7866,7 @@ app.post("/spaces/:spaceId/projects/:projectId/extensions/:installationId/connec
 });
 
 app.get("/extensions/oauth/slack/callback", async c => {
-  const ticket = c.req.query("state") ? await consumeOAuthTicket(c.env.AGENT_CACHE, c.req.query("state")!) : null;
+  const ticket = c.req.query("state") ? await consumeOAuthTicket(c.env.AGENT_CACHE, c.req.query("state")!, c.env.PLATFORM_DB) : null;
   if (!ticket || ticket.platform !== "extension-slack" || !ticket.extensionConnection) return c.html(pairingPage("This connection link expired or was already used.", "Return to the extension settings and start again."), 400);
   const connection = ticket.extensionConnection;
   const fail = (reason: string) => { const target = new URL(ticket.returnUrl); target.searchParams.set("extension_connection_error", reason); return c.redirect(target.toString(), 302); };
@@ -8315,7 +8334,7 @@ app.post("/connectors/custom-oauth/:connectorId/oauth/start", async (c) => {
 app.get("/connectors/custom-oauth/:connectorId/oauth/callback", async (c) => {
   const id = c.req.param("connectorId");
   if (!validTenantOAuthId(id)) return c.text("Unknown connector", 404);
-  const ticket = c.req.query("state") ? await consumeOAuthTicket(c.env.AGENT_CACHE, c.req.query("state")!) : null;
+  const ticket = c.req.query("state") ? await consumeOAuthTicket(c.env.AGENT_CACHE, c.req.query("state")!, c.env.PLATFORM_DB) : null;
   if (!ticket || ticket.platform !== `custom-oauth:${id}`) return c.text("This connection link expired or was already used. Try again.", 400);
   const fail = (reason: string) => { const url = new URL(ticket.returnUrl); url.searchParams.set(`${id}_oauth_error`, reason); return c.redirect(url.toString(), 302); };
   if (!await isActiveTenantSpace(c.env, ticket.spaceId, ticket.tenantId)) return fail("tenant_suspended");
@@ -8406,7 +8425,7 @@ app.get("/connectors/:platform/oauth/callback", async (c) => {
   const errorParam = c.req.query("error");
   if (!connector?.oauth) return c.text("Unknown connector", 404);
 
-  const ticket = state ? await consumeOAuthTicket(c.env.AGENT_CACHE, state) : null;
+  const ticket = state ? await consumeOAuthTicket(c.env.AGENT_CACHE, state, c.env.PLATFORM_DB) : null;
   if (!ticket || ticket.platform !== platform) {
     return c.text("This connection link has expired or was already used. Go back and try connecting again.", 400);
   }
@@ -8882,14 +8901,15 @@ app.post("/connectors/:platform/webhook/:spaceId", async (c) => {
     connector.webhook,
     rawBody,
     c.req.header(connector.webhook.signature_header) ?? null,
-    secret
+    secret,
+    connector.webhook.timestamp_header ? c.req.header(connector.webhook.timestamp_header) ?? null : null,
   );
   if (!valid) return c.json({ error_code: "invalid_signature" }, 401);
 
   // Normalize + wake the space's agent (same path as cron/LS triggers).
   const normalized = normalizeWebhook(platform, connector.webhook, rawBody);
   // A provider's retry of the same event must not wake the bot a second time.
-  const delivery = await deliverWebhookOnce(c.env.PLATFORM_DB, { tenantId: space.tenant_id, spaceId, platform, rawBody }, async () => {
+  const delivery = await deliverWebhookOnce(c.env.PLATFORM_DB, { tenantId: space.tenant_id, spaceId, platform, rawBody, eventId: webhookEventId(connector.webhook, normalized.payload) }, async () => {
     try {
       const stub = await getAgentDOForSpace(c.env, space.tenant_id, spaceId, "naelao-agent", c.get("requestId"));
       const run = await stub.fetch(await upgradeInternalRequest(new Request("http://agent-do/script/run", {
@@ -8929,6 +8949,8 @@ const CHANNEL_SECRET_CREDENTIAL: Record<ChannelType, string> = {
   // Telegram doesn't sign payloads — this is the secret token the bot owner sets when registering
   // the webhook, echoed back on every request. See telegramAdapter's own note.
   telegram: "TELEGRAM_WEBHOOK_SECRET",
+  // The website chat has no provider secret; both connect routes refuse to store one for it.
+  website: "WEBSITE_CHAT_HAS_NO_SECRET",
 };
 
 // POST /channels/:channel/connect — store the channel's signing secret in the vault and mark
@@ -8939,7 +8961,7 @@ app.post("/channels/:channel/connect", async (c) => {
   const tenantId = await requireVerifiedTenant(c);
   const { userId } = getCallerIdentity(c);
   const channel = c.req.param("channel");
-  if (!isChannelType(channel)) throw notFound("Channel");
+  if (!isChannelType(channel) || channel === "website") throw notFound("Channel");
   if (!c.env.CREDENTIALS_WORKER) return c.json({ error_code: "unavailable", message: "credentials not bound" }, 503);
 
   type ConnectChannelBody = { space_id: string; secret: string; project_id?: string; media_access_token?: string };
@@ -9311,6 +9333,8 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
   if (channel === "slack" && parsed["type"] === "url_verification") {
     return c.json({ challenge: parsed["challenge"] });
   }
+  // Discord checks the endpoint with a signed PING (D12.M1.1).
+  if (channel === "discord" && parsed["type"] === 1) return c.json({ type: 1 });
   let raw = channel === "slack" && parsed["event"] ? (parsed["event"] as Record<string, unknown>) : parsed;
   let inbound = activeAdapter.normalizeInbound(raw);
   if (!inbound) return c.json({ ok: true, skipped: "not_a_message" });
@@ -9563,6 +9587,7 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
   ).bind(paired.spaceId, paired.tenantId, channel).first<{ enabled: number; project_id: string | null; member_routing_mode?: string }>();
   if (!channelLink || channelLink.enabled !== 1) return c.json({ ok: true, skipped: "channel_disabled" });
   if (channelLink.project_id !== paired.projectId) return c.json({ ok: true, skipped: "channel_scope_mismatch" });
+  if (channel === "whatsapp") await noteWhatsAppInbound(c.env.PLATFORM_DB, paired.spaceId, inbound.channel_user_id);
 
   const space = await c.env.PLATFORM_DB.prepare(
     "SELECT s.status FROM spaces s JOIN orgs o ON o.id=s.tenant_id AND o.status='active' WHERE s.id = ?"
@@ -9587,6 +9612,7 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
           ...(c.env.TWILIO_ACCOUNT_SID ? { accountSid: c.env.TWILIO_ACCOUNT_SID } : {}),
           ...(c.env.TWILIO_AUTH_TOKEN ? { authToken: c.env.TWILIO_AUTH_TOKEN } : {}),
           ai: mediaFor(c.env),
+          transcripts: c.env.AGENT_CACHE,
         });
         raw = parsed;
       } else {
@@ -9594,6 +9620,7 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
           ...(c.env.WHATSAPP_ACCESS_TOKEN ? { accessToken: c.env.WHATSAPP_ACCESS_TOKEN } : {}),
           ...(c.env.WHATSAPP_GRAPH_API_VERSION ? { graphApiVersion: c.env.WHATSAPP_GRAPH_API_VERSION } : {}),
           ai: mediaFor(c.env),
+          transcripts: c.env.AGENT_CACHE,
         });
       }
       inbound = activeAdapter.normalizeInbound(raw);
@@ -9936,6 +9963,39 @@ const PLATFORM_CHANNEL_SECRET: Record<PairableChannel, string> = {
 // channel's own signature scheme IS the auth (ChannelAdapter.verifySignature). Mirrors the
 // connector webhook route above: resolve the space, resolve the per-space secret from the
 // vault, verify, normalize, forward to the owning NaelaoAgentDO's channel inbox.
+/** D12.M8: the public website chat. The routes check the visitor; the message then takes the same customer
+ *  path as every other channel, under the Space's installed channel handler. */
+app.route("/", websiteWidgetRoutes({
+  async deliver(c, widget, inbound) {
+    const env = c.env as AgentsEnv;
+    const wake = await resolveWakeContext(env, inbound.spaceId, inbound.tenantId, "website");
+    const link = await env.PLATFORM_DB.prepare(`SELECT project_id, extension_instance_id, extension_script_sha256 FROM channel_links
+      WHERE tenant_id = ? AND space_id = ? AND channel = 'website' AND enabled = 1`).bind(inbound.tenantId, inbound.spaceId)
+      .first<{ project_id: string | null; extension_instance_id: string | null; extension_script_sha256: string | null }>();
+    if (wake.airGappedOnly || !link) return Response.json({ error_code: "widget_unavailable" }, { status: 503 });
+    const stub = await getAgentDOForSpace(env, inbound.tenantId, inbound.spaceId, "naelao-agent");
+    return stub.fetch(await upgradeInternalRequest(new Request("http://agent-do/channels/website/inbound", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        raw: { visitor_id: inbound.visitorId, id: inbound.messageId, text: inbound.text },
+        projectId: link.project_id ?? undefined,
+        extensionInstanceId: link.extension_instance_id ?? undefined,
+        extensionScriptSha256: link.extension_script_sha256 ?? undefined,
+        spaceId: inbound.spaceId, tenantId: inbound.tenantId, channel: "website", allowExecutiveRouting: false,
+        model: wake.model, ...(wake.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: wake.openRouterCapabilityEvidence } : {}),
+        apiKey: "",
+      }),
+    }), env.PLATFORM_SECRET));
+  },
+  async list(c, widget, visitorId, after) {
+    const env = c.env as AgentsEnv;
+    const stub = await getAgentDOForSpace(env, widget.tenant_id, widget.space_id, "naelao-agent");
+    return stub.fetch(await upgradeInternalRequest(new Request(
+      `http://agent-do/channels/website/messages?visitor=${encodeURIComponent(visitorId)}&after=${after}`), env.PLATFORM_SECRET));
+  },
+}));
+
 app.post("/channels/:channel/inbound/:spaceId", async (c) => {
   const channel = c.req.param("channel");
   const spaceId = c.req.param("spaceId");
@@ -9988,6 +10048,9 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
   if (channel === "slack" && parsed["type"] === "url_verification") {
     return c.json({ challenge: parsed["challenge"] });
   }
+  // Discord checks the endpoint with a signed PING (D12.M1.1).
+  if (channel === "discord" && parsed["type"] === 1) return c.json({ type: 1 });
+  if (channel === "whatsapp") await recordWhatsAppStatuses(c.env.PLATFORM_DB, space.tenant_id, parsed);
   // An installed extension connection is selected by the signed Slack workspace ID. If the
   // workspace is claimed by an extension but that installation is no longer valid, fail closed
   // rather than falling through to a legacy Space channel binding.
@@ -10051,6 +10114,7 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
         accessToken: mediaToken,
         ...(c.env.WHATSAPP_GRAPH_API_VERSION ? { graphApiVersion: c.env.WHATSAPP_GRAPH_API_VERSION } : {}),
         ai: mediaFor(c.env),
+        transcripts: c.env.AGENT_CACHE,
       });
     } catch (error) {
       const reason = error instanceof Error ? error.message : "whatsapp_voice_transcription_failed";
@@ -10066,6 +10130,7 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
   // signature is verified above; provider media IDs are resolved only through their authenticated
   // APIs and bounded before the bytes enter R2. Never fetch an arbitrary URL from webhook JSON.
   const normalizedInbound = adapter.normalizeInbound(normalizedRaw);
+  if (channel === "whatsapp" && normalizedInbound) await noteWhatsAppInbound(c.env.PLATFORM_DB, spaceId, normalizedInbound.channel_user_id);
   const whatsappMessages = (raw.entry as Array<{ changes?: Array<{ value?: { messages?: Array<Record<string, unknown>> } }> }> | undefined)?.[0]?.changes?.[0]?.value?.messages ?? [];
   const hasWhatsAppMedia = channel === "whatsapp" && whatsappMessages.some((message) =>
     ["image", "document", "audio", "video", "sticker"].includes(String(message.type)));
@@ -10098,7 +10163,10 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
       }
     } else if (channel === "telegram") {
       try {
-        files = await downloadTelegramAttachments(raw, { ...(c.env.TELEGRAM_BOT_TOKEN ? { botToken: c.env.TELEGRAM_BOT_TOKEN } : {}) });
+        // D12.8.4: a file sent to the owner's own bot can only be fetched with that bot's token,
+        // the one replies are sent with, never the platform bot's.
+        const botToken = await resolveConnectorCredential(c.env, space.tenant_id, spaceId, "TELEGRAM_BOT_TOKEN");
+        files = await downloadTelegramAttachments(raw, { ...(botToken ? { botToken } : {}) });
       } catch (error) {
         const reason = error instanceof Error ? error.message : "telegram_media_download_failed";
         const rejected = reason === "telegram_media_rejected" || reason === "telegram_media_url_rejected" ||
@@ -10164,8 +10232,7 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
         model: wakeContext.model,
         ...(wakeContext.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: wakeContext.openRouterCapabilityEvidence } : {}),
         // Lets the DO kick an immediate heartbeat drain (see handleChannelInbound) instead of
-        // waiting for the hourly cron. LLM credentials come from the DO's own NAELAO_AIG_TOKEN
-        // (CF AI Gateway stored key) — no provider apiKey is threaded through this body.
+        // waiting for the hourly cron. The DO resolves the model key itself; none is passed in this body.
         apiKey: "",
       }),
     }), c.env.PLATFORM_SECRET));
@@ -10173,6 +10240,8 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
     console.error(`[channels] inbound forward failed channel=${channel} space=${spaceId}:`, (err as Error).message);
     return c.json({ error_code: "channel_forward_unavailable" }, 503);
   }
+  // A slash command must be answered in Discord's own shape or Discord shows "the application did not respond".
+  if (channel === "discord" && parsed["type"] === 2) return c.json({ type: 4, data: { content: "Got it. The reply will follow here.", flags: 64 } });
   return c.json({ ok: true });
   };
   if (channel !== "whatsapp" || !providerEventModuleEnabled(c.env)) return proceed();
@@ -11658,6 +11727,13 @@ app.get("/spaces/:spaceId/assistant/channels", async (c) => {
     : await c.env.PLATFORM_DB.prepare(
         "SELECT channel, enabled, created_at, project_id, model_override, extension_instance_id, member_routing_mode, member_routing_revision FROM channel_links WHERE tenant_id=? AND space_id = ? ORDER BY channel"
       ).bind(tenantId, spaceId).all();
+  // D12.M8: the website chat's id and sites, so the settings screen can show the snippet again.
+  const rows = results as Array<Record<string, unknown>>;
+  if (rows.some(row => row["channel"] === "website")) {
+    const widget = await c.env.PLATFORM_DB.prepare("SELECT public_id, allowed_origins FROM website_widgets WHERE space_id = ? AND tenant_id = ?")
+      .bind(spaceId, tenantId).first<{ public_id: string; allowed_origins: string }>();
+    for (const row of rows) if (row["channel"] === "website" && widget) Object.assign(row, { widget_id: widget.public_id, allowed_origins: JSON.parse(widget.allowed_origins) as string[] });
+  }
   return c.json({ data: results });
 });
 
@@ -12024,11 +12100,12 @@ app.post("/spaces/:spaceId/assistant/channels", async (c) => {
     media_access_token?: string;
     whatsapp_phone_number_id?: string;
     whatsapp_access_token?: string;
+    allowed_origins?: unknown[];
   };
   const body = await c.req.raw.clone().json<ChannelActionBody>().catch(() => ({}) as ChannelActionBody);
 
   const channel = String(body.channel ?? "");
-  if (!isChannelType(channel)) throw badRequest("channel must be one of: email, slack, discord, whatsapp, telegram");
+  if (!isChannelType(channel)) throw badRequest("channel must be one of: email, slack, discord, whatsapp, telegram, website");
   const action = body.action ?? "connect";
 
   if (action === "begin_member_customer_test") {
@@ -12545,6 +12622,34 @@ app.post("/spaces/:spaceId/assistant/channels", async (c) => {
       ]);
     } else await c.env.PLATFORM_DB.batch(disconnectChannelStatements(c.env.PLATFORM_DB, tenantId, spaceId, channel));
     return c.json({ channel, enabled: action === "enable" });
+  }
+
+  if (channel === "website") {
+    // D12.M8: turning on the website chat opens a public door that spends the Space's credits.
+    const { role: callerRole } = getCallerIdentity(c);
+    const role = callerRole === "product_end_user" ? await resolveCallerSpaceRole(c, spaceId) : callerRole;
+    if (!userId || !["owner", "admin"].includes(role ?? "")) throw forbidden("Setting up the website chat requires Space owner or admin access");
+    const projectId = body.project_id ?? "";
+    if (!projectId) throw badRequest("project_id is required");
+    await requireProjectAccessForManagedProfile(c, spaceId, projectId, false);
+    const listed = Array.isArray(body.allowed_origins) ? body.allowed_origins.map(normalizeOrigin) : [];
+    if (!listed.length || listed.length > 20 || listed.some(origin => !origin))
+      return c.json({ error_code: "allowed_origins_invalid", message: "Add 1 to 20 website addresses, each starting with https://" }, 400);
+    const origins = [...new Set(listed as string[])];
+    await c.env.PLATFORM_DB.batch([
+      c.env.PLATFORM_DB.prepare(`INSERT INTO channel_links (space_id, tenant_id, channel, enabled, project_id) VALUES (?, ?, 'website', 1, ?)
+        ON CONFLICT (space_id, channel) DO UPDATE SET enabled = 1, project_id = excluded.project_id,
+          extension_instance_id = CASE WHEN channel_links.project_id IS excluded.project_id THEN channel_links.extension_instance_id ELSE NULL END,
+          extension_script_sha256 = CASE WHEN channel_links.project_id IS excluded.project_id THEN channel_links.extension_script_sha256 ELSE NULL END`)
+        .bind(spaceId, tenantId, projectId),
+      c.env.PLATFORM_DB.prepare(`INSERT INTO website_widgets (space_id, tenant_id, public_id, allowed_origins, updated_at) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (space_id) DO UPDATE SET allowed_origins = excluded.allowed_origins, updated_at = excluded.updated_at
+        WHERE website_widgets.tenant_id = excluded.tenant_id`)
+        .bind(spaceId, tenantId, `wid_${crypto.randomUUID().replace(/-/g, "")}`, JSON.stringify(origins), new Date().toISOString()),
+    ]);
+    const widget = await c.env.PLATFORM_DB.prepare("SELECT public_id FROM website_widgets WHERE space_id = ? AND tenant_id = ?")
+      .bind(spaceId, tenantId).first<{ public_id: string }>();
+    return c.json({ channel, connected: true, project_id: projectId, widget_id: widget?.public_id, allowed_origins: origins }, 201);
   }
 
   if (!c.env.CREDENTIALS_WORKER) return c.json({ error_code: "unavailable", message: "credentials not bound" }, 503);

@@ -20,4 +20,15 @@ describe("one-click unsubscribe", () => {
     expect(enabled("a")).toEqual({ name: "x", notificationsConfig: { dailyDigestEnabled: false } });
     expect(enabled("b").notificationsConfig.dailyDigestEnabled).toBe(true);
   });
+
+  it("stops one member's digest email and leaves the in-app digest on", async () => {
+    const d1 = createFakeD1(["CREATE TABLE notification_preferences (space_id TEXT, user_id TEXT, tenant_id TEXT, digest_enabled INTEGER, digest_channel TEXT)"]);
+    for (const user of ["u1", "u2"]) d1.db.prepare("INSERT INTO notification_preferences VALUES ('a', ?, 't', 1, 'email')").run(user);
+    const token = await signUnsubscribeToken("k", { tenantId: "t", userId: "member:a:u1", kind: "daily_digest" });
+    expect((await handleUnsubscribe(d1 as unknown as D1Database, "k", "POST", token)).status).toBe(200);
+    expect(d1.db.prepare("SELECT user_id, digest_enabled, digest_channel FROM notification_preferences ORDER BY user_id").all()).toEqual([
+      { user_id: "u1", digest_enabled: 1, digest_channel: "in_app" },
+      { user_id: "u2", digest_enabled: 1, digest_channel: "email" },
+    ]);
+  });
 });
