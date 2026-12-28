@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0368_website_widget",
+  "requiredSchemaVersion": "0369_media_transcription_claims",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1475,6 +1475,10 @@
     {
       "filename": "0368_website_widget.sql",
       "sha256": "bdf5dcca5d4634fb03d0d0bda6ad7d0fda9330888bb4b462b42088050b568275"
+    },
+    {
+      "filename": "0369_media_transcription_claims.sql",
+      "sha256": "6dc9a47ee318972072615ab77f0350e6df359ff755f72f4170b982007d61b533"
     }
   ]
 }

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { downloadTwilioWhatsAppAttachments, downloadWhatsAppAttachments, transcribeTwilioWhatsAppVoice, transcribeWhatsAppVoiceNote } from "./whatsapp-media.js";
 import { DEFAULT_MEDIA_MODELS } from "../shared/media-models.js";
@@ -38,6 +40,27 @@ describe("WhatsApp voice-note ingress", () => {
     const first = await transcribeWhatsAppVoiceNote(payload(), env);
     const again = await transcribeWhatsAppVoiceNote(payload(), env);
     expect(again).toEqual(first);
+    expect(transcribe).toHaveBeenCalledOnce();
+  });
+
+  it("pays once when two copies arrive at the same time (D12.8.3)", async () => {
+    const sql = new DatabaseSync(":memory:");
+    sql.exec(readFileSync(new URL("../../../../infra/migrations/0369_media_transcription_claims.sql", import.meta.url), "utf8"));
+    const claims = { prepare: (query: string) => ({ bind: (...args: Array<string | number>) => ({ run: async () => ({ meta: { changes: Number(sql.prepare(query).run(...args).changes) } }) }) }) } as unknown as D1Database;
+    const stored = new Map<string, string>();
+    const transcripts = { get: async (k: string) => stored.get(k) ?? null, put: async (k: string, v: string) => { stored.set(k, v); } } as unknown as KVNamespace;
+    const fetcher = vi.fn<typeof fetch>(async (input) => String(input).includes("graph.facebook.com")
+      ? Response.json({ url: "https://lookaside.fbsbx.com/media/1", mime_type: "audio/ogg", file_size: 3 })
+      : new Response(new Uint8Array([1, 2, 3])));
+    let finish!: (text: string) => void;
+    const transcribe = vi.fn((..._args: unknown[]) => new Promise<string>((resolve) => { finish = resolve; }));
+    const env = { accessToken: "token", ai: fakeMedia("", transcribe), fetcher, transcripts, claims };
+    const first = transcribeWhatsAppVoiceNote(payload(), env);
+    await vi.waitFor(() => expect(transcribe).toHaveBeenCalledOnce());
+    await expect(transcribeWhatsAppVoiceNote(payload(), env)).rejects.toThrow("whatsapp_voice_transcription_in_progress");
+    finish("hello");
+    await first;
+    expect(await transcribeWhatsAppVoiceNote(payload(), env)).toEqual(await first);
     expect(transcribe).toHaveBeenCalledOnce();
   });
 

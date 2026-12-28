@@ -22,11 +22,14 @@ export interface WhatsAppMediaEnv {
   ai?: VoiceAi;
   /** D12.M2.2: keeps a transcript for a week, so a redelivered voice note is not paid for twice. */
   transcripts?: KVNamespace | undefined;
+  /** D12.8.3: claimed before the paid call, so two copies arriving together pay once. */
+  claims?: D1Database | undefined;
   fetcher?: typeof fetch;
 }
 
 export interface TwilioWhatsAppMediaEnv {
   transcripts?: KVNamespace | undefined;
+  claims?: D1Database | undefined;
   accountSid?: string;
   authToken?: string;
   ai?: VoiceAi;
@@ -180,16 +183,30 @@ async function readBounded(response: Response, maximum: number): Promise<ArrayBu
   return bytes.buffer;
 }
 
-async function transcribeBytes(bytes: ArrayBuffer, ai: VoiceAi, mimeType: string, transcripts?: KVNamespace): Promise<string> {
+async function transcribeBytes(bytes: ArrayBuffer, ai: VoiceAi, mimeType: string, transcripts?: KVNamespace, claims?: D1Database): Promise<string> {
   // Keyed by the audio itself: only someone who already holds the recording can reach its transcript.
   const key = transcripts && `voice-transcript:${Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("")}`;
   const known = key ? await transcripts.get(key).catch(() => null) : null;
   if (known) return known;
-  const result = await runModalityTask(ai, {
-    task: "transcribe", mimeType, bytes, maxOutputChars: 10_000, timeoutMs: 25_000,
-  });
-  if (key && result.text) await transcripts.put(key, result.text, { expirationTtl: 7 * 86_400 }).catch(() => undefined);
-  return result.text;
+  // The other copy is being transcribed now: fail this one so the provider sends it again and finds the result.
+  // Without the transcript cache there is nothing for that retry to find, so nothing is claimed.
+  if (key && claims) {
+    const now = Date.now();
+    const claimed = await claims.prepare(`INSERT INTO media_transcription_claims (claim_key, expires_at) VALUES (?, ?)
+      ON CONFLICT(claim_key) DO UPDATE SET expires_at = excluded.expires_at WHERE media_transcription_claims.expires_at <= ?`)
+      .bind(key, now + 60_000, now).run();
+    if ((claimed.meta?.changes ?? 0) < 1) throw new Error("whatsapp_voice_transcription_in_progress");
+  }
+  try {
+    const result = await runModalityTask(ai, {
+      task: "transcribe", mimeType, bytes, maxOutputChars: 10_000, timeoutMs: 25_000,
+    });
+    if (key && result.text) await transcripts.put(key, result.text, { expirationTtl: 7 * 86_400 }).catch(() => undefined);
+    return result.text;
+  } finally {
+    if (key && claims) await claims.prepare("DELETE FROM media_transcription_claims WHERE claim_key = ? OR expires_at <= ?")
+      .bind(key, Date.now()).run().catch(() => undefined);
+  }
 }
 
 /** Fetch and transcribe one signed Meta WhatsApp audio message without forwarding provider credentials. */
@@ -226,7 +243,7 @@ export async function transcribeWhatsAppVoiceNote(raw: JsonObject, env: WhatsApp
   if (!mediaResponse.ok) throw new Error(`whatsapp_media_download_failed:${mediaResponse.status}`);
   const bytes = await readBounded(mediaResponse, MAX_VOICE_NOTE_BYTES);
   if (bytes.byteLength !== declaredBytes || bytes.byteLength > MAX_VOICE_NOTE_BYTES) throw new Error("whatsapp_media_size_mismatch");
-  const text = await transcribeBytes(bytes, env.ai, mimeType, env.transcripts);
+  const text = await transcribeBytes(bytes, env.ai, mimeType, env.transcripts, env.claims);
   const message = { ...detected.message, text: { body: text } };
   const entry = (raw.entry as JsonObject[])[0]!;
   const change = (entry.changes as JsonObject[])[0]!;
@@ -272,7 +289,7 @@ export async function transcribeTwilioWhatsAppVoice(fields: Record<string, strin
   const contentLength = Number(response.headers.get("content-length"));
   if (Number.isFinite(contentLength) && contentLength > MAX_VOICE_NOTE_BYTES) throw new Error("whatsapp_media_too_large");
   const bytes = await readBounded(response, MAX_VOICE_NOTE_BYTES);
-  const text = await transcribeBytes(bytes, env.ai, mediaType, env.transcripts);
+  const text = await transcribeBytes(bytes, env.ai, mediaType, env.transcripts, env.claims);
   return { ...fields, Body: text };
 }
 

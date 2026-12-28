@@ -9613,6 +9613,7 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
           ...(c.env.TWILIO_AUTH_TOKEN ? { authToken: c.env.TWILIO_AUTH_TOKEN } : {}),
           ai: mediaFor(c.env),
           transcripts: c.env.AGENT_CACHE,
+          claims: c.env.PLATFORM_DB,
         });
         raw = parsed;
       } else {
@@ -9621,6 +9622,7 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
           ...(c.env.WHATSAPP_GRAPH_API_VERSION ? { graphApiVersion: c.env.WHATSAPP_GRAPH_API_VERSION } : {}),
           ai: mediaFor(c.env),
           transcripts: c.env.AGENT_CACHE,
+          claims: c.env.PLATFORM_DB,
         });
       }
       inbound = activeAdapter.normalizeInbound(raw);
@@ -10115,6 +10117,7 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
         ...(c.env.WHATSAPP_GRAPH_API_VERSION ? { graphApiVersion: c.env.WHATSAPP_GRAPH_API_VERSION } : {}),
         ai: mediaFor(c.env),
         transcripts: c.env.AGENT_CACHE,
+        claims: c.env.PLATFORM_DB,
       });
     } catch (error) {
       const reason = error instanceof Error ? error.message : "whatsapp_voice_transcription_failed";
