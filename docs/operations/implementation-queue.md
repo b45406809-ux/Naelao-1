@@ -110,7 +110,8 @@ Commit: this documentation checkpoint. Evidence: documentation and vendor pages 
 Source: [Cold Outreach template addendum](../specs/naelao-cold-outreach-template-spec.md). It does not change the active wave.
 Owner decisions (2026-12-28): Managed (resold) is the main version, target price $29 per month as an add-on to a paid Naelao plan, US only at launch. Starter and Scale are options for advanced users.
 Ruling: US only covers both customers and recipients, and unknown recipient countries are refused — it is the stricter reading — cost if wrong: one allow-list change.
-Blocked: Managed launch — resume when a vendor permits resale in writing, the legal review is done and the owner answers section 6.
+Vendor reply (2026-12-28): Cold Mail Reseller permits resale by email; vendor cost about $13 per customer per month in year one, about $17.75 after. Its published terms conflict with the email (addendum 4.1).
+Blocked: Managed launch — resume when the vendor fixes those conflicts in a signed agreement, the legal review is done, the owner authorizes the $300 wallet and the owner answers section 6.
 Next action when promoted: section 7 step 2, do-not-contact, caps and approvals with synthetic recipients; every mode needs them and no vendor does.
 
 ### 2026-12-21 — D04.W5 / test infra — agents suite is green: mention cap drift and a 5 s timeout that was too tight (owner: "figure it out, we shouldn't be having these problems")
