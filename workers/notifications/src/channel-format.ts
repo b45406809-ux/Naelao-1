@@ -48,7 +48,8 @@ export function splitForChannel(text: string, channel: OutboundChannel): string[
       const space = window.lastIndexOf(" ");
       if (space > 0) cut = space + 1;
     }
-    if (cut <= 0) cut = limit;
+    // A hard cut never goes through the middle of a two-unit character (most emoji).
+    if (cut <= 0) cut = /[\uD800-\uDBFF]/.test(rest[limit - 1]!) ? limit - 1 : limit;
     chunks.push(rest.slice(0, cut).trimEnd());
     rest = rest.slice(cut).trimStart();
   }
