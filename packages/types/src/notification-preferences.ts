@@ -11,7 +11,8 @@ export type NotificationAlertKind = (typeof NOTIFICATION_ALERT_KINDS)[number];
 /** Kinds still pushed during quiet hours: payment (credits) and failures. */
 export const QUIET_HOURS_PASS_KINDS: ReadonlySet<NotificationAlertKind> = new Set(["failure", "credits"]);
 
-export const DIGEST_CHANNELS = ["in_app"] as const;
+/** "email" sends the digest to the member's verified address as well as recording it in Activity. */
+export const DIGEST_CHANNELS = ["in_app", "email"] as const;
 export type DigestChannel = (typeof DIGEST_CHANNELS)[number];
 
 export interface NotificationPreferences {
@@ -205,3 +206,11 @@ export function isDigestDue(prefs: NotificationPreferences, lastLocalDate: strin
   const due = prefs.digest.enabled && clock.minutes >= minutesOf(prefs.digest.time) && lastLocalDate !== clock.date;
   return { due, localDate: clock.date };
 }
+
+/** The address a member's digest email may go to: only a current member's own verified address.
+ *  Binds: space id, tenant id, user id. */
+export const VERIFIED_MEMBER_EMAIL_SQL = `SELECT p.email FROM space_members m
+  JOIN spaces s ON s.id = m.space_id AND s.tenant_id = m.tenant_id AND s.status = 'active'
+  JOIN product_end_users p ON p.product_space_id = s.product_id AND p.end_user_id = m.end_user_id
+  WHERE m.space_id = ? AND m.tenant_id = ? AND m.end_user_id = ? AND m.suspended_at IS NULL
+    AND p.email_verified_at IS NOT NULL AND p.suspended_at IS NULL AND p.deleted_at IS NULL`;

@@ -7,9 +7,16 @@ const page = (status: number, body: string) => new Response(`<!doctype html><met
 
 export async function handleUnsubscribe(db: D1Database, secret: string, method: string, token: string): Promise<Response> {
   const scope = await verifyUnsubscribeToken(secret, token);
+  // "member:<space>:<user>" stops one person's digest email; "space:<space>" stops the Space's.
+  const [, memberSpace = "", memberId = ""] = /^member:([^:]+):(.+)$/.exec(scope?.userId ?? "") ?? [];
   const spaceId = scope?.userId.startsWith("space:") ? scope.userId.slice("space:".length) : "";
-  if (!scope || !spaceId || scope.kind !== "daily_digest") return page(400, "<p>This link is not valid.</p>");
+  if (!scope || (!spaceId && !memberSpace) || scope.kind !== "daily_digest") return page(400, "<p>This link is not valid.</p>");
   if (method !== "POST") return page(200, `<p>Stop the daily activity email?</p><form method="post"><button type="submit">Unsubscribe</button></form>`);
+  if (memberSpace) {
+    await db.prepare("UPDATE notification_preferences SET digest_channel = 'in_app' WHERE space_id = ? AND user_id = ? AND tenant_id = ?")
+      .bind(memberSpace, memberId, scope.tenantId).run();
+    return page(200, "<p>Done. You will not get the daily digest email again. It still appears in Activity.</p>");
+  }
   await db.prepare(
     `UPDATE spaces SET config_json = json_set(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,
        '$.productConfig.notificationsConfig.dailyDigestEnabled', json('false')) WHERE id = ? AND tenant_id = ?`,

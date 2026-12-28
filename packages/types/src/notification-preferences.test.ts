@@ -42,7 +42,7 @@ describe("validateNotificationPreferences", () => {
     expect(validateNotificationPreferences({ quiet_hours: { start: "25:00" } }).ok).toBe(false);
     expect(validateNotificationPreferences({ quiet_hours: { enabled: true, start: "08:00", end: "08:00" } }).ok).toBe(false);
     expect(validateNotificationPreferences({ timezone: "Mars/Base" }).ok).toBe(false);
-    expect(validateNotificationPreferences({ digest: { channel: "email" } })).toEqual({ ok: false, error: "digest_channel_unavailable" });
+    expect(validateNotificationPreferences({ digest: { channel: "whatsapp" } })).toEqual({ ok: false, error: "digest_channel_unavailable" });
   });
 });
 

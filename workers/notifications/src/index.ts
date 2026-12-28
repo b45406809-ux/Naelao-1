@@ -1581,7 +1581,7 @@ app.post("/internal/notify", async (c) => {
     thread_ts?: string;
     message_thread_id?: string;
     reply_to_message_id?: string;
-    /** A subscription email that carries a one-click unsubscribe for this Space. */
+    /** A subscription email that carries a one-click unsubscribe: for this member when user_id is given, else for the Space. */
     unsubscribe?: "daily_digest";
     /** Optional web_push alert kind (decision, failure, sign_in, credits, routine). */
     alert_kind?: string;
@@ -1669,7 +1669,7 @@ app.post("/internal/notify", async (c) => {
     // D18.M2.4: scoped to this Space's digest, so the link can stop nothing else.
     let unsubscribeUrl: string | undefined;
     if (body.unsubscribe === "daily_digest" && body.space_id && c.env.PUBLIC_API_URL && c.env.PLATFORM_SECRET) {
-      const token = await signUnsubscribeToken(c.env.PLATFORM_SECRET, { tenantId, userId: `space:${body.space_id}`, kind: "daily_digest" });
+      const token = await signUnsubscribeToken(c.env.PLATFORM_SECRET, { tenantId, userId: body.user_id ? `member:${body.space_id}:${body.user_id}` : `space:${body.space_id}`, kind: "daily_digest" });
       unsubscribeUrl = `${c.env.PUBLIC_API_URL}/v1/unsubscribe?token=${token}`;
     }
     try {

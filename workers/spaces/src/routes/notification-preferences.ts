@@ -8,6 +8,7 @@ import {
   DIGEST_CHANNELS,
   notificationPreferencesFromRow,
   validateNotificationPreferences,
+  VERIFIED_MEMBER_EMAIL_SQL,
   type NotificationPreferences,
   type NotificationPreferencesRow,
 } from "@naelao/types";
@@ -99,6 +100,11 @@ export function registerNotificationPreferenceRoutes<T extends NotificationPrefe
         : body;
       const result = validateNotificationPreferences(update, current.preferences);
       if (!result.ok) return c.json({ error_code: "invalid_preferences", message: result.error }, 400);
+      // Choosing email needs a verified address, so nobody can have mail sent to someone else's.
+      if (result.value.digest.channel === "email" && current.preferences.digest.channel !== "email"
+        && !await c.env.PLATFORM_DB.prepare(VERIFIED_MEMBER_EMAIL_SQL).bind(who.spaceId, who.tenantId, who.userId).first()) {
+        return c.json({ error_code: "invalid_preferences", message: "digest_email_unverified" }, 400);
+      }
       await writeNotificationPreferences(c.env.PLATFORM_DB, who, result.value);
       return c.json(response(result.value, true));
     } catch {

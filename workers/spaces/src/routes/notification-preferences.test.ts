@@ -6,12 +6,14 @@ import { registerNotificationKindRoutes, registerNotificationPreferenceRoutes, t
 function fixture() {
   const rows = new Map<string, Record<string, unknown>>();
   const members = new Set(["space-a:user-a", "space-a:user-b"]);
+  const verified = new Set(["user-b"]);
   const PLATFORM_DB = {
     prepare(sql: string) {
       return {
         bind(...v: unknown[]) {
           return {
             async first() {
+              if (sql.startsWith("SELECT p.email FROM space_members")) return verified.has(String(v[2])) ? { email: "b@example.com" } : null;
               if (sql.includes("JOIN space_members sm")) return members.has(`${v[0]}:${v[3]}`) ? { role: "member" } : null;
               if (sql.includes("FROM spaces WHERE id = ? AND tenant_id = ?")) return v[0] === "space-a" && v[1] === "tenant-a" ? { id: "space-a" } : null;
               if (sql.includes("FROM notification_preferences")) return rows.get(`${v[0]}:${v[1]}`) ?? null;
@@ -50,7 +52,7 @@ describe("notification preference routes", () => {
     const res = await call("GET", "user-a");
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
-      stored: false, digest_channels: ["in_app"],
+      stored: false, digest_channels: ["in_app", "email"],
       preferences: { alerts: { decision: true, failure: true, sign_in: true, credits: true, routine: true }, quiet_hours: { enabled: false }, digest: { enabled: false } },
     });
   });
@@ -70,7 +72,11 @@ describe("notification preference routes", () => {
 
   it("rejects invalid input and non-members", async () => {
     const { call, rows } = fixture();
-    expect((await call("PUT", "user-a", { digest: { channel: "email" } })).status).toBe(400);
+    const unverified = await call("PUT", "user-a", { digest: { channel: "email" } });
+    expect(unverified.status).toBe(400);
+    expect(await unverified.json()).toMatchObject({ message: "digest_email_unverified" });
+    expect((await call("PUT", "user-b", { digest: { channel: "email" } })).status).toBe(200);
+    rows.delete("space-a:user-b");
     expect((await call("PUT", "user-a", { timezone: "Not/AZone" })).status).toBe(400);
     expect((await call("GET", "stranger")).status).toBe(403);
     expect((await call("PUT", "stranger", { alerts: { decision: false } })).status).toBe(403);

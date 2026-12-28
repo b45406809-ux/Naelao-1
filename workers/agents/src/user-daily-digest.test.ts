@@ -118,4 +118,17 @@ describe("user daily digest scheduling", () => {
     expect(await handleUserDailyDigest(env, msg, NOW)).toBe("unavailable");
     expect(await enqueueUserDailyDigests(env, NOW)).toHaveLength(1); // released, so the next tick retries
   });
+
+  it("also emails the digest to the member's verified address when they chose email", async () => {
+    const msg = { kind: "user_daily_digest" as const, spaceId: "space-a", tenantId: "tenant-a", userId: "user-a", localDate: "2026-01-15" };
+    const sent: Array<Record<string, unknown>> = [];
+    const env = {
+      PLATFORM_DB: db({ ...prefRow, digest_channel: "email", email: "a@example.com" } as typeof prefRow).db, PLATFORM_SECRET: "s",
+      SPACES_WORKER: { fetch: async (r: Request) => r.method === "GET" ? Response.json({ data: fixtures }) : Response.json({ ok: true }, { status: 201 }) } as unknown as Fetcher,
+      NOTIFICATIONS_WORKER: { fetch: async (r: Request) => { sent.push(await r.json() as Record<string, unknown>); return new Response("down", { status: 503 }); } } as unknown as Fetcher,
+    };
+    // A failed send leaves the recorded Activity item as it is.
+    expect(await handleUserDailyDigest(env, msg, NOW)).toBe("recorded");
+    expect(sent).toEqual([expect.objectContaining({ channel: "email", to: "a@example.com", user_id: "user-a", unsubscribe: "daily_digest" })]);
+  });
 });

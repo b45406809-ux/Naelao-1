@@ -2,8 +2,8 @@
 // notification_preferences (migration 0317), sent once per local day at or after the user's chosen
 // local time. Composed only from the Space's real activity feed (SpaceDO notifications visible to
 // that user): what got done, what waits on you, what failed. Delivered as an in-app activity item
-// addressed to that user. Email and WhatsApp delivery are not offered: no existing outbound path
-// carries a per-user consent check for a digest, so the channel is in-app only.
+// addressed to that user; with the "email" channel also mailed to the member's verified address,
+// with a one-click unsubscribe. WhatsApp delivery is not offered.
 //
 // Scheduling rides the hourly agent-tick cron: enqueueUserDailyDigests adds one queue message per
 // due user, and handleUserDailyDigest re-checks, claims the local day in D1, then records the item.
@@ -13,7 +13,9 @@ import {
   isDigestDue,
   notificationPreferencesFromRow,
   type NotificationPreferencesRow,
+  VERIFIED_MEMBER_EMAIL_SQL,
 } from "@naelao/types";
+import { traceparentFor, withTrace } from "@naelao/tracing";
 
 export interface DigestNotification {
   id: string;
@@ -74,6 +76,7 @@ export interface UserDigestEnv {
   PLATFORM_DB: D1Database;
   PLATFORM_SECRET: string;
   SPACES_WORKER?: Fetcher;
+  NOTIFICATIONS_WORKER?: Fetcher;
 }
 
 export interface UserDigestMessage {
@@ -174,5 +177,28 @@ export async function handleUserDailyDigest(env: UserDigestEnv, msg: UserDigestM
     ).bind(previous, msg.spaceId, msg.userId, msg.tenantId, msg.localDate).run();
     return "unavailable";
   }
+  if (row.digest_channel === "email") await emailDigest(env, msg, headers, digest);
   return "recorded";
+}
+
+/** Best effort: the Activity item is already recorded, so a failed send never repeats it. */
+async function emailDigest(env: UserDigestEnv, msg: UserDigestMessage, headers: Record<string, string>, digest: ComposedDigest): Promise<void> {
+  try {
+    const recipient = await env.PLATFORM_DB.prepare(VERIFIED_MEMBER_EMAIL_SQL)
+      .bind(msg.spaceId, msg.tenantId, msg.userId).first<{ email: string }>();
+    if (!recipient?.email || !env.NOTIFICATIONS_WORKER) return;
+    const sent = await withTrace(env.NOTIFICATIONS_WORKER, traceparentFor(new Headers(headers))).fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        channel: "email", space_id: msg.spaceId, user_id: msg.userId, to: recipient.email,
+        subject: digest.title.replace(/^Daily digest/, "Your daily digest"), // Activity titles are not trusted, so they are escaped before they become mail HTML.
+        body: digest.body, html: digest.body.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`).replace(/\n/g, "<br>"),
+        unsubscribe: "daily_digest", notification_id: `user-digest:${msg.spaceId}:${msg.userId}:${msg.localDate}`,
+      }),
+    }), env.PLATFORM_SECRET));
+    if (!sent.ok) console.warn(JSON.stringify({ event: "digest_email_not_sent", space_id: msg.spaceId, status: sent.status }));
+  } catch (error) {
+    console.warn(JSON.stringify({ event: "digest_email_not_sent", space_id: msg.spaceId, error: String((error as Error).message).slice(0, 120) }));
+  }
 }
