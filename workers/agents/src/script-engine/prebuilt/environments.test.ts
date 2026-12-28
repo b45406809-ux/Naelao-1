@@ -280,6 +280,18 @@ describe("environment tool host integration", () => {
     expect(await execute(args, ctx)).toMatchObject({ status: "succeeded", stdout: "trained" });
     expect(ctx.env.localTunnel!.exec).toHaveBeenCalledTimes(1);
   });
+  it("starts a long job on a connected computer and reads its output later (D16.M4.2)", async () => {
+    const { ctx } = fixture();
+    const args = { session_id: "build-1", action_id: "a1", command: "python train.py", capabilities: ["cuda"], mode: "capability", job: true };
+    await environments.operations["environment.execute"]!(args, ctx);
+    expect(ctx.env.localTunnel!.exec).toHaveBeenCalledWith(expect.objectContaining({ jobMinutes: 10 }));
+    ctx.env.localTunnel!.requestStatus = vi.fn(async (_m: string, _r: string, _run?: string, page?: number) =>
+      ({ ok: true, result: { status: "succeeded" }, output: { page: page ?? 0, pages: 2, stdout: page ? "tail" : "head", stderr: "" } }));
+    const status = environments.operations["environment.status"]!;
+    expect(await status({ session_id: "build-1", action_id: "a1" }, ctx)).toMatchObject({ status: "succeeded", output: { stdout: "head", pages: 2 } });
+    expect(await status({ session_id: "build-1", action_id: "a1", page: 1 }, ctx)).toMatchObject({ output: { stdout: "tail" } });
+  });
+
   it("keeps a connected computer's filesystem local and binds cwd into the action identity", async () => {
     const { ctx } = fixture(), args = { session_id: "local", action_id: "edit", command: "python train.py", cwd: "/home/owner/project", capabilities: ["cuda"], mode: "capability" };
     await execute(args, ctx);
