@@ -29,6 +29,11 @@ staging bot job still does not complete: one run hit the test project's spend ca
 answer, one failed with `questionnaire_unavailable`. Next: find why a question cannot be opened on an API-driven run
 and re-run `scripts/staging-computer-check.mjs --job`. Cheaper direct-test model recorded in CLAUDE.md; OpenRouter
 input/output logging is on for the workspace (owner) — turn it off before real users' chats use that key.
+**W6 checkpoint 2026-12-29 12:20 UTC (long job records).** A job's receipt lived only in the helper that started it, so
+a later turn's helper could never read it. Jobs are now recorded in D1 (`environment_jobs`, migration 0370, applied on
+staging by `f7bfa519f`; CI and deploy passed). No live run since: the owner was asked whether to spend one.
+Next without spend: the open leaves below.
+
 **W6 checkpoint 2026-12-29 11:30 UTC (long job, stopped).** Live rerun after `b797bbaa6`: the bot sent the job, but
 the injection judge withheld the helper's receipt (it contained "to check the result later, call environment.status"), so
 the next turn had no job id and delegated to a helper that used a shell instead of `environment.status`. Not passed. Live
