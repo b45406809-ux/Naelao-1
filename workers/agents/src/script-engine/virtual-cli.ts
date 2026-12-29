@@ -17,7 +17,7 @@ function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispat
     if (!/^[a-z][a-z0-9_.-]{0,127}$/i.test(operation) || ["Bash", "Naelao"].includes(operation))
       throw new Error("usage: naelao op <operation> --params '<JSON object>'");
     if (!words.includes("--params")) throw new Error("usage: naelao op <operation> --params '<JSON object>'");
-    const params = rawJsonFlag(rawCommand, "--params");
+    const params = jsonFlag(words, rawCommand, "--params");
     if (!params || typeof params !== "object" || Array.isArray(params))
       throw new Error("naelao op --params must be a JSON object");
     return { operation, params: params as Record<string, unknown> };
@@ -35,7 +35,7 @@ function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispat
     const action = words[2] ?? "list";
     if (!["list", "execute", "status", "artifact_publish", "artifact_restore", "artifact_import", "artifact_export"].includes(action)) throw new Error("usage: naelao environment list|execute");
     const { body } = bodyAndFlags(words.slice(3));
-    const input = words.includes("--json") ? rawJsonFlag(rawCommand, "--json") : body;
+    const input = words.includes("--json") ? jsonFlag(words, rawCommand, "--json") : body;
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("environment --json requires an object");
     const params = { ...(input as Record<string, unknown>) };
     if (typeof params.capabilities === "string") params.capabilities = params.capabilities.split(",").map(value => value.trim()).filter(Boolean);
@@ -56,7 +56,7 @@ function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispat
     const action = words[2] ?? "plan";
     if (action !== "plan") throw new Error("usage: naelao goal plan --json '<objective and tasks>' (there is no goal status: a Delegate or goal plan call returns each worker's result when it finishes)");
     const { body } = bodyAndFlags(words.slice(3));
-    const input = words.includes("--json") ? rawJsonFlag(rawCommand, "--json") : body;
+    const input = words.includes("--json") ? jsonFlag(words, rawCommand, "--json") : body;
     if (!input || typeof input !== "object" || Array.isArray(input)) {
       throw new Error("naelao goal plan --json requires an object");
     }
@@ -182,7 +182,7 @@ function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispat
     let params: Record<string, unknown> = {};
     if (body.params !== undefined) {
       try {
-        const parsed = rawJsonFlag(rawCommand, "--params") ?? (typeof body.params === "string" ? JSON.parse(body.params) : body.params);
+        const parsed = jsonFlag(words, rawCommand, "--params") ?? (typeof body.params === "string" ? JSON.parse(body.params) : body.params);
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("object required");
         params = parsed as Record<string, unknown>;
       } catch {
@@ -217,6 +217,14 @@ export function directGoalPlanCommand(command: string): Record<string, unknown> 
   const params = value as Record<string, unknown>;
   if (typeof params.objective !== "string" || !params.objective.trim() || !Array.isArray(params.tasks)) return undefined;
   return params;
+}
+
+/** A script run by the shell hands over its words, already unquoted, without the raw text (`--params '{}'` in a
+ *  pipeline or a list of commands): the flag's value is then the word after it. */
+function jsonFlag(words: string[], command: string | undefined, flag: string): unknown {
+  if (command !== undefined) return rawJsonFlag(command, flag);
+  const at = words.indexOf(flag);
+  return at < 0 ? undefined : rawJsonFlag(`${flag} ${words[at + 1] ?? ""}`, flag);
 }
 
 function rawJsonFlag(command: string | undefined, flag: string): unknown {
@@ -275,7 +283,7 @@ export function interceptPlatformWords(words: string[], command?: string): CliDi
     if (action !== "search" && action !== "research")
       throw new Error("usage: conversation search|research <query> [--limit 1..20] [--scan-limit 50..10000] [--before-id <cursor>] [--process summarize|extract|compress]");
     const { positional, body } = bodyAndFlags(words.slice(2));
-    const input = words.includes("--json") ? rawJsonFlag(command, "--json") : body;
+    const input = words.includes("--json") ? jsonFlag(words, command, "--json") : body;
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("conversation --json requires an object");
     const params = { ...(input as Record<string, unknown>) };
     const query = params.query ?? positional.join(" ").trim();
@@ -298,7 +306,7 @@ export function interceptPlatformWords(words: string[], command?: string): CliDi
     const action = words[1];
     if (!["summarize", "extract", "compress", "partition"].includes(action ?? "")) throw new Error("usage: document summarize|extract|compress|partition --path <workspace-file> [--entities <json>] [--query <question>]");
     const { body } = bodyAndFlags(words.slice(2));
-    const input = words.includes("--json") ? rawJsonFlag(command, "--json") : body;
+    const input = words.includes("--json") ? jsonFlag(words, command, "--json") : body;
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("document --json requires an object");
     const params = { ...input } as Record<string, unknown>;
     if (typeof params.entities === "string") {
