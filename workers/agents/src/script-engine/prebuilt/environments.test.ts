@@ -292,6 +292,12 @@ describe("environment tool host integration", () => {
     expect(await status({ session_id: "build-1", action_id: "a1", page: 1 }, ctx)).toMatchObject({ output: { stdout: "tail" } });
   });
 
+  it("runs on a named connected computer even when the model also says managed", async () => {
+    const { ctx } = fixture();
+    expect(await execute({ session_id: "named", action_id: "a", command: "python train.py", capabilities: ["cuda"], mode: "managed", target_id: "gpu" }, ctx))
+      .toMatchObject({ environment_id: "gpu" });
+  });
+
   it("keeps a connected computer's filesystem local and binds cwd into the action identity", async () => {
     const { ctx } = fixture(), args = { session_id: "local", action_id: "edit", command: "python train.py", cwd: "/home/owner/project", capabilities: ["cuda"], mode: "capability" };
     await execute(args, ctx);
