@@ -222,7 +222,7 @@ async function isDynamicOriginAllowed(env: Env, origin: string): Promise<boolean
 app.all("/v1/widget/:publicId/*", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  return withTrace(c.env.AGENTS_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request(u.toString(), { method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
+  return withTrace(c.env.AGENTS_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
 });
 
 // F11: cors(["*"]) allowed any origin to drive cross-origin requests carrying a Bearer JWT.
@@ -397,7 +397,7 @@ app.all("/v1/desk-drop/:action", async c => {
     try { body = await readBoundedRequestBytes(c.req.raw, 64 * 1024); }
     catch { return c.json({ error_code: "payload_too_large" }, 413); }
   }
-  return c.env.SPACES_WORKER.fetch(new Request(url, { method: c.req.method, headers: c.req.raw.headers, ...(body ? { body } : {}) }));
+  return c.env.SPACES_WORKER.fetch(new Request(url, { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, ...(body ? { body } : {}) }));
 });
 
 // Launch-readiness audit follow-up: /v1/auth/* had ZERO pre-auth rate limiting at all — login
@@ -521,7 +521,7 @@ app.all("/v1/connectors/:platform/webhook/:spaceId", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
   return c.env.AGENTS_WORKER.fetch(
-    new Request(u.toString(), { method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
+    new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
   );
 });
 
@@ -533,7 +533,7 @@ app.all("/v1/connectors/:platform/oauth/callback", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
   return c.env.AGENTS_WORKER.fetch(
-    new Request(u.toString(), { method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
+    new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
   );
 });
 
@@ -541,7 +541,7 @@ app.all("/v1/connectors/:platform/oauth/callback", async (c) => {
 app.all("/v1/extensions/oauth/slack/callback", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  return c.env.AGENTS_WORKER.fetch(new Request(u.toString(), { method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
+  return c.env.AGENTS_WORKER.fetch(new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
 });
 
 // ── Public Composio "click Install" connect callback (unauthenticated; the single-use `ticket`
@@ -551,7 +551,7 @@ app.all("/v1/connectors/:platform/provider-connect/callback", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
   return c.env.AGENTS_WORKER.fetch(
-    new Request(u.toString(), { method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
+    new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
   );
 });
 
@@ -563,7 +563,7 @@ app.all("/v1/channels/:channel/inbound/:spaceId", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
   return c.env.AGENTS_WORKER.fetch(
-    new Request(u.toString(), { method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
+    new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
   );
 });
 
@@ -573,7 +573,7 @@ app.all("/v1/channels/:channel/inbound/:spaceId", async (c) => {
 app.on("ALL", ["/v1/channels/telegram/extensions/:spaceId/:installationId/:connectionId", "/v1/channels/telegram/bots/:spaceId/:botId"], async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  return c.env.AGENTS_WORKER.fetch(new Request(u.toString(), { method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
+  return c.env.AGENTS_WORKER.fetch(new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
 });
 
 // Meta sends WhatsApp Cloud API webhooks to one app-level callback, which is authenticated by
@@ -581,7 +581,7 @@ app.on("ALL", ["/v1/channels/telegram/extensions/:spaceId/:installationId/:conne
 app.all("/v1/channels/whatsapp/extensions", async c => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  return c.env.AGENTS_WORKER.fetch(new Request(u.toString(), { method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
+  return c.env.AGENTS_WORKER.fetch(new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
 });
 
 // Scan-to-connect (launchpad/channel-pairing.ts): the same public posture, for Naelao's OWN app on
@@ -593,20 +593,20 @@ app.all("/v1/channels/platform-inbound/:channel", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
   return c.env.AGENTS_WORKER.fetch(
-    new Request(u.toString(), { method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
+    new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
   );
 });
 // D18.M2.4: the unsubscribe link in an email. No sign-in: the signed token in the link is the authority, checked by spaces.
 app.on(["GET", "POST"], "/v1/unsubscribe", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = "/public/unsubscribe";
-  return withTrace(c.env.SPACES_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request(u.toString(), { method: c.req.method }));
+  return withTrace(c.env.SPACES_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request(u.toString(), { redirect: "manual", method: c.req.method }));
 });
 app.all("/v1/channels/pair-callback/:channel", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
   return c.env.AGENTS_WORKER.fetch(
-    new Request(u.toString(), { method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
+    new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
   );
 });
 
@@ -622,7 +622,7 @@ app.all("/v1/webhooks/lemon-squeezy", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
   return c.env.BILLING_WORKER.fetch(
-    new Request(u.toString(), { method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit)
+    new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit)
   );
 });
 
@@ -635,7 +635,7 @@ app.all("/v1/webhooks/whop-platform-plan", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
   return c.env.BILLING_WORKER.fetch(
-    new Request(u.toString(), { method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit)
+    new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit)
   );
 });
 
@@ -729,7 +729,7 @@ app.all("/v1/spaces/:spaceId/end-users/*", async (c) => {
   // the session proxy and forwardToSpaceDO for the same reason (§A1.17 Phase 6).
   const headers = new Headers(c.req.raw.headers);
   const response = await c.env.SPACES_WORKER.fetch(
-    new Request(u.toString(), { method: c.req.method, headers, body: c.req.raw.body, duplex: "half" } as RequestInit)
+    new Request(u.toString(), { redirect: "manual", method: c.req.method, headers, body: c.req.raw.body, duplex: "half" } as RequestInit)
   );
   if (loginThrottle && response.status === 401) {
     if (!await updateAccountLoginThrottle(loginThrottle, "failure")) return c.json({ error_code: "auth_rate_limit_unavailable" }, 503);
@@ -753,7 +753,7 @@ app.get("/v1/products/by-slug/:slug", async (c) => {
   const headers = new Headers(c.req.raw.headers);
   stripNaelaoRequestHeaders(headers);
   return c.env.SPACES_WORKER.fetch(
-    new Request(u.toString(), {
+    new Request(u.toString(), { redirect: "manual",
       method: c.req.method,
       headers,
       body: c.req.raw.body,
@@ -794,7 +794,7 @@ app.get("/v1/spaces/:spaceId/shell/manifest", async (c) => {
   if (access === "unavailable") return c.json({ error_code: "space_membership_unavailable" }, 503);
   if (access === "denied") return c.json({ error_code: "not_found", message: "Space not found" }, 404);
   return c.env.SPACES_WORKER.fetch(
-    new Request(u.toString(), {
+    new Request(u.toString(), { redirect: "manual",
       method: c.req.method,
       headers,
       body: c.req.raw.body,
@@ -1762,7 +1762,7 @@ async function proxyTo(
   // /v1, e.g. /spaces, /business) actually match. Mirrors the auth-route rewrite.
   const u = new URL(req.url);
   if (!preserveV1) u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  const forwarded = new Request(u.toString(), {
+  const forwarded = new Request(u.toString(), { redirect: "manual",
     method: req.method,
     headers,
     body: req.body,
