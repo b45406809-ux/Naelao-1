@@ -49,6 +49,4 @@ third-party). The audio-token count per second is an assumption; no real call wa
 - a call needs the Space's own OpenRouter key (`llm_byok_active::openrouter`); without one it starts and then says
   "Speech recognition connection was lost". No staging Space has such a key.
 
-Resume when the owner decides who pays for calls (Naelao's key within plan limits, as dictation does, or the
-Space's own key) or adds a key to a test Space. No provider call was made, so no spend.
-
+Owner decision (2026-12-29): a Space without its own key uses Naelao's key, within plan limits (`voice/platform-audio-key.ts`). No provider call was made up to here, so no spend.

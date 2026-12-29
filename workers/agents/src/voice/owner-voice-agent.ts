@@ -28,6 +28,7 @@ import {
 } from "../communications/phone-provider.js";
 import type { CommunicationIdentity } from "../communications/core.js";
 import type { AssistantPhoneBinding } from "../communications/phones.js";
+import { withPlatformAudioKey } from "./platform-audio-key.js";
 import { spokenReply, spokenStream } from "./spoken-summary.js";
 
 const VoiceAgent = withVoice(Agent, {
@@ -157,17 +158,21 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
     if (!preferences?.enabled) return null;
     return preferences;
   }
+  private audioVault(ticket: OwnerVoiceTicket): RuntimeVault {
+    const runId = `voice-${ticket.nonce}`;
+    return withPlatformAudioKey(createVaultProxy({
+      credentialsWorker: this.env.CREDENTIALS_WORKER!, platformSecret: this.env.PLATFORM_SECRET,
+      tenantId: ticket.tenantId, spaceId: ticket.spaceId, agentId: ticket.agentName,
+      userId: ticket.userId, ...(ticket.projectId ? { projectId: ticket.projectId } : {}),
+      runId, purpose: "assistant-audio",
+    }), this.env, { spaceId: ticket.spaceId, runId });
+  }
   private async initializeAudio(ticket: OwnerVoiceTicket, preferences: AssistantVoicePreferences): Promise<void> {
     if (!this.env.BILLING_WORKER) throw new Error("voice_billing_unavailable");
     if (!this.env.CREDENTIALS_WORKER) throw new Error("voice_credentials_unavailable");
     const profile = approvedAssistantVoice(preferences.voiceProfileId, preferences.modelClass);
     if (!profile) throw new Error("voice_profile_unavailable");
-    const vault: RuntimeVault = createVaultProxy({
-      credentialsWorker: this.env.CREDENTIALS_WORKER!, platformSecret: this.env.PLATFORM_SECRET,
-      tenantId: ticket.tenantId, spaceId: ticket.spaceId, agentId: ticket.agentName,
-      userId: ticket.userId, ...(ticket.projectId ? { projectId: ticket.projectId } : {}),
-      runId: `voice-${ticket.nonce}`, purpose: "assistant-audio",
-    });
+    const vault = this.audioVault(ticket);
     const admission = createVoiceAudioAdmission({
       tenantId: ticket.tenantId, spaceId: ticket.spaceId, callId: ticket.nonce,
       secret: this.env.PLATFORM_SECRET, billingWorker: this.env.BILLING_WORKER,
@@ -199,12 +204,7 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
   private async reconcileVoiceUsage(ticket: OwnerVoiceTicket): Promise<void> {
     if (!this.env.BILLING_WORKER || !this.env.CREDENTIALS_WORKER) return;
     const preferences = await this.ctx.storage.get<AssistantVoicePreferences>("voice:preferences");
-    const vault: RuntimeVault = createVaultProxy({
-      credentialsWorker: this.env.CREDENTIALS_WORKER, platformSecret: this.env.PLATFORM_SECRET,
-      tenantId: ticket.tenantId, spaceId: ticket.spaceId, agentId: ticket.agentName,
-      userId: ticket.userId, ...(ticket.projectId ? { projectId: ticket.projectId } : {}),
-      runId: `voice-${ticket.nonce}`, purpose: "assistant-audio",
-    });
+    const vault = this.audioVault(ticket);
     const audio = createOpenRouterAudio({ vault, credentialName: "llm_byok_active::openrouter", authorize: async () => { throw new Error("voice_reconciliation_only"); } });
     const admission = createVoiceAudioAdmission({
       tenantId: ticket.tenantId, spaceId: ticket.spaceId, callId: ticket.nonce,
