@@ -136,7 +136,7 @@ function SessionView({ bot, thread, createThread: make, hash, today, rest, group
     createThread: make, group, ...(group || !thread ? {} : { chatKind: chatKind(thread), mentionNames: mentionNamesFor(bot, isSpace ? "Space bot" : null) }), initialMessage: initial?.files?.length ? undefined : initial?.text,
   });
   const canvasKey = hash ? `#${hash}` : bot.id;
-  const canvas = useCanvas(canvasKey, isSpace ? "space" : "bot", [info?.panel ?? (isSpace ? "tickets" : "brief")], isSpace ? "none" : botAccent(bot.id, bot.avatar_key).name as Accent);
+  const canvas = useCanvas(canvasKey, isSpace ? "space" : "bot", hash === "dashboard" ? ["dashboard", "today", "worked", "finished"] : [info?.panel ?? (isSpace ? "tickets" : "brief")], isSpace ? "none" : botAccent(bot.id, bot.avatar_key).name as Accent);
   const face = (size: number) => <BotTile id={bot.id} name={name} avatarKey={bot.avatar_key} space={isSpace} size={size} />;
   const lead: Speaker = { name, color: botAccent(bot.id, bot.avatar_key).hex, face: face(30) };
   const mentions = React.useMemo<MentionTarget[]>(() => group?.members.map((item) => ({ name: item.botName, color: botAccent(item.projectId, botById(item.projectId)?.avatar_key) })) ?? [], [group, botById]);
