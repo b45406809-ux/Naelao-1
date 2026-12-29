@@ -191,11 +191,15 @@ export function evaluatePlanModelAccess(
 }
 
 /** Sanity check used by tests: ten distinct models per plan, a default inside the ten. */
+/** Models the owner added on top of a plan's ten (2026-12-29). */
+const PLAN_ADDED_MODELS: Partial<Record<CatalogPlan, readonly string[]>> = { free: ["deepseek/deepseek-v4.1-flash-1214"] };
+
 export function validatePlanCatalog(): void {
   for (const plan of CATALOG_PLANS) {
     const list = PLAN_CATALOG_DATA[plan];
-    if (list.length !== 10) throw new Error(`plan catalog '${plan}' must list exactly 10 models, has ${list.length}`);
-    if (new Set(list.map((m) => m.id)).size !== 10) throw new Error(`plan catalog '${plan}' has duplicate ids`);
+    const size = 10 + (PLAN_ADDED_MODELS[plan]?.length ?? 0);
+    if (list.length !== size) throw new Error(`plan catalog '${plan}' must list exactly ${size} models, has ${list.length}`);
+    if (new Set(list.map((m) => m.id)).size !== size) throw new Error(`plan catalog '${plan}' has duplicate ids`);
     if (!list.some((m) => m.id === PLAN_CATALOG_DEFAULTS[plan])) throw new Error(`plan catalog '${plan}' default is not in its list`);
   }
 }

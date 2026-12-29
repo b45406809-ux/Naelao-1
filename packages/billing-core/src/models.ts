@@ -25,6 +25,7 @@ export const MODEL_CONTEXT_WINDOWS: Record<string, number> = {
   // model is reached directly on OpenRouter; runtime still validates the Space key/catalog.
   "openrouter/z-ai/glm-5.3-flash": 1_048_576,
   "openrouter/deepseek/deepseek-v4.1-flash-1017": 1_000_000,
+  "openrouter/deepseek/deepseek-v4.1-flash-1214": 1_048_576,
   "openrouter/anthropic/claude-haiku-5.5": 1_000_000,
   "openrouter/anthropic/claude-sonnet-5.5": 1_000_000,
   "openrouter/anthropic/claude-opus-5.5": 1_000_000,
@@ -44,6 +45,7 @@ export const MODEL_CONTEXT_WINDOWS: Record<string, number> = {
 export const ALLOWED_MODELS = [
   "openrouter/z-ai/glm-5.3-flash",
   "openrouter/deepseek/deepseek-v4.1-flash-1017",
+  "openrouter/deepseek/deepseek-v4.1-flash-1214",
   "openrouter/anthropic/claude-haiku-5.5",
   "openrouter/anthropic/claude-sonnet-5.5",
   "openrouter/anthropic/claude-opus-5.5",
@@ -156,6 +158,7 @@ const NO_REASONING: ModelCapability = { reasoningLevels: [], reasoningParam: "no
 export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
   "openrouter/z-ai/glm-5.3-flash": { reasoningLevels: ["light", "deep"], reasoningParam: "openrouter_reasoning" },
   "openrouter/deepseek/deepseek-v4.1-flash-1017": NO_REASONING,
+  "openrouter/deepseek/deepseek-v4.1-flash-1214": NO_REASONING,
   "openrouter/anthropic/claude-haiku-5.5": NO_REASONING,
   "openrouter/anthropic/claude-sonnet-5.5": NO_REASONING,
   "openrouter/anthropic/claude-opus-5.5": NO_REASONING,

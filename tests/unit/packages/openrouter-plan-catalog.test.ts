@@ -6,11 +6,14 @@ import {
 } from "../../../packages/billing-core/src/index";
 
 describe("plan model catalog shape", () => {
-  it("lists exactly ten distinct, fully priced models per plan", () => {
+  it("lists ten distinct, fully priced models per plan, plus the owner's additions", () => {
     expect(() => validatePlanCatalog()).not.toThrow();
     for (const plan of CATALOG_PLANS) {
       const list = planModelCatalog(plan);
-      expect(list).toHaveLength(10);
+      // Ten picked by score per plan; the owner added one cheap model to the free plan (2026-12-29).
+      const added = plan === "free" ? ["deepseek/deepseek-v4.1-flash-1214"] : [];
+      expect(list).toHaveLength(10 + added.length);
+      for (const id of added) expect(list.map((m) => m.id)).toContain(id);
       for (const m of list) {
         expect(m.model).toBe(`openrouter/${m.id}`);
         expect(m.label.length).toBeGreaterThan(0);

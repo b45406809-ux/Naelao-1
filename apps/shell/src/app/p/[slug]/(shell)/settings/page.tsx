@@ -96,6 +96,7 @@ import {
 const MODEL_LABELS: Record<string, string> = {
   "openrouter/z-ai/glm-5.3-flash": "GLM 5.3 Flash — default, cheapest",
   "openrouter/deepseek/deepseek-v4.1-flash-1017": "DeepSeek V4.1 Flash — economy",
+  "openrouter/deepseek/deepseek-v4.1-flash-1214": "DeepSeek V4.1 Flash 1214 — cheapest agent",
   "openrouter/anthropic/claude-haiku-5.5": "Claude Haiku 5.5 — fast",
   "openrouter/anthropic/claude-sonnet-5.5": "Claude Sonnet 5.5 — balanced",
   "openrouter/anthropic/claude-opus-5.5": "Claude Opus 5.5 — most capable",

@@ -15,6 +15,18 @@ export const PLAN_CATALOG_DEFAULTS: Record<"free" | "growth" | "business" | "ent
 export const PLAN_CATALOG_DATA: Record<"free" | "growth" | "business" | "enterprise", PlanCatalogEntry[]> = {
   "free": [
     {
+      "id": "deepseek/deepseek-v4.1-flash-1214",
+      "label": "DeepSeek V4.1 Flash 1214",
+      "bestFor": "Cheapest agent loops for planner and workers",
+      "intelligenceIndex": 40,
+      "listInUsdPer1M": 0.015,
+      "listOutUsdPer1M": 0.06,
+      "floorInUsdPer1M": 0.015,
+      "floorOutUsdPer1M": 0.06,
+      "floorProvider": "Baidu",
+      "contextLength": 1048576
+    },
+    {
       "id": "anthropic/claude-haiku-5.5",
       "label": "Claude Haiku 5.5",
       "bestFor": "Fast, reliable tool calling at very low cost",

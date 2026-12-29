@@ -142,6 +142,12 @@ export const MODEL_BENCHMARKS: Record<AllowedModel, ModelBenchmark> = {
     undefined,
     0.00024841
   ),
+  "openrouter/deepseek/deepseek-v4.1-flash-1214": M(
+    "openrouter/deepseek/deepseek-v4.1-flash-1214", "DeepSeek", "economy", "estimated",
+    "OpenRouter published $0.015 input / $0.06 output per 1M tokens on 2026-12-29; live catalog pricing is authoritative. 12/12 on scripts/qa/model-compare.mjs (docs/quality/model-compare.md).",
+    ["1M context", "Coding and agent workloads", "Native image understanding (provider-declared)"],
+    ["Low-cost planner and worker"]
+  ),
   "openrouter/deepseek/deepseek-v4.1-flash-1017": M(
     "openrouter/deepseek/deepseek-v4.1-flash-1017", "DeepSeek", "economy", "estimated",
     "OpenRouter published $0.05 input / $0.60 output per 1M tokens on 2026-10-18; live catalog pricing is authoritative. No Naelao agent-loop evaluation yet.",

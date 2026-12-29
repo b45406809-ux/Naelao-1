@@ -15,10 +15,13 @@ import { fileURLToPath } from "node:url";
 const CUTOFF = Date.parse("2026-03-01") / 1000;
 const PLAN_BLEND_CAP = { free: 0.3, growth: 1.5, business: 4, enterprise: Infinity };
 const FREE_DEFAULT = "z-ai/glm-5.3-flash";
+// Added to the free plan by the owner (2026-12-29), on top of the ten picked by score.
+const FREE_ADDED = ["deepseek/deepseek-v4.1-flash-1214"];
 const BEST_FOR = {
   "anthropic/claude-haiku-5.5": "Fast, reliable tool calling at very low cost",
   "meta/muse-ember": "Low-cost general chat and light agents",
   "deepseek/deepseek-v4.1-flash-1017": "Cheap long-context coding and agent loops",
+  "deepseek/deepseek-v4.1-flash-1214": "Cheapest agent loops for planner and workers",
   "thinkingmachines/inkling-2-small": "Budget summarising and routing",
   "inclusionai/ling-3.1-flash": "High-volume simple tasks",
   "minimax/minimax-m3.1-flash": "Budget agents and drafting",
@@ -74,6 +77,7 @@ for (const [plan, cap] of Object.entries(PLAN_BLEND_CAP)) {
   const pool = rows.filter((r) => r.blend <= cap).sort((a, b) => b.intelligenceIndex - a.intelligenceIndex);
   let ten = pool.slice(0, 10);
   if (plan === "free" && !ten.some((r) => r.id === FREE_DEFAULT)) ten = [...pool.slice(0, 9), rows.find((r) => r.id === FREE_DEFAULT)];
+  if (plan === "free") ten = [...rows.filter((r) => FREE_ADDED.includes(r.id) && !ten.includes(r)), ...ten];
   const cheapest = [...ten].sort((a, b) => a.blend - b.blend)[0];
   plans[plan] = { default: plan === "free" ? FREE_DEFAULT : cheapest.id, models: ten };
 }

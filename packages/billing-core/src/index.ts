@@ -173,6 +173,7 @@ export function computeTokenCostMicro(
     // lower, the list price is billed conservatively). Every chat model is OpenRouter-direct.
     "openrouter/z-ai/glm-5.3-flash": { input: 0.105, output: 0.34 },
     "openrouter/deepseek/deepseek-v4.1-flash-1017": { input: 0.05, output: 0.60 },
+    "openrouter/deepseek/deepseek-v4.1-flash-1214": { input: 0.015, output: 0.06 },
     "openrouter/anthropic/claude-haiku-5.5": { input: 0.1, output: 0.5 },
     "openrouter/anthropic/claude-sonnet-5.5": { input: 2.0, output: 10.0 },
     "openrouter/anthropic/claude-opus-5.5": { input: 4.0, output: 20.0 },
