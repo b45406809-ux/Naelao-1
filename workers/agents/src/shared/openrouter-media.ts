@@ -9,8 +9,9 @@
  * `resamplePcm16` with unit tests of the parsers.
  */
 import { OPENROUTER_CHAT_COMPLETIONS_URL, OPENROUTER_KEY_MISSING_CODE, openRouterChatHeaders, openRouterChatRouting, openRouterModelId } from "./ai-client.js";
-import { DEFAULT_MEDIA_MODELS, type MediaModels } from "./media-models.js";
+import { DEFAULT_MEDIA_MODELS, MEDIA_DEFAULT_STT_MODEL, type MediaModels } from "./media-models.js";
 
+export const OPENROUTER_TRANSCRIPTIONS_URL = "https://openrouter.ai/api/v1/audio/transcriptions";
 export const OPENROUTER_EMBEDDINGS_URL = "https://openrouter.ai/api/v1/embeddings";
 const MAX_AUDIO_OUT_BYTES = 8 * 1024 * 1024;
 
@@ -143,12 +144,23 @@ export function createMediaClient(opts: { apiKey: string | undefined; models?: P
   return {
     models,
     async transcribe(audio, mimeType, o) {
+      const input_audio = { data: base64Of(audio), format: audioFormatForMime(mimeType) };
+      // The default is a speech model, served by the transcriptions route; the other choices are chat models.
+      if (models.sttModel === MEDIA_DEFAULT_STT_MODEL) {
+        const init: RequestInit = { method: "POST", headers: headers(), body: JSON.stringify({ model: openRouterModelId(models.sttModel), input_audio,
+          ...(o?.languageHint ? { language: o.languageHint } : {}) }) };
+        if (o?.signal) init.signal = o.signal;
+        const heard = await doFetch(OPENROUTER_TRANSCRIPTIONS_URL, init);
+        if (!heard.ok) { await heard.body?.cancel().catch(() => undefined); throw new Error(`openrouter_error:${heard.status}`); }
+        const text = (await heard.json() as { text?: unknown }).text;
+        return typeof text === "string" ? text.trim() : "";
+      }
       const hint = o?.languageHint ? ` The language is ${o.languageHint}.` : "";
       const resp = await chat({
         model: openRouterModelId(models.sttModel), max_tokens: 4096, temperature: 0,
         messages: [{ role: "user", content: [
           { type: "text", text: `Transcribe this audio verbatim. Reply with only the transcript.${hint}` },
-          { type: "input_audio", input_audio: { data: base64Of(audio), format: audioFormatForMime(mimeType) } },
+          { type: "input_audio", input_audio },
         ] }],
       }, o?.signal);
       return textOfChat(await resp.json());

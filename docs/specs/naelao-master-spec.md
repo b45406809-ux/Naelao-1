@@ -5618,7 +5618,7 @@ this decision.
 | TTS live | `openrouter-live-tts.ts` (collects the whole PCM stream before returning; text > 2,000 chars throws; 24→16 kHz linear interpolation without low-pass) | No streaming playback |
 | Generic pipeline | `voice-pipeline.ts` (Cloudflare Calls participant, receptionist prompt, GLM 5.3 Flash, max 120 tokens) | Stale comment says "Workers AI is used here only for STT/TTS" |
 | Dictation | `dictation-stt.ts` (≤4 MB, ≤300 s, plan quotas, BYOK, default `openai/whisper-large-v3-turbo`), router `/api/voice/transcribe` (D-023 open: unused, unauthenticated) | |
-| Model catalogs | `packages/billing-core/src/openrouter-stt-catalog{,.data}.ts` (snapshot 2026-11-30, 30 rows), `media-models.ts` (media STT default `google/gemini-2.5-flash-lite`, TTS `openai/gpt-audio-mini`) | Two STT defaults |
+| Model catalogs | `packages/billing-core/src/openrouter-stt-catalog{,.data}.ts` (snapshot 2026-11-30, 30 rows), `media-models.ts` (media STT default the dictation catalog's `openai/whisper-large-v3-turbo`, D13.8.7, TTS `openai/gpt-audio-mini`) | One STT default |
 | Telephony | `communications/phones.ts`, `phone-webhooks.ts`, `phone-lifecycle.ts`, `phone-provider.ts`, `voice/twilio-telephony.ts`, `twilio-cost.ts` and `managed-carrier-billing.ts` | Trace existing Twilio capabilities before implementing the target below. |
 | Credentials audio | `workers/credentials/src/audio-stream.ts` (audio egress with purpose `assistant-audio`, 900 KiB transcription bodies) | Vault holds BYOK |
 | SDK | `packages/agent-sdk/src/{assistant-voice,assistant-voice-catalog,voice-channel,voice-stream,template-stt}.ts` | `template-stt.js` and `.ts` both tracked (duplicate) |

@@ -107,9 +107,19 @@ describe("OpenRouter media (no Workers AI)", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it("speech-to-text sends input_audio on a chat completion", async () => {
-    const fetcher = vi.fn(async () => chatOk(" hello world "));
+  it("speech-to-text uses the transcriptions route for the default speech model", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ text: " hello " })));
     const media = createMediaClient({ apiKey: "k", fetcher: fetcher as unknown as typeof fetch });
+    expect(await media.transcribe(new Uint8Array([1, 2, 3]), "audio/mpeg", { languageHint: "fr" })).toBe("hello");
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://openrouter.ai/api/v1/audio/transcriptions");
+    expect(JSON.parse(init.body as string)).toEqual({ model: "openai/whisper-large-v3-turbo", language: "fr",
+      input_audio: { data: b64(new Uint8Array([1, 2, 3])), format: "mp3" } });
+  });
+
+  it("speech-to-text sends input_audio on a chat completion when a chat model is chosen", async () => {
+    const fetcher = vi.fn(async () => chatOk(" hello world "));
+    const media = createMediaClient({ apiKey: "k", models: { sttModel: "openrouter/google/gemini-2.5-flash-lite" }, fetcher: fetcher as unknown as typeof fetch });
     expect(await media.transcribe(new Uint8Array([1, 2, 3]), "audio/mpeg")).toBe("hello world");
     const body = JSON.parse((fetcher.mock.calls[0]![1] as RequestInit).body as string);
     expect(body.model).toBe("google/gemini-2.5-flash-lite");
@@ -151,10 +161,10 @@ describe("OpenRouter media (no Workers AI)", () => {
   });
 
   it("modality transcription runs through OpenRouter and reports it as the provider", async () => {
-    const fetcher = vi.fn(async () => chatOk("the transcript"));
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ text: "the transcript" })));
     const media = createMediaClient({ apiKey: "k", fetcher: fetcher as unknown as typeof fetch });
     const result = await runModalityTask(media, { task: "transcribe", mimeType: "audio/wav", bytes: new Uint8Array([1, 2]).buffer, maxOutputChars: 100 });
-    expect(result).toMatchObject({ provider: "openrouter", model: "openrouter/google/gemini-2.5-flash-lite", text: "the transcript" });
+    expect(result).toMatchObject({ provider: "openrouter", model: "openrouter/openai/whisper-large-v3-turbo", text: "the transcript" });
     const keyless = createMediaClient({ apiKey: undefined, fetcher: fetcher as unknown as typeof fetch });
     await expect(runModalityTask(keyless, { task: "transcribe", mimeType: "audio/wav", bytes: new Uint8Array([1]).buffer, maxOutputChars: 100 }))
       .rejects.toMatchObject({ code: "openrouter_key_missing" });
