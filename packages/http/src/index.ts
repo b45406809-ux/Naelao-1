@@ -14,3 +14,4 @@ export {
   readDeskSession,
   type DeskSession,
 } from "./desk-drop-cookie.js";
+export * from "./composio.js";

@@ -40,6 +40,11 @@
       "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
     },
     {
+      "path": "packages/http/src/composio.ts",
+      "maxCalls": 10,
+      "reason": "D14-06 baseline moved here with the one Composio client (D11.8.11): fixed Composio API hosts with encoded path parts, no caller-supplied host; move to guardedFetch (D14-03)"
+    },
+    {
       "path": "packages/llm-gateway/src/gateway.ts",
       "maxCalls": 2,
       "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
@@ -62,11 +67,6 @@
     {
       "path": "workers/agents/src/communications/providers/agentmail.ts",
       "maxCalls": 1,
-      "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
-    },
-    {
-      "path": "workers/agents/src/connectors/composio.ts",
-      "maxCalls": 5,
       "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
     },
     {
@@ -148,11 +148,6 @@
       "path": "workers/knowledge/src/index.ts",
       "maxCalls": 4,
       "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
-    },
-    {
-      "path": "workers/mcp-hub/src/composio.ts",
-      "maxCalls": 5,
-      "reason": "D14-06 baseline: dynamic fetch predates the rule; D11 added three more calls (execute, connection, tools list) to the fixed Composio API_BASE host with an encoded path (no caller-supplied host); move to guardedFetch (D14-03)"
     },
     {
       "path": "workers/mcp-hub/src/index.ts",
