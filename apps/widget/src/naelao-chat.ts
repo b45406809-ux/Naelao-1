@@ -110,8 +110,30 @@ class NaelaoChat extends HTMLElement {
 
   connectedCallback() {
     const widgetId = this.getAttribute("widget-id") ?? "";
-    if (widgetId) this.client = new WidgetClient(this.getAttribute("api-url") ?? window.location.origin, widgetId, visitorTokenKey(widgetId));
+    if (widgetId) this.client = new WidgetClient(this.getAttribute("api-url") ?? window.location.origin, widgetId, visitorTokenKey(widgetId), undefined, (url) => this.botCheck(url));
     this.render();
+  }
+
+  private botCheck(url: string): Promise<string> {
+    const frame = document.createElement("iframe");
+    frame.title = "Security check";
+    frame.style.cssText = "border:0;width:100%;height:80px;flex-shrink:0";
+    frame.src = url;
+    this.panel.insertBefore(frame, this.msgList);
+    return new Promise((resolve, reject) => {
+      const done = (token?: string) => {
+        window.removeEventListener("message", heard);
+        clearTimeout(timer);
+        frame.remove();
+        if (token) resolve(token); else reject(new Error("The security check did not finish. Try again."));
+      };
+      const heard = (event: MessageEvent) => {
+        const token = (event.data as { naelaoTurnstile?: unknown } | null)?.naelaoTurnstile;
+        if (event.source === frame.contentWindow && typeof token === "string") done(token);
+      };
+      const timer = setTimeout(() => done(), 120_000);
+      window.addEventListener("message", heard);
+    });
   }
 
   disconnectedCallback() {

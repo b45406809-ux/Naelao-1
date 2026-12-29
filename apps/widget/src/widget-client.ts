@@ -7,7 +7,9 @@ export class WidgetClient {
   returning = false;
 
   constructor(private apiUrl: string, private widgetId: string, private storageKey: string,
-    private request: typeof fetch = (...args) => fetch(...args)) {
+    private request: typeof fetch = (...args) => fetch(...args),
+    /** Shows Naelao's bot-check frame at this address and resolves with its answer. */
+    private solve?: (frameUrl: string) => Promise<string>) {
     try { this.token = localStorage.getItem(storageKey) ?? ""; } catch { /* storage blocked */ }
     this.returning = !!this.token;
   }
@@ -19,7 +21,11 @@ export class WidgetClient {
   }
 
   private async renew(): Promise<void> {
-    const response = await this.call("session", { method: "POST" });
+    let response = await this.call("session", { method: "POST" });
+    if (response.status === 403 && this.solve && ((await response.clone().json().catch(() => ({}))) as { error_code?: string }).error_code === "challenge_required") {
+      const turnstile = await this.solve(`${this.apiUrl}/v1/widget/${encodeURIComponent(this.widgetId)}/challenge?origin=${encodeURIComponent(location.origin)}`);
+      response = await this.call("session", { method: "POST", body: JSON.stringify({ turnstile }) });
+    }
     if (!response.ok) throw new Error(response.status === 403 ? "This chat is not allowed on this website." : "The chat is unavailable right now.");
     this.token = ((await response.json()) as { token: string }).token;
     try { localStorage.setItem(this.storageKey, this.token); } catch { /* storage blocked */ }

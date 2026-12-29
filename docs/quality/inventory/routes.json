@@ -4,7 +4,7 @@
     "counts": {
       "admin": 13,
       "agentport": 68,
-      "agents": 248,
+      "agents": 249,
       "analytics": 6,
       "artifact": 10,
       "assistant": 4,
@@ -30,7 +30,7 @@
       "workflows": 0,
       "ws-gateway": 0
     },
-    "total": 1118,
+    "total": 1119,
     "limitations": ["manual pathname dispatch (non-Hono) is listed separately under manual_dispatch (method unknown)","dynamic paths (loops over arrays, template strings) are not captured","mount prefixes resolved heuristically (in-file router var or imported router file)","middleware chain, principal, rate-limit key, upstream and public-router reachability are not derived (NQA05)"],
     "hints_are_heuristic": true
   },
@@ -850,9 +850,10 @@
     {"worker":"agents","method":"GET","path":"/tunnel/:tenantId/:spaceId/:machineId/connect","router_var":"app","file":"workers/agents/src/index.ts","line":13600,"hints":[]},
     {"worker":"agents","method":"POST","path":"/tunnel/authenticate","router_var":"app","file":"workers/agents/src/index.ts","line":13588,"hints":[]},
     {"worker":"agents","method":"POST","path":"/tunnel/enroll","router_var":"app","file":"workers/agents/src/index.ts","line":13573,"hints":[]},
-    {"worker":"agents","method":"GET","path":"/widget/:publicId/messages","router_var":"app","file":"workers/agents/src/channels/website-widget.ts","line":127,"hints":[]},
-    {"worker":"agents","method":"POST","path":"/widget/:publicId/messages","router_var":"app","file":"workers/agents/src/channels/website-widget.ts","line":105,"hints":[]},
-    {"worker":"agents","method":"POST","path":"/widget/:publicId/session","router_var":"app","file":"workers/agents/src/channels/website-widget.ts","line":93,"hints":[]},
+    {"worker":"agents","method":"GET","path":"/widget/:publicId/challenge","router_var":"app","file":"workers/agents/src/channels/website-widget.ts","line":113,"hints":[]},
+    {"worker":"agents","method":"GET","path":"/widget/:publicId/messages","router_var":"app","file":"workers/agents/src/channels/website-widget.ts","line":169,"hints":[]},
+    {"worker":"agents","method":"POST","path":"/widget/:publicId/messages","router_var":"app","file":"workers/agents/src/channels/website-widget.ts","line":147,"hints":[]},
+    {"worker":"agents","method":"POST","path":"/widget/:publicId/session","router_var":"app","file":"workers/agents/src/channels/website-widget.ts","line":129,"hints":[]},
     {"worker":"analytics","method":"POST","path":"/events","router_var":"app","file":"workers/analytics/src/index.ts","line":114,"hints":[]},
     {"worker":"analytics","method":"GET","path":"/health","router_var":"app","file":"workers/analytics/src/index.ts","line":108,"hints":["health"]},
     {"worker":"analytics","method":"GET","path":"/metrics/platform","router_var":"app","file":"workers/analytics/src/index.ts","line":267,"hints":[]},

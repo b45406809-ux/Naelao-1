@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { WidgetClient } from "./widget-client";
 
 describe("D12.M8 widget client", () => {
@@ -23,5 +23,23 @@ describe("D12.M8 widget client", () => {
     const shown = new Set(["m_12345678"]);
     expect((await client.poll(shown)).added).toEqual([{ id: "out-1", role: "assistant", content: "hello" }]);
     expect((await client.poll(shown)).added).toEqual([]);
+  });
+});
+
+describe("D12.M8 widget client bot check", () => {
+  it("shows the check when asked and sends its answer to get the token", async () => {
+    vi.stubGlobal("location", { origin: "https://shop.example.com" });
+    const sent: string[] = [];
+    const request = (async (url: string, init: RequestInit) => {
+      if (!String(url).endsWith("/session")) return Response.json({ messages: [], held: false });
+      sent.push(String(init.body ?? ""));
+      return init.body ? Response.json({ token: "t" }) : Response.json({ error_code: "challenge_required" }, { status: 403 });
+    }) as unknown as typeof fetch;
+    const frames: string[] = [];
+    const client = new WidgetClient("https://api.example", "wid_1", "key", request, async (url) => { frames.push(url); return "passed"; });
+    await client.send("m_12345678", "hi").catch(() => undefined);
+    expect(frames).toEqual(["https://api.example/v1/widget/wid_1/challenge?origin=https%3A%2F%2Fshop.example.com"]);
+    expect(sent).toEqual(["", JSON.stringify({ turnstile: "passed" })]);
+    vi.unstubAllGlobals();
   });
 });

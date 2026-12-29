@@ -77,3 +77,40 @@ describe("website widget", () => {
     expect(await readVisitorToken("s", "a.b", "w", "o")).toBeNull();
   });
 });
+
+describe("website widget bot check", () => {
+  const keys = { TURNSTILE_SITE_KEY: "site-key", TURNSTILE_SECRET_KEY: "secret-key" };
+  const origin = "https://shop.example.com";
+
+  it("gives a new visitor a token only after Cloudflare accepts the check, and not again when they return", async () => {
+    const { db } = setup();
+    const statement = (sql: string, values: Array<string | number> = []) => ({
+      bind: (...next: Array<string | number>) => statement(sql, next),
+      first: async () => db.prepare(sql).get(...values) ?? null,
+      run: async () => { db.prepare(sql).run(...values); return {}; },
+    });
+    const env = { PLATFORM_DB: { prepare: (sql: string) => statement(sql) } as unknown as D1Database, PLATFORM_SECRET: "secret", ...keys };
+    const app = websiteWidgetRoutes({ deliver: vi.fn(), list: vi.fn() });
+    const session = (body?: unknown, token?: string) => app.request("/widget/wid_1/session", { method: "POST",
+      headers: { origin, "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}) }, env);
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) =>
+      Response.json({ success: (init.body as URLSearchParams).get("response") === "good" })));
+    try {
+      for (const body of [undefined, { turnstile: "bad" }]) {
+        const refused = await session(body);
+        expect(refused.status).toBe(403);
+        expect(await refused.json()).toMatchObject({ error_code: "challenge_required" });
+      }
+      const passed = await session({ turnstile: "good" });
+      expect(passed.status).toBe(200);
+      const { token } = await passed.json() as { token: string };
+      expect((await session(undefined, token)).status).toBe(200);
+
+      const page = await app.request(`/widget/wid_1/challenge?origin=${encodeURIComponent(origin)}`, {}, env);
+      expect(page.headers.get("content-security-policy")).toContain(`frame-ancestors ${origin}`);
+      expect(await page.text()).toContain('sitekey:"site-key"');
+      expect((await app.request("/widget/wid_1/challenge?origin=https%3A%2F%2Fevil.example.com", {}, env)).status).toBe(404);
+    } finally { vi.unstubAllGlobals(); }
+  });
+});

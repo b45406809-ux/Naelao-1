@@ -16,7 +16,8 @@ export interface WidgetDeps {
   /** This visitor's own conversation after `after` (ms). */
   list(c: Context, widget: WidgetRow, visitorId: string, after: number): Promise<Response>;
 }
-type WidgetEnv = { PLATFORM_DB: D1Database; PLATFORM_SECRET: string };
+/** With both Turnstile keys set, a new visitor passes Cloudflare's bot check before getting a token. */
+type WidgetEnv = { PLATFORM_DB: D1Database; PLATFORM_SECRET: string; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET_KEY?: string };
 
 /** `https://example.com` form, or null. Plain http is accepted only for localhost. */
 export function normalizeOrigin(value: unknown): string | null {
@@ -58,6 +59,25 @@ async function within(db: D1Database, spaceId: string, bucket: string, limit: nu
   return !!row && row.count <= limit;
 }
 
+async function passedBotCheck(secret: string, response: unknown, ip: string | undefined): Promise<boolean> {
+  if (typeof response !== "string" || !response || response.length > 2048) return false;
+  const form = new URLSearchParams({ secret, response, ...(ip ? { remoteip: ip } : {}) });
+  try {
+    const answer = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: form, signal: AbortSignal.timeout(8_000) });
+    return answer.ok && (await answer.json<{ success?: boolean }>()).success === true;
+  } catch { return false; }
+}
+
+/** The bot check runs on Naelao's own address (Turnstile is limited to listed hostnames, and customers' sites are
+ *  not among them), framed by the widget, and hands its answer to the framing page only. */
+function challengePage(siteKey: string, origin: string, nonce: string): string {
+  const literal = (value: string) => JSON.stringify(value).replace(/</g, "\\u003c");
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Checking</title>
+<body style="margin:0;display:flex;justify-content:center"><div id="check"></div>
+<script nonce="${nonce}">function ready(){turnstile.render("#check",{sitekey:${literal(siteKey)},callback:function(token){parent.postMessage({naelaoTurnstile:token},${literal(origin)})}})}</script>
+<script nonce="${nonce}" src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ready" async defer></script>`;
+}
+
 const hashed = async (value: string) => b64(await crypto.subtle.digest("SHA-256", encoder.encode(value))).slice(0, 24);
 
 export function websiteWidgetRoutes(deps: WidgetDeps): Hono<{ Bindings: WidgetEnv }> {
@@ -90,6 +110,22 @@ export function websiteWidgetRoutes(deps: WidgetDeps): Hono<{ Bindings: WidgetEn
     return c.body(null, 204);
   });
 
+  app.get("/widget/:publicId/challenge", async c => {
+    // A frame's own request carries no Origin header: the framing site is named in the query, checked against the
+    // widget's list, and enforced by frame-ancestors and the postMessage target.
+    const origin = normalizeOrigin(c.req.query("origin"));
+    const widget = await c.env.PLATFORM_DB.prepare(`SELECT w.allowed_origins FROM website_widgets w
+      JOIN spaces s ON s.id = w.space_id AND s.tenant_id = w.tenant_id AND s.status = 'active' WHERE w.public_id = ?`)
+      .bind(c.req.param("publicId")).first<{ allowed_origins: string }>();
+    if (!c.env.TURNSTILE_SITE_KEY || !origin || !widget || !(JSON.parse(widget.allowed_origins) as string[]).includes(origin))
+      return c.json({ error_code: "widget_unavailable" }, 404);
+    const nonce = crypto.randomUUID().replace(/-/g, "");
+    return c.html(challengePage(c.env.TURNSTILE_SITE_KEY, origin, nonce), 200, {
+      "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'unsafe-inline'; frame-ancestors ${origin}`,
+      "cache-control": "no-store", "referrer-policy": "no-referrer",
+    });
+  });
+
   app.post("/widget/:publicId/session", async c => {
     const allowed = await admit(c);
     if (allowed instanceof Response) return allowed;
@@ -97,6 +133,12 @@ export function websiteWidgetRoutes(deps: WidgetDeps): Hono<{ Bindings: WidgetEn
     if (!await within(c.env.PLATFORM_DB, widget.space_id, `session:${await ipKey(c)}`, WIDGET_LIMITS.sessionsPerIpMinute, 60)) return tooMany(c);
     // A returning visitor keeps their conversation by presenting the old token, even after it has expired.
     const previous = await readVisitorToken(c.env.PLATFORM_SECRET, bearer(c), widget.public_id, origin, WIDGET_LIMITS.renewableSeconds);
+    const secret = c.env.TURNSTILE_SECRET_KEY;
+    if (!previous && secret && c.env.TURNSTILE_SITE_KEY) {
+      const sent = await c.req.json<{ turnstile?: unknown }>().catch(() => ({} as { turnstile?: unknown }));
+      if (!await passedBotCheck(secret, sent.turnstile, c.req.header("cf-connecting-ip")))
+        return c.json({ error_code: "challenge_required", message: "Please complete the check to start chatting." }, 403);
+    }
     const claims = { w: widget.public_id, o: origin, v: previous?.v ?? crypto.randomUUID(), exp: Math.floor(Date.now() / 1000) + WIDGET_LIMITS.tokenSeconds };
     c.header("cache-control", "no-store");
     return c.json({ token: await signVisitorToken(c.env.PLATFORM_SECRET, claims), expires_at: claims.exp });

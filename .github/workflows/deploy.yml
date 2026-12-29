@@ -167,6 +167,8 @@ jobs:
           CF_ANALYTICS_API_TOKEN_VALUE: ${{ secrets.CF_ANALYTICS_API_TOKEN || secrets.CF_API_TOKEN }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           COMPOSIO_API_KEY: ${{ secrets.COMPOSIO_API_KEY }}
+          TURNSTILE_SITE_KEY: ${{ secrets.TURNSTILE_SITE_KEY || vars.TURNSTILE_SITE_KEY }}
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
           GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
           GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || vars.TELEGRAM_BOT_TOKEN }}
@@ -185,6 +187,9 @@ jobs:
           put CF_API_TOKEN CF_API_TOKEN_VALUE naelao-workflows-staging
           put CF_ANALYTICS_API_TOKEN CF_ANALYTICS_API_TOKEN_VALUE naelao-analytics-staging
           put RESEND_API_KEY RESEND_API_KEY naelao-notifications-staging
+          # D12.M8: the website chat's bot check for new visitors (on only when both are set).
+          put TURNSTILE_SITE_KEY TURNSTILE_SITE_KEY naelao-agents-staging
+          put TURNSTILE_SECRET_KEY TURNSTILE_SECRET_KEY naelao-agents-staging
           put GOOGLE_OAUTH_CLIENT_ID GOOGLE_OAUTH_CLIENT_ID naelao-spaces-staging
           put GOOGLE_OAUTH_CLIENT_SECRET GOOGLE_OAUTH_CLIENT_SECRET naelao-spaces-staging
           # The Apps directory (agents) and Composio tool calls (mcp-hub) both read COMPOSIO_API_KEY.
