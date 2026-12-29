@@ -74,7 +74,7 @@ function challengePage(siteKey: string, origin: string, nonce: string): string {
   const literal = (value: string) => JSON.stringify(value).replace(/</g, "\\u003c");
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Checking</title>
 <body style="margin:0;display:flex;justify-content:center"><div id="check"></div>
-<script nonce="${nonce}">function ready(){turnstile.render("#check",{sitekey:${literal(siteKey)},callback:function(token){parent.postMessage({naelaoTurnstile:token},${literal(origin)})}})}</script>
+<script nonce="${nonce}">function ready(){turnstile.render("#check",{sitekey:${literal(siteKey)},callback:function(token){parent.postMessage({naelaoTurnstile:token},${literal(origin)})},"error-callback":function(code){parent.postMessage({naelaoTurnstileError:String(code)},${literal(origin)});return true}})}</script>
 <script nonce="${nonce}" src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ready" async defer></script>`;
 }
 

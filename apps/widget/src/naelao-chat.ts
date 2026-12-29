@@ -121,15 +121,17 @@ class NaelaoChat extends HTMLElement {
     frame.src = url;
     this.panel.insertBefore(frame, this.msgList);
     return new Promise((resolve, reject) => {
-      const done = (token?: string) => {
+      const done = (token?: string, code?: string) => {
         window.removeEventListener("message", heard);
         clearTimeout(timer);
         frame.remove();
-        if (token) resolve(token); else reject(new Error("The security check did not finish. Try again."));
+        if (token) resolve(token); else reject(new Error(`The security check did not finish. Try again.${code ? ` (code ${code})` : ""}`));
       };
       const heard = (event: MessageEvent) => {
-        const token = (event.data as { naelaoTurnstile?: unknown } | null)?.naelaoTurnstile;
-        if (event.source === frame.contentWindow && typeof token === "string") done(token);
+        const data = event.data as { naelaoTurnstile?: unknown; naelaoTurnstileError?: unknown } | null;
+        if (event.source !== frame.contentWindow) return;
+        if (typeof data?.naelaoTurnstile === "string") done(data.naelaoTurnstile);
+        else if (typeof data?.naelaoTurnstileError === "string") done(undefined, data.naelaoTurnstileError.slice(0, 12));
       };
       const timer = setTimeout(() => done(), 120_000);
       window.addEventListener("message", heard);

@@ -42,4 +42,20 @@ describe("D12.M8 widget client bot check", () => {
     expect(sent).toEqual(["", JSON.stringify({ turnstile: "passed" })]);
     vi.unstubAllGlobals();
   });
+
+  it("shows one check when a send and the background refresh need a token at once", async () => {
+    vi.stubGlobal("location", { origin: "https://shop.example.com" });
+    const request = (async (url: string, init: RequestInit) => {
+      if (!String(url).endsWith("/session")) return Response.json({ messages: [], held: false });
+      return init.body ? Response.json({ token: "t" }) : Response.json({ error_code: "challenge_required" }, { status: 403 });
+    }) as unknown as typeof fetch;
+    let frames = 0, pass: (token: string) => void = () => undefined;
+    const client = new WidgetClient("https://api.example", "wid_2", "key2", request, () => { frames++; return new Promise((resolve) => { pass = resolve; }); });
+    const both = Promise.all([client.send("m_12345678", "hi"), client.poll(new Set())]);
+    await vi.waitFor(() => expect(frames).toBe(1));
+    pass("passed");
+    await both;
+    expect(frames).toBe(1);
+    vi.unstubAllGlobals();
+  });
 });

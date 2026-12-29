@@ -20,7 +20,14 @@ export class WidgetClient {
     });
   }
 
-  private async renew(): Promise<void> {
+  private renewing: Promise<void> | null = null;
+
+  /** One renewal at a time: a send and the background refresh must not each show their own bot check. */
+  private renew(): Promise<void> {
+    return (this.renewing ??= this.fetchToken().finally(() => { this.renewing = null; }));
+  }
+
+  private async fetchToken(): Promise<void> {
     let response = await this.call("session", { method: "POST" });
     if (response.status === 403 && this.solve && ((await response.clone().json().catch(() => ({}))) as { error_code?: string }).error_code === "challenge_required") {
       const turnstile = await this.solve(`${this.apiUrl}/v1/widget/${encodeURIComponent(this.widgetId)}/challenge?origin=${encodeURIComponent(location.origin)}`);
