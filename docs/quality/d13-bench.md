@@ -50,3 +50,19 @@ third-party). The audio-token count per second is an assumption; no real call wa
   "Speech recognition connection was lost". No staging Space has such a key.
 
 Owner decision (2026-12-29): a Space without its own key uses Naelao's key, within plan limits (`voice/platform-audio-key.ts`). No provider call was made up to here, so no spend.
+
+### B14 baseline (2026-12-29, `1d0001536`, staging): target missed
+
+4 calls of 5 turns after the payer change: 20 of 20 utterances heard and answered with audio. Time from the end of
+speech to the first sound: **p50 5.6 s, p95 7.8 s** (targets 1.2 s and 2.0 s). Key balance change about $0.04.
+
+Read it with care:
+
+- The utterances are LibriSpeech book sentences, not the "no-tool turns" the spec asks for. The planner treated
+  several as tasks (6 script runs, median 27 s), so the first sound was often the "Let me check that" filler and a
+  later turn met a still-running task. It measures time to first sound, not time to the answer.
+- The floor today is the 650 ms end-silence, batch speech recognition of the whole utterance, a 1.5 s filler delay
+  and one synthesis request, so 1.2 s is out of reach without streaming recognition or a shorter path.
+
+Next: time each stage in the voice worker, and repeat with short spoken questions that need no tool.
+
