@@ -1215,6 +1215,8 @@ export interface ScriptEngineEnv {
   reportContainerArtifactTransferOutcome?: (input: { installationId: string; requestId: string; outcome: "workspace_publication_conflict" | "workspace_published";
     workspacePath: string; expectedHash: string | null }) => Promise<void>;
   executionSessions?: import("../tunnels/execution-sessions.js").ExecutionSessions;
+  /** Long jobs on connected computers that any later run of this person can read. */
+  environmentJobs?: import("../tunnels/environment-jobs.js").EnvironmentJobs;
   /** Host evidence only: no managed compute binding is deployed. Not a budget/permission override. */
   managedEnvironmentsUnavailable?: boolean;
   /** Atomically reserve one plan credit for a bounded external environment action. */

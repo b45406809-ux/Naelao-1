@@ -273,12 +273,24 @@ export const environments: PrebuiltScript = {
     "environment.status": async (args, ctx) => {
       if (!ctx.env.executionSessions || !ctx.env.humanInvokerId || !ctx.env.localTunnel) throw new Error("environment_session_host_unavailable");
       const available = await cards(ctx);
-      const who = { owner: owner(ctx), actorId: ctx.env.humanInvokerId, branch: ctx.env.workspaceBranch ?? "" };
-      const recent = await ctx.env.executionSessions.recent(who);
       const asked = { sessionId: String(args.session_id ?? ""), actionId: String(args.action_id ?? "") };
-      if (!recent.some(job => job.session_id === asked.sessionId && job.action_id === asked.actionId) && recent.length
-        && !await ctx.env.executionSessions.target({ sessionId: asked.sessionId || "-", ...who }).catch(() => undefined))
-        return { error: "environment_action_not_found", recent_jobs: recent, hint: "Call environment.status again with the session_id and action_id of the job you mean." };
+      // A job another run started (this person's, this project's): read it from the computer's own journal.
+      const jobs = await ctx.env.environmentJobs?.list() ?? [];
+      const job = jobs.find(item => item.session_id === asked.sessionId && item.action_id === asked.actionId);
+      if (job) {
+        if (!available.some(card => card.id === job.environment_id && card.kind === "external" && card.authorized)) throw new Error("environment_receipt_unavailable");
+        const page = args.page !== undefined && Number(args.page) > 0 ? Number(args.page) : undefined;
+        const response = await ctx.env.localTunnel.requestStatus(job.environment_id, job.request_id, job.request_run_id, page) as { ok?: boolean; result?: { status?: string }; output?: unknown };
+        if (!response.ok || !response.result) throw new Error("environment_reconciliation_unavailable");
+        const read = { ...response.result, environment_id: job.environment_id, request_id: job.request_id,
+          ...(job.reservation_id ? { budget_reservation_id: job.reservation_id } : {}), ...(response.output ? { output: response.output } : {}) };
+        await settleExternalEnvironment(read, ctx);
+        return read;
+      }
+      const who = { owner: owner(ctx), actorId: ctx.env.humanInvokerId, branch: ctx.env.workspaceBranch ?? "" };
+      if (jobs.length && !await ctx.env.executionSessions.target({ sessionId: asked.sessionId || "-", ...who }).catch(() => undefined))
+        return { error: "environment_action_not_found", recent_jobs: jobs.map(({ session_id, action_id, command }) => ({ session_id, action_id, command })),
+          hint: "Call environment.status again with the session_id and action_id of the job you mean." };
       const resolved = await ctx.env.executionSessions.reconcile({ ...asked, ...who }, async receipt => {
         const value = receipt as { environment_id?: string; request_id?: string; request_run_id?: string; budget_reservation_id?: string };
         if (!value.environment_id || !value.request_id || !available.some(card => card.id === value.environment_id && card.kind === "external" && card.authorized)) throw new Error("environment_receipt_unavailable");
@@ -360,6 +372,8 @@ export const environments: PrebuiltScript = {
             try { await ctx.env.finalizeExternalEnvironment(reservationId!, "release"); } catch { /* expires if billing is unavailable */ }
             throw new ExecutionPreDispatchError(response.error ?? "environment_tunnel_dispatch_failed");
           }
+          if (job && response.request_id) await ctx.env.environmentJobs?.record({ session_id: sessionId, action_id: actionId, command, environment_id: selected.id,
+            request_id: String(response.request_id), request_run_id: ctx.env.runId ?? "", reservation_id: reservationId! }).catch(() => undefined);
           return { ...response, request_run_id: ctx.env.runId, environment_id: selected.id, budget_reservation_id: reservationId };
         }
         const installed = (await ctx.env.containerRuntimeInventory!()).installed.find(item => item.installationId === selected.id);

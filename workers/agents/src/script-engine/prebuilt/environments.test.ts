@@ -292,12 +292,17 @@ describe("environment tool host integration", () => {
     expect(await status({ session_id: "build-1", action_id: "a1", page: 1 }, ctx)).toMatchObject({ output: { stdout: "tail" } });
   });
 
-  it("lists the person's recent jobs to a later turn that lost their ids", async () => {
-    const { ctx } = fixture();
-    await execute({ session_id: "build-9", action_id: "a1", command: "python train.py", capabilities: ["cuda"], mode: "capability", job: true }, ctx);
+  it("lets a later run, with its own storage, list and read a job another run started", async () => {
+    const saved: Array<Record<string, string>> = [];
+    const shared = { record: async (job: never) => { saved.unshift(job); }, list: async () => saved as never };
+    const first = fixture(), later = fixture();
+    first.ctx.env.environmentJobs = shared; later.ctx.env.environmentJobs = shared;
+    await execute({ session_id: "build-9", action_id: "a1", command: "python train.py", capabilities: ["cuda"], mode: "capability", job: true }, first.ctx);
     const status = environments.operations["environment.status"]!;
-    expect(await status({}, ctx)).toMatchObject({ error: "environment_action_not_found", recent_jobs: [{ session_id: "build-9", action_id: "a1", command: "python train.py" }] });
-    expect(await status({ session_id: "check-box", action_id: "a94" }, ctx)).toMatchObject({ recent_jobs: [{ action_id: "a1" }] });
+    expect(await status({}, later.ctx)).toMatchObject({ error: "environment_action_not_found", recent_jobs: [{ session_id: "build-9", action_id: "a1", command: "python train.py" }] });
+    expect(await status({ session_id: "build-9", action_id: "a1" }, later.ctx)).toMatchObject({ status: "succeeded", request_id: "request" });
+    expect(later.ctx.env.localTunnel!.requestStatus).toHaveBeenCalledWith("gpu", "request", "run", undefined);
+    expect(later.ctx.env.localTunnel!.exec).not.toHaveBeenCalled();
   });
   it("runs on a named connected computer even when the model also says managed", async () => {
     const { ctx } = fixture();

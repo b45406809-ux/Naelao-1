@@ -129,6 +129,7 @@ import { appendUiBlocks, isAppToolSource, uiRendersFromSteps, validateAppTools }
 import { normalizePreferredLanguage } from "@naelao/types";
 import { mintInternalToken, broadcastSpaceEvent, readBoundedRequestText, readBoundedRequestBytes, readBoundedResponseJson, readBoundedResponseText, readResponsePrefixText, RequestBodyTooLargeError, verifyInternalRequest, signInternalRequest, upgradeInternalRequest, signingFetcher } from "@naelao/http";
 import { getDOName } from "@naelao/crypto";
+import { environmentJobs } from "../tunnels/environment-jobs.js";
 import { ExecutionSessions } from "../tunnels/execution-sessions.js";
 import { createNamedTunnelGateway } from "../tunnels/host.js";
 import { reserveWorkflowBudget, finalizeWorkflowBudget } from "../workflows/report-infra-usage.js";
@@ -3606,6 +3607,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       await finalizeWorkflowBudget(this.env as unknown as import("../env.js").Env, tenantId, reservationId, action, usedCredits);
     };
     env.executionSessions = new ExecutionSessions(this.ctx.storage);
+    if (this.env.PLATFORM_DB && userId) env.environmentJobs = environmentJobs(this.env.PLATFORM_DB, { tenantId, spaceId, projectId: projectId ?? "", actorId: userId });
     env.managedEnvironmentsUnavailable = !this.env.DYNAMIC_SANDBOX;
     // Every dispatch selects a live, visible named machine; identity comes from this host.
     if (this.env.LOCAL_TUNNEL) {

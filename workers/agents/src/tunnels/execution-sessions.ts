@@ -3,7 +3,6 @@ import { sameEnvironmentOwner, tunnelHash, type EnvironmentOwner } from "@naelao
 interface Session extends EnvironmentOwner { actorId: string; branch: string; targetId: string; createdAt: number; executionEpoch?: string; activeAction?: string; actions: number; }
 interface SessionIdentity { sessionId: string; owner: EnvironmentOwner; actorId: string; branch: string; }
 interface Action { digest: string; status: "prepared" | "completed" | "indeterminate"; result?: unknown; }
-export interface RecentAction { session_id: string; action_id: string; command: string; at: number }
 export interface SessionStorage {
   transaction<T>(fn: (tx: { get<T>(key: string): Promise<T | undefined>; put(key: string, value: unknown): Promise<void>; delete(key: string): Promise<unknown> }) => Promise<T>): Promise<T>;
 }
@@ -16,14 +15,6 @@ export class ExecutionSessions {
   private async key(input: SessionIdentity) {
     for (const id of [input.sessionId, input.actorId]) if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(id)) throw new Error("environment_session_identity_invalid");
     return "execution-session:" + await tunnelHash(JSON.stringify([input.owner, input.actorId, input.branch, input.sessionId]));
-  }
-  private async recentKey(input: Omit<SessionIdentity, "sessionId">) {
-    return "execution-recent:" + await tunnelHash(JSON.stringify([input.owner, input.actorId, input.branch]));
-  }
-  /** This person's latest commands, so a later turn that lost the ids can still ask about its job. */
-  async recent(input: Omit<SessionIdentity, "sessionId">): Promise<RecentAction[]> {
-    const key = await this.recentKey(input);
-    return this.storage.transaction(async tx => (await tx.get<RecentAction[]>(key)) ?? []);
   }
   async target(input: SessionIdentity): Promise<string | undefined> {
     const key = await this.key(input);
@@ -93,9 +84,6 @@ export class ExecutionSessions {
       return undefined;
     });
     if (previous) return previous.result;
-    const recentKey = await this.recentKey(input);
-    await this.storage.transaction(async tx => tx.put(recentKey, [{ session_id: input.sessionId, action_id: input.actionId, command: input.command.slice(0, 200), at: Date.now() },
-      ...((await tx.get<RecentAction[]>(recentKey)) ?? [])].slice(0, 10)));
     try {
       const rawResult = await dispatch();
       const serialized = JSON.stringify(rawResult ?? null);

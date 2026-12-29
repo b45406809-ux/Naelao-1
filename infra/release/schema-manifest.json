@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0369_media_transcription_claims",
+  "requiredSchemaVersion": "0370_environment_jobs",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1479,6 +1479,10 @@
     {
       "filename": "0369_media_transcription_claims.sql",
       "sha256": "6dc9a47ee318972072615ab77f0350e6df359ff755f72f4170b982007d61b533"
+    },
+    {
+      "filename": "0370_environment_jobs.sql",
+      "sha256": "1c65d131fd0a08535e8a36aa8c086187eb6282f43f07481b66c91500eca6426f"
     }
   ]
 }
