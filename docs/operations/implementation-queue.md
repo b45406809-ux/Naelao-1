@@ -38,6 +38,12 @@ staging bot job still does not complete: one run hit the test project's spend ca
 answer, one failed with `questionnaire_unavailable`. Next: find why a question cannot be opened on an API-driven run
 and re-run `scripts/staging-computer-check.mjs --job`. Cheaper direct-test model recorded in CLAUDE.md; OpenRouter
 input/output logging is on for the workspace (owner) — turn it off before real users' chats use that key.
+**W6 checkpoint 2026-12-29 (Discord setup wired for staging).** `deploy.yml`'s staging secret sync now passes
+`DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_PUBLIC_KEY` and `DISCORD_BOT_TOKEN`, registers `/ask` and
+`/help`, and sets the interactions address. Not run against Discord. Owner: add the four GitHub secrets, add the
+redirect `https://naelao-router-staging.crzzphillip.workers.dev/v1/channels/pair-callback/discord`, run "Deploy
+(launch stack)" with `sync_secrets`. The widget test had no visitor at this check.
+
 **W6 checkpoint 2026-12-29 (B2 run; tool search reaches the bot).** The owner approved the benchmark budget, test
 accounts and the two-minute widget test. B2 recorded (`docs/quality/d11-bench.md`, 84% of 90%). OpenRouter has about
 $0.10 left of $5, so B8, B14, B16 and B19 wait for a top-up. Widget test page for the owner:

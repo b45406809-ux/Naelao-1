@@ -35,7 +35,7 @@ on:
         type: boolean
         default: true
       sync_secrets:
-        description: "Staging only: copy model, Cloudflare, Resend, Composio, Google sign-in and Telegram keys from GitHub secrets into the staging Workers first"
+        description: "Staging only: copy model, Cloudflare, Resend, Composio, Google sign-in, Telegram and Discord keys from GitHub secrets into the staging Workers first"
         type: boolean
         default: false
 
@@ -174,6 +174,11 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || vars.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_BOT_USERNAME: ${{ secrets.TELEGRAM_BOT_USERNAME || vars.TELEGRAM_BOT_USERNAME }}
           TELEGRAM_WEBHOOK_URL: https://naelao-router-staging.crzzphillip.workers.dev/v1/channels/platform-inbound/telegram
+          DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID || vars.DISCORD_CLIENT_ID }}
+          DISCORD_CLIENT_SECRET: ${{ secrets.DISCORD_CLIENT_SECRET }}
+          DISCORD_PUBLIC_KEY: ${{ secrets.DISCORD_PUBLIC_KEY || vars.DISCORD_PUBLIC_KEY }}
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_INTERACTIONS_URL: https://naelao-router-staging.crzzphillip.workers.dev/v1/channels/platform-inbound/discord
         run: |
           put() { # put <secret name> <value env var> <worker script>...
             local name="$1" var="$2"; shift 2
@@ -208,6 +213,19 @@ jobs:
               | curl -sS -K - --data-urlencode "url=$TELEGRAM_WEBHOOK_URL" --data-urlencode "secret_token=$TELEGRAM_WEBHOOK_SECRET" \
                   --data-urlencode 'allowed_updates=["message","callback_query"]' \
               | jq -r '"telegram webhook: ok=\(.ok) \(.description // "")"'
+          fi
+          put DISCORD_CLIENT_ID DISCORD_CLIENT_ID naelao-agents-staging
+          put DISCORD_CLIENT_SECRET DISCORD_CLIENT_SECRET naelao-agents-staging
+          put DISCORD_PUBLIC_KEY DISCORD_PUBLIC_KEY naelao-agents-staging
+          put DISCORD_BOT_TOKEN DISCORD_BOT_TOKEN naelao-notifications-staging
+          if [ -n "$DISCORD_BOT_TOKEN" ] && [ -n "$DISCORD_CLIENT_ID" ]; then
+            # The two slash commands, and where Discord sends them. The token goes to curl on stdin only.
+            discord() { # discord <method> <path> <json>
+              printf 'header = "Authorization: Bot %s"\n' "$DISCORD_BOT_TOKEN" \
+                | curl -sS -K - -X "$1" "https://discord.com/api/v10/$2" -H 'content-type: application/json' --data "$3" -o /dev/null -w "discord $1 $2: %{http_code}\n"
+            }
+            discord PUT "applications/$DISCORD_CLIENT_ID/commands" '[{"name":"ask","description":"Ask the assistant","options":[{"type":3,"name":"message","description":"Your message","required":true}]},{"name":"help","description":"What the assistant can do"}]'
+            discord PATCH applications/@me "$(jq -cn --arg url "$DISCORD_INTERACTIONS_URL" '{interactions_endpoint_url:$url}')"
           fi
 
       - name: Deploy Workers
