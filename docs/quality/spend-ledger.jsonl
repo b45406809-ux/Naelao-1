@@ -346,3 +346,4 @@
 {"type": "settlement", "id": "w6-computer-job-checks-3-2026-12-29", "date": "2026-12-29T01:50:00Z", "actual_usd": 0.2, "note": "further staging bot job checks on GLM 5.3 Flash and Jev (estimate from token counts, not read from the provider)"}
 {"type": "settlement", "id": "w6-computer-job-checks-4-2026-12-29", "date": "2026-12-29T09:40:00Z", "actual_usd": 0.15, "note": "six staging bot job checks on GLM 5.3 Flash and Jev, one on a free model (estimate, not read from the provider)"}
 {"type": "settlement", "id": "w6-computer-job-checks-5-2026-12-29", "date": "2026-12-29T11:30:00Z", "actual_usd": 0.2, "note": "six further staging long-job checks on GLM 5.3 Flash and Jev (estimate, not read from the provider)"}
+{"type": "settlement", "id": "w6-computer-job-checks-6-2026-12-29", "date": "2026-12-29T14:00:00Z", "actual_usd": 0.05, "note": "four staging long-job checks on DeepSeek V4.1 Flash 1214 and Jev (estimate, not read from the provider)"}
