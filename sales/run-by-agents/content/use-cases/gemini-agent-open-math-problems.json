@@ -1,0 +1,27 @@
+{
+  "slug": "gemini-agent-open-math-problems",
+  "title": "A research agent settles four open Erdős problems",
+  "category": "Research",
+  "added": "2026-12-29",
+  "seq": 5,
+  "agent": "Aletheia (Gemini Deep Think)",
+  "summary": "Google DeepMind ran its maths agent Aletheia over 700 unsolved problems from the Erdős problems database, and it found solutions to four of them on its own. It drafts a proof, has a separate checker hunt for holes, then fixes or starts again.",
+  "who": "Google DeepMind researchers testing an agent built on Gemini Deep Think against a public list of open maths problems.",
+  "steps": [
+    "Search the web and the literature so it doesn't claim a result that already exists or cite a paper that isn't real.",
+    "Write a candidate solution to the problem.",
+    "Pass it to a checker that reads the argument and looks for mistakes.",
+    "Repair small flaws, or throw the attempt away and start over when the flaw is serious.",
+    "Say plainly when it couldn't solve a problem, so researchers don't waste time on it."
+  ],
+  "result": "DeepMind reports 4 of 700 problems solved autonomously (Erdős-652, 654, 1040 and 1051). It calls the run semi-autonomous and claims no major breakthroughs; one solution led to a wider result in a follow-up paper.",
+  "tools": ["Gemini Deep Think", "Google Search", "web browsing"],
+  "prompt": "Here is a maths problem I'm working on: [paste problem]. First check whether it has already been solved and tell me where. Then try to prove it or find a counterexample, writing out every step. Re-read your own argument looking for gaps, fix what you can, and end with one verdict: solved, partly solved or stuck, plus the steps I should check by hand.",
+  "watch_out": "Four out of 700 means most problems stay unsolved, and this ran on DeepMind's research setup, not the public app. Any proof an AI writes needs a person who knows the field to check it.",
+  "source": {
+    "name": "Google DeepMind, \"Accelerating mathematical and scientific discovery with Gemini Deep Think\"",
+    "platform": "Google DeepMind blog",
+    "date": "2026-02-11",
+    "url": "https://deepmind.google/blog/accelerating-mathematical-and-scientific-discovery-with-gemini-deep-think/"
+  }
+}

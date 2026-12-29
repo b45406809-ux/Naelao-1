@@ -1,0 +1,35 @@
+{
+  "slug": "claude-routines-newsletter-week",
+  "title": "Claude runs a newsletter's inbox, briefings and drafts for a week",
+  "category": "Operations",
+  "added": "2026-12-29",
+  "seq": 1,
+  "agent": "Claude (Routines and Managed Agents)",
+  "summary": "A newsletter writer set Claude up with scheduled routines for a morning news briefing, inbox triage, competitor scans and a first draft of each issue, then handed it 14 one-off jobs overnight. The writer reports about 14 hours a week saved after time spent checking its work.",
+  "who": "The unnamed writer behind the Future Insider AI newsletter, which says it reaches over 68,000 readers a week.",
+  "steps": [
+    "Send a 6 AM briefing of the day's AI news from a set list of sources.",
+    "Sort the inbox twice each weekday and draft replies.",
+    "Scan 12 competing newsletters three times a week.",
+    "Write a first draft of Friday's issue on Wednesday night.",
+    "Work through a batch of one-off tasks overnight, such as outlines, pitches, research and page copy, and note what's missing."
+  ],
+  "result": "Reported: email time down from about 90 to 25 minutes a day, with roughly 40% of draft replies sent as written. Of 14 overnight jobs, 9 were done and 3 partly done, and one had to be redone from scratch. API costs came to about $87 a week on top of the subscription.",
+  "tools": [
+    "Claude Opus",
+    "Claude Routines",
+    "Claude Managed Agents",
+    "Gmail",
+    "Slack",
+    "Notion",
+    "GitHub"
+  ],
+  "prompt": "Every weekday at 6 AM, read [sources] and send me a short briefing of the five stories that matter for [my audience], each with a link. Twice a day, sort my inbox into reply, read later and ignore, and draft replies for the first group without sending them. On [day], draft next issue's outline from the week's briefings.",
+  "watch_out": "One competitor scan made up a viral post and a quote that never existed, and a review routine looped six times and cost about $14. Check every source it cites, and set limits on anything that triggers itself.",
+  "source": {
+    "name": "Future Insider, \"I Let Claude Run My Business For 7 Days While I Slept\"",
+    "platform": "Substack",
+    "date": "2026-04-29",
+    "url": "https://futureinsidernews.substack.com/p/i-let-claude-run-my-business-for"
+  }
+}
