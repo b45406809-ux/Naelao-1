@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { LiveBrowserSession, LiveRunStep, NamedTunnel } from "@/lib/api";
-import { allowedProfiles, botsAtOnceLimit, browserPollDelay, checkMachine, commandsIn, connectCommand, forBot, machineName, machineState, pointOnScreen, recentBrowsers, reportedUsage, runtimeLabel, screenGrant, screenProblem } from "./machines";
+import type { ContainerInstallation, LiveBrowserSession, LiveRunStep, NamedTunnel } from "@/lib/api";
+import { allowedProfiles, appChoices, botsAtOnceLimit, browserPollDelay, checkMachine, commandsIn, connectCommand, containersOf, forBot, isCode, machineName, machineState, pointOnScreen, recentBrowsers, reportedUsage, retentionProblem, runtimeLabel, screenGrant, screenProblem, transferState } from "./machines";
 
 const grant = { id: "g", actorId: "me", projectId: "bot-a", expiresAt: 1, roots: [], commands: [], inference: false, screen: "control" as const };
 const machine: NamedTunnel = { machineId: "m", name: "office", status: "active", ownerId: "me", heartbeatAt: 100_000, grants: [grant], hardware: { platform: "darwin", arch: "arm64", cpuCount: 8, memoryBytes: 1, capabilities: [] } };
@@ -67,4 +67,29 @@ describe("commands and usage", () => {
     expect(reportedUsage([{ metadata: { provider_usage: { input_tokens: 10, output_tokens: 2 } } }], [step(1, { usage_source: "provider", input_tokens: 5 }), step(2, { input_tokens: 99 })])).toEqual({ input: 15, output: 2 });
     expect(reportedUsage([], [])).toBeNull();
   });
+});
+
+describe("what add-ons bring for one bot", () => {
+  const add: ContainerInstallation = { instance: { instance_id: "i1", extension_id: "stock-app", instance_key: "shop", project_id: "bot-a", scope: "PROJECT_BOUND", status: "active", installed_at: "" },
+    manifest: { name: "Stock", declaredPermissions: ["extension.settings.read"], capabilityRequirements: ["extension.settings.read", "extension.settings.configure"], containers: [{ id: "engine" }],
+      bundle: { primitives: [{ kind: "canvas", id: "board" }, { kind: "gadget", id: "stock", businessActions: [{ id: "receive" }] }, { kind: "container", id: "engine" }] } } };
+  it("lists its apps with only the rights it was given", () => {
+    expect(appChoices([add], "bot-a")).toMatchObject([{ appId: "shop_board", oneBot: true, install: { id: "i1", canvasId: "board" }, actionApps: ["shop_stock"], capabilities: ["extension.settings.read"] }]);
+    expect(appChoices([add], "bot-b")).toEqual([]);
+  });
+  it("lists each program once", () => expect(containersOf([add], "bot-a")).toEqual([{ installId: "i1", containerId: "engine", name: "Stock" }]));
+});
+
+describe("records", () => {
+  it("asks for a look when a file changed on both sides", () => {
+    expect(transferState({ status: "complete", publicationStatus: "conflicted" })).toBe("review");
+    expect(transferState({ status: "indeterminate" })).toBe("pending");
+    expect(transferState({ status: "complete", publicationStatus: "published" })).toBe("done");
+  });
+  it("checks how long files are kept", () => {
+    expect(retentionProblem("6", "a good reason", "")).toMatch(/7 to 3650/);
+    expect(retentionProblem("30", "short", "")).toMatch(/10 to 500/);
+    expect(retentionProblem("30", "a good reason", "")).toBeNull();
+  });
+  it("knows code from other files", () => { expect(isCode("src/app.tsx")).toBe(true); expect(isCode("quotes/harbour.md")).toBe(false); });
 });

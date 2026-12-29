@@ -1,7 +1,9 @@
 // What the computer panels work out from server data, without any markup.
 
 import { ACCOUNTS_PER_PROFILE, SANDBOX_PROFILE_ORDER, type SandboxProfile } from "@naelao/billing-core";
-import { ApiError, type LiveBrowserSession, type LiveRunStep, type Message, type NamedMachineGrant, type NamedTunnel, type ProjectMainRuntimeProfile } from "@/lib/api";
+import type { ExtensionSettingsSchema } from "@naelao/agent-sdk";
+import { ApiError, type ContainerInstallation, type LiveBrowserSession, type LiveRunStep, type Message, type NamedMachineGrant, type NamedTunnel, type ProjectMainRuntimeProfile, type SidecarArtifactTransferReceipt } from "@/lib/api";
+import type { AppSource } from "./AppFrame";
 import { displayToolParams, mergeSteps } from "../../chat/steps";
 
 /** A computer signs in every 15 s; after 45 s without one it is not connected (the rule the server uses). */
@@ -94,3 +96,46 @@ export function reportedUsage(messages: readonly Pick<Message, "metadata" | "act
   ];
   return rows.length ? { input: rows.reduce((sum, row) => sum + (row.input_tokens ?? 0), 0), output: rows.reduce((sum, row) => sum + (row.output_tokens ?? 0), 0) } : null;
 }
+
+export interface AppChoice extends AppSource { label: string; settings?: ExtensionSettingsSchema | undefined }
+/** The apps add-ons brought for one bot, each with what it was allowed to do. */
+export function appChoices(installed: readonly ContainerInstallation[], botId: string): AppChoice[] {
+  return installed.flatMap(({ instance, manifest }) => {
+    const parts = manifest.bundle?.primitives;
+    if (instance.status !== "active" || instance.project_id !== botId || !instance.instance_id || !parts) return [];
+    const install = instance.instance_id, prefix = instance.instance_key && instance.instance_key !== "default" ? `${instance.instance_key}_` : "";
+    const actionApps = parts.flatMap((part) => part.kind === "gadget" && part.businessActions?.length && part.id ? [prefix + part.id] : []);
+    const capabilities = (manifest.capabilityRequirements ?? []).filter((item) => manifest.declaredPermissions?.includes(item));
+    return parts.flatMap((part) => part.kind === "canvas" && part.id && /^[a-z][a-z0-9_-]{1,63}$/.test(prefix + part.id)
+      ? [{ appId: prefix + part.id, oneBot: true, install: { id: install, canvasId: part.id, tables: part.gadgetReads ?? [] }, actionApps, capabilities, label: part.name ?? `${manifest.name ?? words(instance.extension_id)}: ${words(part.id)}`, settings: manifest.settingsSchema }] : []);
+  });
+}
+
+export interface BotContainer { installId: string; name: string; containerId: string }
+/** Programs that add-ons run for one bot, each once. */
+export function containersOf(installed: readonly ContainerInstallation[], botId: string): BotContainer[] {
+  return installed.flatMap(({ instance, manifest }) => {
+    const installId = instance.instance_id;
+    if (instance.status !== "active" || instance.project_id !== botId || !installId) return [];
+    const ids = [...(manifest.bundle?.primitives ?? []).filter((part) => part.kind === "container"), ...(manifest.containers ?? [])].flatMap((part) => part.id ? [part.id] : []);
+    return [...new Set(ids)].map((containerId) => ({ installId, containerId, name: manifest.name ?? manifest.id ?? "Add-on" }));
+  });
+}
+export function transferState(move: Pick<SidecarArtifactTransferReceipt, "status" | "publicationStatus">): "review" | "pending" | "done" | "failed" {
+  if (move.status === "conflicted" || move.publicationStatus === "conflicted") return "review";
+  if (move.status === "dispatching" || move.status === "indeterminate" || move.publicationStatus === "pending") return "pending";
+  return move.status === "failed" ? "failed" : "done";
+}
+export const pathsIn = (text: string) => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+/** For a date-and-time field, in the person's own time. */
+export function localTime(value: string | undefined): string {
+  const date = new Date(value ?? NaN);
+  return Number.isNaN(date.getTime()) ? "" : new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+export function retentionProblem(days: string, reason: string, until: string): string | null {
+  const count = Number(days);
+  if (!Number.isSafeInteger(count) || count < 7 || count > 3650) return "Choose a whole number of days from 7 to 3650.";
+  if (reason.trim().length < 10 || reason.trim().length > 500) return "Say why in 10 to 500 letters.";
+  return until && Number.isNaN(new Date(until).getTime()) ? "Choose a valid end date and time." : null;
+}
+export const isCode = (path: string) => /\.(?:[cm]?[jt]sx?|json|html?|s?css|less|py|rb|go|rs|java|kt|swift|c|cc|cpp|h|hpp|cs|php|sh|bash|sql|ya?ml|toml|xml|vue|svelte|astro|lua|r|tf|graphql|proto|ini|cfg|conf)$|(?:^|\/)(?:Dockerfile|Makefile)$/i.test(path);

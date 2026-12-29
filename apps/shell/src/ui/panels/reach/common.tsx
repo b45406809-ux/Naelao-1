@@ -87,3 +87,53 @@ export const day = (value: string | number | null | undefined): string => {
 export const moment = (value: string | number | null | undefined): string => value == null || Number.isNaN(new Date(value).getTime()) ? "" : new Date(value).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 export const words = (code: string): string => { const text = code.replace(/[_-]+/g, " ").trim(); return text.charAt(0).toUpperCase() + text.slice(1); };
 export const credits = (count: number): string => `${count.toLocaleString()} credit${count === 1 ? "" : "s"}`;
+
+/** True when the element is at least this wide. A panel can be narrow on a wide screen, so the window's width won't do. */
+export function useWide(ref: React.RefObject<HTMLElement>, width: number): boolean {
+  const [wide, setWide] = React.useState(false);
+  React.useEffect(() => {
+    if (!ref.current) return;
+    const watch = new ResizeObserver(([entry]) => entry && setWide(entry.contentRect.width >= width));
+    watch.observe(ref.current);
+    return () => watch.disconnect();
+  }, [ref, width]);
+  return wide;
+}
+
+/** A list with the open item beside it, or in its place when there is no room for both. */
+export function ListAndOne({ list, one, onBack, top }: { list: React.ReactNode; one: React.ReactNode; onBack: () => void; top?: React.ReactNode }) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const room = useWide(ref, 600), wide = room && Boolean(one);
+  return (
+    <div ref={ref} className="n-stack">
+      {(room || !one) && top}
+      <div style={wide ? { display: "grid", gridTemplateColumns: "minmax(200px, 2fr) minmax(0, 3fr)", gap: 24, alignItems: "start" } : undefined}>
+        {(wide || !one) && <div style={{ minWidth: 0 }}>{list}</div>}
+        {one && <div className="n-stack">{!wide && <Back onBack={onBack}>All</Back>}{one}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** One line of the list beside an open item. */
+export function Pick({ lead, title, sub, on, onOpen, children }: { lead: React.ReactNode; title: React.ReactNode; sub: React.ReactNode; on: boolean; onOpen: () => void; children?: React.ReactNode }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onOpen} className="n-line" style={{ width: "100%", flexWrap: "nowrap", gap: 10, padding: 10, border: 0, borderRadius: 14, textAlign: "left", background: on ? "var(--soft)" : "none" }}>
+      {lead}<span className="n-row-text" style={{ flexBasis: 0 }}><span className="n-row-title">{title}</span><span className="n-row-sub">{sub}</span></span>{children}
+    </button>
+  );
+}
+
+export function saveFile(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url; link.download = name;
+  document.body.appendChild(link); link.click(); link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Like More, but what's inside only loads once it is opened. */
+export function Later({ title, children }: { title: React.ReactNode; children: React.ReactNode }) {
+  const [seen, setSeen] = React.useState(false);
+  return <details className="n-details" onToggle={(event) => { if (event.currentTarget.open) setSeen(true); }}><summary>{title}</summary><div className="n-stack" style={{ paddingBottom: 12 }}>{seen && children}</div></details>;
+}

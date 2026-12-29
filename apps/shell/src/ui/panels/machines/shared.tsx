@@ -47,3 +47,9 @@ export function useNow(ms = 15_000): number {
   useEvery(ms, () => setNow(Date.now()));
   return now;
 }
+
+/** A closed section that loads what is in it only when it is opened. */
+export function Later({ title, children }: { title: React.ReactNode; children: React.ReactNode }) {
+  const [seen, setSeen] = React.useState(false);
+  return <details className="n-details" onToggle={(event) => { if (event.currentTarget.open) setSeen(true); }}><summary>{title}</summary>{seen && <div className="n-stack" style={{ paddingBottom: 16 }}>{children}</div>}</details>;
+}

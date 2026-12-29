@@ -10,8 +10,10 @@ export const LEVELS: ReadonlyArray<{ value: BotAppGrantLevel; label: string; sho
   { value: "no_access", label: "No access", short: "No", hint: "Can't see or use this app" },
 ];
 
-export const fromConnector = (item: ConnectorInfo): AppItem => ({ id: item.id, name: item.name, about: item.summary, logo: item.logo, connected: Boolean(item.connected), expired: Boolean(item.needs_reconnect), personal: item.scope_model === "user", curated: item });
-export const fromDirectory = (item: DirectoryApp): AppItem => ({ id: item.id, name: item.name, about: item.description || item.categories.slice(0, 3).join(", "), logo: item.logo, connected: Boolean(item.connected), expired: false, personal: false });
+/** The catalogue writes with long dashes; a comma reads better here. */
+const tidy = (text: string): string => text.replace(/\s*[—–]\s*/g, ", ");
+export const fromConnector = (item: ConnectorInfo): AppItem => ({ id: item.id, name: item.name, about: tidy(item.summary), logo: item.logo, connected: Boolean(item.connected), expired: Boolean(item.needs_reconnect), personal: item.scope_model === "user", curated: item });
+export const fromDirectory = (item: DirectoryApp): AppItem => ({ id: item.id, name: item.name, about: tidy(item.description || item.categories.slice(0, 3).join(", ")), logo: item.logo, connected: Boolean(item.connected), expired: false, personal: false });
 
 const byName = (a: AppItem, b: AppItem) => a.name.localeCompare(b.name);
 /** Connected first (broken sign-ins before all), then our own picks, then the whole catalogue. */

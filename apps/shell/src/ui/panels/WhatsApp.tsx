@@ -1,3 +1,9 @@
 "use client";
-import { Empty } from "../kit";
-export default function WhatsApp() { return <Empty title="STUB">soon</Empty>; }
+
+import * as React from "react";
+import type { PanelProps } from "./registry";
+import { OneChannel } from "./reach/channels/One";
+
+export default function WhatsApp(props: PanelProps) {
+  return <OneChannel {...props} id="whatsapp" />;
+}
