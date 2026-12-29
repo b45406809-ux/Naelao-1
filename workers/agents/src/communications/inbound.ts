@@ -17,6 +17,20 @@ import { botReplyAllowed, classifyAutoReply, looksLikeMachineLoop } from "../../
 import { CLOUDFLARE_AUTHSERV_ID, parseAuthenticationResults, senderVerified } from "../../../email/src/auth-results.js";
 import { stripQuotedText } from "../../../email/src/quote-strip.js";
 /** Returns false without consuming the stream when the address belongs to the legacy reply path. */
+/** Whether Naelao ever issued this address: a bot's, an alias, an older agent address or a reply address. Any
+ *  status counts, so a disabled bot's or an expired reply's mail is never passed on to the domain's owner. */
+export async function isNaelaoAddress(to: string, env: AgentsEnv): Promise<boolean> {
+  const recipient = to.trim().toLowerCase(), at = recipient.lastIndexOf("@");
+  if (at < 1) return false;
+  const full = await hashEmailAddress(recipient);
+  const base = await hashEmailAddress(recipient.slice(0, at).split("+")[0] + recipient.slice(at));
+  const tables = ["assistant_communication_identities", "assistant_communication_aliases", "agent_email_addresses", "project_agent_email_addresses", "email_reply_routes"];
+  for (const table of tables) {
+    if (await env.PLATFORM_DB.prepare(`SELECT 1 AS found FROM ${table} WHERE address_hash IN (?,?) LIMIT 1`).bind(full, base).first()) return true;
+  }
+  return false;
+}
+
 export async function receiveAssistantEmail(
   message: ForwardableEmailMessage,
   env: AgentsEnv

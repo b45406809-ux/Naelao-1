@@ -504,8 +504,10 @@ PUBLIC_AGENTS_URL = "https://naelao-router-staging.crzzphillip.workers.dev/v1"
 PRODUCT_SHELL_URL = "https://naelao-shell-staging.pages.dev"
 QA_SEED_ENABLED = "true"
 DYNAMIC_PYTHON_ENABLED = "true"
-EMAIL_SENDING_DOMAIN = ""
-EMAIL_INGRESS_DOMAIN = ""
+# A bot's own address is Cloudflare mail on naelao.com (owner, 2026-12-29). The zone's catch-all points at this
+# Worker, which passes other mail on to the MAIL_FORWARD_TO secret.
+EMAIL_SENDING_DOMAIN = "naelao.com"
+EMAIL_INGRESS_DOMAIN = "naelao.com"
 
 [[env.staging.send_email]]
 name = "EMAIL"

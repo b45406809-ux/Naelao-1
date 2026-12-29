@@ -129,8 +129,9 @@ deployed to staging from the owner's tests: widget bot check, provider redirect,
 Staging org 0e3090cf has `allow_quota_overage=1` (owner asked for more, 2026-12-29): set back to 0 when testing ends.
 Remove the staging Worker `naelao-widget-test` after the owner's widget test.
 Ruling (owner, 2026-12-29): a bot's own address is Cloudflare mail (`mail.*`), AgentMail only when the person connects it.
-Blocked: turn it on — a domain with a catch-all to `naelao-agents-staging` (Cloudflare has none for a subdomain);
-resume when the owner picks naelao.com or a spare domain, then set EMAIL_INGRESS_DOMAIN and EMAIL_SENDING_DOMAIN in deploy.yml.
+Ruling (owner, 2026-12-29): `naelao.com` with forwarding. Staging sets EMAIL_INGRESS_DOMAIN and EMAIL_SENDING_DOMAIN
+to it; the agents worker passes mail for addresses Naelao never issued to the `MAIL_FORWARD_TO` secret. The owner then
+points the zone's catch-all at `naelao-agents-staging`. Risk accepted: their mail depends on the staging Worker.
 
 W5 update 2026-12-28 (owner): D09.8.15 moves to W6 with calling; D20.8.4 closed; D18.8.7 code is done and waits for
 a real delivery. Resume condition: the owner adds `mail-staging.naelao.com` with a `digest@` rule to the Worker

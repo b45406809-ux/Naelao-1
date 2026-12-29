@@ -1,4 +1,4 @@
-import { receiveAssistantEmail } from "./communications/inbound.js";
+import { isNaelaoAddress, receiveAssistantEmail } from "./communications/inbound.js";
 import { normalizeOrigin, websiteWidgetRoutes } from "./channels/website-widget.js";
 import { recordWhatsAppStatuses } from "./communications/whatsapp-statuses.js";
 import { revokeTunnelRoute } from "./tunnels/revoke-route.js";
@@ -557,6 +557,8 @@ export interface AgentsEnv extends Cloudflare.Env {
   EMAIL_SENDING_DOMAIN?: string;
   /** Cloudflare Email Routing domain whose Worker action targets this export's email() handler. */
   EMAIL_INGRESS_DOMAIN?: string;
+  /** Secret. Where mail for addresses Naelao did not issue goes, when the domain's catch-all points here. */
+  MAIL_FORWARD_TO?: string;
   /**
    * Scan-to-connect: Naelao's OWN app on each channel (launchpad/channel-pairing.ts). These are
    * PLATFORM credentials — one registration by us, then every business pairs by scanning a code
@@ -14576,6 +14578,13 @@ export default {
 /** Cloudflare Email Routing entry point for task-scoped reply aliases. Configure an Email Routing
  * Worker action for EMAIL_INGRESS_DOMAIN to deliver messages to this Worker. */
 export async function handleCloudflareEmail(message: ForwardableEmailMessage, env: AgentsEnv): Promise<void> {
+  // The domain's catch-all sends every other address here too, the owner's own mail among it: what Naelao did not
+  // issue goes on to them, also when the lookup fails, so their mail is never bounced by a database fault.
+  const forwardTo = env.MAIL_FORWARD_TO?.trim();
+  if (forwardTo && !await isNaelaoAddress(message.to, env).catch(() => false)) {
+    await message.forward(forwardTo);
+    return;
+  }
   if (await receiveAssistantEmail(message,env)) return;
   if (message.rawSize > MAX_INBOUND_EMAIL_BYTES) {
     message.setReject("Message exceeds Naelao's inbound email size limit");
