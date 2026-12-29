@@ -2,11 +2,9 @@
 
 import * as React from "react";
 import { assistantMailAttachment, type AssistantMailAttachment, type SessionCredentials } from "@/lib/api";
-import { normalizeManagedServiceAttachment, type ManagedServiceAttachment } from "@/lib/managed-service-attachments";
-import { Button, Dialog, Failed, Field, Input, Loading, Note, Pill, Row, Rows, Select, TextArea, useFeedback, useLoad } from "../../../kit";
+import { Button, Dialog, Failed, Field, Input, Loading, Pill, Row, Rows, Select, TextArea, useFeedback, useLoad } from "../../../kit";
 import { moment, Problem, saveFile, useAct, useCall, type Where } from "../common";
-import { incoming, mailStatus, readOther, type MailItem, type OtherItem } from "./items";
-import { agentMail, type Account } from "./useInbox";
+import { incoming, mailStatus, type MailItem } from "./items";
 
 interface Scope { spaceId: string; session: SessionCredentials }
 const size = (bytes: number | null) => bytes === null ? "" : bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -43,25 +41,6 @@ function Files({ where, messageId, files }: { where: Where; messageId: string; f
   const { busy, error, act } = useAct();
   if (files.length === 0) return null;
   return <><Rows>{files.map((file) => <Row key={file.id} title={file.filename} sub={size(file.sizeBytes)}><Button size="small" tone="line" busy={busy === file.id} onClick={() => void act(file.id, async () => saveFile(await assistantMailAttachment(where.spaceId, where.session, { messageId, attachmentId: file.id, ...(where.projectId ? { projectId: where.projectId } : {}) }), file.filename), "Downloaded")}>Download</Button></Row>)}</Rows><Problem>{error}</Problem></>;
-}
-
-export function OtherMessage({ spaceId, session, item, account }: Scope & { item: OtherItem; account: Account | undefined }) {
-  const { message } = item;
-  const { data, error, reload } = useLoad(async () => { if (!account) throw new Error("This inbox isn't connected any more."); return readOther(await agentMail(spaceId, session, account, "agentmail.read", { messageId: message.messageId })); }, [spaceId, session, account?.id, message.key]);
-  const [file, setFile] = React.useState<ManagedServiceAttachment | null>(null);
-  const { busy, error: problem, act } = useAct();
-  return (
-    <>
-      <div><h3>{item.title}</h3><p className="n-small n-grey" style={{ overflowWrap: "anywhere" }}>From {message.sender || "an unknown sender"}{item.at ? `, ${moment(item.at)}` : ""}</p></div>
-      {error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading rows={3} /> : <>
-        <Body>{data.text}</Body>
-        {data.files.length > 0 && <Rows>{data.files.map((one) => <Row key={one.id} title={one.name}><Button size="small" tone="line" busy={busy === one.id} onClick={() => void act(one.id, async () => { setFile(null); setFile(normalizeManagedServiceAttachment(await agentMail(spaceId, session, account!, "agentmail.attachment", { messageId: message.messageId, attachmentId: one.id }))); })}>Get it</Button></Row>)}</Rows>}
-      </>}
-      {file && (file.tooLarge ? <Note tone="warn">{file.filename} is over 20 MB, so it can&apos;t be opened here.</Note> : file.expired || !file.downloadUrl ? <Note tone="warn">The link to {file.filename} no longer works. Get it again.</Note>
-        : <Note><a href={file.downloadUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open {file.filename}</a>{file.sizeBytes === null ? "" : `, ${size(file.sizeBytes)}`}</Note>)}
-      <Problem>{problem}</Problem>
-    </>
-  );
 }
 
 /** Writes a draft. Sending is a second, separate step. */

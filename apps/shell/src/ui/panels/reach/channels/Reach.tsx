@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ASSISTANT_CHANNELS, resolveAssistantChannels, type AssistantChannelPreferences, type AssistantEmailProvisioning } from "@naelao/agent-sdk";
+import { ASSISTANT_CHANNELS, resolveAssistantChannels, type AssistantChannelPreferences } from "@naelao/agent-sdk";
 import { getAssistantChannels, saveAssistantChannels, type AssistantChannelSettings } from "@/lib/api";
 import { Button, Failed, Field, Input, Loading, More, Row, Rows, Segment, Select, Switch, useLoad } from "../../../kit";
 import { Problem, useAct, useCall, type Where } from "../common";
@@ -49,7 +49,6 @@ export function ReachYou(where: Where) {
 }
 
 const PROMPTS: Array<{ value: AssistantChannelPreferences["phonePrompt"]; label: string }> = [{ value: "optional", label: "Offer it" }, { value: "recommended", label: "Recommend it" }, { value: "required", label: "Require it" }];
-const INBOX: Array<{ value: AssistantEmailProvisioning["defaultMode"]; label: string }> = [{ value: "none", label: "No extra inbox" }, { value: "naelao_managed", label: "One Naelao runs, with a price first" }, { value: "user_connected", label: "Their own AgentMail inbox" }];
 
 function Allowed({ preferences, busy, onSave }: { preferences: AssistantChannelPreferences; busy: boolean; onSave: (next: AssistantChannelPreferences) => void }) {
   return (
@@ -86,7 +85,6 @@ export function StartWith({ spaceId, session, settings, onChange }: Where & { se
   const { busy, error, act } = useAct();
   const defaults = settings.templateDefaults;
   const key = who === "space" ? "spaceAssistant" : "projectAssistants";
-  const inbox = defaults.emailProvisioning?.[key]?.defaultMode ?? "none";
   const save = (next: typeof defaults) => act("save", async () => { await saveAssistantChannels(spaceId, session, { templateDefaults: next }); await onChange(); }, "Saved");
   return (
     <>
@@ -95,7 +93,6 @@ export function StartWith({ spaceId, session, settings, onChange }: Where & { se
         <>
           <p className="n-grey">For people who install this Space as a template.</p>
           <Allowed preferences={resolveAssistantChannels(who === "space" ? "space_assistant" : "project_assistant", defaults[key])} busy={busy !== null} onSave={(next) => void save({ ...defaults, [key]: next })} />
-          <Field label="Extra inbox" hint="Nothing is bought when they install it. They see a price and decide."><Select value={inbox} disabled={busy !== null} onChange={(event) => { const mode = event.target.value as AssistantEmailProvisioning["defaultMode"]; void save({ ...defaults, emailProvisioning: { ...defaults.emailProvisioning, [key]: { provider: "agentmail", defaultMode: mode, provisionOnCreate: mode === "naelao_managed" } } }); }}>{INBOX.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</Select></Field>
           <Button size="small" tone="line" disabled={busy !== null} style={{ alignSelf: "flex-start" }} onClick={() => void save({ ...defaults, [key]: {} })}>Use the usual settings</Button>
         </>
       )}

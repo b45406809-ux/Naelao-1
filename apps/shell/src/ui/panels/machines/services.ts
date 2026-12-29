@@ -1,26 +1,6 @@
-// Reads what outside services answer. Their fields differ, so nothing here trusts one shape.
+// What outside services cost and how an alert about it reached the person.
 
 import type { ManagedServiceDashboard } from "@/lib/api";
-
-export type Rec = Record<string, unknown>;
-export const rec = (value: unknown): Rec | null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Rec : null;
-const recs = (value: unknown): Rec[] => Array.isArray(value) ? value.flatMap((item) => { const one = rec(item); return one ? [one] : []; }) : [];
-export function textOf(item: Rec, ...keys: string[]): string {
-  for (const key of keys) { const value = item[key]; if (typeof value === "string" || typeof value === "number") return String(value); }
-  return "";
-}
-export function messagesIn(value: unknown): Rec[] {
-  const root = rec(value);
-  if (!root) return [];
-  for (const key of ["messages", "items", "results"]) if (Array.isArray(root[key])) return recs(root[key]);
-  return messagesIn(root.data);
-}
-export function messageIn(value: unknown): Rec {
-  const item = rec(value) ?? {};
-  for (const key of ["message", "data", "result"]) if (rec(item[key])) return messageIn(item[key]);
-  return item;
-}
-export const attachmentsIn = (value: unknown): Rec[] => recs(messageIn(value).attachments);
 
 type Source = "operator_imported" | "provider_api_observed";
 export interface CostLine { key: string; provider: string; serviceId: string; provenance: Source; currency: string; spent: number; limit: number | null; reached: boolean; email: boolean }

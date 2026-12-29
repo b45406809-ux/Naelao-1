@@ -63,7 +63,7 @@ function NewSpace({ session, first, onMade }: Pick<PanelProps, "session"> & { fi
   const { rootId } = useShell();
   const { busy, error, act } = useAct();
   const asked = React.useRef(typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("template") ?? "");
-  const [name, setName] = React.useState(""), [pick, setPick] = React.useState(asked.current), [mail, setMail] = React.useState<"" | "none" | "naelao_managed" | "user_connected">(""), [all, setAll] = React.useState(false);
+  const [name, setName] = React.useState(""), [pick, setPick] = React.useState(asked.current), [all, setAll] = React.useState(false);
   const { data: templates } = useLoad(() => listSpaceTemplates(session).catch(() => []), []);
   const chosen = templates?.find((item) => item.id === pick), shown = templates?.filter((item, index) => all || index < 4 || item === chosen) ?? [];
   const create = (event: React.FormEvent) => {
@@ -71,7 +71,7 @@ function NewSpace({ session, first, onMade }: Pick<PanelProps, "session"> & { fi
     void act("create", async () => {
       // A template that ships with Naelao needs no licence of its own.
       const blueprint = !chosen ? null : chosen.builtin ? chosen.id : (await forkSpaceTemplate(rootId, chosen.id, session)).space_type_id;
-      const made = await createSpace(rootId, session, { name: name.trim(), ...(chosen && !chosen.builtin ? { template_listing_id: chosen.id } : {}), ...(blueprint ? { blueprint_id: blueprint } : {}), ...(blueprint && mail ? { assistant_email_mode: mail } : {}) });
+      const made = await createSpace(rootId, session, { name: name.trim(), ...(chosen && !chosen.builtin ? { template_listing_id: chosen.id } : {}), ...(blueprint ? { blueprint_id: blueprint } : {}) });
       setName(""); setPick("");
       onMade({ id: made.id, name: made.name, active: made.status === "active" }, blueprint);
     });
@@ -83,7 +83,6 @@ function NewSpace({ session, first, onMade }: Pick<PanelProps, "session"> & { fi
       <p className="n-grey">{chosen ? `${chosen.description ? `${chosen.description.replace(/\.?$/, ".")} ` : ""}${price(chosen)}${chosen.author_name ? `, by ${chosen.author_name}` : ""}. You see everything before it is added.` : "Just the Space bot. It asks what you need."}</p>
       {chosen?.requirements?.credentials.length ? <p className="n-grey n-small">You will need: {names(chosen.requirements.credentials.map((item) => item.name))}.</p> : null}
       {chosen?.planGatedFeatures?.length ? <p className="n-grey n-small">Some of it depends on your plan: {names(chosen.planGatedFeatures)}.</p> : null}
-      {chosen ? <More title="Email for its bots"><Select aria-label="Email for its bots" value={mail} onChange={(event) => setMail(event.target.value as typeof mail)}><option value="">As the template suggests</option><option value="none">No email address</option><option value="naelao_managed">An address from Naelao</option><option value="user_connected">My own AgentMail account</option></Select><p className="n-grey n-small">Nothing is bought now. For an address from Naelao you see the price first.</p></More> : null}
       <Problem>{error}</Problem>
       <div><Button type="submit" tone="dark" size="big" busy={busy === "create"} disabled={!name.trim()}>Create Space</Button></div>
     </form>

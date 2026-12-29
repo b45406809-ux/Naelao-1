@@ -5,7 +5,6 @@ import type { ManagedServiceDashboard, SessionCredentials } from "@/lib/api";
 import { Button, Failed, Field, Input, Loading, More, Note, Pill, Row, Rows, Switch, useLoad } from "../../kit";
 import { useShell } from "../../shell/ShellData";
 import { Problem, credits, day, moment, useAct, useCall, words } from "../reach/common";
-import { MailReader } from "./MailReader";
 import { Resources } from "./Resources";
 import { alertDelivery, amountIn, amountText, company, costLines, money, type CostLine } from "./services";
 import { Later } from "./shared";
@@ -17,17 +16,16 @@ const SOURCE = { operator_imported: "from bills", provider_api_observed: "as the
 
 /** Services of other companies that bots use: what is rented, what it cost, and when to warn. */
 export function Services({ spaceId, session, canManage }: Scope & { canManage: boolean }) {
-  if (!canManage) return <span className="n-grey">Owners and admins can see the services here. You connect your own inbox in #channels.</span>;
+  if (!canManage) return <span className="n-grey">Owners and admins can see the services here.</span>;
   return <div><Resources spaceId={spaceId} session={session} /><Later title="Accounts, costs and alerts"><Details spaceId={spaceId} session={session} /></Later></div>;
 }
 
 function Details({ spaceId, session }: Scope) {
-  const { go, botById } = useShell();
+  const { botById } = useShell();
   const call = useCall({ spaceId, session });
   const { data, error, reload } = useLoad(() => call<Board>("managed-service-dashboard"), [call]);
   const { busy, error: failed, act } = useAct();
   if (!data) return error ? <Failed onRetry={() => void reload()}>{error}</Failed> : <Loading />;
-  const mail = data.accounts.filter((item) => item.provider === "agentmail" && item.status === "active");
   const lines = costLines(data);
   return (
     <>
@@ -37,11 +35,9 @@ function Details({ spaceId, session }: Scope) {
         </Row>))}</Rows>}
       <Problem>{failed}</Problem>
       {data.operations.some((item) => item.status === "uncertain") && <Note tone="warn">Some orders gave no answer yet. Their credits stay set aside until that is clear.</Note>}
-      <Rows label="Connected accounts">
+      {data.accounts.length > 0 && <Rows label="Connected accounts">
         {data.accounts.map((item) => <Row key={item.id} title={company(item.provider)} sub={[item.connectionMode === "naelao_managed" ? "Through Naelao" : "Your own account", item.projectId ? `for ${botById(item.projectId)?.name ?? "one bot"}` : "for the Space", item.providerPayerType ? `${words(item.providerPayerType).toLowerCase()} pays` : "", item.region?.toUpperCase()].filter(Boolean).join(", ")}><Pill tone={item.status === "active" ? "green" : undefined}>{item.status === "active" ? "On" : words(item.status)}</Pill></Row>)}
-        <Row title="Email inboxes" sub="Connect one, or change which bot reads it"><Button size="small" tone="line" onClick={() => go("channels")}>Open channels</Button></Row>
-      </Rows>
-      {mail.length > 0 && <More title="Read an inbox"><MailReader spaceId={spaceId} session={session} accounts={mail} /></More>}
+      </Rows>}
       <More title="Make videos"><Video spaceId={spaceId} session={session} board={data} onChange={reload} /></More>
       <More title="Costs in the last 30 days">
         {data.usage30d.length > 0 && <Rows label="Credits">{data.usage30d.map((item) => <Row key={`${item.provider}:${item.serviceId}`} title={company(item.provider)} sub={`Used ${item.operations.toLocaleString()} times${item.heldCredits ? `, ${credits(item.heldCredits)} set aside` : ""}`}><span>{credits(item.settledCredits)}</span></Row>)}</Rows>}
@@ -55,7 +51,7 @@ function Details({ spaceId, session }: Scope) {
       <More title="What this Space may use"><span className="n-grey">Plan: {words(data.planTier)}</span>{data.capabilities.length === 0 ? <span className="n-grey">No services are set up here.</span> : <Rows>{data.capabilities.map((item) => (
         <Row key={`${item.provider}:${item.serviceId}`} title={`${company(item.provider)}, ${words(item.serviceId).toLowerCase()}`} sub={[
           item.entitlements.length ? item.entitlements.map((right) => `${words(right.operation)}: ${right.creditsPerOperation !== null ? credits(right.creditsPerOperation) : `up to ${credits(right.maxCreditsPerOperation)}`}${right.maxOperationsPerPeriod ? `, ${right.maxOperationsPerPeriod} per period` : ""}${right.eligibleForConfiguredRegion ? "" : ` (only in ${right.region})`}`).join(". ") : "Not in your plan",
-          item.providerConfiguration.ready ? "" : "Naelao has not finished setting it up", item.state === "verified" && item.validUntil ? `Checked, good until ${moment(item.validUntil)}` : "", item.regions.length ? `Regions: ${item.regions.join(", ")}` : ""].filter(Boolean).join(". ")}><span>{item.state === "verified" ? "Ready" : words(item.state)}</span></Row>))}</Rows>}</More>
+          item.state === "verified" && item.validUntil ? `Checked, good until ${moment(item.validUntil)}` : "", item.regions.length ? `Regions: ${item.regions.join(", ")}` : ""].filter(Boolean).join(". ")}><span>{item.state === "verified" ? "Ready" : words(item.state)}</span></Row>))}</Rows>}</More>
     </>
   );
 }

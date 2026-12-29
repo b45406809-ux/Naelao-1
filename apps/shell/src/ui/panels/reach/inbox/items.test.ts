@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChannelExtensionInboxEvent } from "@/lib/api";
-import { answerBy, canReplay, clientStatus, fromClient, fromMail, merge, pickItems, readOther, spell } from "./items";
+import { answerBy, canReplay, clientStatus, fromClient, fromMail, merge, pickItems, spell } from "./items";
 
 const event = (over: Partial<ChannelExtensionInboxEvent> = {}): ChannelExtensionInboxEvent => ({ event_id: "e1", channel: "whatsapp", human_takeover: false, text: "Can you come on Friday?", status: "sent", error_code: null, reply_text: "Yes, at ten.", created_at: 1000, ...over });
 const addon = { id: "a", name: "Bookings" };
@@ -31,9 +31,4 @@ describe("inbox items", () => {
     expect([5, 60, 240, 1440].map(spell)).toEqual(["5 minutes", "1 hour", "4 hours", "1 day"]);
   });
   it("keeps a rerun inside the limits", () => { expect(canReplay(" ")).toBe(false); expect(canReplay("a".repeat(2001))).toBe(false); expect(canReplay("é".repeat(2000))).toBe(true); expect(canReplay("Hi")).toBe(true); });
-  it("reads wrapped messages and their files", () => {
-    expect(readOther({ data: { message: { text: "Hello", attachments: [{ attachment_id: "f", filename: "a.pdf" }, { filename: "no id" }] } } })).toEqual({ text: "Hello", files: [{ id: "f", name: "a.pdf" }] });
-    expect(readOther({ html: "<style>x{}</style><p>Hi <b>Ann</b></p>" }).text).toBe("Hi Ann");
-    expect(readOther(null)).toEqual({ text: "", files: [] });
-  });
 });
