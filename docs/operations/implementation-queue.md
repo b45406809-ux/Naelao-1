@@ -1,6 +1,15 @@
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 
+**Bot loop, 2026-12-29** (owner request, separate from W6; df669f053 and the commit after it). The bot now sees its
+current and next plan step and how full its context is on every turn, and saves its state before older tool output is
+cleared (master spec D06.M2.6). Also fixed: a paused run lost a plan made through the shell command, because only
+steps named `plan.*` were replayed. Passed: agents `tsc`; the full agents suite, with one timing test (`run_js`
+deadline) failing under parallel load and passing alone. Not deployed or live-tested. Next: a long staging run that
+crosses 75% and is cleared, checking that the model saves useful notes and continues from them.
+Ruling: the record goes to the private output store, not the Project's files — planners, viewers and guests may not
+write files, and a file write publishes a commit and can wake other bots — cost if wrong: the person cannot see it.
+
 **W6 started 2026-12-28** (owner goal: start and finish W6 — D11, D12, D12b, D13, D16 and D09.8.15). The ledger's
 "open" rows lag the code (earlier lane passes built many), so each leaf is checked against code and tests before any
 build. Pushed: 095a07bc4 (D11.8.9 ticket claim, D11.8.10 replay), e11def564 (D11.8.2). D11 checked: 8.2, 8.9, 8.11,
