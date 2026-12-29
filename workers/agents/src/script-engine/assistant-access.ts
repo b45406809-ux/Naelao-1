@@ -113,6 +113,7 @@ export const READ_SAFE_PREBUILT_OPS: ReadonlySet<string> = new Set([
   "plan.add_step",
   "plan.complete_step",
   "plan.status",
+  "plan.save_state",
   "agent.list_workers",
   // D07.P15: read the activity board and summarise another session; the summary call is held against the run's
   // budget and capped per run, and nothing in either operation writes, wakes or sends.

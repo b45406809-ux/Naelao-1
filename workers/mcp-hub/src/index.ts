@@ -735,7 +735,7 @@ app.get("/v1/spaces/:spaceId/mcp-servers/:serverId/tools", async (c) => {
       .filter((tool): tool is { name: string; description?: unknown } => typeof (tool as { name?: unknown })?.name === "string")
       .map((tool) => ({ ...tool, description: typeof tool.description === "string" ? tool.description : "" }));
     const disclosed = disclosureForTools(named, c.req.query("q"));
-    return c.json({ tools: disclosed.tools, disclosure: disclosed.disclosure, total: disclosed.total });
+    return c.json({ tools: disclosed.tools, disclosure: disclosed.disclosure, total: disclosed.total, ...(disclosed.other_names ? { other_names: disclosed.other_names } : {}) });
   } catch (error) {
     if (error instanceof McpProtocolError && error.code === "tool_error") return c.json({ error_code: "tool_error", message: error.message }, 422);
     console.error("[mcp-hub] tools/list failed:", error);

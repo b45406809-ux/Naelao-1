@@ -36,6 +36,9 @@ describe("committed plan gate", () => {
     expect(result.result?.output).toBe("The report is published.");
     expect(f.reasoner.decide).toHaveBeenCalledTimes(7);
     expect(result.notes.filter(note => note.includes("plan step(s) still open — refused"))).toHaveLength(1);
+    const seen = f.reasoner.decide.mock.calls.map((call) => (call as unknown[])[0] as { plan?: { now?: { id: string }; next?: { id: string } } });
+    expect(seen[3]?.plan?.next?.id).toBe("s1-publish-the-report");
+    expect(seen[5]?.plan?.now?.id).toBe("s1-publish-the-report");
     const reask = f.reasoner.decide.mock.calls[4]?.[0] as { priorSteps?: Array<{ error?: string }> };
     expect(reask.priorSteps?.some(step => step.error?.includes("plan.complete_step"))).toBe(true);
     expect((f.env.plan as { steps: Array<{ done: boolean }> }).steps[0]?.done).toBe(true);

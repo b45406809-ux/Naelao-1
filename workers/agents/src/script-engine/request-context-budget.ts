@@ -26,6 +26,7 @@ export interface BoundedRequestContext {
   system: string;
   user: string;
   inputChars: number;
+  limitChars: number;
   trimmedFields: string[];
 }
 
@@ -58,6 +59,13 @@ export function boundReasonerRequestContext(
     if (size() <= limitChars) break;
     const value = payload[key];
     if (value === undefined) continue;
+    // The position in the plan (counts, now, next) is small and says what to do next, so only the
+    // step list goes.
+    if (key === "plan" && value && typeof value === "object" && !Array.isArray(value)) {
+      delete (value as Record<string, unknown>)["steps"];
+      trimmedFields.push(key);
+      continue;
+    }
     const excess = size() - limitChars;
     if (typeof value === "string") {
       payload[key] = value.slice(0, Math.max(0, value.length - excess - 64)) + " [context trimmed]";
@@ -92,5 +100,5 @@ export function boundReasonerRequestContext(
       `reasoner_fixed_prompt_exceeds_context_budget:input_chars=${inputChars}:limit_chars=${limitChars}:system_chars=${utf8Length(system)}:user_chars=${utf8Length(boundedUser)}:schema_chars=${schemaBytes}:provider_context_chars=${preservedProviderContextChars}`
     );
   }
-  return { system, user: boundedUser, inputChars, trimmedFields };
+  return { system, user: boundedUser, inputChars, limitChars, trimmedFields };
 }

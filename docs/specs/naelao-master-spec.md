@@ -3199,6 +3199,14 @@ Leaves:
 - *Metrics*: p99 input tokens per call ≤ 20k (target (proposed)).
 - *2026-12-20*: the 32k-token ceiling bounds platform context; the person's own message (chat input cap 131,072 UTF-8 bytes, `chat-input-limit.ts`, same as the Spaces message store) is allowed on top. T: `chat-input-limit.test.ts`.
 - *2026-12-20 (later)*: ceiling raised to 64k tokens; when the run's provider transcript would pass it, the reasoner starts a fresh transcript from the static context and compacted steps instead of throwing. T: `reasoner-transcript-compaction.test.ts`.
+- *2026-12-29 (owner direction: show the bot where it is and what it has used, and save state before a clearing)*:
+  every turn after the first carries `context` (estimated tokens of the last request, the limit, percent full, times
+  cleared) and the plan's `now` and `next` step. At 75% the bot is asked, until it does, to run `plan.save_state` with
+  short notes (up to 4,000 characters). Whether or not it does, the host writes a record (goal, notes, plan, steps with
+  output excerpts) to the session's sealed private output store for 24 hours: as the context fills, after each clearing
+  and when the notes change. The request after a clearing carries `saved_state` (notes and the record's path, which
+  `Read` opens). A failed save never stops the run. The run digest keeps the notes for later sessions. Code:
+  `run-state.ts`, `loop.ts`, `reasoner.ts`, `prebuilt/plan.ts`. T: `run-state.test.ts`, `plan-progress.test.ts`.
 
 **D06.M2.7 Tool output spill**
 - *Contract*: an output over 1,500 tokens is stored (gzip, encrypted, expiry) and the model gets a preview plus the

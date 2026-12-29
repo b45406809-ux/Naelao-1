@@ -83,7 +83,11 @@ export interface ToolDisclosure<T extends ToolSummary> {
   disclosure: "full" | "search";
   total: number;
   tools: T[];
+  /** With "search": the names of the tools not returned in full, so wording that misses them does not hide them. */
+  other_names?: string[];
 }
+
+export const PROGRESSIVE_OTHER_NAMES_LIMIT = 1_000;
 
 /**
  * Disclosure for an MCP tool listing. At or below the threshold, or when the caller sends no search query, the
@@ -98,5 +102,7 @@ export function disclosureForTools<T extends ToolSummary>(tools: readonly T[], q
   const index = buildToolIndex(tools);
   const matches = searchTools(index, query, PROGRESSIVE_SEARCH_LIMIT);
   const byName = new Map(tools.map(tool => [tool.name, tool] as const));
-  return { disclosure: "search", total, tools: matches.map(match => byName.get(match.name)!) };
+  const shown = new Set(matches.map(match => match.name));
+  const otherNames = tools.map(tool => tool.name).filter(name => !shown.has(name)).slice(0, PROGRESSIVE_OTHER_NAMES_LIMIT);
+  return { disclosure: "search", total, tools: matches.map(match => byName.get(match.name)!), other_names: otherNames };
 }

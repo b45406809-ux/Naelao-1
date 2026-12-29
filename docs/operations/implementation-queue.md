@@ -1,6 +1,15 @@
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 
+**Bot loop, 2026-12-29** (owner request, separate from W6; df669f053 and the commit after it). The bot now sees its
+current and next plan step and how full its context is on every turn, and saves its state before older tool output is
+cleared (master spec D06.M2.6). Also fixed: a paused run lost a plan made through the shell command, because only
+steps named `plan.*` were replayed. Passed: agents `tsc`; the full agents suite, with one timing test (`run_js`
+deadline) failing under parallel load and passing alone. Not deployed or live-tested. Next: a long staging run that
+crosses 75% and is cleared, checking that the model saves useful notes and continues from them.
+Ruling: the record goes to the private output store, not the Project's files — planners, viewers and guests may not
+write files, and a file write publishes a commit and can wake other bots — cost if wrong: the person cannot see it.
+
 **W6 started 2026-12-28** (owner goal: start and finish W6 — D11, D12, D12b, D13, D16 and D09.8.15). The ledger's
 "open" rows lag the code (earlier lane passes built many), so each leaf is checked against code and tests before any
 build. Pushed: 095a07bc4 (D11.8.9 ticket claim, D11.8.10 replay), e11def564 (D11.8.2). D11 checked: 8.2, 8.9, 8.11,
@@ -29,6 +38,13 @@ staging bot job still does not complete: one run hit the test project's spend ca
 answer, one failed with `questionnaire_unavailable`. Next: find why a question cannot be opened on an API-driven run
 and re-run `scripts/staging-computer-check.mjs --job`. Cheaper direct-test model recorded in CLAUDE.md; OpenRouter
 input/output logging is on for the workspace (owner) — turn it off before real users' chats use that key.
+**W6 checkpoint 2026-12-29 (B2 run; tool search reaches the bot).** The owner approved the benchmark budget, test
+accounts and the two-minute widget test. B2 recorded (`docs/quality/d11-bench.md`, 84% of 90%). OpenRouter has about
+$0.10 left of $5, so B8, B14, B16 and B19 wait for a top-up. Widget test page for the owner:
+`https://naelao-widget-test.crzzphillip.workers.dev` (staging Worker `naelao-widget-test`, not in the repo; remove it
+after the test). Ruling: hold the last $0.10 rather than run B8 — the same account serves the product's chats — a
+later run if wrong.
+
 **W6 checkpoint 2026-12-29 (D12.8.13 closed; bridge 0.2.0 published).** Channel card markup split and browser-checked.
 The owner approved publishing: "Publish @naelao/bridge" run 52532371051 succeeded (`+ @naelao/bridge@0.2.0`); the
 registry still showed 0.1.0 minutes later — check `npm view @naelao/bridge version`. Owner: stay on Telegram for

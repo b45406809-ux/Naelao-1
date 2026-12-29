@@ -70,3 +70,14 @@ describe("D11.8.14 tool listing disclosure", () => {
     expect(found.tools.every(tool => !tool.name.startsWith("FILLER_TOOL"))).toBe(true);
   });
 });
+
+describe("names of the tools left out", () => {
+  it("lists every tool a search did not return in full", () => {
+    const tools = Array.from({ length: 40 }, (_, i) => ({ name: `tool_${i}`, description: i === 3 ? "sends an invoice" : "other" }));
+    const found = disclosureForTools(tools, "invoice");
+    expect(found.tools.map((tool) => tool.name)).toEqual(["tool_3"]);
+    expect(found.other_names).toHaveLength(39);
+    expect(found.other_names).not.toContain("tool_3");
+    expect(disclosureForTools(tools, "").other_names).toBeUndefined();
+  });
+});

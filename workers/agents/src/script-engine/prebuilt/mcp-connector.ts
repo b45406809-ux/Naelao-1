@@ -8,7 +8,7 @@
  *
  *   mcp.register(name, url, auth_type?, credential_name?)  → register an MCP server for the space
  *   mcp.list_servers()                                     → list registered servers
- *   mcp.list_tools(server)                                 → discover a server's tools
+ *   mcp.list_tools(server, search?)                        → discover a server's tools
  *   mcp.call(server, tool, params)                         → invoke a tool
  *
  * Connectors are reached through the existing `naelao-mcp-hub` worker, which owns the registry,
@@ -190,7 +190,7 @@ Verify the result after an external write. If a request times out or returns an 
   domain: "comms",
   requires_tier: 2,
   inputSchemas: {
-    "mcp.list_tools": { type: "object", required: ["server"], additionalProperties: false, properties: { server: { type: "string" } } },
+    "mcp.list_tools": { type: "object", required: ["server"], additionalProperties: false, properties: { server: { type: "string" }, search: { type: "string", description: "What you want to do, in a few words. An app with more than 30 tools then returns the best 10 matches in full and only the names of the rest; search an exact name to see that tool." } } },
     "mcp.call": { type: "object", required: ["server", "tool"], additionalProperties: false, properties: {
       server: { type: "string" }, tool: { type: "string" }, params: { type: "object", additionalProperties: true },
     } },
@@ -228,7 +228,9 @@ Verify the result after an external write. If a request times out or returns an 
       if (!ref) throw new Error("mcp.list_tools requires { server }");
       const server = await resolveServer(ctx, ref);
       if (!isAppOfferedToBot(ctx.env, server.name)) throw await reportBlockedAction(ctx, botAppRefusal(server.name, "deny", "list_tools", false), server.name, "list_tools");
-      return await hubFetch(ctx, `/mcp-servers/${server.id}/tools`, { method: "GET" });
+      // D11.8.14: a large app answers a search with its best matches instead of every schema.
+      const search = typeof args["search"] === "string" ? args["search"].trim() : "";
+      return await hubFetch(ctx, `/mcp-servers/${server.id}/tools${search ? `?q=${encodeURIComponent(search)}` : ""}`, { method: "GET" });
     },
 
     async call(args, ctx) {
