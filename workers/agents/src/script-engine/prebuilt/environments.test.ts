@@ -280,6 +280,17 @@ describe("environment tool host integration", () => {
     expect(await execute(args, ctx)).toMatchObject({ status: "succeeded", stdout: "trained" });
     expect(ctx.env.localTunnel!.exec).toHaveBeenCalledTimes(1);
   });
+  it("names the session and action itself when a model leaves them out, without running a repeat twice", async () => {
+    const { ctx } = fixture();
+    const args = { command: "python train.py", capabilities: ["cuda"], mode: "capability", job: true };
+    const first = await execute(args, ctx) as { session_id: string; action_id: string };
+    expect(first).toMatchObject({ status: "sent", session_id: expect.stringMatching(/^run-/), action_id: expect.stringMatching(/^act-/) });
+    // The repeat gets the same names, so it is refused as already sent instead of starting a second job.
+    await expect(execute(args, ctx)).rejects.toThrow("environment_action_reconciliation_required");
+    expect(ctx.env.localTunnel!.exec).toHaveBeenCalledTimes(1);
+    expect(await environments.operations["environment.status"]!({ session_id: null }, ctx)).toMatchObject({ error: "environment_action_not_found" });
+  });
+
   it("starts a long job on a connected computer and reads its output later (D16.M4.2)", async () => {
     const { ctx } = fixture();
     const args = { session_id: "build-1", action_id: "a1", command: "python train.py", capabilities: ["cuda"], mode: "capability", job: true };

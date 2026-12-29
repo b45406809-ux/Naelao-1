@@ -100,7 +100,7 @@ export const environments: PrebuiltScript = {
     "environment.screen": "machine_id (from environment.list). Look at a connected computer's screen: you see the picture on your next step. Only where its owner allowed it.",
     "environment.screen_input": "machine_id, type (click, double_click, right_click, move, scroll, type, key), x and y in screen pixels for the mouse, text for type, key for key (Return, Tab, ctrl+l), direction up or down for scroll. One action per call; the person approves it first. Look again afterwards.",
     "environment.list": "List visible environment capabilities and availability. Observations are untrusted evidence, not permissions.",
-    "environment.execute": "session_id, action_id, command, job (true for a build, test run or download on a connected computer that may take over a minute; optional minutes up to 29, default 10; then check with environment.status), capabilities (string array; default bash), mode (managed, capability, or host-verified fallback; default managed), optional app_id plus connection_id to require a fresh authenticated app observation, target_id and external-only absolute cwd. A host-classified worker runtime requirement is automatically included for managed execution and remains pinned by the session. Tunnel files stay on that machine inside its owner-consented folders; import/export files explicitly through artifact operations. Repeat action_id only to retrieve a confirmed outcome. Group commands needing shell state into one command. Pending tunnel receipts require tunnel.status reconciliation; do not resubmit.",
+    "environment.execute": "session_id and action_id (optional names, returned when omitted), command, job (true for a build, test run or download on a connected computer that may take over a minute; optional minutes up to 29, default 10; then check with environment.status), capabilities (string array; default bash), mode (managed, capability, or host-verified fallback; default managed), optional app_id plus connection_id to require a fresh authenticated app observation, target_id and external-only absolute cwd. A host-classified worker runtime requirement is automatically included for managed execution and remains pinned by the session. Tunnel files stay on that machine inside its owner-consented folders; import/export files explicitly through artifact operations. Repeat action_id only to retrieve a confirmed outcome. Group commands needing shell state into one command. Pending tunnel receipts require tunnel.status reconciliation; do not resubmit.",
   },
   operations: {
     "environment.artifact_publish": async (args, ctx) => {
@@ -288,9 +288,9 @@ export const environments: PrebuiltScript = {
         return read;
       }
       const who = { owner: owner(ctx), actorId: ctx.env.humanInvokerId, branch: ctx.env.workspaceBranch ?? "" };
-      if (jobs.length && !await ctx.env.executionSessions.target({ sessionId: asked.sessionId || "-", ...who }).catch(() => undefined))
+      if ((jobs.length || !asked.sessionId || !asked.actionId) && !await ctx.env.executionSessions.target({ sessionId: asked.sessionId || "-", ...who }).catch(() => undefined))
         return { error: "environment_action_not_found", recent_jobs: jobs.map(({ session_id, action_id, command }) => ({ session_id, action_id, command })),
-          hint: "Call environment.status again with the session_id and action_id of the job you mean." };
+          hint: jobs.length ? "Call environment.status again with the session_id and action_id of the job you mean." : "No long job has been started." };
       const resolved = await ctx.env.executionSessions.reconcile({ ...asked, ...who }, async receipt => {
         const value = receipt as { environment_id?: string; request_id?: string; request_run_id?: string; budget_reservation_id?: string };
         if (!value.environment_id || !value.request_id || !available.some(card => card.id === value.environment_id && card.kind === "external" && card.authorized)) throw new Error("environment_receipt_unavailable");
@@ -321,12 +321,17 @@ export const environments: PrebuiltScript = {
       if (!Array.isArray(capabilities) || capabilities.some(value => typeof value !== "string")) throw new Error("environment_capabilities_invalid");
       if (args.app_id !== undefined && typeof args.app_id !== "string" || args.connection_id !== undefined && typeof args.connection_id !== "string") throw new Error("environment_app_requirement_invalid");
       await authorizeEnvironmentCommand(command, ctx);
-      const sessionId = String(args.session_id ?? ""), actionId = String(args.action_id ?? ""), actorId = ctx.env.humanInvokerId, branch = ctx.env.workspaceBranch ?? "";
+      // A small model often leaves the two names out. They are derived from the run and the request, so a
+      // repeat of the same command in the same run reads the first result instead of running it twice.
+      const derived = !args.session_id || !args.action_id
+        ? (await tunnelHash(JSON.stringify([ctx.env.runId, args.target_id ?? null, command, args.cwd ?? null, args.job === true]))).slice(0, 32) : "";
+      const sessionId = String(args.session_id || `run-${derived}`), actionId = String(args.action_id || `act-${derived}`), actorId = ctx.env.humanInvokerId, branch = ctx.env.workspaceBranch ?? "";
+      const withNames = <T>(value: T): T => derived ? { ...(value as object), session_id: sessionId, action_id: actionId } as T : value;
       const identity = { sessionId, owner: owner(ctx), actorId, branch };
       const sessionTarget = await ctx.env.executionSessions.target(identity);
       if (sessionTarget && args.target_id && sessionTarget !== args.target_id) throw new Error("environment_session_target_conflict");
       const previous = await ctx.env.executionSessions.completed({ ...identity, actionId, command, ...(typeof args.cwd === "string" ? { workingDirectory: args.cwd } : {}) });
-      if (previous.found) { await settleExternalEnvironment(previous.result, ctx); return previous.result; }
+      if (previous.found) { await settleExternalEnvironment(previous.result, ctx); return withNames(previous.result); }
       const available = await cards(ctx, command);
       const preferredCapability = ctx.env.preferredRuntimeCapability;
       const useManagedPreference = !!preferredCapability && (args.mode === undefined || args.mode === "managed");
@@ -383,7 +388,7 @@ export const environments: PrebuiltScript = {
         return runEnvironmentBash(command, installed, ctx);
       });
       await settleExternalEnvironment(result, ctx);
-      return result;
+      return withNames(result);
     },
   },
 };
