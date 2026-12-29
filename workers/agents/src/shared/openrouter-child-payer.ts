@@ -17,7 +17,10 @@ export function inheritPlatformPayerEvidence(
   platformKeyConfigured: boolean,
 ): OpenRouterModelCandidate | undefined {
   if (!parent || parent.payer !== "platform" || !parent.payerPlan || !platformKeyConfigured) return undefined;
-  if (!childModel.startsWith("openrouter/") || !isPlatformPaidModel(parent.payerPlan, childModel)) return undefined;
+  if (!childModel.startsWith("openrouter/")) return undefined;
+  // The same model was already admitted for the parent, listed or within the plan's price ceiling (a paid plan may
+  // pick an unlisted one). The child's dispatch checks that admission again.
   if (parent.model === childModel) return parent;
+  if (!isPlatformPaidModel(parent.payerPlan, childModel)) return undefined;
   return platformCandidateForModel(childModel, parent.payerPlan, platformModelPricing(childModel));
 }
