@@ -5,50 +5,9 @@ import { Button, FormInput } from "@naelao/ui";
 import { assistantMailApi, type ManagedServiceDashboard, type SessionCredentials } from "@/lib/api";
 import { ManagedResourcesSection } from "@/components/ManagedResourcesSection";
 import { TemplateResourceProposals } from "@/components/TemplateResourceProposals";
-import { normalizeManagedServiceAttachment } from "@/lib/managed-service-attachments";
 
 function title(value: string) {
   return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-type ProviderRecord = Record<string, unknown>;
-type AgentMailUsageObservation = { connectionId:string;scope:"agentmail_inbox";region:"us"|"eu";usage:{storageBytes:number;messageCount:number;threadCount:number};
-  pointAt:string;observedAt:string;sourceApi:string;provenance:"provider_api_observed";inserted:boolean;replayed:boolean;notice:string };
-type AgentMailThreadRoute = {threadKey:string;lastActivityAt:string|null;createdAt:string|null;assistantId:string|null;wakeEnabled:boolean|null;routeRevision:number|null};
-type AgentMailThreadRouteList = {connectionId:string;threads:AgentMailThreadRoute[];truncated:boolean};
-function providerRecord(value: unknown): ProviderRecord | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as ProviderRecord : null;
-}
-function providerMessages(value: unknown): ProviderRecord[] {
-  const root = providerRecord(value);
-  if (!root) return [];
-  for (const key of ["messages", "items", "results"]) {
-    const list = root[key];
-    if (Array.isArray(list)) return list.map(providerRecord).filter((item): item is ProviderRecord => item !== null);
-  }
-  const data = providerRecord(root.data);
-  if (data) return providerMessages(data);
-  return [];
-}
-function providerText(record: ProviderRecord, ...keys: string[]): string {
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === "string" || typeof value === "number") return String(value);
-  }
-  return "";
-}
-function providerMessage(record: ProviderRecord): ProviderRecord {
-  for (const key of ["message", "data", "result"]) {
-    const nested = providerRecord(record[key]);
-    if (nested) return providerMessage(nested);
-  }
-  return record;
-}
-function providerAttachments(value: unknown): ProviderRecord[] {
-  const message = providerMessage(providerRecord(value) ?? {});
-  return Array.isArray(message.attachments)
-    ? message.attachments.map(providerRecord).filter((item): item is ProviderRecord => item !== null)
-    : [];
 }
 
 type CostProvenance = "operator_imported" | "provider_api_observed";
@@ -110,13 +69,6 @@ export function ManagedServicesPanel({ spaceId, session }: { spaceId: string; se
   const [notice, setNotice] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [refreshVersion, setRefreshVersion] = React.useState(0);
-  const [displayName, setDisplayName] = React.useState("Naelao Assistant");
-  const [managedAgentMailQuote,setManagedAgentMailQuote]=React.useState<{quoteId:string;credits:number;priceVersion:string;maxCreditsPerOperation:number;
-    renewalCredits:number|null;renewalPriceVersion:string|null;renewalMaxCreditsPerOperation:number|null;maxCreditsPerPeriod:number;
-    autoRenewAvailable:boolean;expiresAt:string}|null>(null);
-  const [inboxId, setInboxId] = React.useState("");
-  const [agentMailApiRegion, setAgentMailApiRegion] = React.useState<"us"|"eu">("us");
-  const [apiKey, setApiKey] = React.useState("");
   const [higgsfieldKey, setHiggsfieldKey] = React.useState("");
   const [higgsfieldPrompt, setHiggsfieldPrompt] = React.useState("");
   const [higgsfieldEstimate, setHiggsfieldEstimate] = React.useState<{ id: string; amountUsd: string; expiresAt: string } | null>(null);
@@ -124,23 +76,6 @@ export function ManagedServicesPanel({ spaceId, session }: { spaceId: string; se
   const [higgsfieldRequests, setHiggsfieldRequests] = React.useState<Array<{ id: string; status: string; estimatedUsd: string; videoUrl?: string; expiresAt?: string | null }>>([]);
   const [higgsfieldIdempotencyKey, setHiggsfieldIdempotencyKey] = React.useState("");
   const [higgsfieldBusy, setHiggsfieldBusy] = React.useState(false);
-  const [assistantRoutes, setAssistantRoutes] = React.useState<Record<string, string>>({});
-  const [assistantWake, setAssistantWake] = React.useState<Record<string, boolean>>({});
-  const [agentMailThreadRoutes,setAgentMailThreadRoutes]=React.useState<Record<string,AgentMailThreadRouteList>>({});
-  const [agentMailThreadRoutesBusy,setAgentMailThreadRoutesBusy]=React.useState<string|null>(null);
-  const [agentMailThreadAssistant,setAgentMailThreadAssistant]=React.useState<Record<string,string>>({});
-  const [agentMailThreadWake,setAgentMailThreadWake]=React.useState<Record<string,boolean>>({});
-  const [agentMailConnectionId, setAgentMailConnectionId] = React.useState("");
-  const [agentMailQuery, setAgentMailQuery] = React.useState("");
-  const [agentMailPageToken, setAgentMailPageToken] = React.useState("");
-  const [agentMailMessages, setAgentMailMessages] = React.useState<ProviderRecord[]>([]);
-  const [agentMailSelected, setAgentMailSelected] = React.useState<unknown>(null);
-  const [agentMailAttachment, setAgentMailAttachment] = React.useState<unknown>(null);
-  const [agentMailError, setAgentMailError] = React.useState("");
-  const [agentMailBusy, setAgentMailBusy] = React.useState(false);
-  const [agentMailUsageByConnection, setAgentMailUsageByConnection] = React.useState<Record<string,AgentMailUsageObservation>>({});
-  const [agentMailUsageBusy, setAgentMailUsageBusy] = React.useState<string|null>(null);
-  const [agentMailUsageError, setAgentMailUsageError] = React.useState("");
   const [managedModelId, setManagedModelId] = React.useState("");
   const [managedModelPrompt, setManagedModelPrompt] = React.useState("");
   const [managedModelQuote, setManagedModelQuote] = React.useState<{quoteId:string;credits:number;creditUnit:string;priceVersion:string;maxOutputTokens:number;expiresAt:string}|null>(null);
@@ -162,88 +97,6 @@ export function ManagedServicesPanel({ spaceId, session }: { spaceId: string; se
     return () => { current = false; };
   }, [spaceId, session, refreshVersion]);
 
-  async function runAction(action: string, args: Record<string, unknown>, success: string) {
-    setBusy(true);
-    setNotice("");
-    setError("");
-    try {
-      const scopedAccount = dashboard?.accounts.find((account) => account.id === args.account_id || account.id === args.connection_id
-        || account.ownerLinkId === args.owner_link_id);
-      await assistantMailApi(spaceId, session, { action, ...(scopedAccount?.projectId ? { projectId: scopedAccount.projectId } : {}), ...args }, true);
-      setNotice(success);
-      setRefreshVersion((version) => version + 1);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Managed service action failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function loadAgentMailThreadRoutes(account:ManagedServiceDashboard["accounts"][number]){
-    setAgentMailThreadRoutesBusy(account.id);setError("");
-    try{
-      const routes=await assistantMailApi<AgentMailThreadRouteList>(spaceId,session,{action:"agentport-thread-routes-list",
-        ...(account.projectId?{projectId:account.projectId}:{}),connection_id:account.id},true);
-      setAgentMailThreadRoutes(current=>({...current,[account.id]:routes}));
-    }catch(failure){setError(failure instanceof Error?failure.message:"Conversation routes are unavailable");}
-    finally{setAgentMailThreadRoutesBusy(current=>current===account.id?null:current);}
-  }
-
-  async function saveAgentMailThreadRoute(account:ManagedServiceDashboard["accounts"][number],thread:AgentMailThreadRoute,assistantId:string|null){
-    const key=`${account.id}:${thread.threadKey}`;
-    setBusy(true);setNotice("");setError("");
-    try{
-      await assistantMailApi(spaceId,session,{action:"agentport-thread-route-set",...(account.projectId?{projectId:account.projectId}:{}),
-        connection_id:account.id,thread_key:thread.threadKey,assistant_id:assistantId,
-        wake_enabled:agentMailThreadWake[key]??thread.wakeEnabled??true},true);
-      setNotice(assistantId?"Conversation routing override saved.":"Conversation now uses the account-level route.");
-      await loadAgentMailThreadRoutes(account);
-    }catch(failure){setError(failure instanceof Error?failure.message:"Conversation route update failed");}
-    finally{setBusy(false);}
-  }
-
-  function connectCustomerInbox() {
-    const inbox = inboxId.trim(), key = apiKey;
-    void runAction("agentmail-connect", { inbox_id: inbox, api_key: key, region:agentMailApiRegion }, "Your AgentMail inbox is connected.")
-      .then(() => setApiKey(""));
-  }
-
-  function disconnectAgentPortOwnerLink(account: ManagedServiceDashboard["accounts"][number]) {
-    if (!account.ownerLinkId || !window.confirm("Disconnect this AgentPort owner link? This revokes all AgentMail accounts attached to this link across the organization and erases their saved provider credentials from Naelao. Reconnect the accounts to restore access.")) return;
-    void runAction("agentport-owner-unlink", { owner_link_id: account.ownerLinkId, connection_id: account.id },
-      "The AgentPort owner link was revoked. Saved AgentMail credentials were removed; reconnect an inbox to restore access.");
-  }
-
-  const agentMail = dashboard?.capabilities.find((capability) => capability.provider === "agentmail" && capability.serviceId === "agentmail");
-  const activeAgentMailAccounts = dashboard?.accounts.filter((account) => account.provider === "agentmail" && account.status === "active") ?? [];
-  const activeAgentMailAccount = activeAgentMailAccounts.find((account) => account.id === agentMailConnectionId) ?? activeAgentMailAccounts[0] ?? null;
-  const provisionEntitlement = agentMail?.entitlements.find((entitlement) => entitlement.operation === "provision" && entitlement.eligibleForConfiguredRegion);
-  const renewalEntitlement = agentMail?.entitlements.find((entitlement) => entitlement.operation === "renew" && entitlement.eligibleForConfiguredRegion);
-  const managedMailboxAvailable = agentMail?.state === "verified" && agentMail.accountModes.includes("naelao_managed")
-    && !!agentMail.configuredRegion && !!provisionEntitlement?.creditsPerOperation && agentMail.providerConfiguration.ready;
-
-  async function quoteManagedAgentMail() {
-    if(!displayName.trim())return;
-    setBusy(true);setManagedAgentMailQuote(null);setNotice("");setError("");
-    try{
-      const quote=await assistantMailApi<{quoteId:string;credits:number;priceVersion:string;maxCreditsPerOperation:number;renewalCredits:number|null;
-        renewalPriceVersion:string|null;renewalMaxCreditsPerOperation:number|null;maxCreditsPerPeriod:number;autoRenewAvailable:boolean;expiresAt:string}>(spaceId,session,
-        {action:"agentmail-quote",display_name:displayName.trim()},true);
-      setManagedAgentMailQuote(quote);
-    }catch(failure){setError(failure instanceof Error?failure.message:"Managed mailbox quote failed");}
-    finally{setBusy(false);}
-  }
-
-  async function confirmManagedAgentMailProvision() {
-    if(!managedAgentMailQuote||Date.parse(managedAgentMailQuote.expiresAt)<=Date.now())return;
-    const recurring=managedAgentMailQuote.autoRenewAvailable
-      ? ` Monthly renewal is ${managedAgentMailQuote.renewalCredits!.toLocaleString()} Naelao credits (${managedAgentMailQuote.renewalPriceVersion}); maximum renewal reservation is ${managedAgentMailQuote.renewalMaxCreditsPerOperation!.toLocaleString()}, under a 30 day mandate cap of ${managedAgentMailQuote.maxCreditsPerPeriod.toLocaleString()} credits.`
-      : " No exact monthly renewal price is active, so this mailbox will not auto-renew and will enter retirement review at the paid-period boundary.";
-    if(!window.confirm(`Provision a managed AgentMail mailbox for exactly ${managedAgentMailQuote.credits.toLocaleString()} Naelao credits (${managedAgentMailQuote.priceVersion})? Maximum reservation is ${managedAgentMailQuote.maxCreditsPerOperation.toLocaleString()} credits.${recurring}`))return;
-    await runAction("agentmail-provision",{display_name:displayName.trim(),quote_id:managedAgentMailQuote.quoteId},
-      "Managed mailbox provisioning was accepted; check account status for completion.");
-    setManagedAgentMailQuote(null);
-  }
   const higgsfield = dashboard?.capabilities.find((capability) => capability.provider === "higgsfield" && capability.serviceId === "kling-video-v4-text-to-video");
   const higgsfieldAvailable = dashboard?.higgsfieldByoEnabled === true && higgsfield?.state === "verified"
     && higgsfield.accountModes.includes("user_connected") && higgsfield.regions.includes("global")
@@ -336,78 +189,6 @@ export function ManagedServicesPanel({ spaceId, session }: { spaceId: string; se
     } catch (failure) {
       setManagedModelError(failure instanceof Error ? failure.message : "Managed model request failed");
     } finally { setManagedModelBusy(false); }
-  }
-
-  React.useEffect(() => {
-    setAgentMailConnectionId((current) => activeAgentMailAccounts.some((account) => account.id === current)
-      ? current : activeAgentMailAccounts[0]?.id ?? "");
-  }, [dashboard?.accounts]);
-
-  async function callManagedAgentMail(operation: string, args: Record<string, unknown>) {
-    if (!activeAgentMailAccount) throw new Error("agentmail_account_not_connected");
-    const response = await assistantMailApi<{ result?: unknown }>(spaceId, session, {
-      action: "agentmail-operation",
-      ...(activeAgentMailAccount.projectId ? { projectId: activeAgentMailAccount.projectId } : {}),
-      connection_id: activeAgentMailAccount.id,
-      operation,
-      args,
-    }, true);
-    return response.result;
-  }
-
-  async function loadAgentMailMessages(pageToken = "") {
-    if (!activeAgentMailAccount) return;
-    setAgentMailBusy(true);
-    setAgentMailError("");
-    setAgentMailSelected(null);
-    setAgentMailAttachment(null);
-    try {
-      const operation = agentMailQuery.trim() ? "agentmail.search" : "agentmail.inbox";
-      const result = await callManagedAgentMail(operation, {
-        limit: 20,
-        ...(agentMailQuery.trim() ? { query: agentMailQuery.trim() } : {}),
-        ...(pageToken ? { page_token: pageToken } : {}),
-      });
-      setAgentMailMessages(providerMessages(result));
-      const response = providerRecord(result);
-      setAgentMailPageToken(providerText(response ?? {}, "next_page_token", "nextPageToken", "next_cursor"));
-    } catch (failure) {
-      setAgentMailMessages([]);
-      setAgentMailError(failure instanceof Error ? failure.message : "AgentMail inbox is unavailable");
-    } finally {
-      setAgentMailBusy(false);
-    }
-  }
-
-  async function readAgentMailMessage(messageId: string) {
-    setAgentMailBusy(true);
-    setAgentMailError("");
-    setAgentMailAttachment(null);
-    try { setAgentMailSelected((await callManagedAgentMail("agentmail.read", { messageId })) ?? null); }
-    catch (failure) { setAgentMailError(failure instanceof Error ? failure.message : "AgentMail message is unavailable"); }
-    finally { setAgentMailBusy(false); }
-  }
-
-  async function readAgentMailAttachment(messageId: string, attachmentId: string) {
-    setAgentMailBusy(true);
-    setAgentMailError("");
-    setAgentMailAttachment(null);
-    try { setAgentMailAttachment(await callManagedAgentMail("agentmail.attachment", { messageId, attachmentId })); }
-    catch (failure) { setAgentMailError(failure instanceof Error ? failure.message : "AgentMail attachment is unavailable"); }
-    finally { setAgentMailBusy(false); }
-  }
-
-  async function readAgentMailUsage(account:ManagedServiceDashboard["accounts"][number]) {
-    setAgentMailUsageBusy(account.id);
-    setAgentMailUsageError("");
-    try {
-      const result=await assistantMailApi<AgentMailUsageObservation>(spaceId,session,{
-        action:"agentmail-usage",...(account.projectId?{projectId:account.projectId}:{}),connection_id:account.id,
-      },true);
-      setAgentMailUsageByConnection(current=>({...current,[account.id]:result}));
-    } catch(failure) {
-      setAgentMailUsageError(failure instanceof Error?failure.message:"AgentMail provider usage is unavailable");
-    } finally { setAgentMailUsageBusy(null); }
   }
 
   React.useEffect(() => {
@@ -507,20 +288,6 @@ export function ManagedServicesPanel({ spaceId, session }: { spaceId: string; se
       {loading ? <p>Loading managed service status…</p> : error ? (
         <>
           <p role="status">{error.includes("owner_authorization_required") ? "An owner or admin can view managed service controls." : error}</p>
-          <div className="settings-block">
-            <div className="settings-row-label">Connect your own AgentMail inbox</div>
-            <p className="settings-row-sub">This links only the inbox and API key you provide. The key is submitted to Naelao for encrypted provider access and is not shared with other Space members.</p>
-            <div style={{ display: "grid", gap: 8, maxWidth: 560 }}>
-              <label htmlFor="agentmail-api-region">AgentMail API region</label>
-              <select id="agentmail-api-region" value={agentMailApiRegion} onChange={(event)=>setAgentMailApiRegion(event.target.value==="eu"?"eu":"us")}>
-                <option value="us">United States</option><option value="eu">European Union</option>
-              </select>
-              <p className="settings-row-sub">Choose the region of this AgentMail inbox. Naelao verifies it at connection time and uses the same regional API for later inbox requests.</p>
-              <FormInput aria-label="AgentMail inbox ID" placeholder="AgentMail inbox ID" value={inboxId} onChange={(event) => setInboxId(event.target.value)} />
-              <FormInput aria-label="AgentMail API key" type="password" placeholder="AgentMail API key" value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
-              <div><Button size="sm" disabled={busy || !inboxId.trim() || apiKey.length < 16} onClick={connectCustomerInbox}>{busy ? "Connecting…" : "Connect customer-owned inbox"}</Button></div>
-            </div>
-          </div>
         </>
       ) : dashboard ? (
         <>
@@ -528,41 +295,6 @@ export function ManagedServicesPanel({ spaceId, session }: { spaceId: string; se
           <p>Current plan: <strong>{title(dashboard.planTier)}</strong>. Credit totals use the last 30 days.</p>
           <ManagedResourcesSection spaceId={spaceId} session={session} />
           <TemplateResourceProposals spaceId={spaceId} session={session} />
-          <div className="settings-block">
-            <div className="settings-row-label">Choose an AgentMail connection</div>
-            <p className="settings-row-sub">Your own inbox stays attached to your AgentMail account. A managed mailbox is a separate assistant address billed against this organization&apos;s credits.</p>
-            <div style={{ display: "grid", gap: 8, maxWidth: 560 }}>
-              <h4>Use your own inbox</h4>
-              <label htmlFor="agentmail-api-region">AgentMail API region</label>
-              <select id="agentmail-api-region" value={agentMailApiRegion} onChange={(event)=>setAgentMailApiRegion(event.target.value==="eu"?"eu":"us")}>
-                <option value="us">United States</option><option value="eu">European Union</option>
-              </select>
-              <p className="settings-row-sub">Choose the region of this AgentMail inbox. Naelao verifies it at connection time and uses the same regional API for later inbox requests.</p>
-              <FormInput aria-label="AgentMail inbox ID" placeholder="AgentMail inbox ID" value={inboxId} onChange={(event) => setInboxId(event.target.value)} />
-              <FormInput aria-label="AgentMail API key" type="password" placeholder="AgentMail API key" value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
-              <div><Button size="sm" disabled={busy || !inboxId.trim() || apiKey.length < 16} onClick={connectCustomerInbox}>{busy ? "Connecting…" : "Connect customer-owned inbox"}</Button></div>
-
-              <h4>Provision a managed inbox</h4>
-              {managedMailboxAvailable && provisionEntitlement ? (
-                <>
-                  <p className="settings-row-sub">Operator-verified for {agentMail!.configuredRegion}. Provisioning requires a separate exact quote and confirmation. The maximum reservation is {provisionEntitlement.maxCreditsPerOperation.toLocaleString()} credits.</p>
-                  <FormInput aria-label="Managed mailbox display name" maxLength={120} value={displayName} onChange={(event) => {setDisplayName(event.target.value);setManagedAgentMailQuote(null);}} />
-                  {!managedAgentMailQuote ? <Button size="sm" disabled={busy || !displayName.trim()} onClick={() => void quoteManagedAgentMail()}>{busy ? "Getting quote…" : "Get managed mailbox quote"}</Button> : (
-                    <div style={{display:"grid",gap:8}}>
-                      <p className="settings-row-sub">Quote: {managedAgentMailQuote.credits.toLocaleString()} Naelao credits ({managedAgentMailQuote.priceVersion}).
-                        {managedAgentMailQuote.autoRenewAvailable ? ` Monthly renewal: ${managedAgentMailQuote.renewalCredits!.toLocaleString()} credits (${managedAgentMailQuote.renewalPriceVersion}), with a ${managedAgentMailQuote.renewalMaxCreditsPerOperation!.toLocaleString()} credit maximum reservation.` : " No exact renewal price is active; automatic renewal is unavailable."}
-                        {renewalEntitlement?.creditsPerOperation && managedAgentMailQuote.renewalCredits!==renewalEntitlement.creditsPerOperation ? " Renewal terms changed since the dashboard loaded; request a fresh quote." : ""}
-                        {Date.parse(managedAgentMailQuote.expiresAt)<=Date.now()?" Expired; request a fresh quote.":` Expires ${new Date(managedAgentMailQuote.expiresAt).toLocaleTimeString()}.`}</p>
-                      <div style={{display:"flex",gap:8}}>
-                        <Button size="sm" disabled={busy||Date.parse(managedAgentMailQuote.expiresAt)<=Date.now()} onClick={() => void confirmManagedAgentMailProvision()}>{busy ? "Provisioning…" : "Confirm and provision"}</Button>
-                        <Button size="sm" variant="secondary" disabled={busy} onClick={() => setManagedAgentMailQuote(null)}>Cancel quote</Button>
-                      </div>
-                    </div>
-                  )}
-                </>
-              ) : <p className="settings-row-sub">Managed AgentMail provisioning is unavailable for this Space until the provider, region, organization plan, price and credit cap pass the operator gates.</p>}
-            </div>
-          </div>
           <div className="settings-block">
             <div className="settings-row-label">Managed model inference</div>
             <p className="settings-row-sub">Only operator approved models appear here. Each request uses the organization's shared credit quota and sends the prompt to Naelao's Cloudflare account; Cloudflare bills Naelao separately. The global provider route does not promise data residency. Prompts are not retained by this feature; encrypted results expire after seven days.</p>
@@ -690,160 +422,9 @@ export function ManagedServicesPanel({ spaceId, session }: { spaceId: string; se
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <span>{title(account.status)}{account.region ? ` · ${account.region}` : ""}</span>
-                    {account.provider === "agentmail" && account.connectionMode === "naelao_managed" && account.status === "active" && (
-                      <Button size="sm" disabled={busy} onClick={() => void runAction("agentmail-stop-renewal", { connection_id: account.id }, "Managed AgentMail renewal was stopped for its paid period boundary.")}>Stop renewal</Button>
-                    )}
-                    {account.provider === "agentmail" && account.status === "active" && (
-                      <Button size="sm" disabled={busy} onClick={() => void runAction("agentmail-agentport-sync", {
-                        connection_id: account.id, request_id: crypto.randomUUID().replaceAll("-", ""),
-                      }, "AgentPort account, grants, channel and event subscription are synchronized.")}>Sync AgentPort link</Button>
-                    )}
-                    {account.provider === "agentmail" && account.status === "active" && (
-                      <Button size="sm" variant="secondary" disabled={agentMailUsageBusy!==null}
-                        onClick={() => void readAgentMailUsage(account)}>{agentMailUsageBusy===account.id?"Reading usage…":"Read provider usage"}</Button>
-                    )}
-                    {account.provider === "agentmail" && account.connectionMode === "user_connected" && account.status === "active" && account.ownerLinkId && (
-                      <Button size="sm" disabled={busy} onClick={() => disconnectAgentPortOwnerLink(account)}>Disconnect AgentPort owner link</Button>
-                    )}
                   </div>
-                  {account.provider === "agentmail" && account.status === "active" && (
-                    <div style={{ display: "grid", gap: 6, width: "100%", maxWidth: 560 }}>
-                      <label htmlFor={`agentport-assistant-${account.id}`}>AgentPort event assistant</label>
-                      <p className="settings-row-sub">Choose a provisioned assistant in this Space and save the route before events wake it. Events do not select a default assistant. Channel access stays available through AgentPort when event wakeups are paused.</p>
-                      <FormInput id={`agentport-assistant-${account.id}`} aria-label="AgentPort event assistant ID" value={assistantRoutes[account.id] ?? account.assistantId ?? ""}
-                        onChange={(event) => setAssistantRoutes((current) => ({ ...current, [account.id]: event.target.value }))} />
-                      <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <input type="checkbox" checked={assistantWake[account.id] ?? account.wakeEnabled}
-                          onChange={(event) => setAssistantWake((current) => ({ ...current, [account.id]: event.target.checked }))} />
-                        Wake this assistant when AgentPort events arrive
-                      </label>
-                      <div><Button size="sm" disabled={busy || !(assistantRoutes[account.id] ?? account.assistantId ?? "").trim()}
-                        onClick={() => void runAction("agentport-event-route-set", { connection_id: account.id,
-                          assistant_id: (assistantRoutes[account.id] ?? account.assistantId ?? "").trim(),
-                          wake_enabled: assistantWake[account.id] ?? account.wakeEnabled },
-                          (assistantWake[account.id] ?? account.wakeEnabled) ? "AgentPort events now wake the selected assistant." : "AgentPort event wakeups are paused for this connection.")}>Save event routing</Button></div>
-                      <div style={{borderTop:"1px solid var(--border-subtle, #ddd)",paddingTop:8,display:"grid",gap:8}}>
-                        <div className="settings-row-label">Conversation routing overrides</div>
-                        <p className="settings-row-sub">Overrides are selected by this account owner. Each conversation is identified by a private hash and activity time; sender details and message content stay with AgentMail. A disabled override suppresses the account route for that conversation. Reset it to resume the account route.</p>
-                        <Button size="sm" variant="secondary" disabled={agentMailThreadRoutesBusy===account.id||busy}
-                          onClick={()=>void loadAgentMailThreadRoutes(account)}>{agentMailThreadRoutesBusy===account.id?"Loading conversations…":"Load conversations"}</Button>
-                        {agentMailThreadRoutes[account.id]?.truncated&&<p className="settings-row-sub" role="status">Showing the provider's latest 100 conversations. Older conversations are not available for routing here.</p>}
-                        {(agentMailThreadRoutes[account.id]?.threads??[]).map((thread)=>{
-                          const key=`${account.id}:${thread.threadKey}`;
-                          const assistantValue=agentMailThreadAssistant[key]??thread.assistantId??account.assistantId??"";
-                          const routeLabel=thread.lastActivityAt?new Date(thread.lastActivityAt).toLocaleString():`conversation ${thread.threadKey.slice(0,10)}`;
-                          return <div key={thread.threadKey} style={{display:"grid",gap:6,borderTop:"1px solid var(--border-subtle, #eee)",paddingTop:8}}>
-                            <div className="settings-row-sub">Conversation {thread.threadKey.slice(0,10)} · last activity {routeLabel}
-                              {thread.assistantId?` · override: ${thread.assistantId} (${thread.wakeEnabled?"wake enabled":"wake paused"})`:" · account-level route"}</div>
-                            <FormInput aria-label={`Assistant route for conversation ${thread.threadKey.slice(0,10)}`} value={assistantValue}
-                              onChange={(event)=>setAgentMailThreadAssistant(current=>({...current,[key]:event.target.value}))}/>
-                            <label style={{display:"flex",alignItems:"center",gap:8}}>
-                              <input type="checkbox" checked={agentMailThreadWake[key]??thread.wakeEnabled??true}
-                                onChange={(event)=>setAgentMailThreadWake(current=>({...current,[key]:event.target.checked}))}/>
-                              Wake this assistant for this conversation
-                            </label>
-                            <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-                              <Button size="sm" disabled={busy||!assistantValue.trim()} onClick={()=>void saveAgentMailThreadRoute(account,thread,assistantValue.trim())}>Save conversation override</Button>
-                              {thread.assistantId&&<Button size="sm" variant="secondary" disabled={busy}
-                                onClick={()=>void saveAgentMailThreadRoute(account,thread,null)}>Use account-level route</Button>}
-                            </div>
-                          </div>;
-                        })}
-                      </div>
-                    </div>
-                  )}
-                  {account.provider === "agentmail" && agentMailUsageByConnection[account.id] && (
-                    <div className="settings-row-sub" role="status" style={{ width:"100%" }}>
-                      AgentMail cumulative inbox usage as of {new Date(agentMailUsageByConnection[account.id]!.pointAt).toLocaleString()}: {agentMailUsageByConnection[account.id]!.usage.storageBytes.toLocaleString()} storage bytes, {agentMailUsageByConnection[account.id]!.usage.messageCount.toLocaleString()} messages, {agentMailUsageByConnection[account.id]!.usage.threadCount.toLocaleString()} threads. These provider quantities are not monetary costs or Naelao credit charges.
-                    </div>
-                  )}
                 </div>
               ))}
-            </div>
-          )}
-
-          {activeAgentMailAccounts.length > 0 && (
-            <div className="settings-block">
-              <div className="settings-row-label">AgentMail inbox and search</div>
-              <p className="settings-row-sub">Read message content and provider attachments from the selected active inbox. Messages are shown as plain text; selecting an inbox uses its existing AgentPort read grant.</p>
-              <div style={{ display: "grid", gap: 8, maxWidth: 720 }}>
-                <label htmlFor="managed-agentmail-account">Inbox connection</label>
-                {agentMailUsageError && <p role="status">{agentMailUsageError}</p>}
-                <select id="managed-agentmail-account" value={activeAgentMailAccount?.id ?? ""}
-                  onChange={(event) => {
-                    setAgentMailConnectionId(event.target.value);
-                    setAgentMailMessages([]); setAgentMailSelected(null); setAgentMailAttachment(null); setAgentMailPageToken(""); setAgentMailError("");
-                  }}>
-                  {activeAgentMailAccounts.map((account) => (
-                    <option key={account.id} value={account.id}>
-                      {title(account.connectionMode)} · {account.projectId ? `project ${account.projectId}` : "Space inbox"} · {account.id.slice(-8)}
-                    </option>
-                  ))}
-                </select>
-                <form style={{ display: "flex", gap: 8 }} onSubmit={(event) => { event.preventDefault(); void loadAgentMailMessages(); }}>
-                  <FormInput aria-label="Search AgentMail inbox" placeholder="Search messages (leave empty to list inbox)"
-                    value={agentMailQuery} onChange={(event) => setAgentMailQuery(event.target.value)} />
-                  <Button size="sm" disabled={agentMailBusy} type="submit">{agentMailBusy ? "Loading…" : agentMailQuery.trim() ? "Search" : "Load inbox"}</Button>
-                </form>
-                {agentMailError && <p role="status">{agentMailError}</p>}
-                {agentMailMessages.length > 0 && (
-                  <div style={{ display: "grid", gap: 4 }}>
-                    {agentMailMessages.map((message, index) => {
-                      const messageId = providerText(message, "message_id", "messageId", "id");
-                      const subject = providerText(message, "subject", "preview", "snippet") || "(no subject)";
-                      const sender = providerText(message, "from", "sender", "from_address");
-                      const createdAt = providerText(message, "created_at", "timestamp", "received_at");
-                      return <button key={`${messageId || "message"}-${index}`} type="button" disabled={agentMailBusy || !messageId}
-                        onClick={() => void readAgentMailMessage(messageId)} style={{ textAlign: "left", padding: 8 }}>
-                        <strong>{subject}</strong>{sender ? ` · ${sender}` : ""}{createdAt ? ` · ${createdAt}` : ""}
-                      </button>;
-                    })}
-                  </div>
-                )}
-                {agentMailMessages.length === 0 && !agentMailBusy && !agentMailError && agentMailPageToken === "" && (
-                  <p className="settings-row-sub">Load the inbox or search this connection to view recent messages.</p>
-                )}
-                {agentMailPageToken && <div><Button size="sm" disabled={agentMailBusy} onClick={() => void loadAgentMailMessages(agentMailPageToken)}>Next page</Button></div>}
-                {agentMailSelected !== null && (
-                  <div>
-                    <div className="settings-row-label">Selected message</div>
-                    <pre style={{ maxHeight: 320, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-                      {JSON.stringify(providerMessage(providerRecord(agentMailSelected) ?? {}), null, 2).slice(0, 12000)}
-                    </pre>
-                    {providerAttachments(agentMailSelected).map((attachment, index) => {
-                      const message = providerMessage(providerRecord(agentMailSelected) ?? {});
-                      const messageId = providerText(message, "message_id", "messageId", "id");
-                      const attachmentId = providerText(attachment, "attachment_id", "attachmentId", "id");
-                      return <div key={`${attachmentId || "attachment"}-${index}`} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <span>{providerText(attachment, "filename", "name") || `Attachment ${index + 1}`}</span>
-                        <Button size="sm" disabled={agentMailBusy || !messageId || !attachmentId}
-                          onClick={() => void readAgentMailAttachment(messageId, attachmentId)}>Retrieve attachment</Button>
-                      </div>;
-                    })}
-                    {agentMailAttachment !== null && (() => {
-                      const attachment = normalizeManagedServiceAttachment(agentMailAttachment);
-                      if (!attachment) return <p className="settings-row-sub">Attachment metadata is unavailable. Retrieve it again.</p>;
-                      return <div className="settings-block" style={{ marginTop: 10 }}>
-                        <div className="settings-row-label">{attachment.filename}</div>
-                        <p className="settings-row-sub">
-                          {attachment.contentType ?? "Unknown content type"} · {attachment.sizeBytes === null ? "Unknown size" : `${(attachment.sizeBytes / 1024).toFixed(1)} KiB`}
-                          {attachment.expiresAt ? ` · Link expires ${new Date(attachment.expiresAt).toLocaleString()}` : ""}
-                        </p>
-                        {attachment.tooLarge
-                          ? <p className="settings-row-sub">This attachment exceeds the 20 MiB download limit.</p>
-                          : attachment.expired
-                            ? <p className="settings-row-sub">The signed link has expired. Retrieve the attachment again for a fresh link.</p>
-                            : attachment.downloadUrl
-                              ? <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                                  <a href={attachment.downloadUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open attachment</a>
-                                  {attachment.textUrl && <a href={attachment.textUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open extracted text</a>}
-                                </div>
-                              : <p className="settings-row-sub">A valid signed download link was not returned. Retrieve the attachment again.</p>}
-                      </div>;
-                    })()}
-                  </div>
-                )}
-              </div>
             </div>
           )}
 

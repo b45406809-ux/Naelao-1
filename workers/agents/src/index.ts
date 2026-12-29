@@ -176,11 +176,10 @@ import { auditBudgetCheck, type AuditGateEnv } from "./shared/audit-gate.js";
 import { refreshOnce, type StoredTokens } from "./connectors/oauth-refresh-lock.js";
 import { platformsNeedingReauth, setReauth, signInRefused } from "./connectors/reauth.js";
 import { enqueueIngress, enqueuePlatformIngress, INGRESS_MARKER_HEADER, isIngressReplay, replayIngress } from "./channels/ingress-queue.js";
-import { handleChannelSessionQueue, type ChannelSessionQueueMessage, type ProviderEventReferenceQueueMessage } from "./channels/session-queue.js";
+import { handleChannelSessionQueue, type ChannelSessionQueueMessage } from "./channels/session-queue.js";
 import { stableChannelSessionId as createStableChannelSessionId } from "./channels/channel-session-id.js";
 import { providerEventRuntimeAgentId } from "./channels/agentport-event-subscription.js";
-import { dispatchAgentPortProviderEvent } from "./channels/agentport-provider-event-dispatch.js";
-import { agentGrantIsActive, ingestProviderEvent, metaProviderEventAdapter, providerEventModuleEnabled } from "./communications/provider-events/index.js";
+import { ingestProviderEvent, metaProviderEventAdapter, providerEventModuleEnabled } from "./communications/provider-events/index.js";
 import { readSidecarRuntimeExecutionProfile, saveSidecarRuntimeExecutionProfile } from "./workspace/sidecar-runtime-execution-profile.js";
 import { readBoundedRequestText, readBoundedResponseText } from "./shared/bounded-response-text.js";
 import { handleSandboxWorkspaceBridge, reconcilePendingWorkspacePublications, sweepExpiredWorkspaceBlobs } from "./sandboxes/workspace-bridge.js";
@@ -434,7 +433,7 @@ export interface AgentsEnv extends Cloudflare.Env {
   WORKER_PREFERENCES_ENABLED?: string;
   /** MS-28 / V-spec MD-3: offering and agreement admin routes; off = not-found shape. */
   MANAGED_OFFERINGS_ENABLED?: string;
-  /** MS-36: generic managed subscription renewal sweep (communications/managed-subscriptions.ts). Off = legacy AgentMail rental sweep. */
+  /** MS-36: generic managed subscription renewal sweep (communications/managed-subscriptions.ts). Off = no renewal sweep. */
   MANAGED_SUBSCRIPTIONS_ENABLED?: string;
   /** MS-38: daily inventory sweep + monthly cost comparison findings and the operator findings routes; off = no sweep, not-found shape. */
   MANAGED_RECONCILIATION_ENABLED?: string;
@@ -500,17 +499,8 @@ export interface AgentsEnv extends Cloudflare.Env {
   LIVE_RUNTIME_OPERATOR_SECRET?: string;
   /** Standalone AgentPort control plane, used by Naelao as its first party client. */
   AGENTPORT_WORKER: Fetcher;
-  /** Optional AgentMail managed-account capability; BYO inbox keys are stored encrypted. */
-  AGENTMAIL_API_KEY?: string;
   /** Customer-owned Higgsfield media integration. Keep false until terms, end-user policy and account gates pass. */
   HIGGSFIELD_BYO_ENABLED?: string;
-  AGENTMAIL_API_BASE_URL?: string;
-  AGENTMAIL_API_BASE_URL_EU?: string;
-  AGENTMAIL_DEFAULT_DOMAIN?: string;
-  /** Provider-account region; managed AgentMail stays closed without verified regional evidence. */
-  AGENTMAIL_REGION?: string;
-  /** MS-19: bill Naelao-managed AgentMail sends against the Space's org credits. Default off. */
-  AGENTMAIL_SEND_BILLING_ENABLED?: string;
   /** MS-45: run managed sends through the shared execution pipeline (approval bound to the payload hash, outcome receipts). Default off. */
   MANAGED_EXECUTION_PIPELINE_ENABLED?: string;
   PROVIDER_EVENT_MODULE_ENABLED?: string;
@@ -521,8 +511,6 @@ export interface AgentsEnv extends Cloudflare.Env {
   RUN_LOG_RETENTION_ENABLED?: string;
   /** Optional break-glass key for operator verification/revocation of provider capability evidence. */
   MANAGED_SERVICES_OPERATOR_SECRET?: string;
-  AGENTMAIL_WEBHOOK_URL?: string;
-  AGENTPORT_EVENT_RECEIVER_URL?: string;
   /** MCP hub — connector registry + tool proxy (for the connect flow + status). */
   MCP_HUB?: Fetcher;
   /** Credentials vault — stores a connector's API key (only the name is referenced elsewhere). */
@@ -3858,156 +3846,12 @@ async function dispatchChannelSessionMessage(env: AgentsEnv, message: ChannelSes
     return;
   }
   const inbound = message.type === "inbound_channel";
-  const providerEvent=message.type==="provider_event_reference";
   const spaceId = inbound ? message.space_id : message.spaceId;
   const tenantId = inbound ? message.tenant_id : message.tenantId;
   const projectId = inbound ? message.project_id : message.projectId;
   if (!/^[A-Za-z0-9._:-]{1,160}$/.test(queueMessageId)) throw new Error("invalid_queue_message_id");
   const sessionIdForDelivery = `queue-${queueMessageId}`;
-  if(providerEvent){
-    const event=message as ProviderEventReferenceQueueMessage;const at=new Date().toISOString();
-    await env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO assistant_agentport_event_runs(delivery_id,tenant_id,space_id,project_id,agent_id,connection_id,account_id,subscription_id,event_id,service_id,event_type,thread_ref,data_ref,status,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?)`).bind(event.deliveryId,tenantId,spaceId,projectId??null,event.agentId,event.connectionId,event.accountId,event.subscriptionId,event.eventId,event.serviceId,event.eventType,event.threadRef,event.dataRef,at,at).run();
-    const claimed=await env.PLATFORM_DB.prepare(`UPDATE assistant_agentport_event_runs SET status='running',attempts=attempts+1,lease_until=?,updated_at=? WHERE delivery_id=? AND (status IN ('pending','failed') OR (status='running' AND lease_until<=?))`)
-      .bind(new Date(Date.now()+120_000).toISOString(),at,event.deliveryId,at).run();
-    if(!claimed.meta.changes){
-      const prior=await env.PLATFORM_DB.prepare("SELECT status,lease_until FROM assistant_agentport_event_runs WHERE delivery_id=?").bind(event.deliveryId).first<{status:string;lease_until:string|null}>();
-      if(prior?.status==="accepted")return;
-      throw new Error("provider_event_run_in_progress");
-    }
-  }
   if (!await isActiveTenantSpace(env, spaceId, tenantId)) {
-    if(providerEvent)await env.PLATFORM_DB.prepare("UPDATE assistant_agentport_event_runs SET status='pending',lease_until=NULL,updated_at=? WHERE delivery_id=? AND status='running'").bind(new Date().toISOString(),(message as ProviderEventReferenceQueueMessage).deliveryId).run();
-    return; // The durable event run remains pending for the next active-space sweep.
-  }
-
-  if (providerEvent) {
-    const event = message as ProviderEventReferenceQueueMessage;
-    await dispatchAgentPortProviderEvent(event, {
-      // MR-EVT-5 (PROVIDER_EVENT_MODULE_ENABLED): the agent's AgentPort grant on the account is re-checked at delivery time; a revoked or expired grant stops the wake.
-      ...(providerEventModuleEnabled(env) ? { grantActive: (queued: ProviderEventReferenceQueueMessage) => agentGrantIsActive(env.PLATFORM_DB, tenantId, queued.accountId, queued.agentId) } : {}),
-      currentSubscription: async (queued) => {
-        let response: Response;
-        try {
-          response = await env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request(
-            `https://agentport.internal/internal/agentport/events/subscriptions/${encodeURIComponent(queued.subscriptionId)}`,
-            { headers: { "x-agentport-tenant-id": tenantId, "x-agentport-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) } },
-          ), env.PLATFORM_SECRET));
-        } catch { throw new Error("agentport_subscription_check_unavailable"); }
-        if (response.status >= 500) throw new Error("agentport_subscription_check_unavailable");
-        const result = response.ok ? await response.json<{ subscription?: { id?: string; agentId?: string; accountId?: string | null; serviceId?: string; status?: string } }>() : undefined;
-        const subscription = result?.subscription;
-        return subscription && typeof subscription.id === "string" && typeof subscription.agentId === "string"
-          && (typeof subscription.accountId === "string" || subscription.accountId === null) && typeof subscription.serviceId === "string"
-          && typeof subscription.status === "string"
-          ? { subscriptionId: subscription.id, agentId: subscription.agentId, accountId: subscription.accountId, serviceId: subscription.serviceId, status: subscription.status }
-          : null;
-      },
-      resolveAssistant: async (queued) => {
-        if(!queued.threadRef||queued.threadRef.length>512)return null;
-        const threadKey=await hashAgentPortThreadRef(queued.threadRef);
-        const threadRoute=await env.PLATFORM_DB.prepare(`SELECT subscription_id,agentport_agent_id,agentport_account_id,service_id,naelao_agent_id,wake_enabled,route_revision
-          FROM assistant_agentport_thread_event_routes WHERE tenant_id=? AND space_id=? AND project_id IS ? AND account_id=?
-            AND thread_ref_sha256=? AND status='active' LIMIT 1`)
-          .bind(tenantId,spaceId,projectId??null,queued.connectionId,threadKey)
-          .first<{subscription_id:string;agentport_agent_id:string;agentport_account_id:string;service_id:string;naelao_agent_id:string;wake_enabled:number;route_revision:number}>();
-        if(threadRoute&&threadRoute.subscription_id===queued.subscriptionId&&threadRoute.agentport_agent_id===queued.agentId
-          &&threadRoute.agentport_account_id===queued.accountId&&threadRoute.service_id===queued.serviceId){
-          return {assistantId:threadRoute.naelao_agent_id,wakeEnabled:threadRoute.wake_enabled===1,routeRevision:threadRoute.route_revision,
-            routeKind:"thread" as const,routeKeySha256:threadKey};
-        }
-        const route = await env.PLATFORM_DB.prepare(`SELECT subscription_id,agentport_agent_id,agentport_account_id,service_id,naelao_agent_id,wake_enabled,route_revision
-          FROM assistant_agentport_event_routes WHERE tenant_id=? AND space_id=? AND project_id IS ? AND account_id=? AND status='active' LIMIT 1`)
-          .bind(tenantId,spaceId,projectId??null,queued.connectionId)
-          .first<{subscription_id:string;agentport_agent_id:string;agentport_account_id:string;service_id:string;naelao_agent_id:string;wake_enabled:number;route_revision:number}>();
-        // AgentPort channel access does not imply permission to wake a Naelao assistant.
-        // The account owner must bind this exact subscription to a runtime explicitly.
-        if (!route) return null;
-        if (route.subscription_id !== queued.subscriptionId || route.agentport_agent_id !== queued.agentId
-          || route.agentport_account_id !== queued.accountId || route.service_id !== queued.serviceId) return null;
-        return { assistantId: route.naelao_agent_id, wakeEnabled: route.wake_enabled === 1, routeRevision: route.route_revision, routeKind:"account" as const, routeKeySha256:null };
-      },
-      persistAssistant: async (queued, route) => {
-        const routeKind=route.routeKind??"account",routeKey=routeKind==="thread"?route.routeKeySha256??null:null;
-        if(routeKind==="thread"&&(!routeKey||!/^[a-f0-9]{64}$/.test(routeKey)))return null;
-        const update=await env.PLATFORM_DB.prepare(`UPDATE assistant_agentport_event_runs SET target_assistant_id=COALESCE(target_assistant_id,?),
-            target_route_revision=COALESCE(target_route_revision,?),target_route_kind=COALESCE(target_route_kind,?),
-            target_route_key_sha256=COALESCE(target_route_key_sha256,?),updated_at=?
-          WHERE delivery_id=? AND status='running' AND ((?='thread' AND ? IS NOT NULL AND EXISTS(
-            SELECT 1 FROM assistant_agentport_thread_event_routes WHERE tenant_id=? AND space_id=? AND project_id IS ? AND account_id=?
-              AND thread_ref_sha256=? AND subscription_id=? AND agentport_agent_id=? AND agentport_account_id=? AND service_id=?
-              AND naelao_agent_id=? AND wake_enabled=1 AND route_revision=? AND status='active')) OR (?='account' AND EXISTS(
-            SELECT 1 FROM assistant_agentport_event_routes WHERE tenant_id=? AND space_id=? AND project_id IS ? AND account_id=?
-              AND subscription_id=? AND agentport_agent_id=? AND agentport_account_id=? AND service_id=? AND naelao_agent_id=?
-              AND wake_enabled=1 AND route_revision=? AND status='active')))`)
-          .bind(route.assistantId,route.routeRevision,routeKind,routeKey,new Date().toISOString(),queued.deliveryId,routeKind,routeKey,
-            tenantId,spaceId,projectId??null,queued.connectionId,routeKey,queued.subscriptionId,queued.agentId,queued.accountId,queued.serviceId,route.assistantId,route.routeRevision,
-            routeKind,tenantId,spaceId,projectId??null,queued.connectionId,queued.subscriptionId,queued.agentId,queued.accountId,queued.serviceId,route.assistantId,route.routeRevision).run();
-        if(!update.meta.changes)return null;
-        const result = await env.PLATFORM_DB.prepare("SELECT target_assistant_id,target_route_revision,target_route_kind,target_route_key_sha256 FROM assistant_agentport_event_runs WHERE delivery_id=? AND tenant_id=? AND status='running'")
-          .bind(queued.deliveryId,tenantId).first<{target_assistant_id:string|null;target_route_revision:number|null;target_route_kind:string|null;target_route_key_sha256:string|null}>();
-        return result?.target_assistant_id===route.assistantId&&result.target_route_revision===route.routeRevision
-          &&result.target_route_kind===routeKind&&result.target_route_key_sha256===routeKey?result.target_assistant_id:null;
-      },
-      stableSessionId: (queued, assistantId) => stableChannelSessionId(spaceId, "agentmail", `${queued.connectionId}:${queued.threadRef}`, projectId, assistantId),
-      persistSessionId: async (queued, sessionId) => {
-        await env.PLATFORM_DB.prepare("UPDATE assistant_agentport_event_runs SET session_id=?,updated_at=? WHERE delivery_id=? AND status='running'")
-          .bind(sessionId, new Date().toISOString(), queued.deliveryId).run();
-      },
-      ensureSession: async (queued, sessionId, assistantId) => {
-        const headers = { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
-          "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) };
-        let threadId: string | undefined;
-        if (projectId) {
-          const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/threads`, {
-            method: "POST", headers, body: JSON.stringify({ project_id: projectId, channel: "agentmail", channel_session_id: sessionId,
-              title: "AgentMail conversation", thread_kind: "channel", thread_tier: "tier_2_task" }),
-          }), env.PLATFORM_SECRET));
-          if (!response.ok) throw new Error(`agentmail_session_thread_failed:${response.status}`);
-          threadId = (await response.json<{ id?: string }>()).id;
-          if (!threadId) throw new Error("agentmail_session_thread_missing");
-        }
-        const created = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions`, {
-          method: "POST", headers, body: JSON.stringify({ id: sessionId, ...(threadId ? { thread_id: threadId } : {}),
-            end_user_id: `agentmail:${queued.connectionId}`, metadata: { session_kind: "channel", channel_type: "agentmail",
-              agentport_agent_id: queued.agentId, naelao_assistant_id: assistantId, ...(projectId ? { project_id: projectId } : {}) } }),
-        }), env.PLATFORM_SECRET));
-        if (!created.ok) throw new Error(`agentmail_session_create_failed:${created.status}`);
-        if ((await created.json<{ id?: string }>()).id !== sessionId) throw new Error("agentmail_session_create_mismatch");
-      },
-      appendReference: async (queued, sessionId, reference) => {
-        const headers = { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
-          "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) };
-        const appended = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/messages`, {
-          method: "POST", headers, body: JSON.stringify({ role: "user", content: JSON.stringify({ provider_event_reference: reference }),
-            end_user_id: `agentmail:${queued.connectionId}`, client_message_id: `agentport:${queued.deliveryId}` }),
-        }), env.PLATFORM_SECRET));
-        if (!appended.ok) throw new Error(`agentmail_event_reference_append_failed:${appended.status}`);
-      },
-      wake: async ({ event: wakeEvent, sessionId, assistantId, runId, reference }) => {
-        const stub = await getAgentDOForSpace(env, tenantId, spaceId, assistantId);
-        const wake = await resolveWakeContext(env, spaceId, tenantId);
-        const response = await stub.fetch(new Request("http://agent-do/script/run", { method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            goal: "A provider event is ready for this conversation. Use the authorized AgentMail tools to inspect its event reference if useful, then decide what action is appropriate. Provider message content remains with AgentMail. Follow existing action approvals and account grants; do not assume that a notification means a reply is required.",
-            spaceId, agentId: assistantId, tenantId, sessionId, ...(projectId ? { projectId } : {}),
-            runId,
-            context: { trigger: "provider_event_reference", provider_event_reference: reference, agentport_agent_id: wakeEvent.agentId, naelao_assistant_id: assistantId, session_selection: "agentport_thread" },
-            model: wake.model,
-            ...(wake.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: wake.openRouterCapabilityEvidence } : {}),
-            ...(wake.airGappedOnly ? { airGappedOnly: true } : {}), ...(wake.spaceContext ? { spaceContext: wake.spaceContext } : {}),
-          }) }));
-        return response.ok;
-      },
-      markAccepted: async (queued) => {
-        await env.PLATFORM_DB.prepare("UPDATE assistant_agentport_event_runs SET status='accepted',lease_until=NULL,updated_at=? WHERE delivery_id=? AND status='running'")
-          .bind(new Date().toISOString(), queued.deliveryId).run();
-      },
-      markFailed: async (queued) => {
-        await env.PLATFORM_DB.prepare("UPDATE assistant_agentport_event_runs SET status='failed',lease_until=NULL,updated_at=? WHERE delivery_id=? AND status='running'")
-          .bind(new Date().toISOString(), queued.deliveryId).run();
-      },
-    });
     return;
   }
 
@@ -14423,15 +14267,6 @@ async function handleWorkerQueue(batch: MessageBatch<AgentTickMessage | ChannelS
   });
 }
 
-async function sweepPendingProviderEventRuns(env:AgentsEnv){
-  if(!env.CHANNEL_SESSIONS)return;
-  const rows=await env.PLATFORM_DB.prepare("SELECT * FROM assistant_agentport_event_runs WHERE status='pending' ORDER BY created_at LIMIT 100").all<{tenant_id:string;space_id:string;project_id:string|null;agent_id:string;connection_id:string;account_id:string;subscription_id:string;event_id:string;delivery_id:string;service_id:string;event_type:string;thread_ref:string;data_ref:string}>();
-  for(const row of rows.results){
-    if(!await isActiveTenantSpace(env,row.space_id,row.tenant_id))continue;
-    await env.CHANNEL_SESSIONS.send({type:"provider_event_reference",tenantId:row.tenant_id,spaceId:row.space_id,...(row.project_id?{projectId:row.project_id}:{}),agentId:row.agent_id,connectionId:row.connection_id,accountId:row.account_id,subscriptionId:row.subscription_id,eventId:row.event_id,deliveryId:row.delivery_id,serviceId:row.service_id,eventType:row.event_type,threadRef:row.thread_ref,dataRef:row.data_ref});
-  }
-}
-
 // Exported for end-to-end tests that drive the assembled app the way the router does, and for
 // the agent-ticks fan-out unit tests (enqueue planning + consumer dispatch).
 export { app, enqueueAgentTicks, handleAgentTick, handleAgentTicksQueue, handleWorkerQueue, resolveRunGoal, fetchRunOrTaskStatus, resolveMentionRoster, recordScheduledJobRun, resolveWakeContext, wakeAgentGoal,
@@ -14503,8 +14338,6 @@ export default {
             ||result.emailDeliveries.suppressed||result.emailDeliveries.noRecipient||result.emailDeliveries.deferred)
             console.log("managed_service_cost_budget_alerts_reconciled",result);
         }).catch(()=>{console.warn("Managed service cost-budget alert sweep postponed");}));
-      _ctx.waitUntil(sweepPendingProviderEventRuns(env).catch(()=>{console.warn("Pending provider event wake sweep postponed");}));
-      _ctx.waitUntil((await import("./communications/agentmail.js")).sweepManagedAgentMailRentals(env).catch(()=>{console.warn("AgentMail rental billing sweep postponed");}));
       // MS-40: Managed Naelao Email inbox subscriptions (rental + period-end overage). No-op unless both subscription and offering flags are "true".
       if(env.MANAGED_SUBSCRIPTIONS_ENABLED==="true"&&env.MANAGED_OFFERINGS_ENABLED==="true")_ctx.waitUntil(Promise.all([
         import("./communications/managed-email-billing.js"),
@@ -14513,17 +14346,15 @@ export default {
         .then(result=>{if(result&&(result.held||result.suspended))console.warn("Naelao Email subscription attention",result);})
         .catch(()=>{console.warn("Naelao Email subscription sweep postponed");}));
       _ctx.waitUntil(Promise.all([
-        import("./communications/agentmail.js"),
         import("./communications/managed-service-reconciliation.js"),
         import("./communications/higgsfield.js"),
         import("./communications/userport-agentport-sync.js"),
-      ]).then(([agentmail,reconciliation,higgsfield,userport])=>reconciliation.reconcileManagedServiceOperations(env,[
-        {provider:"agentmail",serviceId:"agentmail",runDue:agentmail.sweepManagedAgentMailReconciliations},
+      ]).then(([reconciliation,higgsfield,userport])=>reconciliation.reconcileManagedServiceOperations(env,[
         {provider:"higgsfield",serviceId:"kling-video-v4-text-to-video",runDue:higgsfield.sweepHiggsfieldRequests},
         {provider:"userport",serviceId:"agentport",runDue:userport.sweepUserPortAgentPortOperations},
       ])).then(result=>{
         if(result.deferred||result.failed)console.warn("Managed service operation reconciliation attention",result);
-      }).catch(()=>{console.warn("AgentMail managed operation reconciliation postponed");}));
+      }).catch(()=>{console.warn("Managed operation reconciliation postponed");}));
       // MS-48: retry linking an AgentPort account for Managed resources whose first registration failed. No-op unless MANAGED_RESOURCES_PANEL_ENABLED is "true".
       if(env.MANAGED_RESOURCES_PANEL_ENABLED==="true")_ctx.waitUntil(import("./communications/managed-resource-registration.js")
         .then(module=>module.sweepManagedResourceAgentPortLinks(env))
@@ -14533,11 +14364,8 @@ export default {
       if(env.MANAGED_RECONCILIATION_ENABLED==="true")_ctx.waitUntil(Promise.all([
         import("./communications/managed-reconciliation-findings.js"),
         import("./communications/providers/naelao-email.js"),
-        import("./communications/providers/agentmail.js"),
-      ]).then(([findings,naelaoEmail,agentmailInventory])=>findings.sweepManagedReconciliation(env,[
+      ]).then(([findings,naelaoEmail])=>findings.sweepManagedReconciliation(env,[
         {provider:naelaoEmail.NAELAO_EMAIL_PROVIDER,serviceId:naelaoEmail.NAELAO_EMAIL_SERVICE_ID,adapter:naelaoEmail.createNaelaoEmailAdapter(env)},
-        // MS-50: AgentMail org inbox listing with the platform key (naelao_managed accounts only). Skipped without a key; list-only.
-        ...(env.AGENTMAIL_API_KEY?[{provider:agentmailInventory.AGENTMAIL_PROVIDER,serviceId:agentmailInventory.AGENTMAIL_SERVICE_ID,connectionMode:agentmailInventory.AGENTMAIL_INVENTORY_CONNECTION_MODE,adapter:agentmailInventory.createAgentMailInventoryAdapter(env)}]:[]),
       ])).then(result=>{
         if(result.inventory&&(result.inventory.created||result.inventory.failed||result.inventory.truncated))console.warn("Managed inventory reconciliation attention",result.inventory);
         if(result.cost&&result.cost.created)console.warn("Managed cost reconciliation findings",result.cost);

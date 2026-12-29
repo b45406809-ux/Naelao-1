@@ -1070,7 +1070,6 @@
       "staging": {
         "vars": {
           "required": [
-            "AGENTMAIL_SEND_BILLING_ENABLED",
             "AUDIT_SPEND_ENABLED",
             "DYNAMIC_CONTAINER_BASE_PROFILE",
             "DYNAMIC_CONTAINER_MAX_INSTANCES",
@@ -1155,7 +1154,6 @@
       "production": {
         "vars": {
           "required": [
-            "AGENTMAIL_SEND_BILLING_ENABLED",
             "AUDIT_SPEND_ENABLED",
             "DYNAMIC_CONTAINER_BASE_PROFILE",
             "DYNAMIC_CONTAINER_MAX_INSTANCES",

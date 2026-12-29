@@ -21,28 +21,9 @@ export interface SpaceTriggerQueueMessage {
   message: string;
   request_id?: string;
 }
-export interface ProviderEventReferenceQueueMessage {
-  type:"provider_event_reference";
-  tenantId:string;
-  spaceId:string;
-  projectId?:string;
-  agentId:string;
-  connectionId:string;
-  accountId:string;
-  subscriptionId:string;
-  eventId:string;
-  deliveryId:string;
-  serviceId:string;
-  eventType:string;
-  threadRef:string;
-  dataRef:string;
-  request_id?:string;
-}
-
 export type ChannelSessionQueueMessage =
   | SessionQueueMessage
   | SpaceTriggerQueueMessage
-  | ProviderEventReferenceQueueMessage
   | ChannelIngressQueueMessage;
 
 export interface QueueMessageLike {
@@ -114,7 +95,6 @@ export function isChannelSessionQueueMessage(
         : value.spaceId === "platform" && typeof (value.stored as { rawBody?: unknown }).rawBody === "string"
           && typeof (value.stored as { headers?: unknown }).headers === "object");
   }
-  if(value.type==="provider_event_reference")return !["body","content","text","html","attachments","raw"].some(key=>key in value)&&["tenantId","spaceId","agentId","connectionId","accountId","subscriptionId","eventId","deliveryId","serviceId","eventType","threadRef","dataRef"].every(key=>typeof value[key]==="string"&&(value[key] as string).length>0&&(value[key] as string).length<=1024)&&(value.projectId===undefined||(typeof value.projectId==="string"&&value.projectId.length<=160));
   return false;
 }
 

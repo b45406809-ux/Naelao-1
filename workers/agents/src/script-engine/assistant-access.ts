@@ -47,8 +47,6 @@ export type AssistantEffectiveRole = "owner" | "editor" | "viewer";
 export const READ_SAFE_PREBUILT_OPS: ReadonlySet<string> = new Set([
   "runtime.list", "runtime.find", "environment.list",
   "mail.identity", "mail.inbox", "mail.read",
-  // The same for the assistant's AgentMail mailbox: these asked for a click on every look at the inbox.
-  "agentmail.inbox", "agentmail.search", "agentmail.threads", "agentmail.read", "agentmail.attachment",
   "phone.status", "phone.inbox", "phone.read", "phone.actions",
   "skill.demo.list", "skill.demo.read",
   // r2-workspace (bare op names)

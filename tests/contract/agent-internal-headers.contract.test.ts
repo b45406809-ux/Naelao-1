@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mintInternalToken } from "@naelao/http";
 import agentportWorker from "../../workers/agentport/src/index.js";
 import { app as agentsApp } from "../../workers/agents/src/index.js";
-import { agentPortCaller } from "../../workers/agents/src/communications/execution-pipeline.js";
+import { agentPort } from "../../workers/agents/src/communications/telnyx-agentport.js";
 import { read, sourceFiles } from "./helpers/repo";
 
 // Slice 1 (internal-hmac.contract.test.ts) covered the signed string and the router/spaces `x-naelao-*` spelling.
@@ -91,13 +91,13 @@ describe("verifiers: the header spelling a verifier reads matches the family its
 });
 
 describe("real producer -> real verifier across the agents/agentport boundary", () => {
-  it("agentPortCaller's headers pass the agentport worker's HMAC gate; the x-naelao spelling of the same token does not", async () => {
+  it("the agents worker's AgentPort call headers pass the agentport worker's HMAC gate; the x-naelao spelling of the same token does not", async () => {
     let captured: Request | undefined;
     const env = {
       PLATFORM_SECRET: SECRET,
       AGENTPORT_WORKER: { fetch: async (request: Request) => { captured = request; return Response.json({ ok: true }); } },
     };
-    await agentPortCaller(env as never, "tenant-1")("/services", "POST", { bogus: true });
+    await agentPort(env as never, "tenant-1", "/services", "POST", { bogus: true });
     expect(captured).toBeDefined();
     expect(captured?.headers.get("x-agentport-tenant-id")).toBe("tenant-1");
     expect(captured?.headers.get("x-agentport-internal-token")).toMatch(/^t=\d+,n=[^,]+,v2=[0-9a-f]{64}$/);

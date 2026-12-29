@@ -6,7 +6,7 @@ import { handleChannelSessionQueue } from "./session-queue.js";
 // D12.M1.2: a customer's message gets 10 retries; other work on the same queue is not run more often than before.
 describe("channel queue retries", () => {
   const ingress = { type: "channel_ingress", channel: "slack", spaceId: "platform", stored: { headers: {}, rawBody: "{}" } };
-  const other = { type: "provider_event_reference", tenantId: "t", spaceId: "s", agentId: "a", connectionId: "c", accountId: "x", subscriptionId: "u", eventId: "e", deliveryId: "d", serviceId: "v", eventType: "y", threadRef: "r", dataRef: "f" };
+  const other = { type: "space_trigger", spaceId: "s", projectId: "p", tenantId: "t", message: "go" };
   const run = async (body: object, attempts: number) => {
     const process = vi.fn(async () => { throw new Error("down"); });
     const retry = vi.fn();
