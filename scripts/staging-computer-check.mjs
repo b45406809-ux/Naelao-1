@@ -97,11 +97,13 @@ try {
       console.log(`run ${state.status}${state.status === "failed" ? ` (${JSON.stringify(state.error ?? state.error_code ?? state.failure_reason ?? state.result ?? null).slice(0, 300)})` : ""}; bot said: ${reply.slice(0, Number(process.env.SAID ?? 500))}`);
       return reply;
     };
-    await ask(`Run the command \`sleep 90; echo W6-JOB-DONE\` on my connected computer ${name}, as a long job. Just start it and tell me it started.`);
+    // The job prints a token backwards: the bot can only say that by reading the job's output, not by quoting the command.
+    const token = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+    await writeFile(join(dir, "w6-token"), `${token}\n`);
+    await ask(`Run the command \`sleep 90; rev ${join(dir, "w6-token")}\` on my connected computer ${name}, as a long job. Just start it and tell me it started. Do not read the file yourself.`);
     await wait(100_000);
-    const answer = await ask("Check that job now and tell me exactly what it printed.");
-    // The command itself contains the marker, so look for it as the job's output, not as a quoted command.
-    if (!answer.replace(/echo W6-JOB-DONE/g, "").includes("W6-JOB-DONE")) throw new Error("the bot did not report the job's output");
+    const answer = await ask("Check that job now and tell me exactly what it printed. Do not run anything else.");
+    if (!answer.includes([...token].reverse().join(""))) throw new Error("the bot did not report the job's output");
     console.log("long job: started by the bot and its output read in a later turn");
   }
   await call("POST", `/v1/spaces/${space}/tunnels/${machine.machineId}/revoke`, {});

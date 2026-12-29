@@ -29,6 +29,12 @@ staging bot job still does not complete: one run hit the test project's spend ca
 answer, one failed with `questionnaire_unavailable`. Next: find why a question cannot be opened on an API-driven run
 and re-run `scripts/staging-computer-check.mjs --job`. Cheaper direct-test model recorded in CLAUDE.md; OpenRouter
 input/output logging is on for the workspace (owner) — turn it off before real users' chats use that key.
+**W6 checkpoint 2026-12-29 09:40 UTC (long job).** Fixed: a named connected computer is used when the model sends
+`mode: managed` (`2d674fe56`). The job check now proves the output (the job prints a random token backwards); it used to
+pass on a quoted marker. After the fix the bot started the job on staging once (six approvals, one failed first plan:
+"JSON that isn't one of the five actions"). Not passed: reading the output in a later turn (one run cut off by a short
+time limit, the next failed on turn one with "Network connection lost."). Next: find that error in Worker logs, then rerun.
+
 **W6 checkpoint 2026-12-29 (Turnstile, free model).** Passed: a helper of a run on an unlisted, admitted model keeps
 the platform payer (`1ecf68398`, unit test; not yet seen live); website-chat Turnstile (`68659382a`, full suite, staging
 keys synced, refusal and check box seen). Free models: `z-ai/glm-5.3:free` is 4-bit only, so routing refuses it;
