@@ -124,6 +124,14 @@ W5 closed 2026-12-28: 30/30 W5 leaves closed; D09.8.15 moved to W6 by the owner.
 `mail-staging.naelao.com` (test inbox `digest@`, synthetic). Open findings, not leaves: all bots in a Space share one
 routine run slot. Fixed 2026-12-28 (568bebd00): a chat message refused by a plan limit now gets a saved usage-limit reply; checked on staging.
 
+2026-12-29 W6 checkpoint: B8 58.4% (target 60%), B15-B17 in target (`docs/quality/d13-bench.md`), B14 left. Fixed and
+deployed to staging from the owner's tests: widget bot check, provider redirect, AgentMail reads. Discord commands set up.
+Staging org 0e3090cf has `allow_quota_overage=1` (owner asked for more, 2026-12-29): set back to 0 when testing ends.
+Remove the staging Worker `naelao-widget-test` after the owner's widget test.
+Ruling (owner, 2026-12-29): a bot's own address is Cloudflare mail (`mail.*`), AgentMail only when the person connects it.
+Blocked: turn it on — a domain with a catch-all to `naelao-agents-staging` (Cloudflare has none for a subdomain);
+resume when the owner picks naelao.com or a spare domain, then set EMAIL_INGRESS_DOMAIN and EMAIL_SENDING_DOMAIN in deploy.yml.
+
 W5 update 2026-12-28 (owner): D09.8.15 moves to W6 with calling; D20.8.4 closed; D18.8.7 code is done and waits for
 a real delivery. Resume condition: the owner adds `mail-staging.naelao.com` with a `digest@` rule to the Worker
 `naelao-email-staging`; then turn Naelao mail on for staging, create that inbox, verify a synthetic member with it,
