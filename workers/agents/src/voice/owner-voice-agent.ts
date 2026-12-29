@@ -412,14 +412,15 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
       signal: AbortSignal;
     }
   ): Promise<string | AsyncIterable<string>> {
-    return spokenStream(this.answerTurn(transcript, context));
+    return spokenStream((partial) => this.answerTurn(transcript, context, partial), transcript);
   }
   private async answerTurn(
     transcript: string,
     context: {
       connection: Parameters<Agent<AgentsEnv>["onConnect"]>[0];
       signal: AbortSignal;
-    }
+    },
+    partial?: (answer: string) => void
   ): Promise<string> {
     this.watcher?.abort();
     const ticket = context.connection.state as OwnerVoiceTicket | null;
@@ -449,7 +450,7 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
       .bind(Date.now()+900000,ticket.tenantId,ticket.spaceId,ticket.projectId??"",ticket.userId,context.connection.id).run();
     let reply: string;
     try {
-      reply = await this.turns.turn(ticket, transcript, context.signal);
+      reply = await this.turns.turn(ticket, transcript, context.signal, partial);
     } catch (error) {
       if (context.signal.aborted) throw error;
       reply =

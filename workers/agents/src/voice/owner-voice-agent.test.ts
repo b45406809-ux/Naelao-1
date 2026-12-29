@@ -48,7 +48,7 @@ describe("live voice planner permission checks", () => {
   it("uses the same scoped planner session", async () => {
     const f = setup();
     expect(await f.agent.onTurn("Work", f.context as never)).toBe("Done");
-    expect(f.turn).toHaveBeenCalledWith(ticket, "Work", f.context.signal);
+    expect(f.turn).toHaveBeenCalledWith(ticket, "Work", f.context.signal, expect.any(Function));
     expect(f.allowed).toHaveBeenCalledTimes(2);
   });
   it("blocks a revoked call before starting a planner task", async () => {
