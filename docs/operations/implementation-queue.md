@@ -10,6 +10,13 @@ crosses 75% and is cleared, checking that the model saves useful notes and conti
 Ruling: the record goes to the private output store, not the Project's files — planners, viewers and guests may not
 write files, and a file write publishes a commit and can wake other bots — cost if wrong: the person cannot see it.
 
+**Resume here (2026-12-29, after 6995620fe).** Next, in order: (1) approving a delegated worker's own gated action
+resumes nothing (`approval_resume_target_missing`; the owner hit it five times on staging) — see
+`NaelaoAgentDO.resumeApprovedRun`; (2) rerun B14 with short questions and read the `voice timing:` log lines
+(D13.8.9); (3) the remaining W6 gaps: D11.8.14 (84% vs 90%), D12.8.7/8, D13.8.7 default. Owner checks open: voice call
+in a Project chat, widget test, Discord `/ask`, Gmail retry, B8 spot check. Cleanup later: set
+`orgs.allow_quota_overage=0` for the owner's staging org; remove the `naelao-widget-test` Worker.
+
 **AgentMail removed 2026-12-29** (owner: "we don't need it anymore"). Gone: its mailbox client, webhook and AgentPort
 event routes, background sweeps and the queue wake they fed, the bot's `agentmail.*` tools, the settings screens and
 config. The exact-payload send approval (MS-45) had no other user and went with it. Staging held no AgentMail accounts.
