@@ -83,7 +83,9 @@ try {
         for (const one of waiting) {
           await call("PUT", `/v1/spaces/${space}/sessions/inbox/approvals/${one.id}/approve`);
           approved.add(one.id);
-          console.log(`approved: ${String(one.action ?? one.title ?? one.description ?? one.id).slice(0, 160)}`);
+          console.log(`approved: ${String(one.action_name ?? one.action ?? one.title ?? one.id).slice(0, 80)} ${JSON.stringify(one.params ?? one.payload ?? {}).slice(0, 300)}`);
+          // Each approval is another paid model turn; a bot that keeps asking is stuck, so stop and report.
+          if (approved.size > 6) throw new Error("the bot asked for more than 6 approvals for one job");
         }
         state = await call("GET", `/v1/spaces/${space}/sessions/${chat}/agent/runs/${id}`);
       }

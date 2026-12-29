@@ -29,6 +29,14 @@ staging bot job still does not complete: one run hit the test project's spend ca
 answer, one failed with `questionnaire_unavailable`. Next: find why a question cannot be opened on an API-driven run
 and re-run `scripts/staging-computer-check.mjs --job`. Cheaper direct-test model recorded in CLAUDE.md; OpenRouter
 input/output logging is on for the workspace (owner) — turn it off before real users' chats use that key.
+W6 checkpoint 2026-12-29 01:50 UTC: done today D11.8.11 (one Composio client), D16.8.7 (queue push, B21).
+Staging bot job (D16.8.4) still not verified; live runs stopped (about 3M test tokens used on the staging org,
+the owner's OpenRouter top-up is likely near spent). Next when there is budget: run
+`staging-computer-check.mjs --job` once; it now stops after 6 approvals and prints what each one asked.
+Still partial: D11.8.12 (needs a connected app), D11.8.14 and D12.8.14 and D13.8.9 (spend), D12b.8.5
+(AgentMail adapter and a caller), D13.8.5 (stream planner tokens), D12.8.10 (sharding, target already met),
+D16.8.9 (B18, B19), D09.8.15 (calling provider).
+
 W6 update 2026-12-29 (later): fixed the connector dropping "bash" on connect and questions being approvable.
 Open from the bot job runs, not yet investigated: a run told to finish by System One can end with no answer
 (loop.ts, `systemOneFinalStep`); a new account's project cap (100 credits/day) refused a helper after one job's
