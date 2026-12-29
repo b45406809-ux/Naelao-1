@@ -176,7 +176,7 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
           {engine.chatSessionId && <ContextStrip spaceId={spaceId} session={session} sessionId={engine.chatSessionId} model={engine.model.selected} turn={engine.messages.length} />}
           {!shared && !engine.temporary && <Remembered spaceId={spaceId} session={session} running={engine.isLoading} />}
           {engine.queued.length > 0 && <span className="n-status">{engine.queued.length === 1 ? "1 message goes" : `${engine.queued.length} messages go`} out when {lead.name} is done.<button type="button" className="n-link" onClick={() => engine.setQueued([])}>Clear</button></span>}
-          {engine.uploadNotice && <span className="n-status" role="status">{engine.uploadNotice}<button type="button" className="n-link" onClick={() => engine.setUploadNotice(null)}>OK</button></span>}
+          {engine.uploadNotice && <span className="n-status" role="status"><span>{engine.uploadNotice}</span><button type="button" className="n-link" onClick={() => engine.setUploadNotice(null)}>OK</button></span>}
           {engine.backgroundNotice && <span className="n-status">{engine.backgroundNotice}</span>}
           <Composer engine={engine} spaceId={spaceId} session={session} projectId={projectId} placeholder={placeholder} mentions={mentions}
             menu={[!shared && messages.length === 0 && { label: engine.temporary ? "Remember this chat" : "Don't remember this chat", icon: "memory", onSelect: () => engine.setTemporary(!engine.temporary) }, ...menu]} />

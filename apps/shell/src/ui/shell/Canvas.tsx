@@ -41,8 +41,8 @@ export function useCanvas(key: string, home: "space" | "bot" | "project", start:
     set({ panels: saved.panels.map((item) => item === a ? b as PanelId : item === b ? a as PanelId : item) });
   };
   return { ...saved, home, set, toggle, swap, 
-    // Asking for a panel that is already here as a small card moves it to the main place, where all of it shows.
-    open: (id: PanelId) => { if (!saved.panels.includes(id)) toggle(id); else if (saved.panels[0] !== id) swap(saved.panels[0]!, id); }, reset: () => update({ canvas: undefined }) };
+    // Asking for a panel puts it in the main place, where all of it shows. What was there moves down.
+    open: (id: PanelId) => { if (saved.panels[0] !== id) set({ panels: [id, ...saved.panels.filter((item) => item !== id)].slice(0, MAX_PANELS) }); }, reset: () => update({ canvas: undefined }) };
 }
 
 export function CanvasControls({ canvas }: { canvas: CanvasState }) {
