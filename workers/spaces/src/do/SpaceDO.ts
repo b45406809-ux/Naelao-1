@@ -17657,15 +17657,16 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   private async handleDocumentNodeLease(projectId: string, nodeId: string, url: URL, request: Request): Promise<Response> {
     const viewerId = url.searchParams.get("viewer_id") ?? "";
     const spaceId = url.searchParams.get("space_id") ?? "";
-    if (!viewerId || !/^[A-Za-z0-9._:-]{1,128}$/.test(nodeId)) return Response.json({ error_code: "bad_request" }, { status: 400 });
-    const project = queryOne<{ tenant_id: string; space_id: string }>(this.ctx.storage.sql as never,
-      "SELECT tenant_id, space_id FROM projects WHERE id = ? AND space_id = ?", projectId, spaceId);
+    // The router-verified tenant: this Space's own database holds no tenant column.
+    const tenantId = url.searchParams.get("tenant_id") ?? "";
+    if (!viewerId || !tenantId || !/^[A-Za-z0-9._:-]{1,128}$/.test(nodeId)) return Response.json({ error_code: "bad_request" }, { status: 400 });
+    const project = queryOne<{ space_id: string }>(this.ctx.storage.sql as never,
+      "SELECT space_id FROM projects WHERE id = ? AND space_id = ?", projectId, spaceId);
     if (!project) return Response.json({ error_code: "not_found", message: "Project not found" }, { status: 404 });
     if (!this.env.AGENTS_WORKER) return Response.json({ error_code: "unavailable", message: "Node lease coordinator is unavailable" }, { status: 503 });
     const body = await request.json<{ operation?: string }>().catch(() => ({} as { operation?: string }));
     const operation = body.operation;
     if (!operation || !["claim", "renew", "release", "status"].includes(operation)) return Response.json({ error_code: "bad_request", message: "A supported lease operation is required" }, { status: 400 });
-    const tenantId = project.tenant_id;
     const response = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(`http://agents-worker/internal/document-node-lease/${operation}`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },

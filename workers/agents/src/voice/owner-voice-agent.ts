@@ -57,8 +57,9 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
   private async *streamSpeech(text: string, signal?: AbortSignal): AsyncGenerator<ArrayBuffer> {
     await this.mayStillSpeak();
     let first = true;
+    const asked = Date.now();
     for await (const chunk of this.speech().synthesizeStream(text, signal)) {
-      if (first) { await this.mayStillSpeak(); first = false; }
+      if (first) { await this.mayStillSpeak(); first = false; console.log(`voice timing: speech_first_audio_ms=${Date.now() - asked} chars=${text.length}`); }
       else if (!this.activeTicket) throw new Error("voice_access_revoked");
       yield chunk;
     }
@@ -449,8 +450,15 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
     await this.env.PLATFORM_DB.prepare("UPDATE assistant_active_voice_endpoints SET expires_at=? WHERE tenant_id=? AND space_id=? AND project_key=? AND user_id=? AND connection_id=?")
       .bind(Date.now()+900000,ticket.tenantId,ticket.spaceId,ticket.projectId??"",ticket.userId,context.connection.id).run();
     let reply: string;
+    const asked = Date.now();
+    let written = false;
+    const heard = partial && ((answer: string) => {
+      if (!written) { written = true; console.log(`voice timing: planner_first_text_ms=${Date.now() - asked}`); }
+      partial(answer);
+    });
     try {
-      reply = await this.turns.turn(ticket, transcript, context.signal, partial);
+      reply = await this.turns.turn(ticket, transcript, context.signal, heard);
+      console.log(`voice timing: planner_reply_ms=${Date.now() - asked}`);
     } catch (error) {
       if (context.signal.aborted) throw error;
       reply =

@@ -87,8 +87,10 @@ export class OpenRouterLiveTranscriber implements Transcriber {
       const payload = base64(wav(pcm));
       const controller = new AbortController(); requests.add(controller);
       const deadline = setTimeout(() => controller.abort(), 20_000);
+      const sent = Date.now();
       try {
         const text = await this.options.provider.transcribe({ requestId: this.options.requestId(), data: payload, format: "wav", signal: controller.signal });
+        console.log(`voice timing: recognition_ms=${Date.now() - sent} audio_bytes=${size}`);
         if (!closed && text.trim()) sessionOptions.onUtterance?.(text.slice(0, 2_000));
       } catch (error) {
         // The caller only hears that recognition dropped; the operator needs the refusal itself.

@@ -33,7 +33,15 @@ export async function callAssistantCommunication(
     throw new Error(String(result.error_code ?? "assistant_mail_unavailable"));
   return result;
 }
-const callAgentMail = (ctx:PrebuiltOpContext,operation:string,args:Record<string,unknown>) => callAssistantCommunication(ctx,"agentmail-operation",{operation,args});
+const callAgentMail = async (ctx:PrebuiltOpContext,operation:string,args:Record<string,unknown>) => {
+  try { return await callAssistantCommunication(ctx,"agentmail-operation",{operation,args}); }
+  catch (error) {
+    // Say what works instead, or the model keeps retrying a mailbox nobody connected.
+    if (error instanceof Error && error.message === "agentmail_account_not_connected")
+      throw new Error("agentmail_account_not_connected: AgentMail is not connected. This assistant already has its own address: use mail.identity, mail.inbox, mail.read, mail.draft and mail.send.");
+    throw error;
+  }
+};
 export const assistantMail: PrebuiltScript = {
   name: "assistant-mail",
   domain: "comms",
