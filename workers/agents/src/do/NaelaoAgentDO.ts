@@ -12122,9 +12122,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       .toArray() as unknown as Array<Record<string, string | null>>;
     const row = rows[0];
     if (!row) {
-      // Known gap: approving a worker's own gated action can land on a DO that never saved the
-      // suspension (the target is the planner/session DO, not the worker's). Make it observable.
-      console.error(JSON.stringify({ event: "approval_resume_target_missing", approvalId, reason: "no suspended run for this approval" }));
+      // Usual case: the answer came while the run still held its inline wait, so it took the decision itself and
+      // no checkpoint was written. The approve route already expires a request whose run is really gone.
+      console.log(JSON.stringify({ event: "approval_resume_no_checkpoint", approvalId }));
       return Response.json({ resumed: false, reason: "no suspended run for this approval" });
     }
 
