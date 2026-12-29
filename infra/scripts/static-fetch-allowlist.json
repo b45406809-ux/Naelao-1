@@ -55,6 +55,11 @@
       "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"
     },
     {
+      "path": "workers/agents/src/voice/platform-audio-key.ts",
+      "maxCalls": 1,
+      "reason": "Host adapter for voice calls on Naelao's key: the URL must start with https://openrouter.ai/api/v1/ and redirects are not followed. guardedFetch connects by socket, which cannot reach OpenRouter."
+    },
+    {
       "path": "workers/agents/src/communications/agentmail.ts",
       "maxCalls": 2,
       "reason": "D14-06 baseline: dynamic fetch predates the rule; shrink as callers move to guardedFetch (D14-03)"

@@ -53,6 +53,17 @@ describe("durable voice task continuity", () => {
       project_id: "p",
     });
   });
+  it("passes the answer on while the task is still writing it, and waits past the short limit meanwhile", async () => {
+    const words = Array.from({ length: 13 }, (_, i) => `Part ${i}.`);
+    const f = fixture([
+      Response.json({ run_id: "task-1" }, { status: 202 }),
+      ...words.map((_, i) => Response.json({ status: "running", partial_answer: words.slice(0, i + 1).join(" ") })),
+      Response.json({ status: "completed", final_answer: words.join(" ") }),
+    ]);
+    const heard: string[] = [];
+    expect(await f.turns.turn(ticket, "Tell me", undefined, (answer) => heard.push(answer))).toBe(words.join(" "));
+    expect(heard).toHaveLength(13);
+  }, 20_000);
   it("holds unknown dispatch outcomes instead of duplicating an action", async () => {
     const f = fixture([]);
     await expect(f.turns.turn(ticket, "Send it")).rejects.toThrow("offline");

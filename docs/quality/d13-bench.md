@@ -39,3 +39,14 @@ Comparison: Vapi charges $0.05 a minute before model, voice and line; Retell abo
 <https://telnyx.com/pricing/voice-api.md>, <https://zeeg.me/en/blog/post/vapi-ai-pricing>,
 <https://www.cloudtalk.io/blog/retell-ai-pricing/> (read through search summaries; the Vapi and Retell figures are
 third-party). The audio-token count per second is an assumption; no real call was billed.
+
+## B14 owner voice latency (2026-12-29): blocked, not measured
+
+`scripts/qa/voice-latency-bench.mjs` against staging found three faults before any timing:
+
+- the web voice socket returned 404 at the router (fixed, `3e676b256`);
+- a Space with no `openrouter.ai` egress grant refused recognition (fixed, `4c5cb7e42`);
+- a call needs the Space's own OpenRouter key (`llm_byok_active::openrouter`); without one it starts and then says
+  "Speech recognition connection was lost". No staging Space has such a key.
+
+Owner decision (2026-12-29): a Space without its own key uses Naelao's key, within plan limits (`voice/platform-audio-key.ts`). No provider call was made up to here, so no spend.

@@ -1,0 +1,31 @@
+{
+  "slug": "microsoft-scout-downloads-cleanup",
+  "title": "Microsoft Scout clears 4.4 GB of old installers and saves a video transcript",
+  "category": "Personal",
+  "added": "2026-12-29",
+  "seq": 2,
+  "agent": "Microsoft Scout",
+  "summary": "A Power Platform trainer had Microsoft Scout find and clear out 31 leftover installer files on his PC, freeing 4.4 GB, after he approved each sensitive step. When a login wall stopped it getting a YouTube transcript, it installed an open-source tool and wrote a Python script until the transcript was saved.",
+  "who": "Shane Young of PowerApps911, testing Microsoft's new desktop agent on his own Windows 11 machine.",
+  "steps": [
+    "Scan the Downloads folder for setup files that were no longer needed.",
+    "Ask permission before running PowerShell to delete them.",
+    "Try to fetch a YouTube transcript in the browser and hit a sign-in block.",
+    "Install an open-source tool, write and run a small Python script, and keep trying until the transcript is saved to a work folder."
+  ],
+  "result": "31 installer files cleared and 4.4 GB freed, as the author reports. The transcript was saved, though he doesn't say how many tries it took.",
+  "tools": [
+    "Microsoft Scout",
+    "PowerShell",
+    "Python",
+    "an open-source transcript tool"
+  ],
+  "prompt": "Look through my Downloads folder for installer files (.exe, .msi, .dmg) I probably don't need any more. List each with its size and the total, and wait for my OK before deleting anything. Then get the transcript of [video link] and save it as a text file in [folder], telling me about any tool you install.",
+  "watch_out": "Scout needs a GitHub Copilot Business or Enterprise account, Windows 11 and admin setup, and it uses up credits. It won't handle passwords, and letting an agent install tools on your PC is worth approving step by step.",
+  "source": {
+    "name": "Shane Young, \"Microsoft Scout explained\"",
+    "platform": "PowerApps911",
+    "date": "2026-06-04",
+    "url": "https://www.powerapps911.com/post/microsoft-scout-explained-what-microsoft-s-first-autopilot-agent-is-and-what-it-can-do"
+  }
+}

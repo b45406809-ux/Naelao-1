@@ -130,6 +130,8 @@ Staging org 0e3090cf has `allow_quota_overage=1` (owner asked for more, 2026-12-
 Remove the staging Worker `naelao-widget-test` after the owner's widget test.
 Ruling (owner, 2026-12-29): a bot's own address is Cloudflare mail (`mail.*`), AgentMail only when the person connects it.
 Ruling (owner, 2026-12-29): `naelao.com` with forwarding. Staging sets EMAIL_INGRESS_DOMAIN and EMAIL_SENDING_DOMAIN
+Ruling: voice calls failed for every Space without an `openrouter.ai` egress grant (B14 trial, 2026-12-29). The host audio adapter now passes the Space allowlist for its two fixed OpenRouter URLs, as text chat already does; air-gapped Spaces stay blocked — the allowlist governs where agents and scripts send data — cost if wrong: an owner who meant the allowlist to block speech providers must turn voice off instead.
+Ruling (owner, 2026-12-29): owner web voice calls run on Naelao's key, within plan limits, when the Space has no OpenRouter key of its own (`voice/platform-audio-key.ts`). Telephone calls still need the Space's key.
 to it; the agents worker passes mail for addresses Naelao never issued to the `MAIL_FORWARD_TO` secret. The owner then
 points the zone's catch-all at `naelao-agents-staging`. Risk accepted: their mail depends on the staging Worker.
 

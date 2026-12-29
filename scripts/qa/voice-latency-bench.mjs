@@ -36,13 +36,15 @@ await sleep(45_000);
 const space = (await call("GET", `/v1/spaces/${PRODUCT}/my-spaces`)).data[0];
 const spaceId = space.id ?? space.space_id;
 
+const voice = await call("GET", `/v1/spaces/${spaceId}/assistant-voice`);
+await call("PATCH", `/v1/spaces/${spaceId}/assistant-voice`, { preferences: { enabled: true }, revision: voice.revision ?? 0 });
 const results = [];
 let next = 0;
 for (let c = 0; c < Number(calls); c++) {
   try {
     const sessionId = (await call("POST", `/v1/spaces/${spaceId}/sessions`, { metadata: { title: `Voice check ${c}` } })).id;
     const ticket = await call("POST", `/v1/spaces/${spaceId}/sessions/${sessionId}/voice-ticket`, {});
-    const socket = new WebSocket(`${API.replace("https", "wss")}/agents/owner_voice_agent/${ticket.name}?ticket=${encodeURIComponent(ticket.ticket)}`);
+    const socket = new WebSocket(`${API.replace("https", "wss")}/agents/owner-voice-agent/${ticket.name}?ticket=${encodeURIComponent(ticket.ticket)}`);
     socket.binaryType = "arraybuffer";
     let firstAudio = null, lastAudio = 0, status = "", errors = [], heard = "";
     socket.addEventListener("message", (event) => {

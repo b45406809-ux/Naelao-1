@@ -75,7 +75,7 @@ export class DurableVoiceTurns {
     this.completionReady = false;
     const pending = await this.journal.get<Pending>("voice:pending");
     if (pending?.state === "running") {
-      const reply = await this.turn(ticket, pending.text, signal, true);
+      const reply = await this.turn(ticket, pending.text, signal, undefined, true);
       this.completionReady =
         (await this.journal.get<Pending>("voice:pending"))?.state === "done";
       return reply;
@@ -91,6 +91,7 @@ export class DurableVoiceTurns {
     ticket: OwnerVoiceTicket,
     transcript: string,
     signal?: AbortSignal,
+    onPartial?: (answer: string) => void,
     resumeOnly = false
   ): Promise<string> {
     const text = transcript.trim();
@@ -111,7 +112,8 @@ export class DurableVoiceTurns {
       return this.auxiliary().turn(
         ticket,
         `Background task ${current.runId} continues. Answer this authenticated follow-up or steer its existing workers; do not restart that task.\n\n${text}`,
-        signal
+        signal,
+        onPartial
       );
     if (this.busy) return "Your previous request is still being processed.";
     this.busy = true;
@@ -188,11 +190,14 @@ export class DurableVoiceTurns {
       }
       // Bound each spoken turn. Slow work continues in the existing durable task while the
       // caller can ask for progress/reconnect to the same voice session.
-      for (let n = 0; n < 12; n++) {
+      // Time spent while the answer is still being written does not count: the caller is hearing it.
+      let heard = 0;
+      for (let n = 0, polls = 0; n < 12 && polls < 120; n++, polls++) {
         if (signal?.aborted) throw new Error("voice_turn_cancelled");
         let run: {
           status?: string;
           final_answer?: string;
+          partial_answer?: string;
           pending_approval?: unknown;
           pending_question?: unknown;
         };
@@ -255,6 +260,11 @@ export class DurableVoiceTurns {
             await this.journal.put("voice:pending", pending);
           }
           return "I need your input or approval. Use the authenticated approval card in Naelao or your verified messaging channel; I can keep this call open.";
+        }
+        if (run.status === "running" && (run.partial_answer?.length ?? 0) > heard) {
+          heard = run.partial_answer!.length;
+          n = 0;
+          onPartial?.(run.partial_answer!);
         }
         if (run.status === "completed" || run.status === "failed") {
           const reply =

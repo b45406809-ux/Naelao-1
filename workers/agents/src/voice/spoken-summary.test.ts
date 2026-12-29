@@ -35,4 +35,25 @@ describe("spoken form of an answer (D13.M3.1)", () => {
     expect(await parts).toEqual(["Let me check that. ", "You are free."]);
     vi.useRealTimers();
   });
+  it("says each finished sentence while the answer is still being written, then only what is left", async () => {
+    let write!: (answer: string) => void, end!: (reply: string) => void;
+    const stream = spokenStream((partial) => { write = partial; return new Promise<string>((resolve) => { end = resolve; }); }) as Promise<AsyncIterable<string>>;
+    write("You have **two** meetings. The first");
+    const heard = (await stream)[Symbol.asyncIterator]();
+    expect((await heard.next()).value).toBe("You have two meetings. ");
+    write("You have **two** meetings. The first is at noon. The sec");
+    expect((await heard.next()).value).toBe("The first is at noon. ");
+    end("You have two meetings. The first is at noon. The second is at four.");
+    expect((await heard.next()).value).toBe("The second is at four.");
+    expect((await heard.next()).done).toBe(true);
+  });
+  it("says the whole final answer when it differs from what was being written", async () => {
+    let write!: (answer: string) => void, end!: (reply: string) => void;
+    const stream = spokenStream((partial) => { write = partial; return new Promise<string>((resolve) => { end = resolve; }); }) as Promise<AsyncIterable<string>>;
+    write("Sending it now. ");
+    const heard = (await stream)[Symbol.asyncIterator]();
+    await heard.next();
+    end("The task stopped with an error.");
+    expect((await heard.next()).value).toBe("The task stopped with an error.");
+  });
 });
