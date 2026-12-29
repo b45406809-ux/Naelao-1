@@ -69,6 +69,8 @@ try {
     // Running commands on an outside computer needs the project's highest execution level, set as its owner would.
     const projects = (await call("GET", `/v1/spaces/${space}/projects`)).data ?? [];
     for (const project of projects) await call("PATCH", `/v1/spaces/${space}/projects/${project.id}`, { execution_ceiling: 6, daily_spend_cap_credits: 0 });
+    // MODEL=openrouter/...:free runs the bot on another model (the account's plan has to allow it).
+    if (process.env.MODEL) console.log(`model ${JSON.stringify(await call("PATCH", `/v1/spaces/${space}/model-config`, { model: process.env.MODEL })).slice(0, 200)}`);
     const ask = async (goal) => {
       await call("POST", `/v1/spaces/${space}/sessions/${chat}/messages`, { role: "user", content: goal, client_message_id: crypto.randomUUID() });
       const run = await call("POST", `/v1/spaces/${space}/sessions/${chat}/agent/run`, { session_id: chat, goal });
