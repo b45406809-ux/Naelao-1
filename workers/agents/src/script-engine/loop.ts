@@ -573,6 +573,8 @@ export interface Reasoner {
      * the user as a failure of work that actually happened.
      */
     finalStep?: boolean;
+    /** The closing call after a run stopped without an answer: tools are declared but must not be called. */
+    answerOnly?: boolean;
     /** Set after a capability-isolated worker has completed successfully. The next decision is
      * terminal: the planner may summarize the receipt, but it must not issue a second command. */
     workerCompletion?: boolean;
@@ -2169,6 +2171,7 @@ export async function runScriptLoop(
             priorSteps: closing.recent,
             ...(closing.digest.length > 0 ? { earlierSteps: closing.digest } : {}),
             finalStep: true,
+            answerOnly: true,
             ...(workerDelegationCompleted ? { workerCompletion: true } : {}),
             ...(deltaReporter(opts) ? { onDelta: deltaReporter(opts)! } : {}),
           });

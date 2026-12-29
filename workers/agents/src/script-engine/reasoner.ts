@@ -1574,7 +1574,7 @@ export class GatewayReasoner implements Reasoner {
         }
         const localResult = await this.deps.localCompletion({
           model: query.model.slice("local/".length), messages: [{ role: "system", content: query.system }, ...query.messages],
-          tools, tool_choice: "auto", max_tokens: query.max_tokens, stream: false,
+          tools, tool_choice: input.answerOnly ? "none" : "auto", max_tokens: query.max_tokens, stream: false,
         });
         resp = Response.json(localResult);
       } else resp = await this.gatedFetch(query.model, query.max_tokens, url, {
@@ -1584,7 +1584,8 @@ export class GatewayReasoner implements Reasoner {
           ctx: { ...this.deps.ctx, model: query.model, skipCache: true, sessionId: sessionUser },
           query: { ...query, model: openRouterModelId(query.model) },
           tools,
-          toolChoice: "auto",
+          // A model offered actions here tends to pick one again, and the run then ends with no answer.
+          toolChoice: input.answerOnly ? "none" : "auto",
           providerRouting: this.deps.providerRouting ?? openRouterChatRouting(),
           ...(this.deps.reasoning ? { reasoning: this.deps.reasoning } : {}),
           ...(compatibilityRetries ? { compatibilityMode: "minimal" as const } : {}),

@@ -225,7 +225,7 @@ export function buildUniversalBody(opts: {
    *  instead of prose we have to regex. */
   tools?: ToolSpec[];
   /** `auto` lets the model answer normally when no terminal action is required. */
-  toolChoice?: "required" | "auto";
+  toolChoice?: "required" | "auto" | "none";
   /** Set only for a model whose MODEL_CAPABILITIES entry supports it; absent means "send nothing
    *  reasoning-related" (the model either doesn't support it or the caller didn't choose a level). */
   reasoning?: ReasoningRequest;
