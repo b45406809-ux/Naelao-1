@@ -48,7 +48,7 @@ export function ConnectedComputers({ spaceId, projectId, session }: { spaceId: s
     void act(async () => {
       const made = await createTunnelEnrollment(spaceId, creds, { name, grants: [{
         id: `grant-${crypto.randomUUID()}`, actorId: session.endUserId, projectId, expiresAt: Date.now() + GRANT_DAYS * 86_400_000,
-        roots: [{ path, access: "readwrite" }], commands: [], shellAccess: "sandboxed", inference: false, ...(screen ? { screen: "control" as const } : {}) }] });
+        roots: [{ path, access: "readwrite" }], commands: [], shellAccess: "sandboxed", externalUse: ["capability"], inference: false, ...(screen ? { screen: "control" as const } : {}) }] });
       setTicket({ ticket: made, folder: path, screen });
       setName(""); setFolder("");
     }, "Could not add the computer. Only an owner or admin can, and each name can be used once.");

@@ -36,7 +36,7 @@ if (!space) throw new Error("no active space after two minutes");
 const dir = await mkdtemp(join(tmpdir(), "naelao-computer-"));
 const name = "check-box";
 const ticket = await call("POST", `/v1/spaces/${space}/tunnels/enrollment`, { name, grants: [{ id: "grant-1", actorId: session.end_user_id,
-  expiresAt: Date.now() + 3_600_000, roots: [{ path: dir, access: "readwrite" }], commands: ["echo hello"], inference: false, ...(job ? { shellAccess: "sandboxed" } : {}) }] });
+  expiresAt: Date.now() + 3_600_000, roots: [{ path: dir, access: "readwrite" }], commands: ["echo hello"], inference: false, ...(job ? { shellAccess: "sandboxed", externalUse: ["capability"] } : {}) }] });
 await writeFile(join(dir, "ticket.json"), JSON.stringify(ticket), { mode: 0o600 });
 await writeFile(join(dir, "pass"), randomBytes(24).toString("base64url"), { mode: 0o600 });
 const common = ["--url", HUB, "--name", name, "--identity", join(dir, "identity.json"), "--passphrase-file", join(dir, "pass")];

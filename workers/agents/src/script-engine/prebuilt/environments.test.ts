@@ -299,6 +299,15 @@ describe("environment tool host integration", () => {
     await expect(execute({ ...args, cwd: "/home/owner/other" }, ctx)).rejects.toThrow("environment_action_conflict");
     expect(ctx.env.containerRuntimeInventory).toHaveBeenCalled();
   });
+  it("uses a computer named by target_id without the model also choosing a mode", async () => {
+    const { ctx, machine } = fixture();
+    machine.grants[0]!.commands = [];
+    machine.grants[0]!.shellAccess = "sandboxed";
+    machine.grants[0]!.projectId = undefined;
+    const result = await execute({ session_id: "local-shell", action_id: "list", command: "find . -maxdepth 1", capabilities: ["bash"], target_id: "gpu" }, ctx);
+    expect(result).toMatchObject({ status: "sent", environment_id: "gpu" });
+    expect(ctx.env.localTunnel!.exec).toHaveBeenCalledTimes(1);
+  });
   it("selects a machine with a dual-approved sandboxed-shell grant", async () => {
     const { ctx, machine } = fixture();
     machine.grants[0]!.commands = [];

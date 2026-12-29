@@ -51,7 +51,7 @@ test("D16.M11: add a computer, see it online, revoke it", async ({ page }, testI
   await panel.getByLabel(/see the screen/).check();
   await panel.getByRole("button", { name: "Add computer" }).click();
   await expect(panel.getByLabel("Connect command")).toContainText('--name office-laptop --enrollment-file naelao-ticket.json --allow-dir "/home/me/projects" --allow-sandboxed-shell --allow-control');
-  expect(sent.grants?.[0]).toMatchObject({ actorId: session.end_user_id, projectId: project, commands: [], shellAccess: "sandboxed", inference: false, screen: "control",
+  expect(sent.grants?.[0]).toMatchObject({ actorId: session.end_user_id, projectId: project, commands: [], shellAccess: "sandboxed", externalUse: ["capability"], inference: false, screen: "control",
     roots: [{ path: "/home/me/projects", access: "readwrite" }] });
   await expect(panel.getByLabel("office-laptop is online")).toBeVisible({ timeout: 10_000 });
   const download = page.waitForEvent("download");

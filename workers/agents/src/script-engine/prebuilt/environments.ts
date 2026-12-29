@@ -317,7 +317,10 @@ export const environments: PrebuiltScript = {
       const appRequirement = { capabilities: requiredCapabilities, ...(typeof args.app_id === "string" ? { appId: args.app_id } : {}), ...(typeof args.connection_id === "string" ? { connectionId: args.connection_id } : {}) };
       const managedEligible = eligibleEnvironments(available, owner(ctx), { ...appRequirement, mode: "managed" });
       const managedUnavailable = ctx.env.managedEnvironmentsUnavailable === true || managedEligible.length === 0;
-      const requirement = { capabilities: requiredCapabilities, mode: args.mode === "capability" ? "capability" as const : args.mode === "fallback" ? "fallback" as const : "managed" as const,
+      // Naming a connected computer is the choice to use it; its owner's grant (externalUse) still decides.
+      const named = sessionTarget ?? (typeof args.target_id === "string" ? args.target_id : undefined);
+      const mode = args.mode ?? (available.some(card => card.id === named && card.kind === "external") ? "capability" : "managed");
+      const requirement = { capabilities: requiredCapabilities, mode: mode === "capability" ? "capability" as const : mode === "fallback" ? "fallback" as const : "managed" as const,
         ...(typeof args.app_id === "string" ? { appId: args.app_id } : {}),
         ...(managedUnavailable ? { managedUnavailable: true } : {}),
         ...(typeof args.connection_id === "string" ? { connectionId: args.connection_id } : {}) };
@@ -331,8 +334,7 @@ export const environments: PrebuiltScript = {
           if ((decision.confidence ?? 0) >= 0.8 && eligible.some(card => card.id === decision.value)) recommended = decision.value;
         } catch { /* Deterministic eligibility and ordering remain authoritative. */ }
       }
-      const selected = selectEnvironment(available, owner(ctx), requirement, recommended,
-        sessionTarget ?? (typeof args.target_id === "string" ? args.target_id : undefined));
+      const selected = selectEnvironment(available, owner(ctx), requirement, recommended, named);
       if (selected.kind === "managed" && args.cwd !== undefined) throw new Error("environment_working_directory_external_only");
       const reservationId = selected.kind === "external" ? await tunnelHash(JSON.stringify(["external-environment-budget", owner(ctx), actorId, branch, sessionId, actionId, selected.id])) : undefined;
       const result = await ctx.env.executionSessions.execute({ sessionId, actionId, owner: owner(ctx),
