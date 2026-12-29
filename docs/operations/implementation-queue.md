@@ -29,6 +29,13 @@ staging bot job still does not complete: one run hit the test project's spend ca
 answer, one failed with `questionnaire_unavailable`. Next: find why a question cannot be opened on an API-driven run
 and re-run `scripts/staging-computer-check.mjs --job`. Cheaper direct-test model recorded in CLAUDE.md; OpenRouter
 input/output logging is on for the workspace (owner) — turn it off before real users' chats use that key.
+**W6 checkpoint 2026-12-29 (long job passed; D16.8.4 closed).** `staging-computer-check.mjs --job` passed on `4a5f01dfe`
+with `openrouter/deepseek/deepseek-v4.1-flash-1214` (added to the free plan by the owner, paid id). Also fixed: router
+500s when a cancelled request left a session check unfinished (`dcfed4a2e`); job status from a script no longer asks.
+Phone reminders: the owner's Telnyx account cannot reach +263 without an upgrade. Ruling: leave them waiting, reminders
+go by Telegram — nothing needs a phone call yet — cost if wrong: D09.8.15's call path stays unproven.
+Next: D12b.8.5 (email tools on `EmailProvider`), then the other open W6 leaves.
+
 **W6 checkpoint 2026-12-29 12:20 UTC (long job records).** A job's receipt lived only in the helper that started it, so
 a later turn's helper could never read it. Jobs are now recorded in D1 (`environment_jobs`, migration 0370, applied on
 staging by `f7bfa519f`; CI and deploy passed). No live run since: the owner was asked whether to spend one.

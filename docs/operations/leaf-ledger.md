@@ -13,11 +13,11 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W3 | 32 | 28 | 4 | 0 | 0 | 0 | 88% |
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
-| W6 | 54 | 14 | 9 | 1 | 0 | 30 | 26% |
+| W6 | 54 | 15 | 8 | 1 | 0 | 30 | 28% |
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 146 | 65 | 8 | 0 | 99 | 46% |
+| **All** | 318 | 147 | 64 | 8 | 0 | 99 | 46% |
 
 ## W1
 
@@ -299,7 +299,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D16.8.1 | D16 | 5311 | T0 test counting authority calls per 100 output frames (expect 100+ today); add a 60 s authority cache + push  |  | closed | 60-second authority cache plus a push on revoke that now reaches the open connection (`tunnels/revoke-route.test.ts`, `LocalTunnelDO.test.ts`) |
 | D16.8.2 | D16 | 5312 | Heartbeat extends `expiresAt` (hard cap 24 h) |  | closed | Heartbeats extend the session up to 24 h (`LocalTunnelDO.test.ts`) |
 | D16.8.3 | D16 | 5313 | Path fuzz test + Windows/macOS normalization in `allowed()` and the daemon |  | closed | 10,000-path fuzz with no escapes, Windows and macOS forms handled in `allowed()`. The machine daemon is not in this repository |
-| D16.8.4 | D16 | 5314 | Job mode with R2 output and 30 min cap |  | partial | 2026-12-29: the computer runs long jobs (hub test; a 10-minute run on Agent37). Staging bot runs found and fixed: helpers had no computer tools; the program dropped its command consent on connect (also in published 0.1.0); the app gave grants no externalUse, so no computer could be picked; naming a computer needed a mode; the hub refused helper run ids and any clock difference; a question could be approved; a helper's partial result ended the run. Not verified: no staging bot run has completed a job. The last run was still asking for approvals (15) when stopped; its cause is not diagnosed |
+| D16.8.4 | D16 | 5314 | Job mode with R2 output and 30 min cap |  | closed | verified 2026-12-29 on staging: the bot (DeepSeek V4.1 Flash 1214) started `sleep 90; rev <file>` on a connected computer and a later turn reported its real output; one approval. 30-minute cap and stored output pages: hub tests. Fixed on the way: helpers had no computer tools; receipts per helper (now `environment_jobs`); missing session/action names; `naelao op --params` lost inside a script |
 | D16.8.5 | D16 | 5315 | AgentPort MCP version negotiation + annotations |  | closed | T0 |
 | D16.8.6 | D16 | 5316 | CLI |  | closed | T0 |
 | D16.8.7 | D16 | 5317 | AgentPort events via queue push instead of cron-only |  | done | 2026-12-29: new events are pushed to the receiver as soon as they are stored (core/routes.ts), the minute sweep retries. B21 1,000 events, a fifth refused: 0 lost, p95 about 1 s with one quick retry (docs/quality/d16-bench.md; network latency not measured) |
