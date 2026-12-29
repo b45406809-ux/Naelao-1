@@ -90,7 +90,11 @@ export class OpenRouterLiveTranscriber implements Transcriber {
       try {
         const text = await this.options.provider.transcribe({ requestId: this.options.requestId(), data: payload, format: "wav", signal: controller.signal });
         if (!closed && text.trim()) sessionOptions.onUtterance?.(text.slice(0, 2_000));
-      } catch { if (!closed) fail("openrouter_transcription_unavailable"); }
+      } catch (error) {
+        // The caller only hears that recognition dropped; the operator needs the refusal itself.
+        console.warn("voice transcription failed:", String((error as Error).message).slice(0, 300));
+        if (!closed) fail("openrouter_transcription_unavailable");
+      }
       finally { clearTimeout(deadline); requests.delete(controller); }
     };
     const drain = async () => {
