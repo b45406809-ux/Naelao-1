@@ -1,0 +1,30 @@
+{
+  "slug": "ghost-jobs-report",
+  "kind": "business-idea",
+  "title": "Weekly \"ghost jobs\" report for job seekers",
+  "category": "Research",
+  "added": "2026-12-29",
+  "summary": "A weekly subscription report that shows job seekers which open roles at well-known tech companies have been posted for more than 60 days. Agents read the companies' public job boards, work out how long each role has been up and send the report, so readers spend their applications on jobs that look current.",
+  "subtitle": "Shows which open tech roles have been up for 60+ days",
+  "price": "No price given",
+  "price_note": "in the source",
+  "start": "Close to $0",
+  "start_note": "public job boards are free to read",
+  "figures": [
+    {
+      "value": "16 of 25",
+      "note": "roles open more than 60 days at Figma and at Anthropic, in the source's check"
+    },
+    {
+      "value": "1,099 days",
+      "note": "the oldest open role it found, at Databricks"
+    }
+  ],
+  "sections_html": "<div><h4>Who pays</h4><p>Job seekers in tech, anywhere, who apply to the same big companies and want to know which postings are fresh before they spend an evening on an application. A small monthly price fits this buyer.</p></div>\n<div><h4>What the agents do</h4><ul><li>Read each company's public job board every week.</li><li>Work out how long each open role has been posted.</li><li>Flag roles older than 60 days and note changes since last week.</li><li>Write the report and send it to subscribers.</li></ul><p>You pick the companies, spot-check the numbers and promote the report.</p></div>\n<div><h4>Start and first client</h4><p><b>Startup:</b> close to nothing, since the job boards are public and free to read.</p><p><b>First subscriber:</b> post one free sample report where job seekers already talk, such as tech job forums, and offer the weekly version from there.</p></div>",
+  "watch_out_html": "An old posting isn't proof that a job is fake: reposted roles get a fresh date and some roles stay open on purpose. Call them roles open 60+ days, not fake jobs. The source's check covered only 25 roles per company, and the post promotes the tool that ran it, so others can copy this easily.",
+  "naelao_fit_html": "It could be a monthly subscription on the <a href=\"https://whop.com/naelao-6f94\">Naelao Whop store</a>, next to the bedtime Bible stories subscription, with an agent worker building each week's report.",
+  "source_html": "OpenKrill, \"Greenhouse open jobs and job age\", first published October 8, 2026 and last updated December 15, 2026, featured in the Agent Use Cases newsletter on December 27, 2026. The weekly report is our own idea built on that check.",
+  "source_urls": ["https://tools.openkrill.app/blog/greenhouse-open-jobs-and-job-age"],
+  "featured": false,
+  "seq": 9
+}
