@@ -1,3 +1,10 @@
 "use client";
+
 import { Empty } from "../kit";
-export default function BotSettings() { return <Empty title="STUB">soon</Empty>; }
+import { BotSettingsView } from "./bots/BotSettingsView";
+import type { PanelProps } from "./registry";
+
+export default function BotSettings({ spaceId, session, bot, small }: PanelProps) {
+  if (!bot || bot.role === "space") return <Empty title="Open a bot to see its settings" />;
+  return <BotSettingsView key={bot.id} spaceId={spaceId} session={session} bot={bot} small={small} />;
+}

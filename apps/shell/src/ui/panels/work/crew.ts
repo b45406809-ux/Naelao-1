@@ -13,11 +13,12 @@ export const botsOf = (thread: ThreadSummary) => [...new Set([thread.project_id,
 export type CrewState = "you" | "working" | "done" | "paused" | "idle";
 export interface CrewRow { bot: Project; state: CrewState; doing: string; progress: number; thread: ThreadSummary | undefined; waiting: number }
 
-export function crewRows(bots: Project[], threads: ThreadSummary[], approvals: Array<Pick<PendingApproval, "session_id">>, live: Record<string, LiveRunState>, now = Date.now()): CrewRow[] {
+export function crewRows(bots: Project[], threads: ThreadSummary[], approvals: Array<Pick<PendingApproval, "session_id">>, live: Record<string, LiveRunState>, now = Date.now(), runs: (thread: ThreadSummary) => boolean = () => false): CrewRow[] {
   const latest = new Map<string, ThreadSummary>();
-  const waiting = new Map<string, number>();
+  const waiting = new Map<string, number>(), busy = new Set<string>();
   for (const thread of realThreads(threads)) {
     for (const id of botsOf(thread)) if (!latest.has(id) || latest.get(id)!.updated_at < thread.updated_at) latest.set(id, thread);
+    if (runs(thread)) for (const id of botsOf(thread)) busy.add(id);
     const open = thread.session_id && thread.project_id ? approvals.filter((item) => item.session_id === thread.session_id).length : 0;
     if (open) waiting.set(thread.project_id!, (waiting.get(thread.project_id!) ?? 0) + open);
   }
@@ -25,7 +26,7 @@ export function crewRows(bots: Project[], threads: ThreadSummary[], approvals: A
   const last = (bot: Project) => bot.last_activity_at ?? bot.created_at;
   return bots.filter((bot) => bot.status !== "archived").map((bot): CrewRow => {
     const run = live[bot.id], thread = latest.get(bot.id), open = waiting.get(bot.id) ?? 0, steps = run?.steps ?? [];
-    const state: CrewState = bot.bot_paused ? "paused" : open ? "you" : run?.running || now - timeOf(bot.last_activity_at) < RECENT_MS ? "working" : thread && DONE.has(thread.status) ? "done" : "idle";
+    const state: CrewState = bot.bot_paused ? "paused" : open ? "you" : run?.running || busy.has(bot.id) || now - timeOf(bot.last_activity_at) < RECENT_MS ? "working" : thread && DONE.has(thread.status) ? "done" : "idle";
     const doing = state === "you" ? `${open} to decide` : run?.running && steps.length ? steps[steps.length - 1]! : thread?.title ?? (thread ? "Untitled session" : "No sessions yet");
     return { bot, state, doing, thread, waiting: open, progress: run?.running && steps.length ? steps.length / (steps.length + 1) * 100 : state === "done" ? 100 : 0 };
   }).sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state) || last(b.bot).localeCompare(last(a.bot)));

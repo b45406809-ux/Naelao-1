@@ -1,3 +1,64 @@
 "use client";
-import { Empty } from "../kit";
-export default function Activity() { return <Empty title="STUB">soon</Empty>; }
+
+import * as React from "react";
+import { listNotifications, markNotificationRead, type AppNotification } from "@/lib/api";
+import { Button, Failed, Loading, PanelHead, Row, Rows, SearchField, Segment, useFeedback, useLoad } from "../kit";
+import { useShell } from "../shell/ShellData";
+import type { PanelProps } from "./registry";
+import { newsOf, newsPath, type News } from "./work/activity";
+import { Alerts } from "./work/Alerts";
+import { ago, clock, dayOf, shortDate } from "./work/format";
+import { Blank, Face, IconFace, SoftLine, SoftLines, nameOf } from "./work/parts";
+
+type View = "all" | "needs" | "done" | "problem" | "alerts";
+const EMPTY: Record<Exclude<View, "alerts">, [string, string]> = {
+  all: ["Nothing happened yet", "What your bots do shows up here, newest first."], needs: ["Nothing needs you", "When something waits for you, it is listed here."],
+  done: ["Nothing finished yet", "Finished work is listed here."], problem: ["No problems", "If something breaks, you see it here with a way to fix it."],
+};
+const DOT: Record<News, string> = { needs: "var(--t-orange)", problem: "var(--ring-fail)", done: "var(--ring-done)", info: "var(--ink)" };
+
+export default function Activity({ spaceId, session, bot, small, rest }: PanelProps) {
+  const { botById, spaceBot, go } = useShell();
+  const { say } = useFeedback();
+  const one = bot && bot.role !== "space" ? bot : undefined;
+  const [view, setView] = React.useState<View>(rest[0] === "alerts" ? "alerts" : "all");
+  const [query, setQuery] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const { data, error, reload, setData } = useLoad(() => listNotifications(spaceId, session, { limit: 100, projectId: one?.id }), [spaceId, one?.id]);
+  React.useEffect(() => { const timer = window.setInterval(() => { if (!document.hidden) void reload(); }, 60_000); return () => window.clearInterval(timer); }, [reload]);
+  const items = [...(data ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at)), fresh = items.filter((item) => item.status === "unread");
+  const read = (item: AppNotification) => { if (item.status === "unread") { setData((now) => now?.map((other) => other.id === item.id ? { ...other, status: "read" as const } : other) ?? now); void markNotificationRead(spaceId, item.id, session).catch(() => {}); } };
+  const open = (item: AppNotification) => { read(item); const path = newsPath(item, spaceBot?.id); if (path) go(path); };
+
+  if (small) return (
+    <><PanelHead title="Activity" />{error ? <div style={{ marginTop: 10 }}><Failed onRetry={() => void reload()}>Activity did not load.</Failed></div> : !data ? <div style={{ marginTop: 10 }}><Loading /></div>
+      : <SoftLines>{items.slice(0, 4).map((item) => <SoftLine key={item.id} end={ago(item.created_at)} onOpen={() => open(item)}>{item.title}</SoftLine>)}{items.length ? null : <span className="n-grey">Nothing happened yet.</span>}</SoftLines>}</>);
+
+  const label = (news: News, text: string) => { const n = fresh.filter((item) => newsOf(item) === news).length; return n ? `${text} ${n}` : text; };
+  const words = query.trim().toLowerCase();
+  const shown = items.filter((item) => (view === "all" || newsOf(item) === view) && (!words || `${item.title} ${item.body} ${item.project_id ? botById(item.project_id)?.name ?? "" : ""}`.toLowerCase().includes(words)));
+  const readAll = async () => {
+    setBusy(true);
+    const results = await Promise.allSettled(fresh.map((item) => markNotificationRead(spaceId, item.id, session)));
+    if (results.some((result) => result.status === "rejected")) say("Some items stayed unread. Try again.");
+    await reload(); setBusy(false);
+  };
+  return (
+    <>
+      <PanelHead title="Activity"><Segment label="Show" value={view} onChange={setView} options={[{ value: "all", label: "All" }, { value: "needs", label: label("needs", "Needs you") }, { value: "done", label: "Done" }, { value: "problem", label: label("problem", "Problems") }, { value: "alerts", label: "Alerts" }]} /></PanelHead>
+      {view === "alerts" ? <Alerts spaceId={spaceId} session={session} />
+        : error ? <div style={{ marginTop: 14 }}><Failed onRetry={() => void reload()}>Activity did not load. {error}</Failed></div>
+          : !data ? <div style={{ marginTop: 14 }}><Loading /></div>
+            : !items.length ? <Blank title={EMPTY.all[0]} action={<Button tone="line" onClick={() => setView("alerts")}>Choose your alerts</Button>}>{one ? `What ${one.name} does shows up here, newest first.` : EMPTY.all[1]}</Blank>
+              : <div style={{ marginTop: 12, flex: 1, display: "flex", flexDirection: "column" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}><div style={{ flex: 1, minWidth: 0 }}><SearchField value={query} onChange={setQuery} placeholder="Search what happened" /></div>{fresh.length ? <Button busy={busy} onClick={() => void readAll()}>Mark all read</Button> : null}</div>
+                {(["Today", "Yesterday", "Earlier"] as const).map((day) => { const list = shown.filter((item) => dayOf(item.created_at) === day); return list.length ? (
+                  <Rows key={day} label={day}>{list.map((item) => { const who = item.project_id ? botById(item.project_id) : undefined, news = newsOf(item), unread = item.status === "unread"; return (
+                    <Row key={item.id} lead={who ? <Face bot={who} /> : <IconFace icon={news === "problem" ? "warn" : "bell"} />} title={item.title} sub={[who && !one && !item.title.includes(who.name) ? nameOf(who) : "", item.body].filter(Boolean).join(" · ")} onOpen={newsPath(item, spaceBot?.id) ? () => open(item) : unread ? () => read(item) : undefined}>
+                      {unread ? <i role="img" aria-label="New" style={{ width: 8, height: 8, borderRadius: "50%", background: DOT[news], marginRight: 8 }} /> : null}<span className="n-grey n-small" style={{ marginRight: 4 }} title={new Date(item.created_at).toLocaleString()}>{day === "Earlier" ? shortDate(item.created_at) : clock(item.created_at)}</span>
+                    </Row>); })}</Rows>) : null; })}
+                {shown.length ? null : words ? <p className="n-grey" style={{ marginTop: 18 }}>Nothing matches “{query.trim()}”.</p> : <Blank title={EMPTY[view][0]}>{EMPTY[view][1]}</Blank>}
+              </div>}
+    </>
+  );
+}

@@ -1,3 +1,9 @@
 "use client";
-import { Empty } from "../kit";
-export default function Worked() { return <Empty title="STUB">soon</Empty>; }
+
+import { PanelHead } from "../kit";
+import type { PanelProps } from "./registry";
+import { WorkedWhen } from "./work/board";
+
+export default function Worked({ small }: PanelProps) {
+  return <><PanelHead title="Who worked when" /><WorkedWhen small={small} /></>;
+}

@@ -1,3 +1,8 @@
 "use client";
-import { Empty } from "../kit";
-export default function Finished() { return <Empty title="STUB">soon</Empty>; }
+
+import type { PanelProps } from "./registry";
+import { FinishedList } from "./work/board";
+
+export default function Finished({ bot, small }: PanelProps) {
+  return <FinishedList bot={bot} small={small} />;
+}

@@ -1,3 +1,8 @@
 "use client";
-import { Empty } from "../kit";
-export default function Today() { return <Empty title="STUB">soon</Empty>; }
+
+import type { PanelProps } from "./registry";
+import { ComingUp } from "./work/board";
+
+export default function Today({ spaceId, session, small }: PanelProps) {
+  return <ComingUp spaceId={spaceId} session={session} small={small} />;
+}

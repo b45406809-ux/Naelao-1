@@ -121,3 +121,5 @@ export function useDecide(onDone?: () => void) {
   };
   return { busy, gone, decide, settle };
 }
+/** Nothing here yet: in the middle of a panel, with one thing to do. */
+export const Blank = ({ title, children, action }: { title: string; children?: React.ReactNode; action?: React.ReactNode }) => <div style={{ margin: "auto", padding: "28px 0", maxWidth: 380, display: "flex", flexDirection: "column", alignItems: "center", gap: 10, textAlign: "center" }}><h3>{title}</h3>{children ? <p className="n-lead">{children}</p> : null}{action}</div>;

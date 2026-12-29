@@ -54,6 +54,14 @@ export function askTitle(item: PendingApproval): string {
   const text = item.action_description?.trim();
   return text && text !== item.tool_name ? text : `Wants to ${humanAction(item.tool_name)}`;
 }
+/** Who or what it is about, so a yes from the list is an informed one. */
+export function askHint(item: PendingApproval): string {
+  if (isQuestion(item)) return "";
+  const text = askTitle(item), money = moneyOf(item.tool_input), lines = details(item.tool_input);
+  const about = ["to", "recipient", "recipients", "title", "subject", "name", "url", "path", "command"].map((key) => lines.find((line) => line.key.toLowerCase() === key && line.value.trim())?.value.trim().split("\n")[0]).find(Boolean);
+  const hints = [money && !text.includes(money.replace(/[^\d.,]/g, "")) ? money : "", about && !text.toLowerCase().includes(about.toLowerCase()) ? about.length > 60 ? `${about.slice(0, 59)}…` : about : ""];
+  return hints.filter(Boolean).join(", ");
+}
 export const askKind = (item: PendingApproval) => isQuestion(item) ? "Question" : isPayment(item.tool_name) ? "Payment" : actionTitle(item.tool_name);
 
 /** A question with one or two short answers can be answered from the list, without opening it. */

@@ -1,3 +1,9 @@
 "use client";
-import { Empty } from "../kit";
-export default function Week() { return <Empty title="STUB">soon</Empty>; }
+
+import { PanelHead } from "../kit";
+import type { PanelProps } from "./registry";
+import { WeekNumbers } from "./work/board";
+
+export default function Week({ spaceId, session, small }: PanelProps) {
+  return <><PanelHead title="This week" /><WeekNumbers spaceId={spaceId} session={session} short={small} /></>;
+}

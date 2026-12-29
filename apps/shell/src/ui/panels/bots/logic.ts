@@ -1,6 +1,6 @@
 // What the bot panels decide without drawing anything.
 
-import type { AgentPolicy, BotGroupAccessPreset, DurableAgentTask, MemoryFact, ProjectStewardReview, RunPendingApproval, ThreadSummary, WorkspaceFile } from "@/lib/api";
+import type { AgentPolicy, BotGroupAccessPreset, DurableAgentTask, MemoryFact, Message, ProjectStewardReview, RunPendingApproval, ThreadSummary, WorkspaceFile } from "@/lib/api";
 
 // Bots
 export type Autonomy = "always" | "listed" | "granted";
@@ -156,3 +156,64 @@ export function helperInstructions(draft: HelperDraft): string {
   ].join("\n\n");
 }
 export const helperReady = (draft: HelperDraft) => Boolean(draft.name.trim()) && (draft.guided ? [draft.expertise, draft.audience, draft.workflow, draft.limits].every((text) => text.trim()) : Boolean(draft.instructions.trim()));
+
+// Settings
+/** What the bot may run on, from least to most. Each step includes the ones before it. */
+export const TOOL_LEVELS = ["Files only", "Small scripts", "Longer jobs", "Read websites", "Click and fill in websites", "A computer of its own"] as const;
+export const sameTopic = <T extends { topicKey: string }>(items: T[], one: { topicKey: string }): T[] => items.filter((item) => item.topicKey === one.topicKey);
+/** The server files a fact under a dotted key; people only write the fact. */
+export function factKey(label: string): string {
+  if (!label.trim()) return "";
+  const words = label.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "");
+  return (/^[a-z]/.test(words) ? words : `fact.${words}`).slice(0, 96).replace(/\.+$/, "");
+}
+const USAGE_LABEL: Record<string, string> = { llm: "Thinking", llm_tokens: "Thinking", model_tokens: "Thinking" };
+export const usageLabel = (kind: string) => USAGE_LABEL[kind] ?? kind.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
+const PAYER: Record<string, string> = { plan_quota: "from the plan", platform: "paid by Naelao" };
+export const payerLabel = (payer: string) => PAYER[payer] ?? "";
+
+/** Sessions with more than one bot. The old kind disappears once the Space turned old sharing off. */
+export const sharedSessions = (threads: ThreadSummary[], oldRetired: boolean) =>
+  threads.filter((thread) => (thread.bot_group_members?.length ?? 0) >= 1 || (!oldRetired && (thread.group_project_ids?.length ?? 0) >= 2));
+
+/** A helper's answer in words, whatever shape it was saved in. */
+export function resultText(result: string | null | undefined): string {
+  if (!result) return "";
+  try { const parsed: unknown = JSON.parse(result); return isRecord(parsed) ? taskOutcome({ error: null, status: "complete", result: parsed }) || "Finished. The bot has the details." : String(parsed); } catch { return result.slice(0, 8000); }
+}
+
+/** Every bot in a session, the leading one first. */
+export const sessionBots = (thread: ThreadSummary): string[] =>
+  [...new Set([thread.viewer_group_bot_ids?.[0], thread.group_host_bot_id, thread.project_id, ...(thread.bot_group_members ?? []).map((one) => one.bot_id), ...(thread.group_project_ids ?? [])].filter((id): id is string => Boolean(id)))];
+export const factSentence = (row: { entity: string; relation: string; attribute: string }) => `${row.entity} ${row.relation.replaceAll("_", " ")} ${row.attribute}`.replace(/^./, (first) => first.toUpperCase());
+export const skillName = (name: string) => name.replaceAll(/[-_]+/g, " ").trim().replace(/^./, (first) => first.toUpperCase());
+
+export interface MadeFile { id: string; name: string; type?: string; at: string }
+/** Files the bot handed over in this chat, newest first. */
+export function filesFromChat(messages: Message[]): MadeFile[] {
+  const found = new Map<string, MadeFile>();
+  for (const message of messages) {
+    const add = (id: unknown, name: unknown, type: unknown) => {
+      if (typeof id === "string" && typeof name === "string" && !found.has(id)) found.set(id, { id, name, at: message.created_at, ...(typeof type === "string" ? { type } : {}) });
+    };
+    for (const event of message.metadata?.widget_events ?? []) if (event.version === 1 && event.type === "artifact.created") add(event.data.artifact_id, event.data.filename, event.data.content_type);
+    for (const item of message.metadata?.created_artifacts ?? []) add(item.artifact_id, item.filename, item.content_type);
+  }
+  return [...found.values()].sort((a, b) => b.at.localeCompare(a.at));
+}
+/** "tender-brief_v2.md" reads as "Tender brief v2". */
+export const niceName = (path: string) => skillName(fileName(path).replace(/\.[a-z0-9]{1,8}$/i, "")) || fileName(path);
+
+const FINAL = new Set(["complete", "completed", "failed", "cancelled", "stopped"]);
+export const isActive = (status: string) => !FINAL.has(status);
+/** One line on work that was split between several helpers. */
+export function teamwork(task: Pick<DurableAgentTask, "coordination_summary">): string {
+  const sum = task.coordination_summary;
+  if (!sum || sum.task_count === 0) return "";
+  const stuck = sum.escalation_count + (sum.verification_review_count ?? 0);
+  return `Split into ${sum.task_count} ${sum.task_count === 1 ? "part" : "parts"}: ${[`${sum.statuses.completed} done`, sum.statuses.running && `${sum.statuses.running} running`, sum.statuses.failed && `${sum.statuses.failed} failed`, stuck && `${stuck} to check`].filter(Boolean).join(", ")}`;
+}
+/** The part of a model's address a person would recognise. */
+export const modelName = (id: string) => (id.split("/").pop() ?? id).replaceAll("-", " ").replace(/^./, (first) => first.toUpperCase());
+/** The first plain words of a document, for a small panel. */
+export const glimpse = (text: string) => text.split("\n").filter((line) => !/^\s*([#|]|---)/.test(line)).join(" ").replace(/(^|\s)[->]\s/g, " ").replace(/[*_`]/g, "").replace(/\s+/g, " ").trim().slice(0, 220);
