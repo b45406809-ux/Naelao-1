@@ -5519,6 +5519,10 @@ Risky:
 
 **D12b.M2.3 Drafts and approval** — *Contract*: bot drafts by default for first contact; owner approves in chat; after N approved drafts the owner may allow auto-send per recipient domain. *Code*: drafts routes exist; approval coupling (verify). *Tests*: T2 draft → approve → sent, threaded.
 
+**Owner, 2026-12-29: AgentMail is removed.** Naelao Email on the owner's domain is the only assistant mailbox. Wherever
+this spec names AgentMail as a second provider, a benchmark integration or a secret, it no longer applies. Its D1 tables
+and their data erasure stay (dropping tables is a separate, destructive step).
+
 **D12b.M3 Provider abstraction (Naelao Email / AgentMail / connected Gmail)** — *Contract*: one `EmailProvider` interface used by the bot tools (`email.search/read/draft/send/reply`) whatever the backend. *Code*: `providers/contract.ts` (Naelao), `agentmail.ts` separate. *Tests*: T0 contract tests run against both adapters with fakes. *Lever*: retire `channels/cloudflare-email.ts` parser in favour of `workers/email/inbound.ts`.
 
 **D12b.M4 Webhooks to customers' systems** — *Contract*: signed (secret encrypted at rest), SSRF-checked with DoH (`ssrf.ts`, `webhook-dns-guard.test.ts`), retries with backoff, DLQ. *Tests*: T0 webhook to rebinding host → blocked at dispatch time.

@@ -58,6 +58,16 @@ export async function verifyVoiceSession(
       throw new Error("voice_session_mismatch");
     project = thread.project_id ?? null;
   }
+  if (!session.thread_id && !project) {
+    // A real session row names neither: the chat's thread points at the session, so ask for that link.
+    const response = await worker.fetch(
+      await upgradeInternalRequest(new Request(base + "/sessions/" + encodeURIComponent(sessionId) + "/compact-scope", {
+        headers,
+      }), secret)
+    );
+    if (!response.ok) throw new Error("voice_session_unavailable");
+    project = (await readBoundedResponseJson<{ project_id?: string | null }>(response, 16384)).project_id ?? null;
+  }
   if (project !== (scope.projectId ?? null))
     throw new Error("voice_session_project_mismatch");
 }

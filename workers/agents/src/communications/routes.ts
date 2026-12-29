@@ -6,8 +6,6 @@ import {
   MAX_EMAIL_ATTACHMENT_BYTES,
   safeFilename,
 } from "../channels/cloudflare-email.js";
-import { decideExecutionApproval, ExecutionPipelineError } from "./execution-pipeline.js";
-import { connectUserAgentMail, callAgentMailTool, createManagedAgentMailQuote, getAssistantAgentMailStatus, getAgentPortSyncIdentity, getAgentPortThreadAssistantRoutes, provisionManagedAgentMail, readAgentMailUsage, receiveAgentMailWebhook, receiveAgentPortNotification, stopManagedAgentMailRenewal, revokeAgentPortOwnerLink, setAgentPortEventAssistant, setAgentPortThreadAssistant, syncAgentPortAgentMail } from "./agentmail.js";
 import { FindingsError, acknowledgeFinding, listFindings } from "./managed-reconciliation-findings.js";
 import { ManagedOfferingAdminError, approveCommercialAgreement, revokeCommercialAgreement, upsertCommercialAgreement, upsertManagedServiceOffering } from "./managed-offering-admin.js";
 import { disableManagedServiceCapability, verifyManagedServiceCapability } from "./managed-service-capabilities.js";
@@ -217,9 +215,6 @@ async function handle(c: C, agent: boolean) {
       "verification-cancel",
       "higgsfield-estimate",
       "higgsfield-submit",
-      // The prebuilt assistant-mail tool enters through this authenticated internal route.
-      // Its handler still enforces owner identity, scoped account, AgentPort grant and send policy.
-      "agentmail-operation",
     ].includes(action)
   )
     return c.json({ error_code: "human_control_required" }, 403);
@@ -374,44 +369,6 @@ async function handle(c: C, agent: boolean) {
       return c.json({error_code:code},status);
     }
   }
-  if(action==="agentport-owner-unlink"){
-    if(c.req.method!=="POST"||typeof body.owner_link_id!=="string"||!ID.test(body.owner_link_id))return c.json({error_code:"invalid_owner_link"},400);
-    let identity:CommunicationIdentity;
-    try{identity=await ensureIdentity(c.env,scope);}catch{return c.json({error_code:"identity_unavailable"},409);}
-    if(!(await manageIdentity(c.env,scope,identity)))return c.json({error_code:"owner_authorization_required"},403);
-    try{return c.json(await revokeAgentPortOwnerLink(c.env,scope,body.owner_link_id));}
-    catch(error){const code=error instanceof Error&&/^[a-z][a-z0-9_:-]{1,100}$/.test(error.message)?error.message:"managed_service_owner_link_revoke_failed";return c.json({error_code:code},code.includes("not_found")?404:code.includes("conflict")?409:502);}
-  }
-  if(action==="agentport-event-route-set"){
-    if(c.req.method!=="POST"||typeof body.connection_id!=="string"||typeof body.assistant_id!=="string"
-      ||(body.wake_enabled!==undefined&&typeof body.wake_enabled!=="boolean"))return c.json({error_code:"invalid_agentport_assistant_route"},400);
-    let identity:CommunicationIdentity;
-    try{identity=await ensureIdentity(c.env,scope);}catch{return c.json({error_code:"identity_unavailable"},409);}
-    if(!(await manageIdentity(c.env,scope,identity)))return c.json({error_code:"owner_authorization_required"},403);
-    try{return c.json(await setAgentPortEventAssistant(c.env,scope,body.connection_id,body.assistant_id,body.wake_enabled!==false));}
-    catch(error){const code=error instanceof Error&&/^[a-z][a-z0-9_:-]{1,100}$/.test(error.message)?error.message:"agentport_assistant_route_failed";
-      return c.json({error_code:code},code.includes("not_provisioned")?404:code.includes("conflict")?409:code.includes("unavailable")?409:400);}
-  }
-  if(action==="agentport-thread-routes-list"){
-    if(c.req.method!=="POST"||typeof body.connection_id!=="string"||!ID.test(body.connection_id))return c.json({error_code:"invalid_agentport_thread_route"},400);
-    let identity:CommunicationIdentity;
-    try{identity=await ensureIdentity(c.env,scope);}catch{return c.json({error_code:"identity_unavailable"},409);}
-    if(!(await manageIdentity(c.env,scope,identity)))return c.json({error_code:"owner_authorization_required"},403);
-    try{return c.json(await getAgentPortThreadAssistantRoutes(c.env,scope,body.connection_id));}
-    catch(error){const code=error instanceof Error&&/^[a-z][a-z0-9_:-]{1,100}$/.test(error.message)?error.message:"agentport_thread_route_list_failed";
-      return c.json({error_code:code},code.includes("not_found")?404:code.includes("unavailable")?409:502);}
-  }
-  if(action==="agentport-thread-route-set"){
-    if(c.req.method!=="POST"||typeof body.connection_id!=="string"||!ID.test(body.connection_id)
-      ||typeof body.thread_key!=="string"||(body.assistant_id!==null&&typeof body.assistant_id!=="string")
-      ||(body.wake_enabled!==undefined&&typeof body.wake_enabled!=="boolean"))return c.json({error_code:"invalid_agentport_thread_route"},400);
-    let identity:CommunicationIdentity;
-    try{identity=await ensureIdentity(c.env,scope);}catch{return c.json({error_code:"identity_unavailable"},409);}
-    if(!(await manageIdentity(c.env,scope,identity)))return c.json({error_code:"owner_authorization_required"},403);
-    try{return c.json(await setAgentPortThreadAssistant(c.env,scope,body.connection_id,body.thread_key,body.assistant_id as string|null,body.wake_enabled!==false));}
-    catch(error){const code=error instanceof Error&&/^[a-z][a-z0-9_:-]{1,100}$/.test(error.message)?error.message:"agentport_thread_route_failed";
-      return c.json({error_code:code},code.includes("not_provisioned")?404:code.includes("conflict")?409:code.includes("unavailable")?409:400);}
-  }
   if(action==="userport-agentport-owner-unlink"){
     if(c.req.method!=="POST"||typeof body.owner_link_id!=="string"||!ID.test(body.owner_link_id)||scope.projectId)
       return c.json({error_code:"invalid_userport_agentport_owner_link"},400);
@@ -436,70 +393,6 @@ async function handle(c: C, agent: boolean) {
       const code=error instanceof Error&&/^[a-z][a-z0-9_:-]{1,120}$/.test(error.message)?error.message:"userport_agentport_connector_failed";
       const status=code.includes("not_found")?404:code.includes("stale")||code.includes("conflict")||code.includes("pending")?409:code.includes("unavailable")?503:400;
       return c.json({error_code:code},status);
-    }
-  }
-  if(action.startsWith("agentmail-")) {
-    if(action==="agentmail-agentport-sync"){
-      if(c.req.method!=="POST"||typeof body.connection_id!=="string"||!ID.test(body.connection_id)
-        ||typeof body.request_id!=="string"||!ID.test(body.request_id))return c.json({error_code:"invalid_agentport_sync_request"},400);
-      try{
-        const identity=await getAgentPortSyncIdentity(c.env,scope,body.connection_id);
-        if(!identity)return c.json({error_code:"agentport_sync_account_not_found"},404);
-        if(!(await manageIdentity(c.env,scope,identity)))return c.json({error_code:"owner_authorization_required"},403);
-        return c.json(await syncAgentPortAgentMail(c.env,scope,body.connection_id,body.request_id));
-      }catch(error){
-        const code=error instanceof Error&&/^[a-z][a-z0-9_:-]{1,100}$/.test(error.message)?error.message:"agentport_sync_failed";
-        return c.json({error_code:code},code.includes("not_found")?404:code.includes("conflict")?409:code.includes("invalid")?400:502);
-      }
-    }
-    let connectedIdentity:CommunicationIdentity;
-    try {
-      if(action==="agentmail-status")return c.json(await getAssistantAgentMailStatus(c.env,scope));
-      connectedIdentity=await ensureIdentity(c.env,scope);
-      if(!(await manageIdentity(c.env,scope,connectedIdentity)))return c.json({error_code:"owner_authorization_required"},403);
-      if(action==="agentmail-connect") {
-        if(c.req.method!=="POST"||typeof body.inbox_id!=="string"||typeof body.api_key!=="string"
-          ||body.region!==undefined&&body.region!=="us"&&body.region!=="eu")return c.json({error_code:"invalid_agentmail_connection"},400);
-        const connection=await connectUserAgentMail(c.env,scope,connectedIdentity,{inboxId:body.inbox_id,apiKey:body.api_key,
-          region:typeof body.region==="string"?body.region:"us"});
-        return c.json({connection},201);
-      }
-      if(action==="agentmail-quote"){
-        if(c.req.method!=="POST"||(body.display_name!==undefined&&typeof body.display_name!=="string"))return c.json({error_code:"agentmail_quote_invalid"},400);
-        return c.json(await createManagedAgentMailQuote(c.env,scope,connectedIdentity,{...(typeof body.display_name==="string"?{displayName:body.display_name}:{})}));
-      }
-      if(action==="agentmail-provision"){
-        if(c.req.method!=="POST"||typeof body.quote_id!=="string")return c.json({error_code:"managed_service_quote_required"},400);
-        const result=await provisionManagedAgentMail(c.env,scope,connectedIdentity,typeof body.display_name==="string"?body.display_name:undefined,body.quote_id);
-        return c.json({connection:result},result.pending?202:201);
-      }
-      if(action==="agentmail-stop-renewal"){
-        if(c.req.method!=="POST"||typeof body.connection_id!=="string"||!ID.test(body.connection_id))return c.json({error_code:"invalid_agentmail_connection"},400);
-        return c.json(await stopManagedAgentMailRenewal(c.env,scope,body.connection_id));
-      }
-      if(action==="agentmail-usage"){
-        if(c.req.method!=="POST"||typeof body.connection_id!=="string"||!ID.test(body.connection_id))return c.json({error_code:"invalid_agentmail_connection"},400);
-        return c.json(await readAgentMailUsage(c.env,scope,body.connection_id));
-      }
-      if(action==="agentmail-operation") {
-        if(c.req.method!=="POST")return c.json({error_code:"method_not_allowed"},405);
-        const operation=typeof body.operation==="string"?body.operation:"";
-        const connectionId=typeof body.connection_id==="string"?body.connection_id:undefined;
-        const result=await callAgentMailTool(c.env,scope,operation,body.args&&typeof body.args==="object"&&!Array.isArray(body.args)?body.args as Record<string,unknown>:{},connectionId,
-          typeof body.approval_id==="string"&&/^mea_[a-f0-9]{32}$/.test(body.approval_id)?{approvalId:body.approval_id}:{});
-        return c.json({result});
-      }
-      if(action==="agentmail-execution-approval") {
-        // MS-45: only an authenticated owner or admin (never an agent, which cannot reach this action) decides an approval, and never as its proposer.
-        if(c.req.method!=="POST"||typeof body.approval_id!=="string"||!/^mea_[a-f0-9]{32}$/.test(body.approval_id)||(body.decision!=="approve"&&body.decision!=="reject"))return c.json({error_code:"invalid_execution_approval"},400);
-        if(c.env.MANAGED_EXECUTION_PIPELINE_ENABLED!=="true")return c.json({error_code:"not_found"},404);
-        return c.json(await decideExecutionApproval(c.env,{tenantId:scope.tenantId,spaceId:scope.spaceId,approvalId:body.approval_id,decision:body.decision,approver:{kind:"user",id:scope.userId}}));
-      }
-      return c.json({error_code:"agentmail_action_unsupported"},400);
-    } catch(error) {
-      const code=error instanceof Error&&/^[a-z][a-z0-9_:-]{1,100}$/.test(error.message)?error.message:"agentmail_unavailable";
-      const details=error instanceof ExecutionPipelineError&&error.details.approvalId?{approval_id:error.details.approvalId,payload_sha256:error.details.payloadSha256}:{};
-      return c.json({error_code:code,...details},code.startsWith("approval_")?409:code.includes("not_configured")?503:code.includes("not_found")?404:code.includes("not_authorized")||code.includes("recipient_not_approved")?403:code.includes("daily_send_limit")?429:code.includes("approval_required")||code.includes("capability")||code.includes("region_not_verified")||code.includes("region_unsupported")||code.includes("revoked")||code.includes("changed")||code.includes("conflict")||code.includes("quote")||code.includes("price")||code.includes("reconciliation_required")?409:code.includes("invalid")||code.includes("unsupported")?400:502);
     }
   }
   if(action.startsWith("higgsfield-")) {
@@ -748,9 +641,6 @@ async function handle(c: C, agent: boolean) {
     }
   }
   if (action === "identity") {
-    const provisioning=await assistantEmailProvisioning(c.env,scope);
-    const managedInbox=provisioning.provider==="agentmail"&&provisioning.defaultMode==="naelao_managed"&&provisioning.provisionOnCreate
-      ?{status:"quote_required"}:null;
     return c.json({
       identity: {
         id: identity.id,
@@ -761,7 +651,6 @@ async function handle(c: C, agent: boolean) {
       },
       preferences,
       autonomy: JSON.parse(identity.autonomy_json),
-      ...(managedInbox?{managedInbox}:{}),
     });
   }
 
@@ -1417,8 +1306,6 @@ export function registerCommunicationRoutes(
     try{return c.json(await acknowledgeFinding(c.env.PLATFORM_DB,{id:c.req.param("findingId"),actorId:c.req.header("x-managed-services-operator-id")??"",reason:(body as Record<string,unknown>).reason}));}
     catch(error){if(error instanceof FindingsError)return c.json({error_code:error.code},error.status);return c.json({error_code:"managed_reconciliation_request_failed"},400);}
   });
-  app.post("/internal/agentmail/webhook/:connectionId",async c=>receiveAgentMailWebhook(c.env,c.req.param("connectionId"),c.req.raw));
-  app.post("/internal/agentport/event/:connectionId",async c=>receiveAgentPortNotification(c.env,c.req.param("connectionId"),c.req.raw));
   app.on(["GET", "POST"], "/spaces/:spaceId/assistant-communications", (c) =>
     handle(c, false)
   );

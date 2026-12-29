@@ -5,7 +5,8 @@ import { ensureManagedServiceOwnerLink } from "./managed-service-ownership.js";
 
 const SERVICE_CAPABILITY = "phone.sms.send";
 
-async function agentPort(env: AgentsEnv, tenantId: string, path: string, method = "GET", body?: unknown, allowNotFound = false) {
+/** Exported for the cross-worker header contract test. */
+export async function agentPort(env: AgentsEnv, tenantId: string, path: string, method = "GET", body?: unknown, allowNotFound = false) {
   const response = await env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request(`https://agentport.internal/internal/agentport${path}`, {
     method,
     headers: { "content-type": "application/json", "x-agentport-tenant-id": tenantId,

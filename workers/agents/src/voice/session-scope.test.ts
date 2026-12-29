@@ -60,4 +60,11 @@ describe("voice conversation scope", () => {
       )
     ).rejects.toThrow("voice_session_project_mismatch");
   });
+  it("finds a Project chat whose session row names no thread or project", async () => {
+    const w = worker(Response.json({ id: "session", status: "active" }), Response.json({ project_id: "project", thread_id: "thread" }));
+    await expect(verifyVoiceSession(w, "secret", scope, "session")).resolves.toBeUndefined();
+    await expect(verifyVoiceSession(
+      worker(Response.json({ id: "session" }), Response.json({ project_id: "other" })), "secret", scope, "session"
+    )).rejects.toThrow("voice_session_project_mismatch");
+  });
 });

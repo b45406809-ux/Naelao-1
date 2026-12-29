@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { AgentsEnv } from "../index.js";
-import { createManagedAgentMailQuote } from "./agentmail.js";
 import { ensureIdentity } from "./core.js";
 import { computeQuoteBreakdown, configurationSha256, createOfferingQuote, offeringPriceVersion, parseChargeComponents, verifyOfferingQuote,
   ManagedQuoteError, type OfferingQuoteInput } from "./managed-quotes.js";
@@ -122,39 +121,5 @@ describe("MS-37 quote verification (MR-COM-7/8)", () => {
     const { h, quote, expect_ } = await setup();
     h.f.db.db.prepare("UPDATE managed_service_operation_quotes SET status='consumed' WHERE quote_id=?").run(quote.quoteId);
     expect(await verifyOfferingQuote(h.env, quote.quoteId, expect_)).toEqual({ ok: false, error_code: "quote_already_used" });
-  });
-});
-
-describe("MS-37 AgentMail quote creation: flag off and on store the same Billing-visible fields", () => {
-  async function agentMailQuote(flag: boolean) {
-    const f = fixture();
-    if (flag) enableManagedOfferingsFixture(f.db, f.env);
-    const env = f.env as unknown as AgentsEnv & Record<string, unknown>;
-    env.AGENTMAIL_REGION = "us"; env.AGENTMAIL_DEFAULT_DOMAIN = "mail.test";
-    f.db.db.prepare(`UPDATE managed_service_capability_versions SET status='verified',verified_by='op',verified_at=?,valid_until='2099-01-01T00:00:00.000Z',regions_json='["us"]'
-      WHERE provider='agentmail' AND service_id='agentmail' AND version=1`).run(NOW.toISOString());
-    for (const [operation, credits] of [["provision", 300], ["renew", 250]] as const) f.db.db.prepare(`INSERT INTO managed_service_plan_entitlements(
-      plan_tier,provider,service_id,capability_version,operation_name,region,price_version,max_credits_per_operation,credits_per_operation,max_operations_per_period,
-      status,verified_by,verified_at,valid_until,created_at,updated_at) VALUES('free','agentmail','agentmail',1,?,'us','agentmail-rental-v2',400,?,20,'active','op',?,'2099-01-01T00:00:00.000Z',datetime('now'),datetime('now'))`)
-      .run(operation, credits, NOW.toISOString());
-    const identity = await ensureIdentity(env, scope);
-    const quote = await createManagedAgentMailQuote(env, scope, identity, {}, NOW);
-    const row = f.db.db.prepare("SELECT * FROM managed_service_operation_quotes WHERE quote_id=?").get(quote.quoteId) as Record<string, unknown>;
-    return { quote, row };
-  }
-  const LEGACY = ["tenant_id", "space_id", "project_id", "requester_user_id", "plan_tier", "provider", "service_id", "operation_name", "model_id", "region",
-    "capability_version", "price_version", "credits", "max_output_tokens", "status", "operation_id", "expires_at", "consumed_at", "created_at", "request_sha256",
-    "renewal_credits", "renewal_price_version", "renewal_capability_version", "renewal_max_credits_per_operation"];
-  it("matches field for field and only adds offering columns when on", async () => {
-    let off: Awaited<ReturnType<typeof agentMailQuote>>, on: Awaited<ReturnType<typeof agentMailQuote>>;
-    try { off = await agentMailQuote(false); } catch (e) { throw new Error(`flag off: ${(e as Error).message}`); }
-    try { on = await agentMailQuote(true); } catch (e) { throw new Error(`flag on: ${(e as Error).message}`); }
-    for (const key of LEGACY) expect(on.row[key], key).toEqual(off.row[key]);
-    expect(off.row).not.toHaveProperty("offering_id");
-    expect(on.row).toMatchObject({ offering_id: "offering-agentmail-agentmail", min_monthly_credits: 0 });
-    expect(off.quote.expiresAt).toBe(on.quote.expiresAt);
-    expect(on.quote.credits).toBe(300);
-    expect(on.quote).toMatchObject({ renewalCredits: 250, maxCreditsPerPeriod: off.quote.maxCreditsPerPeriod, minMonthlyCredits: 0, components: [] });
-    expect(off.quote).not.toHaveProperty("offeringId");
   });
 });

@@ -60,7 +60,8 @@ export async function getManagedServiceDashboard(env: AgentsEnv, scope: Communic
       .all<{ operation_name: string; region: string; price_version: string; credits_per_operation:number|null;max_credits_per_operation: number;
         max_operations_per_period: number | null; status: string; verified_at: string; valid_until: string }>();
     const manifestRegions = jsonList(row.regions_json);
-    const configuredRegion = row.provider === "agentmail" ? env.AGENTMAIL_REGION ?? null : null;
+    // No managed provider reports a region or readiness here since AgentMail was removed.
+    const configuredRegion: string | null = null;
     const active = row.status === "verified" && !!row.valid_until && Date.parse(row.valid_until) > now.getTime();
     const admittedEntitlements = entitlements.results
       .filter((entitlement) => jsonList(row.operations_json).includes(entitlement.operation_name)
@@ -88,9 +89,7 @@ export async function getManagedServiceDashboard(env: AgentsEnv, scope: Communic
         validUntil: entitlement.valid_until,
         eligibleForConfiguredRegion: configuredRegion === entitlement.region,
       })),
-      providerConfiguration: row.provider === "agentmail" ? {
-        ready: !!(env.AGENTMAIL_API_KEY && env.AGENTMAIL_DEFAULT_DOMAIN && env.AGENTMAIL_WEBHOOK_URL && env.AGENTPORT_EVENT_RECEIVER_URL),
-      } : { ready: false },
+      providerConfiguration: { ready: false },
     });
   }
 

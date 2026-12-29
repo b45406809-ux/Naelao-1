@@ -1,13 +1,11 @@
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
+import { agentMailProviderEventAdapter } from "./svix.fixture.js";
 import type { AgentsEnv } from "../../index.js";
 import { registerTelnyxWebhook } from "../telnyx-webhook.js";
-import { dispatchAgentPortProviderEvent } from "../../channels/agentport-provider-event-dispatch.js";
-import type { ProviderEventReferenceQueueMessage } from "../../channels/session-queue.js";
 import { ensureIdentity, sealCommunication } from "../core.js";
-import { receiveAgentMailWebhook } from "../agentmail.js";
 import { fixture, enableProviderEventModuleFixture, scope } from "../../../../../tests/fixtures/assistant-communications.js";
-import { agentGrantIsActive, agentMailProviderEventAdapter, ingestProviderEvent, metaProviderEventAdapter, telnyxProviderEventAdapter, providerEventModuleEnabled } from "./index.js";
+import { agentGrantIsActive, ingestProviderEvent, metaProviderEventAdapter, telnyxProviderEventAdapter, providerEventModuleEnabled } from "./index.js";
 import type { ProviderEventAdapter } from "./index.js";
 
 const b64 = (bytes: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
@@ -143,31 +141,14 @@ describe("ingestProviderEvent gateway (MR-EVT-1..4)", () => {
   });
 });
 
-describe("grant re-check before a wake (MR-EVT-5)", () => {
-  const event: ProviderEventReferenceQueueMessage = { type: "provider_event_reference", tenantId: "tenant", spaceId: "space", agentId: "agent-a", connectionId: "c",
-    accountId: "acct-1", subscriptionId: "s", eventId: "e", deliveryId: "d", serviceId: "agentmail:tenant", eventType: "message.received", threadRef: "t", dataRef: "m" };
-  const deps = (grantActive: (e: ProviderEventReferenceQueueMessage) => Promise<boolean>) => ({
-    grantActive,
-    currentSubscription: vi.fn(async () => ({ subscriptionId: "s", agentId: "agent-a", accountId: "acct-1", serviceId: "agentmail:tenant", status: "active" })),
-    resolveAssistant: vi.fn(async () => ({ assistantId: "naelao-agent", wakeEnabled: true, routeRevision: 0 })), persistAssistant: vi.fn(async () => "naelao-agent"),
-    stableSessionId: vi.fn(async () => "sess"), persistSessionId: vi.fn(async () => undefined), ensureSession: vi.fn(async () => undefined),
-    appendReference: vi.fn(async () => undefined), wake: vi.fn(async () => true), markAccepted: vi.fn(async () => undefined), markFailed: vi.fn(async () => undefined),
+describe("the provider event module flag", () => {
+  it("the module flag is read as exactly 'true'", () => {
+    expect(providerEventModuleEnabled({})).toBe(false); expect(providerEventModuleEnabled({ PROVIDER_EVENT_MODULE_ENABLED: "false" })).toBe(false);
+    expect(providerEventModuleEnabled({ PROVIDER_EVENT_MODULE_ENABLED: "true" })).toBe(true);
   });
+});
 
-  it("a revoked grant stops the wake and the session work, and the delivery is acknowledged", async () => {
-    const d = deps(async () => false);
-    await dispatchAgentPortProviderEvent(event, d);
-    expect(d.wake).not.toHaveBeenCalled(); expect(d.ensureSession).not.toHaveBeenCalled(); expect(d.markAccepted).toHaveBeenCalledOnce();
-  });
-  it("a grant revoked between preparation and the wake still stops it", async () => {
-    let calls = 0; const d = deps(async () => ++calls < 2);
-    await dispatchAgentPortProviderEvent(event, d);
-    expect(d.appendReference).toHaveBeenCalled(); expect(d.wake).not.toHaveBeenCalled(); expect(d.markAccepted).toHaveBeenCalledOnce();
-  });
-  it("an active grant wakes as before, and no grant dependency keeps the previous behavior", async () => {
-    const on = deps(async () => true); await dispatchAgentPortProviderEvent(event, on); expect(on.wake).toHaveBeenCalledOnce();
-    const { grantActive: _omit, ...off } = deps(async () => false); await dispatchAgentPortProviderEvent(event, off); expect(off.wake).toHaveBeenCalledOnce();
-  });
+describe("grant re-check (MR-EVT-5)", () => {
   it("agentGrantIsActive reads active, unexpired grants for this tenant, account and agent only", async () => {
     const f = fixture(); f.db.db.exec(`CREATE TABLE agentport_account_grants (id TEXT PRIMARY KEY, tenant_id TEXT, account_id TEXT, agent_id TEXT, granted_by TEXT, permissions_json TEXT, expires_at TEXT, status TEXT, created_at TEXT, updated_at TEXT)`);
     const ins = f.db.db.prepare("INSERT INTO agentport_account_grants VALUES(?,?,?,?,?,?,?,?,?,?)");
@@ -178,55 +159,6 @@ describe("grant re-check before a wake (MR-EVT-5)", () => {
     expect(await agentGrantIsActive(f.db as unknown as D1Database, "tenant", "acct-1", "agent-b")).toBe(false);
     expect(await agentGrantIsActive(f.db as unknown as D1Database, "tenant", "acct-1", "agent-c")).toBe(false);
     expect(await agentGrantIsActive(f.db as unknown as D1Database, "other", "acct-1", "agent-a")).toBe(false);
-  });
-});
-
-describe("AgentMail webhook route, flag off and on (identical responses)", () => {
-  async function routeHarness(flag: boolean) {
-    const f = fixture(); if (flag) enableProviderEventModuleFixture(f.db, f.env);
-    const identity = await ensureIdentity(f.env, scope);
-    const sealed = await sealCommunication(f.env, identity, "acct-1", { secret: SVIX_SECRET });
-    f.db.db.prepare(`INSERT INTO assistant_agentmail_accounts(id,tenant_id,space_id,assistant_identity_id,agentport_agent_id,agentport_account_id,owner_user_id,mode,inbox_id,email_address,
-      agentmail_webhook_secret_ciphertext,agentmail_webhook_secret_iv,status,created_at,updated_at) VALUES('acct-1',?,?,?,'agent-a','ap_account','user','user_connected','inbox-1','a@example.test',?,?,'active','t','t')`)
-      .run(identity.tenant_id, identity.space_id, identity.id, sealed.ciphertext, sealed.iv);
-    const post = async (event: object, tamper = false) => {
-      const raw = JSON.stringify(event); const headers = await svixHeaders(raw);
-      return receiveAgentMailWebhook(f.env, "acct-1", new Request("http://x/internal/agentmail/webhook/acct-1", { method: "POST", body: tamper ? raw + " " : raw, headers }));
-    };
-    return { f, post };
-  }
-  const good = { event_type: "message.received", event_id: "evt-1", message: { message_id: "m1", thread_id: "t1", inbox_id: "inbox-1" } };
-  for (const flag of [false, true]) {
-    it(`flag ${flag ? "on" : "off"}: forged 401, ignored type 204, bad reference 400, delivery 204, replay 204`, async () => {
-      const { f, post } = await routeHarness(flag);
-      expect((await post(good, true)).status).toBe(401);
-      expect((await post({ event_type: "message.read", event_id: "x" })).status).toBe(204);
-      expect((await post({ ...good, message: { ...good.message, inbox_id: "someone-else" } })).status).toBe(400);
-      expect((await post(good)).status).toBe(204);
-      expect((await post(good)).status).toBe(204);
-      expect((await f.db.prepare("SELECT status FROM assistant_agentmail_event_receipts WHERE event_id='evt-1'").first<{ status: string }>())?.status).toBe("queued");
-      const dead = flag ? (await f.db.prepare("SELECT reason,resource_ref FROM provider_event_dead_letters").all<Record<string, string>>()).results : [];
-      if (flag) {
-        expect(dead).toEqual([{ reason: "unknown_resource", resource_ref: "someone-else" }]);
-        expect((await f.db.prepare("SELECT COUNT(*) n FROM processed_webhook_events WHERE provider='agentmail'").first<{ n: number }>())?.n).toBe(1);
-      }
-    });
-  }
-  it("flag on: a failed AgentPort hand-off (error or non-delivery status) releases the dedup record, and the retry succeeds", async () => {
-    const { f, post } = await routeHarness(true);
-    const original = f.env.AGENTPORT_WORKER.fetch;
-    (f.env.AGENTPORT_WORKER as unknown as { fetch: unknown }).fetch = vi.fn(async () => Response.json({ error: "down" }, { status: 500 }));
-    await expect(post(good)).rejects.toThrow("agentport_request_failed");
-    expect((await f.db.prepare("SELECT COUNT(*) n FROM processed_webhook_events").first<{ n: number }>())?.n).toBe(0);
-    (f.env.AGENTPORT_WORKER as unknown as { fetch: unknown }).fetch = vi.fn(async () => Response.json({}, { status: 201 }));
-    expect((await post(good)).status).toBe(503);
-    expect((await f.db.prepare("SELECT COUNT(*) n FROM processed_webhook_events").first<{ n: number }>())?.n).toBe(0);
-    (f.env.AGENTPORT_WORKER as unknown as { fetch: unknown }).fetch = original;
-    expect((await post(good)).status).toBe(204);
-  });
-  it("the module flag is read as exactly 'true'", () => {
-    expect(providerEventModuleEnabled({})).toBe(false); expect(providerEventModuleEnabled({ PROVIDER_EVENT_MODULE_ENABLED: "false" })).toBe(false);
-    expect(providerEventModuleEnabled({ PROVIDER_EVENT_MODULE_ENABLED: "true" })).toBe(true);
   });
 });
 

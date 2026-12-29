@@ -3,7 +3,7 @@ import { headerValue, type NormalizedProviderEvent, type ProviderEventAdapter, t
 function constantTimeEqual(a: Uint8Array, b: Uint8Array) { if (a.length !== b.length) return false; let diff = 0; for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!; return diff === 0; }
 function decodeBase64(value: string) { const binary = atob(value); return Uint8Array.from(binary, char => char.charCodeAt(0)); }
 
-/** AgentMail (svix) signature check over `${svix-id}.${svix-timestamp}.${rawBody}`. Moved here unchanged from agentmail.ts (MR-EVT-6 pattern). */
+/** A svix-signed adapter the gateway tests use; no route serves it since AgentMail was removed. */
 export async function verifySvix(secret: string, headers: Headers | Record<string, string | undefined>, raw: string): Promise<boolean> {
   const idHeader = headerValue(headers, "svix-id") ?? "", timestamp = headerValue(headers, "svix-timestamp") ?? "", signature = headerValue(headers, "svix-signature") ?? "";
   if (!/^msg_[A-Za-z0-9_-]{1,200}$/.test(idHeader) || !/^\d{1,12}$/.test(timestamp) || Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;

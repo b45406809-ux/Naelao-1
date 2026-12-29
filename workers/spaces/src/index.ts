@@ -8406,7 +8406,7 @@ app.post("/spaces/:spaceId/projects/:projectId/document-nodes/:nodeId/lease", as
   const stub = await spaceDoStub(c.env, spaceId, identity.tenantId);
   const access = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
   if (!access.ok) return new Response(access.body, { status: access.status, headers: { "content-type": "application/json" } });
-  return forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}/document-nodes/${encodeURIComponent(nodeId)}/lease?space_id=${encodeURIComponent(spaceId)}&viewer_id=${encodeURIComponent(identity.userId)}`, "POST", await readBoundedRequestText(c.req.raw, 1024 * 1024));
+  return forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}/document-nodes/${encodeURIComponent(nodeId)}/lease?space_id=${encodeURIComponent(spaceId)}&viewer_id=${encodeURIComponent(identity.userId)}&tenant_id=${encodeURIComponent(identity.tenantId)}`, "POST", await readBoundedRequestText(c.req.raw, 1024 * 1024));
 });
 
 // F-36: the effective role an assistant has in a project when acting for a given user (member GET

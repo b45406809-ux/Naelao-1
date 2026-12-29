@@ -25,6 +25,11 @@ function setup() {
       sessions.set(String(b.id), { ...b, user });
       return Response.json(b);
     }
+    if (path.endsWith("/compact-scope")) {
+      const session = path.split("/").at(-2)!;
+      const thread = [...threads.values()].find((t) => t.session_id === session);
+      return Response.json({ project_id: thread?.project_id ?? null, thread_id: thread?.id ?? null });
+    }
     if (path.includes("/sessions/")) {
       const b = sessions.get(path.split("/").pop()!);
       return b && b.user === user

@@ -2757,7 +2757,6 @@
       "source": "workers/agents/wrangler.toml",
       "routes": [],
       "variable_names": [
-        "AGENTMAIL_SEND_BILLING_ENABLED",
         "AUDIT_SPEND_ENABLED",
         "DYNAMIC_CONTAINER_BASE_PROFILE",
         "DYNAMIC_CONTAINER_MAX_INSTANCES",
@@ -2825,7 +2824,6 @@
       "source": "workers/agents/wrangler.toml",
       "routes": [],
       "variable_names": [
-        "AGENTMAIL_SEND_BILLING_ENABLED",
         "AUDIT_SPEND_CONFIG",
         "AUDIT_SPEND_ENABLED",
         "DYNAMIC_CONTAINER_BASE_PROFILE",

@@ -1,9 +1,6 @@
-import type {
-  AssistantMailMessage,
-  ManagedServiceDashboard,
-} from "@/lib/api";
+import type { AssistantMailMessage } from "@/lib/api";
 
-export type UnifiedInboxSource = "assistant" | "agentmail";
+export type UnifiedInboxSource = "assistant";
 
 export type UnifiedInboxMessage = {
   key: string;
@@ -19,43 +16,6 @@ export type UnifiedInboxMessage = {
 };
 
 type ProviderRecord = Record<string, unknown>;
-
-function asRecord(value: unknown): ProviderRecord | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as ProviderRecord)
-    : null;
-}
-
-function text(record: ProviderRecord, ...keys: string[]): string {
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === "string" || typeof value === "number")
-      return String(value);
-  }
-  return "";
-}
-
-function nestedMessage(record: ProviderRecord): ProviderRecord {
-  for (const key of ["message", "data", "result"]) {
-    const nested = asRecord(record[key]);
-    if (nested) return nestedMessage(nested);
-  }
-  return record;
-}
-
-function providerMessages(value: unknown): ProviderRecord[] {
-  const root = asRecord(value);
-  if (!root) return [];
-  for (const key of ["messages", "items", "results"]) {
-    const list = root[key];
-    if (Array.isArray(list))
-      return list
-        .map(asRecord)
-        .filter((item): item is ProviderRecord => item !== null);
-  }
-  const data = asRecord(root.data);
-  return data ? providerMessages(data) : [];
-}
 
 export function assistantInboxMessages(
   messages: AssistantMailMessage[],
@@ -75,48 +35,6 @@ export function assistantInboxMessages(
       summary: message.status || message.direction || "",
       raw: message as unknown as ProviderRecord,
     }));
-}
-
-export function agentMailInboxMessages(
-  value: unknown,
-  connectionId: string
-): UnifiedInboxMessage[] {
-  return providerMessages(value).flatMap((item) => {
-    const message = nestedMessage(item);
-    const messageId = text(message, "message_id", "messageId", "id");
-    if (!messageId) return [];
-    return [
-      {
-        key: `agentmail:${encodeURIComponent(connectionId)}:${encodeURIComponent(messageId)}`,
-        source: "agentmail",
-        scopeId: connectionId,
-        messageId,
-        subject: text(message, "subject", "preview", "snippet") || "(no subject)",
-        sender: text(message, "from", "sender", "from_address"),
-        recipient: text(message, "to", "recipient", "to_address"),
-        createdAt: text(message, "created_at", "timestamp", "received_at"),
-        summary: text(message, "status", "snippet", "preview"),
-        raw: message,
-      },
-    ];
-  });
-}
-
-export function agentMailPageCursor(value: unknown): string | null {
-  const root = asRecord(value);
-  if (!root) return null;
-  const cursor = text(root, "next_page_token", "nextPageToken", "next_cursor");
-  return cursor || null;
-}
-
-export function activeAgentMailAccounts(
-  dashboard: ManagedServiceDashboard | null
-): ManagedServiceDashboard["accounts"] {
-  return (
-    dashboard?.accounts.filter(
-      (account) => account.provider === "agentmail" && account.status === "active"
-    ) ?? []
-  );
 }
 
 export function sortUnifiedInboxMessages(

@@ -7,7 +7,7 @@ import { balancedGroup, objectLiteralKeys, read, typeLiteralKeys } from "./helpe
 
 // Queue boundaries not covered by queue-messages.contract.test.ts (provisioning / notifications / events):
 //   naelao-agent-ticks      agents (scheduled sweep + extension-jobs outbox) -> agents consumer
-//   naelao-channel-sessions agents (email inbound, AgentMail notification, provider-event sweep) -> agents
+//   naelao-channel-sessions agents (email inbound) -> agents
 //   naelao-billing-events   billing -> billing consumer
 //   naelao-analytics        workflows (DataErasureWorkflow) -> analytics consumer
 // Producers and consumers declare their message types independently; these tests compare the two sides
@@ -151,8 +151,6 @@ describe("channel-sessions queue: producers <-> isChannelSessionQueueMessage / h
   const sample: Record<string, unknown> = {
     type: "x", request_id: "req-1",
     channel_type: "email", space_id: "sp1", tenant_id: "t1", project_id: "pr1", end_user_id: "user@example.com", content: "hi", metadata: { provider: "x" },
-    tenantId: "t1", spaceId: "sp1", projectId: "pr1", agentId: "a1", connectionId: "c1", accountId: "acc1", subscriptionId: "sub1",
-    eventId: "e1", deliveryId: "d1", serviceId: "svc1", eventType: "message.received", threadRef: "th1", dataRef: "dr1",
   };
   const withSample = (keys: string[], type: string) => {
     for (const key of keys) expect(key in sample, `no sample value for producer field ${key}`).toBe(true);
@@ -161,8 +159,6 @@ describe("channel-sessions queue: producers <-> isChannelSessionQueueMessage / h
 
   const producers: Array<{ label: string; file: string; anchor: string; type: string; open?: number }> = [
     { label: "email inbound (inbound.ts)", file: "workers/agents/src/communications/inbound.ts", anchor: "env.CHANNEL_SESSIONS.send(", type: "inbound_channel" },
-    { label: "AgentMail notification (agentmail.ts)", file: "workers/agents/src/communications/agentmail.ts", anchor: "const queueMessage={", type: "provider_event_reference" },
-    { label: "provider-event sweep (index.ts)", file: "workers/agents/src/index.ts", anchor: "env.CHANNEL_SESSIONS.send({type:", type: "provider_event_reference" },
   ];
 
   for (const p of producers) {
@@ -171,33 +167,22 @@ describe("channel-sessions queue: producers <-> isChannelSessionQueueMessage / h
       const at = src.indexOf(p.anchor);
       expect(at, p.anchor).toBeGreaterThan(-1);
       const keys = objectLiteralKeys(src, at);
-      const declared = new Set(["type", "request_id", ...(p.type === "inbound_channel"
-        ? ["channel_type", "space_id", "tenant_id", "project_id", "end_user_id", "content", "metadata"]
-        : ["tenantId", "spaceId", "projectId", "agentId", "connectionId", "accountId", "subscriptionId", "eventId", "deliveryId", "serviceId", "eventType", "threadRef", "dataRef"])]);
+      const declared = new Set(["type", "request_id", "channel_type", "space_id", "tenant_id", "project_id", "end_user_id", "content", "metadata"]);
       expect(keys.filter((k) => !declared.has(k)), "fields the consumer does not know").toEqual([]);
       const message = { ...withSample(keys.filter((k) => k !== "type"), p.type), type: p.type };
       expect(isChannelSessionQueueMessage(message)).toBe(true);
       // Dropping any key the producer always writes (all but the optional spreads) must make the consumer reject it.
-      const optional = new Set(["project_id", "projectId", "request_id"]);
+      const optional = new Set(["project_id", "request_id"]);
       for (const key of keys.filter((k) => k !== "type" && !optional.has(k))) {
         expect(isChannelSessionQueueMessage({ ...message, [key]: undefined }), `without ${key}`).toBe(false);
       }
     });
   }
 
-  it("the provider-event sweep selects every column it forwards", () => {
-    const src = read("workers/agents/src/index.ts");
-    const at = src.indexOf("async function sweepPendingProviderEventRuns");
-    const body = src.slice(at, at + 1800);
-    for (const column of ["tenant_id", "space_id", "project_id", "agent_id", "connection_id", "account_id", "subscription_id", "event_id", "delivery_id", "service_id", "event_type", "thread_ref", "data_ref"]) {
-      expect(body, column).toContain(`${column}`);
-    }
-  });
-
   it("`space_trigger` has a consumer but no producer anywhere (dead branch, pinned)", () => {
     const consumer = read("workers/agents/src/channels/session-queue.ts");
     expect(consumer).toContain('value.type === "space_trigger"');
-    for (const file of ["workers/agents/src/index.ts", "workers/agents/src/communications/inbound.ts", "workers/agents/src/communications/agentmail.ts", "workers/agents/src/do/NaelaoAgentDO.ts"]) {
+    for (const file of ["workers/agents/src/index.ts", "workers/agents/src/communications/inbound.ts", "workers/agents/src/do/NaelaoAgentDO.ts"]) {
       expect(read(file), file).not.toMatch(/CHANNEL_SESSIONS\??\.send\(\s*\{\s*type:\s*["']space_trigger["']/);
     }
   });

@@ -40,11 +40,3 @@ describe("scheduled service approval policy", () => {
     )).toEqual({ approvalMode: "gate_unless_listed", requiresApprovalFor: ["Read", "project.update"] });
   });
 });
-
-describe("D11.8.9 reading the assistant's own mailbox asks nobody", () => {
-  it("trusts the AgentMail reads and still asks before sending", () => {
-    const { requiresApprovalFor } = resolveAssistantApprovalPlan(null, "owner");
-    expect(requiresApprovalFor).toEqual(expect.arrayContaining(["agentmail.inbox", "agentmail.search", "agentmail.read"]));
-    expect(requiresApprovalFor).not.toContain("agentmail.send");
-  });
-});

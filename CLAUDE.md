@@ -87,6 +87,9 @@ session, or a specific blocker leaves no ready work.
 
 ## Save progress inside each task
 
+- Commit and push after every step, however small (owner, 2026-12-29: a run can hit its usage limit at any moment).
+  Unfinished or unverified work goes to the session branch only, marked `wip:`, never to `Mcbt5s-Backup-2`, which
+  deploys staging. Verified work goes to both.
 - Break the active task into small slices that can be checked on their own. Commit and push
   each coherent slice as soon as its relevant checks pass, even while the task is still open.
   Include the work and a brief handoff that states what passed, what remains, and the exact
