@@ -26,6 +26,7 @@ export interface BoundedRequestContext {
   system: string;
   user: string;
   inputChars: number;
+  limitChars: number;
   trimmedFields: string[];
 }
 
@@ -99,5 +100,5 @@ export function boundReasonerRequestContext(
       `reasoner_fixed_prompt_exceeds_context_budget:input_chars=${inputChars}:limit_chars=${limitChars}:system_chars=${utf8Length(system)}:user_chars=${utf8Length(boundedUser)}:schema_chars=${schemaBytes}:provider_context_chars=${preservedProviderContextChars}`
     );
   }
-  return { system, user: boundedUser, inputChars, trimmedFields };
+  return { system, user: boundedUser, inputChars, limitChars, trimmedFields };
 }

@@ -81,15 +81,11 @@ function toolOutputScopePrefix(env: ScriptEngineEnv): string {
   return `private/tool-output/${scope}/`;
 }
 
-/** A bounded model view, with durable full output accessible by ordinary windowed Read. */
-export async function offloadToolOutput(env: ScriptEngineEnv, output: unknown): Promise<unknown> {
-  if (output === undefined) return output;
-  const text = typeof output === "string" ? output : JSON.stringify(output);
-  const estimatedTokens = estimateTokens(text);
-  if (estimatedTokens <= TOOL_OUTPUT_TOKEN_LIMIT) return output;
+export const newPrivateOutputPath = (): string => `/.avos/tmp/tool_out_${crypto.randomUUID()}.log`;
+
+/** Seals text into this session's private output store for 24 hours; writing the same path again replaces it. */
+export async function storePrivateOutput(env: ScriptEngineEnv, path: string, text: string): Promise<void> {
   if (!env.scheduleToolOutputExpiry) throw new Error("tool_output_expiry_unavailable");
-  const path = `/.avos/tmp/tool_out_${crypto.randomUUID()}.log`;
-  // Failure to persist is a failure to deliver this result, not permission to silently lose it.
   const storageKey = toolOutputKey(env, path);
   const key = await deriveSpaceDataKey(env.platformSecret ?? "", env.tenantId, env.spaceId);
   const packed = packToolOutput(text);
@@ -104,6 +100,17 @@ export async function offloadToolOutput(env: ScriptEngineEnv, output: unknown): 
     await (env.workspaceBucket ?? env.scriptsBucket).delete(storageKey).catch(() => undefined);
     throw new Error(`tool_output_expiry_registration_failed: ${error instanceof Error ? error.message : String(error)}`);
   }
+}
+
+/** A bounded model view, with durable full output accessible by ordinary windowed Read. */
+export async function offloadToolOutput(env: ScriptEngineEnv, output: unknown): Promise<unknown> {
+  if (output === undefined) return output;
+  const text = typeof output === "string" ? output : JSON.stringify(output);
+  const estimatedTokens = estimateTokens(text);
+  if (estimatedTokens <= TOOL_OUTPUT_TOKEN_LIMIT) return output;
+  const path = newPrivateOutputPath();
+  // Failure to persist is a failure to deliver this result, not permission to silently lose it.
+  await storePrivateOutput(env, path, text);
   const instruction = `Full output saved to ${path}. Use Read with line_start/line_end or read_file with offset/length.`;
   return boundedOutputEnvelope({ outputPath: path, instruction, estimatedTokens,
     previewSource: terminalOutputText(output).slice(0, PREVIEW_CHARS) });

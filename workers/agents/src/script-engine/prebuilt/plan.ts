@@ -48,6 +48,11 @@ function findStep(state: PlanState, ref: string): PlanStep | undefined {
  */
 export function applyPlanOp(state: PlanState, name: string, params: Record<string, unknown>): PlanState {
   switch (name) {
+    case "plan.save_state": {
+      const notes = String(params["notes"] ?? "").trim();
+      if (notes) state.notes = notes.slice(0, MAX_NOTES_CHARS);
+      return state;
+    }
     case "plan.open_edit":
       if (state.editing) throw new Error("plan_edit_already_open");
       state.editing = true;
@@ -128,6 +133,9 @@ export interface PlanProgress {
   steps: Array<{ id: string; text: string; status: "pending" | "active" | "completed" }>;
 }
 
+/** The notes are sent back whole after a clearing, so they stay short. */
+const MAX_NOTES_CHARS = 4_000;
+
 const MAX_POSITION_TEXT = 300;
 
 /** Where the run is in its plan, sent to the model on every turn. `now` and `next` repeat two steps
@@ -190,10 +198,19 @@ export const plan: PrebuiltScript = {
     "plan.close_edit": "Close the current edit transaction. System One classifies all items together against this worker's available tools and approved runtimes; it does not authorize tools or select images.",
     "plan.start_step": "step (string, REQUIRED) — mark the next in-order item active. The deterministic host pins its authorized runtime and best-effort prewarms the following pending item's exact runtime.",
     "plan.complete_step": "step (string, REQUIRED) — mark the active item completed. Status changes do not call System One; use plan.start_step on the next item.",
+    "plan.save_state": "notes (string, REQUIRED, up to 4000 characters): what is done, decisions, files changed, and the next step. Kept when older tool output is cleared; a new save replaces the last one. Never include secrets.",
     "plan.status": "no params — returns the current plan with each step's done/not-done status.",
     "plan.clear": "no params — discards the current plan inside an edit transaction (rarely needed; prefer completing steps).",
   },
   operations: {
+    async "plan.save_state"(a, c) {
+      const state = ensurePlan(c);
+      if ("error" in state) return state;
+      const notes = typeof a["notes"] === "string" ? a["notes"].trim() : "";
+      if (!notes) return { ok: false, error: "plan.save_state requires 'notes' (text): what is done, decisions, files changed, and the next step." };
+      applyPlanOp(state, "plan.save_state", { notes });
+      return { ok: true, saved: true, ...(notes.length > MAX_NOTES_CHARS ? { cut_to_characters: MAX_NOTES_CHARS } : {}) };
+    },
     async "plan.set"(a, c) {
       const state = ensurePlan(c);
       if ("error" in state) return state;

@@ -1013,6 +1013,8 @@ export interface PlanStep {
  */
 export interface PlanState {
   steps: PlanStep[];
+  /** What the model wants to keep when older tool output is cleared (plan.save_state). */
+  notes?: string;
   editing?: boolean;
 }
 

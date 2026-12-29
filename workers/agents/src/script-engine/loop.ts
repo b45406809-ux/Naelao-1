@@ -48,6 +48,8 @@ import { applyPlanOp, planProgress, type PlanProgress } from "./prebuilt/plan.js
 import type { PlanState } from "./types.js";
 import { runAfterStep, runBeforeStep, type StepPipeline } from "./step-pipeline.js";
 import { directGoalPlanCommand, interceptPlatformCli } from "./virtual-cli.js";
+import { asCommandOperation, buildRunState, SAVE_STATE_PERCENT, saveRunState, type ContextUsage } from "./run-state.js";
+import { newPrivateOutputPath } from "./tool-output.js";
 import { PLATFORM_COMMAND_NAMES } from "./just-bash-shell.js";
 import { evaluateLoopAfterTool } from "./loop-evaluator.js";
 import { beginConsultation, restoreDeliberationState } from "./deliberation-state.js";
@@ -264,10 +266,13 @@ function scannedCommandWords(source: string): string[] | undefined {
  * (empty resumeSteps) yields an empty plan.
  */
 export function reconstructPlanFromSteps(
-  steps: Array<{ name: string; params: Record<string, unknown>; output?: unknown }>
+  steps: Array<{ name: string; params: Record<string, unknown>; ok?: boolean; output?: unknown }>
 ): PlanState {
   const state: PlanState = { steps: [] };
-  for (const s of steps) {
+  for (const recorded of steps) {
+    // A refused call changed nothing live, so it is not replayed.
+    if (recorded.ok === false) continue;
+    const s = { ...asCommandOperation(recorded), output: recorded.output };
     if (!s.name.startsWith("plan.")) continue;
     // Existing run ledgers may predate explicit edit transactions and start with plan.set.
     if (["plan.set", "plan.add_step", "plan.edit_step", "plan.remove_step", "plan.clear"].includes(s.name) && !state.editing) {
@@ -497,6 +502,7 @@ export interface ReasonerUsage {
 }
 
 export interface Reasoner {
+  contextUsage?: ContextUsage | undefined;
   /**
    * Decide what to do given the goal, the current observation, find candidates, and the
    * available prebuilt operations. Used for L2/L3/L4.
@@ -610,6 +616,11 @@ export interface Reasoner {
       tokens_used: number;
       max_tokens?: number;
     };
+    /** How full the context was at the last request; older tool output is cleared at the limit. */
+    context?: { used_tokens: number; limit_tokens: number; percent_full: number; times_cleared?: number };
+    /** The context is nearly full and the model has not saved its notes since it filled. */
+    saveStateDue?: boolean;
+    savedState?: { notes?: string; record_path?: string };
     /**
      * The agent's own committed plan for this run (the `plan` prebuilt), present only once at least
      * one step has been set. Passed on every turn so a plan survives history compaction — the model
@@ -1489,6 +1500,10 @@ export async function runScriptLoop(
       /** How many times in a row the plan gate has refused a premature stop — bounded so it can
        *  never itself drive the run to the runaway ceiling (see MAX_PLAN_GATE_REFUSALS). */
       let planGateRefusals = 0;
+      const recordPath = newPrivateOutputPath();
+      let recordSaved = false, recordAttempt = "", timesCleared = 0;
+      let wasNearlyFull = false;
+      let notesWhenFilled: string | undefined;
       // Actions parked mid-run because they need a human. The run continues around them; each one
       // carries its own checkpoint so it can be picked up alone when the answer arrives.
       const deferred: NonNullable<LoopResult["deferred_approvals"]> = [];
@@ -1629,13 +1644,35 @@ export async function runScriptLoop(
         const successfulActions = priorSteps.filter((p) => p.ok).length;
         const spaceCoordinationContext = await freshSpaceCoordinationContext(env);
         const planView = planProgress(env.plan);
+        const usage = reasoner.contextUsage;
+        const percentFull = usage ? Math.round((usage.used_tokens / usage.limit_tokens) * 100) : 0;
+        const notesText = env.plan.notes;
+        if (usage) timesCleared = usage.times_cleared;
+        const nearlyFull = percentFull >= SAVE_STATE_PERCENT;
+        // Notes from before the context filled are out of date, so they do not count as saved.
+        if (nearlyFull && !wasNearlyFull) notesWhenFilled = notesText;
+        wasNearlyFull = nearlyFull;
+        // The host keeps its own record whether or not the model saves notes: once as the context
+        // fills, again after each clearing, and whenever the notes change.
+        const attempt = JSON.stringify([nearlyFull, timesCleared, notesText ?? ""]);
+        if (usage && (nearlyFull || timesCleared > 0) && attempt !== recordAttempt) {
+          recordAttempt = attempt;
+          try {
+            await saveRunState(env, recordPath, buildRunState({ goal: opts.goal, plan: env.plan, steps: priorSteps, at: new Date() }));
+            recordSaved = true;
+          } catch (error) {
+            notes.push(`${level} could not save the run record: ${error instanceof Error ? error.message.slice(0, 200) : "unknown error"}`);
+          }
+        }
+        const operations = tools.availableOperations();
+        const saveStateDue = nearlyFull && !isFinalStep && operations.includes("plan.save_state") && notesText === notesWhenFilled;
         const decision = await reasoner.decide({
           goal: opts.goal,
           level,
           sessionId: runId,
           snapshot,
           candidates,
-          availableOperations: tools.availableOperations(),
+          availableOperations: operations,
           ...(tools.projectWorkflows?.() ? { projectWorkflows: true } : {}),
           operationGroups: tools.disclosureGroups(),
           activeCatalog: await tools.activeCatalog(),
@@ -1662,6 +1699,9 @@ export async function runScriptLoop(
           // The committed plan, present only once the model has set one — so it always sees which
           // steps remain even after history is compacted, and knows it's held to finishing them.
           ...(planView ? { plan: planView } : {}),
+          ...(usage ? { context: { used_tokens: usage.used_tokens, limit_tokens: usage.limit_tokens, percent_full: percentFull, ...(timesCleared ? { times_cleared: timesCleared } : {}) } } : {}),
+          ...(saveStateDue ? { saveStateDue: true } : {}),
+          ...(notesText || recordSaved ? { savedState: { ...(notesText ? { notes: notesText } : {}), ...(recordSaved ? { record_path: recordPath } : {}) } } : {}),
           ...(deltaReporter(opts) ? { onDelta: deltaReporter(opts)! } : {}),
         });
         if (await tenantSuspended()) return tenantSuspensionResult();
