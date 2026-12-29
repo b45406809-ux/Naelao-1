@@ -40,7 +40,9 @@ export function useCanvas(key: string, home: "space" | "bot" | "project", start:
     if (a === "chat" || b === "chat") { set({ side: saved.side === "left" ? "right" : "left" }); return; }
     set({ panels: saved.panels.map((item) => item === a ? b as PanelId : item === b ? a as PanelId : item) });
   };
-  return { ...saved, home, set, toggle, swap, open: (id: PanelId) => { if (!saved.panels.includes(id)) toggle(id); }, reset: () => update({ canvas: undefined }) };
+  return { ...saved, home, set, toggle, swap, 
+    // Asking for a panel that is already here as a small card moves it to the main place, where all of it shows.
+    open: (id: PanelId) => { if (!saved.panels.includes(id)) toggle(id); else if (saved.panels[0] !== id) swap(saved.panels[0]!, id); }, reset: () => update({ canvas: undefined }) };
 }
 
 export function CanvasControls({ canvas }: { canvas: CanvasState }) {
@@ -159,7 +161,7 @@ export function PhoneBar({ canvas, view, setView, waiting }: { canvas: CanvasSta
         <button type="button" aria-pressed={view === "canvas"} onClick={() => setView("canvas")}><Icon name="board" size={20} />Canvas</button>
       </div>
       <button type="button" className="n-phone-tabs n-glass" aria-label="Add to the canvas" aria-expanded={open} onClick={() => setOpen((value) => !value)}><Icon name="tabs" size={22} /></button>
-      {open && <PanelPicker canvas={canvas} onPick={() => setView("canvas")} />}
+      {open && <PanelPicker canvas={canvas} onPick={() => { setView("canvas"); setOpen(false); }} />}
       {open && <span className="n-sr"><IconButton icon="close" label="Close" onClick={() => setOpen(false)} /></span>}
     </div>
   );

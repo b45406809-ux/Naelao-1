@@ -14,7 +14,7 @@ function WorkflowReceiptCard({ card }: { card: WorkflowReceipt }): React.ReactEl
   const seconds = Math.max(1, Math.round(card.durationMs / 1000));
   return <details className="n-details">
     <summary><Ring state={card.status === "succeeded" ? "done" : "failed"} />{card.workflowName} {status} in {seconds < 90 ? `${seconds} s` : `${Math.round(seconds / 60)} min`}</summary>
-    <div className="n-stack"><p>{card.summary}</p>{logUrl ? <a href={logUrl} target="_blank" rel="noopener noreferrer">Open the full log</a> : null}</div>
+    <div className="n-stack"><p>{card.summary}</p>{logUrl ? <a href={logUrl} target="_blank" rel="noopener noreferrer">Open the full log</a> : card.logUrl ? <span className="n-grey n-small">Full log link unavailable</span> : null}</div>
   </details>;
 }
 

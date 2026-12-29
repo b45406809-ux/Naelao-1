@@ -1466,6 +1466,8 @@ export function useChatEngine({
     queued, setQueued, pendingUploads, setPendingUploads, attachFiles, uploading, uploadNotice, setUploadNotice, inspectedElement, setInspectedElement,
     editingId, setEditingId, editDraft, setEditDraft, submitEdit, lastUserMessageId,
     temporary, setTemporary,
+    /** Only a chat with one person may use that person's own accounts; the server refuses it elsewhere. */
+    ownAccounts: !group && !sharedProject,
     model: { selected: selectedModel, set: handleModelChange, effort: selectedEffort, setEffort: handleEffortChange, speed: selectedSpeed, setSpeed: handleSpeedChange, catalog: planCatalog, recentAverageCredits: recentModelAverageCredits, estimatedCredits: estimatedRequestCredits },
     agents: { options: agentOptions, selected: selectedAgentId, set: setSelectedAgentId },
   };

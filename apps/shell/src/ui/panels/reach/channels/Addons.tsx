@@ -110,7 +110,8 @@ const changes = (review: ProjectExtensionUpdateReview): string => {
   const added = [...review.permissions.added, ...review.capabilities.added], removed = [...review.permissions.removed, ...review.capabilities.removed];
   return [added.length ? `It may newly: ${added.map(words).join(", ")}.` : "", removed.length ? `It may no longer: ${removed.map(words).join(", ")}.` : "", !added.length && !removed.length ? "It may do the same as now." : ""].filter(Boolean).join(" ");
 };
-function Versions({ where, item, onChange }: { where: BotWhere; item: ChannelExtensionInstallation; onChange: () => Promise<void> }) {
+type Versioned = Parameters<typeof projectExtensionRollbackReview>[1] & Pick<ChannelExtensionInstallation, "instance_id" | "extension_id" | "version" | "release_version"> & { generation?: number | undefined; manifest_sha256?: string | null | undefined };
+export function Versions({ where, item, onChange }: { where: BotWhere; item: Versioned; onChange: () => Promise<void> }) {
   const { spaceId, session, projectId } = where;
   const { confirm, say } = useFeedback();
   const { data } = useLoad(() => listProjectExtensionReleases(spaceId, projectId, item.extension_id, session).catch(() => []), [spaceId, projectId, item.extension_id]);
@@ -121,14 +122,13 @@ function Versions({ where, item, onChange }: { where: BotWhere; item: ChannelExt
   if (others.length === 0) return null;
   const target = projectExtensionRollbackReview(others.find((release) => release.version === version), item);
   const added = [...(target?.addedPermissions ?? []), ...(target?.addedCapabilities ?? [])];
-  const pinned = item as ChannelExtensionInstallation & { generation?: number; manifest_sha256?: string };
   return (
     <More title="Other versions">
       <Select aria-label="Version" value={version} onChange={(event) => { setVersion(event.target.value); setReview(null); }}><option value="">Choose a version</option>{others.map((release) => <option key={release.version} value={release.version}>{release.version}</option>)}</Select>
       {version && (!target || target.publisherRevoked) && <Note tone="warn">{target ? "Its maker is no longer trusted here, so you can't use this version." : "This version can't be checked, so you can't use it."}</Note>}
       {review && <Note>{changes(review)}{review.apply_block_reason ? ` ${review.apply_block_reason}` : ""}<More title="All details"><pre className="n-pre" style={{ maxHeight: 220 }}>{JSON.stringify({ maker: review.candidate.publisher_id, permissions: review.permissions, capabilities: review.capabilities, resources: review.resource_requirements, dependencies: review.dependencies }, null, 2)}</pre></More></Note>}
       <div className="n-line">
-        <Button size="small" tone="line" busy={busy === "review"} disabled={!version || !pinned.generation || !pinned.manifest_sha256 || !item.release_version} onClick={() => void act("review", async () => setReview(await reviewProjectExtensionUpdate(spaceId, projectId, item.instance_id, { candidateVersion: version, expectedGeneration: pinned.generation!, expectedCurrentVersion: item.release_version!, expectedManifestSha256: pinned.manifest_sha256! }, session)))}>See what changes</Button>
+        <Button size="small" tone="line" busy={busy === "review"} disabled={!version || !item.generation || !item.manifest_sha256 || !item.release_version} onClick={() => void act("review", async () => setReview(await reviewProjectExtensionUpdate(spaceId, projectId, item.instance_id, { candidateVersion: version, expectedGeneration: item.generation!, expectedCurrentVersion: item.release_version!, expectedManifestSha256: item.manifest_sha256! }, session)))}>See what changes</Button>
         <Button size="small" tone="line" disabled={!target || target.publisherRevoked} onClick={() => confirm({ title: `Use version ${version}?`, text: added.length ? `It gets to do more than now: ${added.map(words).join(", ")}.` : "Clients talk to this version from now on.", yes: "Use it", run: async () => { await rollbackProjectExtension(spaceId, projectId, item.extension_id, item.instance_id, item.release_version ?? null, version, added.length > 0, session); setVersion(""); await onChange(); say(`Version ${version} is on`); } })}>Use it</Button>
       </div>
       <Problem>{error}</Problem>

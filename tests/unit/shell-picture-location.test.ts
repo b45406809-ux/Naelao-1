@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pictureLocation } from "../../apps/shell/src/components/GenerativeUi";
+import { pictureLocation } from "../../apps/shell/src/ui/chat/GenerativeUi";
 
 describe("a chat picture's path", () => {
   it("reads the bot and the file out of a whole storage path", () => {

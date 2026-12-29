@@ -1,7 +1,7 @@
 import type { AgentRun, LiveRunStep } from "@/lib/api";
 import { userFacingErrorMessage } from "@/lib/user-facing-errors";
 import { BILLING_ERROR_CODES } from "@/lib/run-poll-progress";
-import { resolveFinalAnswer } from "@/components/stream-render";
+import { resolveFinalAnswer } from "./stream-render";
 
 // D22.W8: decision logic for following a run, lifted out of Chat.tsx streamRun, attachToRun and watchForResume.
 // The component owns the state, refs, timers and network calls; these functions decide what happens next.

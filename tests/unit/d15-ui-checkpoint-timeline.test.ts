@@ -16,9 +16,10 @@ describe("D15-10 checkpoint timeline (shell read side)", () => {
     expect(api).toMatch(/new URLSearchParams\(\{ path \}\)/);
   });
 
-  it("the Files tab renders the timeline for the selected file", () => {
-    const container = read("apps/shell/src/components/CanvasContainer.tsx");
-    expect(container).toMatch(/import \{ WorkspaceTimeline \} from "\.\/WorkspaceTimeline";/);
-    expect(container).toMatch(/\{selected && <WorkspaceTimeline spaceId=\{spaceId\} projectId=\{project\.id\} path=\{selected\.path\}/);
+  it("the Files tab shows the versions of the open file and restores one only after asking", () => {
+    const view = read("apps/shell/src/ui/panels/content/FileView.tsx");
+    expect(view).toMatch(/timelineRows\(/);
+    expect(view).toMatch(/historyIsPartial\(data\)/);
+    expect(view).toMatch(/onClick=\{\(\) => confirm\(\{[\s\S]{0,400}restoreWorkspaceFile\(spaceId, botId, session/);
   });
 });

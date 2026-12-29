@@ -3,7 +3,7 @@
 import * as React from "react";
 import { getSpaceAnalytics, listSessions } from "@/lib/api";
 import { actOnSharedSchedule, createSharedSchedule, listSharedSchedules, type SharedProject, type SharedSchedule } from "@/lib/api/shared-projects";
-import { Button, Empty, Failed, Field, IconButton, Input, Loading, Menu, Note, PanelHead, Row, Rows, Segment, Switch, useLoad } from "../kit";
+import { Button, Dialog, Empty, Failed, Field, IconButton, Input, Loading, Menu, Note, PanelHead, Row, Rows, Segment, Switch, useLoad } from "../kit";
 import { useSession } from "../shell/SessionContext";
 import { useShell } from "../shell/ShellData";
 import { useAct, useRights } from "./bots/parts";
@@ -25,12 +25,14 @@ function BotSchedules({ spaceId, session, bot, small, rest }: PanelProps) {
   const { data, error, reload } = jobs;
   const [openId, setOpenId] = React.useState<string | null>(rest[0] ?? null);
   const [editing, setEditing] = React.useState(false);
+  const [planning, setPlanning] = React.useState(false);
   const job = data?.find((item) => item.id === openId);
   const next = (data ?? []).filter((item) => item.enabled && item.next_run_at).sort((a, b) => a.next_run_at! - b.next_run_at!);
   if (small) return <><PanelHead title="Schedules" />{error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading /> : <SoftLines>
     {next.slice(0, 4).map((item) => <SoftLine key={item.id} end={whenNext(item.next_run_at!)} onOpen={() => openPanel("sched")}>{item.name}</SoftLine>)}
-    {next.length === 0 && <><span className="n-grey">Nothing is planned.</span><Button size="small" tone="line" style={{ alignSelf: "flex-start" }} onClick={() => openPanel("sched")}>Plan something</Button></>}
-  </SoftLines>}</>;
+    {next.length === 0 && <><span className="n-grey">Nothing is planned.</span>{(own ? edit : true) && <Button size="small" tone="line" style={{ alignSelf: "flex-start" }} onClick={() => setPlanning(true)}>Plan something</Button>}</>}
+  </SoftLines>}
+    {planning && <Dialog title="Plan something" onClose={() => setPlanning(false)} wide><JobForm spaceId={spaceId} session={session} own={own} onCancel={() => setPlanning(false)} onSaved={() => { setPlanning(false); void reload(); }} /></Dialog>}</>;
   if (job) return (
     <div className="n-stack">
       <div className="n-line" style={{ flexWrap: "nowrap" }}>
@@ -80,6 +82,7 @@ function WakeList({ spaceId, session, go }: Pick<PanelProps, "spaceId" | "sessio
 }
 
 const EVERY = [{ value: "60", label: "Every hour" }, { value: "1440", label: "Every day" }, { value: "10080", label: "Every week" }] as const;
+const LEAD = "The project's bot gets this message from you at these times. It uses your credits, like a message you type.";
 const every = (minutes: number | null) => EVERY.find((item) => Number(item.value) === minutes)?.label ?? (minutes ? `Every ${minutes} minutes` : "Once");
 
 /** A message one member sends the project's bots at set times, as if they typed it. */
@@ -89,15 +92,24 @@ function ProjectSchedules({ spaceId, session, project, small }: PanelProps & { p
   const { busy, error: failed, act } = useAct();
   const { data, error, reload } = useLoad(async () => (await listSharedSchedules(spaceId, session, project.id)).data, [spaceId, project.id]);
   const [text, setText] = React.useState("");
+  const [planning, setPlanning] = React.useState(false);
   const [often, setOften] = React.useState<(typeof EVERY)[number]["value"]>("1440");
   const run = (row: SharedSchedule, action: "pause" | "resume" | "delete", done: string, botId?: string) => void act(row.id, async () => { await actOnSharedSchedule(spaceId, session, project.id, row.id, action, botId); await reload(); }, done);
   const line = (row: SharedSchedule) => [every(row.every_minutes), row.status === "done" ? "finished" : row.status === "paused" ? row.reason && row.reason !== "paused_by_person" ? `paused: ${row.reason.replace(/_/g, " ")}` : "paused" : row.next_at ? `next ${whenNext(row.next_at)}` : ""].filter(Boolean).join(", ");
-  if (small) return <><PanelHead title="Schedules" />{error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading /> : data.length === 0 ? <p className="n-grey n-small">Nothing is planned.</p>
-    : <Rows>{data.slice(0, 4).map((row) => <Row key={row.id} title={row.text} sub={line(row)} onOpen={() => openPanel("sched")} />)}</Rows>}</>;
+  const mayAdd = Boolean(project.thread_id) && project.status === "active";
+  const form = <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void act("add", async () => { await createSharedSchedule(spaceId, session, project.id, { text: text.trim(), every_minutes: Number(often), thread_id: project.thread_id! }); setText(""); setPlanning(false); await reload(); }, "Added"); }}>
+    <Field label="What should the bot do"><Input value={text} maxLength={4000} placeholder="Sum up what changed since yesterday" onChange={(event) => setText(event.target.value)} /></Field>
+    <div className="n-line"><Segment label="How often" value={often} options={EVERY} onChange={setOften} /><Button className="n-push" type="submit" tone="dark" busy={busy === "add"} disabled={!text.trim()}>Add</Button></div>
+  </form>;
+  if (small) return <><PanelHead title="Schedules" />{error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading /> : <div className="n-stack">
+    {data.length === 0 ? <p className="n-grey n-small">Nothing is planned.</p> : <Rows>{data.slice(0, 4).map((row) => <Row key={row.id} title={row.text} sub={line(row)} onOpen={() => openPanel("sched")} />)}</Rows>}
+    {mayAdd && <Button size="small" tone="line" style={{ alignSelf: "flex-start" }} onClick={() => setPlanning(true)}>Plan something</Button>}
+  </div>}
+    {planning && <Dialog title="Plan something" onClose={() => setPlanning(false)} wide><p className="n-lead">{LEAD}</p>{form}{failed && <Note tone="bad">{failed}</Note>}</Dialog>}</>;
   const bots = (project.bot_ids ?? []).map((id) => botById(id)).filter((one) => one !== undefined);
   return (
     <div className="n-stack">
-      <PanelHead title="Schedules" lead="The project's bot gets this message from you at these times. It uses your credits, like a message you type." />
+      <PanelHead title="Schedules" lead={LEAD} />
       {error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading /> : data.length === 0 ? <Empty title="Nothing is planned yet" />
         : <Rows>{data.map((row) => { const mine = row.created_by === session.endUserId; return (
           <Row key={row.id} title={row.text} sub={line(row)}>
@@ -108,10 +120,7 @@ function ProjectSchedules({ spaceId, session, project, small }: PanelProps & { p
             ]} />
           </Row>); })}</Rows>}
       {failed && <Note tone="bad">{failed}</Note>}
-      {project.thread_id && project.status === "active" && <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void act("add", async () => { await createSharedSchedule(spaceId, session, project.id, { text: text.trim(), every_minutes: Number(often), thread_id: project.thread_id! }); setText(""); await reload(); }, "Added"); }}>
-        <Field label="What should the bot do"><Input value={text} maxLength={4000} placeholder="Sum up what changed since yesterday" onChange={(event) => setText(event.target.value)} /></Field>
-        <div className="n-line"><Segment label="How often" value={often} options={EVERY} onChange={setOften} /><Button className="n-push" type="submit" tone="dark" busy={busy === "add"} disabled={!text.trim()}>Add</Button></div>
-      </form>}
+      {mayAdd && form}
     </div>
   );
 }

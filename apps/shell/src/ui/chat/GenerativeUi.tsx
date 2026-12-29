@@ -185,7 +185,7 @@ function formatBytes(n: number): string {
 
 export function UiFile({ props }: { props: FileProps }) {
   const safeUrl = props.url && (props.url.startsWith("https://") || (props.url.startsWith("/") && !props.url.startsWith("//"))) ? props.url : null;
-  return <div className="n-soft gen-ui">
+  return <div className="n-soft gen-ui gen-ui-file">
     <Icon name="file" size={18} />
     <div style={{ minWidth: 0 }}>
       <strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis" }}>{props.name}</strong>

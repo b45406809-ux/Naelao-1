@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { USAGE_ALERT_THRESHOLDS, apiFetch, usageAlertThresholdQuery, type BillingPlansResponse, type ModelCatalogResponse, type UsageAlertMetric, type UsageAlertsResponse } from "@/lib/api";
+import { getBillingModelCatalog, getBillingPlans, getBillingUsageAlerts, type UsageAlertMetric } from "@/lib/api";
 import { modelLabel } from "@/lib/model-label";
 import { changePlan, getSpacePlan, quotePlanChangeRequest, type SpacePlanResponse } from "@/lib/plan-api";
 import { formatCount, formatDate, formatUsd, planLetter, type PlanOfferDto, type PlanQuoteDto } from "@/lib/plan-format";
@@ -21,9 +21,7 @@ const COUNTED: Record<UsageAlertMetric, string> = { spaces: "Spaces", kb_docs: "
  *  The server gives these only to some sign-ins; for the others there is nothing to show. */
 function Account({ session, spacePlans }: Pick<PanelProps, "session"> & { spacePlans: boolean }) {
   const { data, reload } = useLoad(async () => {
-    // The shared helpers for these three leave out "/v1", so the server does not know their address.
-    const read = <T,>(path: string) => apiFetch<T>(`/v1/billing/${path}`, { session, cache: "no-store" });
-    const [usage, models, plans] = await Promise.allSettled([read<UsageAlertsResponse>(`usage-alerts?thresholds=${encodeURIComponent(usageAlertThresholdQuery(USAGE_ALERT_THRESHOLDS))}`), read<ModelCatalogResponse>("model-catalog"), read<BillingPlansResponse>("plans")]);
+    const [usage, models, plans] = await Promise.allSettled([getBillingUsageAlerts(session), getBillingModelCatalog(session), getBillingPlans(session)]);
     return { usage: usage.status === "fulfilled" ? usage.value : null, models: models.status === "fulfilled" ? models.value : null, plans: plans.status === "fulfilled" ? plans.value.plans : null, broken: [usage, models].some((part) => part.status === "rejected" && !refused(part.reason)) };
   }, []);
   if (!data) return <Loading />;

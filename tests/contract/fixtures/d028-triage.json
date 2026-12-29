@@ -3,19 +3,73 @@
     "defect": "D-028",
     "generated_by": "tests/contract/helpers/d028-triage.ts (static analysis; regenerate with UPDATE_D028=1)",
     "note": "Heuristic. `likely_bug` = downstream spaces/agents declares an end-user member floor but the router allowlist (PRODUCT_END_USER_PATH_PATTERNS) does not list the path. `likely_owner_only` = admin/owner floor, explicit router gate, or no end-user floor at all. Verify against the shell UI that calls it before changing the allowlist.",
-    "unique_paths": 75,
-    "call_sites": 94,
+    "unique_paths": 74,
+    "call_sites": 91,
     "by_triage": {
-      "likely_owner_only": 60,
-      "unknown": 15
+      "likely_owner_only": 56,
+      "unknown": 18
     },
     "by_principal": {
-      "owner_jwt_default": 52,
-      "unknown": 15,
+      "owner_jwt_default": 48,
+      "unknown": 18,
       "end_user_admin": 8
     }
   },
   "paths": {
+    "/v1/billing/model-catalog": {
+      "router_route_exists": true,
+      "router_match": {
+        "method": "ALL",
+        "path": "/v1/billing/model-catalog",
+        "concrete": true
+      },
+      "principal_required": "owner_jwt_default",
+      "downstream": null,
+      "shell_caller_file": [
+        "apps/shell/src/lib/api/billing.ts:67"
+      ],
+      "shell_functions": [
+        "getBillingModelCatalog"
+      ],
+      "triage": "likely_owner_only",
+      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+    },
+    "/v1/billing/plans": {
+      "router_route_exists": true,
+      "router_match": {
+        "method": "ALL",
+        "path": "/v1/billing/plans",
+        "concrete": true
+      },
+      "principal_required": "owner_jwt_default",
+      "downstream": null,
+      "shell_caller_file": [
+        "apps/shell/src/lib/api/billing.ts:56"
+      ],
+      "shell_functions": [
+        "getBillingPlans"
+      ],
+      "triage": "likely_owner_only",
+      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+    },
+    "/v1/billing/usage-alerts": {
+      "router_route_exists": true,
+      "router_match": {
+        "method": "ALL",
+        "path": "/v1/billing/usage-alerts",
+        "concrete": true
+      },
+      "principal_required": "owner_jwt_default",
+      "downstream": null,
+      "shell_caller_file": [
+        "apps/shell/src/lib/api/billing.ts:63"
+      ],
+      "shell_functions": [
+        "getBillingUsageAlerts"
+      ],
+      "triage": "likely_owner_only",
+      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+    },
     "/v1/computers": {
       "router_route_exists": true,
       "router_match": {
@@ -26,12 +80,11 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:79",
-        "apps/shell/src/components/ProjectComputersPanel.tsx:128"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:35",
+        "apps/shell/src/ui/panels/machines/Rented.tsx:81"
       ],
       "shell_functions": [
-        "ProjectComputersPanel",
-        "createConfiguration"
+        "Rented"
       ],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
@@ -46,64 +99,10 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:228"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:44"
       ],
       "shell_functions": [
-        "remove"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
-    },
-    "/v1/computers/:p/agentport-revoke": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/computers/*",
-        "concrete": false
-      },
-      "principal_required": "owner_jwt_default",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:190"
-      ],
-      "shell_functions": [
-        "revokeAgentPortShare"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
-    },
-    "/v1/computers/:p/agentport-share": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/computers/*",
-        "concrete": false
-      },
-      "principal_required": "owner_jwt_default",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:171"
-      ],
-      "shell_functions": [
-        "shareWithAgentPort"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
-    },
-    "/v1/computers/:p/operations/:p/reconcile": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/computers/*",
-        "concrete": false
-      },
-      "principal_required": "owner_jwt_default",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:211"
-      ],
-      "shell_functions": [
-        "reconcileTransition"
+        "Rented"
       ],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
@@ -118,12 +117,11 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:86",
-        "apps/shell/src/components/ProjectComputersPanel.tsx:247"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:35",
+        "apps/shell/src/ui/panels/machines/Rented.tsx:79"
       ],
       "shell_functions": [
-        "ProjectComputersPanel",
-        "connectAgent37"
+        "Rented"
       ],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
@@ -138,10 +136,10 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:321"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:73"
       ],
       "shell_functions": [
-        "revokeConnection"
+        "Rented"
       ],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
@@ -156,10 +154,10 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:292"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:72"
       ],
       "shell_functions": [
-        "fetchProviderUsage"
+        "Rented"
       ],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
@@ -174,10 +172,10 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:273"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:71"
       ],
       "shell_functions": [
-        "verifyConnection"
+        "Rented"
       ],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
@@ -228,10 +226,10 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:85"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:35"
       ],
       "shell_functions": [
-        "ProjectComputersPanel"
+        "Rented"
       ],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
@@ -498,7 +496,7 @@
         "path": "/v1/spaces/:spaceId/assistant/*",
         "concrete": false
       },
-      "principal_required": "owner_jwt_default",
+      "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
         "apps/shell/src/lib/api/spaces.ts:1268",
@@ -508,8 +506,8 @@
         "listGoalActivity",
         "listConversationGoalActivity"
       ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+      "triage": "unknown",
+      "basis": "exported API wrapper listGoalActivity has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/spaces/:p/assistant/memory${limit ? ": {
       "router_route_exists": true,
@@ -892,7 +890,7 @@
         "path": "/v1/spaces/*",
         "concrete": false
       },
-      "principal_required": "owner_jwt_default",
+      "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
         "apps/shell/src/lib/api/core.ts:316",
@@ -902,8 +900,8 @@
         "getCustomModelLifecycle",
         "updateCustomModelLifecycle"
       ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+      "triage": "unknown",
+      "basis": "exported API wrapper getCustomModelLifecycle has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/spaces/:p/custom-models/:p/test-sets": {
       "router_route_exists": true,
@@ -912,7 +910,7 @@
         "path": "/v1/spaces/*",
         "concrete": false
       },
-      "principal_required": "owner_jwt_default",
+      "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
         "apps/shell/src/lib/api/core.ts:323",
@@ -926,8 +924,8 @@
         "saveCustomModelTestSet",
         "deleteCustomModelTestSet"
       ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+      "triage": "unknown",
+      "basis": "exported API wrapper listCustomModelTestSets has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/spaces/:p/domain-glossary": {
       "router_route_exists": true,
@@ -1424,24 +1422,6 @@
       ],
       "shell_functions": [
         "callSpaceSharedExtensionOperation"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
-    },
-    "/v1/usage": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/usage",
-        "concrete": true
-      },
-      "principal_required": "owner_jwt_default",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:308"
-      ],
-      "shell_functions": [
-        "fetchRuntimeCredits"
       ],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"

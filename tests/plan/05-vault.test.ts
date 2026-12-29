@@ -173,11 +173,11 @@ describe("Step 05 encrypted credential vault and zero-leak boundary", () => {
     expect(JSON.stringify(stored)).not.toContain(firstSecret);
     expect(JSON.stringify(stored)).not.toContain(secondSecret);
 
-    const shellPanel = readFileSync(join(here, "../../apps/shell/src/components/ByokKeysPanel.tsx"), "utf8");
+    const shellPanel = readFileSync(join(here, "../../apps/shell/src/ui/panels/people/OwnKeys.tsx"), "utf8");
     const dashboardPanel = readFileSync(join(here, "../../apps/dashboard/src/components/ByokKeysPanel.tsx"), "utf8");
     const uiSource = `${shellPanel}\n${dashboardPanel}`;
-    expect(uiSource).toContain("setKeyInput(\"\")");
-    expect(uiSource).toContain("setKey(\"\")");
+    expect(shellPanel).toContain("setKey(\"\")");
+    expect(dashboardPanel).toContain("setKey(\"\")");
     expect(uiSource).not.toMatch(/localStorage|sessionStorage|console\.(?:log|warn)/);
 
     // Reopen the same on-disk SQLite database and reconstruct the worker binding.

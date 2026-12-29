@@ -53,16 +53,16 @@ export function usageAlertThresholdQuery(thresholds: readonly number[]): string 
 }
 
 export function getBillingPlans(session?: SessionCredentials): Promise<BillingPlansResponse> {
-  return apiFetch<BillingPlansResponse>("/billing/plans", session ? { session, cache: "no-store" } : { cache: "no-store" });
+  return apiFetch<BillingPlansResponse>("/v1/billing/plans", session ? { session, cache: "no-store" } : { cache: "no-store" });
 }
 
 export function getBillingUsageAlerts(
   session: SessionCredentials,
   thresholds: readonly number[] = USAGE_ALERT_THRESHOLDS,
 ): Promise<UsageAlertsResponse> {
-  return apiFetch<UsageAlertsResponse>(`/billing/usage-alerts?thresholds=${encodeURIComponent(usageAlertThresholdQuery(thresholds))}`, { session, cache: "no-store" });
+  return apiFetch<UsageAlertsResponse>(`/v1/billing/usage-alerts?thresholds=${encodeURIComponent(usageAlertThresholdQuery(thresholds))}`, { session, cache: "no-store" });
 }
 
 export function getBillingModelCatalog(session?: SessionCredentials): Promise<ModelCatalogResponse> {
-  return apiFetch<ModelCatalogResponse>("/billing/model-catalog", session ? { session, cache: "no-store" } : { cache: "no-store" });
+  return apiFetch<ModelCatalogResponse>("/v1/billing/model-catalog", session ? { session, cache: "no-store" } : { cache: "no-store" });
 }

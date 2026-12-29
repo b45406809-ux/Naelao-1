@@ -12,9 +12,9 @@ import { LetterAvatar } from "../avatar";
 import { Bar, Button, IconButton, Note, Ring, TextArea, plainError, type MenuItem } from "../kit";
 import { AppCard, ConnectCard, FileCard, HandoffCard, LimitDialog, OpenReviews, RequestCard, ReviewCard, Sources, UnfinishedCard, requestOf, useCopy, type AppCardView } from "./cards";
 import { Composer } from "./Composer";
-import { ChatFilesContext } from "./GenerativeUi";
+import { ChatFilesContext, UiImage } from "./GenerativeUi";
 import { highlightMentions, splitMentionText, type MentionTarget } from "./mentions";
-import { authorLabel, liveStepStatus } from "./message-helpers";
+import { authorLabel, liveStepStatus, splitSentPictures } from "./message-helpers";
 import { RevealText } from "./RevealText";
 import { SavedSteps, Steps } from "./Steps";
 import { useVoiceCall } from "./voice";
@@ -50,6 +50,15 @@ const NO_MENTIONS: MentionTarget[] = [];
 
 function MessageRow({ id, face, name, time, actions, children }: { id?: string | undefined; face: React.ReactNode; name: string; time?: string | undefined; actions?: React.ReactNode; children: React.ReactNode }) {
   return <div className="n-msg" id={id}>{face}<div className="n-msg-main"><span className="n-msg-name"><strong>{name}</strong>{time && <span className="n-msg-time">{time}</span>}{actions && <span className="n-msg-acts">{actions}</span>}</span>{children}</div></div>;
+}
+
+/** What a person wrote. A picture sent from WhatsApp or Telegram arrives as a line of text and shows as the picture. */
+function Said({ text, mentions }: { text: string; mentions: MentionTarget[] }) {
+  const { words, pictures } = splitSentPictures(text);
+  return <>
+    {words && <div className="n-said" dir="auto">{splitMentionText(words, mentions).map((part, index) => part.target ? <strong key={index} style={{ color: part.target.color.hex }}>{part.text}</strong> : part.text)}</div>}
+    {pictures.map((path) => <UiImage key={path} props={{ path, alt: "Picture sent in the chat" }} />)}
+  </>;
 }
 
 export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFor, personFor, mentions = NO_MENTIONS, myName, hello, placeholder, shared, supportContact, onPlan, menu = [], head }: ChatPanelProps) {
@@ -125,14 +134,14 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
           {engine.editingId === message.id
             ? <><TextArea autoFocus rows={2} value={engine.editDraft} onChange={(event) => engine.setEditDraft(event.target.value)} aria-label="Edit your message" onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void engine.submitEdit(message.id); } if (event.key === "Escape") engine.setEditingId(null); }} />
               <span className="n-card-end"><Button size="small" tone="dark" disabled={!engine.editDraft.trim()} onClick={() => void engine.submitEdit(message.id)}>Send</Button><Button size="small" onClick={() => engine.setEditingId(null)}>Cancel</Button></span></>
-            : <div className="n-said">{splitMentionText(message.content, mentions).map((part, index) => part.target ? <strong key={index} style={{ color: part.target.color.hex }}>{part.text}</strong> : part.text)}</div>}
+            : <Said text={message.content} mentions={mentions} />}
         </MessageRow>);
       continue;
     }
     const who = speaker(message);
     rows.push(
       <MessageRow key={message.id} id={rowId} face={who.face} name={who.name} time={clock(message.created_at)} actions={<IconButton small icon="copy" label="Copy" onClick={() => copy(message.content)} />}>
-        {message.content ? <div className="n-bubble"><RevealText text={message.content} animate={message.justArrived} revealFrom={message.revealedPrefix} markdown onAction={engine.handleWidgetAction} /></div> : null}
+        {message.content ? <div className="n-bubble" dir="auto"><RevealText text={message.content} animate={message.justArrived} revealFrom={message.revealedPrefix} markdown onAction={engine.handleWidgetAction} /></div> : null}
         <SavedSteps steps={message.activity} spaceId={spaceId} sessionId={engine.chatSessionId} runId={message.metadata?.run_id} session={session} />
         {cardsFor(message, who.name)}
       </MessageRow>);
@@ -149,13 +158,13 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
           {head}{engine.chatSessionId && <IconButton small icon="phone" label={call.on ? "End the call" : `Call ${lead.name}`} aria-pressed={call.on} onClick={call.on ? call.end : call.start} />}</div>
         {call.on && <div className="n-card" style={{ marginBottom: 12 }}><span className="n-line"><Ring state="running" /><strong>{call.error ? "The call didn't start" : call.status === "idle" ? "Calling…" : call.status === "speaking" ? `${lead.name} is talking` : call.status === "thinking" ? `${lead.name} is thinking` : "Listening"}</strong><Button size="small" tone="line" className="n-push" onClick={call.end}>End</Button></span>
           {call.error ? <span>{call.error}</span> : call.lines.map((line, index) => <span key={index} className="n-small"><strong>{line.role === "user" ? myName : lead.name}</strong> {line.text}</span>)}</div>}
-        <div className="n-msgs" ref={list} tabIndex={0} role="log" aria-label={`Chat with ${lead.name}`}>
+        <div className="n-msgs" ref={list} tabIndex={0} role="log" aria-live="off" aria-label={`Chat with ${lead.name}`}>
           {shown.atStart && engine.hasEarlier && <Button size="small" tone="line" busy={engine.loadingEarlier} onClick={() => void engine.loadEarlier()}>Show earlier messages</Button>}
           {projectId && !shared && <OpenReviews spaceId={spaceId} session={session} projectId={projectId} />}
-          {messages.length === 0 && !engine.isLoading && !engine.initializing && <MessageRow face={lead.face} name={lead.name}><div className="n-bubble">{hello}</div></MessageRow>}
+          {messages.length === 0 && !engine.isLoading && !engine.initializing && <MessageRow face={lead.face} name={lead.name}><div className="n-bubble" dir="auto">{hello}</div></MessageRow>}
           {shown.rows}
           {engine.isLoading && (engine.streamingContent
-            ? <MessageRow face={lead.face} name={lead.name}><div className="n-bubble"><RevealText text={engine.streamingContent} animate markdown onAction={engine.handleWidgetAction} /></div>{engine.liveActivity.length > 0 && <Steps steps={engine.liveActivity} live />}</MessageRow>
+            ? <MessageRow face={lead.face} name={lead.name}><div className="n-bubble" dir="auto"><RevealText text={engine.streamingContent} animate markdown onAction={engine.handleWidgetAction} /></div>{engine.liveActivity.length > 0 && <Steps steps={engine.liveActivity} live />}</MessageRow>
             : engine.liveActivity.length > 0 ? <MessageRow face={lead.face} name={lead.name}><Steps steps={engine.liveActivity} live /></MessageRow> : null)}
           {engine.isLoading && <span className="n-status" data-testid="chat-live-status"><Ring state={engine.retryStatus || engine.projectQueued ? "waiting" : "running"} />{engine.retryStatus ? `The connection dropped. Trying again (${engine.retryStatus.attempt} of ${engine.retryStatus.max})` : engine.projectQueued ? "Waiting for a turn. Other replies are still running." : `${lead.name} ${liveStepStatus(engine.planSteps.map((step) => step.label))}`}</span>}
           {engine.selfHealStatus && <span className="n-status"><Ring state="waiting" />{engine.selfHealStatus.mode === "fixing" ? `${lead.name} hit a snag and is trying another way (${engine.selfHealStatus.attempt} of ${engine.selfHealStatus.max})` : `${lead.name} tries again as soon as there is room (${engine.selfHealStatus.attempt} of ${engine.selfHealStatus.max})`}</span>}

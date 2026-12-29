@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { groupDelegations } from "../../apps/shell/src/components/AssistantDelegationCard.js";
+import { groupDelegations } from "../../apps/shell/src/ui/chat/message-helpers.js";
 import type { Message } from "../../apps/shell/src/lib/api.js";
 
 // thread.send_message writes the assistant's turn, and the target agent writes its reply into the

@@ -9,6 +9,7 @@ import { Button, Empty, Failed, IconButton, Input, Loading, Menu, Note, Row, Row
 import { HtmlPreviewFrame } from "../../chat/HtmlPreviewFrame";
 import { Markdown } from "../../chat/Markdown";
 import { useSession } from "../../shell/SessionContext";
+import { usePartLocks } from "./locks";
 import { cellMessage, clauses, columnName, decisionMessage, extension, fileKind, fileName, fileSize, hasSuggestions, parseTable } from "./files";
 
 export interface FileEntry {
@@ -75,7 +76,7 @@ export function FileView({ file, spaceId, session, onBack, onRemoved }: { file: 
       </div>
       {error ? <Failed onRetry={() => void reload()}>{error}</Failed>
         : !data ? <Loading rows={5} />
-          : <Preview file={{ ...data, path: file.path }} url={url} onAsk={ask} />}
+          : <Preview file={{ ...data, path: file.path }} url={url} onAsk={ask} owner={{ spaceId, session, botId: file.botId }} />}
       {file.botId && <Versions file={file} botId={file.botId} spaceId={spaceId} session={session} onRestored={() => void reload()} />}
     </div>
   );
@@ -83,7 +84,8 @@ export function FileView({ file, spaceId, session, onBack, onRemoved }: { file: 
 
 const PAPER: React.CSSProperties = { maxWidth: 680, margin: "0 auto", padding: "24px clamp(16px, 5%, 40px)", borderRadius: 8, background: "var(--card)", border: "1px solid var(--line)" };
 
-function Preview({ file, url, onAsk }: { file: WorkspaceFileContent; url: string | null; onAsk: (text: string) => void }) {
+interface Owner { spaceId: string; session: SessionCredentials; botId: string | undefined }
+function Preview({ file, url, onAsk, owner }: { file: WorkspaceFileContent; url: string | null; onAsk: (text: string) => void; owner: Owner }) {
   const name = fileName(file.path), end = extension(file.path), kind = fileKind(file.path), text = file.content ?? "";
   if (file.too_large) return <Note tone="warn">This file is too large to open here. Ask the bot for a shorter version.</Note>;
   if (kind === "image" && url) {
@@ -97,12 +99,13 @@ function Preview({ file, url, onAsk }: { file: WorkspaceFileContent; url: string
   }
   if (!text.trim()) return <Empty title="This file is empty" />;
   if (kind === "page") return <HtmlPreviewFrame html={text} title={name} height="70vh" />;
-  if (hasSuggestions(file.path, text)) return <Suggestions key={text} path={file.path} text={text} onAsk={onAsk} />;
+  if (hasSuggestions(file.path, text)) return <Suggestions key={text} path={file.path} text={text} onAsk={onAsk} owner={owner} />;
   if (end === "csv" || end === "tsv") return <Sheet key={text} path={file.path} rows={parseTable(text, end === "tsv" ? "\t" : ",")} onAsk={onAsk} />;
   return <div className="n-soft" style={{ padding: "clamp(10px, 3%, 24px)", borderRadius: 18, background: "var(--soft)" }}><div style={PAPER}>{end === "md" ? <Markdown text={text} /> : <pre className="n-pre" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 }}>{text}</pre>}</div></div>;
 }
 
-function Suggestions({ path, text, onAsk }: { path: string; text: string; onAsk: (text: string) => void }) {
+function Suggestions({ path, text, onAsk, owner }: { path: string; text: string; onAsk: (text: string) => void; owner: Owner }) {
+  const locks = usePartLocks({ ...owner, path });
   const parts = React.useMemo(() => clauses(text), [text]);
   const [choices, setChoices] = React.useState<Record<number, "accept" | "keep">>({});
   const changed = parts.filter((part) => part.changed), decided = Object.keys(choices).length;
@@ -110,8 +113,8 @@ function Suggestions({ path, text, onAsk }: { path: string; text: string; onAsk:
     <div className="n-stack">
       <div className="n-line"><span className="n-grey n-small">{changed.length} suggested {changed.length === 1 ? "change" : "changes"}</span>
         <span className="n-push n-line">
-          {decided < changed.length && <Button size="small" onClick={() => setChoices(Object.fromEntries(changed.map((part) => [part.index, "accept" as const])))}>Accept all</Button>}
-          <Button size="small" tone="dark" disabled={!decided} onClick={() => onAsk(decisionMessage(path, choices))}>Ask the bot to save</Button>
+          {decided < changed.length && <Button size="small" onClick={() => { setChoices(Object.fromEntries(changed.map((part) => [part.index, "accept" as const]))); changed.forEach((part) => locks.hold(part.index)); }}>Accept all</Button>}
+          <Button size="small" tone="dark" disabled={!decided} onClick={() => { void locks.release(); onAsk(decisionMessage(path, choices)); }}>Ask the bot to save</Button>
         </span>
       </div>
       {parts.map((part) => {
@@ -122,8 +125,8 @@ function Suggestions({ path, text, onAsk }: { path: string; text: string; onAsk:
           <section key={part.index} className="n-box n-stack" aria-label={`Part ${part.index + 1}`}>
             <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.6 }}>{body}</p>
             <div className="n-line">{(["accept", "keep"] as const).map((value) => (
-              <button key={value} type="button" className="n-chip" aria-pressed={choice === value} onClick={() => setChoices((now) => ({ ...now, [part.index]: value }))}>{value === "accept" ? "Accept" : "Keep the old"}</button>
-            ))}</div>
+              <button key={value} type="button" className="n-chip" aria-pressed={choice === value} onClick={() => { locks.hold(part.index); setChoices((now) => ({ ...now, [part.index]: value })); }}>{value === "accept" ? "Accept" : "Keep the old"}</button>
+            ))}{locks.taken[part.index] && <span className="n-small n-grey" role="status">{locks.taken[part.index]}</span>}</div>
           </section>
         ) : <p key={part.index} style={{ whiteSpace: "pre-wrap", lineHeight: 1.6 }}>{body}</p>;
       })}
