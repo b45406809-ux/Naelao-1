@@ -53,18 +53,19 @@ export async function resolveProductSessionCached<T>(
   const pending = inflight.get(key);
   if (pending) {
     // The timer also keeps the runtime from failing this request as hung while it waits on another's I/O.
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const shared = await Promise.race([
       pending.then((value) => ({ value: value as T }), () => undefined),
       new Promise<undefined>((done) => { timer = setTimeout(done, PRODUCT_SESSION_SHARED_WAIT_MS); }),
     ]);
-    clearTimeout(timer);
+    if (timer !== null) clearTimeout(timer);
     // No answer, or a failure that may only be the other request's: resolve for this request instead.
     if (shared) return shared.value;
     if (inflight.get(key) === pending) inflight.delete(key);
     return resolveProductSessionCached(key, resolve, cacheable, now);
   }
 
+  const own: { promise?: Promise<T> } = {};
   const promise: Promise<T> = (async () => {
     try {
       const value = await resolve();
@@ -77,9 +78,10 @@ export async function resolveProductSessionCached<T>(
       }
       return value;
     } finally {
-      if (inflight.get(key) === promise) inflight.delete(key);
+      if (inflight.get(key) === own.promise) inflight.delete(key);
     }
   })();
+  own.promise = promise;
   inflight.set(key, promise);
   return promise;
 }
