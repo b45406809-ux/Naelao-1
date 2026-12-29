@@ -4,7 +4,9 @@
  * Every authenticated Product request used to pay 3-5 sequential D1 round trips plus a spaces-worker
  * verification (measured ~2-3 s wall in production, ~6 ms CPU) before it was even proxied. A page load or the
  * shell's polling fires many requests with the same token at once, so the resolution is shared:
- *   - in-flight resolutions are de-duplicated (concurrent requests await the same promise);
+ *   - in-flight resolutions are de-duplicated (concurrent requests await the same promise), but only for
+ *     PRODUCT_SESSION_SHARED_WAIT_MS: the Workers runtime stops a cancelled request's I/O, so the shared
+ *     promise of a request the client dropped may never settle;
  *   - successful resolutions are reused for PRODUCT_SESSION_CACHE_TTL_MS.
  *
  * Revocation semantics: only a positive, fully-verified outcome is cached, never a failure, an
@@ -16,6 +18,7 @@
  */
 export const PRODUCT_SESSION_CACHE_TTL_MS = 3_000;
 export const PRODUCT_SESSION_CACHE_MAX = 1_000;
+export const PRODUCT_SESSION_SHARED_WAIT_MS = 3_000;
 
 export interface CachedProductSession<T> {
   value: T;
@@ -48,9 +51,21 @@ export async function resolveProductSessionCached<T>(
     resolved.delete(key);
   }
   const pending = inflight.get(key);
-  if (pending) return (await pending) as T;
+  if (pending) {
+    // The timer also keeps the runtime from failing this request as hung while it waits on another's I/O.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const shared = await Promise.race([
+      pending.then((value) => ({ value: value as T }), () => undefined),
+      new Promise<undefined>((done) => { timer = setTimeout(done, PRODUCT_SESSION_SHARED_WAIT_MS); }),
+    ]);
+    clearTimeout(timer);
+    // No answer, or a failure that may only be the other request's: resolve for this request instead.
+    if (shared) return shared.value;
+    if (inflight.get(key) === pending) inflight.delete(key);
+    return resolveProductSessionCached(key, resolve, cacheable, now);
+  }
 
-  const promise = (async () => {
+  const promise: Promise<T> = (async () => {
     try {
       const value = await resolve();
       if (cacheable(value)) {
@@ -62,7 +77,7 @@ export async function resolveProductSessionCached<T>(
       }
       return value;
     } finally {
-      inflight.delete(key);
+      if (inflight.get(key) === promise) inflight.delete(key);
     }
   })();
   inflight.set(key, promise);

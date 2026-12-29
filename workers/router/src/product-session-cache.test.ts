@@ -3,6 +3,7 @@ import type { Env } from "./env.js";
 import worker from "./index.js";
 import {
   PRODUCT_SESSION_CACHE_TTL_MS,
+  PRODUCT_SESSION_SHARED_WAIT_MS,
   clearProductSessionCacheForTests,
   evictProductSessionToken,
   productSessionCacheKey,
@@ -56,6 +57,26 @@ const call = (env: Env, token = "nps_session", user = "user-1", path = "/v1/spac
 describe("Product session admission cache", () => {
   beforeEach(() => { clearProductSessionCacheForTests(); vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-30T12:00:00Z")); });
   afterEach(() => vi.useRealTimers());
+
+  it("does not leave later requests stuck on a lookup whose request was cancelled", async () => {
+    // A cancelled request's I/O never completes, so its shared promise never settles.
+    const dead = resolveProductSessionCached("key", () => new Promise<string>(() => undefined), () => true);
+    const resolve = vi.fn(async () => "mine");
+    const waiters = [resolveProductSessionCached("key", resolve, () => true), resolveProductSessionCached("key", resolve, () => true)];
+    await vi.advanceTimersByTimeAsync(PRODUCT_SESSION_SHARED_WAIT_MS);
+    expect(await Promise.all(waiters)).toEqual(["mine", "mine"]);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(await resolveProductSessionCached("key", resolve, () => true)).toBe("mine");
+    expect(resolve).toHaveBeenCalledTimes(1);
+    void dead;
+  });
+
+  it("does its own lookup when the shared one fails", async () => {
+    const first = resolveProductSessionCached("key", async () => { throw new Error("cancelled"); }, () => true);
+    const second = resolveProductSessionCached("key", async () => "mine", () => true);
+    await expect(first).rejects.toThrow("cancelled");
+    expect(await second).toBe("mine");
+  });
 
   it("verifies once for repeated requests inside the TTL and forwards the same verified claims", async () => {
     const ctx = environment();
