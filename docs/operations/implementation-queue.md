@@ -29,6 +29,13 @@ staging bot job still does not complete: one run hit the test project's spend ca
 answer, one failed with `questionnaire_unavailable`. Next: find why a question cannot be opened on an API-driven run
 and re-run `scripts/staging-computer-check.mjs --job`. Cheaper direct-test model recorded in CLAUDE.md; OpenRouter
 input/output logging is on for the workspace (owner) — turn it off before real users' chats use that key.
+**W6 checkpoint 2026-12-29 10:45 UTC (long job, continued).** Fixed: a chat tied to no project lost its history because
+its runs use the Space bot's project (`a74967636`); `environment.status` / `tunnel.status` no longer ask for approval and
+an unknown job id returns the person's recent jobs.
+Ruling: reading a job's status needs no approval — the job itself was approved and reading changes nothing; viewers and
+autonomous wakes are unchanged — cost if wrong: an owner who wanted a click before output is read adds it to
+`ask_before_actions`.
+
 **W6 checkpoint 2026-12-29 09:40 UTC (long job).** Fixed: a named connected computer is used when the model sends
 `mode: managed` (`2d674fe56`). The job check now proves the output (the job prints a random token backwards); it used to
 pass on a quoted marker. After the fix the bot started the job on staging once (six approvals, one failed first plan:

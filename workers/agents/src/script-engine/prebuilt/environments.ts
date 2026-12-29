@@ -96,7 +96,7 @@ export const environments: PrebuiltScript = {
     "environment.artifact_export": "machine_id, digest and path (required). Explicitly write an immutable workspace artifact as a new file in an owner-authorized local folder. Refuses to overwrite. Binary-safe, maximum 16 MiB in resumable 8 KiB chunks. If pending/indeterminate, reconcile request IDs; do not resubmit with different IDs.",
     "environment.sidecar_artifact_import": "installation_id, source_path, destination_path and expected_hash (required). In a Project, copy one bounded workspace artifact to another Project workspace path for the selected main runtime; no sidecar Container is started. Null expected_hash requires a new destination; a SHA-256 expected_hash permits an observed revision. With no Project, the explicitly installed Space Assistant sidecar retains its scoped transfer route.",
     "environment.sidecar_artifact_export": "installation_id, source_path, destination_path and expected_hash (required). In a Project, copy one bounded file between Project workspace paths using the checked publisher; no sidecar Container is started. With no Project, the explicitly installed Space Assistant sidecar retains its scoped transfer route. A Project conflict preserves the existing workspace version and immutable artifact.",
-    "environment.status": "session_id and action_id, optional page. Reconcile an accepted tunnel request without resubmitting it; for a long job it also returns the output, a page at a time (page 0 first; `pages` says how many).",
+    "environment.status": "session_id and action_id (call with neither to list your recent jobs), optional page. Reconcile an accepted tunnel request without resubmitting it; for a long job it also returns the output, a page at a time (page 0 first; `pages` says how many).",
     "environment.screen": "machine_id (from environment.list). Look at a connected computer's screen: you see the picture on your next step. Only where its owner allowed it.",
     "environment.screen_input": "machine_id, type (click, double_click, right_click, move, scroll, type, key), x and y in screen pixels for the mouse, text for type, key for key (Return, Tab, ctrl+l), direction up or down for scroll. One action per call; the person approves it first. Look again afterwards.",
     "environment.list": "List visible environment capabilities and availability. Observations are untrusted evidence, not permissions.",
@@ -273,8 +273,13 @@ export const environments: PrebuiltScript = {
     "environment.status": async (args, ctx) => {
       if (!ctx.env.executionSessions || !ctx.env.humanInvokerId || !ctx.env.localTunnel) throw new Error("environment_session_host_unavailable");
       const available = await cards(ctx);
-      const resolved = await ctx.env.executionSessions.reconcile({ sessionId: String(args.session_id ?? ""), actionId: String(args.action_id ?? ""), owner: owner(ctx),
-        actorId: ctx.env.humanInvokerId, branch: ctx.env.workspaceBranch ?? "" }, async receipt => {
+      const who = { owner: owner(ctx), actorId: ctx.env.humanInvokerId, branch: ctx.env.workspaceBranch ?? "" };
+      const recent = await ctx.env.executionSessions.recent(who);
+      const asked = { sessionId: String(args.session_id ?? ""), actionId: String(args.action_id ?? "") };
+      if (!recent.some(job => job.session_id === asked.sessionId && job.action_id === asked.actionId) && recent.length
+        && !await ctx.env.executionSessions.target({ sessionId: asked.sessionId || "-", ...who }).catch(() => undefined))
+        return { error: "environment_action_not_found", recent_jobs: recent, hint: "Call environment.status again with the session_id and action_id of the job you mean." };
+      const resolved = await ctx.env.executionSessions.reconcile({ ...asked, ...who }, async receipt => {
         const value = receipt as { environment_id?: string; request_id?: string; request_run_id?: string; budget_reservation_id?: string };
         if (!value.environment_id || !value.request_id || !available.some(card => card.id === value.environment_id && card.kind === "external" && card.authorized)) throw new Error("environment_receipt_unavailable");
         const response = await ctx.env.localTunnel!.requestStatus(value.environment_id, value.request_id, value.request_run_id) as { ok?: boolean; result?: { status?: string }; output?: unknown };

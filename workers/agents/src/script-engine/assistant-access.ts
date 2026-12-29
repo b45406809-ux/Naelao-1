@@ -164,6 +164,9 @@ export function restrictAutonomousServiceApprovalPlan(
 // autonomous wake still asks.
 export const DEFAULT_TRUSTED_ACTIONS: readonly string[] = ["Bash", "Edit", "Write", "Delegate", "engine.plan_and_delegate_goal", "agent.spawn", "agent.send",
   "project_journal.tell_session", "project_journal.say_in_project",
+  // Reading how a job the person already approved is doing changes nothing; asking each time stopped the bot from
+  // ever reporting a long job's output.
+  "environment.status", "tunnel.status",
   // Browser use needs no approval (owner, 2026-12-24); a user opts back in via `ask_before_actions`, and autonomous wakes still ask.
   ...["connections", "navigate", "observe", "click", "type", "select", "scroll", "press", "extract", "screenshot", "see", "reflex", "close"].map((operation) => "browser." + operation)];
 

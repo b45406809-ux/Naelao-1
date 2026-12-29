@@ -292,6 +292,13 @@ describe("environment tool host integration", () => {
     expect(await status({ session_id: "build-1", action_id: "a1", page: 1 }, ctx)).toMatchObject({ output: { stdout: "tail" } });
   });
 
+  it("lists the person's recent jobs to a later turn that lost their ids", async () => {
+    const { ctx } = fixture();
+    await execute({ session_id: "build-9", action_id: "a1", command: "python train.py", capabilities: ["cuda"], mode: "capability", job: true }, ctx);
+    const status = environments.operations["environment.status"]!;
+    expect(await status({}, ctx)).toMatchObject({ error: "environment_action_not_found", recent_jobs: [{ session_id: "build-9", action_id: "a1", command: "python train.py" }] });
+    expect(await status({ session_id: "check-box", action_id: "a94" }, ctx)).toMatchObject({ recent_jobs: [{ action_id: "a1" }] });
+  });
   it("runs on a named connected computer even when the model also says managed", async () => {
     const { ctx } = fixture();
     expect(await execute({ session_id: "named", action_id: "a", command: "python train.py", capabilities: ["cuda"], mode: "managed", target_id: "gpu" }, ctx))
