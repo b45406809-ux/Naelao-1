@@ -13,7 +13,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W3 | 32 | 28 | 4 | 0 | 0 | 0 | 88% |
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
-| W6 | 54 | 33 | 19 | 1 | 0 | 1 | 61% |
+| W6 | 54 | 33 | 20 | 0 | 0 | 1 | 61% |
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
@@ -279,7 +279,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D12.8.11 | D12 | 4824 | Widget auth |  | partial | Website chat: site list per Space, signed visitor token, per-visitor, per-address and daily limits, customer-handler path, widget and settings card (`website-widget.test.ts`, `d12-website-chat.test.ts`, `widget-client.test.ts`). Checked on staging 2026-12-28 in a browser with an installed handler answering from published knowledge, charged (GLM 5.3 Flash). Turnstile 2026-12-29: a new visitor passes Cloudflare's check in a frame Naelao serves before getting a token; on staging the refusal and the rendered check box were seen. Left: a person ticking the box on a real site (a headless browser cannot), streaming (the widget polls) |
 | D12.8.12 | D12 | 4825 | Remove stale AI Gateway comments in channel paths |  | closed | No AI Gateway comment or `NAELAO_AIG_TOKEN` left in channel paths (checked 2026-12-28) |
 | D12.8.13 | D12 | 4826 | Split `ChannelConnect.tsx` per channel and add Playwright tests. |  | closed | 2026-12-29: card header and pairing panel moved to `components/channels/` beside the per-channel parts; channel browser specs 08, 11, 12 pass on desktop and phone Chromium (12/12). `ChannelConnect.tsx` is still large because of the extension controls, which are not channel parts |
-| D12.8.14 | D12 | 4827 | Run B6–B9, record in `docs/quality/` results. |  | partial | B6 passes (10,000 webhooks, 1 in 10 failing and resent: 0 lost, 0 doubled). B7 passes. B9 run: 3,000 of 3,000 answered, p95 2.9-3.0 s at 1,000 customers against the 3 s target (was 3.6 s) (`docs/quality/d12-bench.md`). Left: B8 needs about 1,500 model calls ($1–3, not in the budget) |
+| D12.8.14 | D12 | 4827 | Run B6–B9, record in `docs/quality/` results. |  | partial | B6 passes (10,000 webhooks, 0 lost, 0 doubled). B7 passes. B9: p95 2.9-3.0 s at 1,000 customers against 3 s. B8: 58.4% resolved against 60% (`docs/quality/d12-bench.md`). Left: B8 above target and the owner's 10% spot check |
 | D12b.8.1 | D12b | 4923 | T0 header-matrix tests for loop guard; implement guard in the agents email→chat path |  | closed | email to chat path |
 | D12b.8.2 | D12b | 4924 | Parse Authentication-Results; store verdicts; expose `sender_verified` to the bot prompt envelope |  | closed | Verdicts only from `mx.cloudflare.net` (name taken from real staging mail), stored by Naelao Email with `sender_verified`, shown in the bot prompt envelope on the agents path. Not yet rechecked with new mail on staging |
 | D12b.8.3 | D12b | 4925 | Quote stripping module + B11 |  | closed | email to chat path |
@@ -293,9 +293,9 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D13.8.4 | D13 | 5128 | Streaming TTS playback and low-pass resampler |  | closed | T0 |
 | D13.8.5 | D13 | 5129 | Owner voice fast path |  | partial | Spoken answers are capped at about 60 words unless all of it is asked for (the chat keeps the full text), the reply is synthesized sentence by sentence with audio sent as the provider produces it, and after 1.5 s a filler goes first in the same stream (`spoken-summary.test.ts`). Left: streaming the planner's own tokens (the planner call is still one request) and a live call |
 | D13.8.6 | D13 | 5130 | Remove `/api/voice/transcribe` (D-023) and fix D-024 reconciliation |  | closed | No `/api/voice/transcribe` route exists (D-023 was a false positive); a timed-out first try is charged at its estimate with the fallback (D-024 fixed) |
-| D13.8.7 | D13 | 5131 | Unify STT default selection from B16 table; one constant |  | blocked | B16 STT table needs spend under the ledger gate |
+| D13.8.7 | D13 | 5131 | Unify STT default selection from B16 table; one constant |  | open | B16 table recorded (`docs/quality/d13-bench.md`). Left: pick the default once B14 gives latency, one constant |
 | D13.8.8 | D13 | 5132 | AI disclosure default + consent tests |  | partial | see lane O report |
-| D13.8.9 | D13 | 5133 | Run B14–B17; record results. |  | open |  |
+| D13.8.9 | D13 | 5133 | Run B14–B17; record results. |  | partial | B15, B16 and B17 run and within target (`docs/quality/d13-bench.md`); B15 in the phone bridge, browser calculated; B17 from list prices. Left: B14 |
 | D16.8.1 | D16 | 5311 | T0 test counting authority calls per 100 output frames (expect 100+ today); add a 60 s authority cache + push  |  | closed | 60-second authority cache plus a push on revoke that now reaches the open connection (`tunnels/revoke-route.test.ts`, `LocalTunnelDO.test.ts`) |
 | D16.8.2 | D16 | 5312 | Heartbeat extends `expiresAt` (hard cap 24 h) |  | closed | Heartbeats extend the session up to 24 h (`LocalTunnelDO.test.ts`) |
 | D16.8.3 | D16 | 5313 | Path fuzz test + Windows/macOS normalization in `allowed()` and the daemon |  | closed | 10,000-path fuzz with no escapes, Windows and macOS forms handled in `allowed()`. The machine daemon is not in this repository |

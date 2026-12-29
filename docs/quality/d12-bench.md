@@ -35,3 +35,13 @@ p50 2.18 s / p95 2.90 s and p50 2.16 s / p95 2.97 s (before: p95 3.6 s). A CPU p
 10 s spent deriving and importing the same signing keys per message, and about 1 s recompiling SQL in the test
 double (real Durable Object SQLite keeps compiled statements). Both removed. The margin is thin; sharding (D12.8.10)
 remains the way to more headroom.
+
+## B8 support resolution (2026-12-29)
+
+500 tickets sampled from the Bitext customer-support set; DeepSeek V4.1 Flash 1214 answered, GLM 5.3 Flash judged
+(`scripts/qa/support-resolution-bench.mjs`). 500 graded, 0 failed, $0.034 (provider-reported).
+
+**58.4% resolved, 38.8% escalated to a person. Target 60% or more: missed by 1.6 points.** Lowest intents: complaint
+0%, switch account 6%, check cancellation fee 11%, create and delete account 21%, track refund 28% — mostly cases the
+prompt sends to a person. Limits: a generic company policy, one turn, one judge model. The owner's 10% spot check
+(50 rows) is still to do.

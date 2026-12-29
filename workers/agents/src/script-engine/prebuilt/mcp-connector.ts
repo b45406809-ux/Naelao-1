@@ -179,7 +179,9 @@ export const mcpConnector: PrebuiltScript = {
   name: "mcp-connector",
   description:
     "Connect to and use external platforms over MCP (Whop, Gumroad, Beehiiv, Cal.com, etc.). " +
-    "register a server, list its tools, and call them within the connected account's scope.",
+    "register a server, list its tools, and call them within the connected account's scope. " +
+    "When the person asks about their own email, calendar or documents (Gmail, Drive and so on), call mcp.list_servers " +
+    "first and use the connected app.",
   manual_markdown: `# Connected app routing
 
 Use a connected app's declared MCP tools when they cover the requested operation; they are the preferred supported path because the app author defines the available operations. Browser automation is the fallback for steps that the connector does not expose.
