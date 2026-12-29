@@ -32,3 +32,27 @@ describe("a run in a private chat reads its own history", () => {
     expect(await internals.loadConversationContext("space-1", "p1", "session-1", "tenant-1", undefined, 1_048_576)).toBeUndefined();
   });
 });
+
+describe("a chat tied to no project, run under the Space bot's project", () => {
+  it("still reads its history, and another project's run does not", async () => {
+    const asked: string[] = [];
+    const instance = new NaelaoAgentDO(
+      { storage: createDOStorage(), id: { toString: () => "agent" }, waitUntil: () => undefined } as never,
+      { PLATFORM_SECRET: "private-chat-test-secret", SPACES_WORKER: { async fetch(request: Request) {
+        const url = new URL(request.url);
+        if (url.pathname.endsWith("/space-bot")) return Response.json({ id: "bot-project", role: "space" });
+        const project = url.searchParams.get("scope_project_id")!;
+        asked.push(project);
+        return project === "" ? Response.json({ data: [{ id: "m1", role: "user", content: "run the long job", created_at: new Date(1_700_000_000_000).toISOString() }] })
+          : Response.json({ error_code: "not_found" }, { status: 404 });
+      } } } as never,
+    );
+    const internals = instance as unknown as { loadConversationContext: (spaceId: string, projectId: string, sessionId: string, tenantId: string) =>
+      Promise<{ recent: Array<{ content: string }> } | undefined> };
+    await instance.fetch(new Request("http://agent/initialize"));
+    const context = await internals.loadConversationContext("space-1", "bot-project", "session-1", "tenant-1");
+    expect(context?.recent.map((m) => m.content)).toContain("run the long job");
+    expect(asked).toEqual(["bot-project", ""]);
+    expect(await internals.loadConversationContext("space-1", "other-project", "session-1", "tenant-1")).toBeUndefined();
+  });
+});

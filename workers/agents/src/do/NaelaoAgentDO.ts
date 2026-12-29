@@ -15854,13 +15854,25 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     try {
       // A private chat serves reads only to its creator, so the read names the person the run acts for.
       const headers = await this.internalHeaders(tenantId, actorUserId ? { "x-naelao-user-id": actorUserId } : undefined);
+      // A chat tied to no project still runs under the Space bot's project, while SpaceDO files it under none:
+      // ask again that way, or the bot would answer every turn with no memory of the chat.
+      let scope = projectId;
+      const read = async (url: URL): Promise<Response> => {
+        const ask = async () => {
+          url.searchParams.set("scope_project_id", scope);
+          return this.env.SPACES_WORKER!.fetch(await upgradeInternalRequest(new Request(url, { headers }), this.env.PLATFORM_SECRET));
+        };
+        const response = await ask();
+        if (response.status !== 404 || !scope || scope !== await this.resolveSpaceBotProjectId(spaceId, tenantId)) return response;
+        scope = "";
+        return ask();
+      };
       if (!fullHistory) {
         const url = new URL(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/messages`);
         url.searchParams.set("limit", "500");
         url.searchParams.set("scope_space_id", spaceId);
-        url.searchParams.set("scope_project_id", projectId);
         url.searchParams.set("scope_thread_id", sessionId);
-        const response = await this.env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request(url, { headers }), this.env.PLATFORM_SECRET));
+        const response = await read(url);
         if (!response.ok) return undefined;
         const body = await readBoundedResponseJson<{ data?: ConversationMessage[]; messages?: ConversationMessage[] }>(response, 2 * 1024 * 1024);
         const page = body.data ?? body.messages ?? [];
@@ -15870,10 +15882,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const url = new URL(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/messages`);
         url.searchParams.set("limit", String(TRANSCRIPT_PAGE_SIZE));
         url.searchParams.set("scope_space_id", spaceId);
-        url.searchParams.set("scope_project_id", projectId);
         url.searchParams.set("scope_thread_id", sessionId);
         if (beforeId) url.searchParams.set("before_id", beforeId);
-        return this.env.SPACES_WORKER!.fetch(await upgradeInternalRequest(new Request(url, { headers }), this.env.PLATFORM_SECRET));
+        return read(url);
       });
     } catch {
       return undefined;
