@@ -14,9 +14,10 @@ const mk = (id: string, name: string, inP: number, outP: number, tools = true): 
 const full = [mk("z-ai/glm-5.3-flash", "Z.ai: GLM 5.3 Flash", 0.105, 0.34), mk("acme/cheap-x", "Acme Cheap X", 0.5, 1), mk("acme/pricey", "Acme Pricey", 10, 50), mk("acme/notools", "No Tools", 0.1, 0.1, false)];
 
 describe("plan model picker", () => {
-  it("renders the plan's ten with best-for, prices, DEFAULT and a Show more models link", () => {
+  it("renders the plan's models with best-for, prices, DEFAULT and a Show more models link", () => {
     const html = renderToStaticMarkup(<PlanModelList catalog={catalogFor("free")} selectedModel={defaultModelForPlan("free")} onSelect={() => undefined} />);
-    expect((html.match(/data-model=/g) ?? []).length).toBe(10);
+    // Eleven on free: the ten picks plus DeepSeek V4.1 Flash (owner, 2026-12-29).
+    expect((html.match(/data-model=/g) ?? []).length).toBe(11);
     expect(html).toContain("GLM 5.3 Flash");
     expect(html).toContain("DEFAULT");
     expect(html).toContain("Best for:");

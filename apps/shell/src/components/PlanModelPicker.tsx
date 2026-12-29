@@ -1,6 +1,6 @@
 "use client";
 
-// The plan's ten curated models (price snapshot, "best for") with a "Show more models" link that
+// The plan's curated models (price snapshot, "best for") with a "Show more models" link that
 // opens a searchable dialog over the full cached OpenRouter catalog. Selection outside the plan's
 // ten is offered only when the plan's price ceiling permits; otherwise the reason and an upgrade
 // hint are shown instead of a select button. The server re-checks on save and on every run.
