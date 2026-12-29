@@ -116,7 +116,9 @@ export function Failed({ children, onRetry }: { children: React.ReactNode; onRet
   return <Note tone="bad"><span className="n-line">{children}{onRetry ? <Button size="small" tone="line" onClick={onRetry}>Try again</Button> : null}</span></Note>;
 }
 export function More({ title, children, open }: { title: React.ReactNode; children: React.ReactNode; open?: boolean }) {
-  return <details className="n-details" open={open}><summary>{title}</summary><div className="n-stack" style={{ paddingBottom: 12 }}>{children}</div></details>;
+  // The inside mounts on first opening, so a closed part loads nothing, and stays mounted after that.
+  const [seen, setSeen] = React.useState(Boolean(open));
+  return <details className="n-details" open={open} onToggle={(event) => { if (event.currentTarget.open) setSeen(true); }}><summary>{title}</summary><div className="n-stack" style={{ paddingBottom: 12 }}>{seen && children}</div></details>;
 }
 
 /** Loads something for a panel: value, a plain error, and reload. A newer load wins over an older one. */
@@ -145,7 +147,8 @@ export function useLoad<T>(load: () => Promise<T>, deps: React.DependencyList): 
 }
 export function plainError(cause: unknown, fallback = "Something went wrong. Try again."): string {
   const text = cause instanceof Error ? cause.message : "";
-  return text && text.length < 240 && !/^\w+_\w+$/.test(text) ? text : fallback;
+  // Server codes and bare status lines mean nothing to a person.
+  return text && text.length < 240 && !/^\w+_\w+$|^Request failed \(\d+\)|JWT|Authorization header|^HTTP \d+/i.test(text) ? text : fallback;
 }
 
 /** Closes on Escape, on a click outside, and gives focus back. */

@@ -226,7 +226,7 @@ select.n-input { appearance: none; padding-right: 34px; background-image: linear
 .n-caps { font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--grey); text-transform: uppercase; }
 .n-rows > * { border-top: 1px solid var(--line); }
 .n-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 11px 0; }
-.n-row-text { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; }
+.n-row-text { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; }
 .n-row-title { border: 0; padding: 0; background: none; text-align: left; font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
 .n-row-sub { font-size: 12px; line-height: 1.4; color: var(--grey); overflow-wrap: anywhere; }
 .n-row-end { flex: none; display: flex; align-items: center; gap: 2px; margin-right: -4px; }

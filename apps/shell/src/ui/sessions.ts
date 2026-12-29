@@ -73,7 +73,7 @@ export function parseRoute(route: string): View {
     return { kind: "bot", botId: b, ...(c === "new" ? { fresh: true } : {}) };
   }
   if (a === "agents" && b && b !== "new") return { kind: "bot", botId: b };
-  if (a === "shared-projects" && b) return { kind: "project", projectId: b };
+  if (a === "shared-projects" && b && b !== "new") return { kind: "project", projectId: b };
   if (a === "threads" && b) return { kind: "thread", threadId: b };
   if (a === "sessions" && b) return { kind: "session", sessionId: b };
   const moved = MOVED[`${a}/${b ?? ""}`] ?? MOVED[a];
