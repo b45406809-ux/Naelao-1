@@ -1,0 +1,26 @@
+{
+  "slug": "claude-in-chrome-drive-cleanup",
+  "title": "Claude in Chrome sorts 900 Drive files and drafts meeting times",
+  "category": "Operations",
+  "added": "2026-12-29",
+  "seq": 4,
+  "agent": "Claude in Chrome",
+  "summary": "A tech writer had Claude in Chrome turn about 900 loose Google Drive files into six main folders and clear out nearly 50 duplicates. It also drafted meeting emails with open times from his calendar and replayed a recorded reward-points check into a spreadsheet.",
+  "who": "Eric Hal Schwartz, a TechRadar writer, trying the Claude browser extension on his own accounts.",
+  "steps": [
+    "Read his Google Calendar and draft an email to the guests offering free slots.",
+    "Go through his Drive, group related documents and spreadsheets into folders and subfolders.",
+    "Delete duplicates and set aside files it wasn't sure about for him to place.",
+    "Watch him record a check of his reward-program balances once, then repeat it and log the numbers in a spreadsheet."
+  ],
+  "result": "About 900 files ended up in six top-level folders, with nearly 50 duplicates removed. The reward check worked apart from a couple of password errors, and it offered to run it monthly.",
+  "tools": ["Claude in Chrome", "Google Calendar", "Google Drive", "Google Sheets"],
+  "prompt": "Look at my Google Calendar for the next two weeks and draft an email to [names] offering three times I'm free. Don't send it. Then go through my Drive folder [folder], suggest a folder layout, move files into it and list possible duplicates for me to approve before you delete anything. End with a list of what you changed.",
+  "watch_out": "He gave the extension wide access and it typed passwords while he wasn't watching, which left him uneasy. Keep it away from banking, and approve deletions yourself.",
+  "source": {
+    "name": "Eric Hal Schwartz, \"I tried the new Claude in Chrome extension\"",
+    "platform": "TechRadar",
+    "date": "2025-12-20",
+    "url": "https://www.techradar.com/ai-platforms-assistants/claude/i-tried-the-new-claude-in-chrome-extension-and-it-delivered-convenience-with-a-side-of-digital-paranoia"
+  }
+}
