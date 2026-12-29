@@ -38,6 +38,10 @@ staging bot job still does not complete: one run hit the test project's spend ca
 answer, one failed with `questionnaire_unavailable`. Next: find why a question cannot be opened on an API-driven run
 and re-run `scripts/staging-computer-check.mjs --job`. Cheaper direct-test model recorded in CLAUDE.md; OpenRouter
 input/output logging is on for the workspace (owner) — turn it off before real users' chats use that key.
+**W6 checkpoint 2026-12-29 (custom OAuth apps ask to reconnect).** D11.8.9's code gap closed; the leaf stays partial
+(no live provider refusal). Next free code gaps: D12.8.7 (Twilio status callbacks), D12.8.8 (WhatsApp template
+send), D13.8.5 (planner token streaming).
+
 **W6 checkpoint 2026-12-29 (Discord setup wired for staging).** `deploy.yml`'s staging secret sync now passes
 `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_PUBLIC_KEY` and `DISCORD_BOT_TOKEN`, registers `/ask` and
 `/help`, and sets the interactions address. Not run against Discord. Owner: add the four GitHub secrets, add the

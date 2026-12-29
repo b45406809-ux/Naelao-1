@@ -16,6 +16,7 @@ import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import {
   getConnectorStatus,
+  getCustomAppsNeedingReconnect,
   getConnectorDirectory,
   getTenantCustomOAuthRedirectUri,
   startTenantCustomOAuth,
@@ -79,6 +80,7 @@ export default function ConnectorsPage() {
   const [manualKeyValue, setManualKeyValue] = React.useState("");
   const [customOAuth, setCustomOAuth] = React.useState({ connector_id: "", display_name: "", client_id: "", client_secret: "", authorization_url: "", token_url: "", scopes: "", mcp_url: "" });
   const [customOAuthRedirectUri, setCustomOAuthRedirectUri] = React.useState("");
+  const [customReconnect, setCustomReconnect] = React.useState<string[]>([]);
 
   const [directory, setDirectory] = React.useState<DirectoryApp[] | null>(null);
   const [directoryNote, setDirectoryNote] = React.useState<string | null>(null);
@@ -139,6 +141,7 @@ export default function ConnectorsPage() {
     setLoading(true);
     try {
       setConnectors(await getConnectorStatus(activeSpaceId, creds));
+      setCustomReconnect(await getCustomAppsNeedingReconnect(activeSpaceId, creds).catch(() => []));
     } catch {
       show("Couldn't load your connected apps");
     } finally {
@@ -648,6 +651,13 @@ export default function ConnectorsPage() {
           )}
         </section>
       )}
+
+      {customReconnect.map((id) => (
+        <p key={id} className="lc-card-note" role="alert">
+          Your custom app “{id}” no longer accepts its sign-in.{" "}
+          <button type="button" className="lca-btn lca-btn-sm" aria-label={`Reconnect ${id}`} onClick={() => { setCustomOAuth((form) => ({ ...form, connector_id: id })); openCustomApp(); }}>Reconnect</button>
+        </p>
+      ))}
 
       <details className="lp-more" id="lca-more">
         <summary>More <span>Mail, website, services and custom apps</span></summary>

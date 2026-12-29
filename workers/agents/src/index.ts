@@ -6469,7 +6469,11 @@ app.get("/connectors/status", async (c) => {
 
   const expired = await platformsNeedingReauth(c.env.AGENT_CACHE, tenantId, spaceId, CONNECTOR_CATALOGUE.filter((conn) => conn.oauth).map((conn) => conn.id));
 
+  // The organisation's own OAuth apps are not in the catalogue, so their marks are listed beside it.
+  const customExpired = await platformsNeedingReauth(c.env.AGENT_CACHE, tenantId, spaceId, [...connectedNames].filter((name) => name.startsWith("custom-oauth:")));
+
   return c.json({
+    custom_needs_reconnect: [...customExpired].map((name) => name.slice("custom-oauth:".length)),
     connectors: CONNECTOR_CATALOGUE.map((conn) => ({
       ...(expired.has(conn.id) ? { needs_reconnect: true } : {}),
       ...conn,
@@ -8403,6 +8407,7 @@ app.get("/connectors/custom-oauth/:connectorId/oauth/callback", async (c) => {
     const body = JSON.stringify({ name, url: config.mcp_url, auth_type: "oauth2", auth_secret_name: tokenName });
     const response = await c.env.MCP_HUB.fetch(await upgradeInternalRequest(new Request(`${base}${existing ? `/${encodeURIComponent(existing.id)}` : ""}`, { method: existing ? "PATCH" : "POST", headers: { ...headers, "content-type": "application/json", "x-naelao-user-id": ticket.userId }, body }), c.env.PLATFORM_SECRET));
     if (!response.ok) return fail("mcp_registration_failed");
+    await setReauth(c.env.AGENT_CACHE, ticket.tenantId, ticket.spaceId, name, false);
     const success = new URL(ticket.returnUrl); success.searchParams.set(`${id}_connected`, "1");
     return c.redirect(success.toString(), 302);
   } catch { return fail("oauth_exchange_failed"); }
@@ -8872,8 +8877,12 @@ async function refreshConnectorTokens(c: Context<{ Bindings: AgentsEnv }>, tenan
       const tokens = await refreshTokens({ tokenUrl: config.token_url, clientId: config.client_id, clientSecret: config.client_secret, refreshToken: body.refresh_token });
       const stored = await storeConnectorCredential(c.env, { tenantId, spaceId: body.space_id, userId: "system:oauth-refresh", name: tenantOAuthCredentialName(id, "tokens"), value: JSON.stringify(tokens), description: `${config.display_name} OAuth tokens` });
       if (!stored.ok) return c.json({ error_code: "credential_store_failed" }, 502);
+      await setReauth(c.env.AGENT_CACHE, tenantId, body.space_id, body.platform, false);
       return c.json({ access_token: tokens.access_token, expires_at: tokens.expires_at });
-    } catch { return c.json({ error_code: "refresh_failed" }, 502); }
+    } catch (err) {
+      if (signInRefused(err)) await setReauth(c.env.AGENT_CACHE, tenantId, body.space_id, body.platform, true);
+      return c.json({ error_code: "refresh_failed" }, 502);
+    }
   }
   const connector = getConnector(body.platform);
   if (!connector?.oauth) return c.json({ error_code: "oauth_not_supported" }, 400);

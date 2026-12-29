@@ -523,6 +523,12 @@ export function connectorProvider(c: ConnectorInfo): "composio" | "pipedream" | 
   return "manual";
 }
 
+/** The organisation's own OAuth apps whose provider no longer accepts the sign-in (their connector ids). */
+export async function getCustomAppsNeedingReconnect(spaceId: string, session: SessionCredentials): Promise<string[]> {
+  const res = await apiFetch<{ custom_needs_reconnect?: string[] }>(`/v1/spaces/${spaceId}/connectors/status`, { session });
+  return res.custom_needs_reconnect ?? [];
+}
+
 export async function getConnectorStatus(spaceId: string, session: SessionCredentials): Promise<ConnectorInfo[]> {
   const res = await apiFetch<{ connectors: ConnectorInfo[] }>(`/v1/spaces/${spaceId}/connectors/status`, { session });
   return res.connectors ?? [];

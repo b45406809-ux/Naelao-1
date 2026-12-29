@@ -23,7 +23,7 @@ test("D11.8.15: connected apps lists apps and has no serious accessibility probl
   }, { spaceId: SPACE_ID, credentials: session });
   await page.route(`**/v1/spaces/*/connectors/status*`, (route) => route.fulfill({
     status: 200, contentType: "application/json",
-    body: JSON.stringify({ connectors: [
+    body: JSON.stringify({ custom_needs_reconnect: ["port_edi"], connectors: [
       { id: "github", name: "GitHub", category: "dev", status: "available", summary: "GitHub test app.", connected: true },
       { id: "linear", name: "Linear", category: "dev", status: "available", summary: "Linear test app.", connected: false },
       { id: "google", name: "Google", category: "docs", status: "available", summary: "Google test app.", connected: true, needs_reconnect: true },
@@ -41,6 +41,7 @@ test("D11.8.15: connected apps lists apps and has no serious accessibility probl
   await expect(page.getByRole("searchbox", { name: "Find an app" })).toBeVisible();
   // D11.M4.2: an app whose sign-in the provider refused asks to be reconnected.
   await expect(apps.getByRole("button", { name: "Reconnect Google" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reconnect port_edi" })).toBeVisible();
 
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical")

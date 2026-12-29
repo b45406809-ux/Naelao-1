@@ -135,6 +135,8 @@ describe("tenant-owned custom OAuth", () => {
           });
         }
         expect(form.get("grant_type")).toBe("refresh_token");
+        // D11.M4.2: the provider stops accepting the second refresh.
+        if (form.get("refresh_token") === "refresh-rotated") return new Response("invalid_grant", { status: 400 });
         expect(form.get("refresh_token")).toBe("refresh");
         return Response.json({
           access_token: "access-rotated",
@@ -201,6 +203,16 @@ describe("tenant-owned custom OAuth", () => {
     expect(
       env.__test.credentials.get("TENANT_OAUTH_PORT_EDI_TOKENS")
     ).toContain('"refresh_token":"refresh-rotated"');
+    const reconnectList = async () => {
+      const response = await app.fetch(new Request("https://agents.naelao.com/connectors/status?space_id=space-a", { headers: {
+        "x-naelao-tenant-id": "tenant-a", "x-naelao-user-id": "user-a", "x-naelao-internal-token": await mintInternalToken(SECRET, "tenant-a"),
+      } }), env as never);
+      return (await response.json<{ custom_needs_reconnect: string[] }>()).custom_needs_reconnect;
+    };
+    expect(await reconnectList()).toEqual([]);
+    const refused = await request(env, "/internal/connectors/oauth/refresh", { space_id: "space-a", platform: "custom-oauth:port_edi", refresh_token: "refresh-rotated" });
+    expect(refused.status).toBe(502);
+    expect(await reconnectList()).toEqual(["port_edi"]);
     const replay = await app.fetch(
       new Request(
         `${startBody.redirect_uri}?code=again&state=${authorization.searchParams.get("state")}`
