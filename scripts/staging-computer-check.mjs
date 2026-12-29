@@ -87,7 +87,10 @@ try {
           approved.add(one.id);
           console.log(`approved: ${JSON.stringify(one).slice(0, 600)}`);
           // Each approval is another paid model turn; a bot that keeps asking is stuck, so stop and report.
-          if (approved.size > 6) throw new Error("the bot asked for more than 6 approvals for one job");
+          if (approved.size > 6) {
+            if (process.env.TRACE) console.log(`TRACE ${JSON.stringify(await call("GET", `/v1/spaces/${space}/sessions/${chat}/agent/runs/${id}/trace`)).slice(0, Number(process.env.TRACE_BYTES ?? 12000))}`);
+            throw new Error("the bot asked for more than 6 approvals for one job");
+          }
         }
         state = await call("GET", `/v1/spaces/${space}/sessions/${chat}/agent/runs/${id}`);
       }

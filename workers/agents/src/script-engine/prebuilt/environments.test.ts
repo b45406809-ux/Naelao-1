@@ -310,7 +310,8 @@ describe("environment tool host integration", () => {
     first.ctx.env.environmentJobs = shared; later.ctx.env.environmentJobs = shared;
     await execute({ session_id: "build-9", action_id: "a1", command: "python train.py", capabilities: ["cuda"], mode: "capability", job: true }, first.ctx);
     const status = environments.operations["environment.status"]!;
-    expect(await status({}, later.ctx)).toMatchObject({ error: "environment_action_not_found", recent_jobs: [{ session_id: "build-9", action_id: "a1", command: "python train.py" }] });
+    expect(await status({ session_id: "nope", action_id: "a1" }, later.ctx)).toMatchObject({ error: "environment_action_not_found", recent_jobs: [{ session_id: "build-9", action_id: "a1", command: "python train.py" }] });
+    expect(await status({}, later.ctx)).toMatchObject({ status: "succeeded", session_id: "build-9", action_id: "a1" });
     expect(await status({ session_id: "build-9", action_id: "a1" }, later.ctx)).toMatchObject({ status: "succeeded", request_id: "request" });
     expect(later.ctx.env.localTunnel!.requestStatus).toHaveBeenCalledWith("gpu", "request", "run", undefined);
     expect(later.ctx.env.localTunnel!.exec).not.toHaveBeenCalled();

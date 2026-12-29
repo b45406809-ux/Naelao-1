@@ -276,14 +276,17 @@ export const environments: PrebuiltScript = {
       const asked = { sessionId: String(args.session_id ?? ""), actionId: String(args.action_id ?? "") };
       // A job another run started (this person's, this project's): read it from the computer's own journal.
       const jobs = await ctx.env.environmentJobs?.list() ?? [];
-      const job = jobs.find(item => item.session_id === asked.sessionId && item.action_id === asked.actionId);
+      // Asked without naming one, "the job" is the latest; the others are listed beside it.
+      const job = !asked.sessionId && !asked.actionId ? jobs[0] : jobs.find(item => item.session_id === asked.sessionId && item.action_id === asked.actionId);
       if (job) {
         if (!available.some(card => card.id === job.environment_id && card.kind === "external" && card.authorized)) throw new Error("environment_receipt_unavailable");
         const page = args.page !== undefined && Number(args.page) > 0 ? Number(args.page) : undefined;
         const response = await ctx.env.localTunnel.requestStatus(job.environment_id, job.request_id, job.request_run_id, page) as { ok?: boolean; result?: { status?: string }; output?: unknown };
         if (!response.ok || !response.result) throw new Error("environment_reconciliation_unavailable");
         const read = { ...response.result, environment_id: job.environment_id, request_id: job.request_id,
-          ...(job.reservation_id ? { budget_reservation_id: job.reservation_id } : {}), ...(response.output ? { output: response.output } : {}) };
+          ...(job.reservation_id ? { budget_reservation_id: job.reservation_id } : {}), ...(response.output ? { output: response.output } : {}),
+          session_id: job.session_id, action_id: job.action_id, command: job.command,
+          ...(!asked.sessionId && jobs.length > 1 ? { other_jobs: jobs.slice(1).map(({ session_id, action_id, command }) => ({ session_id, action_id, command })) } : {}) };
         await settleExternalEnvironment(read, ctx);
         return read;
       }

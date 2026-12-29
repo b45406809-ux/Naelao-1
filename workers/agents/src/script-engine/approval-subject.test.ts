@@ -56,4 +56,11 @@ describe("goal plan with apostrophes in its JSON", () => {
     expect(interceptPlatformCli("ext:web-search search hidden gems Paris")).toEqual({ operation: "search", params: { query: "hidden gems Paris" } });
     expect(interceptPlatformCli("ext:web-search fetch https://example.com/a")).toEqual({ operation: "fetch_page", params: { url: "https://example.com/a" } });
   });
+
+  it("reads a job's status from a script without asking, but not alongside a command that acts", () => {
+    const names = new Set(["environment.status", "environment.execute"]);
+    const scripted = (commands: string) => approvalSubjectForAction("Bash", { commands }, names).name;
+    expect(scripted("naelao op environment.status --params '{}' 2>&1 | head -100; echo EXIT:$?")).toBe("Bash");
+    expect(scripted("naelao op environment.status --params '{}'; naelao op environment.execute --params '{}'")).toBe("Bash.platform_commands");
+  });
 });

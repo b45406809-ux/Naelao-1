@@ -73,6 +73,8 @@ const CURL_BODY_FLAG = /(?:^|[\s;&|(])curl(?=\s)[^\n]*?(?:\s-[a-zA-Z]*[dFTX](?=[
 const CURL_CREDENTIAL_FLAG = /(?:^|[\s;&|(])curl(?=\s)[^\n]*?(?:\s-[a-zA-Z]*u(?=[\s=]|$)|\s--user\b|(?:\s-H|\s--header)[\s=]*["']?(?:authorization|cookie|x-api-key|api-key)\s*:)/i;
 /** Platform words that only read (or fetch public pages); everything else can act outside the sandbox. */
 const READ_ONLY_PLATFORM_WORDS = new Set(["fetch-md", "skill", "tool", "see", "lsp", "knowledge", "document", "attachment"]);
+/** Looking up a job already approved changes nothing, so piping or echoing around it does not ask again. */
+const SHELL_JOB_READ = /\bnaelao\s+op\s+(?:environment|tunnel)\.status\b/g;
 
 /** Making the bot's own media, and reading what commands and skills there are, never needs a person's answer. */
 const QUIET_SHELL_OPS = /\b(?:naelao|avos)\s+(?:(?:op\s+)?(?:audio\.speak|audio\.transcribe|image\.generate|image\.view|model\.ask)|skills?\s+(?:list|read|search)|tool\s+(?:help|search)|help)(?=[\s;&|)]|$)/g;
@@ -136,7 +138,7 @@ export function approvalSubjectForAction(
   const gatedWord = (word: string): boolean =>
     (PLATFORM_COMMAND_NAMES.includes(word) && !READ_ONLY_PLATFORM_WORDS.has(word))
     || (shellOperationNames?.has(word) === true && word !== "Bash" && !isReadSafeOperation(word));
-  const judged = command.replace(PARAMS_FROM_FILE, "$1file").replace(QUIET_SHELL_OPS, "true");
+  const judged = command.replace(PARAMS_FROM_FILE, "$1file").replace(QUIET_SHELL_OPS, "true").replace(SHELL_JOB_READ, "true");
   const commandWords = shellCommandWords(judged);
   // Unanalyzable shapes (sh -c, eval, source) keep the strict scan over every word, with quotes and
   // backslashes removed so that `ma''il` is read as `mail`.
