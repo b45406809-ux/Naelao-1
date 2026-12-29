@@ -14,7 +14,6 @@
  */
 
 import * as React from "react";
-import { QrCode } from "@naelao/ui";
 import { ALLOWED_MODELS } from "@naelao/billing-core";
 import { ExtensionSettingsForm } from "@/components/ExtensionSettingsForm";
 import { ExtensionAgentMaintenanceDelegation } from "@/components/ExtensionAgentMaintenanceDelegation";
@@ -35,6 +34,8 @@ import { DiscordAttachmentSupport } from "./channels/DiscordAttachmentSupport";
 import { WhatsAppCustomerTest } from "./channels/WhatsAppCustomerTest";
 import { WhatsAppSetupFields } from "./channels/WhatsAppSetupFields";
 import { WhatsAppConnectForm } from "./channels/WhatsAppConnectForm";
+import { ChannelCardHeader } from "./channels/ChannelCardHeader";
+import { ChannelPairingPanel } from "./channels/ChannelPairingPanel";
 export { CHANNELS };
 
 function ExtensionResourceGrantReview({ spaceId, projectId, instanceId, requirements, session }: {
@@ -1541,50 +1542,12 @@ export function ChannelConnect({
         const showing = open === ch.id;
         return (
           <div key={ch.id} className="settings-row" style={{ display: "block" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-              <div>
-                <div style={{ fontSize: 13, color: "var(--text)" }}>{ch.name}</div>
-                <div style={{ fontSize: 11.5, color: "var(--text3)", marginTop: 2 }}>
-                  {connected ? (boundInstallation?.status === "disabled" ? "Connected; customer handler is paused" : on ? "Receiving messages" : "Connected but turned off") : ch.pitch}
-                </div>
-              </div>
-              {canManage ? (
-                <div style={{ display: "flex", gap: 8 }}>
-                  {connected && (
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      disabled={busy}
-                      onClick={() => void act(ch.id, on ? "disconnect" : "enable")}
-                    >
-                      {on ? "Turn off" : "Turn on"}
-                    </button>
-                  )}
-                  {ch.pairable ? (
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      disabled={busy}
-                      onClick={() => {
-                        if (showing) {
-                          setOpen(null);
-                          setPairing(null);
-                          setAdvanced(null);
-                        } else {
-                          void startPair(ch.id);
-                        }
-                      }}
-                    >
-                      {showing ? "Close" : connected ? "Add another" : "Connect"}
-                    </button>
-                  ) : ch.id === "website" ? null : (
-                    <span style={{ fontSize: 12, color: "var(--text3)" }}>Automatic</span>
-                  )}
-                </div>
-              ) : (
-                <span style={{ fontSize: 12, color: "var(--text3)" }}>{on ? "On" : connected ? "Off" : "—"}</span>
-              )}
-            </div>
+            <ChannelCardHeader channel={ch} status={connected ? (boundInstallation?.status === "disabled" ? "Connected; customer handler is paused" : on ? "Receiving messages" : "Connected but turned off") : ch.pitch} connected={connected} on={on} open={showing} busy={busy} canManage={canManage}
+              onToggle={() => void act(ch.id, on ? "disconnect" : "enable")}
+              onOpen={() => {
+                if (showing) { setOpen(null); setPairing(null); setAdvanced(null); }
+                else void startPair(ch.id);
+              }} />
             {ch.id === "website" && canManage && projectId && <WebsiteChatSetup widgetId={link?.widget_id} origins={link?.allowed_origins ?? []}
               busy={busy} onSave={(origins) => void saveWebsiteChat(origins)} />}
             {ch.id === "whatsapp" && <WhatsAppMemberAccessPanel spaceId={spaceId} projectId={projectId ?? null}
@@ -1638,94 +1601,19 @@ export function ChannelConnect({
             )}
 
             {showing && canManage && (
-              <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
-                {busy && !pairing && (
-                  <p style={{ fontSize: 12, color: "var(--text3)" }}>Getting your link ready…</p>
+              <ChannelPairingPanel channel={ch} busy={busy} pairing={pairing} advanced={advanced === ch.id} onAdvanced={() => setAdvanced(ch.id)}
+                secret={secret} onSecretChange={setSecret} onConnect={() => void act(ch.id, "connect")}>
+                {ch.id === "whatsapp" && (
+                  <WhatsAppSetupFields
+                    phoneNumberId={whatsappPhoneNumberId}
+                    accessToken={whatsappAccessToken}
+                    mediaAccessToken={mediaAccessToken}
+                    onPhoneNumberIdChange={setWhatsappPhoneNumberId}
+                    onAccessTokenChange={setWhatsappAccessToken}
+                    onMediaAccessTokenChange={setMediaAccessToken}
+                  />
                 )}
-
-                {pairing && pairing.mode === "scan" && (
-                  <div style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "flex-start" }}>
-                    <QrCode value={pairing.pair_url} size={168} label={`Connect ${ch.name}`} />
-                    <div style={{ flex: 1, minWidth: 200 }}>
-                      <ol style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: "var(--text2)", lineHeight: 1.7 }}>
-                        {pairing.steps.map((s, i) => (
-                          <li key={i}>{s}</li>
-                        ))}
-                      </ol>
-                      <a
-                        href={pairing.pair_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        style={{ display: "inline-block", marginTop: 10, fontSize: 12, color: "var(--accent)" }}
-                      >
-                        Open on this device instead →
-                      </a>
-                      <p style={{ fontSize: 11, color: "var(--text3)", marginTop: 8 }}>
-                        This code works once, and expires in{" "}
-                        {Math.round(pairing.expires_in_seconds / 60)} minutes.
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {pairing && pairing.mode === "redirect" && (
-                  <p style={{ fontSize: 12, color: "var(--text2)" }}>
-                    Taking you to {ch.name} to choose where the assistant should live…
-                  </p>
-                )}
-
-                {/* Keep custom provider app setup available for workspaces where the Naelao app
-                    cannot be installed. */}
-                <div style={{ marginTop: 14 }}>
-                  {advanced !== ch.id ? (
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      style={{ fontSize: 11.5, padding: 0 }}
-                      onClick={() => setAdvanced(ch.id)}
-                    >
-                      Set up your own {ch.name} app instead
-                    </button>
-                  ) : (
-                    <div style={{ paddingTop: 10, borderTop: "1px solid var(--border)" }}>
-                      <label style={{ fontSize: 11.5, color: "var(--text2)", display: "block", marginBottom: 4 }}>
-                        {ch.secretLabel}
-                      </label>
-                      <input
-                        type="password"
-                        className="search-bar"
-                        style={{ width: "100%" }}
-                        value={secret}
-                        placeholder={`Paste your ${ch.secretLabel.toLowerCase()}`}
-                        onChange={(e) => setSecret(e.target.value)}
-                        autoComplete="off"
-                      />
-                      <p style={{ fontSize: 11, color: "var(--text3)", margin: "6px 0 10px", lineHeight: 1.5 }}>
-                        Find it in {ch.where}. It is encrypted and stored in the credential vault — the assistant
-                        never sees it.
-                      </p>
-                      {ch.id === "whatsapp" && (
-                        <WhatsAppSetupFields
-                          phoneNumberId={whatsappPhoneNumberId}
-                          accessToken={whatsappAccessToken}
-                          mediaAccessToken={mediaAccessToken}
-                          onPhoneNumberIdChange={setWhatsappPhoneNumberId}
-                          onAccessTokenChange={setWhatsappAccessToken}
-                          onMediaAccessTokenChange={setMediaAccessToken}
-                        />
-                      )}
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        disabled={busy || secret.trim().length === 0}
-                        onClick={() => void act(ch.id, "connect")}
-                      >
-                        {busy ? "Connecting…" : "Connect"}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
+              </ChannelPairingPanel>
             )}
 
             {webhookUrl?.channel === ch.id && (

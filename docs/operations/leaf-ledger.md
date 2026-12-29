@@ -13,11 +13,11 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W3 | 32 | 28 | 4 | 0 | 0 | 0 | 88% |
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
-| W6 | 54 | 32 | 20 | 1 | 0 | 1 | 59% |
+| W6 | 54 | 33 | 19 | 1 | 0 | 1 | 61% |
 | W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
 | W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 164 | 76 | 8 | 0 | 70 | 52% |
+| **All** | 318 | 165 | 75 | 8 | 0 | 70 | 52% |
 
 ## W1
 
@@ -278,7 +278,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D12.8.10 | D12 | 4823 | Shard customer chats across DOs |  | partial | 2026-12-28: B9's stub target is met without sharding: p95 2.9 and 3.0 s (two runs) at 1,000 simultaneous customers, after signing keys are derived once per isolate and the test database keeps compiled statements as Durable Object SQLite does. The margin is thin and measured on this container; sharding itself is not built |
 | D12.8.11 | D12 | 4824 | Widget auth |  | partial | Website chat: site list per Space, signed visitor token, per-visitor, per-address and daily limits, customer-handler path, widget and settings card (`website-widget.test.ts`, `d12-website-chat.test.ts`, `widget-client.test.ts`). Checked on staging 2026-12-28 in a browser with an installed handler answering from published knowledge, charged (GLM 5.3 Flash). Turnstile 2026-12-29: a new visitor passes Cloudflare's check in a frame Naelao serves before getting a token; on staging the refusal and the rendered check box were seen. Left: a person ticking the box on a real site (a headless browser cannot), streaming (the widget polls) |
 | D12.8.12 | D12 | 4825 | Remove stale AI Gateway comments in channel paths |  | closed | No AI Gateway comment or `NAELAO_AIG_TOKEN` left in channel paths (checked 2026-12-28) |
-| D12.8.13 | D12 | 4826 | Split `ChannelConnect.tsx` per channel and add Playwright tests. |  | partial | Per-channel components; browser tests of the channel cards (`08-channel-cards.spec.ts`) and of the Telegram, Slack, Discord and WhatsApp connect flows with fixture routes (`11-channel-connect.spec.ts`), and of the website chat setup panel (`12-website-chat-setup.spec.ts`), passing locally on desktop and phone. Left: `ChannelConnect.tsx` still holds most shared card markup |
+| D12.8.13 | D12 | 4826 | Split `ChannelConnect.tsx` per channel and add Playwright tests. |  | closed | 2026-12-29: card header and pairing panel moved to `components/channels/` beside the per-channel parts; channel browser specs 08, 11, 12 pass on desktop and phone Chromium (12/12). `ChannelConnect.tsx` is still large because of the extension controls, which are not channel parts |
 | D12.8.14 | D12 | 4827 | Run B6–B9, record in `docs/quality/` results. |  | partial | B6 passes (10,000 webhooks, 1 in 10 failing and resent: 0 lost, 0 doubled). B7 passes. B9 run: 3,000 of 3,000 answered, p95 2.9-3.0 s at 1,000 customers against the 3 s target (was 3.6 s) (`docs/quality/d12-bench.md`). Left: B8 needs about 1,500 model calls ($1–3, not in the budget) |
 | D12b.8.1 | D12b | 4923 | T0 header-matrix tests for loop guard; implement guard in the agents email→chat path |  | closed | email to chat path |
 | D12b.8.2 | D12b | 4924 | Parse Authentication-Results; store verdicts; expose `sender_verified` to the bot prompt envelope |  | closed | Verdicts only from `mx.cloudflare.net` (name taken from real staging mail), stored by Naelao Email with `sender_verified`, shown in the bot prompt envelope on the agents path. Not yet rechecked with new mail on staging |

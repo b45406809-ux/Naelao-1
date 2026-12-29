@@ -29,6 +29,11 @@ staging bot job still does not complete: one run hit the test project's spend ca
 answer, one failed with `questionnaire_unavailable`. Next: find why a question cannot be opened on an API-driven run
 and re-run `scripts/staging-computer-check.mjs --job`. Cheaper direct-test model recorded in CLAUDE.md; OpenRouter
 input/output logging is on for the workspace (owner) — turn it off before real users' chats use that key.
+**W6 checkpoint 2026-12-29 (D12.8.13 closed; bridge 0.2.0 published).** Channel card markup split and browser-checked.
+The owner approved publishing: "Publish @naelao/bridge" run 52532371051 succeeded (`+ @naelao/bridge@0.2.0`); the
+registry still showed 0.1.0 minutes later — check `npm view @naelao/bridge version`. Owner: stay on Telegram for
+reminders for now.
+
 **W6 checkpoint 2026-12-29 (long job passed; D16.8.4 closed).** `staging-computer-check.mjs --job` passed on `4a5f01dfe`
 with `openrouter/deepseek/deepseek-v4.1-flash-1214` (added to the free plan by the owner, paid id). Also fixed: router
 500s when a cancelled request left a session check unfinished (`dcfed4a2e`); job status from a script no longer asks.
