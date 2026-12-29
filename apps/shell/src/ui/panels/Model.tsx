@@ -16,7 +16,7 @@ import { useAct, useRights, type Scope } from "./bots/parts";
 import type { PanelProps } from "./registry";
 
 const price = (into: number | null, out: number | null) => `${formatUsdPer1M(into)} in, ${formatUsdPer1M(out)} out`;
-const credits = (amount: number) => amount < 0.1 ? "less than 0.1 credits" : `${amount < 10 ? Math.round(amount * 10) / 10 : Math.round(amount)} credits`;
+const credits = (amount: number) => amount < 0.01 ? "less than 0.01 credits" : `${amount < 1 ? Math.round(amount * 100) / 100 : amount < 10 ? Math.round(amount * 10) / 10 : Math.round(amount)} credits`;
 const EFFORT: Record<string, string> = { low: "Quick answers, fewest credits", medium: "Right for most work", high: "Thinks longer, for tricky work", ultra: "Thinks longest and uses the most credits" };
 
 export default function Model({ spaceId, session, small }: PanelProps) {
@@ -29,7 +29,7 @@ export default function Model({ spaceId, session, small }: PanelProps) {
   const speeds = speedOptions(), speed = speeds.find((one) => one.level === model.speed);
   const choices = (model.catalog?.plan_models ?? []).filter((one) => offered(one.model));
   const nameOf = (id: string) => choices.find((one) => one.model === id)?.label ?? model.catalog?.models.find((one) => one.model === id)?.name ?? labelForCatalogModel(id) ?? modelName(id);
-  const cost = model.recentAverageCredits ? `Lately an answer with it cost you ${credits(model.recentAverageCredits)}` : model.estimatedCredits ? `A usual answer costs ${credits(model.estimatedCredits)}` : undefined;
+  const cost = [model.recentAverageCredits ? `Lately an answer with it cost you ${credits(model.recentAverageCredits)}.` : "", model.estimatedCredits ? `The next one costs about ${credits(model.estimatedCredits)}.` : ""].filter(Boolean).join(" ") || (model.catalog ? "What an answer costs isn't known yet." : undefined);
   const helpers = agents.options.map((one) => ({ ...one, name: /default\)$/i.test(one.name) ? "The bot itself" : one.name }));
   if (small) return <><PanelHead title="Model" /><Rows><Row title={nameOf(model.selected)} sub={[effort && `${effort.label} effort`, speed && `${speed.label} speed`].filter(Boolean).join(", ")} /></Rows><Full spaceId={spaceId} session={session} small /></>;
   const spaceDefault = saved ?? manifest?.model;
@@ -37,7 +37,7 @@ export default function Model({ spaceId, session, small }: PanelProps) {
     <div className="n-stack">
       <PanelHead title="Model" lead={cost} />
       {choices.length === 0 ? <Rows><Row title={nameOf(model.selected)}><Icon name="check" size={18} /></Row></Rows>
-        : <Rows>{[...choices].sort((a, b) => Number(b.model === model.selected) - Number(a.model === model.selected) || Number(b.isDefault) - Number(a.isDefault)).slice(0, 4).map((one) => <Row key={one.model} title={one.label} sub={one.bestFor} onOpen={() => model.set(one.model)}>{one.model === model.selected && <><Icon name="check" size={18} /><span className="n-sr">In use</span></>}</Row>)}
+        : <Rows>{[...choices].sort((a, b) => Number(b.model === model.selected) - Number(a.model === model.selected) || Number(b.isDefault) - Number(a.isDefault)).slice(0, 4).map((one) => <Row key={one.model} title={one.label} sub={one.bestFor} pressed={one.model === model.selected} onOpen={() => model.set(one.model)}>{one.model === model.selected && <Icon name="check" size={18} />}</Row>)}
           {!choices.some((one) => one.model === model.selected) && <Row title={nameOf(model.selected)}><Icon name="check" size={18} /></Row>}</Rows>}
       <Rows>
         {efforts.length > 1 && <Row title="Effort" sub={EFFORT[model.effort]}><Segment label="Effort" value={model.effort} options={efforts.map((one) => ({ value: one.level, label: one.label }))} onChange={model.setEffort} /></Row>}
@@ -86,7 +86,7 @@ function Catalog({ choices, models, tier, stale, missing, selected, onPick, onPl
     <div className="n-stack">
       <SearchField value={search} onChange={setSearch} placeholder={`Search ${models.length || choices.length} models`} />
       {wanted && <Note tone="warn"><strong>{wanted.name}: </strong>{wanted.message} {wanted.upgrade && <Button size="small" tone="line" onClick={onPlans}>See plans</Button>}</Note>}
-      {mine.length > 0 && <Rows label="In your plan">{mine.map((one) => <Row key={one.model} title={one.label} sub={`${one.bestFor} · ${price(one.listInUsdPer1M, one.listOutUsdPer1M)}`} onOpen={() => { setWanted(null); onPick(one.model); }}>{mark(one.model)}</Row>)}</Rows>}
+      {mine.length > 0 && <Rows label="In your plan">{mine.map((one) => <Row key={one.model} title={one.label} sub={`${one.bestFor} · ${price(one.listInUsdPer1M, one.listOutUsdPer1M)}`} pressed={one.model === selected} onOpen={() => { setWanted(null); onPick(one.model); }}>{mark(one.model)}</Row>)}</Rows>}
       {others.length > 0 && <Rows label="More models">{others.map((one) => { const access = accessForCatalogModel(tier, one); return <Row key={one.model} title={one.name} sub={price(one.inUsdPer1M, one.outUsdPer1M)} onOpen={() => { if (access.allowed) { setWanted(null); onPick(one.model); } else setWanted({ name: one.name, message: one.tools ? access.message : "It cannot use tools, so a bot cannot work with it.", upgrade: Boolean(access.upgradeTo) }); }}>{access.allowed ? mark(one.model) : <span className="n-small n-grey">Not in your plan</span>}</Row>; })}</Rows>}
       {needle && !mine.length && !others.length && <Empty title="No model matches" />}
       <span className="n-small n-grey">Prices are US dollars for a million tokens, read and written.{stale ? " They may be a little old." : ""}{missing ? " The full list is not available right now." : ""}</span>

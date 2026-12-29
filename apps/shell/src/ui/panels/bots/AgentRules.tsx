@@ -5,7 +5,7 @@
 import * as React from "react";
 import { getAgentPolicy, getAssistantCapabilities, updateAgentPolicy, type AgentPolicy } from "@/lib/api";
 import { Icon } from "../../icons";
-import { Button, Failed, Input, Loading, Note, Row, Rows, Switch, useFeedback, useLoad } from "../../kit";
+import { Button, Failed, Input, Loading, Note, Row, Rows, Switch, radioKeys, useFeedback, useLoad } from "../../kit";
 import { asksBeforeCommands, autonomyOf, autonomyPatch, withCommandRule, type Autonomy } from "./logic";
 import { useAct, type Scope } from "./parts";
 
@@ -43,7 +43,7 @@ export function AgentRules({ spaceId, session, agentId, name, edit, shared = 0 }
   const add = (action: string) => { if (!action || list.includes(action)) return; void save({ auto_approved_actions: [...list, action] }, "Added", back).then((ok) => { if (ok) { setDraft(""); setPicking(false); } }); };
   return (
     <div className="n-stack">
-      <div role="radiogroup" aria-label={`How much ${name} does alone`} className="n-rows">
+      <div role="radiogroup" aria-label={`How much ${name} does alone`} className="n-rows" onKeyDown={(event) => radioKeys(event, false)}>
         {CHOICES.map((choice) => (
           <button key={choice.key} type="button" role="radio" aria-checked={current === choice.key} disabled={!edit || Boolean(busy)} className="n-row" onClick={() => choose(choice.key)}
             style={{ width: "100%", border: 0, borderTop: "1px solid var(--line)", textAlign: "left", background: "none", color: "inherit", font: "inherit", cursor: edit ? "pointer" : "default" }}>

@@ -90,11 +90,11 @@ test("J1.2: resend accepted, rate-limited, and neutral after verification", asyn
   const signupResponse = await signupResponsePromise;
   expect(signupResponse.status()).toBe(201);
   const signup = await signupResponse.json() as { end_user_id: string };
-  await expect(page.getByText("Verify your email address to confirm account ownership.")).toBeVisible();
+  await expect(page.getByText("Confirm your email so you never lose this account.")).toBeVisible();
   const initialMail = await getVerificationMail(page, spaceId, signup.end_user_id);
   expect(initialMail.accepted_count).toBe(1);
 
-  await page.getByRole("button", { name: "Verify now" }).click();
+  await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/verify-email$`));
   await expect(page.getByText("If that account exists and isn't yet verified, a new link is on its way.")).toBeVisible();
   await expectAcceptedCount(page, spaceId, signup.end_user_id, 2);

@@ -43,6 +43,7 @@ export default function AcceptSpaceInvitationPage() {
   if (accepted) return (
     <AuthPage title="You're in" lead={<span role="status">You joined as {accepted.role}. {MEANS[accepted.role]}</span>}>
       {accepted.proposed && <Note>Your job, {accepted.proposed.replace(/[_-]+/g, " ")}, is waiting for the owner to approve. It gives no extra access until then.</Note>}
+      <p className="n-grey">The invite opens nothing else to you. Bots, apps and files are shared with you one by one.</p>
       <AuthButtonLink href={productHref(product.slug)}>Open Naelao</AuthButtonLink>
     </AuthPage>);
   if (broken) return <AuthPage title="This invite doesn't work" lead="The link is incomplete or no longer valid. Ask the person who sent it for a new one."><AuthButtonLink href={productHref(product.slug)}>Open Naelao</AuthButtonLink></AuthPage>;

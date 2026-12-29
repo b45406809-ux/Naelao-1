@@ -4,7 +4,7 @@ import * as React from "react";
 import { createDepartment, createSpace, forkSpaceTemplate, listDepartmentProjects, listDepartments, listSpaceMembers, listSpaceTemplates, retrySpaceProvisioning, setDepartmentLead, type SpaceSummary, type SpaceTemplateListing } from "@/lib/api";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { roleAtLeast } from "@/lib/roles";
-import { Button, Empty, Failed, Field, Input, Loading, Menu, More, Note, PanelHead, Pill, Row, Rows, Segment, Select, useFeedback, useLoad } from "../kit";
+import { Button, Empty, Failed, Field, Input, Loading, Menu, More, Note, PanelHead, Pill, Row, Rows, Segment, Select, radioKeys, useFeedback, useLoad } from "../kit";
 import { useShell } from "../shell/ShellData";
 import { Decisions } from "./people/Decisions";
 import { Notes } from "./people/Notes";
@@ -79,7 +79,7 @@ function NewSpace({ session, first, onMade }: Pick<PanelProps, "session"> & { fi
   return (
     <form onSubmit={create} className="n-stack">
       <Field label={first ? "What is your business called?" : "Name"}><Input required maxLength={80} placeholder="Harbour Office Cleaning" value={name} onChange={(event) => setName(event.target.value)} /></Field>
-      {templates?.length ? <div className="n-line" role="radiogroup" aria-label="Start with">{[null, ...shown].map((item) => <button key={item?.id ?? "empty"} type="button" role="radio" aria-checked={(chosen ?? null) === item} className="n-chip" onClick={() => setPick(item?.id ?? "")}>{item?.name ?? "Empty"}</button>)}{!all && templates.length > shown.length ? <Button size="small" onClick={() => setAll(true)}>{templates.length - shown.length} more</Button> : null}</div> : null}
+      {templates?.length ? <div className="n-line" role="radiogroup" aria-label="Start with" onKeyDown={radioKeys}>{[null, ...shown].map((item) => <button key={item?.id ?? "empty"} type="button" role="radio" aria-checked={(chosen ?? null) === item} tabIndex={(chosen ?? null) === item ? 0 : -1} className="n-chip" onClick={() => setPick(item?.id ?? "")}>{item?.name ?? "Empty"}</button>)}{!all && templates.length > shown.length ? <Button size="small" onClick={() => setAll(true)}>{templates.length - shown.length} more</Button> : null}</div> : null}
       <p className="n-grey">{chosen ? `${chosen.description ? `${chosen.description.replace(/\.?$/, ".")} ` : ""}${price(chosen)}${chosen.author_name ? `, by ${chosen.author_name}` : ""}. You see everything before it is added.` : "Just the Space bot. It asks what you need."}</p>
       {chosen?.requirements?.credentials.length ? <p className="n-grey n-small">You will need: {names(chosen.requirements.credentials.map((item) => item.name))}.</p> : null}
       {chosen?.planGatedFeatures?.length ? <p className="n-grey n-small">Some of it depends on your plan: {names(chosen.planGatedFeatures)}.</p> : null}

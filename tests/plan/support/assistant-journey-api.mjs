@@ -104,7 +104,7 @@ const server = createServer(async (request, response) => {
     });
     return json(response, upstream.status, await upstream.json().catch(() => ({ error_code: "auth_invalid_json" })));
   }
-  const isProductRuntimeRoute = /^\/v1\/(?:products\/by-slug\/|desk-drop\/(?:session|logout)|spaces\/[^/]+\/(?:end-users\/(?:signup|login|logout|verify-email|resend-verification|request-password-reset|reset-password)|shell\/manifest|my-spaces|spaces|memberships|member-invitations(?:\/[^/]+(?:\/redeem)?)?|provisioning\/retry|business-role-options|my-business-roles|product-users\/me(?:\/active-space)?|projects(?:\/[^/]+)?|workspace-cleanup-status|agent-definitions(?:\/.*)?|threads(?:\/.*)?|sessions(?:\/.*)?))/.test(path);
+  const isProductRuntimeRoute = /^\/v1\/(?:products\/by-slug\/|desk-drop\/(?:session|logout)|spaces\/[^/]+\/(?:end-users\/(?:signup|login|logout|verify-email|resend-verification|request-password-reset|reset-password)|shell\/manifest|my-spaces|spaces|memberships|member-invitations(?:\/[^/]+(?:\/redeem)?)?|provisioning\/retry|business-role-options|my-business-roles|product-users\/me(?:\/active-space)?|projects(?:\/[^/]+)?|workspace-cleanup-status|agent-definitions(?:\/.*)?|space-bot|shared-projects(?:\/.*)?|chat-retention|plan|preferences|notification-preferences|deleted-bots|action-limits|assistant(?:-[a-z]+|\/.*)|connectors\/.*|models\/catalog|sub-spaces(?:\/.*)?|blueprints\/.*|tunnels(?:\/.*)?|threads(?:\/.*)?|sessions(?:\/.*)?))/.test(path);
   if (realSpaceBackend && isProductRuntimeRoute) {
     const headers = new Headers();
     for (const name of ["authorization", "x-naelao-end-user-id", "content-type", "origin"]) {

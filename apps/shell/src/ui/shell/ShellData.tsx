@@ -140,7 +140,8 @@ export function ShellDataProvider({ children }: { children: (gate: ShellGate) =>
   React.useEffect(() => {
     if (!spaceId || !session) return;
     let request = 0;
-    const refresh = () => { const mine = ++request; listProjects(spaceId, session).then((items) => { if (mine === request) setAllBots(items); }).catch(() => {}); };
+    // Bots in a part of the Space count too; without that list the Space's own bots still show.
+    const refresh = () => { const mine = ++request; listProjects(spaceId, session, { includeSubspaces: true }).catch(() => listProjects(spaceId, session)).then((items) => { if (mine === request) setAllBots(items); }).catch(() => {}); };
     const stop = subscribeToBotListChanges(spaceId, session.endUserId, ({ avatar, created }) => {
       if (created) setAllBots((now) => now.some((bot) => bot.id === created.id) ? now : [...now, created]);
       if (avatar) setAllBots((now) => now.map((bot) => bot.id === avatar.botId ? { ...bot, avatar_key: avatar.key } : bot));

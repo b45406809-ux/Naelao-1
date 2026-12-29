@@ -14,6 +14,7 @@ import type { MentionTarget } from "../chat/mentions";
 import { useChatEngine } from "../chat/useChatEngine";
 import { Icon } from "../icons";
 import { Button, Empty, IconButton, Loading, Note, plainError, useFeedback, useIsPhone } from "../kit";
+import { InviteBots } from "../panels/bots/InviteBots";
 import type { PanelId, PanelProps } from "../panels/registry";
 import { hashSession } from "../sessions";
 import { Canvas, CanvasControls, PhoneBar, useCanvas, type Accent } from "./Canvas";
@@ -151,6 +152,9 @@ function SessionView({ bot, thread, createThread: make, hash, today, rest, group
     if (step.current === "words" && !engine.uploading && engine.pendingUploads.length > 0) { step.current = "done"; sent.current = true; engine.submit(); }
   });
 
+  // The person whose bot leads a session of several bots may bring in more.
+  const leads = thread?.group_host_bot_id && thread.viewer_group_bot_ids?.includes(thread.group_host_bot_id);
+  const [inviting, setInviting] = React.useState(false);
   const siblings = threads.filter((item) => item.project_id === bot.id && !(isSpace && item.title === TODAY)).slice(0, 8);
   const shown = thread && !siblings.some((item) => item.id === thread.id) && !hash && !today ? [thread, ...siblings.slice(0, 7)] : siblings;
   const strip: Strip[] = [
@@ -163,16 +167,17 @@ function SessionView({ bot, thread, createThread: make, hash, today, rest, group
   const unpause = () => setBotPaused(spaceId, bot.id, false, session).then(() => { window.dispatchEvent(new CustomEvent("naelao:session-created", { detail: { spaceId } })); say(`${name} is back at work`); }).catch((cause) => say(plainError(cause)));
   const waiting = shell.approvals.filter((item) => threads.find((other) => other.session_id === item.session_id)?.project_id === bot.id).length;
   const status = paused ? "Paused" : engine.isLoading ? "Working on it" : isSpace ? (shell.approvals.length ? `${shell.approvals.length} waiting on you` : "Nothing waiting on you") : waiting ? `${waiting} waiting on you` : "Ready";
-  return (
+  return (<>
     <SessionFrame engine={engine} canvas={canvas} title={name} status={status} icon={face(28)} strip={strip} newPath={isSpace ? "tickets/new" : `bots/${bot.id}/new`} startOn={hash || today ? "canvas" : "chat"}
       panelProps={{ bot, thread, rest }}
-      chat={<ChatPanel engine={engine} spaceId={spaceId} session={session} projectId={bot.id} lead={lead} speakerFor={speakerFor} mentions={mentions} myName={shell.me?.display_name?.trim() || "You"} shared={Boolean(group)} supportContact={shell.manifest?.legal?.support_contact} onPlan={() => go("plan")}
+      chat={(open) => <ChatPanel engine={engine} spaceId={spaceId} session={session} projectId={bot.id} lead={lead} speakerFor={speakerFor} mentions={mentions} myName={shell.me?.display_name?.trim() || "You"} shared={Boolean(group)} supportContact={shell.manifest?.legal?.support_contact} onPlan={() => go("plan")}
         hello={info ? info.ask : today ? "Pick what I should do on the canvas, or tell me an idea and we work it out here first." : `Tell me what you need. I'll check with you before anything risky.`}
         placeholder={today ? "Ask, or tell me an idea" : info ? `Ask about ${info.name}` : `Message ${name}`}
-        menu={[{ label: "Model and effort", icon: "sliders", onSelect: () => canvas.open("model") }]} />}
+        menu={[{ label: "Model and effort", icon: "sliders", onSelect: () => open("model") }, Boolean(leads) && { label: "Invite another bot", icon: "hire", onSelect: () => setInviting(true) }]} />}
       note={paused ? <Note tone="warn"><span className="n-line">{thread ? pauseNotice({ paused: true, kind: chatKind(thread), botName: name }) : `${name} is paused.`}{bot.viewer_can_pause !== false && <Button size="small" tone="line" onClick={() => void unpause()}>Unpause</Button>}</span></Note> : null}
       extra={!isSpace ? <IconButton icon="gear" label={`${name} settings`} className="n-desk" onClick={() => canvas.open("botset")} /> : null} href={href} />
-  );
+    {inviting && thread && <InviteBots spaceId={spaceId} session={session} thread={thread} onClose={() => setInviting(false)} />}
+  </>);
 }
 
 export function ProjectSession({ project, rest = [] }: { project: SharedProject; rest?: string[] }) {
@@ -201,14 +206,14 @@ function OpenProjectSession({ project, members, rest }: { project: SharedProject
       strip={[{ key: "main", label: "Main", path: `shared-projects/${project.id}`, on: true }]} panelProps={{ project, rest }}
       extra={<><span className="n-line n-desk" style={{ gap: 0, flexWrap: "nowrap" }} aria-hidden="true">{active.slice(0, 4).map((item, index) => <span key={item.id} style={{ marginLeft: index ? -6 : 0 }}>{item.principal_type === "bot" ? <LetterAvatar name={botName(item.principal_id)} color={botAccent(item.principal_id, shell.botById(item.principal_id)?.avatar_key).hex} size={26} /> : <LetterAvatar name={item.principal_id === session.endUserId ? shell.firstName : "Member"} size={26} />}</span>)}</span>
         <Button tone="card" className="n-desk" icon="hire" onClick={() => canvas.open("people")}>Invite</Button></>}
-      chat={<ChatPanel engine={engine} spaceId={spaceId} session={session} lead={lead} mentions={mentions} shared myName={shell.me?.display_name?.trim() || "You"} supportContact={shell.manifest?.legal?.support_contact} onPlan={() => go("plan")}
+      chat={(open) => <ChatPanel engine={engine} spaceId={spaceId} session={session} lead={lead} mentions={mentions} shared myName={shell.me?.display_name?.trim() || "You"} supportContact={shell.manifest?.legal?.support_contact} onPlan={() => go("plan")}
         speakerFor={(message) => { const name = (message.metadata as { bot_name?: string } | undefined)?.bot_name; const id = name && project.bot_ids?.find((item) => botName(item) === name); return name ? speaker(id || name, name) : undefined; }}
-        hello={bots.length ? `Everyone in this project reads this chat. Mention a bot with @ to ask it directly.` : "Add a bot from the People tab and it can answer here."} placeholder={bots.length ? "Message, or @mention a bot" : "Message the project"} menu={[{ label: "Invite someone", icon: "people", onSelect: () => canvas.open("people") }]} />} />
+        hello={bots.length ? `Everyone in this project reads this chat. Mention a bot with @ to ask it directly.` : "Add a bot from the People tab and it can answer here."} placeholder={bots.length ? "Message, or @mention a bot" : "Message the project"} menu={[{ label: "Invite someone", icon: "people", onSelect: () => open("people") }]} />} />
   );
 }
 
 interface Strip { key: string; label: string; path: string; on: boolean }
-function SessionFrame({ engine, canvas, title, status, icon, strip, newPath, extra, chat, note, panelProps, startOn, href }: { engine: ReturnType<typeof useChatEngine>; canvas: ReturnType<typeof useCanvas>; title: string; status: string; icon: React.ReactNode; strip: Strip[]; newPath?: string; extra?: React.ReactNode; chat: React.ReactNode; note?: React.ReactNode; panelProps: Pick<PanelProps, "bot" | "project" | "thread" | "rest">; startOn: "chat" | "canvas"; href: (path: string) => string }) {
+function SessionFrame({ engine, canvas, title, status, icon, strip, newPath, extra, chat, note, panelProps, startOn, href }: { engine: ReturnType<typeof useChatEngine>; canvas: ReturnType<typeof useCanvas>; title: string; status: string; icon: React.ReactNode; strip: Strip[]; newPath?: string; extra?: React.ReactNode; chat: (open: (id: PanelId) => void) => React.ReactNode; note?: React.ReactNode; panelProps: Pick<PanelProps, "bot" | "project" | "thread" | "rest">; startOn: "chat" | "canvas"; href: (path: string) => string }) {
   const { spaceId, session, go } = useShell();
   const phone = useIsPhone();
   const [view, setView] = React.useState(startOn);
@@ -236,7 +241,7 @@ function SessionFrame({ engine, canvas, title, status, icon, strip, newPath, ext
         {extra}<CanvasControls canvas={canvas} />
       </header>
       {note && <div style={{ padding: "0 8px" }}>{note}</div>}
-      <Canvas canvas={canvas} chat={chat} panelProps={props} view={view} />
+      <Canvas canvas={canvas} chat={chat(tools.openPanel)} panelProps={props} view={view} />
       <PhoneBar canvas={canvas} view={view} setView={setView} waiting={engine.unattachedApprovals.length > 0} />
     </SessionProviders>
   );

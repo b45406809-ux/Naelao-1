@@ -7,7 +7,7 @@ import { rehearseBot, type Project, type RehearsalResult, type SessionCredential
 import { rehearsalStepReason, rehearsalStepTitle } from "@/lib/rehearsal-format";
 import { roleAtLeast } from "@/lib/roles";
 import { BotTile, RIBBON_ARTS, TILE_INK, avatarLook } from "../../avatar";
-import { Button, Field, Input, Note, Ring, Rows, Row, plainError, useFeedback } from "../../kit";
+import { Button, Field, Input, Note, Ring, Rows, Row, plainError, radioKeys, useFeedback } from "../../kit";
 import { useShell } from "../../shell/ShellData";
 
 export interface Scope { spaceId: string; session: SessionCredentials }
@@ -44,17 +44,17 @@ export function AvatarPicker({ id, name, value, onPick, disabled }: { id: string
   const pick = { background: "none", border: 0, padding: 2, borderRadius: 13, display: "inline-flex", cursor: "pointer" } as const;
   return (
     <div className="n-stack" style={{ gap: 10 }}>
-      <div className="n-line" role="radiogroup" aria-label="Picture" style={{ gap: 6 }}>
+      <div className="n-line" role="radiogroup" aria-label="Picture" onKeyDown={radioKeys} style={{ gap: 6 }}>
         {SHAPES.map((shape) => (
-          <button key={shape} type="button" role="radio" aria-checked={look.art === shape} aria-label={shape} title={shape} disabled={disabled} onClick={() => onPick(`ribbon:${shape}:${color}`)}
+          <button key={shape} type="button" role="radio" aria-checked={look.art === shape} tabIndex={look.art === shape ? 0 : -1} aria-label={shape} title={shape} disabled={disabled} onClick={() => onPick(`ribbon:${shape}:${color}`)}
             style={{ ...pick, boxShadow: look.art === shape ? "0 0 0 2px var(--ink)" : "none" }}>
             <BotTile id={id} name={name || "New"} avatarKey={`ribbon:${shape}:${color}`} size={36} />
           </button>
         ))}
       </div>
-      <div className="n-line" role="radiogroup" aria-label="Colour" style={{ gap: 8 }}>
+      <div className="n-line" role="radiogroup" aria-label="Colour" onKeyDown={radioKeys} style={{ gap: 8 }}>
         {Object.entries(TILE_INK).map(([key, ink]) => (
-          <button key={key} type="button" role="radio" aria-checked={color === key} aria-label={COLOR_LABEL[key] ?? key} title={COLOR_LABEL[key] ?? key} disabled={disabled} onClick={() => onPick(`ribbon:${look.art}:${key}`)}
+          <button key={key} type="button" role="radio" aria-checked={color === key} tabIndex={color === key ? 0 : -1} aria-label={COLOR_LABEL[key] ?? key} title={COLOR_LABEL[key] ?? key} disabled={disabled} onClick={() => onPick(`ribbon:${look.art}:${key}`)}
             style={{ ...pick, padding: 3, borderRadius: 99, boxShadow: color === key ? "0 0 0 2px var(--ink)" : "none" }}>
             <span style={{ width: 20, height: 20, borderRadius: 99, background: ink }} />
           </button>

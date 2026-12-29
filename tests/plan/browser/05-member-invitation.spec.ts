@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectFirstSpacePage, fillLogin, showCanvas } from "../support/browser-ui";
 
 type QaFixture = { spaceId: string; memberSpaceId: string; productSlug: string };
 type VerificationMail = { provider_accepted: boolean; status: string; token: string };
@@ -28,14 +29,13 @@ async function createVerifiedAccount(page: import("@playwright/test").Page, spac
 
 async function signIn(page: import("@playwright/test").Page, productSlug: string, email: string, expectedRoute: "new" | "spaces") {
   await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("textbox", { name: "Email" }).fill(email);
-  await page.getByRole("textbox", { name: "Password" }).fill("browser-test-password");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  // The login may first route through the Space picker before restoring an active Space.
-  // Wait for the expected settled destination, not network idle during that redirect.
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/${expectedRoute === "new" ? "new" : "discover\\?tab=spaces"}$`));
-  if (expectedRoute === "new") await expect(page.locator(".home-view h1")).toBeVisible();
-  else await expect(page.getByRole("button", { name: "New Space" })).toBeVisible();
+  await fillLogin(page, email, "browser-test-password");
+  // Someone with a Space starts in it; someone without one is asked to make the first.
+  if (expectedRoute === "new") {
+    // On a phone that is the list of bots, which has the whole screen.
+    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}$`));
+    await expect(page.getByRole("navigation", { name: "Naelao" })).toBeVisible();
+  } else await expectFirstSpacePage(page, productSlug);
 }
 
 test("J1.5: email invitation is accepted on mobile with the invited Space role", async ({ page }, testInfo) => {
@@ -57,18 +57,22 @@ test("J1.5: email invitation is accepted on mobile with the invited Space role",
     sessionStorage.setItem(`naelao:active-space:${productSpaceId}`, JSON.stringify({ id: activeSpaceId, name: "QA invitation Space" }));
   }, { productSpaceId: spaceId, activeSpaceId: memberSpaceId });
   await signIn(page, productSlug, ownerEmail, "new");
-  await page.goto(`/p/${productSlug}/settings`, { waitUntil: "domcontentloaded" });
-  await page.getByText("Members", { exact: true }).click();
-  await expect(page.getByLabel("Member email")).toBeVisible();
-  await page.getByLabel("Member email").fill(recipientEmail);
-  await page.getByLabel("Space role").selectOption("viewer");
-  await page.getByRole("button", { name: "Send invitation email" }).click();
-  await expect(page.getByText("Invitation email accepted for delivery.")).toBeVisible();
+  await page.goto(`/p/${productSlug}/members`, { waitUntil: "domcontentloaded" });
+  await showCanvas(page);
+  const members = page.getByRole("region", { name: "Members", exact: true });
+  await members.getByRole("textbox", { name: "Email" }).fill(recipientEmail);
+  await members.getByRole("group", { name: "Role" }).getByRole("button", { name: "Viewer" }).click();
+  const invitedResponse = page.waitForResponse(response => response.request().method() === "POST"
+    && response.url().endsWith(`/v1/spaces/${memberSpaceId}/member-invitations`));
+  await members.getByRole("button", { name: "Send invite" }).click();
+  const invited = await (await invitedResponse).json() as { id: string; role: string; grants_applied: boolean };
+  expect(invited).toMatchObject({ role: "viewer", grants_applied: false });
+  await expect(page.getByText(/^(Invite sent|The invite is on its way)$/)).toBeVisible();
+  await expect(members.getByText("Invited as viewer")).toBeVisible();
 
-  const inviteStatus = page.locator("[role=status]").filter({ hasText: "Invitation email accepted" });
-  const invitationId = await inviteStatus.locator("code").textContent();
+  const invitationId = invited.id;
   expect(invitationId).toMatch(/^[0-9a-f-]{36}$/i);
-  const mailResponse = await page.request.get(`http://127.0.0.1:8787/__test/browser/space-invitation-email?spaceId=${encodeURIComponent(memberSpaceId)}&invitationId=${encodeURIComponent(invitationId!)}`);
+  const mailResponse = await page.request.get(`http://127.0.0.1:8787/__test/browser/space-invitation-email?spaceId=${encodeURIComponent(memberSpaceId)}&invitationId=${encodeURIComponent(invitationId)}`);
   expect(mailResponse.ok()).toBeTruthy();
   const mail = await mailResponse.json() as { provider_accepted: boolean; status: string; provider_receipt_id: string; subject: string; body: string };
   expect(mail).toMatchObject({ provider_accepted: true, status: "accepted" });
@@ -94,10 +98,10 @@ test("J1.5: email invitation is accepted on mobile with the invited Space role",
   const invitationPage = await page.context().newPage();
   await invitationPage.goto(invitationUrl!, { waitUntil: "domcontentloaded" });
   await invitationPage.waitForLoadState("networkidle");
-  await expect(invitationPage.getByRole("heading", { name: /Join QA browser/ })).toBeVisible();
+  await expect(invitationPage.getByRole("heading", { name: "Join your team's Space" })).toBeVisible();
   await expect(invitationPage).toHaveURL(new RegExp(`/p/${productSlug}/accept-invitation$`));
   await invitationPage.getByRole("button", { name: "Accept Space invitation" }).click();
-  await expect(invitationPage.getByText("Your Space membership role is viewer.")).toBeVisible();
-  await expect(invitationPage.getByText("Additional resource grants applied: no.")).toBeVisible();
+  await expect(invitationPage.getByText("You joined as viewer. You can look, not change things.")).toBeVisible();
+  await expect(invitationPage.getByText(/^The invite opens nothing else to you\./)).toBeVisible();
   await invitationPage.close();
 });

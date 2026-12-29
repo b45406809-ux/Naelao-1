@@ -9,7 +9,7 @@ import { botColor } from "@/lib/bot-color";
 import { useRowWindow } from "@/lib/row-window";
 import { splitErrorRef } from "@/lib/user-facing-errors";
 import { LetterAvatar } from "../avatar";
-import { Bar, Button, IconButton, Note, Ring, TextArea, plainError, type MenuItem } from "../kit";
+import { Bar, Button, IconButton, Note, Ring, TextArea, plainError, useFeedback, type MenuItem } from "../kit";
 import { AppCard, ConnectCard, FileCard, HandoffCard, LimitDialog, OpenReviews, RequestCard, ReviewCard, Sources, UnfinishedCard, requestOf, useCopy, type AppCardView } from "./cards";
 import { Composer } from "./Composer";
 import { ChatFilesContext, UiImage } from "./GenerativeUi";
@@ -189,6 +189,7 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
 
 /** Shown only once a long chat fills up. At 85% it is shortened by itself, once per reply. */
 function ContextStrip({ spaceId, session, sessionId, model, turn }: { spaceId: string; session: SessionCredentials; sessionId: string; model: string; turn: number }) {
+  const { say } = useFeedback();
   const [full, setFull] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
   const doneFor = React.useRef(-1);
@@ -203,7 +204,7 @@ function ContextStrip({ spaceId, session, sessionId, model, turn }: { spaceId: s
     return () => { stale = true; };
   }, [read, turn, spaceId, sessionId, session]);
   if (full < 40) return null;
-  return <span className="n-status"><span style={{ width: 60 }}><Bar thin value={full} label="How full this chat is" /></span>This chat is {full}% full<button type="button" className="n-link" disabled={busy} onClick={() => { setBusy(true); compactSession(spaceId, sessionId, session).then(read).catch(() => {}).finally(() => setBusy(false)); }}>{busy ? "Shortening…" : "Shorten it"}</button></span>;
+  return <span className="n-status"><span style={{ width: 60 }}><Bar thin value={full} label="How full this chat is" /></span>This chat is {full}% full<button type="button" className="n-link" disabled={busy} onClick={() => { setBusy(true); compactSession(spaceId, sessionId, session).then(read).then(() => say("Shortened. Your messages stay.")).catch((cause) => say(plainError(cause, "It was not shortened. Try again."))).finally(() => setBusy(false)); }}>{busy ? "Shortening…" : "Shorten it"}</button></span>;
 }
 
 /** Facts that were not there before the reply. Only ones the person can take back. */

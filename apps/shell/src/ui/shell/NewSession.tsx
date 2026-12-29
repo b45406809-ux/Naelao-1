@@ -8,7 +8,8 @@ import { botAccent, BotTile, LetterAvatar, LogoTile } from "../avatar";
 import { humanAction } from "../chat/human-action";
 import { useDictation } from "../chat/voice";
 import { Icon } from "../icons";
-import { Button, IconButton, Note, useDismiss, useFeedback, useIsPhone } from "../kit";
+import { IconButton, useDismiss, useFeedback, useIsPhone } from "../kit";
+import { ConfirmEmail } from "./NoSpace";
 import { opening, sessionName, threadPath } from "./Session";
 import { useShell } from "./ShellData";
 
@@ -45,7 +46,7 @@ export function NewSession() {
       <div className="n-new-top">{phone && <IconButton icon="back" label="Back" onClick={() => go("")} style={{ marginRight: "auto" }} />}
         {clock && <span className="n-pill plain"><Icon name="clock" size={13} />{clock.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })} · {clock.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>}
         <span className="n-pill plain"><i style={{ background: working ? "#3DAE6A" : "var(--faint)" }} />{working === 0 ? "No bots working" : working === 1 ? "1 bot working" : `${working} bots working`}</span></div>
-      {shell.me && !shell.me.email_verified && <div className="n-new-verify"><Note tone="warn"><span className="n-line">Confirm your email so you never lose this account.<Button size="small" tone="line" className="n-push" onClick={() => go("verify-email")}>Confirm</Button></span></Note></div>}
+      <ConfirmEmail className="n-new-verify" />
       <h1>{hello}, {firstName}</h1>
       <p className="n-new-sub">{approvals.length ? `${approvals.length} ${approvals.length === 1 ? "thing needs" : "things need"} you.` : bots.length ? "Nothing needs you right now. What's next?" : "Say what you need. A bot can start on it right away."}</p>
       <form className="n-new-ask home-view" onSubmit={(event) => { event.preventDefault(); start(); }}>

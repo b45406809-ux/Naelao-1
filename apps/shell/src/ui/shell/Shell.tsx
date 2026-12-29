@@ -12,6 +12,7 @@ import { Button, FeedbackProvider } from "../kit";
 import { parseRoute } from "../sessions";
 import { useThemeMode } from "../theme";
 import { NewSession } from "./NewSession";
+import { NoSpace } from "./NoSpace";
 import { Palette } from "./Palette";
 import { BotSession, ProjectSession, SessionSkeleton, Shut, ThreadByAddress, threadPath } from "./Session";
 import { ShellDataProvider, useShell } from "./ShellData";
@@ -31,7 +32,7 @@ export function Shell() {
 }
 
 function App() {
-  const { slug, route } = useShell();
+  const { slug, route, space } = useShell();
   const [collapsed, setCollapsed] = React.useState(false);
   const [searching, setSearching] = React.useState(false);
   const foldKey = `naelao-sidebar-collapsed:${slug}`;
@@ -42,6 +43,7 @@ function App() {
     return () => window.removeEventListener("keydown", key);
   }, []);
   React.useEffect(() => setSearching(false), [route]);
+  if (!space || !["active", "suspended"].includes(space.space_status)) return <NoSpace />;
   const view = parseRoute(route);
   return (
     <div className={`n-app ${view.kind === "home" ? "n-on-home" : "n-on-session"}`} id="app">

@@ -23,3 +23,11 @@ export function resolveOrigamiDropKey(botId: string, chosen?: string | null): Or
   for (let i = 0; i < botId.length; i++) hash = Math.imul(hash ^ botId.charCodeAt(i), 16777619);
   return ORIGAMI_DROP_KEYS[(hash >>> 0) % ORIGAMI_DROP_KEYS.length]!;
 }
+
+/** The ribbon collection: a drawn mark (or the bot's letter) in one of the brand colours. */
+export const RIBBON_AVATAR_KEY = /^ribbon:[a-z]{2,16}:[a-z]{2,16}$/;
+
+/** Every picture a bot may be given. New bots still get an Origami Drop key, which the app draws as its fold. */
+export function isBotAvatarKey(key: unknown): key is string {
+  return isOrigamiDropKey(key) || (typeof key === "string" && RIBBON_AVATAR_KEY.test(key));
+}

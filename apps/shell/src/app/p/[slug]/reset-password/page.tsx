@@ -16,14 +16,20 @@ export default function ResetPasswordPage() {
   const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
-    const url = new URL(window.location.href);
-    const token = new URLSearchParams(url.hash.slice(1)).get("token") || url.searchParams.get("token");
-    if (!token) return;
-    setLinkToken(token);
-    // The one-time token must not stay in the address bar or history.
-    url.searchParams.delete("token");
-    url.hash = "";
-    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
+    const read = () => {
+      const url = new URL(window.location.href);
+      const token = new URLSearchParams(url.hash.slice(1)).get("token") || url.searchParams.get("token");
+      if (!token) return;
+      // Another link opened in this tab starts over.
+      setLinkToken(token); setDone(false); setError(null);
+      // The one-time token must not stay in the address bar or history.
+      url.searchParams.delete("token");
+      url.hash = "";
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
+    };
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
   }, []);
 
   async function submit(event: React.FormEvent) {

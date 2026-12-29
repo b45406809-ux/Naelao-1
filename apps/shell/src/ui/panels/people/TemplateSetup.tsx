@@ -10,7 +10,7 @@ import {
 import { recoverTemplateRuntimeProfile } from "@/lib/template-runtime-recovery";
 import { safeTemplateProjectIds } from "@/lib/template-installation-review";
 import { Button, Failed, IconButton, Loading, More, Note, PanelHead, Pill, Row, Rows, Select, Switch, useLoad } from "../../kit";
-import { names } from "../work/format";
+import { count, names } from "../work/format";
 import { TemplateFields } from "./TemplateFields";
 import { Problem, useAct } from "./parts";
 import { folderGrants, missing, startValues } from "./template-logic";
@@ -55,6 +55,7 @@ export function TemplateSetup({ space, blueprintId, spaces, session, onBack, onR
   const single = noteDefaults?.singletonCapabilityKeys, canSingle = Boolean(single?.length) && preview.coordination_singleton_policy_current?.revision === 0;
   const later = [...preview.setup_credentials.map((item) => ({ key: item.name, title: plainName(item.name), sub: item.description, must: item.required })), ...preview.extension_connections.map((item) => ({ key: item.extension_id + item.connection_id, title: plainName(item.provider), sub: item.purpose, must: item.required }))];
   const paid = preview.cost_estimate.known_one_time_costs.filter((item) => item.amount_cents > 0);
+  const usage = preview.cost_estimate.expected_monthly_usage;
   const save = () => act("save", async () => { await saveSpaceTemplateSetupDraft(space.id, blueprintId, session, values, draft?.revision ?? 0, Boolean(draft?.exists && !draft.binding_matches)); await view.reload(); }, "Saved. You can finish later.");
   const activate = () => act("activate", async () => {
     const result = await activateSpaceTemplate(space.id, blueprintId, session, folderGrants(needs, folders), values, notes.everyone, mustSee && seen, notes.single, knowledge, parts);
@@ -75,6 +76,7 @@ export function TemplateSetup({ space, blueprintId, spaces, session, onBack, onR
     <>{head}
       <form className="n-stack" style={{ marginTop: 12 }} onSubmit={(event) => { event.preventDefault(); if (preview.ready && !open.length && (!mustSee || seen)) void activate(); }}>
         <p className="n-lead">{preview.projects.length ? `You get ${names(preview.projects.map((item) => item.project_name))}.` : "Nothing is added until you say so."} {paid.length ? `The template costs $${(paid.reduce((sum, item) => sum + item.amount_cents, 0) / 100).toFixed(2)}${paid.every((item) => item.already_paid) ? ", already paid" : ""}.` : ""}</p>
+        {usage ? <p className="n-grey">{usage.basis === "template_author_assumption" ? "Its maker expects" : "You expect"} about {count(usage.conversations, "conversation")} a month, with {count(usage.interactions_per_conversation, "message")} each. That is a guess, so the cost isn&apos;t known yet. Your plan and its model stay as they are.</p> : null}
         {draft?.exists && !draft.binding_matches ? <Note>The template changed since you saved your answers, so please check them again.</Note> : null}
         <TemplateFields groups={groups} values={values} onChange={setValues} />
         {roles.length ? <Rows label="Parts of the Space it works with">{roles.map((role) => <Row key={role.key} title={role.name} sub={role.description}><Select aria-label={`Part for ${role.name}`} value={parts[role.key] ?? ""} onChange={(event) => setParts((now) => { const next = { ...now }; if (event.target.value) next[role.key] = event.target.value; else delete next[role.key]; return next; })}><option value="">Leave this out</option>{options.map((option) => <option key={option.id} value={option.id} disabled={Object.entries(parts).some(([key, id]) => id === option.id && key !== role.key)}>{option.name}</option>)}</Select></Row>)}</Rows> : null}

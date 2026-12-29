@@ -4,7 +4,7 @@ import { listApps, removeApp, saveApp } from "./shared-project-apps.js";
 import { searchMessages } from "./message-search.js";
 import { addNote, findNotes, removeNote } from "./project-notes.js";
 import { convertGroup, previewGroupConversion } from "./group-conversion.js";
-import { isOrigamiDropKey, pickOrigamiDropKey } from "@naelao/types";
+import { isBotAvatarKey, pickOrigamiDropKey } from "@naelao/types";
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
 import { buildBotTotals, buildDailyBotSeries, parseAnalyticsWindowDays, type BotTotalsRow, type DailyBotRow } from "./analytics-rollup.js";
 import { previewLegacyGroup, previewLegacySharedProject, type LegacyShareBotCandidate, type LegacyShareIssueCode } from "../bot-sharing-migration-preview.js";
@@ -11847,8 +11847,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   private async putProjectAvatar(projectId: string, request: Request): Promise<Response> {
     const body = await request.json<{ actor_user_id?: string; avatar_key?: unknown }>().catch(() => ({} as { actor_user_id?: string; avatar_key?: unknown }));
     const actorId = body.actor_user_id?.trim() ?? "";
-    const valid = isOrigamiDropKey(body.avatar_key);
-    if (!actorId || !valid) return Response.json({ error_code: "bad_request", message: "Choose a supported Origami Drop avatar" }, { status: 400 });
+    const valid = isBotAvatarKey(body.avatar_key);
+    if (!actorId || !valid) return Response.json({ error_code: "bad_request", message: "Choose a supported picture" }, { status: 400 });
     const project = queryOne<{ space_id: string; created_by: string | null; status: string }>(this.ctx.storage.sql as never,
       "SELECT space_id,created_by,status FROM projects WHERE id=?", projectId);
     if (!project || project.status !== "active" || !this.hasLiveSpaceMembership(project.space_id, actorId)) {

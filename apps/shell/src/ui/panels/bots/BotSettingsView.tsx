@@ -9,7 +9,7 @@ import {
 } from "@/lib/api";
 import { notifyBotListChanged } from "@/lib/bot-list-events";
 import { BotTile } from "../../avatar";
-import { Bar, Button, Failed, Field, IconButton, Input, Loading, More, Note, Row, Rows, Segment, Select, Switch, TextArea, useFeedback, useLoad } from "../../kit";
+import { Bar, Button, Failed, Field, IconButton, Input, Loading, More, Note, Row, Rows, Segment, Select, Switch, TextArea, plainError, useFeedback, useLoad } from "../../kit";
 import { useSession } from "../../shell/SessionContext";
 import { useShell } from "../../shell/ShellData";
 import { AgentRules } from "./AgentRules";
@@ -61,7 +61,6 @@ export function BotSettingsView({ spaceId, session, bot: listed, small, onBack }
 
 function Job({ spaceId, session, bot, edit, save, merge }: TabProps) {
   const { draft } = useSession();
-  const { busy, error, act } = useAct();
   const [name, setName] = React.useState(bot.name);
   const [job, setJob] = React.useState(bot.description ?? "");
   const [saving, setSaving] = React.useState(false);
@@ -76,11 +75,7 @@ function Job({ spaceId, session, bot, edit, save, merge }: TabProps) {
         <Field label="Job" hint={`${bot.name} reads this before every chat.`}><TextArea rows={3} value={job} maxLength={2000} disabled={!edit} placeholder="What it does, for whom, and what it must never do" onChange={(event) => setJob(event.target.value)} style={{ padding: "10px 14px", lineHeight: 1.5 }} /></Field>
         {edit && <span className="n-line"><Button type="submit" tone="dark" busy={saving} disabled={!changed || !name.trim()}>Save</Button><Button onClick={() => draft(`Change ${bot.name}'s job so that `)}>Say it in the chat</Button></span>}
       </form>
-      {bot.viewer_can_change_avatar && <div className="n-stack" style={{ gap: 8 }}>
-        <span className="n-label" style={{ margin: 0 }}>Picture</span>
-        <AvatarPicker id={bot.id} name={bot.name} value={bot.avatar_key} disabled={Boolean(busy)} onPick={(key) => void act("avatar", async () => { const saved = await setProjectAvatar(spaceId, bot.id, key, session); merge({ avatar_key: saved.avatar_key }); }, "Picture saved")} />
-        {error && <Note tone="bad">The picture was not saved. {error}</Note>}
-      </div>}
+      {bot.viewer_can_change_avatar && <Picture spaceId={spaceId} session={session} bot={bot} merge={merge} />}
       <div>
         <More title={`Try ${bot.name} out`}><Rehearse spaceId={spaceId} session={session} name={bot.name} projectId={bot.id} /></More>
         <More title="Who answers">
@@ -94,6 +89,31 @@ function Job({ spaceId, session, bot, edit, save, merge }: TabProps) {
           {bot.allowed_agent_ids && <p className="n-lead">May hand work to {others.filter((agent) => bot.allowed_agent_ids?.includes(agent.id)).map((agent) => agent.name ?? "a helper").join(", ") || "nobody"}.</p>}
         </More>
       </div>
+    </div>
+  );
+}
+
+/** Shows a pick right away and saves the last one, so arrow keys can run through the pictures. */
+function Picture({ spaceId, session, bot, merge }: Pick<TabProps, "spaceId" | "session" | "bot" | "merge">) {
+  const { say } = useFeedback();
+  const [picked, setPicked] = React.useState<string | null>(null);
+  const [error, setError] = React.useState("");
+  const wanted = React.useRef<string | null>(null), saving = React.useRef(false);
+  const pick = async (key: string) => {
+    wanted.current = key; setPicked(key); setError("");
+    if (saving.current) return;
+    saving.current = true;
+    try {
+      let saved = "";
+      while (wanted.current !== saved) { saved = wanted.current; merge({ avatar_key: (await setProjectAvatar(spaceId, bot.id, saved, session)).avatar_key }); }
+      say("Picture saved");
+    } catch (cause) { setPicked(null); setError(plainError(cause)); } finally { saving.current = false; }
+  };
+  return (
+    <div className="n-stack" style={{ gap: 8 }}>
+      <span className="n-label" style={{ margin: 0 }}>Picture</span>
+      <AvatarPicker id={bot.id} name={bot.name} value={picked ?? bot.avatar_key} onPick={(key) => void pick(key)} />
+      {error && <Note tone="bad">The picture was not saved. {error}</Note>}
     </div>
   );
 }

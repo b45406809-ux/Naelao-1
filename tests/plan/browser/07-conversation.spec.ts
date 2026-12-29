@@ -1,4 +1,14 @@
 import { expect, test } from "@playwright/test";
+import { addPanel, isPhone, showCanvas } from "../support/browser-ui";
+
+const showChat = async (page: import("@playwright/test").Page) => {
+  if (isPhone(page)) await page.getByRole("group", { name: "Show", exact: true }).getByRole("button", { name: "Chat" }).click();
+};
+/** The menu beside the message field. */
+const addToMessage = async (page: import("@playwright/test").Page, item: string) => {
+  await page.getByRole("button", { name: "Add to your message" }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: item, exact: true }).click();
+};
 
 async function createConversationFixture(page: import("@playwright/test").Page, testInfo: import("@playwright/test").TestInfo, title: string, withSession = false, seededUserMessage?: string) {
   const fixtureResponse = await page.request.get("http://127.0.0.1:8787/__test/browser/qa-fixture");
@@ -83,23 +93,24 @@ test("J3.5: reject more than six pending chat attachments without uploading or s
     if (/\/sessions\/[^/]+\/agent\/(run|mention-run)$/.test(pathname)) modelRequests.push(request.url());
     if (/\/sessions\/[^/]+\/uploads(?:\/|$)/.test(pathname)) uploadRequests.push(request.url());
   });
-  await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
-  // Live plan chat: the pill input is always visible; Attach opens the file picker directly.
+  await page.goto(`/p/${productSlug}/bots/${projectId}/chats/${threadId}`, { waitUntil: "domcontentloaded" });
   await expect(page.locator("textarea:visible")).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Attach files", exact: true })).toBeVisible();
-  await page.locator('.lpc-compose input[type="file"]').setInputFiles(Array.from({ length: 7 }, (_, index) => ({
+  const chooser = page.waitForEvent("filechooser");
+  await addToMessage(page, "Attach files");
+  expect((await chooser).isMultiple()).toBe(true);
+  await page.locator('form.n-compose input[type="file"]').setInputFiles(Array.from({ length: 7 }, (_, index) => ({
     name: `attachment-${index + 1}.txt`,
     mimeType: "text/plain",
     buffer: Buffer.from(`fixture ${index + 1}`),
   })));
 
   await expect(page.getByText("Attach at most 6 files to one message.", { exact: true })).toBeVisible();
-  await expect(page.locator(".lpc-uploads span")).toHaveCount(0);
+  await expect(page.locator(".n-compose-wrap .n-chip")).toHaveCount(0);
   expect(uploadRequests).toEqual([]);
   expect(modelRequests).toEqual([]);
 });
 
-test("J3.6: the Live Plan model panel is outside tabs, updates estimates and preserves the draft", async ({ page }, testInfo) => {
+test("J3.6: the model panel opens beside the chat, updates estimates and preserves the draft", async ({ page }, testInfo) => {
   const priorMessage = "Earlier saved conversation message";
   const { spaceId, productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Model preference", true, priorMessage);
   const providerRequests: string[] = [];
@@ -127,53 +138,61 @@ test("J3.6: the Live Plan model panel is outside tabs, updates estimates and pre
     json: { by_model: [{ model_id: original, tokens: 2000, cost_credits: 1.25, events: 5, unpriced_events: 0 }] },
   }));
 
-  const url = `/p/${productSlug}/projects/${projectId}/threads/${threadId}`;
+  const url = `/p/${productSlug}/bots/${projectId}/chats/${threadId}`;
   await page.goto(url, { waitUntil: "domcontentloaded" });
   const draft = "Do not send this draft";
-  const composer = page.locator(".lpc-compose textarea");
+  const composer = page.locator("textarea.msg-input");
   await composer.fill(draft);
   await expect(page.getByText(priorMessage, { exact: true })).toBeVisible();
-  const openModelSettings = page.getByRole("button", { name: /, choose model and effort$/ });
-  await expect(openModelSettings).toHaveCount(1);
-  await expect(page.locator(".lpc-compose").getByRole("button", { name: /, choose model and effort$/ })).toBeVisible();
-  await openModelSettings.click();
-  const modelPicker = page.getByRole("dialog", { name: "Model & effort", exact: true });
-  await expect(modelPicker).toBeVisible();
-  await expect(page.locator(".lp-cv-canvas > [data-testid='canvas-model-host']").getByRole("dialog", { name: "Model & effort" })).toBeVisible();
-  await expect(page.locator(".lp-cv-tabsrow").getByRole("dialog", { name: "Model & effort" })).toHaveCount(0);
-  await expect(page.getByText("Planner model", { exact: true })).not.toBeVisible();
-  await expect(modelPicker.getByText("0.2500 credits per run (30 days)")).toBeVisible();
-  await expect(modelPicker.getByText(/≈ [0-9.]+ credits/)).toBeVisible();
+  const model = page.getByRole("region", { name: "Model & context", exact: true });
+  await expect(model).toHaveCount(0);
+  const openModel = async () => { await showChat(page); await addToMessage(page, "Model and effort"); };
+  await openModel();
+  await expect(model).toBeVisible();
+  // The panel is part of the canvas. On a wide screen the chat stays beside it.
+  await expect(page.getByRole("region", { name: "Chat", exact: true }).getByRole("region", { name: "Model & context" })).toHaveCount(0);
+  if (!isPhone(page)) {
+    await expect(composer).toBeVisible();
+    // The keyboard goes back to the menu it came from.
+    await expect(page.getByRole("button", { name: "Add to your message" })).toBeFocused();
+  }
+  await expect(model.getByText(/^Lately an answer with it cost you 0\.25 credits\./)).toBeVisible();
+  await expect(model.getByText(/The next one costs (about|less than) .*credits\./)).toBeVisible();
 
-  const bounds = await modelPicker.evaluate((panel) => ({ left: panel.getBoundingClientRect().left, right: panel.getBoundingClientRect().right, width: window.innerWidth }));
+  const bounds = await model.evaluate((panel) => ({ left: panel.getBoundingClientRect().left, right: panel.getBoundingClientRect().right, width: window.innerWidth }));
   expect(bounds.left).toBeGreaterThanOrEqual(0);
   expect(bounds.right).toBeLessThanOrEqual(bounds.width + 1);
 
-  await modelPicker.getByRole("button", { name: /Fixture alternative/ }).click();
-  await expect(openModelSettings).toContainText("Fixture alternative");
-  await expect(modelPicker.getByRole("button", { name: /Fixture alternative/ })).toHaveAttribute("aria-pressed", "true");
-  await expect(modelPicker.getByText("No recent usage data")).toBeVisible();
-  await expect(modelPicker.getByText("Current estimate unavailable")).toBeVisible();
+  await model.getByRole("button", { name: "Fixture alternative", exact: true }).click();
+  await expect(model.getByRole("button", { name: "Fixture alternative", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(model.getByRole("button", { name: "GLM 5.3 Flash", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await expect(model.getByText("What an answer costs isn't known yet.")).toBeVisible();
   await expect.poll(() => page.evaluate((id) => localStorage.getItem(`naelao_preferred_model:${id}`), spaceId)).toBe(alternative);
   await expect(composer).toHaveValue(draft);
 
-  await modelPicker.getByRole("button", { name: /GLM 5.3 Flash/ }).click();
-  const highEffort = modelPicker.getByRole("button", { name: "High", exact: true });
+  await model.getByRole("button", { name: "GLM 5.3 Flash", exact: true }).click();
+  const highEffort = model.getByRole("group", { name: "Effort" }).getByRole("button", { name: "High", exact: true });
   await highEffort.click();
+  await expect(highEffort).toHaveAttribute("aria-pressed", "true");
   await expect.poll(() => page.evaluate((id) => localStorage.getItem(`naelao_preferred_effort:${id}:openrouter/z-ai/glm-5.3-flash`), spaceId)).toBe("high");
-  await highEffort.focus();
-  await page.keyboard.press("Escape");
-  await expect(modelPicker).not.toBeVisible();
-  await expect(openModelSettings).toBeFocused();
+
+  // The picker that adds and hides panels closes with Escape and gives the keyboard back.
+  const picker = page.getByRole("button", { name: isPhone(page) ? "Add to the canvas" : "Tabs", exact: true });
+  await picker.click();
+  await page.getByRole("dialog", { name: "Add to the canvas" }).getByRole("button", { name: /^Model & context/ }).click();
+  if (!isPhone(page)) {
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Add to the canvas" })).toHaveCount(0);
+    await expect(picker).toBeFocused();
+  }
+  await expect(model).toHaveCount(0);
   await expect(composer).toHaveValue(draft);
+  await showChat(page);
   await expect(page.getByText(priorMessage, { exact: true })).toBeVisible();
   await expect(page).toHaveURL(url);
-  await openModelSettings.click();
-  await modelPicker.getByRole("button", { name: "Close model selector" }).click();
-  await expect(composer).toHaveValue(draft);
 
   await page.reload();
-  await openModelSettings.click();
+  await openModel();
   await expect(highEffort).toHaveAttribute("aria-pressed", "true");
   expect(providerRequests).toEqual([]);
 });
@@ -193,7 +212,7 @@ test("J3.7: a rejected chat dispatch clears the pending turn and shows a recover
       body: JSON.stringify({ error_code: "qa_fixture_rejected", message: "QA fixture rejected the run" }),
     });
   });
-  await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
+  await page.goto(`/p/${productSlug}/bots/${projectId}/chats/${threadId}`, { waitUntil: "domcontentloaded" });
   await expect(page.locator("textarea:visible")).toHaveCount(1);
   await page.locator("textarea:visible").fill("A locally mocked conversation request");
   const runResponsePromise = page.waitForResponse(
@@ -204,7 +223,7 @@ test("J3.7: a rejected chat dispatch clears the pending turn and shows a recover
   const runResponse = await runResponsePromise;
   expect(runResponse.status()).toBe(400);
   await expect(page.getByText("QA fixture rejected the run", { exact: true })).toBeVisible();
-  await expect(page.locator(".lpc-row.person")).toHaveCount(0);
+  await expect(page.locator(".n-said")).toHaveCount(0);
   await expect(page.locator("textarea:visible")).toHaveCount(1);
   await expect(page.locator("textarea:visible")).toHaveValue("");
   expect(dispatchCalls).toBe(1);
@@ -258,19 +277,17 @@ test("J3.9: a mocked running chat request exposes Stop and sends one cancellatio
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
   });
 
-  await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
+  await page.goto(`/p/${productSlug}/bots/${projectId}/chats/${threadId}`, { waitUntil: "domcontentloaded" });
   await expect(page.locator("textarea:visible")).toHaveCount(1);
   await page.locator("textarea:visible").fill("Keep this request local and mocked");
   await page.locator("button.send-btn").click();
-  const stopButton = page.getByTestId("project-workspace").getByRole("button", { name: "Stop", exact: true });
+  const stopButton = page.locator("form.n-compose").getByRole("button", { name: "Stop", exact: true });
   await expect(stopButton).toBeVisible();
   await expect(page.getByText("Still working…", { exact: true })).toBeVisible();
   await stopButton.click();
   await expect.poll(() => cancelRequests).toBe(1);
-  // While the cancellation is in flight the Live composer relabels the button "Stopping".
-  const stoppingButton = page.getByTestId("project-workspace").getByRole("button", { name: /^Stop(ping)?$/ });
-  await expect(stoppingButton).toBeDisabled();
-  await expect(stoppingButton).toHaveCount(0, { timeout: 5_000 });
+  await expect(stopButton).toBeDisabled();
+  await expect(stopButton).toHaveCount(0, { timeout: 5_000 });
   expect(runDispatches).toBe(1);
   expect(runRequests).toHaveLength(1); // The only dispatch is intercepted above; it cannot reach a provider.
 });
@@ -318,16 +335,16 @@ test("J3.10: editing the last user message replaces it before the mocked re-ask"
     });
   });
 
-  await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
-  await expect(page.locator(".lpc-row.person .lpc-bubble")).toHaveText(original);
+  await page.goto(`/p/${productSlug}/bots/${projectId}/chats/${threadId}`, { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".n-said")).toHaveText(original);
   // Touch browsers keep per-message actions hidden until the message row is tapped.
-  await page.locator(".lpc-row.person").click();
-  await expect(page.getByRole("button", { name: "Edit and ask again", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Edit and ask again", exact: true }).click();
-  const editInput = page.locator(".lpc-row.person .lpc-edit textarea");
+  await page.locator(".n-said").click();
+  await expect(page.getByRole("button", { name: "Edit and send again", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Edit and send again", exact: true }).click();
+  const editInput = page.getByRole("textbox", { name: "Edit your message" });
   await expect(editInput).toHaveValue(original);
   await editInput.fill(edited);
-  await page.locator(".lpc-edit").getByRole("button", { name: "Send", exact: true }).click();
+  await page.locator(".n-msgs").getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("QA edit re-ask intercepted", { exact: true })).toBeVisible();
   expect(dispatchCalls).toBe(1);
   expect(dispatchBody?.goal).toBe(edited);
@@ -336,8 +353,8 @@ test("J3.10: editing the last user message replaces it before the mocked re-ask"
   expect(truncateUrl).toContain("from=");
   expect(new URL(truncateUrl!).searchParams.get("from")).toBeTruthy();
   await page.reload();
-  await expect(page.locator(".lpc-row.person .lpc-bubble")).toHaveCount(1);
-  await expect(page.locator(".lpc-row.person .lpc-bubble")).toHaveText(edited);
+  await expect(page.locator(".n-said")).toHaveCount(1);
+  await expect(page.locator(".n-said")).toHaveText(edited);
   expect(new URL(truncateUrl!).pathname).toContain(`/v1/spaces/${spaceId}/sessions/`);
 });
 
@@ -370,13 +387,13 @@ test("J3.11: a completed mocked stream finalizes one answer after a duplicate de
     });
   });
 
-  await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
+  await page.goto(`/p/${productSlug}/bots/${projectId}/chats/${threadId}`, { waitUntil: "domcontentloaded" });
   await expect(page.locator("textarea:visible")).toHaveCount(1);
   await page.locator("textarea:visible").fill("Use only the local mocked response");
   await page.locator("button.send-btn").click();
   await expect(page.getByText("The answer", { exact: true })).toBeVisible();
   await expect(page.getByText("The answer", { exact: true })).toHaveCount(1);
-  await expect(page.locator(".lpc-streaming")).toHaveCount(0);
+  await expect(page.getByTestId("chat-live-status")).toHaveCount(0);
   expect(dispatchCalls).toBe(1); // The only dispatch is intercepted above; it cannot reach a provider.
 });
 
@@ -422,14 +439,14 @@ test("J3.12: a dropped mocked stream falls back to polling and finalizes one ans
     });
   });
 
-  await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
+  await page.goto(`/p/${productSlug}/bots/${projectId}/chats/${threadId}`, { waitUntil: "domcontentloaded" });
   await expect(page.locator("textarea:visible")).toHaveCount(1);
   await page.locator("textarea:visible").fill("Recover after a local stream drop");
   await page.locator("button.send-btn").click();
-  await expect(page.locator(".lpc-streaming")).toContainText("The recovered", { timeout: 10_000 });
+  await expect(page.locator(".n-msgs .n-bubble").last()).toContainText("The recovered", { timeout: 10_000 });
   await expect(page.getByText("The recovered answer", { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("The recovered answer", { exact: true })).toHaveCount(1);
-  await expect(page.locator(".lpc-streaming")).toHaveCount(0);
+  await expect(page.getByTestId("chat-live-status")).toHaveCount(0);
   expect(dispatchCalls).toBe(1); // The POST is intercepted; this case never reaches a provider.
   expect(streamCalls).toBe(1); // The UI closes SSE on error and resumes through polling.
   expect(pollCalls).toBeGreaterThanOrEqual(1);
@@ -470,19 +487,20 @@ test("J3.8: context meter exposes manual compaction without dispatching a model 
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
   });
 
-  await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
-  await expect(page.getByText("65% context", { exact: true })).toBeVisible();
-  const compactButton = page.locator(".chat-input-area .context-usage-meter-compact").getByRole("button", { name: "Compact", exact: true });
+  await page.goto(`/p/${productSlug}/bots/${projectId}/chats/${threadId}`, { waitUntil: "domcontentloaded" });
+  await expect(page.getByText("This chat is 65% full")).toBeVisible();
+  const compactButton = page.locator(".n-compose-wrap").getByRole("button", { name: "Shorten it", exact: true });
   await expect(compactButton).toBeVisible();
   await compactButton.click();
-  await expect(page.locator(".chat-input-area .context-usage-meter-compact").getByRole("button", { name: "Compacted", exact: true })).toBeVisible();
+  await expect(page.getByText("Shortened. Your messages stay.")).toBeVisible();
   expect(compactCalls).toHaveLength(1);
+  // It is measured again afterwards.
   expect(contextUsageCalls.length).toBeGreaterThanOrEqual(2);
   expect(agentRunCalls).toEqual([]);
 });
 
-test("J3.6: phone group tabs, invite action and bot mention composer", async ({ page }, testInfo) => {
-  test.skip(!testInfo.project.name.startsWith("mobile-"), "The group sheet is specific to the phone layout");
+test("J3.6: phone panels, invite action and bot mention composer in a session of several bots", async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith("mobile-"), "This is the phone layout");
   const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Group chat UI", true);
   await page.route(new RegExp("/v1/spaces/[^/]+/threads/" + threadId + "(?:\\?.*)?$"), async (route) => {
     if (route.request().method() !== "GET") return route.continue();
@@ -501,31 +519,26 @@ test("J3.6: phone group tabs, invite action and bot mention composer", async ({ 
     expect(route.request().postDataJSON().text).toBe("@Bit 3 hey");
     await route.fulfill({ json: { dispatched: [], mentioned_count: 1 } });
   });
-  await page.goto("/p/" + productSlug + "/projects/" + projectId + "/threads/" + threadId, { waitUntil: "domcontentloaded" });
-  const groupOptions = page.getByRole("button", { name: "Group options" });
-  await groupOptions.click();
-  const sheet = page.getByRole("dialog", { name: "Chat options" });
-  const tabs = sheet.getByRole("tablist", { name: "Chat tabs" });
-  const invite = sheet.locator(".lp-mchat-tabs").getByRole("button", { name: "Invite bot" });
-  await expect(invite).toBeVisible();
-  await invite.click();
-  const inviteDialog = page.getByRole("dialog", { name: "Invite bots" });
+  await page.goto("/p/" + productSlug + "/bots/" + projectId + "/chats/" + threadId, { waitUntil: "domcontentloaded" });
+  await addToMessage(page, "Invite another bot");
+  const inviteDialog = page.getByRole("dialog", { name: "Invite another bot" });
   await expect(inviteDialog).toBeVisible();
-  await inviteDialog.getByRole("button", { name: "Cancel" }).click();
-  await groupOptions.click();
-  await sheet.getByRole("button", { name: /^Files/ }).click();
-  await sheet.getByRole("button", { name: /^Memory/ }).click();
-  await expect(tabs.getByRole("tab", { name: "Files" })).toBeVisible();
-  await expect(tabs.getByRole("tab", { name: "Memory" })).toBeVisible();
-  await expect(tabs.getByRole("tab", { name: "Tabs", exact: true })).toHaveCount(0);
-  await tabs.getByRole("tab", { name: "Files" }).click();
-  await expect(page.getByRole("region", { name: "Files", exact: true })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Memory", exact: true })).not.toBeVisible();
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await expect(inviteDialog.getByRole("button", { name: "Invite", exact: true })).toBeDisabled();
+  await inviteDialog.getByRole("button", { name: "Not now" }).click();
+  await expect(inviteDialog).toHaveCount(0);
+  const memory = await addPanel(page, "Memory");
+  await addPanel(page, "Files");
+  await expect(memory).toBeVisible();
+  await showChat(page);
+  await expect(memory).not.toBeVisible();
+  await expect(page.getByRole("region", { name: "Files", exact: true })).not.toBeVisible();
+  await showCanvas(page);
+  await expect(memory).toBeVisible();
+  await showChat(page);
   const composer = page.locator("textarea:visible");
   await composer.fill("@");
-  const bit = page.getByRole("button", { name: "@Bit 3" });
-  const bot = page.getByRole("button", { name: "@Bot 2" });
+  const bit = page.getByRole("listbox", { name: "Mention a bot" }).getByRole("option", { name: "Bit 3" });
+  const bot = page.getByRole("listbox", { name: "Mention a bot" }).getByRole("option", { name: "Bot 2" });
   await expect(bit).toBeVisible();
   await expect(bot).toBeVisible();
   await composer.fill("@Bi");
@@ -533,10 +546,9 @@ test("J3.6: phone group tabs, invite action and bot mention composer", async ({ 
   await expect(bot).toHaveCount(0);
   await bit.click();
   await expect(composer).toHaveValue("@Bit 3 ");
-  await expect(page.locator(".lcz-highlight span")).toHaveText("@Bit 3");
   await expect(bit).toHaveCount(0);
   await composer.fill("@Bit 3 hey");
   await page.locator("button.send-btn").click();
-  await expect(page.locator(".lpc-row.person .lpc-mention-text")).toHaveText("@Bit 3");
+  await expect(page.locator(".n-said strong")).toHaveText("@Bit 3");
   await expect(page.getByText("Message posted. No bot was available to answer it.")).toBeVisible();
 });

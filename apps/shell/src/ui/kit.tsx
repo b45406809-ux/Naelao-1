@@ -38,6 +38,18 @@ export function Ring({ state, size = 16 }: { state: "running" | "done" | "failed
   );
 }
 
+/** Arrow keys for a `radiogroup`: they move to the next choice and pick it, or only move when picking has consequences. */
+export function radioKeys(event: React.KeyboardEvent<HTMLElement>, pick = true) {
+  const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+  const all = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]:not(:disabled)'));
+  const at = all.indexOf(document.activeElement as HTMLElement);
+  if (!step || at < 0) return;
+  event.preventDefault();
+  const next = all[(at + step + all.length) % all.length]!;
+  next.focus();
+  if (pick) next.click();
+}
+
 export function Segment<T extends string>({ value, options, onChange, label }: { value: T; options: ReadonlyArray<{ value: T; label: React.ReactNode }>; onChange: (value: T) => void; label: string }) {
   return (
     <div className="n-seg" role="group" aria-label={label}>
@@ -56,12 +68,12 @@ export function PanelHead({ title, lead, children }: { title: React.ReactNode; l
   );
 }
 
-export function Row({ lead, title, sub, onOpen, href, children, ...rest }: { lead?: React.ReactNode; title: React.ReactNode; sub?: React.ReactNode; onOpen?: (() => void) | undefined; href?: string | undefined; children?: React.ReactNode } & { "data-testid"?: string }) {
+export function Row({ lead, title, sub, onOpen, pressed, href, children, ...rest }: { lead?: React.ReactNode; title: React.ReactNode; sub?: React.ReactNode; onOpen?: (() => void) | undefined; /** For a row that is one choice of several. */ pressed?: boolean | undefined; href?: string | undefined; children?: React.ReactNode } & { "data-testid"?: string }) {
   return (
     <div className="n-row" {...rest}>
       {lead}
       <span className="n-row-text">
-        {href ? <a className="n-row-title" href={href}>{title}</a> : onOpen ? <button type="button" className="n-row-title" onClick={onOpen}>{title}</button> : <span className="n-row-title">{title}</span>}
+        {href ? <a className="n-row-title" href={href}>{title}</a> : onOpen ? <button type="button" className="n-row-title" aria-pressed={pressed} onClick={onOpen}>{title}</button> : <span className="n-row-title">{title}</span>}
         {sub ? <span className="n-row-sub">{sub}</span> : null}
       </span>
       {children ? <span className="n-row-end">{children}</span> : null}
@@ -179,7 +191,7 @@ export function Menu({ label, items, icon = "more", align = "right" }: { label: 
       {open && (
         <div className="n-menu" role="menu" style={{ top: "calc(100% + 6px)", [align]: 0 }}>
           {shown.map((item) => (
-            <button key={item.label} type="button" role="menuitem" className={item.bad ? "bad" : ""} disabled={item.disabled} onClick={() => { setOpen(false); item.onSelect(); }}>
+            <button key={item.label} type="button" role="menuitem" className={item.bad ? "bad" : ""} disabled={item.disabled} onClick={() => { setOpen(false); ref.current?.querySelector("button")?.focus(); item.onSelect(); }}>
               {item.icon && <Icon name={item.icon} />}{item.label}
             </button>
           ))}

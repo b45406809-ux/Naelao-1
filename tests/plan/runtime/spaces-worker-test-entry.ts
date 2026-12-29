@@ -406,7 +406,8 @@ export default {
       const result = await (env.PLATFORM_DB as D1Database).prepare(
         "UPDATE product_end_users SET suspended_at=datetime('now') WHERE product_space_id='space-bot-e2e' AND end_user_id=? AND suspended_at IS NULL"
       ).bind(body.endUserId).run();
-      return Response.json({ suspended: result.meta.changes === 1 });
+      // Triggers of the same statement (sign-in generation, its journal) count as changes too.
+      return Response.json({ suspended: result.meta.changes >= 1 });
     }
     if (url.pathname === "/__test/browser/space-hierarchy" && request.method === "POST") {
       const body = await request.json<{ spaceId?: string }>().catch(() => ({}));
@@ -424,7 +425,7 @@ export default {
         `UPDATE space_members SET suspended_at=datetime('now') WHERE space_id=? AND end_user_id=? AND suspended_at IS NULL
          AND EXISTS (SELECT 1 FROM spaces s WHERE s.id=space_members.space_id AND s.tenant_id='tenant-project-bot-browser-test' AND s.product_id='space-bot-e2e')`
       ).bind(body.spaceId, body.endUserId).run();
-      return Response.json({ suspended: result.meta.changes === 1 });
+      return Response.json({ suspended: result.meta.changes >= 1 });
     }
     if (url.pathname === "/__test/blackboard-scale-seed" && request.method === "POST") {
       const body = await request.json<{ tenantId?: string; spaceId?: string; count?: number }>().catch(() => ({}));

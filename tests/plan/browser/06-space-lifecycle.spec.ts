@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { createSpaceFromPage, expectFirstSpacePage, fillLogin, hireBot, nameNewSpace, openSidebar, openSpaceName, showCanvas, switchSpace } from "../support/browser-ui";
 
 async function getQaFixture(page: import("@playwright/test").Page) {
   const response = await page.request.get("http://127.0.0.1:8787/__test/browser/qa-fixture");
@@ -24,51 +25,29 @@ test("J2.2: a failed Space retries its saved intent and reports when intent is m
     expect(signup.status()).toBe(201);
 
     await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
-    await page.getByRole("textbox", { name: "Email" }).fill(email);
-    await page.getByRole("textbox", { name: "Password" }).fill(password);
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
+    await fillLogin(page, email, password);
+    await expectFirstSpacePage(page, productSlug);
 
     const createFailedSpace = async (name: string) => {
-      await page.goto(`/p/${productSlug}/discover?tab=spaces`, { waitUntil: "domcontentloaded" });
-      await page.getByRole("button", { name: "New Space" }).click();
-      await page.getByPlaceholder("What is this Space for?").fill(name);
-      const responsePromise = page.waitForResponse(response =>
-        response.request().method() === "POST" && response.url().includes(`/v1/spaces/${productSpaceId}/spaces`));
-      await page.getByRole("button", { name: "Create Space", exact: true }).click();
-      const response = await responsePromise;
-      expect(response.status()).toBe(201);
-      const created = await response.json() as { id: string; status: string };
+      await page.goto(`/p/${productSlug}/spaces`, { waitUntil: "domcontentloaded" });
+      await showCanvas(page);
+      const created = await createSpaceFromPage(page, productSpaceId, name);
       expect(created.status).toBe("provisioning");
       return created.id;
     };
 
     const retrySpaceId = await createFailedSpace(`QA J2.2 Retry ${testInfo.project.name}`);
     await page.goto(`/p/${productSlug}/spaces/${retrySpaceId}`, { waitUntil: "domcontentloaded" });
-    await page.waitForURL(new RegExp(`/p/${productSlug}/new$`), { waitUntil: "networkidle" });
-    const openDashboard = async () => {
-      if ((page.viewportSize()?.width ?? 1280) <= 900) {
-        const sidebar = page.locator("#sidebar");
-        if (!(await sidebar.evaluate((element) => element.classList.contains("mobile-open")))) {
-          const homeMenu = page.locator(".home-mobile-menu-btn");
-          if (await homeMenu.isVisible()) await homeMenu.click();
-          else await page.locator(".shell-mobile-topbar button").click();
-          await expect(sidebar).toHaveClass(/mobile-open/);
-        }
-      }
-      await page.getByRole("button", { name: "Dashboard", exact: true }).click();
-      await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/dashboard$`));
-    };
-    await openDashboard();
-    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/dashboard$`));
-    await expect(page.getByText("error", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Retry setup" })).toBeVisible();
+    await expect(page.getByText(/^Setting it up went wrong/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 
     const retryResponse = page.waitForResponse(response =>
       response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${retrySpaceId}/provisioning/retry`));
-    await page.getByRole("button", { name: "Retry setup" }).click();
+    await page.getByRole("button", { name: "Try again" }).click();
     expect((await retryResponse).status()).toBe(202);
-    await expect(page.getByText("active", { exact: true })).toBeVisible({ timeout: 45_000 });
+    // The page looks again by itself and opens the Space once it is ready.
+    await expect(openSpaceName(page)).toHaveText(`QA J2.2 Retry ${testInfo.project.name}`, { timeout: 45_000 });
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
 
     const messagesResponse = await page.request.get(`http://127.0.0.1:8787/__test/browser/qa-provisioning-messages?spaceId=${encodeURIComponent(retrySpaceId)}`);
     expect(messagesResponse.ok()).toBeTruthy();
@@ -81,14 +60,12 @@ test("J2.2: a failed Space retries its saved intent and reports when intent is m
     const removed = await page.request.post("http://127.0.0.1:8787/__test/browser/qa-remove-provisioning-intent", { data: { spaceId: missingIntentSpaceId } });
     expect(await removed.json()).toEqual({ removed: true });
     await page.goto(`/p/${productSlug}/spaces/${missingIntentSpaceId}`, { waitUntil: "domcontentloaded" });
-    await page.waitForURL(new RegExp(`/p/${productSlug}/new$`), { waitUntil: "networkidle" });
-    await openDashboard();
-    await expect(page.getByText("error", { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Setting it up went wrong/)).toBeVisible();
     const missingResponse = page.waitForResponse(response =>
       response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${missingIntentSpaceId}/provisioning/retry`));
-    await page.getByRole("button", { name: "Retry setup" }).click();
+    await page.getByRole("button", { name: "Try again" }).click();
     expect((await missingResponse).status()).toBe(409);
-    await expect(page.getByText("Saved Space setup details are unavailable, so this Space cannot be retried. Contact support to restore it.")).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "What you chose for this Space is no longer saved, so it can't be set up again. Contact support to get it back." })).toBeVisible();
     const missingMessages = await page.request.get(`http://127.0.0.1:8787/__test/browser/qa-provisioning-messages?spaceId=${encodeURIComponent(missingIntentSpaceId)}`);
     expect((await missingMessages.json() as { messages: unknown[] }).messages).toHaveLength(1);
   } finally {
@@ -114,10 +91,8 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
   const verified = await page.request.post(`http://127.0.0.1:8788/spaces/${spaceId}/end-users/verify-email`, { data: { token: verification.token } });
   expect(verified.status()).toBe(200);
   await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("textbox", { name: "Email" }).fill(email);
-  await page.getByRole("textbox", { name: "Password" }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
+  await fillLogin(page, email, password);
+  await expectFirstSpacePage(page, productSlug);
 
   const createSpace = async (name: string) => {
     const session = await page.evaluate((id) => {
@@ -163,80 +138,26 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
     });
   });
 
-  await page.goto(`/p/${productSlug}/dashboard`, { waitUntil: "domcontentloaded" });
-  const switchTo = async (name: string) => {
-    if ((page.viewportSize()?.width ?? 1280) <= 900) {
-      // Mobile uses an off-canvas drawer; the sidebar's Open sidebar control only changes
-      // its desktop collapsed state and does not open this drawer.
-      const sidebar = page.locator("#sidebar");
-      if (!(await sidebar.evaluate((element) => element.classList.contains("mobile-open")))) {
-        const homeMenu = page.locator(".home-mobile-menu-btn");
-        if (await homeMenu.isVisible()) await homeMenu.click();
-        else await page.locator(".shell-mobile-topbar button").click();
-        await expect(sidebar).toHaveClass(/mobile-open/);
-      }
-    } else {
-      const openSidebar = page.getByRole("button", { name: "Open sidebar" });
-      if (await openSidebar.isVisible()) await openSidebar.click();
-    }
-    const spaceRow = page.locator(".space-row");
-    await spaceRow.click();
-    // The first click on a collapsed sidebar only expands it; a second click opens the
-    // switcher. Read the rendered state so both starting states use the same journey.
-    if (await spaceRow.getAttribute("aria-expanded") !== "true") await spaceRow.click();
-    await expect(spaceRow).toHaveAttribute("aria-expanded", "true");
-    const spaceOption = page.locator(".space-item").filter({ hasText: name });
-    await spaceOption.scrollIntoViewIfNeeded();
-    await expect(spaceOption).toBeInViewport();
-    await spaceOption.click();
-    await expect(page.locator(".space-name")).toHaveText(name);
-    // The selection updates before the Shell finishes routing home. This fixture's root route
-    // redirects to /new; wait for that final URL without waiting on the deliberately held stale
-    // projects request from Space A.
-    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/new$`));
-    if ((page.viewportSize()?.width ?? 1280) <= 900) {
-      await expect(page.locator(".home-mobile-menu-btn")).toBeVisible();
-      await expect(page.locator("#sidebar")).not.toHaveClass(/mobile-open/);
-    }
-  };
-  const openBots = async () => {
-    if ((page.viewportSize()?.width ?? 1280) <= 900) {
-      const sidebar = page.locator("#sidebar");
-      if (!(await sidebar.evaluate((element) => element.classList.contains("mobile-open")))) {
-        const homeMenu = page.locator(".home-mobile-menu-btn");
-        if (await homeMenu.isVisible()) await homeMenu.click();
-        else await page.locator(".shell-mobile-topbar button").click();
-        await expect(sidebar).toHaveClass(/mobile-open/);
-      }
-    } else {
-      const openSidebar = page.getByRole("button", { name: "Open sidebar" });
-      if (await openSidebar.isVisible()) await openSidebar.click();
-    }
-    // A real sidebar click avoids racing the Shell's delayed /new redirect after Space change.
-    await page.getByRole("button", { name: "Bots", exact: true }).click();
-    // J2.3 intentionally holds one projects GET open to prove stale responses are ignored;
-    // waiting for networkidle here would deadlock the journey before it can release that GET.
-    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/bots$`));
-  };
-  await switchTo(firstName);
-  // The dashboard does not render the bot list. Open Bots so the delayed Space A project
-  // request and the post-switch Space B request are both observable.
-  await openBots();
+  await page.goto(`/p/${productSlug}/new`, { waitUntil: "domcontentloaded" });
+  await switchSpace(page, firstName);
   await firstStarted;
-  await switchTo(secondName);
-  await openBots();
-  await expect(page.getByText(secondProject, { exact: true })).toBeVisible();
+  await switchSpace(page, secondName);
+  // The bots of the open Space are listed in the sidebar.
+  const bots = await openSidebar(page);
+  await expect(bots.getByText(secondProject, { exact: true })).toBeVisible();
   releaseFirst();
+  await page.waitForTimeout(500);
   await expect(page.getByText(firstProject, { exact: true })).toHaveCount(0);
-  await expect(page.locator(".space-name")).toHaveText(secondName);
+  await expect(bots.getByText(secondProject, { exact: true })).toBeVisible();
+  await expect(openSpaceName(page)).toHaveText(secondName);
 
   await page.reload();
-  await expect(page.locator(".space-name")).toHaveText(secondName);
+  await expect(openSpaceName(page)).toHaveText(secondName);
   const remoteContext = await browser.newContext({ storageState: await page.context().storageState() });
   try {
     const remotePage = await remoteContext.newPage();
     await remotePage.goto(`/p/${productSlug}/bots`, { waitUntil: "domcontentloaded" });
-    await expect(remotePage.locator(".space-name")).toHaveText(secondName);
+    await expect(openSpaceName(remotePage)).toHaveText(secondName);
   } finally {
     await remoteContext.close();
   }
@@ -264,10 +185,8 @@ test("J2.4: template review keeps the plan model default and reports runtime/STT
     meta: { total: 1, page: 1, per_page: 100 },
   } }));
   await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("textbox", { name: "Email" }).fill(email);
-  await page.getByRole("textbox", { name: "Password" }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
+  await fillLogin(page, email, password);
+  await expectFirstSpacePage(page, productSlug);
 
   await page.route(`**/v1/spaces/${spaceId}/template-listings/${listingId}/fork`, route => route.fulfill({ status: 201, json: { space_type_id: templateId } }));
   await page.route(`**/v1/spaces/${spaceId}/spaces`, async route => {
@@ -305,16 +224,19 @@ test("J2.4: template review keeps the plan model default and reports runtime/STT
     return route.fulfill({ status: 200, json: activationPayload });
   });
 
-  await page.getByRole("button", { name: "New Space" }).click();
-  await page.getByPlaceholder("What is this Space for?").fill("QA J2.4 activation");
-  await page.getByLabel("Space Template (optional)").selectOption(listingId);
+  await nameNewSpace(page, "QA J2.4 activation");
+  await page.getByRole("radiogroup", { name: "Start with" }).getByRole("radio", { name: "QA J2.4 Template" }).click();
   await page.getByRole("button", { name: "Create Space", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Review Space Template" })).toBeVisible();
-  await expect(page.getByText("Ready for your approval")).toBeVisible();
-  await expect(page.getByText(/Template author’s planning projection/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set up QA J2.4 activation" })).toBeVisible();
+  await expect(page.getByText("You get Assistant.")).toBeVisible();
+  await expect(page.getByText(/Not ready yet/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Set it up" })).toBeEnabled();
+  await expect(page.getByText(/^Its maker expects about 10 conversations a month, with 2 messages each\..*Your plan and its model stay as they are\.$/)).toBeVisible();
+  // Nothing is added before the person says so.
+  expect(requestBodies).toHaveLength(0);
   const activateResponse = page.waitForResponse(response => response.request().method() === "POST"
     && response.url().endsWith(`/v1/spaces/${targetSpaceId}/blueprints/${templateId}/activate`));
-  await page.getByRole("button", { name: "Approve and install" }).click();
+  await page.getByRole("button", { name: "Set it up" }).click();
   expect((await activateResponse).status()).toBe(200);
   const activation = activationPayload as {
     runtimeProfiles?: { decisions?: Array<Record<string, unknown>> };
@@ -349,94 +271,19 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
   expect(verified.status()).toBe(200);
 
   await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("textbox", { name: "Email" }).fill(email);
-  await page.getByRole("textbox", { name: "Password" }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
+  await fillLogin(page, email, password);
+  await expectFirstSpacePage(page, productSlug);
 
   // Projects belong to a user Space, not the product root. Create one with the normal UI and
   // wait for its active workspace route before opening the Project list.
-  await expect(page.getByRole("button", { name: "New Space" })).toBeVisible();
   const spaceName = `QA J2.5 ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
-  await page.getByRole("button", { name: "New Space" }).click();
-  await page.getByPlaceholder("What is this Space for?").fill(spaceName);
-  const createSpaceResponsePromise = page.waitForResponse(response => response.request().method() === "POST"
-    && response.url().endsWith(`/v1/spaces/${spaceId}/spaces`));
-  await page.getByRole("button", { name: "Create Space", exact: true }).click();
-  const createSpaceResponse = await createSpaceResponsePromise;
-  expect(createSpaceResponse.status()).toBe(201);
-  const createdSpace = await createSpaceResponse.json() as { id: string; status: "active" | "provisioning" };
+  const createdSpace = await createSpaceFromPage(page, spaceId, spaceName);
   expect(createdSpace.status, "the local browser fixture must provide an active Space for Project acceptance").toBe("active");
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/new$`));
-  await expect(page.locator(".space-name")).toContainText(spaceName);
-
-  // Creating a Space does not necessarily select it when a product-root Space is already active.
-  // Use the same visible switcher a person would use before opening that Space's Projects.
-  if ((page.viewportSize()?.width ?? 1280) <= 900) {
-    const sidebar = page.locator("#sidebar");
-    if (!(await sidebar.evaluate(element => element.classList.contains("mobile-open")))) {
-      const homeMenu = page.locator(".home-mobile-menu-btn");
-      if (await homeMenu.isVisible()) await homeMenu.click();
-      else await page.locator(".shell-mobile-topbar button").click();
-      await expect(sidebar).toHaveClass(/mobile-open/);
-    }
-  } else {
-    const openSidebar = page.getByRole("button", { name: "Open sidebar" });
-    if (await openSidebar.isVisible()) await openSidebar.click();
-  }
-  const spaceRow = page.locator(".space-row");
-  await spaceRow.click();
-  if (await spaceRow.getAttribute("aria-expanded") !== "true") await spaceRow.click();
-  await expect(spaceRow).toHaveAttribute("aria-expanded", "true");
-  const createdSpaceOption = page.locator(".space-item").filter({ hasText: spaceName });
-  await createdSpaceOption.scrollIntoViewIfNeeded();
-  await createdSpaceOption.click();
-  await expect(page.locator(".space-name")).toHaveText(spaceName);
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/new$`));
+  await expect(openSpaceName(page)).toHaveText(spaceName);
 
   const projectName = `QA J2.5 ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
-  const projectListEvidence: Array<{ method: string; status: number | null; url: string; failure?: string }> = [];
-  page.on("request", request => {
-    const url = new URL(request.url());
-    if (url.pathname === `/v1/spaces/${createdSpace.id}/projects`) {
-      projectListEvidence.push({ method: request.method(), status: null, url: url.pathname });
-    }
-  });
-  page.on("response", response => {
-    const url = new URL(response.url());
-    if (url.pathname === `/v1/spaces/${createdSpace.id}/projects`) {
-      const item = [...projectListEvidence].reverse().find(entry => entry.status === null && entry.method === response.request().method());
-      if (item) item.status = response.status();
-    }
-  });
-  page.on("requestfailed", request => {
-    const url = new URL(request.url());
-    if (url.pathname === `/v1/spaces/${createdSpace.id}/projects`) {
-      const item = [...projectListEvidence].reverse().find(entry => entry.status === null && entry.method === request.method());
-      if (item) item.failure = request.failure()?.errorText ?? "request failed";
-    }
-  });
-  await page.goto(`/p/${productSlug}/projects/all`, { waitUntil: "domcontentloaded" });
-  // "Hire a bot" wizard (2026-12-09): name & job, apps & limits, review, then Create Bot.
-  await expect(page.getByRole("heading", { name: "Hire a bot" })).toBeVisible();
-  await page.getByRole("textbox", { name: "Bot name" }).fill(projectName);
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
-  const createBot = page.getByRole("button", { name: "Create Bot", exact: true });
-  try {
-    await expect(createBot).toBeEnabled({ timeout: 15_000 });
-  } catch (error) {
-    const pageText = await page.locator("body").innerText().catch(() => "<unavailable>");
-    throw new Error(`${error instanceof Error ? error.message : String(error)}\nJ2.5 project-list evidence: ${JSON.stringify({ projectListEvidence, pageText: pageText.slice(0, 1200) })}`);
-  }
-  const createResponsePromise = page.waitForResponse(response => response.request().method() === "POST"
-    && response.url().endsWith(`/v1/spaces/${createdSpace.id}/projects`));
-  await createBot.click();
-  const createResponse = await createResponsePromise;
-  expect(createResponse.status()).toBe(201);
-  const createdProject = await createResponse.json() as { id: string };
-  expect(createdProject.id).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
-  await expect(page.getByRole("region", { name: "Bot created" })).toContainText(projectName);
+  const createdProject = { id: await hireBot(page, productSlug, createdSpace.id, projectName) };
 
   // The local fixture presents the newly created Project as template-generated so the browser
   // can exercise the same guarded cleanup UI that is available to owners in the product.
@@ -460,30 +307,30 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
     updated_at: new Date().toISOString(),
   }] } }));
 
-  const spacesResponsePromise = page.waitForResponse(response => response.request().method() === "GET"
-    && response.url().endsWith(`/v1/spaces/${spaceId}/my-spaces`));
-  await page.goto(`/p/${productSlug}/discover?tab=space-templates`, { waitUntil: "domcontentloaded" });
-  const spacesResponse = await spacesResponsePromise;
-  expect(spacesResponse.ok()).toBeTruthy();
-  const spacesBody = await spacesResponse.json() as { data: Array<{ id: string; role: string }> };
-  const adminSpaces = spacesBody.data.filter(space => ["owner", "admin"].includes(space.role));
-  const projectSpaceIndex = adminSpaces.findIndex(space => space.id === createdSpace.id);
-  expect(projectSpaceIndex).toBeGreaterThanOrEqual(0);
-  await page.getByRole("button", { name: "Template status" }).nth(projectSpaceIndex).click();
-  await expect(page.getByRole("link", { name: "Open generated Project 1" })).toBeVisible();
-  await expect(page.getByText(createdProject.id, { exact: true })).toBeVisible();
+  await page.goto(`/p/${productSlug}/spaces`, { waitUntil: "domcontentloaded" });
+  await showCanvas(page);
+  const panel = page.getByRole("region", { name: "Spaces", exact: true });
+  const openBotsMade = async () => {
+    await panel.getByText("Templates used here", { exact: true }).click();
+    await panel.getByText("1 bot it made", { exact: true }).click();
+  };
+  await openBotsMade();
+  await expect(panel.getByRole("button", { name: projectName, exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "Review archive and workspace cleanup" }).click();
-  const confirmation = page.getByRole("checkbox", { name: /I understand that this will archive this Bot/ });
-  await expect(confirmation).not.toBeChecked();
-  const archiveButton = page.getByRole("button", { name: "Archive and clean workspace" });
-  await expect(archiveButton).toBeDisabled();
-  await confirmation.check();
-  await expect(archiveButton).toBeEnabled();
+  // Removing cannot be undone, so it is asked first and "Keep it" changes nothing.
+  let deletes = 0;
+  page.on("request", request => { if (request.method() === "DELETE") deletes += 1; });
+  await panel.getByRole("button", { name: "Remove", exact: true }).click();
+  const confirmation = page.getByRole("dialog", { name: `Remove ${projectName} and its files?` });
+  await expect(confirmation).toContainText("This can't be undone");
+  await page.keyboard.press("Escape");
+  await expect(confirmation).toHaveCount(0);
+  expect(deletes).toBe(0);
+  await panel.getByRole("button", { name: "Remove", exact: true }).click();
 
   const cleanupResponsePromise = page.waitForResponse(response => response.request().method() === "DELETE"
     && response.url().endsWith(`/v1/spaces/${createdSpace.id}/projects/${createdProject.id}`));
-  await archiveButton.click();
+  await confirmation.getByRole("button", { name: "Remove", exact: true }).click();
   let cleanupResponse = await cleanupResponsePromise;
   let cleanupBody = await cleanupResponse.text();
   expect(cleanupResponse.status(), cleanupBody).toBe(200);
@@ -491,11 +338,9 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
   expect(cleanupResult.archived).toBe(true);
   let pages = 1;
   while (cleanupResult.hasMore && pages < 10) {
-    const continueCleanup = page.getByRole("button", { name: "Continue cleanup" });
-    await expect(continueCleanup).toBeVisible();
+    // The page asks for the next part by itself until nothing is left.
     const nextCleanupPromise = page.waitForResponse(response => response.request().method() === "DELETE"
       && response.url().endsWith(`/v1/spaces/${createdSpace.id}/projects/${createdProject.id}`));
-    await continueCleanup.click();
     cleanupResponse = await nextCleanupPromise;
     cleanupBody = await cleanupResponse.text();
     expect(cleanupResponse.status(), cleanupBody).toBe(200);
@@ -504,20 +349,21 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
     pages += 1;
   }
   expect(cleanupResult.hasMore, "cleanup should finish within the bounded browser journey").toBe(false);
-  await expect(page.getByText(/Supported workspace cleanup is complete/)).toBeVisible();
+  await expect(panel.getByText("Removed, files erased")).toBeVisible();
 
   // Reopening the status view asks the authoritative endpoint for its persisted receipt rather
   // than trusting only the just-returned client response.
-  await page.getByRole("button", { name: "Close", exact: true }).last().click();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await showCanvas(page);
   const statusResponsePromise = page.waitForResponse(response => response.request().method() === "POST"
     && response.url().endsWith(`/v1/spaces/${createdSpace.id}/workspace-cleanup-status`));
-  await page.getByRole("button", { name: "Template status" }).nth(projectSpaceIndex).click();
+  await openBotsMade();
   const statusResponse = await statusResponsePromise;
   const statusBody = await statusResponse.text();
   expect(statusResponse.status(), `cleanup status response: ${statusBody}`).toBe(200);
   const cleanupStatus = JSON.parse(statusBody) as { items: Array<{ projectId: string; status: string; phase: string }> };
   expect(cleanupStatus.items).toContainEqual(expect.objectContaining({ projectId: createdProject.id, status: "complete", phase: "complete" }));
-  await expect(page.getByText(/Supported workspace cleanup is complete/)).toBeVisible();
+  await expect(panel.getByText("Removed, files erased")).toBeVisible();
 });
 
 test("J2.6: deleted Space data is inaccessible and the local erasure outbox dispatches", async ({ page }, testInfo) => {
@@ -537,21 +383,13 @@ test("J2.6: deleted Space data is inaccessible and the local erasure outbox disp
   expect((await page.request.post(`http://127.0.0.1:8788/spaces/${fixture.spaceId}/end-users/verify-email`, { data: { token: verification.token } })).status()).toBe(200);
 
   await page.goto(`/p/${fixture.productSlug}/login`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("textbox", { name: "Email" }).fill(email);
-  await page.getByRole("textbox", { name: "Password" }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${fixture.productSlug}/discover\\?tab=spaces$`));
+  await fillLogin(page, email, password);
+  await expectFirstSpacePage(page, fixture.productSlug);
 
   const deletedSpaceName = `QA J2.6 Delete ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
-  await page.getByRole("button", { name: "New Space" }).click();
-  await page.getByPlaceholder("What is this Space for?").fill(deletedSpaceName);
-  const createSpaceResponsePromise = page.waitForResponse(response => response.request().method() === "POST"
-    && response.url().endsWith(`/v1/spaces/${fixture.spaceId}/spaces`));
-  await page.getByRole("button", { name: "Create Space", exact: true }).click();
-  const createSpaceResponse = await createSpaceResponsePromise;
-  expect(createSpaceResponse.status()).toBe(201);
-  const createdSpace = await createSpaceResponse.json() as { id: string; status: string };
+  const createdSpace = await createSpaceFromPage(page, fixture.spaceId, deletedSpaceName);
   expect(createdSpace.status).toBe("active");
+  await expect(openSpaceName(page)).toHaveText(deletedSpaceName);
 
   const productSession = await page.evaluate((productSpaceId) => {
     const stored = localStorage.getItem(`naelao_product_session:${productSpaceId}`);
@@ -582,8 +420,9 @@ test("J2.6: deleted Space data is inaccessible and the local erasure outbox disp
   const afterDeletion = await page.request.get(`http://127.0.0.1:8787/v1/spaces/${createdSpace.id}/projects`, { headers: browserHeaders });
   expect(afterDeletion.status()).toBe(403);
 
-  const spacesPage = await page.goto(`/p/${fixture.productSlug}/discover?tab=spaces`, { waitUntil: "domcontentloaded" });
+  const spacesPage = await page.goto(`/p/${fixture.productSlug}/spaces`, { waitUntil: "domcontentloaded" });
   expect(spacesPage?.ok()).toBeTruthy();
+  await expectFirstSpacePage(page, fixture.productSlug);
   await expect(page.getByText(deletedSpaceName, { exact: true })).toHaveCount(0);
 
   let requestId: string | null = null;
@@ -625,32 +464,31 @@ test("J2.7: Space creation suppresses a rapid duplicate and rejects owner name c
   expect((await page.request.post(`http://127.0.0.1:8788/spaces/${fixture.spaceId}/end-users/verify-email`, { data: { token: verification.token } })).status()).toBe(200);
 
   await page.goto(`/p/${fixture.productSlug}/login`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("textbox", { name: "Email" }).fill(email);
-  await page.getByRole("textbox", { name: "Password" }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${fixture.productSlug}/discover\\?tab=spaces$`));
+  await fillLogin(page, email, password);
+  await expectFirstSpacePage(page, fixture.productSlug);
 
   const ownerName = `QA J2.7 Collision ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
   let createRequestCount = 0;
+  let answered!: (answer: { status: number; body: { id: string; status: string } }) => void;
+  const firstAnswer = new Promise<{ status: number; body: { id: string; status: string } }>(resolve => { answered = resolve; });
   await page.route(`**/v1/spaces/${fixture.spaceId}/spaces`, async route => {
     if (route.request().method() !== "POST") return route.continue();
     createRequestCount++;
     const response = await route.fetch();
+    if (response.ok()) answered({ status: response.status(), body: await response.json() });
     // Keep the first request in flight long enough for the second click in the double-click
     // gesture to encounter the disabled `creating` button.
     await new Promise(resolve => setTimeout(resolve, 250));
     return route.fulfill({ response });
   });
-  await page.getByRole("button", { name: "New Space" }).click();
-  await page.getByPlaceholder("What is this Space for?").fill(ownerName);
-  const createResponsePromise = page.waitForResponse(response => response.request().method() === "POST"
-    && response.url().endsWith(`/v1/spaces/${fixture.spaceId}/spaces`));
+  await nameNewSpace(page, ownerName);
   await page.getByRole("button", { name: "Create Space", exact: true }).dblclick({ delay: 20 });
-  const createdResponse = await createResponsePromise;
-  expect(createdResponse.status()).toBe(201);
-  const created = await createdResponse.json() as { id: string; status: string };
+  const { status: createdStatus, body: created } = await firstAnswer;
+  expect(createdStatus).toBe(201);
   expect(created.status).toBe("active");
-  await expect(page).toHaveURL(new RegExp(`/p/${fixture.productSlug}/spaces/${created.id}$`));
+  // The new Space opens by itself on its start page.
+  await expect(page).toHaveURL(new RegExp(`/p/${fixture.productSlug}/new$`));
+  await expect(openSpaceName(page)).toHaveText(ownerName);
   expect(createRequestCount).toBe(1);
 
   const session = await page.evaluate((productSpaceId) => {
@@ -665,20 +503,20 @@ test("J2.7: Space creation suppresses a rapid duplicate and rejects owner name c
   expect(duplicate.status()).toBe(409);
   expect(await duplicate.json()).toMatchObject({ error_code: "space_name_conflict" });
 
-  await page.goto(`/p/${fixture.productSlug}/discover?tab=spaces`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "New Space" }).click();
-  await page.getByPlaceholder("What is this Space for?").fill(` ${ownerName.toLowerCase()} `);
+  await page.goto(`/p/${fixture.productSlug}/spaces`, { waitUntil: "domcontentloaded" });
+  await showCanvas(page);
+  await nameNewSpace(page, ` ${ownerName.toLowerCase()} `);
   const uiDuplicateResponse = page.waitForResponse(response => response.request().method() === "POST"
     && response.url().endsWith(`/v1/spaces/${fixture.spaceId}/spaces`));
   await page.getByRole("button", { name: "Create Space", exact: true }).click();
   expect((await uiDuplicateResponse).status()).toBe(409);
-  await expect(page.getByRole("dialog", { name: "Create a Space" }).getByRole("alert")).toHaveText("A Space with that name already exists in your account");
+  await expect(page.getByRole("region", { name: "Spaces", exact: true }).getByRole("alert")).toHaveText("A Space with that name already exists in your account");
 
   // Two tabs can race with the same new label. The owner lock serializes their creates;
   // a lock-busy response is retried once and must then hit the name-conflict guard.
   const otherPage = await page.context().newPage();
   try {
-    await otherPage.goto(`/p/${fixture.productSlug}/discover?tab=spaces`, { waitUntil: "domcontentloaded" });
+    await otherPage.goto(`/p/${fixture.productSlug}/spaces`, { waitUntil: "domcontentloaded" });
     const racingName = `QA J2.7 Concurrent ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
     const createFrom = (request: typeof page.request) => request.post(`http://127.0.0.1:8787/v1/spaces/${fixture.spaceId}/spaces`, {
       headers, data: { name: racingName },

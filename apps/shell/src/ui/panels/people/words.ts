@@ -68,6 +68,7 @@ const CODES: Record<string, string> = {
   invitation_authority_changed: "Your role changed a moment ago. Reload the page and try again.",
   invalid_invitation: "Check the email address.",
   invitation_not_pending: "That invite was already used or cancelled.",
+  provisioning_intent_unavailable: "What you chose for this Space is no longer saved, so it can't be set up again. Contact support to get it back.",
   owner_or_admin_required: "Only an owner or admin of the Space can do that.",
 };
 export function codeText(cause: unknown): string | undefined {
