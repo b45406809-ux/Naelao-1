@@ -372,9 +372,11 @@ export const environments: PrebuiltScript = {
             try { await ctx.env.finalizeExternalEnvironment(reservationId!, "release"); } catch { /* expires if billing is unavailable */ }
             throw new ExecutionPreDispatchError(response.error ?? "environment_tunnel_dispatch_failed");
           }
+          // The hub answers a status request only for the run it was sent under, which it names for a job.
+          const startedBy = (response as { run_id?: string }).run_id ?? ctx.env.runId;
           if (job && response.request_id) await ctx.env.environmentJobs?.record({ session_id: sessionId, action_id: actionId, command, environment_id: selected.id,
-            request_id: String(response.request_id), request_run_id: ctx.env.runId ?? "", reservation_id: reservationId! }).catch(() => undefined);
-          return { ...response, request_run_id: ctx.env.runId, environment_id: selected.id, budget_reservation_id: reservationId };
+            request_id: String(response.request_id), request_run_id: startedBy ?? "", reservation_id: reservationId! }).catch(() => undefined);
+          return { ...response, request_run_id: startedBy, environment_id: selected.id, budget_reservation_id: reservationId };
         }
         const installed = (await ctx.env.containerRuntimeInventory!()).installed.find(item => item.installationId === selected.id);
         if (!installed) throw new Error("environment_installation_revoked");
