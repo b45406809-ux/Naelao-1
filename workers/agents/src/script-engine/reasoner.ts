@@ -576,6 +576,12 @@ export function coerceDecision(parsed: unknown): ReasonDecision | null {
  * appended a raw `{"type":"function",…}` envelope. The prose was the real answer; showing the user
  * the envelope too is noise, and showing them nothing is worse. Strip the machinery, keep the words.
  */
+/** A model told not to call a tool (or one that ignores the tool declaration) may write the call out as text,
+ *  `<tool_call>…`. That is a request, never something to show a person as the answer. */
+export function withoutWrittenToolCalls(text: string): string {
+  return text.replace(/<tool_call>[\s\S]*?(<\/tool_call>|$)/g, "").trim();
+}
+
 function stripDecisionJson(text: string): string {
   return text
     .replace(/```(?:json)?[\s\S]*?```/g, "")
@@ -1768,7 +1774,7 @@ export class GatewayReasoner implements Reasoner {
       // certainly answering — a prose reply that happens to contain a JSON example is far more
       // common than a genuinely novel action format — so treat the text as the answer rather than
       // burning a turn on a decision the loop cannot act on.
-      const asAnswer = stripDecisionJson(text);
+      const asAnswer = withoutWrittenToolCalls(stripDecisionJson(text));
       if (asAnswer) return { action: "answer", text: asAnswer };
       if (streaming) {
         const retried = await this.decideWithoutStreaming(input);
@@ -1794,7 +1800,7 @@ export class GatewayReasoner implements Reasoner {
       // ("unparseable reasoner output: ...") standing in for the agent's actual answer. Treat
       // any non-empty text as the intended answer; only give up when the model truly said
       // nothing at all.
-      const trimmed = text.trim();
+      const trimmed = withoutWrittenToolCalls(text);
       // A reply that BEGINS with `{` was the model trying to emit a decision, not prose — so what
       // we are holding is a truncated decision, never a real answer. Handing it to the user
       // produces exactly the reported nonsense: a chat message reading `{"`.

@@ -2062,7 +2062,9 @@ export async function runScriptLoop(
                 // The model once reported this to the person as a tool result (staging, 2026-12-25).
                 private: "Your own progress hint, not part of any tool's result. Never mention it to the person." },
             });
-            if (loopEvaluation.value === "MERGE_PR" || loopEvaluation.value === "ESCALATE") {
+            // A helper often does only the first part (finds the computer, not starts the job on it), so its
+            // result never ends the run by this quick verdict; the model that asked decides.
+            if (decision.name !== "Delegate" && (loopEvaluation.value === "MERGE_PR" || loopEvaluation.value === "ESCALATE")) {
               systemOneFinalStep = true;
             }
           }
