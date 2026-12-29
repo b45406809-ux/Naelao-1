@@ -29,6 +29,14 @@ staging bot job still does not complete: one run hit the test project's spend ca
 answer, one failed with `questionnaire_unavailable`. Next: find why a question cannot be opened on an API-driven run
 and re-run `scripts/staging-computer-check.mjs --job`. Cheaper direct-test model recorded in CLAUDE.md; OpenRouter
 input/output logging is on for the workspace (owner) — turn it off before real users' chats use that key.
+**W6 checkpoint 2026-12-29 (Turnstile, free model).** Passed: a helper of a run on an unlisted, admitted model keeps
+the platform payer (`1ecf68398`, unit test; not yet seen live); website-chat Turnstile (`68659382a`, full suite, staging
+keys synced, refusal and check box seen). Free models: `z-ai/glm-5.3:free` is 4-bit only, so routing refuses it;
+`nemotron-3.5-super-vl:free` ran but said it had no command tool, so the long-job check is still not passed.
+Telnyx: the owner is on a Trial account; verifying their number fails with "not included in whitelisted countries".
+Outside changes seen: `909eb6942` (Run by Agents, a business-idea JSON file; no effect on W6).
+Next: connector-job check on the test model, then the open W6 leaves.
+
 W6 checkpoint 2026-12-29 01:50 UTC: done today D11.8.11 (one Composio client), D16.8.7 (queue push, B21).
 Staging bot job (D16.8.4) still not verified; live runs stopped (about 3M test tokens used on the staging org,
 the owner's OpenRouter top-up is likely near spent). Next when there is budget: run
