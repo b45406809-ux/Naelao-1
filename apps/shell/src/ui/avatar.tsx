@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { botColor, botColorByName, initialOf } from "@/lib/bot-color";
+import { botColor, botColorByName, initialOf, type BotColor } from "@/lib/bot-color";
 import { AVATAR_ART, type AvatarArt } from "./avatar-art";
 import { Icon } from "./icons";
 
@@ -11,8 +11,6 @@ export const TILE_INK: Record<string, string> = {
 };
 /** The colour names a stored avatar key may use. */
 const KEY_INK: Record<string, string> = { blue: "blue", violet: "purple", teal: "teal", pink: "pink", orange: "orange", green: "green", yellow: "yellow", sky: "sky" };
-/** Older stored shapes, drawn with the nearest art in the new collection. */
-const OLD_SHAPE: Record<string, AvatarArt> = { drop: "fold", pebble: "ring", flame: "cat", cloud: "wave" };
 
 export const RIBBON_ARTS = (Object.keys(AVATAR_ART) as AvatarArt[]).filter((art) => art !== "fold");
 
@@ -23,7 +21,7 @@ export function avatarLook(id: string, key?: string | null): { art: AvatarArt | 
   if ((kind !== "ribbon" && kind !== "origami-drop") || !shape) return { art: "fold", ink: own };
   const ink = TILE_INK[KEY_INK[color ?? ""] ?? ""] ?? own;
   if (shape === "letter") return { art: "letter", ink };
-  if (kind === "origami-drop") return { art: OLD_SHAPE[shape] ?? "fold", ink };
+  if (kind === "origami-drop") return { art: "fold", ink };
   return { art: shape in AVATAR_ART ? (shape as AvatarArt) : "fold", ink };
 }
 
@@ -45,7 +43,7 @@ export function BotTile({ id, name, avatarKey, space, size = 24, presence }: { i
     <span className="n-tile" aria-hidden="true" style={{ width: size, height: size, borderRadius: Math.round(size * 0.3), color: look.ink, fontSize: size * 0.46 }}>
       {look.art === "letter" ? initialOf(name)
         : <svg width={size * 0.84} height={size * 0.84} viewBox="0 0 100 100" dangerouslySetInnerHTML={{ __html: AVATAR_ART[look.art] }} />}
-      {presence && <i className={`n-presence ${presence}`} />}
+      {presence && presence !== "idle" && <i className={`n-presence ${presence}`} />}
     </span>
   );
 }
@@ -63,7 +61,9 @@ export function LetterAvatar({ name, color, size = 28 }: { name: string; color?:
   return <span className="n-letter" aria-hidden="true" style={{ width: size, height: size, fontSize: Math.round(size * 0.46), background: color ?? "var(--tile)" }}>{initialOf(name)}</span>;
 }
 
-export function botHex(id: string, name?: string): string {
-  const color = (name ? botColorByName(name) : undefined) ?? botColor(id);
-  return `var(--b-${color.name}, ${color.hex})`;
+const ACCENT: Record<string, string> = { blue: "blue", sky: "blue", purple: "purple", teal: "teal", green: "green", orange: "orange", pink: "orange", yellow: "orange" };
+/** A bot's colour everywhere outside its tile: the one of its avatar, else the one its id gives it. */
+export function botAccent(id: string, key?: string | null): BotColor {
+  const [, shape, color] = (key ?? "").split(":");
+  return (shape && botColorByName(ACCENT[KEY_INK[color ?? ""] ?? ""])) || botColor(id);
 }

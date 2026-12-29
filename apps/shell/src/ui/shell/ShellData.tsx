@@ -71,7 +71,7 @@ export function ShellDataProvider({ children }: { children: (gate: ShellGate) =>
   const product = useProduct();
   const router = useRouter();
   const pathname = usePathname();
-  const { session: signedIn, isHydrated, isAuthenticated, forgetSession } = useProductAuth();
+  const { isHydrated, isAuthenticated, forgetSession } = useProductAuth();
   const session = useSessionCredentials();
   const { activeSpaceId, setActiveSpace, setSupportContact, isHydrated: spaceHydrated, setMemberSpaceIds } = useActiveSpace();
   const prefix = `/p/${product.slug}`;
@@ -202,7 +202,7 @@ export function ShellDataProvider({ children }: { children: (gate: ShellGate) =>
   const value = React.useMemo<ShellData | null>(() => {
     if (!session || !spaces) return null;
     const bots = allBots.filter((bot) => bot.role !== "space").sort((a, b) => (b.last_activity_at ?? b.created_at).localeCompare(a.last_activity_at ?? a.created_at));
-    const name = (me?.display_name ?? signedIn?.display_name ?? "").trim();
+    const name = (me?.display_name ?? "").trim();
     return {
       slug: product.slug, rootId: product.space_id, spaceId: spaceId ?? "", session, me, firstName: name.split(/\s+/)[0] || "there", manifest, spaces, space, switchSpace, reloadSpaces, plan,
       bots, spaceBot, botById: (id) => id ? (spaceBot?.id === id ? spaceBot : allBots.find((bot) => bot.id === id)) : undefined,
@@ -210,7 +210,7 @@ export function ShellDataProvider({ children }: { children: (gate: ShellGate) =>
       threads: threads ?? [], threadsReady: threads !== null, reloadThreads: () => bump("threads"),
       approvals, reloadApprovals: () => bump("approvals"), liveRuns, route, href, go,
     };
-  }, [session, spaces, allBots, me, signedIn, product, spaceId, manifest, space, switchSpace, reloadSpaces, plan, spaceBot, shared, threads, approvals, liveRuns, route, href, go, bump]);
+  }, [session, spaces, allBots, me, product, spaceId, manifest, space, switchSpace, reloadSpaces, plan, spaceBot, shared, threads, approvals, liveRuns, route, href, go, bump]);
 
   const gate: ShellGate = failure ? { state: "error", detail: failure.detail, reference: failure.reference ?? undefined, retry: () => { setFailure(null); reloadSpaces(); } }
     : isHydrated && !isAuthenticated ? { state: "signed-out" }

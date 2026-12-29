@@ -99,7 +99,7 @@ export function Pill({ tone, children }: { tone?: "orange" | "green" | "blue" | 
 export function Stat({ value, label }: { value: React.ReactNode; label: React.ReactNode }) {
   return <div className="n-stat"><strong>{value}</strong><span>{label}</span></div>;
 }
-export function Bar({ value, thin, color, label }: { value: number; thin?: boolean; color?: string; label?: string }) {
+export function Bar({ value, thin, color, label }: { value: number; thin?: boolean; color?: string | undefined; label?: string | undefined }) {
   const percent = Math.max(0, Math.min(100, value));
   return <span className={`n-bar ${thin ? "thin" : ""}`} role={label ? "progressbar" : undefined} aria-label={label} aria-valuenow={label ? Math.round(percent) : undefined}><i style={{ width: `${percent}%`, ...(color ? { background: color } : {}) }} /></span>;
 }

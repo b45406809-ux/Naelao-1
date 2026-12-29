@@ -57,7 +57,7 @@ export interface ChatEngineOptions {
   /** A project's chat: the server picks which bot answers. */
   sharedProject?: { id: string; hasBots: boolean } | undefined;
   /** Makes the thread this chat belongs to just before the first message, for a session that has none yet. */
-  createThread?: (() => Promise<string>) | undefined;
+  createThread?: ((firstWords: string) => Promise<string>) | undefined;
 }
 
 export function useChatEngine({
@@ -1066,13 +1066,14 @@ export function useChatEngine({
   // there's a real message (or a real upload — see pendingUploads below) to attach it to. Shared
   // between `send` and the composer's upload handler, since an upload attached before the first
   // message needs a real session id to know where in the workspace it landed.
+  const firstWordsRef = React.useRef("");
   const ensureSessionId = React.useCallback(async (): Promise<string> => {
     if (chatSessionId) return chatSessionId;
     // Link a project thread's session back to the thread server-side, so it never shows up as a
     // second, unrelated conversation in the flat Sessions sidebar (SpaceDO's listSessions
     // excludes anything linked this way) — an assistant/Home session has no threadId and links
     // to nothing, unchanged from before.
-    const tid = threadId ?? (createThread ? await createThread() : undefined);
+    const tid = threadId ?? (createThread ? await createThread(firstWordsRef.current) : undefined);
     const started = await startSession(spaceId, session, undefined, tid);
     storeChatSessionId(spaceId, started.id, sessionKey);
     setChatSessionId(started.id);
@@ -1111,6 +1112,7 @@ export function useChatEngine({
   const send = React.useCallback(async (text: string) => {
     const trimmed = text.trim();
     if (isSendBlocked({ trimmed, uploadCount: pendingUploads.length, hasInspectedElement: Boolean(inspectedElement), isLoading })) return;
+    firstWordsRef.current = trimmed;
     setError(null);
     setBillingWall(null);
     setBackgroundNotice(null);

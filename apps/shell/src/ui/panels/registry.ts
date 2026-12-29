@@ -48,9 +48,9 @@ export const PANELS = {
   projects: panel("Projects", "Shared work and invites", "folder", "work", SPACE, () => import("./Projects")),
   discover: panel("Discover", "Bots and add-ons to try", "compass", "work", SPACE, () => import("./Discover")),
   // Everyday
-  brief: panel("Brief", "The latest thing it made", "file", "everyday", ["bot"], () => import("./Brief")),
+  brief: panel("Brief", "The latest thing made here", "file", "everyday", ["bot", "project"], () => import("./Brief")),
   files: panel("Files", "Briefs, quotes and uploads", "folder", "everyday", ALL, () => import("./Files")),
-  tasks: panel("Tasks", "What is being done next", "tasks", "everyday", ALL, () => import("./Tasks")),
+  tasks: panel("Tasks", "What is being done next", "tasks", "everyday", BOTS, () => import("./Tasks")),
   memory: panel("Memory", "What it remembers about you", "memory", "everyday", BOTS, () => import("./Memory")),
   knowledge: panel("Knowledge", "Documents bots can search", "book", "everyday", ALL, () => import("./Knowledge")),
   apps: panel("Apps", "Accounts bots can use", "plug", "everyday", ALL, () => import("./Apps")),
@@ -83,7 +83,7 @@ export const PANELS = {
   members: panel("Members", "People in this Space", "people", null, SPACE, () => import("./Members")),
   spaces: panel("Spaces", "Your Spaces", "spaces", null, SPACE, () => import("./Spaces")),
   help: panel("Help", "How things work", "help", null, SPACE, () => import("./Help")),
-  board: panel("Task board", "Shared by everyone here", "tasks", null, ["project"], () => import("./ProjectBoard")),
+  board: panel("Tasks", "Shared by everyone here", "tasks", "work", ["project"], () => import("./ProjectBoard")),
 } as const satisfies Record<string, PanelEntry>;
 
 export type PanelId = keyof typeof PANELS;

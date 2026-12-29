@@ -49,7 +49,7 @@ export const hashSession = (name: string) => HASH_SESSIONS.find((item) => item.n
 
 export type View =
   | { kind: "new" }
-  | { kind: "space"; threadId?: string }
+  | { kind: "space"; threadId?: string; fresh?: boolean }
   | { kind: "hash"; name: string; rest: string[] }
   | { kind: "bot"; botId: string; threadId?: string; fresh?: boolean }
   | { kind: "project"; projectId: string }
@@ -64,9 +64,9 @@ const MOVED: Record<string, string> = { agents: "bots", "agents/new": "hire", ex
 export function parseRoute(route: string): View {
   const parts = route.split("/").filter(Boolean).map(decodeURIComponent);
   const [a, b, c, d] = parts;
-  if (!a || a === "new") return { kind: "new" };
-  if (a === "home") return { kind: "home" };
-  if (a === "tickets") return { kind: "space", ...(b ? { threadId: b } : {}) };
+  if (!a || a === "home") return { kind: "home" };
+  if (a === "new") return { kind: "new" };
+  if (a === "tickets") return { kind: "space", ...(b === "new" ? { fresh: true } : b ? { threadId: b } : {}) };
   if ((a === "bots" || a === "projects") && b && b !== "all") {
     if ((c === "chats" || c === "threads") && d) return { kind: "bot", botId: b, threadId: d };
     if (c && c !== "new") return { kind: "missing" };

@@ -2,6 +2,7 @@ import * as React from "react";
 
 /** One line-icon set, drawn on an 18 grid. */
 const PATHS = {
+  next: <path d="M4 9h10M10 5l4 4-4 4" />,
   plus: <path d="M9 4v10M4 9h10" />,
   close: <path d="M5 5l8 8M13 5l-8 8" />,
   check: <path d="M4 9.5l3.3 3.3L14 5.8" />,
@@ -17,6 +18,7 @@ const PATHS = {
   send: <path d="M9 14V4M5 8l4-4 4 4" strokeWidth={1.8} />,
   stop: <rect x="4.5" y="4.5" width="9" height="9" rx="2" fill="currentColor" stroke="none" />,
   more: <path d="M4.5 9h.01M9 9h.01M13.5 9h.01" strokeWidth={2.4} />,
+  board: <path d="M4.5 3h3a1.5 1.5 0 0 1 1.5 1.5v3A1.5 1.5 0 0 1 7.5 9h-3A1.5 1.5 0 0 1 3 7.5v-3A1.5 1.5 0 0 1 4.5 3zM12 3h2a1.5 1.5 0 0 1 1.5 1.5v3A1.5 1.5 0 0 1 14 9h-2a1.5 1.5 0 0 1-1.500-1.500v-3A1.500 1.500 0 0 1 12 3zM4.500 10.500h9.500a1.500 1.500 0 0 1 1.500 1.500v1.500a1.500 1.500 0 0 1-1.500 1.500h-9.500a1.500 1.500 0 0 1-1.500-1.500v-1.500a1.500 1.500 0 0 1 1.500-1.500z" fill="currentColor" stroke="none" />,
   tabs: <><rect x="2.5" y="2.5" width="5.5" height="5.5" rx="1.5" /><rect x="2.5" y="10" width="5.5" height="5.5" rx="1.5" /><rect x="10" y="10" width="5.5" height="5.5" rx="1.5" /><path d="M12.75 2.5v5.5M10 5.25h5.5" /></>,
   lock: <><rect x="4" y="8" width="10" height="7.5" rx="2" /><path d="M6 8V6a3 3 0 0 1 6 0v2" /></>,
   unlock: <><rect x="4" y="8" width="10" height="7.5" rx="2" /><path d="M6 8V6a3 3 0 0 1 5.7-1.3" /></>,

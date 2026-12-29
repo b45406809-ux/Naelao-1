@@ -102,7 +102,7 @@ export function saveText(name: string, text: string, type?: string) {
 export const isHtml = (type: string | undefined, name: string) => (type ?? "").includes("html") || /\.html?$/i.test(name);
 
 /** Shows what is inside a file: a page, a formatted note, or plain text. */
-export function FileView({ file, name, height = 420, interactive }: { file: { content: string | null; content_type?: string | null; binary?: boolean; too_large?: boolean }; name: string; height?: number | string; interactive?: boolean }) {
+export function FileView({ file, name, height = 420, interactive }: { file: { content?: string | null | undefined; content_type?: string | null | undefined; binary?: boolean | undefined; too_large?: boolean | undefined }; name: string; height?: number | string; interactive?: boolean }) {
   if (file.too_large || file.binary || !file.content) return <Note>{file.binary ? "This file can't be shown here. Download it to open it." : file.too_large ? "This file is too large to show. Download it to open it." : "This file is empty."}</Note>;
   if (isHtml(file.content_type ?? undefined, name)) return <HtmlPreviewFrame html={file.content} title={name} height={height} interactive={interactive ?? false} />;
   if (/\.(md|markdown)$/i.test(name) || file.content_type?.includes("markdown")) return <Markdown text={file.content} />;
