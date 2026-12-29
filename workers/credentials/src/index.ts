@@ -1270,7 +1270,12 @@ app.post("/v1/internal/spaces/:spaceId/outbound", async (c) => {
   }
   let approvedUrl: URL;
   try {
-    approvedUrl = await authorizeEgressUrl(body.url, await readSpaceEgressPolicy(c.env.PLATFORM_DB, spaceId));
+    // The Space allowlist limits where agents and scripts may send data. Naelao's own audio adapter
+    // (host-signed purpose, one of two fixed OpenRouter URLs) is model inference, like text chat, so it
+    // needs no grant; air-gapped Spaces were already refused above.
+    approvedUrl = await authorizeEgressUrl(body.url, hostAudioAdapterRequest
+      ? { allowedHosts: ["openrouter.ai"] }
+      : await readSpaceEgressPolicy(c.env.PLATFORM_DB, spaceId));
   } catch (error) {
     const code = error && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code) : "network_denied";
     return c.json({ error_code: `egress_${code}`, message: error instanceof Error ? error.message : "Destination denied by space policy" }, 403);
