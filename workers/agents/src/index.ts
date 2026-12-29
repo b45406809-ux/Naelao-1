@@ -10079,7 +10079,22 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
     "SELECT s.tenant_id, s.status FROM spaces s JOIN orgs o ON o.id=s.tenant_id AND o.status='active' WHERE s.id = ?"
   ).bind(spaceId).first<{ tenant_id: string; status: string }>();
   if (!space || space.status !== "active") return c.json({ ok: true, skipped: "space_inactive" });
-  const wakeContext = await resolveWakeContext(c.env, spaceId, space.tenant_id, channel);
+  // D12.M1.2: a provider waits on this answer, so the two slow lookups run together.
+  const wakeLookup = resolveWakeContext(c.env, spaceId, space.tenant_id, channel);
+  const credToken = await generateCredentialToken(c.env.PLATFORM_SECRET, space.tenant_id, spaceId, "naelao-agent");
+  const secretLookup = (async () => {
+    if (!c.env.CREDENTIALS_WORKER) return undefined;
+    const credName = CHANNEL_SECRET_CREDENTIAL[channel]!;
+    return await c.env.CREDENTIALS_WORKER.fetch(
+      await upgradeInternalRequest(new Request(`http://credentials/v1/internal/spaces/${spaceId}/credentials/${encodeURIComponent(credName)}/plaintext`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-naelao-tenant-id": space.tenant_id, "x-naelao-credential-token": credToken },
+      }), c.env.PLATFORM_SECRET)
+    );
+  })();
+  // An air-gapped or oversized request returns before the secret is needed; its failure must not go unhandled.
+  secretLookup.catch(() => undefined);
+  const wakeContext = await wakeLookup;
   if (wakeContext.airGappedOnly) {
     return c.json({ ok: true, skipped: "air_gapped" });
   }
@@ -10089,14 +10104,7 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
   catch { return c.json({ error_code: "payload_too_large" }, 413); }
 
   if (!c.env.CREDENTIALS_WORKER) return c.json({ error_code: "unavailable", message: "credentials not bound" }, 503);
-  const credToken = await generateCredentialToken(c.env.PLATFORM_SECRET, space.tenant_id, spaceId, "naelao-agent");
-  const credName = CHANNEL_SECRET_CREDENTIAL[channel]!;
-  const secretResp = await c.env.CREDENTIALS_WORKER.fetch(
-    await upgradeInternalRequest(new Request(`http://credentials/v1/internal/spaces/${spaceId}/credentials/${encodeURIComponent(credName)}/plaintext`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-naelao-tenant-id": space.tenant_id, "x-naelao-credential-token": credToken },
-    }), c.env.PLATFORM_SECRET)
-  );
+  const secretResp = (await secretLookup)!;
   const vaultedSecret = secretResp.ok ? await secretResp.json<{ value?: string }>().then(value => value.value) : undefined;
   const secrets = [...new Set([vaultedSecret, channel === "slack" ? c.env.SLACK_SIGNING_SECRET : undefined].filter((value): value is string => !!value))];
   if (!secrets.length) return c.json({ error_code: "no_channel_secret", message: "Channel signing secret not configured for this space or deployment" }, 400);

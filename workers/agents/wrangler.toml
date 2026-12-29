@@ -272,7 +272,7 @@ dead_letter_queue = "naelao-dlq"
 queue = "naelao-channel-sessions"
 max_batch_size = 1
 max_batch_timeout = 5
-max_retries = 3
+max_retries = 10
 max_concurrency = 10
 dead_letter_queue = "naelao-dlq"
 
@@ -815,7 +815,7 @@ dead_letter_queue = "naelao-dlq-staging"
 queue = "naelao-channel-sessions-staging"
 max_batch_size = 1
 max_batch_timeout = 5
-max_retries = 3
+max_retries = 10
 max_concurrency = 10
 dead_letter_queue = "naelao-dlq-staging"
 
@@ -1087,7 +1087,7 @@ dead_letter_queue = "naelao-dlq-production"
 queue = "naelao-channel-sessions-production"
 max_batch_size = 1
 max_batch_timeout = 5
-max_retries = 3
+max_retries = 10
 max_concurrency = 10
 dead_letter_queue = "naelao-dlq-production"
 

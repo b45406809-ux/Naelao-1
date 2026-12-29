@@ -38,6 +38,12 @@ staging bot job still does not complete: one run hit the test project's spend ca
 answer, one failed with `questionnaire_unavailable`. Next: find why a question cannot be opened on an API-driven run
 and re-run `scripts/staging-computer-check.mjs --job`. Cheaper direct-test model recorded in CLAUDE.md; OpenRouter
 input/output logging is on for the workspace (owner) — turn it off before real users' chats use that key.
+**W6 checkpoint 2026-12-29 (D12.8.2: 10 retries; ack timing).** Ruling: the channel queue now allows 10 retries for
+customer messages; other message types on it are still worked at most 4 times, then only walk to the dead-letter
+queue — raising them too would repeat model work — a separate queue if wrong. Staging ack before the change, 500
+signed messages: p95 567 ms in the agents Worker (target 500). A new Space ignores channel messages until
+provisioning ends (under a minute). Next: remeasure after deploy.
+
 **W6 checkpoint 2026-12-29 (custom OAuth apps ask to reconnect).** D11.8.9's code gap closed; the leaf stays partial
 (no live provider refusal). Next free code gaps: D12.8.7 (Twilio status callbacks), D12.8.8 (WhatsApp template
 send), D13.8.5 (planner token streaming).

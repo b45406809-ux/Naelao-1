@@ -118,6 +118,10 @@ export function isChannelSessionQueueMessage(
   return false;
 }
 
+/** The queue allows 10 retries for a customer's channel message (D12.M1.2). Every other message type is still
+ *  worked at most this many times; after that it only walks on to the dead-letter queue. */
+const OTHER_MESSAGE_ATTEMPTS = 4;
+
 export async function handleChannelSessionQueue(
   messages: readonly QueueMessageLike[],
   deps: ChannelSessionQueueDeps
@@ -131,6 +135,10 @@ export async function handleChannelSessionQueue(
       message.retry();
       continue;
     }
+    if (message.body.type !== "channel_ingress" && (message.attempts ?? 1) > OTHER_MESSAGE_ATTEMPTS) {
+      message.retry();
+      continue;
+    }
     try {
       await deps.process(message.body, message.id);
       message.ack();
@@ -139,7 +147,7 @@ export async function handleChannelSessionQueue(
         `[channel-sessions] dispatch failed type=${message.body.type}${message.body.request_id ? ` request_id=${message.body.request_id}` : ""}`,
         error
       );
-      // A stored channel message waits longer each time (30 s, 2 min, 8 min), so a short outage does not use up its retries.
+      // A stored channel message waits longer each time (30 s, 2 min, then every 8 min), so an outage of about an hour does not use up its retries.
       if (message.body.type === "channel_ingress") message.retry({ delaySeconds: 30 * 4 ** Math.min(2, (message.attempts ?? 1) - 1) });
       else message.retry();
     }
