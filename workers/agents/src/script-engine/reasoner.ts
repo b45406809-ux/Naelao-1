@@ -1344,8 +1344,9 @@ export class GatewayReasoner implements Reasoner {
         ? {
             plan: input.plan,
             plan_rule:
-              "You committed to this plan. Do NOT answer or give_up while any step's done is false — " +
-              "finish the work for the next open step and mark it done with plan.complete_step first.",
+              "You committed to this plan. `now` is the step in progress: finish it, then call plan.complete_step. " +
+              "With no `now`, call plan.start_step on `next` before working on it; a step that was not started cannot be completed. " +
+              "Do NOT answer or give_up while remaining is above 0.",
           }
         : {}),
     });

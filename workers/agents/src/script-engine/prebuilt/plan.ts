@@ -117,6 +117,37 @@ export function applyPlanOp(state: PlanState, name: string, params: Record<strin
   }
 }
 
+export interface PlanProgress {
+  total: number;
+  completed: number;
+  remaining: number;
+  /** The step already started: finish it, then complete it. */
+  now?: { id: string; text: string };
+  /** The first step not started yet, in order. */
+  next?: { id: string; text: string };
+  steps: Array<{ id: string; text: string; status: "pending" | "active" | "completed" }>;
+}
+
+const MAX_POSITION_TEXT = 300;
+
+/** Where the run is in its plan, sent to the model on every turn. `now` and `next` repeat two steps
+ *  so the position survives when a full request forces the step list out. */
+export function planProgress(state: PlanState | undefined): PlanProgress | undefined {
+  if (!state || state.steps.length === 0) return undefined;
+  const steps = state.steps.map((step) => ({
+    id: step.id, text: step.text,
+    status: step.done ? "completed" as const : step.status ?? "pending" as const,
+  }));
+  const position = (status: "active" | "pending") => {
+    const step = steps.find((candidate) => candidate.status === status);
+    return step ? { id: step.id, text: step.text.slice(0, MAX_POSITION_TEXT) } : undefined;
+  };
+  const now = position("active");
+  const next = position("pending");
+  const completed = steps.filter((step) => step.status === "completed").length;
+  return { total: steps.length, completed, remaining: steps.length - completed, ...(now ? { now } : {}), ...(next ? { next } : {}), steps };
+}
+
 /** Human-readable snapshot of the plan, returned by every op so the model always sees the whole
  *  board (done/total + each step's status) after touching it. */
 function render(state: PlanState): { ok: true; editing: boolean; total: number; completed: number; remaining: number; steps: Array<{ id: string; text: string; done: boolean; status: string; runtime_capability?: string; runtime_confidence?: number }> } {

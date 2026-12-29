@@ -44,7 +44,7 @@ import { compactSteps, stepLimitsForModel, squeezeStepLimits } from "./step-cont
 import { fingerprintSimilarity, isMatch, isPartial } from "./fingerprint.js";
 import { FIND_CONFIDENCE_FLOOR } from "./script-find.js";
 import { assessSkillHealth, isSafeToAutoRun } from "./skill-health.js";
-import { applyPlanOp } from "./prebuilt/plan.js";
+import { applyPlanOp, planProgress, type PlanProgress } from "./prebuilt/plan.js";
 import type { PlanState } from "./types.js";
 import { runAfterStep, runBeforeStep, type StepPipeline } from "./step-pipeline.js";
 import { directGoalPlanCommand, interceptPlatformCli } from "./virtual-cli.js";
@@ -617,12 +617,7 @@ export interface Reasoner {
      * a terminal answer/give_up is refused while any step is still open (see the plan gate in the
      * L3/L4 body). Absent for agents that never set a plan — every existing agent is unaffected.
      */
-    plan?: {
-      total: number;
-      completed: number;
-      remaining: number;
-      steps: Array<{ id: string; text: string; done: boolean }>;
-    };
+    plan?: PlanProgress;
     /**
      * Called repeatedly WHILE the model is generating, with whatever user-visible text has
      * arrived so far — the mid-run reply it is writing (`say`) or the final answer it is
@@ -1633,6 +1628,7 @@ export async function runScriptLoop(
         // than only the final one.
         const successfulActions = priorSteps.filter((p) => p.ok).length;
         const spaceCoordinationContext = await freshSpaceCoordinationContext(env);
+        const planView = planProgress(env.plan);
         const decision = await reasoner.decide({
           goal: opts.goal,
           level,
@@ -1665,16 +1661,7 @@ export async function runScriptLoop(
           },
           // The committed plan, present only once the model has set one — so it always sees which
           // steps remain even after history is compacted, and knows it's held to finishing them.
-          ...(env.plan && env.plan.steps.length > 0
-            ? {
-                plan: {
-                  total: env.plan.steps.length,
-                  completed: env.plan.steps.filter((s) => s.done).length,
-                  remaining: env.plan.steps.filter((s) => !s.done).length,
-                  steps: env.plan.steps.map((s) => ({ id: s.id, text: s.text, done: s.done })),
-                },
-              }
-            : {}),
+          ...(planView ? { plan: planView } : {}),
           ...(deltaReporter(opts) ? { onDelta: deltaReporter(opts)! } : {}),
         });
         if (await tenantSuspended()) return tenantSuspensionResult();

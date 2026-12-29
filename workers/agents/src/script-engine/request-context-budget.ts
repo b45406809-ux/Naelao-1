@@ -58,6 +58,13 @@ export function boundReasonerRequestContext(
     if (size() <= limitChars) break;
     const value = payload[key];
     if (value === undefined) continue;
+    // The position in the plan (counts, now, next) is small and says what to do next, so only the
+    // step list goes.
+    if (key === "plan" && value && typeof value === "object" && !Array.isArray(value)) {
+      delete (value as Record<string, unknown>)["steps"];
+      trimmedFields.push(key);
+      continue;
+    }
     const excess = size() - limitChars;
     if (typeof value === "string") {
       payload[key] = value.slice(0, Math.max(0, value.length - excess - 64)) + " [context trimmed]";
