@@ -66,3 +66,12 @@ Read it with care:
 
 Next: time each stage in the voice worker, and repeat with short spoken questions that need no tool.
 
+### B14 short questions with stage timing (2026-12-29, `4b0267b45`, staging): target missed
+
+4 calls of 5 turns of short general questions: 20 of 20 answered. End of speech to first sound: **p50 7.5 s,
+p95 11.0 s** (worse than the 5.6 / 7.8 s baseline, which used other utterances an evening earlier). Median per stage from
+the `voice timing:` log lines: end-of-turn silence 0.65 s (preset), recognition 2.3 s (n=19), planner first text 1.1 s
+(n=2), speech first audio 2.3 s (n=21). Recognition and speech are each one request-at-a-time OpenRouter call and are
+together most of the delay. The 1.2 / 2.0 s targets are not reachable this way; they need a streaming recognition and
+speech provider, which is an owner decision. Key balance change about $0.04.
+
