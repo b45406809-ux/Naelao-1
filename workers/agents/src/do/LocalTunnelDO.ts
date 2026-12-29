@@ -90,9 +90,13 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
   }
   private invocation(value: Invocation): void {
     const id = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
-    if (!value || !id.test(value.actorId) || value.actorId === "system" || !id.test(value.runId) || !id.test(value.requestId)
-      || value.projectId && !id.test(value.projectId) || value.mode !== undefined && value.mode !== "sync" && value.mode !== "job"
-      || !Number.isFinite(value.deadline) || value.deadline <= Date.now() || value.deadline > Date.now() + (value.mode === "job" ? JOB_DEADLINE_MS : SYNC_DEADLINE_MS)) throw new Error("tunnel_invocation_invalid");
+    // Run ids of scheduled jobs, the agent API and helpers carry ":" or "."; the hub only stores and compares them.
+    const run = /^[A-Za-z0-9][A-Za-z0-9_:.-]{0,159}$/;
+    // The caller's clock is another worker's: allow it to be a few seconds ahead of this one.
+    const invalid = !value ? "value" : !id.test(value.actorId) || value.actorId === "system" ? "actor" : !run.test(value.runId) ? "run" : !id.test(value.requestId) ? "request"
+      : value.projectId && !id.test(value.projectId) ? "project" : value.mode !== undefined && value.mode !== "sync" && value.mode !== "job" ? "mode"
+      : !Number.isFinite(value.deadline) || value.deadline <= Date.now() || value.deadline > Date.now() + (value.mode === "job" ? JOB_DEADLINE_MS : SYNC_DEADLINE_MS) + 5000 ? "deadline" : "";
+    if (invalid) throw new Error(`tunnel_invocation_invalid:${invalid}`);
   }
   private allowed(machine: NamedMachine, invocation: Invocation, op: string, params: Record<string, unknown>): MachineGrant | undefined {
     if (machine.status !== "active") return undefined;

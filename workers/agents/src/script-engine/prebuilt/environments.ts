@@ -319,7 +319,7 @@ export const environments: PrebuiltScript = {
       const managedUnavailable = ctx.env.managedEnvironmentsUnavailable === true || managedEligible.length === 0;
       // Naming a connected computer is the choice to use it; its owner's grant (externalUse) still decides.
       const named = sessionTarget ?? (typeof args.target_id === "string" ? args.target_id : undefined);
-      const mode = args.mode ?? (available.some(card => card.id === named && card.kind === "external") ? "capability" : "managed");
+      const mode = args.mode ?? (managedEligible.length === 0 || available.some(card => card.id === named && card.kind === "external") ? "capability" : "managed");
       const requirement = { capabilities: requiredCapabilities, mode: mode === "capability" ? "capability" as const : mode === "fallback" ? "fallback" as const : "managed" as const,
         ...(typeof args.app_id === "string" ? { appId: args.app_id } : {}),
         ...(managedUnavailable ? { managedUnavailable: true } : {}),
