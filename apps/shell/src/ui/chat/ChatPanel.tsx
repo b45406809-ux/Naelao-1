@@ -103,7 +103,7 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
     return (
       <>
         {open.map((request) => <RequestCard key={request.question_id ?? request.approval_id} spaceId={spaceId} session={session} request={request} who={who} onDone={(resume) => engine.approvalAnswered(request.question_id ?? request.approval_id, resume, message.id)} />)}
-        {meta?.needs_connector && meta.connector_id && <ConnectCard spaceId={spaceId} session={session} id={meta.connector_id} name={meta.connector_name ?? meta.connector_id} onContinue={message.id === last?.id && !engine.isLoading ? () => engine.send(`${meta.connector_name ?? meta.connector_id} is connected. Carry on.`) : undefined} />}
+        {meta?.needs_connector && meta.connector_id && <ConnectCard spaceId={spaceId} session={session} id={meta.connector_id} name={meta.connector_name ?? meta.connector_id} onContinue={message.id === last?.id && !engine.isLoading ? () => engine.send(`${meta.connector_name ?? meta.connector_id} is connected now. Please carry on.`) : undefined} />}
         {meta?.consulted_threads?.map((thread) => <HandoffCard key={thread.thread_id} spaceId={spaceId} session={session} title={`${who} asked another bot: ${thread.title}`} sessionId={thread.session_id} />)}
         {projectId && review?.card && <ReviewCard spaceId={spaceId} session={session} projectId={projectId} review={review} />}
         {meta?.widget_deliveries?.map((delivery, index) => <AppCard key={`${delivery.event_id}:${index}`} view={delivery.view as AppCardView} />)}

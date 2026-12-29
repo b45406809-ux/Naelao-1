@@ -104,7 +104,8 @@ export function WebsiteChat({ spaceId, session, projectId, links, bots, canManag
   const has = links.find((link) => link.channel === "website" && link.project_id)?.project_id;
   const [picked, setPicked] = React.useState(projectId ?? has ?? bots[0]?.id ?? "");
   const botId = projectId ?? picked;
-  const link = links.find((item) => item.channel === "website" && item.project_id === botId);
+  // A list read for one bot may leave the bot out of its rows.
+  const link = links.find((item) => item.channel === "website" && (item.project_id ?? projectId) === botId);
   const saved = (link?.allowed_origins ?? []).join("\n");
   const [text, setText] = React.useState(saved);
   React.useEffect(() => setText(saved), [saved, botId]);
@@ -118,7 +119,7 @@ export function WebsiteChat({ spaceId, session, projectId, links, bots, canManag
       <Field label="Your website addresses" hint="One per line. The button only works on these."><TextArea rows={2} style={{ minHeight: 64 }} placeholder="www.brightline.example" value={text} onChange={(event) => setText(event.target.value)} /></Field>
       <Problem>{error}</Problem>
       <div><Button tone={link ? "line" : "dark"} type="submit" busy={busy !== null} disabled={!sites.length || (Boolean(link) && sites.join("\n") === saved)}>{link ? "Save addresses" : "Turn on website chat"}</Button></div>
-      {link?.widget_id && <div className="n-field"><span>Paste this just before the end of your page</span><CopyText block text={chatCode(link.widget_id, window.location.origin, API_URL)} label="Copy the code" /></div>}
+      {link?.widget_id && <div className="n-field" role="group" aria-label="Website chat code"><span>Paste this just before the end of your page</span><CopyText block text={chatCode(link.widget_id, window.location.origin, API_URL)} label="Copy the code" /></div>}
     </form>
   );
 }

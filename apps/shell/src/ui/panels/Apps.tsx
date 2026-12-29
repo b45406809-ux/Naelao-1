@@ -1,11 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { getConnectorStatus } from "@/lib/api";
-import { Button, Empty, Failed, Loading, PanelHead, Row, Rows, Segment, useLoad } from "../kit";
+import { getConnectorStatus, getCustomAppsNeedingReconnect } from "@/lib/api";
+import { Button, Empty, Failed, Loading, Note, PanelHead, Row, Rows, Segment, useLoad } from "../kit";
 import { useSession } from "../shell/SessionContext";
 import { useShell } from "../shell/ShellData";
 import type { PanelProps } from "./registry";
+import { words } from "./reach/common";
 import { BotAccess, useAccess } from "./reach/apps/Access";
 import { whoUses } from "./reach/apps/apps";
 import { Catalogue, useConnect } from "./reach/apps/Catalogue";
@@ -33,6 +34,8 @@ function SpaceApps(props: PanelProps) {
   const { list, access, connect } = useApps(props);
   const [tab, setTab] = React.useState<Tab>(rest[0] === "websites" || rest[0] === "own" ? rest[0] : "apps");
   const { go } = useShell();
+  const { data: broken } = useLoad(() => getCustomAppsNeedingReconnect(spaceId, session), [spaceId, session]);
+  const [again, setAgain] = React.useState("");
   if (small) {
     const apps = access.apps.slice(0, 5);
     return (
@@ -47,10 +50,11 @@ function SpaceApps(props: PanelProps) {
   return (
     <div className="n-stack">
       <PanelHead title="Connected apps"><Segment<Tab> label="Kind" value={tab} onChange={setTab} options={[{ value: "apps", label: "Apps" }, { value: "websites", label: "Websites" }, { value: "own", label: "Your own" }]} /></PanelHead>
+      {tab !== "websites" && broken?.map((id) => <Note key={id} tone="warn"><span className="n-line">{words(id)} no longer accepts its sign-in.<Button size="small" tone="line" aria-label={`Sign in again to ${words(id)}`} onClick={() => { setAgain(id); setTab("own"); }}>Sign in again</Button></span></Note>)}
       {tab === "websites" ? <Websites spaceId={spaceId} session={session} bots={bots} small={false} />
         : list.error && !list.data ? <Failed onRetry={() => void list.reload()}>{list.error}</Failed> : !list.data ? <Loading rows={5} />
           : tab === "apps" ? <Catalogue spaceId={spaceId} session={session} connectors={list.data} access={access} bots={bots} connect={connect} />
-            : <OwnApps spaceId={spaceId} session={session} connectors={list.data} bots={bots} onChange={async () => { await Promise.all([list.reload(), access.reload()]); }} />}
+            : <OwnApps spaceId={spaceId} session={session} connectors={list.data} bots={bots} again={again} onChange={async () => { await Promise.all([list.reload(), access.reload()]); }} />}
       {connect.dialog}
     </div>
   );

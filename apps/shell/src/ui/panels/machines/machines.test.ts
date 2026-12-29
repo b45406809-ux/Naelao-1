@@ -16,6 +16,7 @@ describe("a person's own computers", () => {
     expect(screenGrant(machine, "me", "bot-b")).toBeUndefined();
     expect(screenGrant(machine, "someone", "bot-a")).toBeUndefined();
     expect(forBot(machine, "bot-b")).toBe(false);
+    expect(forBot({ status: "revoked", grants: [] }, "bot-b")).toBe(true);
   });
   it("turns a typed name into one the server takes, and refuses a whole disk", () => {
     expect(machineName(" Jo’s Office Laptop ")).toBe("jo-s-office-laptop");

@@ -48,10 +48,10 @@ export function YourComputers({ spaceId, session, botId, short }: { spaceId: str
               <Row lead={<LetterAvatar name={machine.name} size={30} color={state === "online" ? undefined : "var(--slate)"} />} title={machine.name}
                 sub={<>{paths ? `Bots see ${paths} only` : "No folder is shared"}{!short && users ? `. For ${users}` : ""}{!short && state !== "online" && machine.heartbeatAt ? `. Last seen ${when(machine.heartbeatAt)}` : ""}{!short && Number.isFinite(ends) && state !== "disconnected" ? `. Access ends ${new Date(ends).toLocaleDateString()}` : ""}</>}>
                 <Pill tone={state === "online" ? "green" : undefined}>{state === "online" ? "Online" : state === "offline" ? "Offline" : "Disconnected"}</Pill>
-                {!short && sees && screenBot && state === "online" && viewing !== machine.machineId && <Button size="small" onClick={() => setViewing(machine.machineId)}>See screen</Button>}
+                {!short && sees && screenBot && state === "online" && viewing !== machine.machineId && <Button size="small" aria-label={`See screen of ${machine.name}`} onClick={() => setViewing(machine.machineId)}>See screen</Button>}
                 {!short && canManage && (state === "disconnected"
-                  ? <Button size="small" tone="line" onClick={() => void change(machine, "remove").catch((cause: unknown) => say(plainError(cause)))}>Remove</Button>
-                  : <Button size="small" tone="line" onClick={() => confirm({ title: `Disconnect ${machine.name}?`, text: "Bots working there stop. To use it again you add it again.", yes: "Disconnect", no: "Keep it", red: true, run: () => change(machine, "revoke") })}>Disconnect</Button>)}
+                  ? <Button size="small" tone="line" aria-label={`Remove ${machine.name}`} onClick={() => void change(machine, "remove").catch((cause: unknown) => say(plainError(cause)))}>Remove</Button>
+                  : <Button size="small" tone="line" aria-label={`Disconnect ${machine.name}`} onClick={() => confirm({ title: `Disconnect ${machine.name}?`, text: "Bots working there stop. To use it again you add it again.", yes: "Disconnect", no: "Keep it", red: true, run: () => change(machine, "revoke") })}>Disconnect</Button>)}
               </Row>
               {viewing === machine.machineId && sees && screenBot && state === "online" && <div style={{ padding: "12px 0" }}><MachineScreen spaceId={spaceId} botId={screenBot} machineId={machine.machineId} name={machine.name} control={sees.screen === "control"} session={session} onClose={() => setViewing(null)} /></div>}
             </React.Fragment>

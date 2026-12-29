@@ -75,7 +75,7 @@ function Tile({ app, sub, busy, onConnect, onOpen }: { app: AppItem; sub: string
         {onOpen ? <button type="button" className="n-row-title" onClick={onOpen}>{app.name}</button> : <span className="n-row-title">{app.name}</span>}
         <span className="n-row-sub" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{sub}</span>
       </span>
-      {app.expired ? <Button tone="line" size="small" busy={busy} aria-label={`Sign in to ${app.name} again`} onClick={onConnect}>Sign in again</Button>
+      {app.expired ? <Button tone="line" size="small" busy={busy} aria-label={`Sign in again to ${app.name}`} onClick={onConnect}>Sign in again</Button>
         : app.connected ? <strong className="n-small" style={{ color: "var(--t-green)" }}>On</strong>
           : <Button tone="line" size="small" busy={busy} aria-label={`Connect ${app.name}`} onClick={onConnect}>Connect</Button>}
     </div>

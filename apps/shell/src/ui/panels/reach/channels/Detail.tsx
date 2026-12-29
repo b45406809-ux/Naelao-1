@@ -46,7 +46,7 @@ export function ChannelDetail({ item, state }: { item: Channel; state: Channels 
   if (!data) return <Loading rows={3} />;
   const refresh = async () => { await reload(); };
   const missing = <Failed onRetry={() => void reload()}>{item.name} couldn&apos;t be loaded.</Failed>;
-  if (item.id === "email") return data.mailbox && data.settings ? <Email {...where} mailbox={data.mailbox} settings={data.settings} canManage={canManage} saveSettings={async (body) => { await saveAssistantChannels(where.spaceId, where.session, body, where.projectId ? { projectId: where.projectId } : {}); }} onChange={refresh} /> : missing;
+  if (item.id === "email") return <><p className="n-grey">There is nothing to connect. Naelao sets email up by itself.</p>{data.mailbox && data.settings ? <Email {...where} mailbox={data.mailbox} settings={data.settings} canManage={canManage} saveSettings={async (body) => { await saveAssistantChannels(where.spaceId, where.session, body, where.projectId ? { projectId: where.projectId } : {}); }} onChange={refresh} /> : missing}</>;
   if (item.id === "phone") return data.phone ? <Phone {...where} state={data.phone} canManage={canManage} onChange={refresh} onTurnOn={async () => {
     const now = await getAssistantChannels(where.spaceId, where.session, where.projectId ? { projectId: where.projectId } : {});
     await saveAssistantChannels(where.spaceId, where.session, { preferences: { ...now.preferences, enabled: { ...now.preferences.enabled, phone: true } } }, where.projectId ? { projectId: where.projectId } : {});

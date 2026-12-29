@@ -60,12 +60,14 @@ function OpenBotSession({ mountKey, bot, threadId, hash, today, rest }: { mountK
   const [thread, setThread] = React.useState<ThreadSummary | null>(() => first ?? threads.find((item) => item.id === threadId) ?? null);
   const [missing, setMissing] = React.useState(false);
   const wanted = React.useRef(first?.id ?? threadId);
+  const listed = React.useRef(Boolean(thread));
+  // The list can be behind (who joined, for one), so the thread is read once on its own even when the list had it.
   React.useEffect(() => {
-    if (!wanted.current || thread) return;
+    if (!wanted.current) return;
     let stale = false;
-    getThread(spaceId, wanted.current, session).then((next) => { if (!stale) setThread(next); }).catch(() => { if (!stale) setMissing(true); });
+    getThread(spaceId, wanted.current, session).then((next) => { if (!stale) setThread(next); }).catch(() => { if (!stale) setMissing((now) => now || !listed.current); });
     return () => { stale = true; };
-  }, [spaceId, session, thread]);
+  }, [spaceId, session]);
   const group = useOldGroup(thread);
   const [initial] = React.useState(() => { const words = opening.get(bot.id); if (!fixedTitle && !threadId) opening.delete(bot.id); return !fixedTitle && !threadId ? words : undefined; });
   const made = React.useCallback(async (words: string) => {
@@ -90,6 +92,7 @@ function useOldGroup(thread: ThreadSummary | null): Group | undefined | "loading
   const ids = members?.length ? null : thread?.group_project_ids;
   const [group, setGroup] = React.useState<Group | undefined | "loading">(ids?.length ? "loading" : undefined);
   const idKey = ids?.join(",") ?? "";
+  const memberKey = members?.map((item) => item.bot_id).join(",") ?? "";
   React.useEffect(() => {
     if (!thread) return;
     if (members?.length) {
@@ -115,7 +118,7 @@ function useOldGroup(thread: ThreadSummary | null): Group | undefined | "loading
     }).catch(() => { if (!stale) setGroup(undefined); });
     return () => { stale = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one lookup per thread.
-  }, [thread?.id, idKey]);
+  }, [thread?.id, idKey, memberKey]);
   return group;
 }
 

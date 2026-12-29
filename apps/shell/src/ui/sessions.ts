@@ -59,7 +59,7 @@ export type View =
   | { kind: "missing" };
 
 /** Old addresses that moved into another session. */
-const MOVED: Record<string, string> = { agents: "bots", "agents/new": "hire", extensions: "discover", plugins: "discover", connectors: "apps", notifications: "activity", "shared-projects": "projects", "settings/billing": "plan", "projects/all": "bots", projects: "bots", "dashboard/assistant": "settings", threads: "sessions", apps: "apps", activity: "activity", hire: "hire" };
+const MOVED: Record<string, string> = { agents: "bots", "agents/new": "hire", extensions: "discover", plugins: "discover", connectors: "apps", notifications: "activity", "shared-projects": "projects", "settings/billing": "plan", "projects/all": "bots", projects: "bots", "dashboard/assistant": "channels", threads: "sessions", apps: "apps", activity: "activity", hire: "hire" };
 
 export function parseRoute(route: string): View {
   const parts = route.split("/").filter(Boolean).map(decodeURIComponent);

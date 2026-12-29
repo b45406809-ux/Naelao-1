@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { addPanel } from "../support/browser-ui";
 
-// D12.8.13: the website chat setup in a project's Channels tab. Saving is served by a fixture route; the spec
+// D12.8.13: the website chat setup in a project's Channels tab of its canvas. Saving is served by a fixture route; the spec
 // checks what the owner is asked for, what is sent, and the code they are told to paste.
 
 const SPACE_ID = "space-bot-e2e";
@@ -36,25 +37,14 @@ test("D12.8.13: website chat takes the site addresses and gives the code to past
     return route.fulfill({ json: { channel: "website", connected: true } });
   });
   await page.goto(`/p/${PRODUCT_SLUG}/projects/${project}/threads/${thread}`, { waitUntil: "domcontentloaded" });
-  // Phones and tablets get the phone layout, so follow whichever one is on screen.
-  const options = page.getByRole("button", { name: "Chat options" });
-  const addTab = page.getByRole("button", { name: /^Tabs ?: add one$/ });
-  await expect(options.or(addTab).first()).toBeVisible();
-  const compact = await options.isVisible();
-  if (compact) {
-    await options.click();
-    await page.getByRole("button", { name: /^Channels/ }).click();
-    await page.getByRole("button", { name: "Done", exact: true }).click();
-  } else {
-    await addTab.click();
-    await page.getByRole("dialog", { name: "Add a tab to the canvas" }).getByRole("button", { name: /^Channels/ }).click();
-  }
-
-  // A desktop shows the tab as its own canvas card; the phone layout shows it where the chat was.
-  const panel = page.getByRole("region", { name: compact ? "Chat" : "Channels" }).first();
-  // Website chat sits with the other channel connectors, behind "+ Connect".
-  await panel.getByRole("button", { name: "+ Connect" }).click();
-  await panel.getByLabel("Your website addresses, one per line").fill("https://www.example.com");
+  const panel = await addPanel(page, "Channels");
+  // A newly added panel sits small under the main one; "Open" brings it forward with everything on it.
+  const open = panel.getByRole("button", { name: "Open", exact: true });
+  const website = panel.getByRole("button", { name: /^Website chat / });
+  await expect(open.or(website).first()).toBeVisible();
+  if (await open.isVisible()) await open.click();
+  await website.click();
+  await panel.getByLabel(/Your website addresses/).fill("https://www.example.com");
   await panel.getByRole("button", { name: "Turn on website chat" }).click();
   await expect(panel.getByLabel("Website chat code")).toContainText('widget-id="wid_fixture"');
   await expect(panel.getByRole("button", { name: "Save addresses" })).toBeVisible();

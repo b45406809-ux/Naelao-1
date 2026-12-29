@@ -124,17 +124,18 @@ export function FileCard({ spaceId, session, artifactId, name, type }: Scope & {
 
 /** An app the bot needed and could not use yet. */
 export function ConnectCard({ spaceId, session, id, name, onContinue }: Scope & { id: string; name: string; onContinue?: (() => void) | undefined }) {
-  const { data: app, reload } = useLoad(() => getConnectorStatus(spaceId, session).then((all) => all.find((item) => item.id === id) ?? null), [spaceId, id]);
+  const { data: app } = useLoad(() => getConnectorStatus(spaceId, session).then((all) => all.find((item) => item.id === id) ?? null), [spaceId, id]);
   const [busy, setBusy] = React.useState(false);
   const [key, setKey] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
-  if (app?.connected && !app.needs_reconnect) return onContinue ? <div className="n-soft">{name} is connected.<Button size="small" tone="dark" className="n-push" onClick={onContinue}>Carry on</Button></div> : null;
+  const [saved, setSaved] = React.useState(false);
+  if (saved || (app?.connected && !app.needs_reconnect)) return onContinue ? <div className="n-soft"><span>{name} is connected.</span><Button size="small" tone="dark" className="n-push" onClick={onContinue}>Carry on</Button></div> : null;
   const run = async (work: () => Promise<void>) => { setBusy(true); setError(""); try { await work(); } catch (cause) { setError(plainError(cause)); } finally { setBusy(false); } };
   return (
     <div className="n-card"><strong>{app?.needs_reconnect ? "Reconnect" : "Connect"} {name}</strong><span className="n-grey">{app?.needs_reconnect ? "Its sign-in has expired." : "It is needed for what you just asked."}</span>
       {key !== null && <Field label="Key"><Input type="password" autoComplete="off" value={key} onChange={(event) => setKey(event.target.value)} /></Field>}
       <span className="n-card-end">{key === null ? <Button tone="dark" busy={busy} disabled={!app} onClick={() => void run(async () => { if ((await startConnectorConnect(spaceId, session, app!, window.location.href)).needsManualKey) setKey(""); })}>{app?.needs_reconnect ? "Reconnect" : "Connect"}</Button>
-        : <Button tone="dark" busy={busy} disabled={!key.trim()} onClick={() => void run(async () => { await submitManualConnectorKey(spaceId, session, id, key.trim()); setKey(null); await reload(); })}>Save</Button>}</span>
+        : <Button tone="dark" busy={busy} disabled={!key.trim()} onClick={() => void run(async () => { await submitManualConnectorKey(spaceId, session, id, key.trim()); setKey(null); setSaved(true); })}>Save</Button>}</span>
       {error && <Note tone="bad">{error}</Note>}
     </div>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { createConnectorAlias, deleteConnectorAlias, getConnectorAliases, getCustomAppsNeedingReconnect, getTenantCustomOAuthRedirectUri, startTenantCustomOAuth, type ConnectorAlias, type ConnectorInfo } from "@/lib/api";
+import { createConnectorAlias, deleteConnectorAlias, getConnectorAliases, getTenantCustomOAuthRedirectUri, startTenantCustomOAuth, type ConnectorAlias, type ConnectorInfo } from "@/lib/api";
 import { submitManualConnectorKey } from "@/lib/connectorActions";
 import { Button, Dialog, Failed, Field, Input, Loading, More, Note, Row, Rows, Segment, Select, useFeedback, useLoad } from "../../../kit";
 import { CopyText, errorText, Problem, useAct, useCall, words, type Where } from "../common";
@@ -9,14 +9,12 @@ import type { AccessBot } from "./Access";
 import { appId, fullAddress, isAppId, splitList } from "./apps";
 
 /** Apps that are not in the list: with a key, or a server of one's own. */
-export function OwnApps({ spaceId, session, connectors, bots, onChange }: Where & { connectors: ConnectorInfo[]; bots: AccessBot[]; onChange: () => Promise<void> }) {
+export function OwnApps({ spaceId, session, connectors, bots, again, onChange }: Where & { connectors: ConnectorInfo[]; bots: AccessBot[]; /** A server whose sign-in stopped working. */ again: string; onChange: () => Promise<void> }) {
   const byKey = connectors.filter((item) => item.status === "available" && !item.composio && !item.pipedream && !item.oauth);
   const [tab, setTab] = React.useState<"key" | "server">(byKey.length ? "key" : "server");
-  const { data: broken } = useLoad(() => getCustomAppsNeedingReconnect(spaceId, session), [spaceId, session]);
-  const [again, setAgain] = React.useState("");
+  React.useEffect(() => { if (again) setTab("server"); }, [again]);
   return (
     <>
-      {broken?.map((id) => <Note key={id} tone="warn"><span className="n-line">{words(id)} no longer accepts its sign-in.<Button size="small" tone="line" onClick={() => { setAgain(id); setTab("server"); }}>Sign in again</Button></span></Note>)}
       {byKey.length > 0 && <Segment label="How to connect it" value={tab} onChange={setTab} options={[{ value: "key", label: "Key" }, { value: "server", label: "Server" }]} />}
       <div style={{ maxWidth: 480 }}>{tab === "key" ? <KeyForm spaceId={spaceId} session={session} apps={byKey} onChange={onChange} /> : <ServerForm key={again} spaceId={spaceId} session={session} again={again} />}</div>
       <More title="Names for workflows"><Aliases spaceId={spaceId} session={session} connectors={connectors} bots={bots} /></More>

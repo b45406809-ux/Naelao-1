@@ -18,7 +18,8 @@ export const machineState = (machine: Pick<NamedTunnel, "status" | "heartbeatAt"
 export function screenGrant(machine: Pick<NamedTunnel, "ownerId" | "grants">, me: string, botId?: string): NamedMachineGrant | undefined {
   return machine.ownerId === me ? machine.grants.find((grant) => grant.actorId === me && grant.screen && (!botId || !grant.projectId || grant.projectId === botId)) : undefined;
 }
-export const forBot = (machine: Pick<NamedTunnel, "grants">, botId?: string) => !botId || machine.grants.some((grant) => !grant.projectId || grant.projectId === botId);
+/** A disconnected computer loses its grants; it stays listed so it can be seen and removed. */
+export const forBot = (machine: Pick<NamedTunnel, "grants"> & Partial<Pick<NamedTunnel, "status">>, botId?: string) => !botId || machine.status === "revoked" || machine.grants.some((grant) => !grant.projectId || grant.projectId === botId);
 
 /** The server's own name rule, reached from whatever the person typed ("Office laptop" becomes office-laptop). */
 export const machineName = (typed: string) => typed.trim().toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^[^a-z]+|-+$/g, "").slice(0, 63).replace(/-+$/, "");
