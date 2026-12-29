@@ -2,70 +2,44 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { signUp } from "@/lib/productAccount";
-import { AuthField, AuthFrame } from "@/components/live/AuthFrame";
+import { useProduct } from "@/lib/product-context";
+import { AuthLink, AuthPage, failure, PasswordField, productHref } from "@/ui/auth/AuthPage";
+import { Button, Field, Input, Note } from "@/ui/kit";
 
 export default function SignupPage() {
   const product = useProduct();
   const { setSession, isHydrated, isAuthenticated } = useProductAuth();
   const router = useRouter();
-  const [displayName, setDisplayName] = React.useState("");
+  const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
-  const [submitting, setSubmitting] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
     if (isHydrated && isAuthenticated) router.replace(`/p/${product.slug}`);
   }, [isHydrated, isAuthenticated, product.slug, router]);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
     setError(null);
-    setSubmitting(true);
+    setBusy(true);
     try {
-      const session = await signUp(product.space_id, email, password, displayName || undefined);
-      setSession(session);
+      setSession(await signUp(product.space_id, email, password, name || undefined));
       router.replace(`/p/${product.slug}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign up failed");
-    } finally {
-      setSubmitting(false);
-    }
+    } catch (cause) { setError(failure(cause, "Your account could not be made. Try again.")); } finally { setBusy(false); }
   }
 
   return (
-    <AuthFrame
-      title="Start your crew"
-      sub="Create your account, then hire your first bot."
-      foot={
-        <>
-          Already have an account? <Link href={`/p/${product.slug}/login`}>Sign in</Link>
-        </>
-      }
-    >
-      <form onSubmit={handleSubmit}>
-        <AuthField id="signup-name" label="Name (optional)" type="text" autoComplete="name" placeholder="Your name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-        <AuthField id="signup-email" label="Email" type="email" autoComplete="email" placeholder="you@business.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <AuthField
-          id="signup-password"
-          label="Password"
-          type="password"
-          autoComplete="new-password"
-          placeholder="At least 8 characters"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          minLength={8}
-          required
-        />
-        {error && <p className="lau-error" role="alert">{error}</p>}
-        <button type="submit" className="lau-btn" disabled={!isHydrated || submitting}>
-          {submitting ? "Creating account…" : "Create account"}
-        </button>
+    <AuthPage title="Hire your first bot" lead="Make an account. It takes a minute." foot={<>Have an account? <AuthLink href={productHref(product.slug, "login")}>Sign in</AuthLink></>}>
+      <form className="n-stack" onSubmit={(event) => void submit(event)}>
+        <Field label="Name (optional)"><Input id="signup-name" autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} /></Field>
+        <Field label="Email"><Input id="signup-email" type="email" autoComplete="email" placeholder="you@business.com" value={email} onChange={(event) => setEmail(event.target.value)} required /></Field>
+        <PasswordField label="Password" id="signup-password" autoComplete="new-password" placeholder="At least 8 characters" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required />
+        {error && <Note tone="bad">{error}</Note>}
+        <Button type="submit" tone="dark" size="big" busy={busy} disabled={!isHydrated}>Create account</Button>
       </form>
-    </AuthFrame>
-  );
+    </AuthPage>);
 }

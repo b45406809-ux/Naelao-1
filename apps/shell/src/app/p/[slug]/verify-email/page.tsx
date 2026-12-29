@@ -1,228 +1,92 @@
 "use client";
 
-
-// This page lets a new user verify account ownership before signing in. It is reachable two ways:
-// (1) the emailed link carries #token= (a URL fragment, so it is not sent in HTTP requests) and
-// this page removes it from browser history before verifying;
-// (2) either from the shell's "Verify now" banner or a stale/manually-typed token, a paste-in
-// form covers the case where no link was ever sent. Deliberately NOT gated behind
-// isAuthenticated — a person may open the emailed link on a different device/browser than the
-// one they signed up on, and /end-users/verify-email itself is a public, token-based endpoint.
+// Confirms an email address. Open without signing in: the link may be opened on another device than the
+// one the account was made on.
 
 import * as React from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import Link from "next/link";
-import { AuthField, AuthFrame } from "@/components/live/AuthFrame";
-import { useProduct } from "@/lib/product-context";
-import { useProductAuth, useSessionCredentials } from "@/lib/auth-provider";
-import { verifyEmail, resendVerification } from "@/lib/productAccount";
+import { useRouter } from "next/navigation";
 import { getMe } from "@/lib/api";
-
-type Status = "checking-token" | "idle" | "verifying" | "verified" | "error";
+import { useProductAuth, useSessionCredentials } from "@/lib/auth-provider";
+import { resendVerification, verifyEmail } from "@/lib/productAccount";
+import { useProduct } from "@/lib/product-context";
+import { AuthButtonLink, AuthLink, AuthPage, failure, productHref } from "@/ui/auth/AuthPage";
+import { Button, Field, Input, More, Note, Ring } from "@/ui/kit";
 
 export default function VerifyEmailPage() {
   const product = useProduct();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const { isHydrated, isAuthenticated } = useProductAuth();
-  const [urlToken, setUrlToken] = React.useState<string | null>(null);
-  const [status, setStatus] = React.useState<Status>("idle");
-  const [message, setMessage] = React.useState<string | null>(null);
-  const [manualToken, setManualToken] = React.useState("");
-  const [resendEmail, setResendEmail] = React.useState("");
+  const session = useSessionCredentials();
+  const [status, setStatus] = React.useState<"idle" | "checking" | "done">("idle");
+  const [error, setError] = React.useState<string | null>(null);
+  const [linkToken, setLinkToken] = React.useState<string | null | undefined>(undefined);
+  const [typedToken, setTypedToken] = React.useState("");
+  const [email, setEmail] = React.useState("");
   const [knownEmail, setKnownEmail] = React.useState<string | null>(null);
-  const [resendSent, setResendSent] = React.useState(false);
+  const [sent, setSent] = React.useState(false);
+  const signedIn = isHydrated && isAuthenticated;
 
-  const creds = useSessionCredentials();
-
-  React.useEffect(() => {
-    const url = new URL(window.location.href);
-    const fragmentToken = new URLSearchParams(url.hash.slice(1)).get("token");
-    const token = url.searchParams.get("token") ?? fragmentToken;
-    if (!token) return;
-    setStatus("checking-token");
-    // Remove legacy query tokens as well as new fragment tokens before making the verification
-    // request. New email links use fragments so proxies and request logs never receive the token.
-    url.searchParams.delete("token");
-    url.hash = "";
-    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
-    setUrlToken(token);
-  }, [searchParams]);
-
-  // If already signed in, pre-fill the resend email from the account's own profile — no need to
-  // ask a signed-in user to retype the address they already gave at signup.
-  React.useEffect(() => {
-    if (!creds) return;
-    getMe(product.space_id, creds).then((me) => {
-      if (me.email) setKnownEmail(me.email);
-    }).catch(() => {});
-  }, [creds, product.space_id]);
-
-  // Live-reported bug: landing here (from the layout banner's "Verify now" button, or a stale
-  // bookmark — anything without ?token=) showed a passive "check your email" message with a
-  // SEPARATE "Resend" button below it — someone who never noticed the original signup email (or
-  // whose mail client buried a bare token string with no clickable link, before
-  // PRODUCT_SHELL_URL was actually configured — see that var's own comment) had to realize a
-  // second explicit click was needed, which several real users didn't. Landing here with a known
-  // account and no token IS the request for a fresh email — fire it once automatically rather
-  // than making that a second, easy-to-miss step. Guarded so this can't double-fire on React 18
-  // StrictMode's dev-mode double-invoke (the same pattern this codebase already uses for "don't
-  // bill/send twice" effects).
-  const autoResendFiredRef = React.useRef(false);
-  React.useEffect(() => {
-    if (urlToken || !knownEmail || autoResendFiredRef.current) return;
-    autoResendFiredRef.current = true;
-    resendVerification(product.space_id, knownEmail).catch(() => {}).finally(() => setResendSent(true));
-  }, [urlToken, knownEmail, product.space_id]);
-
-  const runVerify = React.useCallback(async (token: string) => {
-    setStatus("verifying");
-    setMessage(null);
-    try {
-      await verifyEmail(product.space_id, token);
-      setStatus("verified");
-    } catch (err) {
-      setStatus("error");
-      setMessage(err instanceof Error ? err.message : "This verification link is invalid or has expired");
-    }
+  const verify = React.useCallback(async (token: string) => {
+    setStatus("checking");
+    setError(null);
+    try { await verifyEmail(product.space_id, token); setStatus("done"); }
+    catch (cause) { setStatus("idle"); setError(failure(cause, "This link is invalid or has expired.")); }
   }, [product.space_id]);
 
   React.useEffect(() => {
-    if (urlToken) runVerify(urlToken);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [urlToken]);
+    const read = () => {
+      const url = new URL(window.location.href);
+      const token = url.searchParams.get("token") ?? new URLSearchParams(url.hash.slice(1)).get("token");
+      setLinkToken((now) => token ?? now ?? null);
+      if (!token) return;
+      // The token leaves the address bar and history before it is used.
+      url.searchParams.delete("token");
+      url.hash = "";
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
+    };
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+  React.useEffect(() => { if (linkToken) void verify(linkToken); }, [linkToken, verify]);
 
-  async function handleManualSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!manualToken.trim()) return;
-    await runVerify(manualToken.trim());
-  }
+  React.useEffect(() => {
+    if (session) getMe(product.space_id, session).then((me) => { if (me.email) setKnownEmail(me.email); }).catch(() => {});
+  }, [session, product.space_id]);
 
-  async function handleResend(e: React.FormEvent) {
-    e.preventDefault();
-    const target = knownEmail ?? resendEmail;
-    if (!target) return;
-    setResendSent(false);
-    try {
-      await resendVerification(product.space_id, target);
-    } catch {
-      // The endpoint never reveals whether the send actually succeeded (constant response by
-      // design) — show the same confirmation regardless, matching that contract.
-    } finally {
-      setResendSent(true);
-    }
-  }
+  // The answer never says whether an email went out, so neither does this page.
+  const resend = React.useCallback(async (address: string) => {
+    setSent(false);
+    await resendVerification(product.space_id, address).catch(() => {});
+    setSent(true);
+  }, [product.space_id]);
+  // Coming here signed in and without a link is asking for one. Once only: React may run an effect twice.
+  const asked = React.useRef(false);
+  React.useEffect(() => {
+    if (linkToken !== null || !knownEmail || asked.current) return;
+    asked.current = true;
+    void resend(knownEmail);
+  }, [linkToken, knownEmail, resend]);
 
-  const formProps = {
-    manualToken,
-    setManualToken,
-    onManualSubmit: handleManualSubmit,
-    knownEmail,
-    resendEmail,
-    setResendEmail,
-    onResend: handleResend,
-    resendSent,
-  };
-
+  if (status === "done") return (
+    <AuthPage title="Email confirmed" lead={<span role="status">Your free credits are in.</span>}>
+      {signedIn ? <Button tone="dark" size="big" onClick={() => router.replace(`/p/${product.slug}`)}>Continue to Naelao</Button> : <AuthButtonLink href={productHref(product.slug, "login")}>Sign in</AuthButtonLink>}
+    </AuthPage>);
+  if (status === "checking") return <AuthPage title="Confirming your email"><p role="status" className="n-line"><Ring state="running" />One moment</p></AuthPage>;
   return (
-    <AuthFrame
-      title="Verify your email"
-      sub={
-        status === "idle"
-          ? knownEmail
-            ? `We sent a verification link to ${knownEmail}. Click it, or paste the token below.`
-            : "Check your email for a verification link, or paste the token below."
-          : undefined
-      }
-      foot={
-        isHydrated && isAuthenticated && status !== "verified" ? (
-          <Link href={`/p/${product.slug}`} className="lau-link">
-            Skip for now
-          </Link>
-        ) : undefined
-      }
-    >
-      {(status === "checking-token" || status === "verifying") && (
-        <p role="status" className="lau-note">Verifying…</p>
-      )}
-
-      {status === "verified" && (
-        <div className="lau-accepted">
-          <p role="status" className="lau-ok">
-            Your email is verified. Your free starting credits are now available.
-          </p>
-          {isHydrated && isAuthenticated ? (
-            <button type="button" className="lau-btn" onClick={() => router.replace(`/p/${product.slug}`)}>
-              Continue to {product.product_name}
-            </button>
-          ) : (
-            <Link href={`/p/${product.slug}/login`} className="lau-link">
-              Sign in to continue →
-            </Link>
-          )}
-        </div>
-      )}
-
-      {status === "error" && (
-        <>
-          <p role="alert" className="lau-error">{message}</p>
-          <ManualAndResendForms {...formProps} />
-        </>
-      )}
-
-      {status === "idle" && <ManualAndResendForms {...formProps} />}
-    </AuthFrame>
-  );
-}
-
-function ManualAndResendForms(props: {
-  manualToken: string;
-  setManualToken: (v: string) => void;
-  onManualSubmit: (e: React.FormEvent) => void;
-  knownEmail: string | null;
-  resendEmail: string;
-  setResendEmail: (v: string) => void;
-  onResend: (e: React.FormEvent) => void;
-  resendSent: boolean;
-}) {
-  return (
-    <>
-      <form onSubmit={props.onManualSubmit}>
-        <AuthField
-          id="verify-email-token"
-          label="Verification token"
-          type="text"
-          placeholder="Paste verification token"
-          value={props.manualToken}
-          onChange={(e) => props.setManualToken(e.target.value)}
-        />
-        <button type="submit" className="lau-btn" disabled={!props.manualToken.trim()}>
-          Verify
-        </button>
+    <AuthPage title="Confirm your email" lead={`Open the link we sent${knownEmail ? ` to ${knownEmail}` : " to your email"}. Your free credits arrive when you do.`}
+      foot={signedIn ? <AuthLink href={productHref(product.slug)}>Skip for now</AuthLink> : <AuthLink href={productHref(product.slug, "login")}>Back to sign in</AuthLink>}>
+      {error && <Note tone="bad">{error}</Note>}
+      <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void resend(knownEmail ?? email); }}>
+        {!knownEmail && <Field label="Email"><Input id="verify-email-address" type="email" autoComplete="email" placeholder="you@business.com" required value={email} onChange={(event) => setEmail(event.target.value)} /></Field>}
+        <Button type="submit" tone="line" size="big">Resend verification email</Button>
+        {sent && <p role="status" className="n-lead">If that account exists and isn&apos;t yet verified, a new link is on its way.</p>}
       </form>
-
-      <div className="lau-or">or</div>
-
-      <form onSubmit={props.onResend}>
-        {!props.knownEmail && (
-          <AuthField
-            id="verify-email-address"
-            label="Email"
-            type="email"
-            placeholder="Your email"
-            value={props.resendEmail}
-            onChange={(e) => props.setResendEmail(e.target.value)}
-          />
-        )}
-        <button type="submit" className="lau-btn lau-btn-ghost" disabled={!props.knownEmail && !props.resendEmail}>
-          Resend verification email
-        </button>
-        {props.resendSent && (
-          <p role="status" className="lau-note">
-            If that account exists and isn&apos;t yet verified, a new link is on its way.
-          </p>
-        )}
-      </form>
-    </>
-  );
+      <More title="Paste a code instead">
+        <form className="n-stack" onSubmit={(event) => { event.preventDefault(); if (typedToken.trim()) void verify(typedToken.trim()); }}>
+          <Field label="Code from the email"><Input id="verify-email-token" autoComplete="one-time-code" value={typedToken} onChange={(event) => setTypedToken(event.target.value)} /></Field>
+          <Button type="submit" tone="dark" size="big" disabled={!typedToken.trim()}>Confirm</Button>
+        </form>
+      </More>
+    </AuthPage>);
 }

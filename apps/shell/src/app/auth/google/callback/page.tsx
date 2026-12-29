@@ -1,11 +1,11 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { completeGoogleSignIn } from "@/lib/productAccount";
-import "@/app/live-auth.css";
+import { AuthLink, AuthPage, failure } from "@/ui/auth/AuthPage";
+import { Note, Ring } from "@/ui/kit";
 
-/** The one redirect address registered with Google; the product to return to is remembered in this tab. */
+/** The one return address Google knows; which product to go back to is remembered in this tab. */
 export default function GoogleCallbackPage() {
   const [error, setError] = React.useState<string | null>(null);
   const started = React.useRef(false);
@@ -14,30 +14,18 @@ export default function GoogleCallbackPage() {
     if (started.current) return;
     started.current = true;
     const params = new URLSearchParams(window.location.search);
-    const code = params.get("code");
-    const state = params.get("state");
-    // The one-time code should not stay in the address bar or history.
+    const code = params.get("code"), state = params.get("state");
+    // The one-time code must not stay in the address bar or history.
     window.history.replaceState(window.history.state, "", window.location.pathname);
-    if (!code || !state) {
-      setError("Google sign-in was cancelled.");
-      return;
-    }
+    if (!code || !state) { setError("Google sign-in was cancelled."); return; }
     completeGoogleSignIn(code, state)
-      // A full load, so the product reads the new session from storage.
+      // A full load, so the app reads the new session from storage.
       .then((slug) => window.location.replace(`/p/${encodeURIComponent(slug)}`))
-      .catch((err) => setError(err instanceof Error ? err.message : "Google sign-in failed"));
+      .catch((cause) => setError(failure(cause, "Google sign-in did not work.")));
   }, []);
 
-  // No product is known on this address, so the product sign-in frame cannot be used here.
   return (
-    <main className="lau">
-      <div className="lau-main">
-        <div className="lau-form">
-          <h1>Signing you in</h1>
-          {error ? <p className="lau-error" role="alert">{error}</p> : <p className="lau-sub" role="status">Finishing your Google sign-in…</p>}
-          <div className="lau-foot"><Link href="/">Back to the start</Link></div>
-        </div>
-      </div>
-    </main>
-  );
+    <AuthPage title={error ? "You're not signed in" : "Signing you in"} foot={<AuthLink href="/">Back to the start</AuthLink>}>
+      {error ? <Note tone="bad">{error}</Note> : <p role="status" className="n-line"><Ring state="running" />Finishing with Google</p>}
+    </AuthPage>);
 }
