@@ -16,7 +16,16 @@ after filing, inside the worker's inline wait, and the worker filed its next req
 (3) the remaining W6 gaps: D11.8.14 (84% vs 90%), D12.8.7/8, D13.8.7 default.
 Since then (2026-12-30): D13.8.7, D13.8.3 and D13.8.5 are done. Ruling: the call's speech detector holds speech at floor × 1.8 once started — the spec's F1 ≥0.9 at 10 dB needs it — noisy calls may end a turn slightly later if wrong.
 
-W6 items still partial, and what unblocks each (2026-12-30):
+**W6 checkpoint 2026-12-30 evening (owner: "If anything needs me skip for now and complete the others").** Closed
+today: D11.8.2, D11.8.9, D11.8.15, D12.8.5, D12.8.7, D12.8.8, D13.8.9. Website chat now streams replies, fills a phone
+screen and has a browser check (D12.8.11). Pushed: dcfde5797. Left, all needing the owner or parked by them:
+D12.8.10 (accept that B9 is met without sharding), D12.8.11 (tick the bot check on a real site), D12.8.14 (check 10% of
+B8), D12.8.9 and D13.8.8 (live phone number; phone parked), D12.8.2 (the SMS route is phone work, parked), D11.8.12
+(a real connected app for the 100-call run), D12b.8.7 (B13 needs seed inboxes; the Enron chains were not fetched),
+D12b.8.5 (ruled: direct mail path kept), D16.8.9 (B19 costs about $1; B18 time per command still over target).
+
+Earlier notes on the same items:
+
 - `Ruling: the live call's access check runs alongside speech synthesis, not before it — the provider call is still checked at billing admission and nothing is heard until the check passes — cost if wrong: a revocation during that half second is noticed one sentence later.`
 - `Blocked: D13.8.8, D12.8.7/8/9 live phone, SMS and WhatsApp checks and template send — resume when a calling provider and a test number exist (parked by the owner).`
 - `Blocked: D12b.8.7 B13 (sends real email) — resume on the owner's approval.`
