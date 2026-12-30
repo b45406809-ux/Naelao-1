@@ -19,4 +19,11 @@ describe("explicit vision turns", () => {
     expect(preparePerception([see, { name: "Read", ok: true, params: {}, output: "text" }]).imageUrl).toBeUndefined();
     expect(preparePerception([{ ...see, ok: false }]).imageUrl).toBeUndefined();
   });
+  it("shows the model a connected computer's screen, however the bot asked for it", () => {
+    for (const last of [{ name: "environment.screen", params: {} }, { name: "Bash", params: { commands: "naelao op environment.screen --params '{\"machine_id\":\"m\"}'" } }]) {
+      const state = preparePerception([{ ...last, ok: true, output: image }]);
+      expect(state.imageUrl).toBe("data:image/png;base64,aGVsbG8=");
+      expect(JSON.stringify(state.steps)).not.toContain("aGVsbG8=");
+    }
+  });
 });
