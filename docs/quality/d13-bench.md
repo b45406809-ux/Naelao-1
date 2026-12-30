@@ -106,3 +106,10 @@ Changed: one access check per step runs alongside the others and the speech requ
 billing settles. Models kept: on 6 utterances each from Multilingual LibriSpeech, `qwen3-asr-0.6b` made more errors
 than Whisper (French 8.5% vs 3.0%, Spanish 3.6% vs 2.2%, German 19.5% vs 11.2%, Italian 17.7% vs 12.2%).
 
+### B14 after the waits were removed (2026-12-30, `216b4ec12`, staging)
+
+4 calls of 5 short turns, 20 of 20 answered. **p50 4.5 s (was 7.5), p95 7.4 s (was 11.0).** Stage medians: speech
+first audio 0.75 s (was 2.3), recognition 1.5 s (was 2.3), planner first text 1.3 s, plus 0.65 s end-of-turn silence.
+The 1.2 s target is still missed. Next levers: recognition that starts while the caller speaks, and a faster first
+reply from the planner. Key balance change about $0.04.
+

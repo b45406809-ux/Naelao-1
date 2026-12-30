@@ -354,3 +354,4 @@
 {"type": "settlement", "id": "w6-b14-short-questions-2026-12-29", "date": "2026-12-29T23:30:00Z", "actual_usd": 0.04, "note": "B14, 20 short spoken turns on staging on Naelao's key (key balance change, about)"}
 {"type": "settlement", "id": "w6-b2-synonyms-2026-12-30", "date": "2026-12-30T01:00:00Z", "actual_usd": 0.074, "note": "B2 tool selection rerun, DeepSeek V4.1 Flash 1214 (bench-reported cost)"}
 {"type": "settlement", "id": "w6-speech-latency-and-languages-2026-12-30", "date": "2026-12-30T06:30:00Z", "actual_usd": 0.03, "note": "speech model latency and multilingual recognition check, direct OpenRouter (estimate)"}
+{"type": "settlement", "id": "w6-b14-after-fix-2026-12-30", "date": "2026-12-30T07:00:00Z", "actual_usd": 0.04, "note": "B14, 20 short spoken turns on staging after the wait fix (estimate)"}

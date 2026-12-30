@@ -17,12 +17,14 @@ after filing, inside the worker's inline wait, and the worker filed its next req
 Since then (2026-12-30): D13.8.7, D13.8.3 and D13.8.5 are done. Ruling: the call's speech detector holds speech at floor × 1.8 once started — the spec's F1 ≥0.9 at 10 dB needs it — noisy calls may end a turn slightly later if wrong.
 
 W6 items still partial, and what unblocks each (2026-12-30):
-- `Blocked: D13.8.9 B14 latency (p50 7.5 s, target 1.2 s) — resume when the owner picks a streaming voice provider or re-rules the target.`
+- `Blocked: D13.8.9 B14 latency (p50 4.5 s after 216b4ec12, target 1.2 s) — resume when the owner picks a streaming recognition provider or re-rules the target.`
+- `Ruling: the live call's access check runs alongside speech synthesis, not before it — the provider call is still checked at billing admission and nothing is heard until the check passes — cost if wrong: a revocation during that half second is noticed one sentence later.`
 - `Blocked: D13.8.8, D12.8.7/8/9 live phone, SMS and WhatsApp checks and template send — resume when a calling provider and a test number exist (parked by the owner).`
 - `Blocked: D12b.8.7 B13 (sends real email) — resume on the owner's approval.`
 - `Blocked: D11.8.12 100-call staging run, D16.8.9 B18/B19 — resume when the owner sets a spend budget for them.`
 - `Blocked: D11.8.15 bot finishing a task after a real connect; D11.8.9 — resume after the owner's Gmail retry.`
 - `Blocked: D12.8.14 B8 spot check — resume after the owner checks 10%.`
+- `Blocked: D16.8.9 B18 — 1,000 tunnel commands need a way to send them without a bot turn each — resume when the product can dispatch a job to a connected computer.`
 - Open, lower value: D11.8.14 (88% vs 90%, needs a meaning-based ranker), D12.8.2 router ack p95 597 ms vs 500,
   D11.8.2 staging approval check (no default bot holds `mcp.register`).
 - `Ruling: D12b.8.5 bot mail tools keep calling the email path directly — only one backend is left since AgentMail
