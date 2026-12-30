@@ -1,6 +1,13 @@
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 
+**Shell UI replaced, 2026-12-30** (owner: "Ok let's merge the new ui"). The old screens in `apps/shell` are deleted.
+Every screen now lives in `apps/shell/src/ui` (the roster sidebar design; everything is a session: chat plus canvas
+tabs). Add any new owner-facing control there, not under `src/components` or the old `(shell)` pages. If a merge
+reports an old screen "deleted in HEAD", keep it deleted and port the change. CI and all four browser-plan projects
+passed on 3e1cd56. Open gaps: first-load JS is about 315 KB against the 200 KB budget; some actions have no server
+API yet (credit packs, invoices, renaming or deleting a Space).
+
 **Bot loop, 2026-12-29** (owner request, separate from W6; df669f053 and the commit after it). The bot now sees its
 current and next plan step and how full its context is on every turn, and saves its state before older tool output is
 cleared (master spec D06.M2.6). Also fixed: a paused run lost a plan made through the shell command, because only
