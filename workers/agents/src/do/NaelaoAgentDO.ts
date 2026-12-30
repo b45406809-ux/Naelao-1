@@ -8995,6 +8995,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // Per-bot app permissions (Connected apps → Who can touch what): this bot's grants, business
     // rows plus the acting member's own personal rows. Best-effort here; mcp-hub re-checks live.
     engineEnv.botAppGrants = await loadBotAppGrantsForRun(this.env.PLATFORM_DB, { tenantId, spaceId, projectId, userId });
+    engineEnv.connectedApps = !this.env.PLATFORM_DB ? [] : await this.env.PLATFORM_DB.prepare("SELECT name FROM mcp_servers WHERE space_id = ? AND tenant_id = ? AND enabled = 1 ORDER BY name LIMIT 30")
+      .bind(spaceId, tenantId).all<{ name: string }>().then((rows) => (rows.results ?? []).map((row) => row.name)).catch(() => []);
     // F14: project daily spend cap was only enforced in the channel-heartbeat drain path
     // (handleChannelHeartbeat) — a direct /script/run call with the same projectId bypassed it
     // entirely. Apply the identical cap-then-execution-ceiling gate here.

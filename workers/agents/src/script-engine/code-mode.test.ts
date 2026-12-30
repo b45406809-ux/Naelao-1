@@ -92,3 +92,18 @@ describe("scoped code composition", () => {
     expect(() => VirtualCliDispatcher.synthesizedCapabilities('// @naelao-capabilities: []\n// @naelao-capabilities: []')).toThrow("invalid_command_capabilities");
   });
 });
+
+describe("tool search and connected apps", () => {
+  it("names the connected apps and puts the app connector first when the search names one", async () => {
+    const env: ScriptEngineEnv = { tenantId: "t", spaceId: "s", agentId: "a", platformSecret: "secret", scriptsBucket: {} as R2Bucket,
+      connectedApps: ["custom-oauth:orders"] };
+    const surface = new ScriptToolSurface(env, ["r2-workspace", "code-exec", "mcp-connector"]);
+    const found = (await surface.run("tools.search", { query: "orders latest order code file" })).output as { connected_apps?: string[]; results: Array<{ script: string }> };
+    expect(found.connected_apps).toEqual(["custom-oauth:orders"]);
+    expect(found.results[0]!.script).toBe("mcp-connector");
+    // Read the ranking itself: a long result is spilled to storage, which this fake environment does not have.
+    const other = (surface as unknown as { searchOperations(query: string): { results: Array<{ script: string }> } }).searchOperations("read a file");
+    expect(other.results[0]!.script).not.toBe("mcp-connector");
+  });
+});
+

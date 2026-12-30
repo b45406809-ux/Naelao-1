@@ -8249,11 +8249,18 @@ app.get("/connectors/custom-oauth/:connectorId/oauth/callback", async (c) => {
     const headers = { "x-naelao-tenant-id": ticket.tenantId, "x-naelao-internal-token": internalToken };
     const listed = await c.env.MCP_HUB.fetch(await upgradeInternalRequest(new Request(base, { headers }), c.env.PLATFORM_SECRET));
     if (!listed.ok) return fail("mcp_registry_unavailable");
-    const rows = await listed.json<{ data?: Array<{ id: string; name: string }> }>();
+    const rows = await listed.json<{ data?: Array<{ id: string; name: string; url?: string }> }>();
     const name = `custom-oauth:${id}`;
     const existing = rows.data?.find((row) => row.name === name);
-    const body = JSON.stringify({ name, url: config.mcp_url, auth_type: "oauth2", auth_secret_name: tokenName });
-    const response = await c.env.MCP_HUB.fetch(await upgradeInternalRequest(new Request(`${base}${existing ? `/${encodeURIComponent(existing.id)}` : ""}`, { method: existing ? "PATCH" : "POST", headers: { ...headers, "content-type": "application/json", "x-naelao-user-id": ticket.userId }, body }), c.env.PLATFORM_SECRET));
+    const hub = async (path: string, method: string, body?: Record<string, unknown>) => c.env.MCP_HUB!.fetch(await upgradeInternalRequest(new Request(`${base}${path}`,
+      { method, headers: { ...headers, "content-type": "application/json", "x-naelao-user-id": ticket.userId }, ...(body ? { body: JSON.stringify(body) } : {}) }), c.env.PLATFORM_SECRET));
+    // Signing in again keeps the registration: the hub's update only turns a server on. A new app address is a new registration.
+    let response: Response;
+    if (existing && existing.url === config.mcp_url) response = await hub(`/${encodeURIComponent(existing.id)}`, "PATCH", { enabled: true });
+    else {
+      if (existing && !(await hub(`/${encodeURIComponent(existing.id)}`, "DELETE")).ok) return fail("mcp_registration_failed");
+      response = await hub("", "POST", { name, url: config.mcp_url, auth_type: "oauth2", auth_secret_name: tokenName });
+    }
     if (!response.ok) return fail("mcp_registration_failed");
     await setReauth(c.env.AGENT_CACHE, ticket.tenantId, ticket.spaceId, name, false);
     const success = new URL(ticket.returnUrl); success.searchParams.set(`${id}_connected`, "1");

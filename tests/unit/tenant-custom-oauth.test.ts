@@ -110,6 +110,27 @@ async function request(
 }
 
 describe("tenant-owned custom OAuth", () => {
+  it("signing in again turns the registered app on instead of registering it twice", async () => {
+    const env = makeEnv();
+    const sent: Array<{ method: string; body: string }> = [];
+    env.__test.servers.push({ id: "srv-1", name: "custom-oauth:port_edi", url: "https://mcp.example/mcp" });
+    const hub = env.MCP_HUB!;
+    env.MCP_HUB = { fetch: async (incoming: Request) => {
+      if (incoming.method !== "GET") sent.push({ method: incoming.method, body: await incoming.clone().text() });
+      return incoming.method === "PATCH" ? Response.json({ id: "srv-1", enabled: true }) : hub.fetch(incoming);
+    } } as unknown as Fetcher;
+    globalThis.fetch = (async (input: RequestInfo | URL) => String(input).startsWith("https://cloudflare-dns.com/")
+      ? Response.json({ Status: 0, Answer: String(input).includes("type=AAAA") ? [] : [{ data: "1.1.1.1" }] })
+      : Response.json({ access_token: "a", refresh_token: "r", expires_in: 3600 })) as typeof fetch;
+    const started = await request(env, "/connectors/custom-oauth/port_edi/oauth/start", { space_id: "space-a", return_url: "https://app.naelao.com/connectors",
+      client_id: "c", client_secret: "s", display_name: "Port", mcp_url: "https://mcp.example/mcp", authorization_url: "https://identity.example/authorize",
+      token_url: "https://identity.example/oauth/token", scopes: [] });
+    const state = new URL((await started.json<{ authorize_url: string }>()).authorize_url).searchParams.get("state");
+    const back = await app.fetch(new Request(`https://agents.naelao.com/connectors/custom-oauth/port_edi/oauth/callback?code=x&state=${state}`), env as never);
+    expect(back.headers.get("location")).toContain("port_edi_connected=1");
+    expect(sent).toEqual([{ method: "PATCH", body: JSON.stringify({ enabled: true }) }]);
+  });
+
   it("refuses a plain member and a product user with no admin role in the Space", async () => {
     for (const role of ["member", "product_end_user"]) {
       const env = makeEnv();

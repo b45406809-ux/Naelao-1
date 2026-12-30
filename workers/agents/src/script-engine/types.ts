@@ -1346,6 +1346,8 @@ export interface ScriptEngineEnv {
   /** Per-bot app permissions (bot_app_grants) applying to this run's bot: business rows plus the
    *  acting member's own personal rows. Loaded once at run start; the MCP hub re-checks live. */
   botAppGrants?: ReadonlyArray<{ app_key: string; project_id: string; owner_user_id: string; level: string }>;
+  /** Names of the Space's connected apps, so a tool search can point to them. */
+  connectedApps?: string[];
   /** One-use capability installed by the loop after the approval flow approved one asks_first
    *  connector call; consumed by the matching mcp.call. */
   consumeAppGrantApproval?: (operation: string, params: Readonly<Record<string, unknown>>) => boolean;

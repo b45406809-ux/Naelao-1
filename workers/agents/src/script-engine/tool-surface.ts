@@ -42,6 +42,7 @@ import { appToolHint, appToolOperation, splitUiBlocks } from "@naelao/agent-sdk"
 import { isToolAllowedForRole } from "./agent-firewall.js";
 import { isPlannerOperationAllowed, type AssistantInteractionRole, type PlannerScope } from "./agent-topology.js";
 import { WORKER_ROSTER, type RosterWorker } from "./worker-roster.js";
+import { isAppOfferedToBot } from "../connectors/bot-app-grants.js";
 
 const GROUP_MEMBER_READ_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
   "Read", "Glob", "Grep", "search", "fetch_page", "extract_content", "ui.render",
@@ -733,15 +734,20 @@ export class ScriptToolSurface {
    * too, the first 8 operations overall — a search must always give the model somewhere to go
    * next rather than a dead end.
    */
-  private searchOperations(query: string): { query: string; results: Array<{ name: string; script: string; description: string; param_hint?: string }>; helper_operations?: Array<{ name: string; helper: string; description: string }> } {
+  private searchOperations(query: string): { query: string; results: Array<{ name: string; script: string; description: string; param_hint?: string }>; connected_apps?: string[]; helper_operations?: Array<{ name: string; helper: string; description: string }> } {
     const tokenize = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/i).filter(Boolean);
     const wanted = tokenize(query);
+    // A connected app is used through the MCP connector, whose description shares few words with a request that names
+    // the app; without this, generic tools outrank it and the planner reports that no such app exists (D11.8.15).
+    const apps = (this.env.connectedApps ?? []).filter((app) => isAppOfferedToBot(this.env, app));
+    const namesApp = apps.some((app) => tokenize(app).some((token) => !["custom", "oauth"].includes(token) && wanted.includes(token)));
+    const boost = (script: string) => namesApp && script === "mcp-connector" ? 100 : 0;
     const scored: Array<{ name: string; script: string; description: string; paramHint?: string; hits: number }> = [];
     for (const [opName, { prebuilt }] of this.ops) {
       if (!this.isPlannerVisible(opName)) continue;
       const hint = prebuilt.paramHints?.[opName];
       const haystack = new Set(tokenize(`${opName} ${prebuilt.name} ${prebuilt.description} ${hint ?? ""}`));
-      const hits = wanted.length === 0 ? 0 : wanted.filter((w) => haystack.has(w)).length;
+      const hits = (wanted.length === 0 ? 0 : wanted.filter((w) => haystack.has(w)).length) + boost(prebuilt.name);
       scored.push({ name: opName, script: prebuilt.name, description: this.operationDescription(opName, prebuilt.description),
         ...(this.operationHint(opName, hint) ? { paramHint: this.operationHint(opName, hint)! } : {}), hits });
     }
@@ -757,7 +763,7 @@ export class ScriptToolSurface {
         const haystack = new Set(tokenize(`${opName} ${prebuilt.name} ${prebuilt.description} ${prebuilt.paramHints?.[opName] ?? ""}`));
         const nameTokens = new Set(tokenize(opName));
         // Every operation of one script shares its description, so a word in the name counts twice.
-        const hits = wanted.filter((w) => haystack.has(w)).length + wanted.filter((w) => nameTokens.has(w)).length;
+        const hits = wanted.filter((w) => haystack.has(w)).length + wanted.filter((w) => nameTokens.has(w)).length + boost(prebuilt.name);
         if (hits > 0) helperOps.push({ name: opName, helper: helper.id, description: `Delegate to the ${helper.title} helper. ${this.operationDescription(opName, prebuilt.description)}`.slice(0, 240), hits });
       }
       helperOps.sort((a, b) => b.hits - a.hits || a.name.localeCompare(b.name));
@@ -765,6 +771,7 @@ export class ScriptToolSurface {
     return {
       ...(helperOps.length > 0 ? { helper_operations: helperOps.slice(0, 5).map(({ hits: _hits, ...rest }) => rest) } : {}),
       query,
+      ...(apps.length > 0 ? { connected_apps: apps.slice(0, 30) } : {}),
       results: top.map(({ name, script, description, paramHint }) => ({
         name,
         script,
