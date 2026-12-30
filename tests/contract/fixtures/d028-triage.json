@@ -3,16 +3,16 @@
     "defect": "D-028",
     "generated_by": "tests/contract/helpers/d028-triage.ts (static analysis; regenerate with UPDATE_D028=1)",
     "note": "Heuristic. `likely_bug` = downstream spaces/agents declares an end-user member floor but the router allowlist (PRODUCT_END_USER_PATH_PATTERNS) does not list the path. `likely_owner_only` = admin/owner floor, explicit router gate, or no end-user floor at all. Verify against the shell UI that calls it before changing the allowlist.",
-    "unique_paths": 75,
-    "call_sites": 94,
+    "unique_paths": 73,
+    "call_sites": 92,
     "by_triage": {
-      "likely_owner_only": 60,
+      "likely_owner_only": 58,
       "unknown": 15
     },
     "by_principal": {
       "owner_jwt_default": 52,
       "unknown": 15,
-      "end_user_admin": 8
+      "end_user_admin": 6
     }
   },
   "paths": {
@@ -692,52 +692,6 @@
       ],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
-    },
-    "/v1/spaces/:p/connectors/custom-oauth-redirect": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_admin",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "GET": "admin"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/knowledge.ts:699"
-      ],
-      "shell_functions": [
-        "getTenantCustomOAuthRedirectUri"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "spaces requireSpaceMembership floors {\"GET\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
-    },
-    "/v1/spaces/:p/connectors/custom-oauth-start": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_admin",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "POST": "admin"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api/knowledge.ts:689"
-      ],
-      "shell_functions": [
-        "startTenantCustomOAuth"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "spaces requireSpaceMembership floors {\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
     },
     "/v1/spaces/:p/connectors/directory${qs ? ": {
       "router_route_exists": true,

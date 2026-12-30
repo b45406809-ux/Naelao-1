@@ -1119,6 +1119,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/connectors\/status$/,
   /^\/spaces\/([^/]+)\/connectors\/connect$/,
   /^\/spaces\/([^/]+)\/connectors\/oauth-start$/,
+  // A business's own sign-in app: Spaces admits only an owner or admin to both.
+  /^\/spaces\/([^/]+)\/connectors\/custom-oauth-(start|redirect)$/,
   // The full provider directory (every Composio toolkit + Pipedream app, not just the curated
   // dozen) — a member-level read; connecting one is still admin-gated by provider-connect-start
   // below, same identity-here-authorization-there split.
