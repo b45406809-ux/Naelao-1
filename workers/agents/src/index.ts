@@ -489,6 +489,8 @@ export interface AgentsEnv extends Cloudflare.Env {
   /** §A1.17 Phase M — local-machine-as-container. One DO per (spaceId, userId); optional, like
    *  every other execution-ladder binding — the local-machine prebuilt fails closed without it. */
   LOCAL_TUNNEL?: DurableObjectNamespace<LocalTunnelDO>;
+  /** Temporary B18 measurement route, staging only. */
+  TUNNEL_BENCH_ENABLED?: string;
   RISK_GUARD?: DurableObjectNamespace;
   KNOWLEDGE_WORKER: Fetcher;
   SPACES_WORKER: Fetcher;
@@ -4618,6 +4620,28 @@ app.post("/spaces/:spaceId/tunnels/:machineId/screen", async (c) => {
   } catch (error) {
     return c.json({ ok: false, error: error instanceof Error ? error.message : "screen_unavailable" }, 409, headers);
   }
+});
+
+// TEMPORARY, staging only (B18): time `echo hello` round trips to the caller's own computer through the real hub.
+// The computer's grant must allow that command. Remove once measured.
+app.post("/spaces/:spaceId/tunnels/:machineId/echo-bench", async (c) => {
+  if (c.env.TUNNEL_BENCH_ENABLED !== "true") throw notFound("Route");
+  const tenantId = await requireVerifiedTenant(c);
+  const spaceId = c.req.param("spaceId"), userId = c.req.header("x-naelao-user-id") ?? "";
+  if (!userId) throw unauthorized("Missing user identity");
+  const space = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<{ id: string }>();
+  if (!space) throw notFound("Space");
+  const gateway = createNamedTunnelGateway(c.env, { tenantId, spaceId, actorId: userId, runId: () => `bench-${userId}`, authorize: async () => true });
+  const machine = await gateway.lookup(c.req.param("machineId"));
+  if (machine.ownerId !== userId) return c.json({ error_code: "forbidden" }, 403);
+  const times: number[] = [];
+  let failed = 0;
+  for (let i = 0; i < 100; i += 1) {
+    const from = Date.now();
+    const reply = await gateway.exec({ machine: machine.machineId, op: "exec", params: { command: "echo hello" } });
+    if (reply.ok && reply.status === "succeeded") times.push(Date.now() - from); else failed += 1;
+  }
+  return c.json({ times, failed });
 });
 
 // ── GET /spaces/:spaceId/sessions/:sessionId/agent/active-run ─────────────────

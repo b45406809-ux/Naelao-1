@@ -5761,6 +5761,11 @@ D13.M1 Capture/VAD · D13.M2 STT · D13.M3 Turn logic (planner/receptionist) · 
 | B16 STT accuracy | LibriSpeech 200 utts clean/noisy/8 kHz | WER | ≤10 % / ≤18 % / ≤20 % | catalog models | T3-STT ≈ $0.20 |
 | B17 Voice cost | 1,000 simulated minutes | $/min all-in (STT+LLM+TTS+carrier) | ≤ $0.05/min AI part (proposed) | Vapi/Retell list prices (claims; fetch and cite before use) | T0 calc |
 
+**Owner ruling on B14 (2026-12-30).** The measured turn latency on staging (p50 4.5 s, p95 7.4 s) is accepted for now.
+The 1.2 s / 2.0 s figures stay as the goal, not a release gate. Revisit once there are users and they complain or
+usage shows the delay matters: first levers are recognition that runs while the caller speaks and a faster first
+reply from the planner.
+
 **D13.7 Missing features**
 1. *AI receptionist on by default for public callers* — speech input on with disclosure; keypad fallback. Default on for new phone bots (Ruling R-E9); owner can switch to keypad-only.
 2. *Outbound calls (reminders, follow-ups)* — owner-approved scripts, quiet hours, opt-out, per-day cap; default off; Space admin can enable.
