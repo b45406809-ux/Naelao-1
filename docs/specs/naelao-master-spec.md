@@ -2617,6 +2617,46 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
     advance canonical state (CLAUDE.md, D15) and unpublished work may be broken — cost if wrong: work in flight is invisible
     to other sessions until its next step publishes (minutes, not hours).
 
+- **D07.P16 Adaptive coordination (re-plan while work runs)** — owner request 2026-12-30, from a source-code study of two
+  open-source agent swarms, [ARTEX](https://github.com/BaaRai/ARTEX/tree/df49b7e45f5ac08acef4d748e7a31ae242c345ff) (shared
+  board) and [Strix](https://github.com/usestrix/strix/tree/0477eb6ddb73f99919953f5784063da18a910fef) (tree of agents), against
+  Naelao at `bf5519777` ([comparison](https://claude.ai/artifact/J58yGDpj5Nh6Koo7cEPvFC)). Nothing was run, so the study
+  compares designs, not results. Naelao keeps what neither has: record before dispatch, no blind replay of an uncertain
+  effect, and a signed contract per worker. The gap: the planner waits for the whole graph (P4.a), so a surprise in one task
+  cannot reshape the rest. **Licence:** ARTEX is AGPL-3.0; take ideas only and copy no code, prompt or schema. Strix is
+  Apache-2.0.
+  - **P16.a Use what is already built** — `GOAL_DYNAMIC_EXPANSION_ENABLED` (P6, up to 3 follow-up tasks, one level),
+    `TASK_FIXER_ENABLED` (P4.e) and `GOAL_REDUNDANT_CANCELLATION_ENABLED` were set in no deployment file in the repository at
+    `bf5519777`; check the Cloudflare settings too. Turn each on in staging only and compare completion, tokens and time
+    with NPB-1 and NPB-3 before proposing production. `GOAL_VERIFICATION_REQUIRED` waits: it needs checkable evidence on every
+    task, which most everyday requests lack.
+  - **P16.b Wake the planner on each result** — *Contract:* when a task ends or a worker reports a blocker, the planner may
+    add, drop or redirect the tasks that have not finished, in the same journal. Results that arrive close together make one
+    round; a result that changes nothing for later tasks makes none. A revision passes `validateGoalDag`, the 12-task,
+    depth, concurrency and budget limits, and the P13.d plan diff: anything outside the approved scope asks. A running worker
+    is redirected or stopped through the P7 operations, and a stopped external action is treated as uncertain (P4.e). Off by
+    default behind a flag. *Tests:* T0 a result revises a pending task and leaves completed ones; T0 a burst makes one round;
+    T0 a revision over a limit is refused; T0 a wider scope asks; T3 n=20 jobs with a planted surprise. *Metrics:* share of
+    surprises handled without a second plan; tokens against the fixed plan (NPB-1 already uses 3.7 times CrewAI's tokens, so
+    measure before making it the default).
+  - **P16.c Open items** — *Contract:* a worker's answer carries `open_items`: what it could neither confirm nor rule out,
+    or had no access or budget to check. The planner sees them as untrusted data and the final report lists those still open.
+    *Test:* T0 open items survive the handoff and truncation.
+  - **P16.d Tried-and-ruled-out record** — *Contract:* each goal keeps what was tried, the result and the evidence reference,
+    including clean results. A negative result holds only for what was actually checked. Later workers and later sessions of
+    the same project read it (with P15.c). *Test:* T0 a later worker's brief carries a matching dead end and not another
+    project's.
+  - **P16.e Duplicate tasks** — *Contract:* code refuses a new or added task whose normalized wording and targets match a
+    pending or running one, with no model call. Members of a `redundancy_group` are exempt. *Test:* T0 same wording on
+    different targets passes; on the same target it is refused.
+  - **P16.f Blind check of important results** — *Contract:* for results that matter (before an outward action, or marked by
+    acceptance criteria) a second worker reproduces the claim from the inputs and evidence without the first worker's
+    reasoning. It can only raise a review, never approve an action. Costs one extra worker run; off by default.
+  - *Later, only if measured need:* ranking ready work from earlier gains, and racing two or three workers with different
+    approaches on a stuck task (P16.a's redundancy groups are the base).
+  - *Not copied:* uncapped spawning (Strix sets no agent cap that the study found); one shared container with rules only in
+    the prompt; children inheriting the parent's whole history by default.
+
 **D07.3 Competitors and inspirations**
 
 | Name | URL | Read / copy | Match or beat on |
@@ -2625,6 +2665,8 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
 | AutoGen / AG2 | https://github.com/microsoft/autogen (unverified URL) | group chat manager, speaker selection | groups with @mention (decision 4) |
 | LangGraph | https://github.com/langchain-ai/langgraph (unverified URL) | durable checkpointed graphs, interrupts for human-in-the-loop | durability/resume (P4.g) |
 | OpenAI Agents SDK | https://github.com/openai/openai-agents-python (unverified URL) | handoffs, guardrails, tracing | handoff clarity, trace UI |
+| ARTEX (AGPL-3.0, ideas only) | https://github.com/BaaRai/ARTEX | planner woken by each result, shared record of what was tried, expiring claims, duplicate refusal | adapting mid-run (P16.b, d, e) |
+| Strix | https://github.com/usestrix/strix | open items in every handoff, filed results read from the system and not from the agent's account | handoff honesty (P16.c) |
 | Manus | https://manus.im (claims unverified) | async long-running tasks with progress | async goals (P4.i) |
 | Claude Code subagents | https://docs.anthropic.com (unverified exact page) | isolated context subagents, tool allowlists per subagent | roster enforcement parity |
 
@@ -2693,6 +2735,14 @@ Known open issues (from `docs/research/naelao-planner-roles-and-worker-roster.md
 18. Activity notice and `session ask` (P15.d–e): activity board rows (rules in P15.d.1), bounded notice in the turn message,
     visibility rules, read-only cross-session query. Build order: SpaceDO table and read/write routes, agent-DO writes, notice
     composer, planner `project sessions list`, then `session ask`. T0 + T2.
+19. Adaptive coordination, first step (P16.a): enable expansion, fixer and redundant cancellation in staging, one at a
+    time, and record NPB results. Files: staging worker settings, `docs/quality/planning-bench.md`.
+20. Open items in worker answers (P16.c). Files: `goal-dag.ts`, `sub-agent-output.ts`, `worker-roster.ts`. T0.
+21. Tried-and-ruled-out record per goal (P16.d). Files: `goal-dag.ts` journal, worker context in `NaelaoAgentDO.ts`. T0.
+22. Duplicate task refusal (P16.e). Files: `goal-planner.ts`, `goal-expansion.ts`. T0.
+23. Wake the planner on each result (P16.b). Depends on items 15 and 19. Files: `goal-dag.ts`, `goal-planner.ts`,
+    `NaelaoAgentDO.ts`. T0 + T3.
+24. Blind check of important results (P16.f). Files: `goal-verification.ts`, `goal-dag.ts`. T0.
 
 ---
 
