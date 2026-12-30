@@ -21,7 +21,13 @@ W6 items still partial, and what unblocks each (2026-12-30):
 - `Blocked: D13.8.8, D12.8.7/8/9 live phone, SMS and WhatsApp checks and template send — resume when a calling provider and a test number exist (parked by the owner).`
 - `Blocked: D12b.8.7 B13 (sends real email) — resume on the owner's approval.`
 - `Blocked: D11.8.12 100-call staging run — needs an app connected on a test account (a real sign-in).`
-- `Blocked: D11.8.15 bot finishing a task after a real connect; D11.8.9 — resume after the owner's Gmail retry.`
+- D11.8.15 and D11.8.9 are done (2026-12-30, staging, stand-in app). Before this, no bot could use an app connected
+  through the own sign-in form: the assistant lacked the connector and no helper had its tools.
+  `Ruling: an owner or admin may allow a custom app's three addresses for their space with a tick-box on the connect
+  form — no screen or request could approve them, so the feature could not be used — cost if wrong: an admin widens
+  where the space may connect; the box is off by default and private addresses are still refused.`
+  Cleanup later: delete the Pages project `naelao-fixture-oauth`.
+- Outside change seen: d99dd973b (master spec D07.P16, adaptive coordination) — not part of W6; left queued.
 - `Blocked: D12.8.14 B8 spot check — resume after the owner checks 10%.`
 - `Blocked: D16.8.9 B19 — spend. Open: B18 time per command 425 ms p50 against 150 (two permission lookups per command).`
 - D11.8.14 is done (95.5%). `Ruling: tool-search embeddings run on Naelao's key unmetered, like the other platform embeddings — about $0.00006 a search — cost if wrong: D11.M3.3 wants a usage row for them.`
