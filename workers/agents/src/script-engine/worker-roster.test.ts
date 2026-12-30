@@ -5,13 +5,15 @@ import { decisionTools } from "./reasoner.js";
 
 describe("specialist roster capability limits", () => {
   it("declares known worker profiles with a nonempty allowlist", () => {
-    expect(WORKER_ROSTER.map(worker => worker.id)).toEqual(["coder", "researcher", "data", "browser", "comms", "writer"]);
+    expect(WORKER_ROSTER.map(worker => worker.id)).toEqual(["coder", "researcher", "data", "browser", "apps", "comms", "writer"]);
     expect(WORKER_ROSTER.every(worker => worker.prebuilts.length > 0)).toBe(true);
   });
 
   it("makes every roster capability directly callable or gives it the exact guarded Naelao syntax", () => {
     const native = new Set(decisionTools(undefined).map(tool => tool.name));
-    const operations = new Set(Object.values(PREBUILT_SCRIPTS).flatMap(script => Object.keys(script.operations)));
+    // The tool surface names the connector's bare operations `mcp.<name>`.
+    const operations = new Set(Object.values(PREBUILT_SCRIPTS).flatMap(script => Object.keys(script.operations)
+      .map(name => script.name === "mcp-connector" && !name.includes(".") ? `mcp.${name}` : name)));
     for (const worker of WORKER_ROSTER) {
       const brief = workerBrief(worker, "check the requested task");
       for (const name of worker.tools) {

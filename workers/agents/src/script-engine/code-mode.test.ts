@@ -100,6 +100,10 @@ describe("tool search and connected apps", () => {
     const surface = new ScriptToolSurface(env, ["r2-workspace", "code-exec", "mcp-connector"]);
     const found = (await surface.run("tools.search", { query: "orders latest order code file" })).output as { connected_apps?: string[]; results: Array<{ script: string }> };
     expect(found.connected_apps).toEqual(["custom-oauth:orders"]);
+    // A planner reaches the app only through a helper that owns the connector.
+    const planner = new ScriptToolSurface(env, ["mcp-connector"], { plannerScope: "space" });
+    const forPlanner = (planner as unknown as { searchOperations(query: string): { helper_operations?: Array<{ name: string; helper: string }> } }).searchOperations("orders latest order code");
+    expect(forPlanner.helper_operations).toContainEqual(expect.objectContaining({ name: "mcp.call", helper: "apps" }));
     expect(found.results[0]!.script).toBe("mcp-connector");
     // Read the ranking itself: a long result is spilled to storage, which this fake environment does not have.
     const other = (surface as unknown as { searchOperations(query: string): { results: Array<{ script: string }> } }).searchOperations("read a file");

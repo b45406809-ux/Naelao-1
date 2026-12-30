@@ -39,6 +39,10 @@ export const WORKER_ROSTER: readonly RosterWorker[] = [
     tips: "Read and write CSV with Python's csv module (csv.DictReader/DictWriter), never by splitting on commas: values often contain commas. Do the whole transformation in one python3 script, print the result, then answer." },
   { id: "browser", title: "Browser operator", use_for: "operate websites: log in, click, fill forms, screenshot",
     tools: ["browser.navigate", "browser.click", "browser.screenshot"], shell: ["browse", "see"], skills: [], prebuilts: ["browser-use", "browser-demonstrations", "web-search", "code-exec"], tier: "standard" },
+  // D11: a planner cannot call a connected app itself, and until this worker no helper could either.
+  { id: "apps", title: "Connected apps", use_for: "read from or act in an app connected to this Space (its orders, records, tickets, messages)",
+    tools: ["mcp.list_servers", "mcp.list_tools", "mcp.call"], shell: [], skills: [], prebuilts: ["mcp-connector", "code-exec"], tier: "economy",
+    tips: "Call mcp.list_servers to find the app, mcp.list_tools with { server } to see its actions, then mcp.call with { server, tool, args }. Never invent an action name." },
   { id: "comms", title: "Communications", use_for: "draft and send email, SMS or calls (sending always needs approval)",
     tools: ["mail.draft", "mail.send", "phone.draft", "phone.send"], shell: ["mail", "phone"], skills: [], prebuilts: ["assistant-mail", "assistant-phone", "notifications", "code-exec"], tier: "economy" },
   { id: "writer", title: "Writer", use_for: "documents, reports, canvases and deliverables in the workspace",
