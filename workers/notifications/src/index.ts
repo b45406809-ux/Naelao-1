@@ -271,6 +271,15 @@ async function sendChatMessageOnce(
     const last = await env.PLATFORM_DB.prepare("SELECT received_at FROM whatsapp_last_inbound WHERE space_id = ? AND phone = ?")
       .bind(opts.spaceId, to.replace(/\D/g, "")).first<{ received_at: number }>().catch(() => null);
     if (typeof last?.received_at === "number" && Date.now() / 1000 - last.received_at > 24 * 3600) {
+      // The owner is told, once a day per person, so a follow-up never just disappears.
+      const phone = to.replace(/\D/g, "");
+      await env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO notifications (id, tenant_id, user_id, type, title, body, created_at)
+        SELECT ?, s.tenant_id, COALESCE(s.created_by, o.owner_id), 'space', 'A WhatsApp message was not sent', ?, datetime('now')
+        FROM spaces s JOIN orgs o ON o.id = s.tenant_id WHERE s.id = ? AND s.tenant_id = ?`)
+        .bind(`wa-window:${opts.spaceId}:${phone}:${new Date().toISOString().slice(0, 10)}`,
+          `The person with the number ending ${phone.slice(-4)} last wrote more than 24 hours ago, so WhatsApp allows only an approved template until they write again.`,
+          opts.spaceId, opts.tenantId).run()
+        .catch((error: unknown) => console.warn("[notifications] window notice not saved:", error instanceof Error ? error.message : String(error)));
       return { delivered: false, reason: "whatsapp_window_closed: this person last wrote more than 24 hours ago, so WhatsApp only allows an approved template until they write again" };
     }
   }
@@ -363,6 +372,8 @@ async function sendChatMessageOnce(
         body: new URLSearchParams({
           From: `whatsapp:+${(env.TWILIO_WHATSAPP_NUMBER ?? "").replace(/^\+/, "")}`,
           To: `whatsapp:+${to.replace(/^\+/, "")}`,
+          // D12.M5.2: Twilio reports delivered/read/failed to the number's own webhook address, which it signs.
+          ...(env.PUBLIC_API_URL ? { StatusCallback: `${env.PUBLIC_API_URL}/v1/channels/platform-inbound/whatsapp` } : {}),
           Body: actions.length ? message+"\n"+actions.map(action=>`${action.label}: ${action.id}`).join("\n") : message,
         }),
         redirect: "manual",

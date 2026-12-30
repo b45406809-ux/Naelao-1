@@ -1,6 +1,6 @@
 import { isNaelaoAddress, receiveAssistantEmail } from "./communications/inbound.js";
 import { normalizeOrigin, websiteWidgetRoutes } from "./channels/website-widget.js";
-import { recordWhatsAppStatuses } from "./communications/whatsapp-statuses.js";
+import { recordWhatsAppStatuses, twilioStatuses, whatsAppStatuses } from "./communications/whatsapp-statuses.js";
 import { revokeTunnelRoute } from "./tunnels/revoke-route.js";
 import { noteWhatsAppInbound } from "./communications/whatsapp-window.js";
 import { botTelegramStatus, connectBotTelegram, disconnectBotTelegram, linkBotTelegram, receiveBotTelegram, type BotTelegramPorts } from "./communications/bot-telegram.js";
@@ -9265,6 +9265,7 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
   }
   // Discord checks the endpoint with a signed PING (D12.M1.1).
   if (channel === "discord" && parsed["type"] === 1) return c.json({ type: 1 });
+  if (channel === "whatsapp") await recordWhatsAppStatuses(c.env.PLATFORM_DB, null, viaTwilio ? twilioStatuses(parsed) : whatsAppStatuses(parsed));
   let raw = channel === "slack" && parsed["event"] ? (parsed["event"] as Record<string, unknown>) : parsed;
   let inbound = activeAdapter.normalizeInbound(raw);
   if (!inbound) return c.json({ ok: true, skipped: "not_a_message" });
@@ -10002,7 +10003,7 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
   }
   // Discord checks the endpoint with a signed PING (D12.M1.1).
   if (channel === "discord" && parsed["type"] === 1) return c.json({ type: 1 });
-  if (channel === "whatsapp") await recordWhatsAppStatuses(c.env.PLATFORM_DB, space.tenant_id, parsed);
+  if (channel === "whatsapp") await recordWhatsAppStatuses(c.env.PLATFORM_DB, space.tenant_id, whatsAppStatuses(parsed));
   // An installed extension connection is selected by the signed Slack workspace ID. If the
   // workspace is claimed by an extension but that installation is no longer valid, fail closed
   // rather than falling through to a legacy Space channel binding.
