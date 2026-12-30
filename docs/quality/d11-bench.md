@@ -15,6 +15,19 @@ Task wording uses everyday words, not the tool's words ("possible customer" for 
 Target: 90% or more at 504. **Missed by 6 points.** Most misses are near-synonyms (payout/payment, lead/contact,
 meeting/event).
 
+### 2026-12-30: ask for synonyms in the search ($0.047): 88% at 504 tools, still under target
+
+The search argument now asks for the action and the thing with a few synonyms each.
+
+| Tools | Right tool first | Right tool among the 10 search matches |
+|---|---|---|
+| 100 | 93.5% | 83.5% (was 34.5%) |
+| 504 | 88% (was 84%) | 83.5% (was 29%) |
+
+Most of the 24 misses have the right action and a look-alike record (payout/payment, lead/contact) that the search
+words did not name. On the same searches, 20 matches would hold the right tool 87.5% of the time and 30, 90%; not
+taken, because every match is a full schema on the bot's context. A meaning-based ranker is the next lever.
+
 Found and fixed by this run:
 - The bot's `mcp.list_tools` had no `search` argument, so the server's search was never used.
 - Keyword search alone misses everyday wording (30% right at 504 tools in a 10-task trial). A search now also returns

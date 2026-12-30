@@ -75,7 +75,7 @@ async function run(size) {
       const tools = toolsFor(target, size);
       let offered = tools, others = [], query = null;
       if (tools.length > 30) {
-        query = await ask(`You use an app with ${tools.length} tools and can only see them by searching tool names and descriptions. Reply with a short keyword search query: the action verb and the record type, in the words the app would likely use. Query only.`, target.said);
+        query = await ask(`You use an app with ${tools.length} tools and can only see them by searching tool names and descriptions. Reply with search keywords: the action and the thing, each with a few synonyms (for example "add create new lead contact prospect"), because apps name things differently. Keywords only.`, target.said);
         const found = disclosureForTools(tools, query);
         offered = found.tools.length && found.disclosure === "search" ? found.tools : [];
         others = found.other_names ?? tools.map((t) => t.name);

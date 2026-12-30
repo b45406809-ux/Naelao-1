@@ -192,7 +192,7 @@ Verify the result after an external write. If a request times out or returns an 
   domain: "comms",
   requires_tier: 2,
   inputSchemas: {
-    "mcp.list_tools": { type: "object", required: ["server"], additionalProperties: false, properties: { server: { type: "string" }, search: { type: "string", description: "What you want to do, in a few words. An app with more than 30 tools then returns the best 10 matches in full and only the names of the rest; search an exact name to see that tool." } } },
+    "mcp.list_tools": { type: "object", required: ["server"], additionalProperties: false, properties: { server: { type: "string" }, search: { type: "string", description: "Keywords for what you want to do: the action and the thing, each with a few synonyms (for example \"add create new lead contact prospect\"), because apps name things differently. An app with more than 30 tools then returns the best 10 matches in full and only the names of the rest; search an exact name to see that tool." } } },
     "mcp.call": { type: "object", required: ["server", "tool"], additionalProperties: false, properties: {
       server: { type: "string" }, tool: { type: "string" }, params: { type: "object", additionalProperties: true },
     } },
