@@ -103,6 +103,7 @@ describe("tool search and connected apps", () => {
     // A planner reaches the app only through a helper that owns the connector.
     const planner = new ScriptToolSurface(env, ["mcp-connector"], { plannerScope: "space" });
     const forPlanner = (planner as unknown as { searchOperations(query: string): { helper_operations?: Array<{ name: string; helper: string }> } }).searchOperations("orders latest order code");
+    expect(forPlanner).toMatchObject({ connected_apps_use: expect.stringContaining("apps helper") });
     expect(forPlanner.helper_operations).toContainEqual(expect.objectContaining({ name: "mcp.call", helper: "apps" }));
     expect(found.results[0]!.script).toBe("mcp-connector");
     // Read the ranking itself: a long result is spilled to storage, which this fake environment does not have.

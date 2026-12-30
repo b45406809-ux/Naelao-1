@@ -734,7 +734,7 @@ export class ScriptToolSurface {
    * too, the first 8 operations overall — a search must always give the model somewhere to go
    * next rather than a dead end.
    */
-  private searchOperations(query: string): { query: string; results: Array<{ name: string; script: string; description: string; param_hint?: string }>; connected_apps?: string[]; helper_operations?: Array<{ name: string; helper: string; description: string }> } {
+  private searchOperations(query: string): { query: string; results: Array<{ name: string; script: string; description: string; param_hint?: string }>; connected_apps?: string[]; connected_apps_use?: string; helper_operations?: Array<{ name: string; helper: string; description: string }> } {
     const tokenize = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/i).filter(Boolean);
     const wanted = tokenize(query);
     // A connected app is used through the MCP connector, whose description shares few words with a request that names
@@ -771,7 +771,9 @@ export class ScriptToolSurface {
     return {
       ...(helperOps.length > 0 ? { helper_operations: helperOps.slice(0, 5).map(({ hits: _hits, ...rest }) => rest) } : {}),
       query,
-      ...(apps.length > 0 ? { connected_apps: apps.slice(0, 30) } : {}),
+      ...(apps.length > 0 ? { connected_apps: apps.slice(0, 30), connected_apps_use: this.plannerScope
+        ? "Their actions are not listed here. To use one, delegate the task to the apps helper."
+        : "Their actions are not listed here. Call mcp.list_tools with { server }, then mcp.call." } : {}),
       results: top.map(({ name, script, description, paramHint }) => ({
         name,
         script,
