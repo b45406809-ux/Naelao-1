@@ -160,6 +160,7 @@ const failureKindOf = (text: string, errorCode: string | null | undefined, origi
   classifyFailureCodeFirst({ errorCode: errorCode ?? null, text, fallback: (t) => classifyFailure(t, undefined, origin).kind }).kind;
 import type { ReasoningRequest, GatewayOpts } from "../shared/ai-client.js";
 import { createMediaClient, type MediaClient } from "../shared/openrouter-media.js";
+import { DEFAULT_KNOWLEDGE_EMBEDDING_MODEL } from "@naelao/billing-core";
 import type { MemoryStore } from "../script-engine/types.js";
 import { extractAndRemember } from "../script-engine/memory/extract.js";
 import { backgroundGoalPrompt } from "../script-engine/background-goal.js";
@@ -2738,6 +2739,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       env.vectorIndex = this.env.SCRIPTS_VECTORIZE as unknown as NonNullable<ScriptEngineEnv["vectorIndex"]>;
     }
     if (this.env.OPENROUTER_API_KEY) env.embedder = new OpenRouterEmbedder(this.mediaClient());
+    if (this.env.OPENROUTER_API_KEY && !airGappedOnly) {
+      const ranker = createMediaClient({ apiKey: this.env.OPENROUTER_API_KEY, models: { embeddingModel: DEFAULT_KNOWLEDGE_EMBEDDING_MODEL } });
+      env.embedTexts = (texts) => ranker.embed(texts);
+    }
     {
       // Memory OS — backed by this DO's own SQLite + (optionally) MEMORY_VECTORIZE for the
       // semantic layer. Always available (Layer 3 works with no Vectorize binding at all).

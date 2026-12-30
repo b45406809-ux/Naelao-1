@@ -3,6 +3,7 @@
 // Usage: NODE_USE_ENV_PROXY=1 OPENROUTER_API_KEY=... node --experimental-strip-types scripts/qa/tool-selection-bench.mjs out.json
 import { writeFileSync } from "node:fs";
 import { disclosureForTools } from "../../workers/mcp-hub/src/tool-search.ts";
+import { rankToolsByMeaning } from "../../workers/agents/src/script-engine/tool-ranking.ts";
 
 const MODEL = process.env.MODEL ?? "deepseek/deepseek-v4.1-flash-1214";
 const TASKS = Number(process.env.TASKS ?? 200);
@@ -63,6 +64,13 @@ async function ask(system, user) {
   }
   return "";
 }
+async function embed(input) {
+  const response = await fetch("https://openrouter.ai/api/v1/embeddings", { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ model: "baai/bge-m3", input }) });
+  const body = await response.json();
+  if (!response.ok) throw new Error(`embeddings ${response.status}`);
+  cost += body.usage?.cost ?? 0;
+  return body.data.sort((a, b) => a.index - b.index).map((row) => row.embedding);
+}
 const pick = (tools, task, others = []) => ask(`Pick the one tool that does what the user asks. Reply with its exact name only.\n\nTools:\n${tools.map((t) => `${t.name}: ${t.description}`).join("\n")}${others.length ? `\n\nOther tools (names only):\n${others.join(", ")}` : ""}`, task)
   .then((text) => text.replace(/[`*."']/g, "").split(/\s/)[0]);
 
@@ -76,7 +84,8 @@ async function run(size) {
       let offered = tools, others = [], query = null;
       if (tools.length > 30) {
         query = await ask(`You use an app with ${tools.length} tools and can only see them by searching tool names and descriptions. Reply with search keywords: the action and the thing, each with a few synonyms (for example "add create new lead contact prospect"), because apps name things differently. Keywords only.`, target.said);
-        const found = disclosureForTools(tools, query);
+        // RANK=words measures the hub's word matching, which the product falls back to.
+        const found = process.env.RANK === "words" ? disclosureForTools(tools, query) : await rankToolsByMeaning(tools, query, embed);
         offered = found.tools.length && found.disclosure === "search" ? found.tools : [];
         others = found.other_names ?? tools.map((t) => t.name);
       }

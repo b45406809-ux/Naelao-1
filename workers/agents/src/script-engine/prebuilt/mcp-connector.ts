@@ -25,6 +25,7 @@ import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { getConnector } from "../../connectors/catalogue.js";
 import { botAppDecision, botAppRefusal, connectorActionKind, isAppOfferedToBot } from "../../connectors/bot-app-grants.js";
 import { mintInternalToken, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
+import { rankToolsByMeaning, type ListedTool } from "../tool-ranking.js";
 
 interface HubServer {
   id: string;
@@ -170,6 +171,9 @@ export async function resolveServer(ctx: PrebuiltOpContext, ref: string): Promis
   throw new Error(`mcp-connector: no registered server named '${ref}'`);
 }
 
+/** The hub's progressive-disclosure threshold (workers/mcp-hub/src/tool-search.ts). */
+const SHOW_ALL_UP_TO = 30;
+
 async function resolveConnectorAlias(ctx: PrebuiltOpContext, ref: string): Promise<HubAlias | null> {
   const listed = (await hubFetch(ctx, "/connector-aliases", { method: "GET" })) as { data?: HubAlias[] };
   return listed.data?.find((entry) => entry.alias === ref) ?? null;
@@ -232,7 +236,17 @@ Verify the result after an external write. If a request times out or returns an 
       if (!isAppOfferedToBot(ctx.env, server.name)) throw await reportBlockedAction(ctx, botAppRefusal(server.name, "deny", "list_tools", false), server.name, "list_tools");
       // D11.8.14: a large app answers a search with its best matches instead of every schema.
       const search = typeof args["search"] === "string" ? args["search"].trim() : "";
-      return await hubFetch(ctx, `/mcp-servers/${server.id}/tools${search ? `?q=${encodeURIComponent(search)}` : ""}`, { method: "GET" });
+      const path = `/mcp-servers/${server.id}/tools`;
+      const embed = ctx.env.embedTexts;
+      if (search && embed) {
+        const full = (await hubFetch(ctx, path, { method: "GET" })) as { tools?: ListedTool[] };
+        // Small catalogues are shown whole, as the hub does.
+        if (!full.tools || full.tools.length <= SHOW_ALL_UP_TO) return full;
+        try {
+          return await rankToolsByMeaning(full.tools, search, embed);
+        } catch { /* word matching in the hub still answers */ }
+      }
+      return await hubFetch(ctx, `${path}${search ? `?q=${encodeURIComponent(search)}` : ""}`, { method: "GET" });
     },
 
     async call(args, ctx) {

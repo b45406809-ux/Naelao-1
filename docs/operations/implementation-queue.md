@@ -21,11 +21,12 @@ W6 items still partial, and what unblocks each (2026-12-30):
 - `Ruling: the live call's access check runs alongside speech synthesis, not before it — the provider call is still checked at billing admission and nothing is heard until the check passes — cost if wrong: a revocation during that half second is noticed one sentence later.`
 - `Blocked: D13.8.8, D12.8.7/8/9 live phone, SMS and WhatsApp checks and template send — resume when a calling provider and a test number exist (parked by the owner).`
 - `Blocked: D12b.8.7 B13 (sends real email) — resume on the owner's approval.`
-- `Blocked: D11.8.12 100-call staging run, D16.8.9 B18/B19 — resume when the owner sets a spend budget for them.`
+- `Blocked: D11.8.12 100-call staging run — needs an app connected on a test account (a real sign-in). D16.8.9 B19 — spend (about $1 of the $1.9 left) was not used.`
 - `Blocked: D11.8.15 bot finishing a task after a real connect; D11.8.9 — resume after the owner's Gmail retry.`
 - `Blocked: D12.8.14 B8 spot check — resume after the owner checks 10%.`
 - `Blocked: D16.8.9 B18 — 1,000 tunnel commands need a way to send them without a bot turn each — resume when the product can dispatch a job to a connected computer.`
-- Open, lower value: D11.8.14 (88% vs 90%, needs a meaning-based ranker), D12.8.2 router ack p95 597 ms vs 500,
+- D11.8.14 is done (95.5%). `Ruling: tool-search embeddings run on Naelao's key unmetered, like the other platform embeddings — about $0.00006 a search — cost if wrong: D11.M3.3 wants a usage row for them.`
+- Open, lower value: D12.8.2 router ack p95 597 ms vs 500,
   D11.8.2 staging approval check (no default bot holds `mcp.register`).
 - `Ruling: D12b.8.5 bot mail tools keep calling the email path directly — only one backend is left since AgentMail
   was removed, and rerouting sends risks billing and duplicate protection for no behaviour change — cost if wrong: a

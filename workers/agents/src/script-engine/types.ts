@@ -1122,6 +1122,8 @@ export interface ScriptEngineEnv {
   /** Vectorize index for script.find (optional — engine degrades to tag/text search). */
   vectorIndex?: VectorIndex;
   embedder?: Embedder;
+  /** Embeds many texts at once, to rank a large app's tools by meaning (D11.8.14). Omitted for air-gapped runs. */
+  embedTexts?: (texts: string[]) => Promise<number[][]>;
   /** Runner for stored-code tiers (T2-T5). Optional — T1 always works without it. */
   codeRunner?: TieredCodeRunner;
   /** Set by the host tool surface; guest RPC cannot grant native execution. */

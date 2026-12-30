@@ -15,6 +15,17 @@ Task wording uses everyday words, not the tool's words ("possible customer" for 
 Target: 90% or more at 504. **Missed by 6 points.** Most misses are near-synonyms (payout/payment, lead/contact,
 meeting/event).
 
+### 2026-12-30: rank by meaning ($0.031): target met, 95.5% at 504 tools
+
+The search is ranked by `baai/bge-m3` similarity (`script-engine/tool-ranking.ts`), falling back to word matching.
+
+| Tools | Right tool first | Right tool among the 10 matches |
+|---|---|---|
+| 100 | 98% (was 93.5%) | 95% (was 83.5%) |
+| 504 | **95.5%** (was 88%) | 93% (was 83.5%) |
+
+Not run against a real app's tool list on staging.
+
 ### 2026-12-30: ask for synonyms in the search ($0.047): 88% at 504 tools, still under target
 
 The search argument now asks for the action and the thing with a few synonyms each.
