@@ -16,6 +16,19 @@ after filing, inside the worker's inline wait, and the worker filed its next req
 (3) the remaining W6 gaps: D11.8.14 (84% vs 90%), D12.8.7/8, D13.8.7 default.
 Since then (2026-12-30): D13.8.7, D13.8.3 and D13.8.5 are done. Ruling: the call's speech detector holds speech at floor × 1.8 once started — the spec's F1 ≥0.9 at 10 dB needs it — noisy calls may end a turn slightly later if wrong.
 
+W6 items still partial, and what unblocks each (2026-12-30):
+- `Blocked: D13.8.9 B14 latency (p50 7.5 s, target 1.2 s) — resume when the owner picks a streaming voice provider or re-rules the target.`
+- `Blocked: D13.8.8, D12.8.7/8/9 live phone, SMS and WhatsApp checks and template send — resume when a calling provider and a test number exist (parked by the owner).`
+- `Blocked: D12b.8.7 B13 (sends real email) — resume on the owner's approval.`
+- `Blocked: D11.8.12 100-call staging run, D16.8.9 B18/B19 — resume when the owner sets a spend budget for them.`
+- `Blocked: D11.8.15 bot finishing a task after a real connect; D11.8.9 — resume after the owner's Gmail retry.`
+- `Blocked: D12.8.14 B8 spot check — resume after the owner checks 10%.`
+- Open, lower value: D11.8.14 (88% vs 90%, needs a meaning-based ranker), D12.8.2 router ack p95 597 ms vs 500,
+  D11.8.2 staging approval check (no default bot holds `mcp.register`).
+- `Ruling: D12b.8.5 bot mail tools keep calling the email path directly — only one backend is left since AgentMail
+  was removed, and rerouting sends risks billing and duplicate protection for no behaviour change — cost if wrong: a
+  second backend later needs that rewiring first.`
+
 Owner checks open: voice call
 in a Project chat, widget test, Discord `/ask`, Gmail retry, B8 spot check. Cleanup later: set
 `orgs.allow_quota_overage=0` for the owner's staging org; remove the `naelao-widget-test` Worker.
