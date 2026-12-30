@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { constrainRosterCapabilities, findRosterWorker, WORKER_ROSTER, workerBrief } from "./worker-roster.js";
 import { PREBUILT_SCRIPTS } from "./prebuilt/index.js";
 import { decisionTools } from "./reasoner.js";
+import { DEFAULT_NAELAO_AGENT } from "./profiles.js";
 
 describe("specialist roster capability limits", () => {
   it("declares known worker profiles with a nonempty allowlist", () => {
@@ -23,6 +24,12 @@ describe("specialist roster capability limits", () => {
         expect(brief).toContain(name);
       }
     }
+  });
+
+  it("only advertises helpers whose tools the default assistant actually has", () => {
+    // A helper's families are cut down to the assistant's own list, so a missing one leaves it empty-handed.
+    const installed = DEFAULT_NAELAO_AGENT.config.scripts.prebuilt;
+    expect(installed).toContain("mcp-connector");
   });
 
   it("gives every worker that is told to use the shell a shell", () => {
