@@ -70,12 +70,13 @@ async function passedBotCheck(secret: string, response: unknown, ip: string | un
 }
 
 /** The bot check runs on Naelao's own address (Turnstile is limited to listed hostnames, and customers' sites are
- *  not among them), framed by the widget, and hands its answer to the framing page only. */
+ *  not among them), framed by the widget, and hands its answer to the framing page only. A first failure is not
+ *  reported: Turnstile retries by itself, and the widget drops the frame on any error it hears. */
 function challengePage(siteKey: string, origin: string, nonce: string): string {
   const literal = (value: string) => JSON.stringify(value).replace(/</g, "\\u003c");
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Checking</title>
 <body style="margin:0;display:flex;justify-content:center"><div id="check"></div>
-<script nonce="${nonce}">function ready(){turnstile.render("#check",{sitekey:${literal(siteKey)},callback:function(token){parent.postMessage({naelaoTurnstile:token},${literal(origin)})},"error-callback":function(code){parent.postMessage({naelaoTurnstileError:String(code)},${literal(origin)});return true}})}</script>
+<script nonce="${nonce}">var gaveUp;function ready(){turnstile.render("#check",{sitekey:${literal(siteKey)},callback:function(token){parent.postMessage({naelaoTurnstile:token},${literal(origin)})},"error-callback":function(code){gaveUp=gaveUp||setTimeout(function(){parent.postMessage({naelaoTurnstileError:String(code)},${literal(origin)})},30000);return true}})}</script>
 <script nonce="${nonce}" src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ready" async defer></script>`;
 }
 
