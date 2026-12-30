@@ -25,3 +25,10 @@ describe("a worker and the person's connected computer", () => {
       .toContain("execution-environments");
   });
 });
+
+describe("connected-app tools asked for by name", () => {
+  it("gives the connector to a worker that asks for mcp.call", () => {
+    const operations = { "mcp-connector": { list_tools: 1, call: 1 }, "code-exec": { Bash: 1 } } as Record<string, Record<string, unknown>>;
+    expect(customWorkerPrebuilts(Object.keys(operations), new Set(["mcp.call"]), (name) => operations[name])).toContain("mcp-connector");
+  });
+});

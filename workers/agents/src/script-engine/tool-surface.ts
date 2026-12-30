@@ -772,7 +772,7 @@ export class ScriptToolSurface {
       ...(helperOps.length > 0 ? { helper_operations: helperOps.slice(0, 5).map(({ hits: _hits, ...rest }) => rest) } : {}),
       query,
       ...(apps.length > 0 ? { connected_apps: apps.slice(0, 30), connected_apps_use: this.plannerScope
-        ? "Their actions are not listed here. To use one, delegate the task to the apps helper."
+        ? 'Their actions are not listed here. To use one, call Delegate with worker "apps" and no tools list.'
         : "Their actions are not listed here. Call mcp.list_tools with { server }, then mcp.call." } : {}),
       results: top.map(({ name, script, description, paramHint }) => ({
         name,
