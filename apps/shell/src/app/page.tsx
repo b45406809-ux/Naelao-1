@@ -1,21 +1,6 @@
-import { NaelaoBrand } from "@naelao/ui";
+import { AuthPage } from "@/ui/auth/AuthPage";
 
+// Seen only where no product is set as the default: the middleware serves the product here otherwise.
 export default function IndexPage() {
-  return (
-    <div
-      style={{
-        minHeight: "100vh",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        flexDirection: "column",
-        gap: 8,
-        textAlign: "center",
-        padding: 24,
-      }}
-    >
-      <h1 style={{ margin: 0 }}><NaelaoBrand size={40} wordmark="Naelao" /></h1>
-      <p style={{ color: "var(--text2)" }}>Visit your product at /p/&lt;your-product-slug&gt;.</p>
-    </div>
-  );
+  return <AuthPage title="Naelao" lead="Open the address you were given to get to your Space." />;
 }

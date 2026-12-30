@@ -38,8 +38,10 @@ describe("D22.M3.1 page inventory gate", () => {
 
   it("discovers every page.tsx in the repository", () => {
     const found = discoverPageRoutes(ROOT);
-    expect(found.length).toBeGreaterThanOrEqual(60);
-    expect(found.some((p: { app: string; route: string }) => p.app === "shell" && p.route === "/p/[slug]/bots")).toBe(true);
+    expect(found.length).toBeGreaterThanOrEqual(20);
+    expect(found.some((p: { app: string; route: string }) => p.app === "shell" && p.route === "/p/[slug]/login")).toBe(true);
+    // Every signed-in page of the app is one page that opens the right session.
+    expect(found.some((p: { app: string; route: string }) => p.app === "shell" && p.route === "/p/[slug]/[[...path]]")).toBe(true);
   });
 
   it("passes when every page has an entry with owner, roles and an existing smoke test", () => {

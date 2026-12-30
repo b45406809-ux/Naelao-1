@@ -1,10 +1,7 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { LOCALE_COOKIE, resolveUserLocale } from "@/lib/user-locale";
-import "./globals.css";
-import "./live.css";
-import "./live-scale.css";
-import "./live-mobile.css";
+import "@/ui/ui.css";
 
 export const metadata: Metadata = {
   title: "Naelao",
@@ -13,7 +10,7 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
 };
 
-export const viewport = { themeColor: "#4f46e5" };
+export const viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: [{ media: "(prefers-color-scheme: light)", color: "#FAFAF7" }, { media: "(prefers-color-scheme: dark)", color: "#121317" }] };
 
 // Reading the locale cookie makes every route dynamic, and Cloudflare Pages runs dynamic routes only
 // on the Edge runtime. Without this, next-on-pages refused "/" and "/_not-found" and every staging
@@ -24,10 +21,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   // D22.W10: the person's stored locale drives lang and dir; no cookie means en/ltr.
   const { locale, dir } = resolveUserLocale(cookies().get(LOCALE_COOKIE)?.value);
   return (
-    <html lang={locale} dir={dir} data-theme="light">
+    <html lang={locale} dir={dir} suppressHydrationWarning>
       {/* L3: self-hosted fonts (public/fonts). A <link>, not a CSS @import: the built stylesheet dropped the @import. */}
       <head>
         <link rel="stylesheet" href="/fonts/fonts.css" />
+        {/* Sets light or dark before the first paint. */}
+        <script nonce={headers().get("x-nonce") ?? undefined} src="/theme.js" suppressHydrationWarning />
       </head>
       <body>{children}</body>
     </html>

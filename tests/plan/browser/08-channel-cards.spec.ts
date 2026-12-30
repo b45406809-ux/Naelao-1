@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { showCanvas } from "../support/browser-ui";
 
 // D12.8.13: channel cards in the assistant channel settings. The channel list is served by a fixture route, so the
 // spec pins the card states (connected and on, connected and off, not connected) without a provider or a live model.
@@ -48,18 +49,38 @@ test("D12.8.13: each channel card shows its connection state from the channel li
 
   await page.goto(`/p/${PRODUCT_SLUG}/dashboard/assistant`, { waitUntil: "domcontentloaded" });
 
-  const telegram = page.locator(".settings-row").filter({ hasText: "Telegram" }).first();
-  await expect(telegram.getByText("Receiving messages")).toBeVisible();
-  await expect(telegram.getByRole("button", { name: "Turn off" })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/p/${PRODUCT_SLUG}/(dashboard/assistant|channels)$`));
+  await showCanvas(page);
+  const panel = page.getByRole("region", { name: "Channels", exact: true });
+  const card = (name: string) => panel.getByRole("button", { name: new RegExp(`^${name} `) });
+  // A narrow panel shows the open channel in place of the list, so go back to the list first.
+  const open = async (name: string) => {
+    if (!(await card(name).isVisible())) await panel.getByRole("button", { name: "Back", exact: true }).click();
+    await card(name).click();
+  };
 
-  const slack = page.locator(".settings-row").filter({ hasText: "Slack" }).first();
-  await expect(slack.getByText("Connected but turned off")).toBeVisible();
-  await expect(slack.getByRole("button", { name: "Turn on" })).toBeVisible();
+  await expect(card("Telegram")).toContainText("On");
+  await expect(card("Slack")).toContainText("Turned off");
+  for (const name of ["Discord", "WhatsApp"]) {
+    await expect(card(name).getByText("On", { exact: true })).toHaveCount(0);
+    await expect(card(name)).not.toContainText("Turned off");
+  }
+
+  await open("Telegram");
+  await expect(panel.getByText("On. Turning it off keeps the connection.")).toBeVisible();
+  await expect(panel.getByRole("switch", { name: "Receive messages on Telegram" })).toBeChecked();
+
+  await open("Slack");
+  await expect(panel.getByText("Off. Messages aren't answered.")).toBeVisible();
+  await expect(panel.getByRole("switch", { name: "Receive messages on Slack" })).not.toBeChecked();
 
   for (const name of ["Discord", "WhatsApp"]) {
-    const card = page.locator(".settings-row").filter({ hasText: name }).first();
-    await expect(card.getByRole("button", { name: "Connect" })).toBeVisible();
+    await open(name);
+    await expect(panel.getByRole("button", { name: `Connect ${name}`, exact: true })).toBeVisible();
+    await expect(panel.getByRole("switch")).toHaveCount(0);
   }
-  // Email has nothing to pair; its card says so instead of offering Connect.
-  await expect(page.locator(".settings-row").filter({ hasText: "Email" }).first().getByText("Automatic")).toBeVisible();
+  // Email has nothing to pair; it says so instead of offering Connect.
+  await open("Email");
+  await expect(panel.getByText("There is nothing to connect. Naelao sets email up by itself.")).toBeVisible();
+  await expect(panel.getByRole("button", { name: /^Connect/ })).toHaveCount(0);
 });

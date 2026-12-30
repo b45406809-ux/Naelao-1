@@ -1,0 +1,113 @@
+"use client";
+
+import * as React from "react";
+import { getBillingModelCatalog, getBillingPlans, getBillingUsageAlerts, type UsageAlertMetric } from "@/lib/api";
+import { modelLabel } from "@/lib/model-label";
+import { changePlan, getSpacePlan, quotePlanChangeRequest, type SpacePlanResponse } from "@/lib/plan-api";
+import { formatCount, formatDate, formatUsd, planLetter, type PlanOfferDto, type PlanQuoteDto } from "@/lib/plan-format";
+import { roleAtLeast } from "@/lib/roles";
+import { getSpaceUsage } from "@/lib/usage-api";
+import { Bar, Button, Failed, Loading, More, Note, PanelHead, Pill, plainError, useFeedback, useLoad } from "../kit";
+import { useShell } from "../shell/ShellData";
+import type { PanelProps } from "./registry";
+import { Blank, SoftLine, SoftLines, Table, refused } from "./work/parts";
+import { compareRows, overLines, planLine, quoteWords } from "./work/plan-words";
+import { cycleUsage } from "./work/trend";
+
+type Change = { offer: PlanOfferDto; state: "asking" | "paying" } | { offer: PlanOfferDto; state: "ready"; quote: PlanQuoteDto } | { offer: PlanOfferDto; state: "closed" } | { offer: PlanOfferDto; state: "failed"; text: string; lines?: string[] };
+const COUNTED: Record<UsageAlertMetric, string> = { spaces: "Spaces", kb_docs: "Documents bots can search", api_calls: "Requests from other software" };
+
+/** What the whole account uses and what models cost. Each part shows on its own, so one that fails hides nothing else.
+ *  The server gives these only to some sign-ins; for the others there is nothing to show. */
+function Account({ session, spacePlans }: Pick<PanelProps, "session"> & { spacePlans: boolean }) {
+  const { data, reload } = useLoad(async () => {
+    const [usage, models, plans] = await Promise.allSettled([getBillingUsageAlerts(session), getBillingModelCatalog(session), getBillingPlans(session)]);
+    return { usage: usage.status === "fulfilled" ? usage.value : null, models: models.status === "fulfilled" ? models.value : null, plans: plans.status === "fulfilled" ? plans.value.plans : null, broken: [usage, models].some((part) => part.status === "rejected" && !refused(part.reason)) };
+  }, []);
+  if (!data) return <Loading />;
+  const models = (data.models?.models ?? []).filter((item) => !/(^|\/)cloudflare\/|@cf\//i.test(item.model_id));
+  const metrics = data.usage ? (Object.keys(COUNTED) as UsageAlertMetric[]).flatMap((key) => data.usage!.metrics[key] ? [{ key, ...data.usage!.metrics[key] }] : []) : [];
+  return (
+    <>
+      {data.broken && !data.usage && !data.models ? <Failed onRetry={() => void reload()}>Your account limits did not load.</Failed> : null}
+      {metrics.length ? <More title="Limits of your account">{metrics.map((row) => { const full = row.alerts.some((alert) => alert.level === "exceeded"), near = row.alerts.length > 0; return (
+        <div key={row.key}><div className="n-line"><span>{COUNTED[row.key]}</span>{near ? <Pill tone={full ? "red" : "orange"}>{full ? "Full" : `${Math.max(...row.alerts.map((alert) => alert.percent))}% used`}</Pill> : null}<span className="n-push">{formatCount(row.current)} <span className="n-grey">of {formatCount(row.limit)}</span></span></div>
+          <div style={{ marginTop: 6 }}><Bar label={COUNTED[row.key]} value={row.limit > 0 ? row.current / row.limit * 100 : 0} color={full ? "var(--ring-fail)" : near ? "var(--t-orange)" : undefined} /></div></div>); })}</More> : null}
+      {models.length && data.models ? <More title="What models cost"><p className="n-grey n-small">An everyday task reads about {formatCount(data.models.typical_task_tokens.input)} tokens and writes {formatCount(data.models.typical_task_tokens.output)}.</p>
+        <Table head={["Model", "1,000 read", "1,000 written", "Everyday task"]} rows={models.map((item) => [`${modelLabel(item.model_id)}${item.is_default ? " (standard)" : ""}`, `$${item.input_usd_per_1k_tokens.toFixed(4)}`, `$${item.output_usd_per_1k_tokens.toFixed(4)}`, `$${item.estimated_cost_per_typical_task_usd.toFixed(4)}`])} /></More> : null}
+      {!spacePlans && data.plans?.length ? <More title="Naelao account plans"><Table head={["Plan", "A month", "Credits", "Bots at once"]} rows={data.plans.map((plan) => [`${plan.tier.replace(/^./, (letter) => letter.toUpperCase())}${plan.byok_only ? " (with your own key)" : ""}`, plan.monthly_price_usd ? formatUsd(plan.monthly_price_usd) : "Free", formatCount(plan.monthly_credits), formatCount(plan.max_parallel_workers)])} /></More> : null}
+    </>
+  );
+}
+
+export default function Plan({ spaceId, session, small }: PanelProps) {
+  const { space, manifest, go } = useShell();
+  const { say } = useFeedback();
+  const [change, setChange] = React.useState<Change | null>(null);
+  const plan = useLoad(async (): Promise<SpacePlanResponse | "closed"> => { try { return await getSpacePlan(spaceId, session); } catch (cause) { if (refused(cause)) return "closed"; throw cause; } }, [spaceId]);
+  const usage = useLoad(() => getSpaceUsage(spaceId, session, "month").catch(() => null), [spaceId]);
+  React.useEffect(() => setChange(null), [spaceId]);
+  const head = <PanelHead title="Plan" />;
+  if (plan.error) return <>{head}<div style={{ marginTop: 14 }}><Failed onRetry={() => void plan.reload()}>Your plan did not load. {plan.error}</Failed></div></>;
+  if (!plan.data) return <>{head}<div style={{ marginTop: 14 }}><Loading /></div></>;
+  if (plan.data === "closed") return <>{head}<Blank title="Only owners and admins see the plan">Ask one of them to check or change it.</Blank></>;
+  const { plan: sub, offers, usage: seats } = plan.data, used = sub && usage.data ? cycleUsage(usage.data, sub) : null;
+  const canChange = roleAtLeast(space?.role, "admin"), help = manifest?.legal?.support_contact;
+  const left = sub && used !== null ? Math.max(0, sub.included_credits - used) : null;
+  if (small) return <>{head}<SoftLines>{sub ? <><SoftLine onOpen={() => go("plan")} end={`${formatUsd(sub.retail_monthly_usd)} a month`}>{sub.name}</SoftLine>{left === null ? null : <SoftLine onOpen={() => go("usage")}>{formatCount(left)} credits left</SoftLine>}<SoftLine>Renews {formatDate(sub.cycle_end)}</SoftLine></> : <span className="n-grey">This Space has no plan yet.</span>}</SoftLines></>;
+
+  const choose = async (offer: PlanOfferDto) => {
+    setChange({ offer, state: "asking" });
+    try { setChange({ offer, state: "ready", quote: await quotePlanChangeRequest(spaceId, session, offer.level) }); } catch (cause) { setChange({ offer, state: "failed", text: refused(cause) ? "Only an owner or admin can change the plan." : plainError(cause, "The price did not load. Try again.") }); }
+  };
+  const confirm = async (offer: PlanOfferDto) => {
+    setChange({ offer, state: "paying" });
+    try {
+      const result = await changePlan(spaceId, session, offer.level);
+      if (result.status === "checkout_required") { setChange({ offer, state: "closed" }); return; }
+      if (result.status === "downgrade_blocked") { setChange({ offer, state: "failed", text: `You use more than ${offer.name} has. Bring this down first:`, lines: overLines(result.violations) }); return; }
+      setChange(null); say(result.scheduled ? `You move to ${offer.name} when this month ends.` : `You are on ${offer.name} now.`);
+      await plan.reload();
+    } catch (cause) { setChange({ offer, state: "failed", text: plainError(cause, "The plan did not change. Try again.") }); }
+  };
+  const next = sub?.pending_downgrade_to ? offers.find((offer) => offer.level === sub.pending_downgrade_to)?.name ?? planLetter(sub.pending_downgrade_to) : null;
+  const mine = offers.find((offer) => offer.level === sub?.level), words = change?.state === "ready" ? quoteWords(change.quote, change.offer.name) : null;
+  const busy = change?.state === "asking" || change?.state === "paying";
+  return (
+    <>
+      {head}
+      {sub ? <p className="n-lead" style={{ marginTop: 4 }}>{left === null ? `${formatCount(sub.included_credits)} credits a month` : `${formatCount(left)} of ${formatCount(sub.included_credits)} credits left`}{seats?.seats ? `, ${seats.seats.used} of ${seats.seats.allowed} people` : ""}.{sub.status === "trial" ? " You are on a trial." : ""}{next ? ` You move to ${next} on ${formatDate(sub.cycle_end)}.` : ""}</p> : null}
+      {left === 0 ? <div style={{ marginTop: 12 }}><Note tone="bad">Your credits for this month are used up. Bots go on when the plan renews on {formatDate(sub!.cycle_end)}, or on a bigger plan.</Note></div> : null}
+      {!sub ? <div style={{ marginTop: 12 }}><Note>This Space has no plan yet.{offers.length ? " Pick one to get credits every month." : " There are no plans to choose from here."}</Note></div> : null}
+
+      {offers.length ? <div role="list" aria-label="Plans" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12, marginTop: 16 }}>
+        {offers.map((offer) => { const on = offer.level === sub?.level, picked = change?.offer.level === offer.level; return (
+          <div key={offer.level} role="listitem" className="n-box" style={{ display: "flex", flexDirection: "column", gap: 6, ...(on || picked ? { borderColor: "var(--ink)" } : {}) }}>
+            <span className="n-line"><strong style={{ fontSize: 15 }}>{offer.name}</strong>{on ? <strong className="n-small n-push" style={{ color: "var(--t-green)" }}>Your plan</strong> : null}</span>
+            <span><strong className="n-display" style={{ fontSize: 32, lineHeight: 1.2 }}>{formatUsd(offer.retailMonthlyUsd)}</strong> <span className="n-grey">a month</span></span>
+            <span>{formatCount(offer.includedCredits)} credits a month</span><span className="n-grey">{planLine(offer)}</span>
+            <span style={{ marginTop: "auto", paddingTop: 12, minHeight: 48, display: "flex", alignItems: "center" }}>{on ? <span className="n-grey">Renews {formatDate(sub!.cycle_end)}</span>
+              : canChange ? <Button tone="line" style={{ width: "100%" }} busy={picked && change?.state === "asking"} disabled={busy} onClick={() => void choose(offer)}>{mine && offer.retailMonthlyUsd < mine.retailMonthlyUsd ? "Switch to" : "Move to"} {offer.name}</Button> : null}</span>
+          </div>); })}
+      </div> : null}
+      {offers.length && !canChange ? <p className="n-grey n-small" style={{ marginTop: 10 }}>Only an owner or admin can change the plan.</p> : null}
+
+      {change && change.state !== "asking" ? <div className="n-soft" role="status" style={{ marginTop: 14, padding: "14px 16px", flexWrap: "wrap" }}>
+        <span style={{ flex: "1 1 240px", display: "flex", flexDirection: "column", gap: 2 }}>
+          {words ? <><strong>{words.title}</strong><span className="n-grey">{words.text}</span></>
+            : change.state === "closed" ? <><strong>You can&apos;t pay here yet</strong><span className="n-grey">Nothing changed and nothing was charged. You can move to {change.offer.name} as soon as payments open.</span></>
+              : change.state === "failed" ? <><strong>{change.text}</strong>{change.lines?.map((line) => <span key={line} className="n-grey">{line}</span>)}</> : <strong>Changing your plan…</strong>}
+        </span>
+        {words?.yes ? <Button tone="dark" onClick={() => void confirm(change.offer)}>{words.yes}</Button> : null}
+        {change.state === "paying" ? <Button tone="dark" busy disabled>One moment</Button> : <Button onClick={() => setChange(null)}>{words?.yes ? "Not now" : "Close"}</Button>}
+      </div> : null}
+
+      <div className="n-rows" style={{ marginTop: 18 }}>
+        {offers.length ? <More title="Compare everything"><Table head={["", ...offers.map((offer) => offer.name)]} rows={compareRows(offers[0]!).map(([label], index) => [label, ...offers.map((offer) => compareRows(offer)[index]![1])])} /></More> : null}
+        <Account session={session} spacePlans={offers.length > 0} />
+        <More title="Extra credits, card and invoices"><p className="n-grey">You can&apos;t buy extra credits, change your card or download invoices here yet.{help ? <> Need one now? <a className="n-link" href={/^(https?:|mailto:)/i.test(help) ? help : `mailto:${help}`}>Ask for it</a>.</> : null}</p></More>
+      </div>
+      <div className="n-line" style={{ marginTop: 14 }}><Button tone="line" onClick={() => go("usage")}>See what uses your credits</Button></div>
+    </>
+  );
+}

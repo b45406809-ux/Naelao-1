@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { createSpaceFromPage, expectFirstSpacePage, hireBot, openSpaceName } from "../support/browser-ui";
 
 test("opens an internal Project Bot and creates a project-scoped thread", async ({
   page,
@@ -30,15 +31,8 @@ test("opens an internal Project Bot and creates a project-scoped thread", async 
   );
 
   await page.goto("/p/launchpad-e2e/bots", { waitUntil: "domcontentloaded" });
-  await expect(page).toHaveURL(/\/p\/launchpad-e2e\/discover\?tab=spaces$/);
-  await page.getByRole("button", { name: "New Space" }).click();
-  await page.getByPlaceholder("What is this Space for?").fill("Browser Project Bot Workspace");
-  const createSpaceResponsePromise = page.waitForResponse(response =>
-    response.request().method() === "POST" && response.url().endsWith("/v1/spaces/space-bot-e2e/spaces"));
-  await page.getByRole("button", { name: "Create Space" }).click();
-  const createSpaceResponse = await createSpaceResponsePromise;
-  expect(createSpaceResponse.status()).toBe(201);
-  const userSpace = await createSpaceResponse.json() as { id: string; name: string; status: string };
+  await expectFirstSpacePage(page, "launchpad-e2e");
+  const userSpace = await createSpaceFromPage(page, "space-bot-e2e", "Browser Project Bot Workspace");
   expect(userSpace.id).toMatch(/^[0-9a-f-]{36}$/i);
   expect(userSpace.status).toBe("active");
   const hierarchy = await page.request.post("http://127.0.0.1:8788/__test/browser/space-hierarchy", { data: { spaceId: userSpace.id } });
@@ -54,17 +48,7 @@ test("opens an internal Project Bot and creates a project-scoped thread", async 
   });
   expect(await platformRoster.json()).toMatchObject({ is_platform_collaborator: false });
 
-  await page.goto("/p/launchpad-e2e/projects/all");
-  await page.getByRole("button", { name: "New Project" }).click();
-  await page.getByRole("textbox", { name: "Project name" }).fill("Logistics Project");
-  const createProjectResponsePromise = page.waitForResponse(response =>
-    response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${userSpace.id}/projects`));
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  const createProjectResponse = await createProjectResponsePromise;
-  expect(createProjectResponse.ok()).toBeTruthy();
-  const createdProject = await createProjectResponse.json() as { id: string; name: string };
-  const projectId = createdProject.id;
-  expect(projectId).toMatch(/^[0-9a-f-]{36}$/i);
+  const projectId = await hireBot(page, "launchpad-e2e", userSpace.id, "Logistics Project");
 
   // The local no-queue runtime initializes the Space hierarchy on the first authorized create.
   const createSubspace = await page.request.post(`http://127.0.0.1:8788/v1/spaces/${userSpace.id}/sub-spaces`, {
@@ -103,36 +87,25 @@ test("opens an internal Project Bot and creates a project-scoped thread", async 
     response.request().method() === "GET" && new URL(response.url()).pathname.endsWith(`/v1/spaces/${userSpace.id}/projects`) &&
     new URL(response.url()).searchParams.get("include_subspaces") === "1");
   await page.goto("/p/launchpad-e2e/bots");
-  await expect(page.getByText("Project Bots", { exact: true })).toBeVisible();
   const projects = await (await projectsResponse).json() as { data: Array<{ id: string }> };
   expect(projects.data.map(item => item.id)).toContain(projectId);
-  await expect(
-    page.getByText("Internal Project Bot · Project scoped")
-  ).toBeVisible();
-  await expect(
-    page.getByText(
-      "Project Bots use the same planner and worker system as the Space Assistant, scoped to one project."
-    )
-  ).toBeVisible();
-  const createButton = page.getByRole("button", {
-    name: /^(Talk to Project Bot|New thread)$/,
-  });
-  await expect(createButton).toBeVisible();
+  const card = page.getByRole("region", { name: "Team" }).getByRole("article").filter({ hasText: "Logistics Project" });
+  await expect(card).toHaveCount(1);
+  await card.getByRole("button", { name: "Chat", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/launchpad-e2e/bots/${projectId}$`));
 
-  const createRequest = page.waitForRequest(
-    (request) =>
-      request.method() === "POST" &&
-      request.url().endsWith(`/v1/spaces/${userSpace.id}/threads`)
-  );
-  const createdThreadResponse = page.waitForResponse(
-    (response) => response.request().method() === "POST" &&
-      response.url().endsWith(`/v1/spaces/${userSpace.id}/threads`)
-  );
-  await createButton.click();
+  // A bot's session is made with its first words. The run itself is refused here, so no model is called.
+  await page.route(/\/sessions\/[^/]+\/agent\/run$/, (route) => route.request().method() === "POST"
+    ? route.fulfill({ status: 400, json: { error_code: "qa_fixture_rejected", message: "QA fixture rejected the run" } }) : route.continue());
+  const isNewThread = (method: string, url: string) => method === "POST" && url.endsWith(`/v1/spaces/${userSpace.id}/threads`);
+  const createRequest = page.waitForRequest((request) => isNewThread(request.method(), request.url()));
+  const createdThreadResponse = page.waitForResponse((response) => isNewThread(response.request().method(), response.url()));
+  await page.getByRole("textbox", { name: "Message Logistics Project" }).fill("Plan the deliveries");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   const request = await createRequest;
   expect(request.postDataJSON()).toMatchObject({
     project_id: projectId,
-    title: "Project Bot",
+    title: "Plan the deliveries",
   });
   const createdResponse = await createdThreadResponse;
   expect(createdResponse.ok()).toBeTruthy();
@@ -144,7 +117,7 @@ test("opens an internal Project Bot and creates a project-scoped thread", async 
   );
   expect(persistedResponse.status()).toBe(200);
   expect(await persistedResponse.json()).toMatchObject({ id: createdThread.id, project_id: projectId });
-  await expect(page).toHaveURL(new RegExp(`/p/launchpad-e2e/threads/${createdThread.id}$`));
+  await expect(page).toHaveURL(new RegExp(`/p/launchpad-e2e/bots/${projectId}/chats/${createdThread.id}$`));
 
   const revoke = await page.request.post("http://127.0.0.1:8788/__test/browser/suspend-space-member", {
     data: { spaceId: userSpace.id, endUserId: session.end_user_id },
@@ -167,39 +140,14 @@ test("J1.3: selects distinct Bot avatars with pointer and keyboard and persists 
   }, { spaceId: "space-bot-e2e", credentials: session });
 
   await page.goto("/p/launchpad-e2e/bots", { waitUntil: "domcontentloaded" });
-  await expect(page).toHaveURL(/\/p\/launchpad-e2e\/discover\?tab=spaces$/);
-  await page.getByRole("button", { name: "Not now" }).click();
-  await page.getByRole("button", { name: "New Space" }).click();
-  await page.getByPlaceholder("What is this Space for?").fill("Bot Avatar Browser Workspace");
-  const spaceCreate = page.waitForResponse(response =>
-    response.request().method() === "POST" && response.url().endsWith("/v1/spaces/space-bot-e2e/spaces"));
-  await page.getByRole("button", { name: "Create Space" }).click();
-  const createdSpaceResponse = await spaceCreate;
-  expect(createdSpaceResponse.status()).toBe(201);
-  const userSpace = await createdSpaceResponse.json() as { id: string };
-  // The active create flow navigates to the newly created Space via location.assign.
-  // Wait for its route before leaving for the Bot list to avoid aborting that real redirect.
-  await expect(page).toHaveURL(new RegExp(`/p/launchpad-e2e/spaces/${userSpace.id}$`));
+  await expectFirstSpacePage(page, "launchpad-e2e");
+  const userSpace = await createSpaceFromPage(page, "space-bot-e2e", "Bot Avatar Browser Workspace");
+  // Making a Space opens it with a full load. Wait for its start page, so that load is not cut off.
+  await expect(page).toHaveURL(/\/p\/launchpad-e2e\/new$/);
+  await expect(openSpaceName(page)).toHaveText("Bot Avatar Browser Workspace");
 
-  async function createBot(name: string): Promise<string> {
-    await page.goto("/p/launchpad-e2e/projects/all", { waitUntil: "domcontentloaded" });
-    // "Hire a bot" wizard (2026-12-09): name & job, apps & limits, review, then Create Bot.
-    await page.getByRole("textbox", { name: "Bot name" }).fill(name);
-    await page.getByRole("button", { name: "Continue" }).click();
-    await page.getByRole("button", { name: "Continue" }).click();
-    const responsePromise = page.waitForResponse(response =>
-      response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${userSpace.id}/projects`));
-    await page.getByRole("button", { name: "Create Bot", exact: true }).click();
-    const response = await responsePromise;
-    expect(response.ok()).toBeTruthy();
-    const project = await response.json() as { id: string };
-    return project.id;
-  }
-
-  const firstBotId = await createBot("First Avatar Bot");
-  const secondBotId = await createBot("Second Avatar Bot");
-  const firstSettingsUrl = `/p/launchpad-e2e/projects/${firstBotId}`;
-  const secondSettingsUrl = `/p/launchpad-e2e/projects/${secondBotId}`;
+  const firstBotId = await hireBot(page, "launchpad-e2e", userSpace.id, "First Avatar Bot");
+  const secondBotId = await hireBot(page, "launchpad-e2e", userSpace.id, "Second Avatar Bot");
   // This local browser proxy forwards the synthetic nps_ account directly to the Spaces Worker,
   // so it cannot supply the normal authenticated member context for this write. Keep the UI
   // journey deterministic here; project-avatar-route.test.ts exercises the actual routed worker.
@@ -230,34 +178,57 @@ test("J1.3: selects distinct Bot avatars with pointer and keyboard and persists 
     await route.continue();
   });
 
-  await page.goto(firstSettingsUrl);
-  const picker = page.getByRole("group", { name: "Bot avatar" });
-  await expect(picker).toBeVisible();
-  await expect(picker.getByRole("radio")).toHaveCount(16);
-  await page.getByRole("radio", { name: "Folded flame, Teal" }).click();
-  await expect(page.getByRole("radio", { name: "Folded flame, Teal" })).toBeChecked();
-  await page.reload();
-  await expect(page.getByRole("radio", { name: "Folded flame, Teal" })).toBeChecked();
+  // A bot's picture has two parts: a shape and a colour.
+  const openPicture = async (name: string) => {
+    await page.goto("/p/launchpad-e2e/bots");
+    await page.getByRole("article").filter({ hasText: name }).getByRole("button", { name: "Settings" }).click();
+    const shapes = page.getByRole("radiogroup", { name: "Picture" });
+    await expect(shapes).toBeVisible();
+    return { shapes, colours: page.getByRole("radiogroup", { name: "Colour" }) };
+  };
+  const expectPicture = async (picture: Awaited<ReturnType<typeof openPicture>>, shape: string, colour: string) => {
+    await expect(picture.shapes.getByRole("radio", { name: shape, exact: true })).toBeChecked();
+    await expect(picture.colours.getByRole("radio", { name: colour, exact: true })).toBeChecked();
+    await expect(page.getByRole("radio", { checked: true })).toHaveCount(2);
+  };
 
-  await page.goto(secondSettingsUrl);
-  await page.getByRole("radio", { name: "Folded cloud, Pink" }).click();
-  await expect(page.getByRole("radio", { name: "Folded cloud, Pink" })).toBeChecked();
-  await page.reload();
-  await expect(page.getByRole("radio", { name: "Folded cloud, Pink" })).toBeChecked();
+  let picture = await openPicture("First Avatar Bot");
+  await expect(picture.shapes.getByRole("radio")).toHaveCount(14);
+  await expect(picture.colours.getByRole("radio")).toHaveCount(8);
+  await picture.shapes.getByRole("radio", { name: "heart", exact: true }).click();
+  await picture.colours.getByRole("radio", { name: "teal", exact: true }).click();
+  await expectPicture(picture, "heart", "teal");
+  await expect.poll(() => savedAvatars.get(firstBotId)).toBe("ribbon:heart:teal");
+  picture = await openPicture("First Avatar Bot");
+  await expectPicture(picture, "heart", "teal");
 
-  await page.getByRole("radio", { name: "Folded cloud, Pink" }).focus();
+  picture = await openPicture("Second Avatar Bot");
+  await picture.shapes.getByRole("radio", { name: "wave", exact: true }).click();
+  await picture.colours.getByRole("radio", { name: "pink", exact: true }).click();
+  await expectPicture(picture, "wave", "pink");
+  await expect.poll(() => savedAvatars.get(secondBotId)).toBe("ribbon:wave:pink");
+  picture = await openPicture("Second Avatar Bot");
+  await expectPicture(picture, "wave", "pink");
+
+  // Arrow keys move to the next choice, pick it and stay on it.
+  await picture.shapes.getByRole("radio", { name: "wave", exact: true }).focus();
   await page.keyboard.press("ArrowLeft");
-  await expect(page.getByRole("radio", { name: "Folded cloud, Teal" })).toBeChecked();
-  await page.reload();
-  await expect(page.getByRole("radio", { name: "Folded cloud, Teal" })).toBeChecked();
+  await expectPicture(picture, "ring", "pink");
+  await expect(picture.shapes.getByRole("radio", { name: "ring", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expectPicture(picture, "knot", "pink");
+  await expect(picture.shapes.getByRole("radio", { name: "knot", exact: true })).toBeFocused();
+  await expect.poll(() => savedAvatars.get(secondBotId)).toBe("ribbon:knot:pink");
 
-  const bounds = await page.evaluate(() => ({
+  const bounds = await picture.shapes.evaluate((element) => ({
     width: window.innerWidth,
     documentWidth: document.documentElement.scrollWidth,
-    pickerRight: document.querySelector('fieldset[aria-label="Bot avatar"]')?.getBoundingClientRect().right ?? Number.POSITIVE_INFINITY,
+    pickerRight: element.getBoundingClientRect().right,
   }));
   expect(bounds.documentWidth).toBeLessThanOrEqual(bounds.width);
   expect(bounds.pickerRight).toBeLessThanOrEqual(bounds.width + 1);
-  await page.goto(firstSettingsUrl);
-  await expect(page.getByRole("radio", { name: "Folded flame, Teal" })).toBeChecked();
+  picture = await openPicture("Second Avatar Bot");
+  await expectPicture(picture, "knot", "pink");
+  picture = await openPicture("First Avatar Bot");
+  await expectPicture(picture, "heart", "teal");
 });

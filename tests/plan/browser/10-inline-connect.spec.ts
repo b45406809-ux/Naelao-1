@@ -106,7 +106,7 @@ test("D11.8.15: a reply that needs an app offers to connect it there, and once c
   expect(results.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
 
   await page.getByRole("button", { name: "Connect", exact: true }).click();
-  await page.getByPlaceholder("API key").fill("fixture-key");
+  await page.getByLabel("Key", { exact: true }).fill("fixture-key");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Notion is connected.", { exact: true })).toBeVisible();
   expect(saved).toHaveLength(1);

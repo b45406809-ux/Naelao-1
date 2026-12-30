@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { showCanvas } from "../support/browser-ui";
 
 // D11.8.15: the Connected apps page. The app list is served by fixture routes, so no provider is called.
 const SPACE_ID = "space-bot-e2e";
@@ -34,14 +35,14 @@ test("D11.8.15: connected apps lists apps and has no serious accessibility probl
   }));
 
   await page.goto(`/p/${PRODUCT_SLUG}/connectors`, { waitUntil: "domcontentloaded" });
-  // Phones hide the page heading (the top bar names the page), so wait for the app list itself.
-  const apps = page.getByRole("region", { name: "Your apps" });
+  await showCanvas(page);
+  const apps = page.getByRole("region", { name: "Apps", exact: true });
   await expect(apps.getByText("GitHub", { exact: true })).toBeVisible();
   await expect(apps.getByText("Linear", { exact: true })).toBeVisible();
-  await expect(page.getByRole("searchbox", { name: "Find an app" })).toBeVisible();
+  await expect(apps.getByRole("searchbox", { name: "Find an app" })).toBeVisible();
   // D11.M4.2: an app whose sign-in the provider refused asks to be reconnected.
-  await expect(apps.getByRole("button", { name: "Reconnect Google" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Reconnect port_edi" })).toBeVisible();
+  await expect(apps.getByRole("button", { name: "Sign in again to Google" })).toBeVisible();
+  await expect(apps.getByRole("button", { name: "Sign in again to Port edi" })).toBeVisible();
 
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical")

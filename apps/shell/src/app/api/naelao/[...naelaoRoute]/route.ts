@@ -15,7 +15,9 @@ async function proxy(request: Request, { params }: { params: { naelaoRoute: stri
   upstream.search = query.toString();
   const headers = new Headers(request.headers);
   for (const header of ["host", "connection", "content-length", "transfer-encoding", "x-forwarded-host", "x-forwarded-proto"]) headers.delete(header);
-  const response = await fetch(upstream, { method: request.method, headers, redirect: "manual", ...(request.method === "GET" || request.method === "HEAD" ? {} : { body: await request.arrayBuffer() }), signal: AbortSignal.timeout(120000) });
+  // A DELETE usually has no body, and sending an empty one makes fetch fail under Node (local dev).
+  const body = request.method === "GET" || request.method === "HEAD" ? null : await request.arrayBuffer();
+  const response = await fetch(upstream, { method: request.method, headers, redirect: "manual", ...(body?.byteLength ? { body } : {}), signal: AbortSignal.timeout(120000) });
   return new Response(response.body, { status: response.status, headers: response.headers });
 }
 export { proxy as GET, proxy as POST, proxy as PUT, proxy as PATCH, proxy as DELETE, proxy as HEAD };

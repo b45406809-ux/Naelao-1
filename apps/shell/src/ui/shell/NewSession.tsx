@@ -1,0 +1,83 @@
+"use client";
+
+// The start page: one box to say what you need, what is waiting on you, and where you left off.
+
+import * as React from "react";
+import { relativeTime } from "@/lib/relativeTime";
+import { botAccent, BotTile, LetterAvatar, LogoTile } from "../avatar";
+import { humanAction } from "../chat/human-action";
+import { useDictation } from "../chat/voice";
+import { Icon } from "../icons";
+import { IconButton, useDismiss, useFeedback, useIsPhone } from "../kit";
+import { ConfirmEmail } from "./NoSpace";
+import { opening, sessionName, threadPath } from "./Session";
+import { useShell } from "./ShellData";
+
+export function NewSession() {
+  const shell = useShell();
+  const { spaceId, session, bots, spaceBot, botById, threads, approvals, liveRuns, firstName, go } = shell;
+  const phone = useIsPhone();
+  const { say } = useFeedback();
+  const [text, setText] = React.useState("");
+  const [files, setFiles] = React.useState<File[]>([]);
+  const [botId, setBotId] = React.useState<string | null>(null);
+  const [picking, setPicking] = React.useState(false);
+  const [clock, setClock] = React.useState<Date | null>(null);
+  const picker = React.useRef<HTMLSpanElement>(null);
+  const fileInput = React.useRef<HTMLInputElement>(null);
+  useDismiss(picking, () => setPicking(false), picker);
+  React.useEffect(() => { setClock(new Date()); const timer = window.setInterval(() => setClock(new Date()), 30_000); return () => window.clearInterval(timer); }, []);
+  React.useEffect(() => { document.title = "New session"; }, []);
+  const dictation = useDictation({ spaceId, session, onText: (words) => setText((now) => `${now.trim()}${now.trim() ? " " : ""}${words}`), onNotice: say });
+  const chosen = botById(botId) ?? spaceBot;
+  const isSpace = chosen?.role === "space";
+  const start = () => {
+    if (!chosen || (!text.trim() && !files.length)) return;
+    opening.set(chosen.id, { text: text.trim(), ...(files.length ? { files } : {}) });
+    go(isSpace ? "tickets/new" : `bots/${chosen.id}/new`);
+  };
+  const working = bots.filter((bot) => liveRuns[bot.id]?.running).length;
+  const hour = clock?.getHours() ?? 9;
+  const hello = hour < 5 ? "Still up" : hour < 12 ? "Morning" : hour < 18 ? "Afternoon" : "Evening";
+  const recent = threads.filter((item) => item.project_id && botById(item.project_id)).slice(0, 4);
+  const need = approvals.slice(0, 3);
+  return (
+    <div className="n-new">
+      <div className="n-new-top">{phone && <IconButton icon="back" label="Back" onClick={() => go("")} style={{ marginRight: "auto" }} />}
+        {clock && <span className="n-pill plain"><Icon name="clock" size={13} />{clock.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })} · {clock.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>}
+        <span className="n-pill plain"><i style={{ background: working ? "#3DAE6A" : "var(--faint)" }} />{working === 0 ? "No bots working" : working === 1 ? "1 bot working" : `${working} bots working`}</span></div>
+      <ConfirmEmail className="n-new-verify" />
+      <h1>{hello}, {firstName}</h1>
+      <p className="n-new-sub">{approvals.length ? `${approvals.length} ${approvals.length === 1 ? "thing needs" : "things need"} you.` : bots.length ? "Nothing needs you right now. What's next?" : "Say what you need. A bot can start on it right away."}</p>
+      <form className="n-new-ask home-view" onSubmit={(event) => { event.preventDefault(); start(); }}>
+        <textarea autoFocus={!phone} className="msg-input" rows={2} value={text} onChange={(event) => setText(event.target.value)} aria-label="What do you need?" placeholder={dictation.state === "recording" ? "Listening…" : dictation.state === "writing" ? "Writing it down…" : "What do you need?"}
+          onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); start(); } }}
+          onPaste={(event) => { const pasted = Array.from(event.clipboardData.files); if (pasted.length) { event.preventDefault(); setFiles((now) => [...now, ...pasted].slice(0, 6)); } }} />
+        {files.length > 0 && <span className="n-line">{files.map((file, index) => <span key={`${file.name}-${index}`} className="n-chip"><Icon name="file" size={14} />{file.name}<IconButton small icon="close" iconSize={12} label={`Remove ${file.name}`} onClick={() => setFiles((now) => now.filter((_, at) => at !== index))} /></span>)}</span>}
+        <div className="n-line">
+          <input ref={fileInput} type="file" multiple hidden onChange={(event) => { const next = Array.from(event.target.files ?? []); event.target.value = ""; if (files.length + next.length > 6) say("Up to 6 files fit in one message"); setFiles((now) => [...now, ...next].slice(0, 6)); }} />
+          <IconButton icon="plus" label="Attach files" style={{ border: "1px solid var(--rule)", width: 40, height: 40 }} onClick={() => fileInput.current?.click()} />
+          <span ref={picker} style={{ position: "relative" }}>
+            <button type="button" className="n-chip soft" aria-haspopup="listbox" aria-expanded={picking} onClick={() => setPicking((value) => !value)} style={chosen && !isSpace ? { background: `rgba(var(--c-${botAccent(chosen.id, chosen.avatar_key).name}), .1)` } : undefined}>
+              {chosen ? isSpace ? <LogoTile size={18} /> : <LetterAvatar name={chosen.name} color={botAccent(chosen.id, chosen.avatar_key).hex} size={18} /> : null}{chosen ? isSpace ? "Space bot" : chosen.name : "Pick a bot"}<Icon name="chevronDown" size={12} /></button>
+            {picking && <div className="n-menu" role="listbox" aria-label="Who should do it" style={{ left: 0, top: "calc(100% + 6px)", maxHeight: 320, overflowY: "auto" }}>
+              {[...(spaceBot ? [spaceBot] : []), ...bots].map((bot) => <button key={bot.id} type="button" role="option" aria-selected={bot.id === chosen?.id} onClick={() => { setBotId(bot.id); setPicking(false); }}><BotTile id={bot.id} name={bot.name} avatarKey={bot.avatar_key} space={bot.role === "space"} size={22} /><span className="n-nav-text" style={{ flex: 1 }}><strong>{bot.role === "space" ? "Space bot" : bot.name}</strong><span>{bot.role === "space" ? "Picks the right bot for you" : bot.description || "Bot"}</span></span>{bot.id === chosen?.id && <Icon name="check" size={14} />}</button>)}
+              <button type="button" onClick={() => go("agents/new")}><Icon name="plus" />Hire a bot</button></div>}
+          </span>
+          <span className="n-chip soft"><Icon name="shield" size={14} />Asks before anything risky</span>
+          <IconButton className="n-push" icon={dictation.state === "recording" ? "stop" : "mic"} label={dictation.state === "recording" ? "Stop and write it down" : "Speak instead"} aria-pressed={dictation.state === "recording"} disabled={dictation.state === "writing"} onClick={dictation.toggle} />
+          <button type="submit" className="n-icon dark send-btn" aria-label="Send" style={{ width: 44, height: 44 }} disabled={!chosen || (!text.trim() && !files.length)}><Icon name="send" size={18} /></button>
+        </div>
+      </form>
+      {need.length > 0 && <section><span className="n-caps">Needs you · {approvals.length}</span><div className="n-new-need">{need.map((item) => {
+        const thread = threads.find((other) => other.session_id === item.session_id);
+        const bot = botById(thread?.project_id);
+        const color = bot && bot.role !== "space" ? botAccent(bot.id, bot.avatar_key).name : "slate";
+        const who = bot ? bot.role === "space" ? "Space bot" : bot.name : item.space_name;
+        return <button key={item.id} type="button" style={{ "--rgb": `var(--c-${color})` } as React.CSSProperties} onClick={() => { if (item.space_id !== spaceId) { shell.switchSpace(item.space_id); return; } go("tickets"); }}>
+          <span className="n-line"><LetterAvatar name={who} size={24} color={bot ? botAccent(bot.id, bot.avatar_key).hex : undefined} /><strong>{who}</strong><span className="n-caps n-push" style={{ color: "rgb(var(--rgb))" }}>{item.kind === "question" ? "Question" : "Approval"}</span></span>
+          <span className="n-new-q">{item.kind === "question" ? item.question ?? "Needs an answer" : `Wants to ${humanAction(item.tool_name)}`}</span><strong style={{ color: "rgb(var(--rgb))" }}>Open and decide →</strong></button>;
+      })}</div></section>}
+      {recent.length > 0 && <section><span className="n-caps">Pick up where you left off</span><div className="n-new-recent">{recent.map((item) => { const bot = botById(item.project_id)!; const who = bot.role === "space" ? "Space bot" : bot.name; return <button key={item.id} type="button" onClick={() => go(threadPath(item, spaceBot?.id))}><BotTile id={bot.id} name={who} avatarKey={bot.avatar_key} space={bot.role === "space"} size={28} /><span className="n-nav-text" style={{ flex: 1 }}><strong style={{ fontSize: 13 }}>{sessionName(item)}</strong><span>{who} · {relativeTime(item.updated_at)}</span></span><Icon name="next" size={14} /></button>; })}</div></section>}
+    </div>);
+}

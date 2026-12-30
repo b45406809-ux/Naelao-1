@@ -1,38 +1,28 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-describe("single-product bot/chat middleware aliases", () => {
+describe("single-product addresses", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.resetModules();
   });
 
-  it.each([
-    ["scoped", "/p/naelao/bots/bot-1/chats/chat-1"],
-    ["root", "/bots/bot-1/chats/chat-1"],
-  ])("rewrites the %s chat alias directly to the authorized thread page", async (_kind, pathname) => {
+  it.each(["/bots/bot-1", "/bots/bot-1/chats/chat-1", "/projects/bot-1/threads/chat-1", "/tickets"])("serves %s from the one product, keeping the query", async (pathname) => {
     vi.stubEnv("NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG", "naelao");
     vi.resetModules();
     const { middleware } = await import("./middleware");
-
-    const response = middleware(new NextRequest(`https://shell.test${pathname}?panel=canvas`));
-
-    expect(response.headers.get("x-middleware-rewrite")).toBe("https://shell.test/p/naelao/projects/bot-1/threads/chat-1?panel=canvas");
+    const response = middleware(new NextRequest(`https://shell.test${pathname}?panel=files`));
+    expect(response.headers.get("x-middleware-rewrite")).toBe(`https://shell.test/p/naelao${pathname}?panel=files`);
     expect(response.status).toBe(200);
   });
 
-  it.each([
-    ["scoped", "/p/naelao/bots/bot-1"],
-    ["root", "/bots/bot-1"],
-  ])("rewrites the %s bot alias directly to the authorized project page", async (_kind, pathname) => {
+  it("sends the long address to the short one", async () => {
     vi.stubEnv("NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG", "naelao");
     vi.resetModules();
     const { middleware } = await import("./middleware");
-
-    const response = middleware(new NextRequest(`https://shell.test${pathname}`));
-
-    expect(response.headers.get("x-middleware-rewrite")).toBe("https://shell.test/p/naelao/projects/bot-1");
-    expect(response.status).toBe(200);
+    const response = middleware(new NextRequest("https://shell.test/p/naelao/bots/bot-1/chats/chat-1?panel=files"));
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe("https://shell.test/bots/bot-1/chats/chat-1?panel=files");
   });
 
   it("leaves the Google redirect address outside the single product", async () => {

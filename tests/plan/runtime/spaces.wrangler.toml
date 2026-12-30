@@ -114,3 +114,5 @@ PLATFORM_SECRET = "blackboard-integration-test-secret"
 JWT_SECRET = "browser-runtime-test-jwt-secret"
 ENVIRONMENT = "test"
 CORS_ALLOWLIST = "http://127.0.0.1:3100,http://localhost:3100"
+# As on staging, so journeys can make shared projects.
+SHARED_PROJECT_CREATE_ENABLED = "true"

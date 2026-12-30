@@ -1,18 +1,10 @@
 import { expect, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { createSpaceFromPage, expectFirstSpacePage, expectNoSeriousAccessibilityViolations, fillLogin, openSpaceName } from "../support/browser-ui";
 
 async function getQaFixture(page: import("@playwright/test").Page) {
   const response = await page.request.get("http://127.0.0.1:8787/__test/browser/qa-fixture");
   expect(response.ok()).toBeTruthy();
   return response.json() as Promise<{ spaceId: string; productSlug: string }>;
-}
-
-async function expectNoSeriousAccessibilityViolations(page: import("@playwright/test").Page) {
-  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
-  const serious = violations
-    .filter((violation) => violation.impact === "serious" || violation.impact === "critical")
-    .map(({ id, impact, nodes }) => ({ id, impact, targets: nodes.map((node) => node.target) }));
-  expect(serious).toEqual([]);
 }
 
 test("J1.1: signup sends a verification email and verifying removes the banner", async ({ page }, testInfo) => {
@@ -21,17 +13,18 @@ test("J1.1: signup sends a verification email and verifying removes the banner",
   const password = "browser-test-password";
 
   await page.goto(`/p/${productSlug}/signup`, { waitUntil: "domcontentloaded" });
-  await page.getByPlaceholder("Name (optional)").fill("Signup Journey User");
+  await expect(page.getByRole("button", { name: "Create account" })).toBeEnabled({ timeout: 30_000 });
+  await page.getByRole("textbox", { name: "Name (optional)" }).fill("Signup Journey User");
   await page.getByRole("textbox", { name: "Email" }).fill(email);
-  await page.getByPlaceholder("Password (min 8 characters)").fill(password);
+  await page.getByRole("textbox", { name: "Password" }).fill(password);
   const signupResponsePromise = page.waitForResponse(response =>
     response.request().method() === "POST" && response.url().endsWith("/end-users/signup"));
   await page.getByRole("button", { name: "Create account" }).click();
   const signupResponse = await signupResponsePromise;
   expect(signupResponse.status()).toBe(201);
   const signup = await signupResponse.json() as { end_user_id: string };
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}$`));
-  await expect(page.getByText("Verify your email address to confirm account ownership.")).toBeVisible();
+  await expectFirstSpacePage(page, productSlug);
+  await expect(page.getByText("Confirm your email so you never lose this account.")).toBeVisible();
 
   const mailResponse = await page.request.get(
     `http://127.0.0.1:8787/__test/browser/verification-email?spaceId=${encodeURIComponent(spaceId)}&endUserId=${encodeURIComponent(signup.end_user_id)}`
@@ -49,10 +42,15 @@ test("J1.1: signup sends a verification email and verifying removes the banner",
   const verifyResponse = await verifyResponsePromise;
   expect(verifyResponse.status()).toBe(200);
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/verify-email$`));
-  await expect(page.getByText("Your email is verified. Your free starting credits are now available.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Email confirmed" })).toBeVisible();
+  await expect(page.getByText("Your free credits are in.")).toBeVisible();
+  const accountRead = page.waitForResponse(response =>
+    response.request().method() === "GET" && response.url().endsWith(`/v1/spaces/${spaceId}/product-users/me`));
   await page.getByRole("button", { name: /Continue to/ }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}$`));
-  await expect(page.getByText("Verify your email address to confirm account ownership.")).toHaveCount(0);
+  // The page reads the account again before it can drop the notice, so wait for that answer first.
+  expect((await accountRead).ok()).toBeTruthy();
+  await expectFirstSpacePage(page, productSlug);
+  await expect(page.getByText("Confirm your email so you never lose this account.")).toHaveCount(0);
   await expectNoSeriousAccessibilityViolations(page);
 });
 
@@ -60,7 +58,7 @@ test("J1.6: WhatsApp sign-in is hidden when no sender is configured", async ({ p
   const { productSlug } = await getQaFixture(page);
   await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "WhatsApp", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /WhatsApp/ })).toHaveCount(0);
 });
 
 test("J1.3: signs in, reloads, and retains the Product session", async ({ page }, testInfo) => {
@@ -73,7 +71,7 @@ test("J1.3: signs in, reloads, and retains the Product session", async ({ page }
   expect(signup.status()).toBe(201);
 
   await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
-  await expect(page.getByText("Sign in to continue")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your crew is waiting" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled({ timeout: 30_000 });
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByRole("textbox", { name: "Password" }).fill("incorrect-browser-password");
@@ -81,11 +79,9 @@ test("J1.3: signs in, reloads, and retains the Product session", async ({ page }
   await expect(page.getByText("Incorrect email or password")).toBeVisible();
   await page.getByRole("textbox", { name: "Password" }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
-  await expect(page.getByRole("button", { name: "New Space" })).toBeVisible();
+  await expectFirstSpacePage(page, productSlug);
   await page.reload();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
-  await expect(page.getByRole("button", { name: "New Space" })).toBeVisible();
+  await expectFirstSpacePage(page, productSlug);
 
   const originalToken = await page.evaluate((id) => {
     const key = `naelao_product_session:${id}`;
@@ -96,10 +92,8 @@ test("J1.3: signs in, reloads, and retains the Product session", async ({ page }
   }, spaceId);
   await page.reload();
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/login$`));
-  await page.getByRole("textbox", { name: "Email" }).fill(email);
-  await page.getByRole("textbox", { name: "Password" }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
+  await fillLogin(page, email, password);
+  await expectFirstSpacePage(page, productSlug);
   const refreshedToken = await page.evaluate((id) => {
     const session = JSON.parse(localStorage.getItem(`naelao_product_session:${id}`) ?? "null") as { session_token: string } | null;
     return session?.session_token;
@@ -114,7 +108,7 @@ test("J1.3: signs in, reloads, and retains the Product session", async ({ page }
   await page.evaluate((id) => localStorage.removeItem(`naelao_product_session:${id}`), spaceId);
   await page.reload();
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/login$`));
-  await expect(page.getByText("Sign in to continue")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your crew is waiting" })).toBeVisible();
 
   // J1.2 exercises the real pre-auth rate limiter. Inject its 429 here so J1.3 verifies
   // the Shell presents the protected-account response without depending on a shared bucket.
@@ -148,13 +142,9 @@ test("J2.1: create the first Space and show provisioning status", async ({ page 
   expect(verified.status()).toBe(200);
 
   await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("textbox", { name: "Email" }).fill(email);
-  await page.getByRole("textbox", { name: "Password" }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
-  await page.getByRole("button", { name: "New Space" }).click();
+  await fillLogin(page, email, password);
+  await expectFirstSpacePage(page, productSlug);
   const name = `QA First Space ${testInfo.project.name}`;
-  await page.getByPlaceholder("What is this Space for?").fill(name);
   const browserMembershipResponses: Array<{ status: number; spaceIds: string[] }> = [];
   const browserMembershipFailures: string[] = [];
   const browserRoutes: string[] = [];
@@ -194,13 +184,14 @@ test("J2.1: create the first Space and show provisioning status", async ({ page 
     if (frame !== page.mainFrame()) return;
     try { browserRoutes.push(new URL(frame.url()).pathname.replace(/\/p\/[^/]+/, "/p/:slug")); } catch { /* ignore non-URL frames */ }
   });
-  const createResponsePromise = page.waitForResponse(response =>
-    response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${spaceId}/spaces`));
-  await page.getByRole("button", { name: "Create Space", exact: true }).click();
-  const createResponse = await createResponsePromise;
-  expect(createResponse.status()).toBe(201);
-  const created = await createResponse.json() as { id: string; status: "active" | "provisioning" };
+  const created = await createSpaceFromPage(page, spaceId, name);
   if (created.status === "active") {
+    try {
+      await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/new$`), { timeout: 15_000 });
+    } catch (error) {
+      const historyRoutes = await page.evaluate(() => JSON.parse(sessionStorage.getItem("__qa_j21_route_events") ?? "[]") as string[]).catch(() => [] as string[]);
+      throw new Error(`${error instanceof Error ? error.message : String(error)}\nJ2.1 diagnostics: ${JSON.stringify({ browserMembershipResponses, browserMembershipFailures, browserRoutes, historyRoutes })}`);
+    }
     const session = await page.evaluate((id) => {
       const value = localStorage.getItem(`naelao_product_session:${id}`);
       return value ? JSON.parse(value) as { session_token: string; end_user_id: string } : null;
@@ -212,20 +203,14 @@ test("J2.1: create the first Space and show provisioning status", async ({ page 
     expect(spacesResponse.status(), `my-spaces response for newly created ${created.id}`).toBe(200);
     const spacesBody = await spacesResponse.json() as { data: Array<{ id: string }> };
     expect(spacesBody.data.some((space) => space.id === created.id), `my-spaces ids: ${spacesBody.data.map((space) => space.id).join(",")}`).toBeTruthy();
-    try {
-      await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/new$`), { timeout: 15_000 });
-    } catch (error) {
-      const historyRoutes = await page.evaluate(() => JSON.parse(sessionStorage.getItem("__qa_j21_route_events") ?? "[]") as string[]).catch(() => [] as string[]);
-      throw new Error(`${error instanceof Error ? error.message : String(error)}\nJ2.1 diagnostics: ${JSON.stringify({ browserMembershipResponses, browserMembershipFailures, browserRoutes, historyRoutes })}`);
-    }
-    await expect(page.locator(".space-name")).toContainText(name);
-    await expect(page.locator(".home-view h1")).toHaveCSS("opacity", "1");
+    await expect(openSpaceName(page)).toHaveText(name);
+    await expect(page.locator(".n-new h1")).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "What do you need?" })).toBeEditable();
     await expectNoSeriousAccessibilityViolations(page);
   } else {
     expect(created.status).toBe("provisioning");
-    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
-    const createdSpaceLink = page.locator(`a[href="/p/${productSlug}/spaces/${created.id}"]`);
-    await expect(createdSpaceLink).toContainText(name);
-    await expect(createdSpaceLink).toContainText("provisioning");
+    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
+    await expect(page.getByText(name, { exact: true })).toBeVisible();
+    await expect(page.getByText(/Being set up/)).toBeVisible();
   }
 });

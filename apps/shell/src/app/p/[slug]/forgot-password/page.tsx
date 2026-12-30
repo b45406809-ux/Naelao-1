@@ -1,47 +1,37 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
-import { useProduct } from "@/lib/product-context";
 import { requestPasswordReset } from "@/lib/productAccount";
-import { AuthField, AuthFrame } from "@/components/live/AuthFrame";
+import { useProduct } from "@/lib/product-context";
+import { AuthLink, AuthPage, failure, productHref } from "@/ui/auth/AuthPage";
+import { Button, Field, Input, Note } from "@/ui/kit";
 
 export default function ForgotPasswordPage() {
   const product = useProduct();
   const [email, setEmail] = React.useState("");
-  const [message, setMessage] = React.useState<string | null>(null);
+  const [sent, setSent] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [submitting, setSubmitting] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
 
-  async function handleSubmit(event: React.FormEvent) {
+  async function submit(event: React.FormEvent) {
     event.preventDefault();
-    setSubmitting(true);
-    setMessage(null);
+    setBusy(true);
     setError(null);
-    try {
-      const result = await requestPasswordReset(product.space_id, email);
-      setMessage(result.message);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not request a reset link. Try again.");
-    } finally {
-      setSubmitting(false);
-    }
+    try { await requestPasswordReset(product.space_id, email); setSent(true); }
+    catch (cause) { setError(failure(cause, "The link could not be sent. Try again.")); } finally { setBusy(false); }
   }
 
+  const back = <AuthLink href={productHref(product.slug, "login")}>Back to sign in</AuthLink>;
+  if (sent) return (
+    <AuthPage title="Check your email" lead={<span role="status">If {email} has an account, the link is there now. It works for one hour.</span>} foot={back}>
+      <Button tone="line" size="big" onClick={() => setSent(false)}>Use another email</Button>
+    </AuthPage>);
   return (
-    <AuthFrame
-      title="Reset your password"
-      sub="Enter your account email and we’ll send a reset link if it matches an account."
-      foot={<Link href={`/p/${product.slug}/login`}>Back to sign in</Link>}
-    >
-      <form onSubmit={handleSubmit}>
-        <AuthField id="forgot-password-email" label="Email" type="email" autoComplete="email" placeholder="name@example.com" required value={email} onChange={(event) => setEmail(event.target.value)} />
-        {message && <p role="status" className="lau-ok">{message}</p>}
-        {error && <p role="alert" className="lau-error">{error}</p>}
-        <button type="submit" className="lau-btn" disabled={submitting}>
-          {submitting ? "Sending…" : "Send reset link"}
-        </button>
+    <AuthPage title="Reset your password" lead="We email you a link to set a new one." foot={back}>
+      <form className="n-stack" onSubmit={(event) => void submit(event)}>
+        <Field label="Email"><Input id="forgot-password-email" type="email" autoComplete="email" placeholder="you@business.com" required value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
+        {error && <Note tone="bad">{error}</Note>}
+        <Button type="submit" tone="dark" size="big" busy={busy}>Send reset link</Button>
       </form>
-    </AuthFrame>
-  );
+    </AuthPage>);
 }

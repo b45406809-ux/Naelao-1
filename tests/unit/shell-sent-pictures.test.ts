@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitSentPictures } from "../../apps/shell/src/components/chat/chat-workspace-tabs";
+import { splitSentPictures } from "../../apps/shell/src/ui/chat/message-helpers";
 import { messageWithPictures } from "../../workers/agents/src/communications/channel-media.js";
 
 describe("a picture sent from a chat app", () => {

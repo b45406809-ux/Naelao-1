@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { addPanel } from "../support/browser-ui";
 
 // D16.M11: connecting a computer of your own from a project. The computer list is served by fixture routes, so this
 // checks what the person does and is told; the hub itself is covered by the staging computer check.
@@ -39,26 +40,33 @@ test("D16.M11: add a computer, see it online, revoke it", async ({ page }, testI
   });
   await page.route(`**/v1/spaces/*/tunnels/m1/revoke`, (route) => { status = "revoked"; return route.fulfill({ json: { machine: machine() } }); });
 
-  await page.goto(`/p/${PRODUCT_SLUG}/projects/${project}?section=channels`, { waitUntil: "domcontentloaded" });
-  const panel = page.getByRole("region", { name: "Your own computers" });
-  await expect(panel.getByText("No computer connected yet.")).toBeVisible();
+  await page.goto(`/p/${PRODUCT_SLUG}/projects/${project}`, { waitUntil: "domcontentloaded" });
+  const panel = await addPanel(page, "Local folders");
+  // A newly added panel sits small under the main one; "Open" brings it forward with the form.
+  const open = panel.getByRole("button", { name: "Open", exact: true });
+  const nameField = panel.getByLabel("Name", { exact: true });
+  await expect(open.or(nameField).first()).toBeVisible();
+  if (await open.isVisible()) await open.click();
+  await expect(panel.getByText("Connect a computer", { exact: true })).toBeVisible();
   // The whole disk is refused before anything is sent.
-  await panel.getByLabel("Computer name").fill("office-laptop");
-  await panel.getByLabel("Folder bots may use").fill("/");
-  await panel.getByRole("button", { name: "Add computer" }).click();
-  await expect(panel.getByRole("status")).toContainText("not the whole disk");
-  await panel.getByLabel("Folder bots may use").fill("/home/me/projects");
-  await panel.getByLabel(/see the screen/).check();
-  await panel.getByRole("button", { name: "Add computer" }).click();
+  await nameField.fill("office-laptop");
+  await panel.getByLabel("Folder", { exact: true }).fill("/");
+  await panel.getByRole("button", { name: "Get the command" }).click();
+  await expect(panel.getByRole("alert").filter({ hasText: "not the whole disk" })).toBeVisible();
+  expect(sent).toEqual({});
+  await panel.getByLabel("Folder", { exact: true }).fill("/home/me/projects");
+  await panel.getByRole("switch", { name: /see the screen/ }).click();
+  await panel.getByRole("button", { name: "Get the command" }).click();
   await expect(panel.getByLabel("Connect command")).toContainText('--name office-laptop --enrollment-file naelao-ticket.json --allow-dir "/home/me/projects" --allow-sandboxed-shell --allow-control');
   expect(sent.grants?.[0]).toMatchObject({ actorId: session.end_user_id, projectId: project, commands: [], shellAccess: "sandboxed", externalUse: ["capability"], inference: false, screen: "control",
     roots: [{ path: "/home/me/projects", access: "readwrite" }] });
-  await expect(panel.getByLabel("office-laptop is online")).toBeVisible({ timeout: 10_000 });
+  const row = panel.locator(".n-row").filter({ hasText: "office-laptop" });
+  await expect(row.getByText("Online", { exact: true })).toBeVisible({ timeout: 10_000 });
   const download = page.waitForEvent("download");
   await panel.getByRole("button", { name: "Download the file" }).click();
   expect((await download).suggestedFilename()).toBe("naelao-ticket.json");
 
-  const { violations } = await new AxeBuilder({ page }).include('[aria-label="Your own computers"]').withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const { violations } = await new AxeBuilder({ page }).include('[aria-label="Local folders"]').withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target) }))).toEqual([]);
 
   // D16.M12: the screen appears, and a click on the picture lands at the matching point of the real screen.
@@ -69,7 +77,7 @@ test("D16.M11: add a computer, see it online, revoke it", async ({ page }, testI
     if (body.input) { inputs.push(body.input); return route.fulfill({ json: { ok: true, result: { done: body.input.type } } }); }
     return route.fulfill({ json: { ok: true, result: { image: pixel, mime: "image/png", width: 800, height: 600 } } });
   });
-  await panel.getByRole("button", { name: "View screen of office-laptop" }).click();
+  await panel.getByRole("button", { name: "See screen of office-laptop" }).click();
   const image = panel.getByRole("img", { name: "Current screen of office-laptop" });
   await expect(image).toBeVisible();
   const box = (await image.boundingBox())!;
@@ -83,6 +91,7 @@ test("D16.M11: add a computer, see it online, revoke it", async ({ page }, testI
   expect(inputs[1]).toEqual({ type: "type", text: "hello" });
   await panel.getByRole("button", { name: "Close screen" }).click();
 
-  await panel.getByRole("button", { name: "Revoke office-laptop" }).click();
-  await expect(panel.getByLabel("office-laptop is revoked")).toBeVisible({ timeout: 5_000 });
+  await panel.getByRole("button", { name: "Disconnect office-laptop" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Disconnect", exact: true }).click();
+  await expect(row.getByText("Disconnected", { exact: true })).toBeVisible({ timeout: 5_000 });
 });
