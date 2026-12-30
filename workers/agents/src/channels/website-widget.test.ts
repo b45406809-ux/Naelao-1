@@ -122,6 +122,8 @@ describe("website widget bot check", () => {
 
       const page = await app.request(`/widget/wid_1/challenge?origin=${encodeURIComponent(origin)}`, {}, env);
       expect(page.headers.get("content-security-policy")).toContain(`frame-ancestors ${origin}`);
+      // Turnstile gets time to retry before the widget is told (which would remove the check).
+      expect(await page.clone().text()).toMatch(/error-callback":function\(code\)\{gaveUp=gaveUp\|\|setTimeout/);
       expect(await page.text()).toContain('sitekey:"site-key"');
       expect((await app.request("/widget/wid_1/challenge?origin=https%3A%2F%2Fevil.example.com", {}, env)).status).toBe(404);
     } finally { vi.unstubAllGlobals(); }
