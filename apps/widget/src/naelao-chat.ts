@@ -1,5 +1,6 @@
 import { SVG_BOT, nextFocusIndex, randomId, reconnectDelayMs, repliedAfter, renderEmptyHtml, renderRowHtml, renderTailHtml, visitorTokenKey, widgetDir } from "./widget-core";
 import { WidgetClient } from "./widget-client";
+import type { Update } from "./widget-client";
 
 // G-W01..W08: <naelao-chat> — zero-dependency embeddable chat web component.
 // Usage: <script src="naelao-chat.js"></script>
@@ -40,6 +41,7 @@ const WIDGET_CSS = `
   transition: opacity .2s, transform .2s;
 }
 .panel[hidden] { display: none; }
+@media (max-width: 480px) { .panel { inset: 0; width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; } }
 
 .header {
   flex-shrink: 0; padding: 12px 16px;
@@ -77,7 +79,7 @@ const WIDGET_CSS = `
 .send-btn:hover:not(:disabled) { background:#4338ca; }
 .send-btn:disabled { opacity:.4; cursor:not-allowed; }
 .send-btn svg { width:16px; height:16px; }
-.branding { flex-shrink:0; text-align:center; font-size:10px; color:#d1d5db; padding:4px 0 6px; }
+.branding { flex-shrink:0; text-align:center; font-size:10px; color:#6b7280; padding:4px 0 6px; }
 `;
 
 const SVG_SEND = `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>`;
@@ -158,7 +160,14 @@ class NaelaoChat extends HTMLElement {
   /** True once there is nothing more to wait for. A dropped connection throws. */
   private async refresh(): Promise<boolean> {
     if (!this.client || (!this.messages.length && !this.client.returning)) return false;
-    const { added, replied, held } = await this.client.poll(new Set(this.messages.map((m) => m.id)));
+    return this.apply(await this.client.poll(this.shownIds()));
+  }
+
+  private shownIds(): Set<string> {
+    return new Set(this.messages.map((m) => m.id));
+  }
+
+  private apply({ added, replied, held }: Update): boolean {
     if (added.length) this.messages.push(...added);
     if (added.length || held) {
       this.errorMsg = "";
@@ -299,9 +308,19 @@ class NaelaoChat extends HTMLElement {
       const deadline = Date.now() + 90_000;
       let answered = false, dropped = 0;
       while (!answered && Date.now() < deadline) {
-        await sleep(dropped ? reconnectDelayMs(dropped) : 1_500);
-        // The background refresh may be the one that fetched the reply, so look at the log as well.
-        try { answered = await this.refresh(); dropped = 0; } catch { dropped += 1; }
+        if (dropped) await sleep(reconnectDelayMs(dropped));
+        // Replies stream in while we wait. The background refresh may be the one that fetched the reply, so look
+        // at the log as well.
+        try {
+          await this.client.stream(this.shownIds(), (update) => {
+            answered = this.apply(update) || repliedAfter(this.messages, id);
+            return answered;
+          }, AbortSignal.timeout(Math.max(1, deadline - Date.now())));
+          dropped = 0;
+        } catch {
+          dropped += 1;
+          try { answered = await this.refresh(); } catch { /* try again */ }
+        }
         answered ||= repliedAfter(this.messages, id);
       }
       if (!answered) this.errorMsg = "No reply yet. It will appear here when it arrives.";

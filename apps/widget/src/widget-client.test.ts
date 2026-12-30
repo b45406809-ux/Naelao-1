@@ -59,3 +59,22 @@ describe("D12.M8 widget client bot check", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("D12.M8 widget client stream", () => {
+  it("reads replies from a stream split across chunks and stops at the reply", async () => {
+    const event = `data: ${JSON.stringify({ messages: [{ id: "out-1", role: "assistant", text: "hello" }] })}\n\n`;
+    const parts = [": waiting\n\n", event.slice(0, 20), event.slice(20), "data: never read\n\n"];
+    let cancelled = false;
+    const request = (async (url: string) => String(url).endsWith("/session") ? Response.json({ token: "t" })
+      : new Response(new ReadableStream({
+        pull(controller) { const part = parts.shift(); if (part) controller.enqueue(new TextEncoder().encode(part)); else controller.close(); },
+        cancel() { cancelled = true; },
+      }, { highWaterMark: 0 }))) as unknown as typeof fetch;
+    const seen: string[] = [];
+    await new WidgetClient("https://api.example", "wid_1", "key", request)
+      .stream(new Set(["m_1"]), (update) => { seen.push(...update.added.map((line) => line.content)); return update.replied; });
+    expect(seen).toEqual(["hello"]);
+    expect(cancelled).toBe(true);
+  });
+});
+

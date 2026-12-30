@@ -6,7 +6,8 @@
 import { Hono, type Context } from "hono";
 
 export const WIDGET_LIMITS = { textChars: 2_000, sessionsPerIpMinute: 20, messagesPerIpMinute: 12,
-  messagesPerVisitorMinute: 6, messagesPerWidgetDay: 200, tokenSeconds: 3_600, renewableSeconds: 30 * 86_400 } as const;
+  messagesPerVisitorMinute: 6, messagesPerWidgetDay: 200, tokenSeconds: 3_600,
+  streamSeconds: 25, streamPollMs: 1_000, streamsPerVisitorMinute: 20, renewableSeconds: 30 * 86_400 } as const;
 
 export interface WidgetRow { space_id: string; tenant_id: string; public_id: string; allowed_origins: string }
 export interface WidgetInbound { spaceId: string; tenantId: string; visitorId: string; messageId: string; text: string }
@@ -177,6 +178,40 @@ export function websiteWidgetRoutes(deps: WidgetDeps): Hono<{ Bindings: WidgetEn
     if (!response.ok) return c.json({ error_code: "widget_unavailable" }, 503);
     c.header("cache-control", "no-store");
     return c.json(await response.json());
+  });
+
+  // D12.M8: while a visitor waits, replies arrive over one open request (server-sent events) instead of repeated
+  // asking. It ends by itself after STREAM_SECONDS; the widget opens another if it is still waiting.
+  app.get("/widget/:publicId/stream", async c => {
+    const allowed = await admit(c);
+    if (allowed instanceof Response) return allowed;
+    const { widget, origin } = allowed;
+    const visitor = await readVisitorToken(c.env.PLATFORM_SECRET, bearer(c), widget.public_id, origin);
+    if (!visitor) return c.json({ error_code: "visitor_token_invalid" }, 401);
+    if (!await within(c.env.PLATFORM_DB, widget.space_id, `stream:${visitor.v}`, WIDGET_LIMITS.streamsPerVisitorMinute, 60)) return tooMany(c);
+    const encoder = new TextEncoder();
+    let open = true;
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const until = Date.now() + WIDGET_LIMITS.streamSeconds * 1_000;
+        let last = "";
+        try {
+          while (open && Date.now() < until) {
+            const response = await deps.list(c, widget, visitor.v, 0);
+            if (!response.ok) break;
+            const body = JSON.stringify(await response.json());
+            // A comment line keeps the connection alive when nothing changed.
+            controller.enqueue(encoder.encode(body === last ? ": waiting\n\n" : `data: ${body}\n\n`));
+            last = body;
+            await new Promise((resolve) => setTimeout(resolve, WIDGET_LIMITS.streamPollMs));
+          }
+        } catch { /* the visitor left, or the list failed: the widget reconnects */ }
+        if (open) controller.close();
+      },
+      cancel() { open = false; },
+    });
+    c.header("cache-control", "no-store");
+    return c.body(stream, 200, { "content-type": "text/event-stream; charset=utf-8" });
   });
 
   return app;

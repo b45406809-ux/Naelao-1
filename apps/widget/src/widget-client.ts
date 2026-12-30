@@ -1,5 +1,7 @@
 /** The widget's side of the public website-chat API: a visitor token kept in this browser, send, and poll. */
 export interface ChatLine { id: string; role: "user" | "assistant"; content: string }
+export interface Update { added: ChatLine[]; replied: boolean; held: boolean }
+interface Listing { held?: boolean; messages?: Array<{ id: string; role: ChatLine["role"]; text: string }> }
 
 export class WidgetClient {
   private token = "";
@@ -59,8 +61,32 @@ export class WidgetClient {
 
   /** New lines for the log. The first call restores history; later ones add only replies, since the
    *  visitor's own lines are already on screen. `replied` is true when a new reply arrived. */
-  async poll(shown: Set<string>): Promise<{ added: ChatLine[]; replied: boolean; held: boolean }> {
-    const data = (await (await this.authorised("messages")).json()) as { held?: boolean; messages?: Array<{ id: string; role: ChatLine["role"]; text: string }> };
+  async poll(shown: Set<string>): Promise<Update> {
+    return this.take(shown, await (await this.authorised("messages")).json() as Listing);
+  }
+
+  /** The same updates over one open request, as they happen. Returns when `done` accepts one or the server
+   *  ends the stream; throws if the connection drops. */
+  async stream(shown: Set<string>, done: (update: Update) => boolean, signal?: AbortSignal): Promise<void> {
+    const body = (await this.authorised("stream", signal ? { signal } : undefined)).body;
+    if (!body) throw new Error("The chat is unavailable right now.");
+    const reader = body.getReader(), decoder = new TextDecoder();
+    let text = "";
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) return;
+        text += decoder.decode(chunk.value, { stream: true });
+        const events = text.split("\n\n");
+        text = events.pop()!;
+        for (const event of events) {
+          if (event.startsWith("data: ") && done(this.take(shown, JSON.parse(event.slice(6)) as Listing))) return;
+        }
+      }
+    } finally { void reader.cancel().catch(() => undefined); }
+  }
+
+  private take(shown: Set<string>, data: Listing): Update {
     const history = this.first && shown.size === 0;
     this.first = false;
     const added: ChatLine[] = [];
