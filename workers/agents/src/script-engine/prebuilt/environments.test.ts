@@ -400,7 +400,7 @@ describe("environment tool host integration", () => {
       ? { ok: true, status: "succeeded", request_id: "r", result: { image: "AAAA", mime: "image/jpeg", width: 2560, height: 1440 } }
       : { ok: true, status: "succeeded", request_id: "r2", result: { done: "click" } }) as never;
     await expect(environments.operations["environment.screen"]!({ machine_id: "gpu" }, ctx))
-      .resolves.toMatchObject({ ok: true, image_base64: "AAAA", screen_width: 2560, note: expect.stringContaining("by 2.000") });
+      .resolves.toMatchObject({ ok: true, image_base64: "AAAA", screen_width: 2560, picture_scale: 2 });
     await expect(environments.operations["environment.screen_input"]!({ machine_id: "gpu", type: "click", x: "5", y: 6, extra: "x" }, ctx)).resolves.toEqual({ ok: true, done: "click" });
     expect(ctx.env.localTunnel!.exec).toHaveBeenLastCalledWith({ machine: "gpu", op: "screen_input", params: { type: "click", x: 5, y: 6 } });
     await expect(environments.operations["environment.screen"]!({ machine_id: "other" }, ctx)).rejects.toThrow("environment_machine_unavailable");

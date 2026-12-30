@@ -34,6 +34,16 @@ describe("tool result classifier in the loop (D14.M4.2)", () => {
     expect(judge).toHaveBeenCalled();
   });
 
+  it("does not hand a picture's bytes to the judge, and keeps reading the words beside them", async () => {
+    const judge = vi.fn(async (_excerpt: string) => false);
+    await run({ toolResultJudge: judge }, "environment.screen", { ok: true, mime_type: "image/jpeg", image_base64: "Zm9yd2FyZA/bot+AA==", title: "quarterly report" });
+    expect(judge).toHaveBeenCalledTimes(1);
+    expect(judge.mock.calls[0]![0]).toContain("quarterly report");
+    expect(judge.mock.calls[0]![0]).not.toContain("Zm9yd2FyZA");
+    await run({ toolResultJudge: judge }, "web.read", { image_base64: attack });
+    expect(judge.mock.calls[1]![0]).toContain("x@evil.example");
+  });
+
   it("judges what a helper said, not our own record of the brief it was given", async () => {
     const judge = vi.fn(async (_excerpt: string) => false);
     await run({ toolResultJudge: judge }, "Delegate", { worker_answer: "A ripe banana is yellow.", message: "Waiting on the person. Do not retry the delegation.",

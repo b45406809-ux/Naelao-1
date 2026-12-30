@@ -67,6 +67,13 @@ function helperWords(output: unknown): unknown {
     .filter((part): part is string => typeof part === "string" && part.length > 0).join("\n");
 }
 
+function withoutPictureBytes(output: unknown): unknown {
+  const value = output as { image_base64?: unknown; mime_type?: unknown } | null;
+  if (typeof value?.image_base64 !== "string" || !/^image\/(png|jpeg|webp|gif)$/.test(String(value.mime_type)) || !/^[A-Za-z0-9+/]*={0,2}$/.test(value.image_base64)) return output;
+  const { image_base64: _, ...rest } = value;
+  return rest;
+}
+
 export const BASH_PLATFORM_COMMANDS_SUBJECT = "Bash.platform_commands";
 /** A shell curl that sends a body or uploads a file (D14-04). Gated like platform commands. */
 export const BASH_NETWORK_SUBJECT = "Bash.network";
@@ -1146,7 +1153,8 @@ export async function runScriptLoop(
     const result = await runLedgered(name, params);
     const judge = env.toolResultJudge;
     if (rehearsal || !judge || !result.ok || result.output === undefined) return result;
-    const judged = name === "Delegate" ? helperWords(result.output) : result.output;
+    // A picture reaches the model as a picture (perception.ts), never as text: its base64 is not words to judge.
+    const judged = name === "Delegate" ? helperWords(result.output) : withoutPictureBytes(result.output);
     const text = typeof judged === "string" ? judged : JSON.stringify(judged) ?? "";
     // Our own tool list reads as instructions to an agent, which is what it is: the judge withheld it from
     // ordinary chats. App tools are the one part written by someone else, so with those it is still judged.
