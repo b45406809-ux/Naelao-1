@@ -11,6 +11,12 @@ Owner, 2026-12-30: "Do what's left that you can do without me ... I give you app
 approval" (taken as: test emails and test spending, staging only, within the OpenRouter balance, buying nothing;
 production stays gated) and "If anything needs me skip for now and complete the others". Keep replies short and plain.
 
+2026-12-30 19:40: screen check still "button clicked: no". The picture now arrives but the safety check withheld it
+(our own note and the base64 read as an attack). Fix is commit `wip:` on branch `claude/gifted-wozniak-ymooim`, tests
+pass, not deployed. Next: owner's OK to deploy (no test run of theirs going), merge it here, rerun the check
+(`apt-get install -y xdotool` first). Website chat: widget frame has no sandbox; Turnstile docs call 300* a generic
+"bot behaviour detected" failure; the Cloudflare token cannot read the widget's mode. Waiting on the real Chrome test.
+
 Do next, in order:
 1. **Connected computer screen (D16.8.9, B19).** The fix for pictures being cut to a text preview
    (`script-engine/tool-output.ts`) is pushed. After the staging deploy run
