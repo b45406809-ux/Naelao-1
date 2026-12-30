@@ -49,6 +49,7 @@ import type { PlanState } from "./types.js";
 import { runAfterStep, runBeforeStep, type StepPipeline } from "./step-pipeline.js";
 import { directGoalPlanCommand, interceptPlatformCli } from "./virtual-cli.js";
 import { asCommandOperation, buildRunState, SAVE_STATE_PERCENT, saveRunState, type ContextUsage } from "./run-state.js";
+import { SEE } from "./perception.js";
 import { newPrivateOutputPath } from "./tool-output.js";
 import { PLATFORM_COMMAND_NAMES } from "./just-bash-shell.js";
 import { evaluateLoopAfterTool } from "./loop-evaluator.js";
@@ -73,6 +74,9 @@ function withoutPictureBytes(output: unknown): unknown {
   const { image_base64: _, ...rest } = value;
   return rest;
 }
+
+/** Looking at a screen, however it was called. It is never answered from an earlier look. */
+const isLook = (name: string, params: Record<string, unknown>): boolean => SEE.has(asCommandOperation({ name, params }).name);
 
 export const BASH_PLATFORM_COMMANDS_SUBJECT = "Bash.platform_commands";
 /** A shell curl that sends a body or uploads a file (D14-04). Gated like platform commands. */
@@ -1183,7 +1187,7 @@ export async function runScriptLoop(
       const verified = verification.ok ? result : { ...result, ok: false, error: `post-step verification failed: ${JSON.stringify(verification.failures)}` };
       return env.lastWorkspaceCommitOid ? { ...verified, commit_oid: env.lastWorkspaceCommitOid } : verified;
     }
-    if(name==="agent.receive"||name==="agent.list_workers"||name==="agent.steer")return invoke(name,params); // live status is never a committed mutation receipt
+    if(name==="agent.receive"||name==="agent.list_workers"||name==="agent.steer"||isLook(name,params))return invoke(name,params); // live status is never a committed mutation receipt
     const paramsHash = stableStringify(params);
     try {
       const recorded = await ledger.lookup(ledgerKey, name, paramsHash);
@@ -1978,7 +1982,8 @@ export async function runScriptLoop(
           // only recording an entry once the real outcome is known (gate-denied or run-completed
           // — never on "pending", which the `deferred.some()` check above already covers), and
           // having the repeat guard replay that REAL ok/output/error instead of assuming success.
-          const attempted = attemptedCalls.get(callKey);
+          // A second look is a new one: the screen may have changed (the bot reported a button it had clicked as unchanged).
+          const attempted = isLook(decision.name, decision.params) ? undefined : attemptedCalls.get(callKey);
           if (attempted) {
             notes.push(`${level} skipped repeat call ${decision.name} (already ${attempted.ok ? "ran" : "failed"} this task)`);
             // Same live-reported gap as the deferred branch above: this used to `continue` with

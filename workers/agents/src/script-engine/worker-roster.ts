@@ -37,7 +37,7 @@ export const WORKER_ROSTER: readonly RosterWorker[] = [
   { id: "data", title: "Data analyst", use_for: "CSV/JSON/YAML/SQLite data: clean, query, summarise, chart-ready tables",
     tools: ["Bash", "Read", "code.execute_python", "write_file"], shell: ["sqlite3", "python3", "jq", "yq", "awk", "sort"], skills: [], prebuilts: ["attachments", "document-processing", "code-exec", "file-manager", "r2-workspace"], tier: "economy",
     tips: "Read and write CSV with Python's csv module (csv.DictReader/DictWriter), never by splitting on commas: values often contain commas. Do the whole transformation in one python3 script, print the result, then answer." },
-  { id: "browser", title: "Browser operator", use_for: "operate websites: log in, click, fill forms, screenshot",
+  { id: "browser", title: "Browser operator", use_for: "operate websites: log in, click, fill forms, screenshot (websites only, never a connected computer's screen)",
     tools: ["browser.navigate", "browser.click", "browser.screenshot"], shell: ["browse", "see"], skills: [], prebuilts: ["browser-use", "browser-demonstrations", "web-search", "code-exec"], tier: "standard" },
   // D11: a planner cannot call a connected app itself, and until this worker no helper could either.
   { id: "apps", title: "Connected apps", use_for: "read from or act in an app connected to this Space (its orders, records, tickets, messages)",

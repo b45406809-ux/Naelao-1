@@ -78,7 +78,7 @@ try {
   }
   console.log("trace keys " + Object.keys(await call("GET", `/v1/spaces/${space}/sessions/${chat}/agent/runs/${id}/trace`)).join(","));
   const t = await call("GET", `/v1/spaces/${space}/sessions/${chat}/agent/runs/${id}/trace`);
-  for (const e of t.trace ?? []) if (e.phase === "run") console.log("  step", e.name, JSON.stringify(e.params ?? "").slice(0, 300), "->", JSON.stringify(e.observation ?? e.output ?? e.result ?? e.error ?? "").slice(0, e.name === "Delegate" ? 4000 : 500));
+  for (const e of t.trace ?? []) if (e.phase === "run") console.log("  step", e.name, JSON.stringify(e.params ?? "").slice(0, e.name === "Delegate" ? 1500 : 300), "->", JSON.stringify(e.observation ?? e.output ?? e.result ?? e.error ?? "").slice(0, e.name === "Delegate" ? 4000 : 500));
   for (const e of t.trace ?? []) for (const w of new Set(String(e.observation ?? e.output ?? "").match(/[0-9a-f]{40,}:t\d+/g) ?? [])) {
     const wt = await call("GET", `/v1/spaces/${space}/sessions/${chat}/agent/runs/${w}/trace`).catch((x) => ({ error: x.message }));
     console.log("  worker", w.slice(0, 8), wt.error ?? wt.trace?.length);

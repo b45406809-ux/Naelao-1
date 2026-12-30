@@ -2,7 +2,7 @@ import { asCommandOperation } from "./run-state.js";
 import type { LoopStep } from "./step-context.js";
 const IMAGE_FIELDS = new Set(["image_base64", "screenshot", "screenshot_base64", "image_url", "image_data"]);
 /** The operations a bot calls to look at something: its browser, or a connected computer's screen (D16.M12). */
-const SEE = new Set(["browser.see", "environment.screen"]);
+export const SEE = new Set(["browser.see", "environment.screen"]);
 function textOnly(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(textOnly);
   if (!value || typeof value !== "object") return value;
