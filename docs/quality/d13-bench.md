@@ -90,3 +90,19 @@ The miss was recall: quieter parts of words fell under three times the noise flo
 for 300 ms after speech it is held at 1.8 times the floor, on the mean of the last three frames. Figures with real call
 noise and soft speakers are unmeasured.
 
+## Where the time went, and speech model timings (2026-12-30)
+
+Staging logs of the B14 run: each access check 0.2–0.5 s (made three times before a reply's first sound), a billing
+reservation 0.25 s, a billing settlement 0.7 s that recognition waited for. Called directly, the same models answer
+far sooner than inside the product (`scripts/qa/speech-latency-bench.mjs`, 8 short recordings):
+
+| Recognition | p50 | | Speech, first audio | p50 |
+|---|---|---|---|---|
+| `openai/whisper-large-v3-turbo` (current) | 0.95 s | | `x-ai/grok-voice-tts-1.0` (current) | 0.31 s |
+| `qwen/qwen3-asr-0.6b` | 0.59 s | | `microsoft/mai-voice-2.1-flash` | 0.32 s |
+| `x-ai/grok-stt-2.0` (8× price) | 0.30 s | | `google/gemini-3.8-flash-lite-tts` | 0.41 s |
+
+Changed: one access check per step runs alongside the others and the speech request, and recognition returns before
+billing settles. Models kept: on 6 utterances each from Multilingual LibriSpeech, `qwen3-asr-0.6b` made more errors
+than Whisper (French 8.5% vs 3.0%, Spanish 3.6% vs 2.2%, German 19.5% vs 11.2%, Italian 17.7% vs 12.2%).
+

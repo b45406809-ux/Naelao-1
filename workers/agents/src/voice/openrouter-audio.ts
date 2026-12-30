@@ -7,6 +7,8 @@ export interface AudioReservation {
   pending(generationId?: string): Promise<void>;
 }
 export interface OpenRouterAudioOptions {
+  /** Runs billing settlement after the result is returned, for example a Durable Object's waitUntil. */
+  defer?: (work: Promise<unknown>) => void;
   vault: RuntimeVault;
   credentialName: string;
   /** NQA02 audit gate for platform-paid audio. Not wired for Space-key (BYOK) call sites. Absent = untouched dispatch. */
@@ -67,7 +69,10 @@ export function createOpenRouterAudio(options: OpenRouterAudioOptions) {
         const tokens = usage?.total_tokens ?? (typeof usage?.input_tokens === "number" && typeof usage?.output_tokens === "number" ? usage.input_tokens + usage.output_tokens : undefined);
         const actualTokens = tokens === undefined ? estimatedTokens : tokens;
         if (typeof actualTokens !== "number" || !Number.isSafeInteger(actualTokens) || actualTokens < 0 || actualTokens > 10_000_000) throw new Error("audio_usage_unavailable");
-        await reservation.settle(cost(usage?.cost), generationId, actualTokens); settled = true;
+        const settle = async () => reservation.settle(cost(usage?.cost), generationId, actualTokens);
+        // The reservation is already on record, so a caller that can finish work later need not make the speaker wait.
+        if (options.defer) { options.defer(settle().catch(() => reservation.pending(generationId))); settled = true; }
+        else { await settle(); settled = true; }
         if (typeof result.text !== "string" || result.text.length > 32_000) throw new Error("invalid_audio_transcript");
         return result.text;
       } catch (error) { if (!settled) await reservation.pending(generationId); throw error; }
