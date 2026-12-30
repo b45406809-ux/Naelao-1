@@ -8194,12 +8194,14 @@ app.delete("/spaces/:spaceId/projects/:projectId/extensions/:installationId/conn
 app.post("/connectors/custom-oauth/:connectorId/oauth/start", async (c) => {
   const tenantId = await requireVerifiedTenant(c);
   const { userId, role } = getCallerIdentity(c);
-  if (role !== "owner" && role !== "admin") throw forbidden("Only a space owner or admin may configure a shared OAuth connector");
   const id = c.req.param("connectorId");
   if (!validTenantOAuthId(id)) throw badRequest("connectorId must be a lower-case identifier");
   interface StartBody extends TenantOAuthConfig { space_id: string; return_url: string }
   const body = await c.req.json<StartBody>().catch(() => ({} as StartBody));
   if (!body.space_id || !body.return_url || !body.client_id || !body.client_secret || !body.display_name || !body.mcp_url) throw badRequest("space_id, return_url, mcp_url, display_name and OAuth client credentials are required");
+  // A product's owner signs in as a product user, so their role in the Space decides.
+  if (role !== "owner" && role !== "admin" && !(role === "product_end_user" && await requireEndUserSpaceMembership(c, body.space_id, "admin")))
+    throw forbidden("Only a space owner or admin may configure a shared OAuth connector");
   if (!await isActiveTenantSpace(c.env, body.space_id, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
   if (!Array.isArray(body.scopes) || body.scopes.length > 32 || body.scopes.some((scope) => typeof scope !== "string" || scope.length > 128)) throw badRequest("scopes must be an array of at most 32 strings");
   if (!isTrustedConnectorReturnUrl(body.return_url, c.env)) throw badRequest("return_url must use an approved Naelao app origin");

@@ -539,7 +539,8 @@ app.all("/v1/connectors/:platform/webhook/:spaceId", async (c) => {
 // is the auth) ── Whop (and any future oauth-capable connector) redirects the raw BROWSER here
 // with no Naelao credential attached at all — same posture as the webhook ingress above, and
 // registered the same way (before the authenticated api group).
-app.all("/v1/connectors/:platform/oauth/callback", async (c) => {
+// A business's own sign-in app returns to an address with the app's id in it, under the same rule.
+app.on("ALL", ["/v1/connectors/:platform/oauth/callback", "/v1/connectors/custom-oauth/:connectorId/oauth/callback"], async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
   return c.env.AGENTS_WORKER.fetch(

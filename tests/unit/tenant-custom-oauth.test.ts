@@ -110,6 +110,17 @@ async function request(
 }
 
 describe("tenant-owned custom OAuth", () => {
+  it("refuses a plain member and a product user with no admin role in the Space", async () => {
+    for (const role of ["member", "product_end_user"]) {
+      const env = makeEnv();
+      const response = await request(env, "/connectors/custom-oauth/port_edi/oauth/start", { space_id: "space-a", return_url: "https://app.naelao.com/connectors",
+        client_id: "c", client_secret: "s", display_name: "Port", mcp_url: "https://mcp.example/mcp", authorization_url: "https://identity.example/authorize",
+        token_url: "https://identity.example/oauth/token", scopes: [] }, role);
+      expect(response.status).toBe(403);
+      expect(env.__test.credentials.size).toBe(0);
+    }
+  });
+
   it("keeps tenant OAuth credentials vaulted and completes PKCE into an MCP registration", async () => {
     const env = makeEnv();
     globalThis.fetch = (async (
