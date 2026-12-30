@@ -129,6 +129,7 @@ import {
 } from "./connectors/composio.js";
 import { listDirectory, resolveConnectTarget, curatedLogos, type DirectoryApp } from "./connectors/directory.js";
 import { startPipedreamConnect, pipedreamConnectionActive } from "./connectors/pipedream.js";
+import { customerChatFetch, customerShardCount } from "./communications/customer-shards.js";
 import { isChannelType, getAdapter, twilioWhatsappAdapter, type ChannelType } from "./launchpad/channels.js";
 import { splitWhatsAppExtensionWebhook } from "./launchpad/whatsapp-extension-webhook.js";
 import { downloadTwilioWhatsAppAttachments, downloadWhatsAppAttachments, hasWhatsAppVoiceNote, transcribeTwilioWhatsAppVoice, transcribeWhatsAppVoiceNote } from "./launchpad/whatsapp-media.js";
@@ -418,6 +419,8 @@ export { CompanyAutomationWorkflow } from "./workflows/company-automation-workfl
 // ── Env interface ─────────────────────────────────────────────────────────────
 
 export interface AgentsEnv extends Cloudflare.Env {
+  /** D12.M3.3: how many more Durable Objects a bot's customer chats are spread over. Unset: not split. */
+  CUSTOMER_CHAT_SHARDS?: string;
   /** naelao-browser: task browser sessions, and their live view for the person who started them. */
   BROWSER_WORKER?: Fetcher;
   ENVIRONMENT: string;
@@ -2312,9 +2315,23 @@ async function getAgentDOForSpace(
   agentId: string,
   reqId?: string
 ): Promise<DurableObjectStub<NaelaoAgentDO>> {
-  const doName = await getDOName("agent", `${spaceId}:${agentId}`, tenantId, env.PLATFORM_SECRET);
-  const doId = env.NAELAO_AGENT_DO.idFromName(doName);
-  return withStubRequestId(env.NAELAO_AGENT_DO.get(doId), reqId);
+  const stubFor = async (id: string) => {
+    const doName = await getDOName("agent", `${spaceId}:${id}`, tenantId, env.PLATFORM_SECRET);
+    return withStubRequestId(env.NAELAO_AGENT_DO.get(env.NAELAO_AGENT_DO.idFromName(doName)), reqId);
+  };
+  const bot = await stubFor(agentId);
+  const count = agentId === "naelao-agent" ? customerShardCount(env.CUSTOMER_CHAT_SHARDS) : 0;
+  if (!count) return bot;
+  // D12.M3.3: customer chats live in N more objects; everything else stays in the bot's own.
+  const shards = await Promise.all(Array.from({ length: count }, (_, i) => stubFor(`${agentId}:chats-${i}`)));
+  return new Proxy(bot, {
+    get(target, key) {
+      if (key === "fetch") {
+        return (input: RequestInfo | URL, init?: RequestInit) => customerChatFetch(new Request(input as RequestInfo, init), target as never, shards as never);
+      }
+      return Reflect.get(target, key, target) as unknown;
+    },
+  });
 }
 
 export function resolveActorAddress(input: {

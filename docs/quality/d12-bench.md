@@ -36,6 +36,15 @@ p50 2.18 s / p95 2.90 s and p50 2.16 s / p95 2.97 s (before: p95 3.6 s). A CPU p
 double (real Durable Object SQLite keeps compiled statements). Both removed. The margin is thin; sharding (D12.8.10)
 remains the way to more headroom.
 
+## B9 with customer chats split (2026-12-30, $0)
+
+D12.M3.3 is built (`communications/customer-shards.ts`, `CUSTOMER_CHAT_SHARDS`; 16 on staging, unset in production).
+The load test now runs both ways. 1,000 customers x 3 messages, 3,000 of 3,000 answered once each in both:
+not split p95 3.27 s, split 4 ways p95 2.98 s. One Node process runs every object, so this does not show the gain
+of objects running side by side on Cloudflare; it shows nothing is lost or doubled. Each handler's own concurrency
+limit now applies per part. A customer who wrote before the split starts a fresh history; the old chat stays in the
+owner's inbox.
+
 ## B8 support resolution (2026-12-29)
 
 500 tickets sampled from the Bitext customer-support set; DeepSeek V4.1 Flash 1214 answered, GLM 5.3 Flash judged
