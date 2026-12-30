@@ -24,7 +24,7 @@ W6 items still partial, and what unblocks each (2026-12-30):
 - `Blocked: D11.8.12 100-call staging run — needs an app connected on a test account (a real sign-in). D16.8.9 B19 — spend (about $1 of the $1.9 left) was not used.`
 - `Blocked: D11.8.15 bot finishing a task after a real connect; D11.8.9 — resume after the owner's Gmail retry.`
 - `Blocked: D12.8.14 B8 spot check — resume after the owner checks 10%.`
-- `Blocked: D16.8.9 B18 — 1,000 tunnel commands need a way to send them without a bot turn each — resume when the product can dispatch a job to a connected computer.`
+- `Blocked: D16.8.9 B18 hub and network share — the connector's share passes (6 ms p50); end to end needs a way to send 1,000 commands without a bot turn each — resume when the product can dispatch a job to a connected computer.`
 - D11.8.14 is done (95.5%). `Ruling: tool-search embeddings run on Naelao's key unmetered, like the other platform embeddings — about $0.00006 a search — cost if wrong: D11.M3.3 wants a usage row for them.`
 - Open, lower value: D12.8.2 router ack p95 597 ms vs 500,
   D11.8.2 staging approval check (no default bot holds `mcp.register`).

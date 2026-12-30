@@ -43,6 +43,18 @@ work before today: the router had no route for the program's three addresses, si
 computer routes, the shared request-id step turned the WebSocket upgrade into a 500, and the program crashed on a
 refused connection. Now passing: online 7.2 s after `connect` (19.5 s before the first heartbeat was sent at once).
 
-## B18, B19
+## B18, connector's share (2026-12-30, $0)
 
-Not run. B19 needs spend beyond the budget.
+`node scripts/qa/tunnel-overhead-bench.mjs`: 1,000 `echo` requests through the connector program, with a stand-in hub in
+the same process, against running the command directly. Linux container.
+
+| | p50 | p95 | Limit (p50 / p95) |
+|---|---|---|---|
+| Added by the connector | 6 ms | 8 ms | ≤150 ms / ≤400 ms |
+
+Reconnect after a dropped connection, 5 times: 1.2–1.4 s (limit 5 s). **Not in this number:** Naelao's hub
+(`LocalTunnelDO`), the network, and the cloudflared/ngrok comparison. B18 stays partial until they are measured.
+
+## B19
+
+Not run. It needs spend beyond the budget.
