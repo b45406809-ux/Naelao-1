@@ -131,6 +131,24 @@ describe("tenant-owned custom OAuth", () => {
     expect(sent).toEqual([{ method: "PATCH", body: JSON.stringify({ enabled: true }) }]);
   });
 
+  it("adds the app's addresses to the space only when the owner ticks the box, and never a private one", async () => {
+    const env = makeEnv();
+    const written: unknown[][] = [];
+    const db = env.PLATFORM_DB;
+    env.PLATFORM_DB = { prepare: (sql: string) => ({ bind: (...args: unknown[]) => {
+      if (sql.startsWith("UPDATE spaces")) written.push(args);
+      return db.prepare(sql).bind(...args);
+    } }) } as unknown as D1Database;
+    globalThis.fetch = (async (input: RequestInfo | URL) => Response.json({ Status: 0, Answer: String(input).includes("type=AAAA") ? [] : [{ data: "1.1.1.1" }] })) as typeof fetch;
+    const form = (host: string, approve: boolean) => ({ space_id: "space-a", return_url: "https://app.naelao.com/connectors", client_id: "c", client_secret: "s",
+      display_name: "Port", mcp_url: `https://${host}/mcp`, authorization_url: `https://${host}/authorize`, token_url: `https://${host}/token`, scopes: [], approve_hosts: approve });
+    expect((await request(env, "/connectors/custom-oauth/port_edi/oauth/start", form("new.example", false))).status).toBe(400);
+    expect((await request(env, "/connectors/custom-oauth/port_edi/oauth/start", form("127.0.0.1", true))).status).toBe(400);
+    expect(written).toEqual([]);
+    expect((await request(env, "/connectors/custom-oauth/port_edi/oauth/start", form("new.example", true))).status).toBe(200);
+    expect(written).toEqual([[JSON.stringify(["identity.example", "mcp.example", "new.example"]), "space-a", expect.any(String)]]);
+  });
+
   it("refuses a plain member and a product user with no admin role in the Space", async () => {
     for (const role of ["member", "product_end_user"]) {
       const env = makeEnv();

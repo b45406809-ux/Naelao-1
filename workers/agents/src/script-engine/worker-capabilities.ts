@@ -91,7 +91,7 @@ export const DEFAULT_WORKER_CAPABILITY_BUNDLES = [
     tools: ["mcp-connector"],
     skills: [],
     match:
-      /extension|connector|mcp|third.party|external service|integration|email|inbox|send mail/i,
+      /extension|connector|mcp|connected[ -]apps?|third.party|external service|integration|email|inbox|send mail/i,
   },
   {
     capability: "assistant_communications",

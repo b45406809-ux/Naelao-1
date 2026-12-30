@@ -8196,7 +8196,7 @@ app.post("/connectors/custom-oauth/:connectorId/oauth/start", async (c) => {
   const { userId, role } = getCallerIdentity(c);
   const id = c.req.param("connectorId");
   if (!validTenantOAuthId(id)) throw badRequest("connectorId must be a lower-case identifier");
-  interface StartBody extends TenantOAuthConfig { space_id: string; return_url: string }
+  interface StartBody extends TenantOAuthConfig { space_id: string; return_url: string; approve_hosts?: boolean }
   const body = await c.req.json<StartBody>().catch(() => ({} as StartBody));
   if (!body.space_id || !body.return_url || !body.client_id || !body.client_secret || !body.display_name || !body.mcp_url) throw badRequest("space_id, return_url, mcp_url, display_name and OAuth client credentials are required");
   // A product's owner signs in as a product user, so their role in the Space decides.
@@ -8207,8 +8207,18 @@ app.post("/connectors/custom-oauth/:connectorId/oauth/start", async (c) => {
   if (!isTrustedConnectorReturnUrl(body.return_url, c.env)) throw badRequest("return_url must use an approved Naelao app origin");
   if (await isSpaceNetworkEgressDenied(c.env.PLATFORM_DB, body.space_id)) return c.json({ error_code: "air_gap_egress_denied" }, 403);
   try {
-    const policy = await readSpaceEgressPolicy(c.env.PLATFORM_DB, body.space_id);
-    await Promise.all([body.authorization_url, body.token_url, body.mcp_url].map((url) => authorizeEgressUrl(url, policy)));
+    const urls = [body.authorization_url, body.token_url, body.mcp_url];
+    let policy = await readSpaceEgressPolicy(c.env.PLATFORM_DB, body.space_id);
+    // The owner or admin ticked "allow these addresses": add exactly these hosts, after the same scheme, port and
+    // private-network checks every other destination passes.
+    if (body.approve_hosts === true) {
+      const hosts = urls.map((url) => new URL(url).hostname.toLowerCase().replace(/\.$/, ""));
+      await Promise.all(urls.map((url) => authorizeEgressUrl(url, { allowedHosts: hosts })));
+      policy = { ...policy, allowedHosts: [...new Set([...policy.allowedHosts, ...hosts])] };
+      await c.env.PLATFORM_DB.prepare("UPDATE spaces SET config_json = json_set(COALESCE(NULLIF(config_json, ''), '{}'), '$.security.egress.allowedHosts', json(?)) WHERE id = ? AND tenant_id = ?")
+        .bind(JSON.stringify(policy.allowedHosts), body.space_id, tenantId).run();
+    }
+    await Promise.all(urls.map((url) => authorizeEgressUrl(url, policy)));
   } catch { return c.json({ error_code: "unsafe_oauth_endpoint", message: "OAuth and MCP endpoints must use HTTPS hosts approved by this space" }, 400); }
   if (!c.env.CREDENTIALS_WORKER || !c.env.PUBLIC_AGENTS_URL) return c.json({ error_code: "oauth_unavailable" }, 503);
   const config: TenantOAuthConfig = { client_id: body.client_id, client_secret: body.client_secret, authorization_url: body.authorization_url, token_url: body.token_url, scopes: body.scopes, mcp_url: body.mcp_url, display_name: body.display_name.slice(0, 100) };

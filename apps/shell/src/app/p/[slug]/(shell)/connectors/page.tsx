@@ -80,6 +80,7 @@ export default function ConnectorsPage() {
   const [manualKeyValue, setManualKeyValue] = React.useState("");
   const [customOAuth, setCustomOAuth] = React.useState({ connector_id: "", display_name: "", client_id: "", client_secret: "", authorization_url: "", token_url: "", scopes: "", mcp_url: "" });
   const [customOAuthRedirectUri, setCustomOAuthRedirectUri] = React.useState("");
+  const [allowHosts, setAllowHosts] = React.useState(false);
   const [customReconnect, setCustomReconnect] = React.useState<string[]>([]);
 
   const [directory, setDirectory] = React.useState<DirectoryApp[] | null>(null);
@@ -290,6 +291,7 @@ export default function ConnectorsPage() {
       const { authorize_url } = await startTenantCustomOAuth(activeSpaceId, creds, {
         ...customOAuth,
         scopes: customOAuth.scopes.split(/[ ,]+/).map((scope) => scope.trim()).filter(Boolean),
+        approve_hosts: allowHosts,
       }, window.location.href);
       setCustomOAuth({ connector_id: "", display_name: "", client_id: "", client_secret: "", authorization_url: "", token_url: "", scopes: "", mcp_url: "" });
       window.location.href = authorize_url;
@@ -670,7 +672,7 @@ export default function ConnectorsPage() {
 
           <section className="lc-card" id="lca-custom-oauth" aria-label="Connect a custom OAuth app">
             <div className="lc-card-head"><strong>Connect a custom OAuth app</strong></div>
-            <p className="lc-card-note">Use an OAuth app owned by your organization. Add this callback URL to that app, and approve the OAuth and MCP hosts in this space&apos;s egress settings. The client secret and resulting tokens are stored in the encrypted space vault.</p>
+            <p className="lc-card-note">Use an OAuth app owned by your organization. Add this callback URL to that app. The client secret and resulting tokens are stored in the encrypted space vault.</p>
             {customOAuthRedirectUri && <p className="lc-card-note">OAuth redirect URI: <code>{customOAuthRedirectUri}</code></p>}
             <div className="lc-oauth-grid">
               <input aria-label="Connector id" placeholder="Connector id (e.g. port_edi)" value={customOAuth.connector_id} onChange={(e) => setCustomOAuth({ ...customOAuth, connector_id: e.target.value })} />
@@ -682,11 +684,12 @@ export default function ConnectorsPage() {
               <input aria-label="MCP endpoint" placeholder="MCP endpoint (HTTPS)" value={customOAuth.mcp_url} onChange={(e) => setCustomOAuth({ ...customOAuth, mcp_url: e.target.value })} />
               <input aria-label="Scopes" placeholder="Scopes separated by spaces or commas" value={customOAuth.scopes} onChange={(e) => setCustomOAuth({ ...customOAuth, scopes: e.target.value })} />
             </div>
+            <label className="lc-card-note"><input type="checkbox" checked={allowHosts} onChange={(e) => setAllowHosts(e.target.checked)} /> Allow this space to connect to the addresses above</label>
             <div className="lc-toolbar">
               <button type="button" className="lc-pill-btn lc-dark lc-sm" onClick={() => void handleCustomOAuthSubmit()} disabled={busyId === "custom-oauth" || !Object.entries(customOAuth).filter(([key]) => key !== "scopes").every(([, value]) => value.trim())}>
                 {busyId === "custom-oauth" ? "Starting…" : "Seal credentials & authorize"}
               </button>
-              <span className="lc-muted">Owner/admin access and explicit space egress grants are required.</span>
+              <span className="lc-muted">Only an owner or admin can do this.</span>
             </div>
           </section>
         </div>
