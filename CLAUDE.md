@@ -113,6 +113,21 @@ Owner rule (2026-12-23): Naelao is the product; there are no other products. The
 `apps/shell` serve that one default product (`naelao`, `NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG`) at the root, so
 addresses are `/login`, `/dashboard/...`. Do not describe separate products or businesses to the owner.
 
+## One UI: the new one
+
+Owner rule (2026-12-30): `apps/shell` has one UI, the roster sidebar design
+(https://claude.ai/artifact/WHwj1YSYTjSsqjgmfFgxPj), in `apps/shell/src/ui`. The old screens are deleted. Never
+restore, copy or add to them, including from old commits, branches or specs that describe them.
+
+- Build every owner-facing feature in `apps/shell/src/ui`. A feature described as a page or screen becomes a session
+  (a chat plus canvas tabs that can be reordered): add or extend a panel in `ui/panels`, listed in
+  `ui/panels/registry.ts`. Do not add new page types.
+- Use the pieces in `ui/kit.tsx` and the styles in `ui/ui.css`. Keep it minimal. Check phone and desktop, light and dark.
+- Never write "group" in the UI; say "project".
+- If a merge reports an old screen "deleted in HEAD", keep it deleted and port the change into `ui`.
+- Where the master spec, a component record or the queue names an old screen or component, build the same behaviour
+  in the new UI and record the difference. This rule wins over that wording.
+
 ## No Cloudflare models; decisions use Jev
 
 Owner rule (restated 2026-12-23): do not use Cloudflare's models, neither `cloudflare/*` on OpenRouter nor `@cf/*`
