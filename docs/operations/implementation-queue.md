@@ -36,6 +36,9 @@ Not waiting on the owner, still open:
 - D12b.8.5: ruled earlier, bot mail tools stay on the direct path.
 - B8 is at 58.4% against 60% (part of D12.8.14, which also needs the owner's check).
 
+Queued, not part of W6: D12.M9.6 (channel store and channel tools) and D12.M9.7 (restricted sessions for people who
+are not the owner), added to the master spec 2026-12-30. No wave assigned yet.
+
 Earlier notes on the same items:
 
 - `Ruling: the live call's access check runs alongside speech synthesis, not before it — the provider call is still checked at billing admission and nothing is heard until the check passes — cost if wrong: a revocation during that half second is noticed one sentence later.`
