@@ -73,4 +73,5 @@ The cloudflared/ngrok comparison was not run.
 
 ## B19
 
-Not run. It needs spend beyond the budget.
+Not run. 2026-12-30: spend is now approved, but a bot on staging could not reach the container desktop (it was offered
+the browser only; a helper found no screen), so there is nothing to run the tasks with yet.

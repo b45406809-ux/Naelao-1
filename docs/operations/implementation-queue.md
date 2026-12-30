@@ -29,7 +29,10 @@ Not waiting on the owner, still open:
 - D12.8.10: built and on in staging (the earlier ruling not to split is withdrawn: the owner asked for it by name).
   `Ruling: customers who wrote before the split start a fresh history instead of moving it — there are no users yet
   — cost if wrong: an existing customer's bot forgets the earlier chat.` Left: one live customer message.
-- D16.8.9: B18 time per command is over target (round trip p50 425 ms); B19 (computer-use tasks) has not been run.
+- D16.8.9: B18 time per command is over target (round trip p50 425 ms). `Blocked: B19 — staging runs a container
+  desktop with computer.see and computer.action in code, but a bot asked to use it on staging (2026-12-30) was not
+  offered either and its helper found no screen — resume when the desktop rung (execution ladder R4) gives a helper
+  those two operations.`
 - D12b.8.5: ruled earlier, bot mail tools stay on the direct path.
 - B8 is at 58.4% against 60% (part of D12.8.14, which also needs the owner's check).
 
