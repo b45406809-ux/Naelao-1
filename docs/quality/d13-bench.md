@@ -66,3 +66,50 @@ Read it with care:
 
 Next: time each stage in the voice worker, and repeat with short spoken questions that need no tool.
 
+### B14 short questions with stage timing (2026-12-29, `4b0267b45`, staging): target missed
+
+4 calls of 5 turns of short general questions: 20 of 20 answered. End of speech to first sound: **p50 7.5 s,
+p95 11.0 s** (worse than the 5.6 / 7.8 s baseline, which used other utterances an evening earlier). Median per stage from
+the `voice timing:` log lines: end-of-turn silence 0.65 s (preset), recognition 2.3 s (n=19), planner first text 1.1 s
+(n=2), speech first audio 2.3 s (n=21). Recognition and speech are each one request-at-a-time OpenRouter call and are
+together most of the delay. The 1.2 / 2.0 s targets are not reachable this way; they need a streaming recognition and
+speech provider, which is an owner decision. Key balance change about $0.04.
+
+## D13.M1.1 voice activity detection (2026-12-30, model-free): target met
+
+`scripts/qa/vad-bench.mjs`: 200 LibriSpeech test-clean recordings with pink noise (MUSAN not used), 20 ms frames,
+speech segments with pauses under 500 ms filled, one second of noise before the speaker starts.
+
+| Noise | F1 before | F1 after | Target |
+|---|---|---|---|
+| 20 dB | 0.952 | 0.968 | — |
+| 10 dB | 0.821 | **0.903** | 0.9 |
+| 5 dB | 0.546 | 0.781 | — |
+
+The miss was recall: quieter parts of words fell under three times the noise floor. Speech still starts at that ratio;
+for 300 ms after speech it is held at 1.8 times the floor, on the mean of the last three frames. Figures with real call
+noise and soft speakers are unmeasured.
+
+## Where the time went, and speech model timings (2026-12-30)
+
+Staging logs of the B14 run: each access check 0.2–0.5 s (made three times before a reply's first sound), a billing
+reservation 0.25 s, a billing settlement 0.7 s that recognition waited for. Called directly, the same models answer
+far sooner than inside the product (`scripts/qa/speech-latency-bench.mjs`, 8 short recordings):
+
+| Recognition | p50 | | Speech, first audio | p50 |
+|---|---|---|---|---|
+| `openai/whisper-large-v3-turbo` (current) | 0.95 s | | `x-ai/grok-voice-tts-1.0` (current) | 0.31 s |
+| `qwen/qwen3-asr-0.6b` | 0.59 s | | `microsoft/mai-voice-2.1-flash` | 0.32 s |
+| `x-ai/grok-stt-2.0` (8× price) | 0.30 s | | `google/gemini-3.8-flash-lite-tts` | 0.41 s |
+
+Changed: one access check per step runs alongside the others and the speech request, and recognition returns before
+billing settles. Models kept: on 6 utterances each from Multilingual LibriSpeech, `qwen3-asr-0.6b` made more errors
+than Whisper (French 8.5% vs 3.0%, Spanish 3.6% vs 2.2%, German 19.5% vs 11.2%, Italian 17.7% vs 12.2%).
+
+### B14 after the waits were removed (2026-12-30, `216b4ec12`, staging)
+
+4 calls of 5 short turns, 20 of 20 answered. **p50 4.5 s (was 7.5), p95 7.4 s (was 11.0).** Stage medians: speech
+first audio 0.75 s (was 2.3), recognition 1.5 s (was 2.3), planner first text 1.3 s, plus 0.65 s end-of-turn silence.
+The 1.2 s target is still missed. Next levers: recognition that starts while the caller speaks, and a faster first
+reply from the planner. Key balance change about $0.04.
+

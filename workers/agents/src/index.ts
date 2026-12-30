@@ -1,6 +1,6 @@
 import { isNaelaoAddress, receiveAssistantEmail } from "./communications/inbound.js";
 import { normalizeOrigin, websiteWidgetRoutes } from "./channels/website-widget.js";
-import { recordWhatsAppStatuses } from "./communications/whatsapp-statuses.js";
+import { recordWhatsAppStatuses, twilioStatuses, whatsAppStatuses } from "./communications/whatsapp-statuses.js";
 import { revokeTunnelRoute } from "./tunnels/revoke-route.js";
 import { noteWhatsAppInbound } from "./communications/whatsapp-window.js";
 import { botTelegramStatus, connectBotTelegram, disconnectBotTelegram, linkBotTelegram, receiveBotTelegram, type BotTelegramPorts } from "./communications/bot-telegram.js";
@@ -129,6 +129,7 @@ import {
 } from "./connectors/composio.js";
 import { listDirectory, resolveConnectTarget, curatedLogos, type DirectoryApp } from "./connectors/directory.js";
 import { startPipedreamConnect, pipedreamConnectionActive } from "./connectors/pipedream.js";
+import { customerChatFetch, customerShardCount } from "./communications/customer-shards.js";
 import { isChannelType, getAdapter, twilioWhatsappAdapter, type ChannelType } from "./launchpad/channels.js";
 import { splitWhatsAppExtensionWebhook } from "./launchpad/whatsapp-extension-webhook.js";
 import { downloadTwilioWhatsAppAttachments, downloadWhatsAppAttachments, hasWhatsAppVoiceNote, transcribeTwilioWhatsAppVoice, transcribeWhatsAppVoiceNote } from "./launchpad/whatsapp-media.js";
@@ -418,6 +419,8 @@ export { CompanyAutomationWorkflow } from "./workflows/company-automation-workfl
 // ── Env interface ─────────────────────────────────────────────────────────────
 
 export interface AgentsEnv extends Cloudflare.Env {
+  /** D12.M3.3: how many more Durable Objects a bot's customer chats are spread over. Unset: not split. */
+  CUSTOMER_CHAT_SHARDS?: string;
   /** naelao-browser: task browser sessions, and their live view for the person who started them. */
   BROWSER_WORKER?: Fetcher;
   ENVIRONMENT: string;
@@ -2312,9 +2315,23 @@ async function getAgentDOForSpace(
   agentId: string,
   reqId?: string
 ): Promise<DurableObjectStub<NaelaoAgentDO>> {
-  const doName = await getDOName("agent", `${spaceId}:${agentId}`, tenantId, env.PLATFORM_SECRET);
-  const doId = env.NAELAO_AGENT_DO.idFromName(doName);
-  return withStubRequestId(env.NAELAO_AGENT_DO.get(doId), reqId);
+  const stubFor = async (id: string) => {
+    const doName = await getDOName("agent", `${spaceId}:${id}`, tenantId, env.PLATFORM_SECRET);
+    return withStubRequestId(env.NAELAO_AGENT_DO.get(env.NAELAO_AGENT_DO.idFromName(doName)), reqId);
+  };
+  const bot = await stubFor(agentId);
+  const count = agentId === "naelao-agent" ? customerShardCount(env.CUSTOMER_CHAT_SHARDS) : 0;
+  if (!count) return bot;
+  // D12.M3.3: customer chats live in N more objects; everything else stays in the bot's own.
+  const shards = await Promise.all(Array.from({ length: count }, (_, i) => stubFor(`${agentId}:chats-${i}`)));
+  return new Proxy(bot, {
+    get(target, key) {
+      if (key === "fetch") {
+        return (input: RequestInfo | URL, init?: RequestInit) => customerChatFetch(new Request(input as RequestInfo, init), target as never, shards as never);
+      }
+      return Reflect.get(target, key, target) as unknown;
+    },
+  });
 }
 
 export function resolveActorAddress(input: {
@@ -8194,19 +8211,31 @@ app.delete("/spaces/:spaceId/projects/:projectId/extensions/:installationId/conn
 app.post("/connectors/custom-oauth/:connectorId/oauth/start", async (c) => {
   const tenantId = await requireVerifiedTenant(c);
   const { userId, role } = getCallerIdentity(c);
-  if (role !== "owner" && role !== "admin") throw forbidden("Only a space owner or admin may configure a shared OAuth connector");
   const id = c.req.param("connectorId");
   if (!validTenantOAuthId(id)) throw badRequest("connectorId must be a lower-case identifier");
-  interface StartBody extends TenantOAuthConfig { space_id: string; return_url: string }
+  interface StartBody extends TenantOAuthConfig { space_id: string; return_url: string; approve_hosts?: boolean }
   const body = await c.req.json<StartBody>().catch(() => ({} as StartBody));
   if (!body.space_id || !body.return_url || !body.client_id || !body.client_secret || !body.display_name || !body.mcp_url) throw badRequest("space_id, return_url, mcp_url, display_name and OAuth client credentials are required");
+  // A product's owner signs in as a product user, so their role in the Space decides.
+  if (role !== "owner" && role !== "admin" && !(role === "product_end_user" && await requireEndUserSpaceMembership(c, body.space_id, "admin")))
+    throw forbidden("Only a space owner or admin may configure a shared OAuth connector");
   if (!await isActiveTenantSpace(c.env, body.space_id, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
   if (!Array.isArray(body.scopes) || body.scopes.length > 32 || body.scopes.some((scope) => typeof scope !== "string" || scope.length > 128)) throw badRequest("scopes must be an array of at most 32 strings");
   if (!isTrustedConnectorReturnUrl(body.return_url, c.env)) throw badRequest("return_url must use an approved Naelao app origin");
   if (await isSpaceNetworkEgressDenied(c.env.PLATFORM_DB, body.space_id)) return c.json({ error_code: "air_gap_egress_denied" }, 403);
   try {
-    const policy = await readSpaceEgressPolicy(c.env.PLATFORM_DB, body.space_id);
-    await Promise.all([body.authorization_url, body.token_url, body.mcp_url].map((url) => authorizeEgressUrl(url, policy)));
+    const urls = [body.authorization_url, body.token_url, body.mcp_url];
+    let policy = await readSpaceEgressPolicy(c.env.PLATFORM_DB, body.space_id);
+    // The owner or admin ticked "allow these addresses": add exactly these hosts, after the same scheme, port and
+    // private-network checks every other destination passes.
+    if (body.approve_hosts === true) {
+      const hosts = urls.map((url) => new URL(url).hostname.toLowerCase().replace(/\.$/, ""));
+      await Promise.all(urls.map((url) => authorizeEgressUrl(url, { allowedHosts: hosts })));
+      policy = { ...policy, allowedHosts: [...new Set([...policy.allowedHosts, ...hosts])] };
+      await c.env.PLATFORM_DB.prepare("UPDATE spaces SET config_json = json_set(COALESCE(NULLIF(config_json, ''), '{}'), '$.security.egress.allowedHosts', json(?)) WHERE id = ? AND tenant_id = ?")
+        .bind(JSON.stringify(policy.allowedHosts), body.space_id, tenantId).run();
+    }
+    await Promise.all(urls.map((url) => authorizeEgressUrl(url, policy)));
   } catch { return c.json({ error_code: "unsafe_oauth_endpoint", message: "OAuth and MCP endpoints must use HTTPS hosts approved by this space" }, 400); }
   if (!c.env.CREDENTIALS_WORKER || !c.env.PUBLIC_AGENTS_URL) return c.json({ error_code: "oauth_unavailable" }, 503);
   const config: TenantOAuthConfig = { client_id: body.client_id, client_secret: body.client_secret, authorization_url: body.authorization_url, token_url: body.token_url, scopes: body.scopes, mcp_url: body.mcp_url, display_name: body.display_name.slice(0, 100) };
@@ -8247,11 +8276,18 @@ app.get("/connectors/custom-oauth/:connectorId/oauth/callback", async (c) => {
     const headers = { "x-naelao-tenant-id": ticket.tenantId, "x-naelao-internal-token": internalToken };
     const listed = await c.env.MCP_HUB.fetch(await upgradeInternalRequest(new Request(base, { headers }), c.env.PLATFORM_SECRET));
     if (!listed.ok) return fail("mcp_registry_unavailable");
-    const rows = await listed.json<{ data?: Array<{ id: string; name: string }> }>();
+    const rows = await listed.json<{ data?: Array<{ id: string; name: string; url?: string }> }>();
     const name = `custom-oauth:${id}`;
     const existing = rows.data?.find((row) => row.name === name);
-    const body = JSON.stringify({ name, url: config.mcp_url, auth_type: "oauth2", auth_secret_name: tokenName });
-    const response = await c.env.MCP_HUB.fetch(await upgradeInternalRequest(new Request(`${base}${existing ? `/${encodeURIComponent(existing.id)}` : ""}`, { method: existing ? "PATCH" : "POST", headers: { ...headers, "content-type": "application/json", "x-naelao-user-id": ticket.userId }, body }), c.env.PLATFORM_SECRET));
+    const hub = async (path: string, method: string, body?: Record<string, unknown>) => c.env.MCP_HUB!.fetch(await upgradeInternalRequest(new Request(`${base}${path}`,
+      { method, headers: { ...headers, "content-type": "application/json", "x-naelao-user-id": ticket.userId }, ...(body ? { body: JSON.stringify(body) } : {}) }), c.env.PLATFORM_SECRET));
+    // Signing in again keeps the registration: the hub's update only turns a server on. A new app address is a new registration.
+    let response: Response;
+    if (existing && existing.url === config.mcp_url) response = await hub(`/${encodeURIComponent(existing.id)}`, "PATCH", { enabled: true });
+    else {
+      if (existing && !(await hub(`/${encodeURIComponent(existing.id)}`, "DELETE")).ok) return fail("mcp_registration_failed");
+      response = await hub("", "POST", { name, url: config.mcp_url, auth_type: "oauth2", auth_secret_name: tokenName });
+    }
     if (!response.ok) return fail("mcp_registration_failed");
     await setReauth(c.env.AGENT_CACHE, ticket.tenantId, ticket.spaceId, name, false);
     const success = new URL(ticket.returnUrl); success.searchParams.set(`${id}_connected`, "1");
@@ -9246,6 +9282,7 @@ app.post("/channels/platform-inbound/:channel", async (c) => {
   }
   // Discord checks the endpoint with a signed PING (D12.M1.1).
   if (channel === "discord" && parsed["type"] === 1) return c.json({ type: 1 });
+  if (channel === "whatsapp") await recordWhatsAppStatuses(c.env.PLATFORM_DB, null, viaTwilio ? twilioStatuses(parsed) : whatsAppStatuses(parsed));
   let raw = channel === "slack" && parsed["event"] ? (parsed["event"] as Record<string, unknown>) : parsed;
   let inbound = activeAdapter.normalizeInbound(raw);
   if (!inbound) return c.json({ ok: true, skipped: "not_a_message" });
@@ -9925,7 +9962,11 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
     "SELECT s.tenant_id, s.status FROM spaces s JOIN orgs o ON o.id=s.tenant_id AND o.status='active' WHERE s.id = ?"
   ).bind(spaceId).first<{ tenant_id: string; status: string }>();
   if (!space || space.status !== "active") return c.json({ ok: true, skipped: "space_inactive" });
-  // D12.M1.2: a provider waits on this answer, so the two slow lookups run together.
+  // D12.M1.2: a provider waits on this answer, so the slow lookups run together.
+  const linkLookup = c.env.PLATFORM_DB.prepare(
+    "SELECT enabled,project_id,extension_instance_id,extension_script_sha256,member_routing_mode FROM channel_links WHERE tenant_id=? AND space_id = ? AND channel = ?"
+  ).bind(space.tenant_id, spaceId, channel).first<{ enabled: number; project_id: string | null; extension_instance_id: string | null; extension_script_sha256: string | null; member_routing_mode?: string }>();
+  linkLookup.catch(() => undefined);
   const wakeLookup = resolveWakeContext(c.env, spaceId, space.tenant_id, channel);
   const credToken = await generateCredentialToken(c.env.PLATFORM_SECRET, space.tenant_id, spaceId, "naelao-agent");
   const secretLookup = (async () => {
@@ -9979,7 +10020,7 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
   }
   // Discord checks the endpoint with a signed PING (D12.M1.1).
   if (channel === "discord" && parsed["type"] === 1) return c.json({ type: 1 });
-  if (channel === "whatsapp") await recordWhatsAppStatuses(c.env.PLATFORM_DB, space.tenant_id, parsed);
+  if (channel === "whatsapp") await recordWhatsAppStatuses(c.env.PLATFORM_DB, space.tenant_id, whatsAppStatuses(parsed));
   // An installed extension connection is selected by the signed Slack workspace ID. If the
   // workspace is claimed by an extension but that installation is no longer valid, fail closed
   // rather than falling through to a legacy Space channel binding.
@@ -10016,9 +10057,7 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
   // Slack wraps the actual message in `event`; Discord/email payloads are already top-level.
   const raw = channel === "slack" && parsed["event"] ? (parsed["event"] as Record<string, unknown>) : parsed;
 
-  const link = installedSlackConnection || slackWorkspaceHasExtensionConnections ? null : await c.env.PLATFORM_DB.prepare(
-    "SELECT enabled,project_id,extension_instance_id,extension_script_sha256,member_routing_mode FROM channel_links WHERE tenant_id=? AND space_id = ? AND channel = ?"
-  ).bind(space.tenant_id, spaceId, channel).first<{ enabled: number; project_id: string | null; extension_instance_id: string | null; extension_script_sha256: string | null; member_routing_mode?: string }>();
+  const link = installedSlackConnection || slackWorkspaceHasExtensionConnections ? null : await linkLookup;
   if (!installedSlackConnection && !slackWorkspaceHasExtensionConnections && (!link || link.enabled !== 1)) {
     return c.json({ ok: true, skipped: link ? "channel_disabled" : "channel_not_configured" });
   }

@@ -7,7 +7,7 @@ import type { AssistantVoicePreferences, AssistantVoiceSettings, RuntimeVault } 
 import { approvedAssistantVoice } from "@naelao/agent-sdk";
 import { createVaultProxy } from "../script-engine/vault-proxy.js";
 import { createOpenRouterAudio } from "./openrouter-audio.js";
-import { OpenRouterLiveTranscriber } from "./openrouter-live-transcriber.js";
+import { END_SILENCE_PRESETS_MS, OpenRouterLiveTranscriber } from "./openrouter-live-transcriber.js";
 import { OpenRouterLiveTTS } from "./openrouter-live-tts.js";
 import { createVoiceAudioAdmission } from "./audio-usage-admission.js";
 import {
@@ -55,14 +55,22 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
   private watcher: AbortController | null = null;
   private audioConnectionId: string | null = null;
   private async *streamSpeech(text: string, signal?: AbortSignal): AsyncGenerator<ArrayBuffer> {
-    await this.mayStillSpeak();
-    let first = true;
     const asked = Date.now();
-    for await (const chunk of this.speech().synthesizeStream(text, signal)) {
-      if (first) { await this.mayStillSpeak(); first = false; console.log(`voice timing: speech_first_audio_ms=${Date.now() - asked} chars=${text.length}`); }
-      else if (!this.activeTicket) throw new Error("voice_access_revoked");
+    // Checked while the speech is being made, not before it: nothing is heard until the check passes, and the
+    // provider call has its own check at billing admission.
+    const checked = this.mayStillSpeak();
+    checked.catch(() => undefined);
+    let first = true;
+    let stream: AsyncIterable<ArrayBuffer>;
+    // A refusal explains more than whatever failed to set up after it, so it is reported first.
+    try { stream = this.speech().synthesizeStream(text, signal); }
+    catch (error) { await checked; throw error; }
+    for await (const chunk of stream) {
+      if (first) { await checked; first = false; console.log(`voice timing: speech_first_audio_ms=${Date.now() - asked} chars=${text.length}`); }
+      if (!this.activeTicket) throw new Error("voice_access_revoked");
       yield chunk;
     }
+    await checked;
   }
   private speech(): OpenRouterLiveTTS {
     if (!this.audio || !this.activeProfile) throw new Error("voice_call_not_initialized");
@@ -75,8 +83,11 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
     });
   }
   private async mayStillSpeak(): Promise<void> {
-    if (!this.activeTicket || !(await this.allowed(this.activeTicket))) throw new Error("voice_access_revoked");
-    if (!(await this.loadPreferences(this.activeTicket))) throw new Error("voice_disabled_or_unavailable");
+    const ticket = this.activeTicket;
+    if (!ticket) throw new Error("voice_access_revoked");
+    const [allowed, preferences] = await Promise.all([this.allowed(ticket), this.loadPreferences(ticket)]);
+    if (!allowed || this.activeTicket !== ticket) throw new Error("voice_access_revoked");
+    if (!preferences) throw new Error("voice_disabled_or_unavailable");
   }
   tts = {
     // The voice pipeline prefers this: audio is sent as the provider produces it, not after the whole sentence.
@@ -178,7 +189,10 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
       tenantId: ticket.tenantId, spaceId: ticket.spaceId, callId: ticket.nonce,
       secret: this.env.PLATFORM_SECRET, billingWorker: this.env.BILLING_WORKER,
       journal: this.ctx.storage, maxCostUsd: preferences.maxCallCostUsd,
-      stillAllowed: async () => (await this.allowed(ticket)) && !!(await this.loadPreferences(ticket))?.enabled,
+      stillAllowed: async () => {
+        const [allowed, current] = await Promise.all([this.allowed(ticket), this.loadPreferences(ticket)]);
+        return allowed && !!current?.enabled;
+      },
       resolveGeneration: async (id, fallbackTokens) => {
         if (!this.audio) throw new Error("voice_audio_unavailable");
         return this.audio.resolveGeneration(id, fallbackTokens);
@@ -186,7 +200,7 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
     });
     // Credentials worker resolves the active key pointer internally; no plaintext provider key
     // crosses into this Durable Object.
-    const audio = createOpenRouterAudio({ vault, credentialName: "llm_byok_active::openrouter", authorize: admission.authorize });
+    const audio = createOpenRouterAudio({ vault, credentialName: "llm_byok_active::openrouter", authorize: admission.authorize, defer: (work) => this.ctx.waitUntil(work) });
     this.activePreferences = preferences;
     this.activeProfile = profile;
     this.admission = admission;
@@ -199,6 +213,7 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
         priceUsdPerSecond: profile.transcriptionUsdPerSecond,
       }) },
       requestId: () => crypto.randomUUID(),
+      endSilenceMs: END_SILENCE_PRESETS_MS[preferences.turnPause ?? "normal"],
     });
     await admission.reconcile();
   }
@@ -443,6 +458,7 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
     if (!this.activeProfile || this.activeProfile.id !== configuredProfile.id
       || this.activePreferences?.speed !== currentPreferences.speed
       || this.activePreferences?.language !== currentPreferences.language
+      || this.activePreferences?.turnPause !== currentPreferences.turnPause
       || this.activePreferences?.deliveryInstructions !== currentPreferences.deliveryInstructions) {
       await this.initializeAudio(ticket, currentPreferences);
     }

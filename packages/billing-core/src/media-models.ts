@@ -5,6 +5,7 @@
  * for the GLM constant.
  */
 import { GLM_5_3_FLASH_MODEL } from "./openrouter-plan-catalog.js";
+import { DEFAULT_STT_MODEL } from "./openrouter-stt-catalog.js";
 
 /** Embedding models with the vector dimensions they produce. Dimensions must match the Vectorize
  *  index the slot writes to, so an override is only valid when it equals the slot default's. */
@@ -25,15 +26,16 @@ export const DEFAULT_EMBEDDING_MODEL = "openrouter/baai/bge-base-en-v1.5";
 /** Knowledge / RAG (1024-dim index). Multilingual: see docs/quality/memory-bench.md, NMB-5. */
 export const DEFAULT_KNOWLEDGE_EMBEDDING_MODEL = "openrouter/baai/bge-m3";
 
+/** One speech-to-text default (D13.8.7): the dictation catalog's model, in the media settings' prefixed form. */
+export const DEFAULT_MEDIA_STT_MODEL = `openrouter/${DEFAULT_STT_MODEL}`;
+
 export const STT_MODELS = [
+  DEFAULT_MEDIA_STT_MODEL,
   "openrouter/google/gemini-2.5-flash-lite",
   "openrouter/qwen/qwen3.8-omni-flash",
   "openrouter/mistralai/voxtral-small-24b-2507",
   "openrouter/xiaomi/mimo-v2.6-flash",
 ] as const;
-/** Named DEFAULT_MEDIA_STT_MODEL because `DEFAULT_STT_MODEL` already names the dictation catalog
- *  default (bare OpenRouter id for the audio transcriptions route) in openrouter-stt-catalog.ts. */
-export const DEFAULT_MEDIA_STT_MODEL = "openrouter/google/gemini-2.5-flash-lite";
 
 export const TTS_MODELS = ["openrouter/openai/gpt-audio-mini", "openrouter/openai/gpt-audio"] as const;
 export const DEFAULT_TTS_MODEL = "openrouter/openai/gpt-audio-mini";

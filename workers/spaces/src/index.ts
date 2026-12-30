@@ -9645,13 +9645,14 @@ app.get("/spaces/:spaceId/connectors/custom-oauth-redirect", async (c) => {
   return proxyToAgentsWorker(c, `/connectors/custom-oauth/${encodeURIComponent(id)}/oauth/redirect-uri`, "GET");
 });
 app.post("/spaces/:spaceId/connectors/custom-oauth-start", async (c) => {
-  const body = await c.req.json<{ connector_id?: string; return_url?: string; display_name?: string; client_id?: string; client_secret?: string; authorization_url?: string; token_url?: string; scopes?: string[]; mcp_url?: string }>().catch(() => ({} as Record<string, never>));
+  const body = await c.req.json<{ approve_hosts?: boolean; connector_id?: string; return_url?: string; display_name?: string; client_id?: string; client_secret?: string; authorization_url?: string; token_url?: string; scopes?: string[]; mcp_url?: string }>().catch(() => ({} as Record<string, never>));
   if (!body.connector_id || !body.return_url) return c.json({ error_code: "bad_request", message: "connector_id and return_url are required" }, 400);
   return proxyToAgentsWorker(c, `/connectors/custom-oauth/${encodeURIComponent(body.connector_id)}/oauth/start`, "POST", {
     space_id: c.req.param("spaceId"), return_url: body.return_url, display_name: body.display_name,
     client_id: body.client_id, client_secret: body.client_secret, authorization_url: body.authorization_url,
-    token_url: body.token_url, scopes: body.scopes, mcp_url: body.mcp_url,
-  });
+    token_url: body.token_url, scopes: body.scopes, mcp_url: body.mcp_url, approve_hosts: body.approve_hosts === true,
+    // The agents worker decides on the caller's role; without it every caller looks like a viewer.
+  }, { "x-naelao-role": c.req.header("x-naelao-role") ?? "viewer" });
 });
 
 // Composio "click Install" hosted-connect flow (G-1/G-3 growth layer) — same admin-only gate and

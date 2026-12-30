@@ -12,8 +12,56 @@ write files, and a file write publishes a commit and can wake other bots — cos
 
 **Resume here (2026-12-29, after 6995620fe).** Checked: the owner's five staging approvals did work (each answered 5-12 s
 after filing, inside the worker's inline wait, and the worker filed its next request); the
-`approval_resume_target_missing` line was a false alarm and is now an info line. Next, in order: (2) rerun B14 with short questions and read the `voice timing:` log lines
-(D13.8.9); (3) the remaining W6 gaps: D11.8.14 (84% vs 90%), D12.8.7/8, D13.8.7 default. Owner checks open: voice call
+`approval_resume_target_missing` line was a false alarm and is now an info line. Next, in order: (2) B14 is run (`docs/quality/d13-bench.md`): target missed, needs a streaming voice provider (owner decision);
+(3) the remaining W6 gaps: D11.8.14 (84% vs 90%), D12.8.7/8, D13.8.7 default.
+Since then (2026-12-30): D13.8.7, D13.8.3 and D13.8.5 are done. Ruling: the call's speech detector holds speech at floor × 1.8 once started — the spec's F1 ≥0.9 at 10 dB needs it — noisy calls may end a turn slightly later if wrong.
+
+**W6 checkpoint 2026-12-30 evening (owner: "If anything needs me skip for now and complete the others").** Closed
+today: D11.8.2, D11.8.9, D11.8.15, D12.8.5, D12.8.7, D12.8.8, D13.8.9. Website chat now streams replies, fills a phone
+screen and has a browser check (D12.8.11). Pushed: dcfde5797.
+
+Waiting on the owner: D12.8.11 (tick the bot check at naelao-widget-test.crzzphillip.workers.dev), D12.8.14 (check
+10% of B8), D12.8.9 and D13.8.8 (live phone number; parked), D12.8.2 (SMS is phone work; parked), D11.8.12 (a real
+connected app for the 100-call run; the signed internal route cannot be called from outside), D12b.8.7 (B13 sends to
+seed inboxes the owner has to provide).
+
+Not waiting on the owner, still open:
+- D12.8.10: built and on in staging (the earlier ruling not to split is withdrawn: the owner asked for it by name).
+  `Ruling: customers who wrote before the split start a fresh history instead of moving it — there are no users yet
+  — cost if wrong: an existing customer's bot forgets the earlier chat.` Left: one live customer message.
+- D16.8.9: B18 time per command is over target (round trip p50 425 ms). `Blocked: B19 — staging runs a container
+  desktop with computer.see and computer.action in code, but a bot asked to use it on staging (2026-12-30) was not
+  offered either and its helper found no screen — resume when the desktop rung (execution ladder R4) gives a helper
+  those two operations.`
+- D12b.8.5: ruled earlier, bot mail tools stay on the direct path.
+- B8 is at 58.4% against 60% (part of D12.8.14, which also needs the owner's check).
+
+Queued, not part of W6: D12.M9.6 (channel store and channel tools) and D12.M9.7 (restricted sessions for people who
+are not the owner), added to the master spec 2026-12-30. No wave assigned yet.
+
+Earlier notes on the same items:
+
+- `Ruling: the live call's access check runs alongside speech synthesis, not before it — the provider call is still checked at billing admission and nothing is heard until the check passes — cost if wrong: a revocation during that half second is noticed one sentence later.`
+- `Blocked: D13.8.8, D12.8.7/8/9 live phone, SMS and WhatsApp checks and template send — resume when a calling provider and a test number exist (parked by the owner).`
+- `Blocked: D12b.8.7 B13 (sends real email) — resume on the owner's approval.`
+- `Blocked: D11.8.12 100-call staging run — needs an app connected on a test account (a real sign-in).`
+- D11.8.15 and D11.8.9 are done (2026-12-30, staging, stand-in app). Before this, no bot could use an app connected
+  through the own sign-in form: the assistant lacked the connector and no helper had its tools.
+  `Ruling: an owner or admin may allow a custom app's three addresses for their space with a tick-box on the connect
+  form — no screen or request could approve them, so the feature could not be used — cost if wrong: an admin widens
+  where the space may connect; the box is off by default and private addresses are still refused.`
+  Cleanup later: delete the Pages project `naelao-fixture-oauth`.
+- Outside change seen: d99dd973b (master spec D07.P16, adaptive coordination) — not part of W6; left queued.
+- `Blocked: D12.8.14 B8 spot check — resume after the owner checks 10%.`
+- `Blocked: D16.8.9 B19 — spend. Open: B18 time per command 425 ms p50 against 150 (two permission lookups per command).`
+- D11.8.14 is done (95.5%). `Ruling: tool-search embeddings run on Naelao's key unmetered, like the other platform embeddings — about $0.00006 a search — cost if wrong: D11.M3.3 wants a usage row for them.`
+- D12.8.2 router ack p95 is now 321 ms (target 500). Open, lower value:
+  D11.8.2 staging approval check (no default bot holds `mcp.register`).
+- `Ruling: D12b.8.5 bot mail tools keep calling the email path directly — only one backend is left since AgentMail
+  was removed, and rerouting sends risks billing and duplicate protection for no behaviour change — cost if wrong: a
+  second backend later needs that rewiring first.`
+
+Owner checks open: voice call
 in a Project chat, widget test, Discord `/ask`, Gmail retry, B8 spot check. Cleanup later: set
 `orgs.allow_quota_overage=0` for the owner's staging org; remove the `naelao-widget-test` Worker.
 

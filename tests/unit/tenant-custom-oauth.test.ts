@@ -110,6 +110,56 @@ async function request(
 }
 
 describe("tenant-owned custom OAuth", () => {
+  it("signing in again turns the registered app on instead of registering it twice", async () => {
+    const env = makeEnv();
+    const sent: Array<{ method: string; body: string }> = [];
+    env.__test.servers.push({ id: "srv-1", name: "custom-oauth:port_edi", url: "https://mcp.example/mcp" });
+    const hub = env.MCP_HUB!;
+    env.MCP_HUB = { fetch: async (incoming: Request) => {
+      if (incoming.method !== "GET") sent.push({ method: incoming.method, body: await incoming.clone().text() });
+      return incoming.method === "PATCH" ? Response.json({ id: "srv-1", enabled: true }) : hub.fetch(incoming);
+    } } as unknown as Fetcher;
+    globalThis.fetch = (async (input: RequestInfo | URL) => String(input).startsWith("https://cloudflare-dns.com/")
+      ? Response.json({ Status: 0, Answer: String(input).includes("type=AAAA") ? [] : [{ data: "1.1.1.1" }] })
+      : Response.json({ access_token: "a", refresh_token: "r", expires_in: 3600 })) as typeof fetch;
+    const started = await request(env, "/connectors/custom-oauth/port_edi/oauth/start", { space_id: "space-a", return_url: "https://app.naelao.com/connectors",
+      client_id: "c", client_secret: "s", display_name: "Port", mcp_url: "https://mcp.example/mcp", authorization_url: "https://identity.example/authorize",
+      token_url: "https://identity.example/oauth/token", scopes: [] });
+    const state = new URL((await started.json<{ authorize_url: string }>()).authorize_url).searchParams.get("state");
+    const back = await app.fetch(new Request(`https://agents.naelao.com/connectors/custom-oauth/port_edi/oauth/callback?code=x&state=${state}`), env as never);
+    expect(back.headers.get("location")).toContain("port_edi_connected=1");
+    expect(sent).toEqual([{ method: "PATCH", body: JSON.stringify({ enabled: true }) }]);
+  });
+
+  it("adds the app's addresses to the space only when the owner ticks the box, and never a private one", async () => {
+    const env = makeEnv();
+    const written: unknown[][] = [];
+    const db = env.PLATFORM_DB;
+    env.PLATFORM_DB = { prepare: (sql: string) => ({ bind: (...args: unknown[]) => {
+      if (sql.startsWith("UPDATE spaces")) written.push(args);
+      return db.prepare(sql).bind(...args);
+    } }) } as unknown as D1Database;
+    globalThis.fetch = (async (input: RequestInfo | URL) => Response.json({ Status: 0, Answer: String(input).includes("type=AAAA") ? [] : [{ data: "1.1.1.1" }] })) as typeof fetch;
+    const form = (host: string, approve: boolean) => ({ space_id: "space-a", return_url: "https://app.naelao.com/connectors", client_id: "c", client_secret: "s",
+      display_name: "Port", mcp_url: `https://${host}/mcp`, authorization_url: `https://${host}/authorize`, token_url: `https://${host}/token`, scopes: [], approve_hosts: approve });
+    expect((await request(env, "/connectors/custom-oauth/port_edi/oauth/start", form("new.example", false))).status).toBe(400);
+    expect((await request(env, "/connectors/custom-oauth/port_edi/oauth/start", form("127.0.0.1", true))).status).toBe(400);
+    expect(written).toEqual([]);
+    expect((await request(env, "/connectors/custom-oauth/port_edi/oauth/start", form("new.example", true))).status).toBe(200);
+    expect(written).toEqual([[JSON.stringify(["identity.example", "mcp.example", "new.example"]), "space-a", expect.any(String)]]);
+  });
+
+  it("refuses a plain member and a product user with no admin role in the Space", async () => {
+    for (const role of ["member", "product_end_user"]) {
+      const env = makeEnv();
+      const response = await request(env, "/connectors/custom-oauth/port_edi/oauth/start", { space_id: "space-a", return_url: "https://app.naelao.com/connectors",
+        client_id: "c", client_secret: "s", display_name: "Port", mcp_url: "https://mcp.example/mcp", authorization_url: "https://identity.example/authorize",
+        token_url: "https://identity.example/oauth/token", scopes: [] }, role);
+      expect(response.status).toBe(403);
+      expect(env.__test.credentials.size).toBe(0);
+    }
+  });
+
   it("keeps tenant OAuth credentials vaulted and completes PKCE into an MCP registration", async () => {
     const env = makeEnv();
     globalThis.fetch = (async (

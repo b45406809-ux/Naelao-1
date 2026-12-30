@@ -41,6 +41,7 @@ function KeyForm({ spaceId, session, apps, onChange }: Where & { apps: Connector
 function ServerForm({ spaceId, session, again }: Where & { again: string }) {
   const [form, setForm] = React.useState({ name: again ? words(again) : "", mcp_url: "", client_id: "", client_secret: "", authorization_url: "", token_url: "", scopes: "" });
   const [back, setBack] = React.useState<{ id: string; address?: string } | null>(null);
+  const [allow, setAllow] = React.useState(false);
   const { busy, error, act } = useAct();
   const set = (patch: Partial<typeof form>) => setForm((now) => ({ ...now, ...patch }));
   const id = again || appId(form.name);
@@ -57,7 +58,7 @@ function ServerForm({ spaceId, session, again }: Where & { again: string }) {
     <form className="n-stack" onSubmit={(event) => {
       event.preventDefault();
       if (ready) void act("server", async () => {
-        const { authorize_url } = await startTenantCustomOAuth(spaceId, session, { connector_id: id, display_name: form.name.trim(), client_id: form.client_id.trim(), client_secret: form.client_secret.trim(), authorization_url: fullAddress(form.authorization_url), token_url: fullAddress(form.token_url), mcp_url: fullAddress(form.mcp_url), scopes: splitList(form.scopes) }, window.location.href);
+        const { authorize_url } = await startTenantCustomOAuth(spaceId, session, { connector_id: id, display_name: form.name.trim(), client_id: form.client_id.trim(), client_secret: form.client_secret.trim(), authorization_url: fullAddress(form.authorization_url), token_url: fullAddress(form.token_url), mcp_url: fullAddress(form.mcp_url), scopes: splitList(form.scopes), approve_hosts: allow }, window.location.href);
         window.location.assign(authorize_url);
       });
     }}>
@@ -69,7 +70,8 @@ function ServerForm({ spaceId, session, again }: Where & { again: string }) {
       {text("authorization_url", "Sign-in address", { inputMode: "url" })}
       {text("token_url", "Token address", { inputMode: "url" })}
       {text("scopes", "What it may do", { placeholder: "read write" }, "The app's own words for it, with spaces between. You can leave this empty.")}
-      <p className="n-small n-grey">Only owners and admins can add one. The addresses must be allowed in this Space's web access rules.</p>
+      <label className="n-line"><input type="checkbox" checked={allow} onChange={(event) => setAllow(event.target.checked)} />Allow this Space to connect to the addresses above</label>
+      <p className="n-small n-grey">Only owners and admins can add one.</p>
       <Problem>{error}</Problem>
       <Button tone="line" type="submit" busy={busy !== null} disabled={!ready} style={{ alignSelf: "flex-start" }}>Sign in and connect</Button>
     </form>

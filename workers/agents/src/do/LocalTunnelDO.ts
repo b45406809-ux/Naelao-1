@@ -279,9 +279,11 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
       if (frame.type === "heartbeat") {
         // Each heartbeat extends the session, never beyond 24 h after connect (D16.M2.2).
         const now = Date.now();
-        ws.serializeAttachment({ ...state, heartbeatAt: now, expiresAt: Math.min(now + SOCKET_IDLE_MS, state.connectedAt + SOCKET_HARD_CAP_MS) });
+        const expiresAt = Math.min(now + SOCKET_IDLE_MS, state.connectedAt + SOCKET_HARD_CAP_MS);
+        ws.serializeAttachment({ ...state, heartbeatAt: now, expiresAt });
         await this.authority(state, { action: "heartbeat", proof: { sequence: state.generation, keyVersion: state.keyVersion } });
-        ws.send(JSON.stringify({ type: "heartbeat_ack", generation: state.generation })); return;
+        // The program renews its session from this, so a connection that keeps beating is not dropped every five minutes.
+        ws.send(JSON.stringify({ type: "heartbeat_ack", generation: state.generation, expiresAt })); return;
       }
       if (!frame.request_id) throw new Error("tunnel_request_id_required");
       if (frame.type === "reconcile") {
@@ -327,6 +329,8 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
   }
   override async webSocketClose(ws: WebSocket): Promise<void> {
     const state = ws.deserializeAttachment() as SocketState | null;
+    // Answering the close finishes the handshake; without it the program waits 10 s before it can reconnect.
+    try { ws.close(1000, "closed"); } catch { /* already closed */ }
     if (state) await this.disconnectGeneration(state, state.generation, "disconnected");
   }
   override async webSocketError(ws: WebSocket): Promise<void> { await this.webSocketClose(ws); }

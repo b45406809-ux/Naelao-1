@@ -81,3 +81,32 @@ test("a refused connection is retried, not a crash", async (t) => {
   await run;
   assert.ok(attempts >= 2);
 });
+
+test("a session that heartbeats keep extending is not dropped at its first expiry", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "naelao-renew-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, "pass"), "a-long-enough-test-passphrase", { mode: 0o600 });
+  await writeFile(join(dir, "ticket.json"), JSON.stringify({ tenantId: "t1", spaceId: "s1", name: "box", enrollmentToken: "x", expiresAt: Date.now() + 60_000 }));
+  const machine = { tenantId: "t1", spaceId: "s1", machineId: "m1", name: "box", keyVersion: 1, sequence: 1 };
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  globalThis.fetch = async () => Response.json({ machine, ticket: "one-use" });
+  const options = { url: "https://hub.example", name: "box", identityFile: join(dir, "identity.json"), enrollmentFile: join(dir, "ticket.json"),
+    passphraseFile: join(dir, "pass"), allowDirs: [dir], allowCommands: [], models: [], modelProfiles: [], capabilities: [] };
+  await enrollBridge(options);
+  const closes = [];
+  class Socket extends EventTarget {
+    readyState = 1;
+    constructor() { super(); setTimeout(() => this.deliver({ type: "ready", generation: 1, expiresAt: Date.now() + 16_500 }), 10); }
+    deliver(value) { this.dispatchEvent(Object.assign(new Event("message"), { data: JSON.stringify(value) })); }
+    send(text) { if (JSON.parse(text).type === "heartbeat") this.deliver({ type: "heartbeat_ack", generation: 1, expiresAt: Date.now() + 300_000 }); }
+    close(code, reason) { if (this.readyState !== 1) return; this.readyState = 3; closes.push(reason); this.dispatchEvent(new Event("close")); }
+  }
+  const run = connectBridge(options, { WebSocket: Socket });
+  // Without the acknowledgement's expiry the program would renew 1.5 s in.
+  await new Promise((done) => setTimeout(done, 2_500));
+  assert.deepEqual(closes, []);
+  process.emit("SIGTERM");
+  await run;
+});
+

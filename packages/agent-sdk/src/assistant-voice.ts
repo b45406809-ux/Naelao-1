@@ -12,6 +12,8 @@ export interface AssistantVoicePreferences {
   language: string;
   deliveryInstructions: string;
   speed: number;
+  /** How long a pause ends the speaker's turn (D13.M1.1): fast 400 ms, normal 650 ms, patient 900 ms. */
+  turnPause: "fast" | "normal" | "patient";
   modelClass: ModelClass;
   customVoicesEnabled: boolean;
   allowProjectOverrides: boolean;
@@ -48,7 +50,7 @@ export interface AssistantVoiceSettings {
 }
 export const DEFAULT_ASSISTANT_VOICE: Readonly<AssistantVoicePreferences> = Object.freeze({
   schemaVersion: 1, enabled: false, voiceProfileId: null, language: "auto",
-  deliveryInstructions: "", speed: 1, modelClass: "economy", customVoicesEnabled: false,
+  deliveryInstructions: "", speed: 1, turnPause: "normal", modelClass: "economy", customVoicesEnabled: false,
   allowProjectOverrides: true, allowPrebuiltFallback: false, maxCallMinutes: 30, maxCallCostUsd: 2,
 });
 const FIELDS = new Set(Object.keys(DEFAULT_ASSISTANT_VOICE));
@@ -65,6 +67,7 @@ export function validateAssistantVoicePatch(value: unknown): Partial<AssistantVo
       case "language": valid = typeof v === "string" && /^(auto|[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8}){0,2})$/.test(v); break;
       case "deliveryInstructions": valid = typeof v === "string" && v.length <= 1000 && !v.includes("\0"); break;
       case "speed": valid = typeof v === "number" && Number.isFinite(v) && v >= 0.5 && v <= 2; break;
+      case "turnPause": valid = ["fast", "normal", "patient"].includes(v as string); break;
       case "modelClass": valid = ["economy", "balanced", "advanced"].includes(v as string); break;
       case "maxCallMinutes": valid = Number.isSafeInteger(v) && Number(v) >= 1 && Number(v) <= 240; break;
       case "maxCallCostUsd": valid = typeof v === "number" && Number.isFinite(v) && v > 0 && v <= 100; break;

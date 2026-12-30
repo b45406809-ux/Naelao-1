@@ -196,6 +196,14 @@ describe("LocalTunnelDO correlation and multiplexing", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it("tells the program the new expiry on each heartbeat and answers its close", async () => {
+    const f = await fixture();
+    await f.tunnel.webSocketMessage(f.socket as never, JSON.stringify({ type: "heartbeat", generation: 1 }));
+    expect(JSON.parse(f.outbox.at(-1)!)).toEqual({ type: "heartbeat_ack", generation: 1, expiresAt: f.socket.deserializeAttachment()["expiresAt"] });
+    await f.tunnel.webSocketClose(f.socket as never);
+    expect(f.socket.close).toHaveBeenCalledWith(1000, "closed");
+  });
+
   it("caps the heartbeat-extended socket expiry at 24 hours from connect", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));

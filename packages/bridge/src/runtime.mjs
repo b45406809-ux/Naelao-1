@@ -277,18 +277,19 @@ export async function connectBridge(options, dependencies = {}) {
           // Once only: closing a socket that never opened raises "error" again, from inside close().
           let failed = false;
           ws.addEventListener("error", () => { if (failed || ws.readyState === 1) return; failed = true; rejectConnection(new Error("bridge_connection_failed")); ws.close(); });
+          // Closing stops whatever is running, so a fresh session waits until nothing is.
+          const renew = () => { if (active.size) renewal = setTimeout(renew, 5000); else connection.close(1000, "authenticate a fresh session"); };
+          const renewBefore = expiresAt => { clearTimeout(renewal); renewal = setTimeout(renew, Math.max(1000, expiresAt - Date.now() - 15000)); };
           ws.addEventListener("message", event => { const task = (async () => {
             const text = String(event.data);
             if (Buffer.byteLength(text) > FRAME_LIMIT) throw new Error("bridge_inbound_frame_limit");
             const frame = JSON.parse(text);
             if (frame.type === "ready") {
               connectionGeneration = frame.generation; backoff = 1000;
+              renewBefore(frame.expiresAt);
               const beat = () => send({ type: "heartbeat", generation: connectionGeneration });
               beat(); // The computer counts as online from its first heartbeat, so it does not wait 15 s for one.
               heartbeat = setInterval(beat, 15000);
-              // Closing stops whatever is running, so a fresh session waits until nothing is. Heartbeats keep this one alive.
-              const renew = () => { if (active.size) renewal = setTimeout(renew, 5000); else connection.close(1000, "authenticate a fresh session"); };
-              renewal = setTimeout(renew, Math.max(1000, frame.expiresAt - Date.now() - 15000));
               // Return prior durable receipts, never re-run their commands on reconnect.
               for (const file of (await readdir(journalDir)).filter(name => name.endsWith(".json")).slice(-128)) {
                 const prior = JSON.parse(await readFile(join(journalDir, file), "utf8"));
@@ -299,6 +300,8 @@ export async function connectBridge(options, dependencies = {}) {
               }
               return;
             }
+            // Each heartbeat extends the session at the server, up to its own limit.
+            if (frame.type === "heartbeat_ack") { if (Number.isFinite(frame.expiresAt)) renewBefore(frame.expiresAt); return; }
             const generation = connectionGeneration;
             if (!generation || frame.generation !== generation) return;
             if (frame.type === "cancel") { active.get(frame.request_id)?.abort(); return; }

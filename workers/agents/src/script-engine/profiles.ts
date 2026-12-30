@@ -321,6 +321,8 @@ ${BASE_AGENTS_MD}`,
         "tasks",
         // Package authors use the shared validator before host activation and permission review.
         "package-authoring",
+        // D11: the apps the person connected. Without it the "apps" helper has no connector to hand on.
+        "mcp-connector",
       ],
       agent_scripts: "auto",
       startup_observe: "observe_filesystem",

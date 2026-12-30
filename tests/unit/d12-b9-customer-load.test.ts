@@ -1,3 +1,4 @@
+import { customerChatFetch } from "../../workers/agents/src/communications/customer-shards";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NaelaoAgentDO } from "../../workers/agents/src/do/NaelaoAgentDO.js";
 import { writeAgentConfig } from "../../workers/agents/src/script-engine/agent-config.js";
@@ -49,7 +50,7 @@ function makeR2(): R2Bucket {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("B9 customer load", () => {
-  it(`answers ${CUSTOMERS} customers x ${TURNS} messages once each`, async () => {
+  it.each([0, 4])(`answers ${CUSTOMERS} customers x ${TURNS} messages once each, split into %i parts`, async (parts) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const waiting: Promise<unknown>[] = [];
@@ -67,10 +68,11 @@ describe("B9 customer load", () => {
       } },
       SCRIPTS_R2: r2,
     };
-    const agent = new NaelaoAgentDO({ storage: { sql: createDOSqlStorage() }, waitUntil: (p: Promise<unknown>) => { waiting.push(p); } } as never, env as never);
+    const makeAgent = () => new NaelaoAgentDO({ storage: { sql: createDOSqlStorage() }, waitUntil: (p: Promise<unknown>) => { waiting.push(p); } } as never, env as never);
     await writeAgentConfig(r2, "space1", "naelao-agent", { agentsMd: "# Agent", systemPrompt: "Support.", scripts: { prebuilt: [], agent_scripts: "auto", startup_observe: "observe_filesystem" }, skills: { skills: [] } });
 
     const sent = new Map<string, number>(), took: number[] = [];
+    const prepare = (agent: NaelaoAgentDO) => {
     const internal = agent as unknown as Record<string, (...args: never[]) => unknown>;
     const buildEnv = internal["buildScriptEngineEnv"]!.bind(agent) as (...args: unknown[]) => Promise<Record<string, unknown>>;
     Object.assign(agent, {
@@ -85,6 +87,10 @@ describe("B9 customer load", () => {
         return { ok: true };
       },
     });
+    return agent;
+    };
+    const bot = prepare(makeAgent()), shards = Array.from({ length: parts }, () => prepare(makeAgent()));
+    const agent = { fetch: (request: Request) => parts ? customerChatFetch(request, bot, shards) : bot.fetch(request) };
 
     const inbound = (customer: number, turn: number) => {
       const text = `c${customer}-t${turn}`;
@@ -104,5 +110,8 @@ describe("B9 customer load", () => {
     const p95 = took[Math.ceil(took.length * 0.95) - 1]!;
     process.stdout.write(`B9 customers=${CUSTOMERS} replies=${took.length} p50=${took[Math.floor(took.length / 2)]}ms p95=${p95}ms max=${took.at(-1)}ms\n`);
     expect(took).toHaveLength(CUSTOMERS * TURNS);
+    // Every customer is in the one list the owner sees, however their chats are spread.
+    const listed = await (await agent.fetch(new Request("http://agent-do/channels/sessions"))).json() as { count: number };
+    expect(listed.count).toBe(Math.min(CUSTOMERS, 200));
   }, 900_000);
 });

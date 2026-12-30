@@ -70,6 +70,19 @@ describe("website widget", () => {
     expect(deliver.mock.calls.length).toBe(calls);
   });
 
+  it("streams a waiting visitor's replies as they appear", async () => {
+    const { call, list } = setup();
+    const token = ((await (await call("wid_1/session", { method: "POST" })).json()) as { token: string }).token;
+    list.mockImplementation(async () => Response.json({ messages: [{ id: "out-1", role: "assistant", text: "hello" }] }));
+    const response = await call("wid_1/stream", { method: "GET", token });
+    expect(response.headers.get("content-type")).toContain("text/event-stream");
+    expect(response.headers.get("access-control-allow-origin")).toBe("https://shop.example.com");
+    const reader = response.body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain('data: {"messages":[{"id":"out-1"');
+    await reader.cancel();
+    expect((await call("wid_1/stream", { method: "GET", token: "forged" })).status).toBe(401);
+  });
+
   it("accepts only https sites (and localhost)", async () => {
     expect(normalizeOrigin("https://Shop.example.com/page")).toBe("https://shop.example.com");
     expect(normalizeOrigin("http://localhost:3000")).toBe("http://localhost:3000");

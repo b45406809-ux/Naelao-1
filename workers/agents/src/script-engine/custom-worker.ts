@@ -7,7 +7,9 @@ export function customWorkerPrebuilts(configured: readonly string[], requested: 
   return configured.filter((name) => {
     const operations = operationsOf(name);
     if (!operations) return false;
-    if (requested.has(name) || Object.keys(operations).some((operation) => requested.has(operation))) return true;
+    // The connector's operations are bare ("call") and named `mcp.<name>` everywhere a tool is asked for.
+    if (requested.has(name) || Object.keys(operations).some((operation) => requested.has(operation)
+      || name === "mcp-connector" && requested.has(`mcp.${operation}`))) return true;
     if (files && ["file-manager", "r2-workspace", "workspace", "artifacts"].includes(name)) return true;
     return shell && name === "code-exec";
   });

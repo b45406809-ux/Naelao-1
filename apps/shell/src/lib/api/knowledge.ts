@@ -683,7 +683,7 @@ export async function startOAuthConnect(
 export async function startTenantCustomOAuth(
   spaceId: string,
   session: SessionCredentials,
-  config: { connector_id: string; display_name: string; client_id: string; client_secret: string; authorization_url: string; token_url: string; scopes: string[]; mcp_url: string },
+  config: { approve_hosts?: boolean; connector_id: string; display_name: string; client_id: string; client_secret: string; authorization_url: string; token_url: string; scopes: string[]; mcp_url: string },
   returnUrl: string,
 ): Promise<{ authorize_url: string; redirect_uri: string }> {
   return apiFetch(`/v1/spaces/${spaceId}/connectors/custom-oauth-start`, {
