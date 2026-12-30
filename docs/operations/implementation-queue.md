@@ -26,7 +26,7 @@ W6 items still partial, and what unblocks each (2026-12-30):
 - `Blocked: D12.8.14 B8 spot check — resume after the owner checks 10%.`
 - `Blocked: D16.8.9 B18 hub and network share — the connector's share passes (6 ms p50); end to end needs a way to send 1,000 commands without a bot turn each — resume when the product can dispatch a job to a connected computer.`
 - D11.8.14 is done (95.5%). `Ruling: tool-search embeddings run on Naelao's key unmetered, like the other platform embeddings — about $0.00006 a search — cost if wrong: D11.M3.3 wants a usage row for them.`
-- Open, lower value: D12.8.2 router ack p95 597 ms vs 500,
+- D12.8.2 router ack p95 is now 321 ms (target 500). Open, lower value:
   D11.8.2 staging approval check (no default bot holds `mcp.register`).
 - `Ruling: D12b.8.5 bot mail tools keep calling the email path directly — only one backend is left since AgentMail
   was removed, and rerouting sends risks billing and duplicate protection for no behaviour change — cost if wrong: a
