@@ -9925,7 +9925,11 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
     "SELECT s.tenant_id, s.status FROM spaces s JOIN orgs o ON o.id=s.tenant_id AND o.status='active' WHERE s.id = ?"
   ).bind(spaceId).first<{ tenant_id: string; status: string }>();
   if (!space || space.status !== "active") return c.json({ ok: true, skipped: "space_inactive" });
-  // D12.M1.2: a provider waits on this answer, so the two slow lookups run together.
+  // D12.M1.2: a provider waits on this answer, so the slow lookups run together.
+  const linkLookup = c.env.PLATFORM_DB.prepare(
+    "SELECT enabled,project_id,extension_instance_id,extension_script_sha256,member_routing_mode FROM channel_links WHERE tenant_id=? AND space_id = ? AND channel = ?"
+  ).bind(space.tenant_id, spaceId, channel).first<{ enabled: number; project_id: string | null; extension_instance_id: string | null; extension_script_sha256: string | null; member_routing_mode?: string }>();
+  linkLookup.catch(() => undefined);
   const wakeLookup = resolveWakeContext(c.env, spaceId, space.tenant_id, channel);
   const credToken = await generateCredentialToken(c.env.PLATFORM_SECRET, space.tenant_id, spaceId, "naelao-agent");
   const secretLookup = (async () => {
@@ -10016,9 +10020,7 @@ app.post("/channels/:channel/inbound/:spaceId", async (c) => {
   // Slack wraps the actual message in `event`; Discord/email payloads are already top-level.
   const raw = channel === "slack" && parsed["event"] ? (parsed["event"] as Record<string, unknown>) : parsed;
 
-  const link = installedSlackConnection || slackWorkspaceHasExtensionConnections ? null : await c.env.PLATFORM_DB.prepare(
-    "SELECT enabled,project_id,extension_instance_id,extension_script_sha256,member_routing_mode FROM channel_links WHERE tenant_id=? AND space_id = ? AND channel = ?"
-  ).bind(space.tenant_id, spaceId, channel).first<{ enabled: number; project_id: string | null; extension_instance_id: string | null; extension_script_sha256: string | null; member_routing_mode?: string }>();
+  const link = installedSlackConnection || slackWorkspaceHasExtensionConnections ? null : await linkLookup;
   if (!installedSlackConnection && !slackWorkspaceHasExtensionConnections && (!link || link.enabled !== 1)) {
     return c.json({ ok: true, skipped: link ? "channel_disabled" : "channel_not_configured" });
   }
