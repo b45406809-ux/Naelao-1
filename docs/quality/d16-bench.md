@@ -53,7 +53,23 @@ the same process, against running the command directly. Linux container.
 | Added by the connector | 6 ms | 8 ms | ≤150 ms / ≤400 ms |
 
 Reconnect after a dropped connection, 5 times: 1.2–1.4 s (limit 5 s). **Not in this number:** Naelao's hub
-(`LocalTunnelDO`), the network, and the cloudflared/ngrok comparison. B18 stays partial until they are measured.
+(`LocalTunnelDO`), the network, and the cloudflared/ngrok comparison. The end-to-end run is below.
+
+## B18 end to end on staging (2026-12-30, $0)
+
+The real connector program on this Linux container against the staging hub, 1,000 `echo hello` commands timed by the
+server, then 5 dropped connections (temporary staging route, removed afterwards).
+
+| | First run | After the fixes (`215e62570`) | Limit |
+|---|---|---|---|
+| Commands failed | 59 of 1,000 | 0 of 1,000 | |
+| Round trip p50 / p95 | 297 / 422 ms | 425 / 558 ms | ≤150 / ≤400 ms added |
+| Reconnect | 12.5–13.3 s | 3.2–3.8 s | ≤5 s |
+
+Fixed: the program closed its own connection every 285 s although heartbeats kept the session alive (the failures),
+and the hub never answered the close, so the program waited 10 s before trying again. **Still over target:** the time
+per command. Each one does two permission lookups in the database before it is sent; their share was not measured.
+The cloudflared/ngrok comparison was not run.
 
 ## B19
 

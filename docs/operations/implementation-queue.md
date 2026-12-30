@@ -20,10 +20,10 @@ W6 items still partial, and what unblocks each (2026-12-30):
 - `Ruling: the live call's access check runs alongside speech synthesis, not before it — the provider call is still checked at billing admission and nothing is heard until the check passes — cost if wrong: a revocation during that half second is noticed one sentence later.`
 - `Blocked: D13.8.8, D12.8.7/8/9 live phone, SMS and WhatsApp checks and template send — resume when a calling provider and a test number exist (parked by the owner).`
 - `Blocked: D12b.8.7 B13 (sends real email) — resume on the owner's approval.`
-- `Blocked: D11.8.12 100-call staging run — needs an app connected on a test account (a real sign-in). D16.8.9 B19 — spend (about $1 of the $1.9 left) was not used.`
+- `Blocked: D11.8.12 100-call staging run — needs an app connected on a test account (a real sign-in).`
 - `Blocked: D11.8.15 bot finishing a task after a real connect; D11.8.9 — resume after the owner's Gmail retry.`
 - `Blocked: D12.8.14 B8 spot check — resume after the owner checks 10%.`
-- `Blocked: D16.8.9 B18 hub and network share — the connector's share passes (6 ms p50); end to end needs a way to send 1,000 commands without a bot turn each — resume when the product can dispatch a job to a connected computer.`
+- `Blocked: D16.8.9 B19 — spend. Open: B18 time per command 425 ms p50 against 150 (two permission lookups per command).`
 - D11.8.14 is done (95.5%). `Ruling: tool-search embeddings run on Naelao's key unmetered, like the other platform embeddings — about $0.00006 a search — cost if wrong: D11.M3.3 wants a usage row for them.`
 - D12.8.2 router ack p95 is now 321 ms (target 500). Open, lower value:
   D11.8.2 staging approval check (no default bot holds `mcp.register`).
