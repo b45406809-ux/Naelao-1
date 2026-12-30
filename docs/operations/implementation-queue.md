@@ -18,11 +18,21 @@ Since then (2026-12-30): D13.8.7, D13.8.3 and D13.8.5 are done. Ruling: the call
 
 **W6 checkpoint 2026-12-30 evening (owner: "If anything needs me skip for now and complete the others").** Closed
 today: D11.8.2, D11.8.9, D11.8.15, D12.8.5, D12.8.7, D12.8.8, D13.8.9. Website chat now streams replies, fills a phone
-screen and has a browser check (D12.8.11). Pushed: dcfde5797. Left, all needing the owner or parked by them:
-D12.8.10 (accept that B9 is met without sharding), D12.8.11 (tick the bot check on a real site), D12.8.14 (check 10% of
-B8), D12.8.9 and D13.8.8 (live phone number; phone parked), D12.8.2 (the SMS route is phone work, parked), D11.8.12
-(a real connected app for the 100-call run), D12b.8.7 (B13 needs seed inboxes; the Enron chains were not fetched),
-D12b.8.5 (ruled: direct mail path kept), D16.8.9 (B19 costs about $1; B18 time per command still over target).
+screen and has a browser check (D12.8.11). Pushed: dcfde5797.
+
+Waiting on the owner: D12.8.11 (tick the bot check at naelao-widget-test.crzzphillip.workers.dev), D12.8.14 (check
+10% of B8), D12.8.9 and D13.8.8 (live phone number; parked), D12.8.2 (SMS is phone work; parked), D11.8.12 (a real
+connected app for the 100-call run; the signed internal route cannot be called from outside), D12b.8.7 (B13 sends to
+seed inboxes the owner has to provide).
+
+Not waiting on the owner, still open:
+- D12.8.10: B9 is met (p95 2.9-3.0 s) but customer chats are not split.
+  `Ruling: do not split customer chats across Durable Objects now — the 3 s target the owner asked for is met, and
+  splitting moves chat history, the inbox, takeover, approvals and hand-off into 16 objects with a migration — cost if
+  wrong: little headroom above 1,000 simultaneous customers until it is built.` The row stays partial.
+- D16.8.9: B18 time per command is over target (round trip p50 425 ms); B19 (computer-use tasks) has not been run.
+- D12b.8.5: ruled earlier, bot mail tools stay on the direct path.
+- B8 is at 58.4% against 60% (part of D12.8.14, which also needs the owner's check).
 
 Earlier notes on the same items:
 
