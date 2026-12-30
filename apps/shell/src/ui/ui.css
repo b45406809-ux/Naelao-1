@@ -348,7 +348,7 @@ button.n-tilebtn:hover, a.n-tilebtn:hover { border-color: var(--rule); backgroun
 .n-msg-name strong { color: var(--ink); }
 .n-msg-acts { margin: -5px 0 -5px auto; display: flex; opacity: 0; transition: opacity .12s; }
 .n-msg:hover .n-msg-acts, .n-msg:focus-within .n-msg-acts { opacity: 1; }
-@media (hover: none) { .n-msg-acts { opacity: 1; } }
+@media (hover: none) { .n-msg:not(:hover):not(:focus-within) .n-msg-acts { pointer-events: none; } }  /* a hidden button must not catch the tap that shows it */
 .n-said { font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .n-bubble { align-self: flex-start; max-width: 100%; padding: 10px 14px; border-radius: 4px 18px 18px 18px; background: var(--soft); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; min-width: 0; }
 .n-canvas.tinted .n-bubble { background: rgba(var(--rgb), .06); }

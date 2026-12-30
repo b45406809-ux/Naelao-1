@@ -49,7 +49,7 @@ const clock = (at: string) => { const date = new Date(at); return Number.isNaN(d
 const NO_MENTIONS: MentionTarget[] = [];
 
 function MessageRow({ id, face, name, time, actions, children }: { id?: string | undefined; face: React.ReactNode; name: string; time?: string | undefined; actions?: React.ReactNode; children: React.ReactNode }) {
-  return <div className="n-msg" id={id}>{face}<div className="n-msg-main"><span className="n-msg-name"><strong>{name}</strong>{time && <span className="n-msg-time">{time}</span>}{actions && <span className="n-msg-acts">{actions}</span>}</span>{children}</div></div>;
+  return <div className="n-msg" id={id} tabIndex={-1}>{face}<div className="n-msg-main"><span className="n-msg-name"><strong>{name}</strong>{time && <span className="n-msg-time">{time}</span>}{actions && <span className="n-msg-acts">{actions}</span>}</span>{children}</div></div>;
 }
 
 /** What a person wrote. A picture sent from WhatsApp or Telegram arrives as a line of text and shows as the picture. */
