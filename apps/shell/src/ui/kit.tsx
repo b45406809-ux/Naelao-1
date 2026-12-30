@@ -179,7 +179,7 @@ export function useDismiss(open: boolean, close: () => void, ref: React.RefObjec
 }
 
 export type MenuItem = { label: string; icon?: IconName; onSelect: () => void; bad?: boolean; disabled?: boolean };
-export function Menu({ label, items, icon = "more", align = "right" }: { label: string; items: Array<MenuItem | false | null | undefined>; icon?: IconName; align?: "left" | "right" }) {
+export function Menu({ label, items, icon = "more", align = "right", up }: { label: string; items: Array<MenuItem | false | null | undefined>; icon?: IconName; align?: "left" | "right"; /** Opens above its button, for one at the foot of the screen. */ up?: boolean }) {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLSpanElement>(null);
   useDismiss(open, () => setOpen(false), ref);
@@ -189,7 +189,7 @@ export function Menu({ label, items, icon = "more", align = "right" }: { label: 
     <span ref={ref} style={{ position: "relative", display: "inline-flex" }}>
       <IconButton icon={icon} label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)} />
       {open && (
-        <div className="n-menu" role="menu" style={{ top: "calc(100% + 6px)", [align]: 0 }}>
+        <div className="n-menu" role="menu" style={{ [up ? "bottom" : "top"]: "calc(100% + 6px)", [align]: 0 }}>
           {shown.map((item) => (
             <button key={item.label} type="button" role="menuitem" className={item.bad ? "bad" : ""} disabled={item.disabled} onClick={() => { setOpen(false); ref.current?.querySelector("button")?.focus(); item.onSelect(); }}>
               {item.icon && <Icon name={item.icon} />}{item.label}

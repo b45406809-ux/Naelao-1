@@ -52,7 +52,7 @@ export function Composer({ engine, spaceId, session, projectId, placeholder, men
       </div>}
       <form className="n-compose" onSubmit={(event) => { event.preventDefault(); if (canSend) engine.submit(); }}>
         <input ref={files} type="file" multiple hidden onChange={(event) => { const chosen = Array.from(event.target.files ?? []); event.target.value = ""; if (chosen.length) void engine.attachFiles(chosen); }} />
-        <span className="n-compose-add"><Menu label="Add to your message" icon="plus" align="left" items={[{ label: "Attach files", icon: "file", onSelect: () => files.current?.click() },
+        <span className="n-compose-add"><Menu label="Add to your message" icon="plus" align="left" up items={[{ label: "Attach files", icon: "file", onSelect: () => files.current?.click() },
           Boolean(engine.chatSessionId) && { label: "Files from this chat", icon: "folder", onSelect: () => setOpen("files") }, ...menu,
           Boolean(engine.chatSessionId) && engine.ownAccounts && { label: "Accounts for this chat", icon: "plug", onSelect: () => setOpen("accounts") }]} /></span>
         <textarea ref={field} className="msg-input" rows={1} value={input} placeholder={dictation.state === "recording" ? "Listening…" : dictation.state === "writing" ? "Writing it down…" : placeholder} aria-label={placeholder}

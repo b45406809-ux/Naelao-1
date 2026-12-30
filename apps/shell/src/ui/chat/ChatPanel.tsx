@@ -3,13 +3,14 @@
 // The chat side of every session. The engine does the work; this draws it.
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { compactSession, deleteAssistantMemory, getAssistantMemory, getContextUsage, type Message, type SessionCredentials } from "@/lib/api";
 import type { MemoryFact } from "@/lib/api/spaces";
 import { botColor } from "@/lib/bot-color";
 import { useRowWindow } from "@/lib/row-window";
 import { splitErrorRef } from "@/lib/user-facing-errors";
 import { LetterAvatar } from "../avatar";
-import { Bar, Button, IconButton, Note, Ring, TextArea, plainError, useFeedback, type MenuItem } from "../kit";
+import { Bar, Button, IconButton, Note, Ring, TextArea, plainError, useFeedback, useIsPhone, type MenuItem } from "../kit";
 import { AppCard, ConnectCard, FileCard, HandoffCard, LimitDialog, OpenReviews, RequestCard, ReviewCard, Sources, UnfinishedCard, requestOf, useCopy, type AppCardView } from "./cards";
 import { Composer } from "./Composer";
 import { ChatFilesContext, UiImage } from "./GenerativeUi";
@@ -150,12 +151,17 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
   const problem = engine.error ? splitErrorRef(engine.error) : null;
   const guarded = engine.error === "destructive_mutation_denied" ? "Blocked for safety. This needs your OK for exactly this item first. Nothing was changed." : engine.error === "egress_dlp_blocked" ? "Blocked for safety. The message held protected details, so nothing was sent." : null;
 
+  const headItems = <>{engine.temporary && <span>Not remembered</span>}{messages[0] && new Date(messages[0].created_at).toDateString() === today && !engine.temporary && <span>Today</span>}
+    {head}{engine.chatSessionId && <IconButton small icon="phone" label={call.on ? "End the call" : `Call ${lead.name}`} aria-pressed={call.on} onClick={call.on ? call.end : call.start} />}</>;
+  // A phone has no room for a second bar: these sit beside the session's name instead.
+  const phone = useIsPhone();
+  const [slot, setSlot] = React.useState<HTMLElement | null>(null);
+  React.useEffect(() => setSlot(phone ? document.getElementById("n-chat-head-slot") : null), [phone]);
   return (
     <ChatFilesContext.Provider value={files}>
       <div className="n-panel-body n-chat">
         <div role="status" aria-live="polite" className="n-sr" data-testid="chat-reply-announcer">{engine.replyAnnouncement}</div>
-        <div className="n-chat-head"><strong>Chat</strong>{engine.temporary && <span>Not remembered</span>}{messages[0] && new Date(messages[0].created_at).toDateString() === today && !engine.temporary && <span>Today</span>}
-          {head}{engine.chatSessionId && <IconButton small icon="phone" label={call.on ? "End the call" : `Call ${lead.name}`} aria-pressed={call.on} onClick={call.on ? call.end : call.start} />}</div>
+        {slot ? createPortal(headItems, slot) : <div className="n-chat-head"><strong>Chat</strong>{headItems}</div>}
         {call.on && <div className="n-card" style={{ marginBottom: 12 }}><span className="n-line"><Ring state="running" /><strong>{call.error ? "The call didn't start" : call.status === "idle" ? "Calling…" : call.status === "speaking" ? `${lead.name} is talking` : call.status === "thinking" ? `${lead.name} is thinking` : "Listening"}</strong><Button size="small" tone="line" className="n-push" onClick={call.end}>End</Button></span>
           {call.error ? <span>{call.error}</span> : call.lines.map((line, index) => <span key={index} className="n-small"><strong>{line.role === "user" ? myName : lead.name}</strong> {line.text}</span>)}</div>}
         <div className="n-msgs" ref={list} tabIndex={0} role="log" aria-live="off" aria-label={`Chat with ${lead.name}`}>

@@ -240,6 +240,7 @@ function SessionFrame({ engine, canvas, title, status, icon, strip, newPath, ext
       <header className="n-top">
         {phone && <IconButton icon="back" label="All bots" onClick={() => go("")} />}
         {icon}<div className="n-top-title"><strong>{title}</strong><span className="n-phone n-small n-grey" style={{ display: "block" }}>{status}</span></div>
+        {phone && <span id="n-chat-head-slot" className="n-top-chat" />}
         <nav className="n-strip" aria-label="Sessions"><div className="n-seg" ref={row}>{strip.map((item) => <a key={item.key} href={item.path ? href(item.path) : "#"} aria-current={item.on ? "page" : undefined} onClick={(event) => { if (event.metaKey || event.ctrlKey) return; event.preventDefault(); if (item.path) go(item.path); }}>{item.label}</a>)}</div>{newPath && <IconButton icon="plus" label="New session" onClick={() => go(newPath)} />}</nav>
         {extra}<CanvasControls canvas={canvas} />
       </header>
