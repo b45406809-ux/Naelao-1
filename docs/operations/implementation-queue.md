@@ -38,10 +38,8 @@ Not waiting on the owner, still open:
 - D12.8.10: built and on in staging (the earlier ruling not to split is withdrawn: the owner asked for it by name).
   `Ruling: customers who wrote before the split start a fresh history instead of moving it — there are no users yet
   — cost if wrong: an existing customer's bot forgets the earlier chat.` Left: one live customer message.
-- D16.8.9: B18 time per command is over target (round trip p50 425 ms). `Blocked: B19 — staging runs a container
-  desktop with computer.see and computer.action in code, but a bot asked to use it on staging (2026-12-30) was not
-  offered either and its helper found no screen — resume when the desktop rung (execution ladder R4) gives a helper
-  those two operations.`
+- D16.8.9: B18 time per command is over target (round trip p50 425 ms). B19 is no longer blocked: a bot clicks on a
+  connected computer on staging (2026-12-30, `b5093f8d1`); the 10 x 5 benchmark is not run.
 - D12b.8.5: ruled earlier, bot mail tools stay on the direct path.
 - B8 is at 58.4% against 60% (part of D12.8.14, which also needs the owner's check).
 
@@ -62,7 +60,7 @@ Earlier notes on the same items:
   Cleanup later: delete the Pages project `naelao-fixture-oauth`.
 - Outside change seen: d99dd973b (master spec D07.P16, adaptive coordination) — not part of W6; left queued.
 - `Blocked: D12.8.14 B8 spot check — resume after the owner checks 10%.`
-- `Blocked: D16.8.9 B19 — spend. Open: B18 time per command 425 ms p50 against 150 (two permission lookups per command).`
+- D16.8.9 open: B19 (10 tasks x 5) not run but no longer blocked (screen check passes on staging, `b5093f8d1`); B18 time per command 425 ms p50 against 150 (two permission lookups per command).
 - D11.8.14 is done (95.5%). `Ruling: tool-search embeddings run on Naelao's key unmetered, like the other platform embeddings — about $0.00006 a search — cost if wrong: D11.M3.3 wants a usage row for them.`
 - D12.8.2 router ack p95 is now 321 ms (target 500). Open, lower value:
   D11.8.2 staging approval check (no default bot holds `mcp.register`).

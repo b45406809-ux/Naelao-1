@@ -11,18 +11,14 @@ Owner, 2026-12-30: "Do what's left that you can do without me ... I give you app
 approval" (taken as: test emails and test spending, staging only, within the OpenRouter balance, buying nothing;
 production stays gated) and "If anything needs me skip for now and complete the others". Keep replies short and plain.
 
-2026-12-30 19:40: screen check still "button clicked: no". The picture now arrives but the safety check withheld it
-(our own note and the base64 read as an attack). Fix is commit `wip:` on branch `claude/gifted-wozniak-ymooim`, tests
-pass, not deployed. Next: owner's OK to deploy (no test run of theirs going), merge it here, rerun the check
-(`apt-get install -y xdotool` first). Website chat: widget frame has no sandbox; Turnstile docs call 300* a generic
-"bot behaviour detected" failure; the Cloudflare token cannot read the widget's mode. Waiting on the real Chrome test.
+2026-12-30 20:35: screen check passes on staging (`b5093f8d1`, "button clicked: yes"). Website chat: waiting on the
+owner's real Chrome test (Turnstile docs call 300* a generic "bot behaviour detected" failure; the widget frame has no
+sandbox; the Cloudflare token cannot read the widget's mode).
 
 Do next, in order:
-1. **Connected computer screen (D16.8.9, B19).** The fix for pictures being cut to a text preview
-   (`script-engine/tool-output.ts`) is pushed. After the staging deploy run
-   `scripts/staging-screen-check.mjs packages/bridge/dist/cli.js` (build the bridge first). Pass = "button clicked: yes".
-   Then record B19 in `docs/quality/d16-bench.md` and correct the queue's `Blocked: B19` line: this cloud box can be the
-   desktop. B18 speed also open: p50 425 ms, p95 558 ms against 150/400.
+1. **Computer-use benchmark (D16.8.9, B19).** Screen control works. Write and run B19 (master spec: 10 tasks x 5,
+   about $1) with `scripts/staging-screen-check.mjs` as the base (`apt-get install -y xdotool`, build the bridge); record
+   it in `docs/quality/d16-bench.md`. B18 speed also open: p50 425 ms, p95 558 ms against 150/400.
 2. **Website chat (D12.8.11, 8.10).** Owner's phone still gets Turnstile error 300010 ("security check did not finish")
    inside a chat app's in-app browser, also after the 30 s retry change; "Verifying" then "Verification failed". Ask them
    to try real Chrome; if it fails there too, read Turnstile's docs for 300010 and check the widget mode and the sandboxed

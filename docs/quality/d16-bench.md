@@ -73,5 +73,10 @@ The cloudflared/ngrok comparison was not run.
 
 ## B19
 
-Not run. 2026-12-30: spend is now approved, but a bot on staging could not reach the container desktop (it was offered
-the browser only; a helper found no screen), so there is nothing to run the tasks with yet.
+The benchmark (10 tasks, 5 tries each) is not run. **It can be run now:** this Linux container works as the connected
+computer. 2026-12-30 on staging (`b5093f8d1`), `scripts/staging-screen-check.mjs`, one task (click CONFIRM, then
+look again): passed, button clicked, 3 approvals, 165 s. One try only, not a success rate.
+
+Three faults found on the way, fixed: the safety check withheld the screen (our own note in the result and the
+picture's base64 read as an attack); a second look was served the first picture; the browser helper offered itself
+for the screen.

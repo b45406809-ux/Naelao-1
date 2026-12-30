@@ -304,7 +304,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D16.8.6 | D16 | 5316 | CLI |  | closed | T0 |
 | D16.8.7 | D16 | 5317 | AgentPort events via queue push instead of cron-only |  | done | 2026-12-29: new events are pushed to the receiver as soon as they are stored (core/routes.ts), the minute sweep retries. B21 1,000 events, a fifth refused: 0 lost, p95 about 1 s with one quick retry (docs/quality/d16-bench.md; network latency not measured) |
 | D16.8.8 | D16 | 5318 | Playwright tests for `ProjectComputersPanel` |  | closed | 2026-12-28: a "Your own computers" section in the project's Computers panel (add with a one-use file and one command, online/offline, revoke, remove); `13-connected-computers.spec.ts` enroll/revoke and axe on desktop and phone, hub served by fixtures. Real hub: `scripts/staging-computer-check.mjs` passes. The connector program is not published to npm yet. |
-| D16.8.9 | D16 | 5319 | Run B18–B21; record. |  | partial | B20 and B21 run and recorded; B20's two escapes fixed. B18 end to end on staging 2026-12-30: 1,000 of 1,000 commands, reconnect 3.2-3.8 s (limit 5 s), round trip p50 425 ms, p95 558 ms against 150/400 (`docs/quality/d16-bench.md`). Left: B18 latency, B19 (needs spend) |
+| D16.8.9 | D16 | 5319 | Run B18–B21; record. |  | partial | B20 and B21 run and recorded; B20's two escapes fixed. B18 end to end on staging 2026-12-30: 1,000 of 1,000 commands, reconnect 3.2-3.8 s (limit 5 s), round trip p50 425 ms, p95 558 ms against 150/400 (`docs/quality/d16-bench.md`). A bot clicks on a connected computer (staging, 2026-12-30, one task). Left: B18 latency, B19 (10 tasks x 5, not run) |
 
 ## W7
 
