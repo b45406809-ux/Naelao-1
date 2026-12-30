@@ -1,5 +1,7 @@
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
+**Handoff, 2026-12-30 18:15 UTC:** the exact next actions for W6 are under *Current task* in `CLAUDE.md`.
+
 
 **Shell UI replaced, 2026-12-30** (owner: "Ok let's merge the new ui"). The old screens in `apps/shell` are deleted.
 Every screen now lives in `apps/shell/src/ui` (the roster sidebar design; everything is a session: chat plus canvas

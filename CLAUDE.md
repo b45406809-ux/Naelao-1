@@ -2,9 +2,36 @@
 
 ## Current task
 
-W1 Core loop (owner request, 2026-12-12): finish Wave 1 of the [master spec](docs/specs/naelao-master-spec.md) §12.1 — D06 agent loop, D08 tools, D08b web, D10 billing admission — leaf by leaf, following each leaf's component record in `docs/quality/components/` and the spec text in §10. The master spec is the source of truth; when this file, the queue or a record disagrees with it, the spec wins and the difference is recorded. Each verified substep is committed and pushed. Autonomous delivery of W0–W9 is authorized by master spec §9.1 (owner, 2026-12-16): staging deploys, staging flags, synthetic example.com accounts, live staging tests and real provider recordings proceed without asking; production, rollout flags, purchases, outward messages, destructive migrations and spend beyond the ceiling stay owner-gated. The active leaf, its checkpoint and its blockers are recorded at the top of [the implementation queue](docs/operations/implementation-queue.md). W0 closed on 2026-12-13 (records in `docs/quality/components/W0/`); W1 closed on 2026-12-21 with recorded exceptions (see the queue: tool-choice worker/AskUser gate, D07 staging approve-and-resume, browser worker, D08.8.10 owner-gated, A9 blocked on data). W2 is next; start with the W1 carry-over list at the top of the queue, then the W2 leaves in the leaf ledger. The Live plan UI plan ([docs](docs/research/live-plan-ui-plan.md)) remains open at LP9 and resumes after W1.
+**Finish W6** (owner, 2026-12-30: `/goal start and finish up w6`). Handoff written 2026-12-30 18:15 UTC because the
+account's usage limit was near; a new session continues from here. The master spec is the source of truth; history and
+rulings are in [the implementation queue](docs/operations/implementation-queue.md), row states in
+[the leaf ledger](docs/operations/leaf-ledger.md). 44 of 54 W6 leaves are done or closed; do not mark partial leaves done.
 
-Owner inputs for W0 (2026-12-12): the mail sink is the dummy recipient `qa-mail-sink@example.invalid` (a reserved domain that cannot receive mail). The second staging owner is a synthetic QA account created through the existing QA seed fixtures. The OpenRouter key and its $0.60 budget are supplied by the owner through the secure credential form, not in chat.
+Owner, 2026-12-30: "Do what's left that you can do without me ... I give you approvap for every thing that needs my
+approval" (taken as: test emails and test spending, staging only, within the OpenRouter balance, buying nothing;
+production stays gated) and "If anything needs me skip for now and complete the others". Keep replies short and plain.
+
+Do next, in order:
+1. **Connected computer screen (D16.8.9, B19).** The fix for pictures being cut to a text preview
+   (`script-engine/tool-output.ts`) is pushed. After the staging deploy run
+   `scripts/staging-screen-check.mjs packages/bridge/dist/cli.js` (build the bridge first). Pass = "button clicked: yes".
+   Then record B19 in `docs/quality/d16-bench.md` and correct the queue's `Blocked: B19` line: this cloud box can be the
+   desktop. B18 speed also open: p50 425 ms, p95 558 ms against 150/400.
+2. **Website chat (D12.8.11, 8.10).** Owner's phone still gets Turnstile error 300010 ("security check did not finish")
+   inside a chat app's in-app browser, also after the 30 s retry change; "Verifying" then "Verification failed". Ask them
+   to try real Chrome; if it fails there too, read Turnstile's docs for 300010 and check the widget mode and the sandboxed
+   challenge frame (`channels/website-widget.ts`). Test page https://naelao-widget-test.crzzphillip.workers.dev now uses
+   widget `wid_6e69b97684134fbcaab45acdb3430e9e` with the example customer handler, so one message that passes the check
+   covers both leaves (space 2435c51e-3a3a-486c-9155-44bda2e11fa7; `scripts/staging-widget-check-setup.mjs`).
+3. **100-call connector run (D11.8.12).** Owner sends their bot: "Using a script, search my Gmail for the newest email
+   100 times, then tell me how many searches worked". The first try made 162 calls, then a deploy of ours killed the run
+   (now such a run leaves a reply). Count `platform_connector_key` in `usage_events`. Do not deploy while it runs.
+4. **Needs the owner:** up to 10 seed email addresses (D12b.8.7, B13); accept or rebuild D12b.8.5 (bot mail tools do not
+   use the `EmailProvider` interface; suggested: accept until a second provider exists); B8 is 58.4% against 60% and
+   needs their 10% spot check of 50 rows (D12.8.14).
+5. **Parked, no phone number:** D12.8.2 (SMS intake), D12.8.9 (live STOP/HELP), D13.8.8 (recorded disclosure call).
+6. The owner can close W6 with these as recorded exceptions; they have not asked to. D12.M9.6 (channel store and tools)
+   and M9.7 (restricted sessions for outsiders) are in the spec, not built, not part of W6.
 
 ## Remind the owner when the waves are done
 
