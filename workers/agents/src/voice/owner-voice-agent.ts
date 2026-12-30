@@ -7,7 +7,7 @@ import type { AssistantVoicePreferences, AssistantVoiceSettings, RuntimeVault } 
 import { approvedAssistantVoice } from "@naelao/agent-sdk";
 import { createVaultProxy } from "../script-engine/vault-proxy.js";
 import { createOpenRouterAudio } from "./openrouter-audio.js";
-import { OpenRouterLiveTranscriber } from "./openrouter-live-transcriber.js";
+import { END_SILENCE_PRESETS_MS, OpenRouterLiveTranscriber } from "./openrouter-live-transcriber.js";
 import { OpenRouterLiveTTS } from "./openrouter-live-tts.js";
 import { createVoiceAudioAdmission } from "./audio-usage-admission.js";
 import {
@@ -199,6 +199,7 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
         priceUsdPerSecond: profile.transcriptionUsdPerSecond,
       }) },
       requestId: () => crypto.randomUUID(),
+      endSilenceMs: END_SILENCE_PRESETS_MS[preferences.turnPause ?? "normal"],
     });
     await admission.reconcile();
   }
@@ -443,6 +444,7 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
     if (!this.activeProfile || this.activeProfile.id !== configuredProfile.id
       || this.activePreferences?.speed !== currentPreferences.speed
       || this.activePreferences?.language !== currentPreferences.language
+      || this.activePreferences?.turnPause !== currentPreferences.turnPause
       || this.activePreferences?.deliveryInstructions !== currentPreferences.deliveryInstructions) {
       await this.initializeAudio(ticket, currentPreferences);
     }

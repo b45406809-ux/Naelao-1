@@ -14,6 +14,11 @@ const MIN_VOICE_MS = 120;
 const MIN_SPEECH_RMS = 300;
 /** Speech must be this many times louder than the adapted noise floor. */
 const SPEECH_FLOOR_RATIO = 3;
+/** Once speaking, quieter parts of words still count: a lower ratio over the last few frames' mean level, for a short
+ *  time after the last speech. The start of speech keeps SPEECH_FLOOR_RATIO. Measured by scripts/qa/vad-bench.mjs. */
+const STAY_FLOOR_RATIO = 1.8;
+const STAY_MS = 300;
+const STAY_FRAMES = 3;
 /** Window over which the noise floor is tracked (10th percentile of frame RMS). */
 const NOISE_WINDOW_MS = 2_000;
 /** The adapted floor is only trusted after this much audio; before that the absolute minimum decides. */
@@ -52,17 +57,24 @@ function rms(pcm: Uint8Array): number {
   for (let i = 0; i < count; i++) { const sample = view.getInt16(i * 2, true); sum += sample * sample; }
   return Math.sqrt(sum / count);
 }
-/** Tracks the noise floor as the 10th percentile of frame RMS over the last two seconds. A frame
- * is speech only when it is well above that floor and above the absolute minimum. */
-function noiseTracker() {
+/** Tracks the noise floor as the 10th percentile of frame RMS over the last two seconds. Speech starts only
+ * well above that floor and above the absolute minimum, and is held a little more easily than it starts. */
+export function noiseTracker() {
   const frames: Array<{ time: number; level: number }> = [];
+  let lastSpeech = -Infinity;
   return (time: number, level: number): boolean => {
     frames.push({ time, level });
     while (frames.length && frames[0]!.time < time - NOISE_WINDOW_MS) frames.shift();
     const sorted = frames.map(f => f.level).sort((a, b) => a - b);
     const warmed = time - frames[0]!.time >= NOISE_WARMUP_MS;
     const floor = warmed ? sorted[Math.floor(0.1 * (sorted.length - 1))] ?? 0 : 0;
-    return level > floor * SPEECH_FLOOR_RATIO && level > MIN_SPEECH_RMS;
+    const staying = time - lastSpeech <= STAY_MS;
+    const recent = staying ? frames.slice(-STAY_FRAMES) : [];
+    const heard = staying ? recent.reduce((sum, frame) => sum + frame.level, 0) / recent.length : level;
+    // The frame itself must still be audible, so the mean never carries speech into real silence.
+    const speech = heard > floor * (staying ? STAY_FLOOR_RATIO : SPEECH_FLOOR_RATIO) && level > MIN_SPEECH_RMS;
+    if (speech) lastSpeech = time;
+    return speech;
   };
 }
 

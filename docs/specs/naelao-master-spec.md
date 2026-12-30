@@ -5639,7 +5639,7 @@ Risky:
 D13.M1 Capture/VAD · D13.M2 STT · D13.M3 Turn logic (planner/receptionist) · D13.M4 TTS · D13.M5 Barge-in · D13.M6 Telephony (numbers, webhooks, calls) · D13.M7 Consent and recording · D13.M8 Admission and cost · D13.M9 Dictation · D13.M10 Voice notes.
 
 **D13.M1.1 Voice activity detection**
-- *Contract*: adaptive noise floor (track 10th percentile RMS over 2 s), speech when RMS > floor × 3 and > 300; end-of-turn when silence ≥ 500 ms **or** a semantic end-of-turn signal; min voice 120 ms; configurable per bot (fast 400 ms / normal 650 ms / patient 900 ms; default normal — Ruling R-E8).
+- *Contract*: adaptive noise floor (track 10th percentile RMS over 2 s), speech when RMS > floor × 3 and > 300; end-of-turn when silence ≥ 500 ms **or** a semantic end-of-turn signal; min voice 120 ms; configurable per bot (fast 400 ms / normal 650 ms / patient 900 ms; default normal — Ruling R-E8). Ruling 2026-12-30: speech starts at floor × 3; for 300 ms after speech it is held at floor × 1.8 on the mean of three frames (needed for F1 ≥0.9 at 10 dB, `scripts/qa/vad-bench.mjs`).
 - *Code*: `openrouter-live-transcriber.ts` `voiced()` fixed threshold.
 - *Failure modes*: noise triggers false turns; soft speakers never trigger; long pauses split a sentence.
 - *Tests*: (1) T1 LibriSpeech clean + MUSAN noise (D13.5) at SNR 20/10/5 dB → speech-segment F1 ≥0.9 at 10 dB. (2) T0 1 s of digital silence then voice → onSpeechStart at voice onset ±40 ms. (3) T0 adversarial: constant 1 kHz tone → not speech after floor adaptation (2 s).

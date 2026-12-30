@@ -16,3 +16,11 @@ describe("assistant voice policy", () => {
     expect(request).not.toHaveBeenCalled();
   });
 });
+
+describe("turn pause (D13.M1.1)", () => {
+  it("defaults to normal, keeps a chosen pause and refuses other values", () => {
+    expect(resolveAssistantVoice().turnPause).toBe("normal");
+    expect(resolveAssistantVoice({ turnPause: "patient" }).turnPause).toBe("patient");
+    expect(() => validateAssistantVoicePatch({ turnPause: "slow" })).toThrow("invalid_voice_preference_turnPause");
+  });
+});

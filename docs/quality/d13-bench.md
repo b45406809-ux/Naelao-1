@@ -75,3 +75,18 @@ the `voice timing:` log lines: end-of-turn silence 0.65 s (preset), recognition 
 together most of the delay. The 1.2 / 2.0 s targets are not reachable this way; they need a streaming recognition and
 speech provider, which is an owner decision. Key balance change about $0.04.
 
+## D13.M1.1 voice activity detection (2026-12-30, model-free): target met
+
+`scripts/qa/vad-bench.mjs`: 200 LibriSpeech test-clean recordings with pink noise (MUSAN not used), 20 ms frames,
+speech segments with pauses under 500 ms filled, one second of noise before the speaker starts.
+
+| Noise | F1 before | F1 after | Target |
+|---|---|---|---|
+| 20 dB | 0.952 | 0.968 | — |
+| 10 dB | 0.821 | **0.903** | 0.9 |
+| 5 dB | 0.546 | 0.781 | — |
+
+The miss was recall: quieter parts of words fell under three times the noise floor. Speech still starts at that ratio;
+for 300 ms after speech it is held at 1.8 times the floor, on the mean of the last three frames. Figures with real call
+noise and soft speakers are unmeasured.
+

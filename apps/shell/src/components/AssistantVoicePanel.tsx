@@ -62,6 +62,7 @@ export function AssistantVoicePanel({ spaceId, session, canManage = false, onboa
         <label>Voice<FormSelect value={draft.voiceProfileId ?? ""} onChange={e => update("voiceProfileId", e.target.value || null)}><option value="">Default for model class</option>{(settings.voiceCatalog ?? []).filter(v => v.modelClass === draft.modelClass).map(voice => <option key={voice.id} value={voice.id}>{voice.name}</option>)}</FormSelect></label>
         <label>Language (or auto)<input className="input" value={draft.language} maxLength={24} onChange={e => update("language", e.target.value)} /></label>
         <label>Speaking speed<input className="input" type="number" min={0.5} max={2} step={0.1} value={draft.speed} onChange={e => update("speed", Number(e.target.value))} /></label>
+        <label>Pause before it answers<FormSelect value={draft.turnPause} onChange={e => update("turnPause", e.target.value as AssistantVoicePreferences["turnPause"])}><option value="fast">Short</option><option value="normal">Normal</option><option value="patient">Long</option></FormSelect></label>
         <label>Call limit (minutes)<input className="input" type="number" min={1} max={240} step={1} value={draft.maxCallMinutes} onChange={e => update("maxCallMinutes", Number(e.target.value))} /></label>
         <label>Call spend limit (USD)<input className="input" type="number" min={0.01} max={100} step={0.01} value={draft.maxCallCostUsd} onChange={e => update("maxCallCostUsd", Number(e.target.value))} /></label>
       </div>

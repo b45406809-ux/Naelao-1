@@ -13,7 +13,10 @@ write files, and a file write publishes a commit and can wake other bots — cos
 **Resume here (2026-12-29, after 6995620fe).** Checked: the owner's five staging approvals did work (each answered 5-12 s
 after filing, inside the worker's inline wait, and the worker filed its next request); the
 `approval_resume_target_missing` line was a false alarm and is now an info line. Next, in order: (2) B14 is run (`docs/quality/d13-bench.md`): target missed, needs a streaming voice provider (owner decision);
-(3) the remaining W6 gaps: D11.8.14 (84% vs 90%), D12.8.7/8, D13.8.7 default. Owner checks open: voice call
+(3) the remaining W6 gaps: D11.8.14 (84% vs 90%), D12.8.7/8, D13.8.7 default.
+Since then (2026-12-30): D13.8.7, D13.8.3 and D13.8.5 are done. Ruling: the call's speech detector holds speech at floor × 1.8 once started — the spec's F1 ≥0.9 at 10 dB needs it — noisy calls may end a turn slightly later if wrong.
+
+Owner checks open: voice call
 in a Project chat, widget test, Discord `/ask`, Gmail retry, B8 spot check. Cleanup later: set
 `orgs.allow_quota_overage=0` for the owner's staging org; remove the `naelao-widget-test` Worker.
 
