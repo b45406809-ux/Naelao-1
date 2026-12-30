@@ -9651,7 +9651,8 @@ app.post("/spaces/:spaceId/connectors/custom-oauth-start", async (c) => {
     space_id: c.req.param("spaceId"), return_url: body.return_url, display_name: body.display_name,
     client_id: body.client_id, client_secret: body.client_secret, authorization_url: body.authorization_url,
     token_url: body.token_url, scopes: body.scopes, mcp_url: body.mcp_url,
-  });
+    // The agents worker decides on the caller's role; without it every caller looks like a viewer.
+  }, { "x-naelao-role": c.req.header("x-naelao-role") ?? "viewer" });
 });
 
 // Composio "click Install" hosted-connect flow (G-1/G-3 growth layer) — same admin-only gate and
