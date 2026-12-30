@@ -105,6 +105,13 @@ export async function storePrivateOutput(env: ScriptEngineEnv, path: string, tex
 /** A bounded model view, with durable full output accessible by ordinary windowed Read. */
 export async function offloadToolOutput(env: ScriptEngineEnv, output: unknown): Promise<unknown> {
   if (output === undefined) return output;
+  // A picture travels to the model beside the text (perception.ts), so the text limit must not replace it with a
+  // preview: a connected computer's screen arrived as 4 kB of cut-off base64 and the bot never saw it.
+  const picture = output as { image_base64?: unknown; mime_type?: unknown } | null;
+  if (typeof picture?.image_base64 === "string" && /^image\/(png|jpeg|webp|gif)$/.test(String(picture.mime_type)) && picture.image_base64.length <= 5_592_408) {
+    const { image_base64, ...rest } = output as Record<string, unknown>;
+    return { ...await offloadToolOutput(env, rest) as Record<string, unknown>, image_base64, mime_type: picture.mime_type };
+  }
   const text = typeof output === "string" ? output : JSON.stringify(output);
   const estimatedTokens = estimateTokens(text);
   if (estimatedTokens <= TOOL_OUTPUT_TOKEN_LIMIT) return output;
