@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { saveUsageLimitReply, USAGE_LIMIT_REPLY } from "./usage-limit-reply.js";
+import { RUN_BROKE_REPLY, saveUsageLimitReply, USAGE_LIMIT_REPLY } from "./usage-limit-reply.js";
 
 const fixture = (status = 201) => {
   const sent: Array<{ url: string; body: Record<string, unknown> }> = [];
@@ -27,5 +27,12 @@ describe("usage limit reply", () => {
     expect(await saveUsageLimitReply(env, { ...input, sessionId: "subagent-1", body: { error_code: "quota_exceeded" } })).toBe(false);
     expect(sent).toHaveLength(0);
     expect(await saveUsageLimitReply(fixture(503).env, { ...input, body: { error_code: "quota_exceeded" } })).toBe(false);
+  });
+
+  it("tells the person when a run broke part way", async () => {
+    const { env, sent } = fixture();
+    expect(await saveUsageLimitReply(env, { ...input, body: null, status: 500 })).toBe(true);
+    expect(sent[0]!.body).toMatchObject({ content: RUN_BROKE_REPLY, metadata: { run_broke: true }, client_message_id: "run:run-1" });
+    expect(await saveUsageLimitReply(env, { ...input, body: { error_code: "tenant_suspended" }, status: 403 })).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-// A run refused by a plan limit leaves a reply in the chat, so the message does not look ignored after a reload.
+// A run refused by a plan limit, or one that broke part way, leaves a reply in the chat, so the message does not look ignored.
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import { traceparentFor, withTrace } from "@naelao/tracing";
 
@@ -8,14 +8,18 @@ const USAGE_LIMIT_CODES: ReadonlySet<string> = new Set([
 
 export const USAGE_LIMIT_REPLY = "Usage limit reached, so I couldn't reply. Add credits or upgrade your plan, or wait for the limit to reset, then send your message again.";
 
+/** A run that stopped on our side (a restart mid-run, a lost connection) is not retried, so the person is told. */
+export const RUN_BROKE_REPLY = "Something went wrong on our side and I couldn't finish. Part of the work may already be done. Send your message again to retry.";
+
 /** Best effort: the refusal is returned either way. `body` is the refused response's JSON. */
 export async function saveUsageLimitReply(
   env: { SPACES_WORKER?: Fetcher; PLATFORM_SECRET: string },
-  input: { tenantId: string; spaceId: string; sessionId: string; agentId?: string | undefined; runId?: string | undefined; body: unknown },
+  input: { tenantId: string; spaceId: string; sessionId: string; agentId?: string | undefined; runId?: string | undefined; body: unknown; status?: number | undefined },
 ): Promise<boolean> {
   const code = (input.body as { error_code?: unknown } | null)?.error_code;
+  const limit = typeof code === "string" && USAGE_LIMIT_CODES.has(code) ? code : undefined;
   // A delegated worker's session is internal, not a chat.
-  if (typeof code !== "string" || !USAGE_LIMIT_CODES.has(code) || !env.SPACES_WORKER || !input.tenantId || !input.sessionId
+  if (!limit && !((input.status ?? 0) >= 500) || !env.SPACES_WORKER || !input.tenantId || !input.sessionId
     || input.sessionId.startsWith("subagent-")) return false;
   try {
     const response = await withTrace(env.SPACES_WORKER, traceparentFor(new Headers())).fetch(await signInternalRequest(new Request(
@@ -27,8 +31,8 @@ export async function saveUsageLimitReply(
           "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId),
         },
         body: JSON.stringify({
-          role: "assistant", content: USAGE_LIMIT_REPLY, agent_id: input.agentId ?? "naelao-agent",
-          metadata: { usage_limit: code },
+          role: "assistant", content: limit ? USAGE_LIMIT_REPLY : RUN_BROKE_REPLY, agent_id: input.agentId ?? "naelao-agent",
+          metadata: limit ? { usage_limit: limit } : { run_broke: true },
           ...(input.runId ? { client_message_id: `run:${input.runId}` } : {}),
         }),
       },

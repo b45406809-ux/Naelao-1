@@ -5819,7 +5819,7 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
       tenantId: body.tenantId, spaceId: body.spaceId, model: body.model, ...(body.userId ? { userId: body.userId } : {}), runId: body.taskId, rawResult,
     }).catch(() => {}));
     if (!doResponse.ok) await saveUsageLimitReply(c.env, {
-      tenantId: body.tenantId, spaceId: body.spaceId, sessionId: body.sessionId, agentId: body.agentId, runId: body.taskId, body: result,
+      tenantId: body.tenantId, spaceId: body.spaceId, sessionId: body.sessionId, agentId: body.agentId, runId: body.taskId, body: result, status: doResponse.status,
     });
     // A failed run used to leave only its status in the logs.
     if (doResponse.status >= 500) console.error(JSON.stringify({ event: "agent_task_run_failed", taskId, status: doResponse.status, detail: JSON.stringify(result).slice(0, 300) }));
@@ -5827,6 +5827,9 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(JSON.stringify({ event: "agent_task_run_failed", taskId, status: 500, detail: message.slice(0, 300) }));
+    await saveUsageLimitReply(c.env, {
+      tenantId: body.tenantId, spaceId: body.spaceId, sessionId: body.sessionId, agentId: body.agentId, runId: body.taskId, body: null, status: 500,
+    });
     return c.json({ error: message }, 500);
   }
 });
