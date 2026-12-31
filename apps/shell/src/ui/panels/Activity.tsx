@@ -2,26 +2,31 @@
 
 import * as React from "react";
 import { listNotifications, markNotificationRead, type AppNotification } from "@/lib/api";
+import { roleAtLeast } from "@/lib/roles";
 import { Button, Failed, Loading, PanelHead, Row, Rows, SearchField, Segment, useFeedback, useLoad } from "../kit";
 import { useShell } from "../shell/ShellData";
 import type { PanelProps } from "./registry";
 import { newsOf, newsPath, type News } from "./work/activity";
 import { Alerts } from "./work/Alerts";
+import { AuditLog } from "./work/AuditLog";
 import { ago, clock, dayOf, shortDate } from "./work/format";
 import { Blank, Face, IconFace, SoftLine, SoftLines, nameOf } from "./work/parts";
 
-type View = "all" | "needs" | "done" | "problem" | "alerts";
-const EMPTY: Record<Exclude<View, "alerts">, [string, string]> = {
+type View = "all" | "needs" | "done" | "problem" | "alerts" | "log";
+const EMPTY: Record<Exclude<View, "alerts" | "log">, [string, string]> = {
   all: ["Nothing happened yet", "What your bots do shows up here, newest first."], needs: ["Nothing needs you", "When something waits for you, it is listed here."],
   done: ["Nothing finished yet", "Finished work is listed here."], problem: ["No problems", "If something breaks, you see it here with a way to fix it."],
 };
 const DOT: Record<News, string> = { needs: "var(--t-orange)", problem: "var(--ring-fail)", done: "var(--ring-done)", info: "var(--ink)" };
 
 export default function Activity({ spaceId, session, bot, small, rest }: PanelProps) {
-  const { botById, spaceBot, go } = useShell();
+  const { space, botById, spaceBot, go } = useShell();
   const { say } = useFeedback();
   const one = bot && bot.role !== "space" ? bot : undefined;
-  const [view, setView] = React.useState<View>(rest[0] === "alerts" ? "alerts" : "all");
+  // The Space-wide log of who changed what: owners and admins, never inside one bot.
+  const logs = !one && roleAtLeast(space?.role, "admin");
+  const [picked, setView] = React.useState<View>(rest[0] === "alerts" ? "alerts" : rest[0] === "log" ? "log" : "all");
+  const view: View = picked === "log" && !logs ? "all" : picked;
   const [query, setQuery] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const { data, error, reload, setData } = useLoad(() => listNotifications(spaceId, session, { limit: 100, projectId: one?.id }), [spaceId, one?.id]);
@@ -45,8 +50,9 @@ export default function Activity({ spaceId, session, bot, small, rest }: PanelPr
   };
   return (
     <>
-      <PanelHead title="Activity"><Segment label="Show" value={view} onChange={setView} options={[{ value: "all", label: "All" }, { value: "needs", label: label("needs", "Needs you") }, { value: "done", label: "Done" }, { value: "problem", label: label("problem", "Problems") }, { value: "alerts", label: "Alerts" }]} /></PanelHead>
+      <PanelHead title="Activity"><Segment label="Show" value={view} onChange={setView} options={[{ value: "all", label: "All" }, { value: "needs", label: label("needs", "Needs you") }, { value: "done", label: "Done" }, { value: "problem", label: label("problem", "Problems") }, { value: "alerts", label: "Alerts" }, ...(logs ? [{ value: "log" as const, label: "Log" }] : [])]} /></PanelHead>
       {view === "alerts" ? <Alerts spaceId={spaceId} session={session} />
+        : view === "log" ? <AuditLog spaceId={spaceId} session={session} />
         : error ? <div style={{ marginTop: 14 }}><Failed onRetry={() => void reload()}>Activity did not load. {error}</Failed></div>
           : !data ? <div style={{ marginTop: 14 }}><Loading /></div>
             : !items.length ? <Blank title={EMPTY.all[0]} action={<Button tone="line" onClick={() => setView("alerts")}>Choose your alerts</Button>}>{one ? `What ${one.name} does shows up here, newest first.` : EMPTY.all[1]}</Blank>

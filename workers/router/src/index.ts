@@ -849,6 +849,10 @@ app.get("/v1/spaces/:spaceId/shell/manifest", async (c) => {
 // Authenticated Product-user Space invitations and reviews are identity-routed here; owner/admin
 // authority, verified email and all durable invitation rules are enforced by the Spaces Worker.
 export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
+  /^\/spaces\/([^/]+)\/audit-log$/,
+  /^\/spaces\/([^/]+)\/imports\/(?:chats|memories)$/,
+  /^\/spaces\/([^/]+)\/imports\/memories\/[^/]+\/(?:approve|reject)$/,
+  /^\/spaces\/([^/]+)\/first-success$/,
   // The plan's curated model list (and its owning organization's plan) is read-only, key-free
   // data the Space model picker needs for product end users; Agents reads it by the verified tenant.
   /^\/spaces\/([^/]+)\/models\/catalog$/,

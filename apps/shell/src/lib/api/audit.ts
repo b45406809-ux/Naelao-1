@@ -1,0 +1,59 @@
+// 11.G12: the Space activity log, for owners and admins.
+import { apiFetch, type SessionCredentials } from "./core";
+
+export type AuditCategory = "membership" | "permissions" | "approvals" | "jobs" | "billing";
+export interface AuditEvent {
+  id: string;
+  category: AuditCategory;
+  event_type: string;
+  actor_id: string | null;
+  at: string;
+  detail: Record<string, string | number>;
+}
+export interface AuditPage { events: AuditEvent[]; next_cursor: string | null; unavailable: AuditCategory[] }
+
+export function listAuditLog(spaceId: string, session: SessionCredentials, options: { category?: AuditCategory | undefined; cursor?: string | undefined } = {}): Promise<AuditPage> {
+  const query = new URLSearchParams({ limit: "50" });
+  if (options.category) query.set("category", options.category);
+  if (options.cursor) query.set("cursor", options.cursor);
+  return apiFetch<AuditPage>(`/v1/spaces/${encodeURIComponent(spaceId)}/audit-log?${query}`, { session, cache: "no-store" });
+}
+
+/** One plain sentence per event. `person` turns a member id into a name. */
+export function auditSentence(event: AuditEvent, person: (id: string) => string): string {
+  const d = event.detail;
+  const who = (key: string) => typeof d[key] === "string" ? person(d[key] as string) : "A member";
+  const job = d.job ? `: ${d.job}` : "";
+  const app = d.app ?? "an app";
+  const words: Record<string, string> = {
+    member_invited: `Invite sent${d.role ? ` (${d.role})` : ""}`,
+    member_invitation_accepted: "Invite accepted",
+    member_invitation_revoked: "Invite cancelled",
+    space_member_removed: `${who("end_user_id")} was removed`,
+    space_member_suspended: `${who("end_user_id")} was suspended`,
+    space_member_left: `${who("end_user_id")} left`,
+    space_member_role_changed: `${who("end_user_id")}'s role changed from ${d.from} to ${d.to}`,
+    space_ownership_offered: `Ownership offered to ${who("to_end_user_id")}`,
+    space_ownership_transferred: `Ownership moved to ${who("to_end_user_id")}`,
+    space_ownership_cancelled: "Ownership offer cancelled",
+    space_department_lead_changed: "A team lead changed",
+    space_chat_retention_changed: "How long chats are kept changed",
+    bot_app_permission_changed: `What a bot may do with ${app} changed to ${String(d.to ?? "").replace(/_/g, " ")}`,
+    connector_permission_created: `${app} was connected`,
+    connector_permission_deleted: `${app} was disconnected`,
+    connector_permission_scope_denied: `A call to ${app} was refused: not allowed`,
+    connector_permission_dlp_denied: `A call to ${app} was refused: private data`,
+    approval_requested: "A bot asked for approval",
+    approval_resolved: "An approval was answered",
+    job_run_completed: `Scheduled run finished${job}`,
+    job_run_failed: `Scheduled run failed${job}`,
+    job_run_skipped: `Scheduled run skipped, the bot was busy${job}`,
+    job_schedule_created: `Schedule created${job}`,
+    job_schedule_changed: `Schedule changed${job}`,
+    space_billing_plan_changed: `Plan changed from ${d.from} to ${d.to}`,
+  };
+  const known = words[event.event_type];
+  if (known) return known;
+  const plain = event.event_type.replace(/^space_/, "").replace(/[._]/g, " ");
+  return plain.charAt(0).toUpperCase() + plain.slice(1);
+}

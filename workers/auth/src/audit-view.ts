@@ -8,7 +8,7 @@ export type AuditViewCategory = (typeof AUDIT_VIEW_CATEGORIES)[number];
 
 const CATEGORY_TERMS: Record<AuditViewCategory, readonly string[]> = {
   membership: ["member", "invite"],
-  permissions: ["permission", "role", "grant"],
+  permissions: ["permission", "role", "grant", "ownership", "department_lead", "retention"],
   approvals: ["approval", "approve"],
   jobs: ["job", "schedul"],
   billing: ["billing", "invoice", "subscription", "payment", "credit", "charge", "refund"],
@@ -36,6 +36,8 @@ export interface UnifiedAuditQueryInput {
   categories?: readonly AuditViewCategory[];
   limit: number;
   cursor?: { createdAt: string; id: string } | null;
+  /** Narrows to one Space, and returns `created_at` as ISO 8601 UTC (writers store two formats). */
+  spaceId?: string;
 }
 
 export interface UnifiedAuditQuery {
@@ -61,15 +63,33 @@ export function buildUnifiedAuditQuery(input: UnifiedAuditQueryInput): UnifiedAu
     params.push(`%${term}%`);
     return "event_type LIKE ?";
   }).join(" OR ");
+  let spaceClause = "";
+  if (input.spaceId !== undefined) {
+    // audit_log has no space column: a row belongs to a Space by its resource or its event data.
+    spaceClause = "AND ((resource_type = 'space' AND resource_id = ?) OR CASE WHEN json_valid(event_data) THEN json_extract(event_data, '$.space_id') END = ?)";
+    params.push(input.spaceId, input.spaceId);
+  }
   let cursorClause = "";
   if (input.cursor) {
-    cursorClause = "AND (created_at < ? OR (created_at = ? AND id < ?))";
+    cursorClause = "(created_at < ? OR (created_at = ? AND id < ?))";
     params.push(input.cursor.createdAt, input.cursor.createdAt, input.cursor.id);
   }
   params.push(input.limit);
-  const sql = `SELECT id, tenant_id, actor_id, actor_type, event_type, resource_type, resource_id, event_data, created_at
+  const columns = "id, tenant_id, actor_id, actor_type, event_type, resource_type, resource_id, event_data";
+  if (input.spaceId === undefined) {
+    const sql = `SELECT ${columns}, created_at
     FROM audit_log
-    WHERE tenant_id = ? AND (${typeFilter}) ${cursorClause}
+    WHERE tenant_id = ? AND (${typeFilter}) ${cursorClause ? `AND ${cursorClause}` : ""}
+    ORDER BY created_at DESC, id DESC
+    LIMIT ?`;
+    return { sql, params };
+  }
+  const sql = `SELECT * FROM (
+      SELECT ${columns}, strftime('%Y-%m-%dT%H:%M:%fZ', created_at) AS created_at
+      FROM audit_log
+      WHERE tenant_id = ? AND (${typeFilter}) ${spaceClause}
+    )
+    ${cursorClause ? `WHERE ${cursorClause}` : ""}
     ORDER BY created_at DESC, id DESC
     LIMIT ?`;
   return { sql, params };

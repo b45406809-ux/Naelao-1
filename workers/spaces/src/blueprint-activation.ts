@@ -1,4 +1,8 @@
-import { validateBlueprintBusinessRoles, validateBlueprintSubspaceRoles, type BlueprintSubspaceRolesV1, validateBlueprintSetupSchema, type AssistantChannelTemplateDefaults, type BlueprintBusinessRoleResourceRefV1, type SpaceBlueprint } from "@naelao/agent-sdk";
+import { parseScheduledJobRulesV1 } from "@naelao/security";
+import { validateCronExpression } from "@naelao/events";
+import { insertScheduledJobRow } from "./scheduled-job-dao.js";
+import { isIanaTimeZone, recordInitialScheduledJobRevision } from "./routes/scheduled-job-revisions.js";
+import { blueprintScheduledJobs, STARTER_TEMPLATE_IDS, validateBlueprintBusinessRoles, validateBlueprintSubspaceRoles, type BlueprintSubspaceRolesV1, validateBlueprintSetupSchema, type AssistantChannelTemplateDefaults, type BlueprintBusinessRoleResourceRefV1, type SpaceBlueprint } from "@naelao/agent-sdk";
 
 export interface BlueprintActivationDependency {
   extension_id: string;
@@ -51,6 +55,8 @@ export interface BlueprintActivationPreview {
   }>;
   setup_schema_version: 1 | 2 | null;
   setup_fields: ReturnType<typeof validateBlueprintSetupSchema>;
+  /** Recurring work the template adds. Always created paused. */
+  scheduled_jobs: Array<{ project_id: string; id: string; name: string; cron_expression: string; tz: string; enabled: false }>;
   assistant_channel_defaults: Pick<AssistantChannelTemplateDefaults, "spaceAssistant" | "projectAssistants"> | null;
   blockers: string[];
   requires_human_activation: true;
@@ -253,9 +259,73 @@ export function previewBlueprintActivation(
     ),
     setup_schema_version: blueprint.setupSchemaVersion ?? null,
     setup_fields: validateBlueprintSetupSchema(blueprint),
+    scheduled_jobs: blueprint.projects.flatMap(project => templateJobs(project).map(job =>
+      ({ project_id: project.id ?? project.name, id: job.id, name: job.name, cron_expression: job.cron, tz: job.tz, enabled: false as const }))),
     assistant_channel_defaults,
     blockers,
     requires_human_activation: true,
     installs_or_grants_applied: false,
   };
+}
+
+/** The jobs of one Project that can really be scheduled: valid cron and zone. */
+function templateJobs(project: SpaceBlueprint["projects"][number]) {
+  return blueprintScheduledJobs(project).map(job => ({ ...job, tz: job.tz ?? "UTC" }))
+    .filter(job => validateCronExpression(job.cron) === null && isIanaTimeZone(job.tz));
+}
+
+/**
+ * After a template is installed: add its jobs, paused and with no allowed actions, so nothing runs or goes
+ * out until the owner switches it on; and start the time-to-first-success clock for a starter (11.G3).
+ * Safe to repeat: job ids come from the Space, template, Project and job.
+ */
+export async function activateBlueprintStarter(db: D1Database, input: {
+  spaceId: string; tenantId: string; userId: string; blueprint: SpaceBlueprint; projectIds: readonly string[]; now?: number;
+}): Promise<{ scheduled_jobs_created: number }> {
+  const { spaceId, tenantId, userId, blueprint } = input;
+  const now = input.now ?? Date.now();
+  const createdAt = new Date(now).toISOString();
+  let created = 0;
+  for (const [index, project] of blueprint.projects.entries()) {
+    const projectId = input.projectIds[index];
+    if (!projectId) continue;
+    for (const job of templateJobs(project)) {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([spaceId, blueprint.id, projectId, job.id])));
+      const id = `tpl-${Array.from(new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, "0")).join("")}`;
+      const rules = parseScheduledJobRulesV1({ max_run_credits: 50, allowed_actions: [], quiet_hours: null });
+      if (!rules.ok) throw new Error(rules.reason);
+      created += await insertScheduledJobRow(db, {
+        id, spaceId, tenantId, projectId, name: job.name, cronExpression: job.cron, scriptName: "", paramsJson: "{}",
+        agentId: null, goal: job.goal, quietHoursStart: null, quietHoursEnd: null, quietHoursTimezone: "UTC",
+        approvedActionsJson: "[]", maxRunCredits: 0, enabled: false, createdAt, createdByUserId: userId, workflowTemplateId: null,
+      });
+      // Also repairs a job whose first attempt stopped between the row and its revision.
+      const row = await db.prepare("SELECT active_revision_id FROM scheduled_jobs WHERE id = ? AND space_id = ? AND tenant_id = ?")
+        .bind(id, spaceId, tenantId).first<{ active_revision_id: string | null }>();
+      if (row && !row.active_revision_id && !await recordInitialScheduledJobRevision(db, {
+        jobId: id, ownerUserId: null, creatorIsManager: true, actorUserId: userId, cron: job.cron, tz: job.tz,
+        goal: job.goal, rules: rules.rules, enabled: false, nowMs: now,
+      })) throw new Error("template_schedule_not_recorded");
+    }
+  }
+  if (STARTER_TEMPLATE_IDS.includes(blueprint.id)) await db.prepare(
+    `UPDATE spaces SET config_json = json_set(COALESCE(config_json,'{}'), '$.starter_at', ?)
+     WHERE id = ? AND tenant_id = ? AND json_extract(COALESCE(config_json,'{}'), '$.starter_at') IS NULL`,
+  ).bind(now, spaceId, tenantId).run();
+  return { scheduled_jobs_created: created };
+}
+
+/** 11.G3: milliseconds from taking a starter to the first answered task. Kept once; null if no starter was taken. */
+export async function recordFirstSuccess(db: D1Database, input: { spaceId: string; tenantId: string; now?: number }): Promise<{ first_success_ms: number | null }> {
+  const { spaceId, tenantId } = input;
+  const written = await db.prepare(
+    `UPDATE spaces SET config_json = json_set(config_json, '$.first_success_ms', ? - json_extract(config_json, '$.starter_at'))
+     WHERE id = ? AND tenant_id = ? AND json_extract(config_json, '$.starter_at') IS NOT NULL
+       AND json_extract(config_json, '$.first_success_ms') IS NULL`,
+  ).bind(input.now ?? Date.now(), spaceId, tenantId).run();
+  const row = await db.prepare("SELECT json_extract(config_json, '$.first_success_ms') AS ms FROM spaces WHERE id = ? AND tenant_id = ?")
+    .bind(spaceId, tenantId).first<{ ms: number | null }>();
+  const ms = row?.ms ?? null;
+  if (written.meta.changes && ms !== null) console.log(JSON.stringify({ event: "onboarding_first_success", spaceId, ms }));
+  return { first_success_ms: ms };
 }
