@@ -54,4 +54,27 @@ describe("a canvas tab reading again", () => {
     expect(hook.result.current).toBe(4);
     vi.useRealTimers();
   });
+
+  it("never has two reads of one tab on a slow connection, and stops while the page is hidden", async () => {
+    let answer!: (value: string[]) => void;
+    const load = vi.fn().mockResolvedValueOnce(["open"]).mockImplementation(() => new Promise<string[]>((done) => { answer = done; }));
+    const { next } = setup(load);
+    await flush();
+    await next();
+    await next();
+    await next();
+    expect(load).toHaveBeenCalledTimes(2);
+    await act(async () => { answer(["open"]); });
+
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const hook = renderHook(() => useLiveTick({ replying: true, shown: true, onReplyEnd: () => {} }));
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    expect(hook.result.current).toBe(0);
+    visibility.mockReturnValue("visible");
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(hook.result.current).toBe(1);
+    visibility.mockRestore();
+    vi.useRealTimers();
+  });
 });

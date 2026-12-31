@@ -24,8 +24,10 @@ export function useLiveTick({ replying, shown, onReplyEnd }: { replying: boolean
     const timer = window.setInterval(() => { if (visible()) bump(); }, replying ? WHILE_REPLYING_MS : IDLE_MS);
     return () => window.clearInterval(timer);
   }, [replying, shown]);
+  const onScreen = React.useRef(shown);
+  onScreen.current = shown;
   React.useEffect(() => {
-    const back = () => { if (visible()) bump(); };
+    const back = () => { if (visible() && onScreen.current) bump(); };
     document.addEventListener("visibilitychange", back);
     return () => document.removeEventListener("visibilitychange", back);
   }, []);

@@ -62,8 +62,14 @@ export function useInbox(spaceId: string, session: SessionCredentials, source: S
 
   React.useEffect(() => { void load(); return () => { turn.current++; }; }, [load, key]);
   const tick = React.useContext(LiveTick);
-  const seen = React.useRef(tick);
-  React.useEffect(() => { if (seen.current !== tick) { seen.current = tick; void load(true).catch(() => {}); } }, [tick, load]);
+  const seen = React.useRef(tick), reading = React.useRef(false);
+  React.useEffect(() => {
+    if (seen.current === tick) return;
+    seen.current = tick;
+    if (reading.current) return;
+    reading.current = true;
+    void load(true).catch(() => {}).finally(() => { reading.current = false; });
+  }, [tick, load]);
   const more = async () => {
     const mine = turn.current;
     setBusy(true);
