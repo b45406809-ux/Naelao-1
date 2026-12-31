@@ -3,6 +3,7 @@
 import { t as st } from "@/lib/i18n/screens/bots";
 import { t } from "@/lib/i18n/translator";
 import * as React from "react";
+import { withOlder } from "../../../live";
 import { ASSISTANT_VOICE_CATALOG } from "@naelao/agent-sdk";
 import { Button, Empty, Field, Input, Loading, More, Note, Row, Rows, Segment, Select, Switch, TextArea, useFeedback, useLoad } from "../../../kit";
 import { CopyText, credits, moment, Problem, useAct, useCall, words, type Call, type Where } from "../common";
@@ -101,10 +102,10 @@ function YourNumber({ phone, state, tools }: { phone: NonNullable<PhoneState["ph
   );
 }
 
-type Page = { data: PhoneAction[]; next_cursor: string | null };
+type Page = { data: PhoneAction[]; next_cursor: string | null; paged?: boolean };
 function useHistory(call: Call, action: string, deps: React.DependencyList) {
-  const { data, reload, setData } = useLoad(() => call<Page>(action), [call, action, ...deps]);
-  const more = async () => { if (!data?.next_cursor) return; const page = await call<Page>(action, { before: data.next_cursor }); setData({ data: [...data.data, ...page.data], next_cursor: page.next_cursor }); };
+  const { data, reload, setData } = useLoad(() => call<Page>(action), [call, action, ...deps], { merge: (shown, fresh) => shown.paged ? { data: withOlder(fresh.data, shown.data, (item) => item.id), next_cursor: shown.next_cursor, paged: true } : fresh });
+  const more = async () => { if (!data?.next_cursor) return; const page = await call<Page>(action, { before: data.next_cursor }); setData({ data: [...data.data, ...page.data], next_cursor: page.next_cursor, paged: true }); };
   return { rows: data?.data ?? [], hasMore: Boolean(data?.next_cursor), more, reload };
 }
 
