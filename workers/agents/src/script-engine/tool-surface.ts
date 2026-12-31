@@ -705,8 +705,6 @@ export class ScriptToolSurface {
   }
 
   private operationDescription(name: string, fallback: string): string {
-    // A planner only lists environments; how to run and transfer on one is for the worker that does it.
-    if (this.plannerScope && name === "environment.list") return "Execution environments and their availability.";
     if (this.env.groupGuestFileAccess === "shared_files_add_only" && name === "Write") {
       return "Create a new file in this group's shared workspace. Existing files cannot be overwritten or deleted.";
     }
@@ -723,8 +721,6 @@ export class ScriptToolSurface {
   }
 
   private operationHint(name: string, fallback?: string): string | undefined {
-    // A planner has Picture and Speak tools that already say this.
-    if (this.plannerScope && ["image.generate", "image.view", "audio.speak"].includes(name)) return undefined;
     if (this.env.groupGuestFileAccess === "shared_files_add_only" && name === "Write") {
       return "path (new file only), content (string), expectedHash: null (required; existing files cannot be overwritten)";
     }
@@ -1464,9 +1460,11 @@ export class ScriptToolSurface {
       name: "planner-tools", domain: "orchestration", requires_tier: 1, operations: {},
       description: "Look at the workspace and hand work to specialist workers.",
       paramHints: {
-        Read: "query: a jq/yq expression for .json/.yaml/.yml/.toml files",
-        Delegate: "worker is coder|researcher|data|browser|comms|writer, OR give tools (op names) + skills + name for a one-off worker",
-        Discover: "id: a worker id or tool name, for details",
+        Read: "path (required); line_start/line_end optional; query optional: a jq/yq expression for .json/.yaml/.yml/.toml files",
+        Glob: "pattern (required, e.g. src/**/*.ts or *.md); path optional base directory",
+        Grep: "pattern (required regex); path optional (default whole workspace); glob optional file filter; ignore_case optional",
+        Delegate: "task (required); worker (coder|researcher|data|browser|comms|writer) OR tools (op names) + skills + name for a one-off worker",
+        Discover: "kind (workers|tools|skills, required); query optional; id optional (a worker id or tool name for details)",
         Naelao: "command (required): one coordination command such as `project agents list` or `goal plan --json '{...}'`",
       },
     };

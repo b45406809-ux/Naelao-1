@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { decisionInstructions, decisionTools } from "./reasoner";
+import { composeSystemPrompt, decisionTools } from "./reasoner";
 import { composeUniversalPrompt, defaultManifest, PLANNER_COORDINATION_LINES, WORKER_PROTOCOL } from "./prompt-assembly";
 import { framePlannerFirstGoal, PLANNER_FIRST_PROTOCOL, PLANNER_TOOL_NAMES } from "./planner-first";
 import { ScriptToolSurface } from "./tool-surface";
@@ -37,12 +37,12 @@ function availableOperationsFor(role: Role, scope: "space" | "project" = "space"
   return new ScriptToolSurface(surfaceEnv(), workerPrebuilts, { assistantRole: "worker", role: "DEV_OPERATOR" }).availableOperations();
 }
 
-/** Mirrors reasoner.ts: with a manifest the kernel is decisionInstructions for the role, with no business, no
- * founder directives and no catalog), wrapped by composeUniversalPrompt. The role also changes the
+/** Mirrors reasoner.ts: with a manifest the kernel is DECISION_INSTRUCTIONS (composeSystemPrompt with no business, no
+ * founder directives and no catalog returns it verbatim), wrapped by composeUniversalPrompt. The role only changes the
  * agent_archetype layer ("Role: <role>"). */
 function productionFixtureFromSource(role: Role) {
   const availableOperations = availableOperationsFor(role);
-  const system = composeUniversalPrompt({ manifest: defaultManifest(role), planner: role === "planner", protocol: decisionInstructions(role === "planner") });
+  const system = composeUniversalPrompt({ manifest: defaultManifest(role), planner: role === "planner", protocol: composeSystemPrompt(undefined) });
   const tools = decisionTools(MODEL, availableOperations).map((tool) => ({
     type: "function",
     function: { name: tool.name, description: tool.description, parameters: tool.parameters },
@@ -111,8 +111,8 @@ describe("D06.8.13 production first-step fixture", () => {
   });
 
   // W1 close-out Step 1 changed this invariant on purpose: the planner gets its protocol block and the worker gets
-  // WORKER_PROTOCOL. Each also gets the decision instructions for the tools it has; nothing else differs.
-  it("the planner and worker systems differ only in the role layer, the role protocol block and the role's instructions, so a drift in either source is caught separately", () => {
+  // WORKER_PROTOCOL. Otherwise the two systems still differ only in the role layer and that block.
+  it("the planner and worker systems differ only in the role layer and the role protocol block, so a drift in either source is caught separately", () => {
     const { planner, worker } = committed();
     expect(planner.system).toContain("Role: planner");
     expect(worker.system).toContain("Role: worker");
@@ -120,8 +120,7 @@ describe("D06.8.13 production first-step fixture", () => {
     const plannerBlock = escapeXml(`${PLANNER_COORDINATION_LINES}\n\n${PLANNER_FIRST_PROTOCOL}`);
     expect(planner.system).toContain(plannerBlock);
     expect(worker.system).toContain(escapeXml(WORKER_PROTOCOL));
-    expect(planner.system.replace("Role: planner", "Role: worker").replace(plannerBlock, escapeXml(WORKER_PROTOCOL))
-      .replace(escapeXml(decisionInstructions(true)), escapeXml(decisionInstructions(false)))).toBe(worker.system);
+    expect(planner.system.replace("Role: planner", "Role: worker").replace(plannerBlock, escapeXml(WORKER_PROTOCOL))).toBe(worker.system);
   });
 });
 

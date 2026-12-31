@@ -11,6 +11,12 @@ Passed: agents tests and `tsc`, D06 tool-choice unit tests. Staging (893b9ae, on
 137,371 tokens and 1.97 to 1.68 credits; chat reply 11,590 to 10,546 tokens. Not run: live tool-choice bench. Not yet
 done, needs a live A/B first: trimming operation hints and `DECISION_INSTRUCTIONS`, lower reasoning effort.
 
+**Shorter prompts put back, 2026-12-31** (9d9b95c). A 40-task A/B picked the same tools (35 of 40 both ways, 26%
+cheaper), but on staging the D16 table task then failed 3 of 3: the write guard refused the first `Delegate` (its
+text says to click Delete) with `destructive_mutation_denied`; it had passed twice before. Cause not proven: the
+guard asks Jev about the delegate's wording. Next: rerun the table task on the old prompts; before shortening them
+again, compare the `Delegate` text and test this task, not only the first tool choice.
+
 **W6 checkpoint 2026-12-31 00:30 UTC (c4509fc):** mail tools through `EmailProvider` with a send ledger, SMS queue, one
 permission lookup per computer command, widget failure advice. Passed: typecheck, unit and workspace tests except two
 `BrowserSessionDO` admission tests (this session's network blocks the address they resolve), quality checks. Owner: "Why

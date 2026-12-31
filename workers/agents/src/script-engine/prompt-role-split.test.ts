@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { composeUniversalPrompt, defaultManifest } from "./prompt-assembly.js";
-import { decisionInstructions } from "./reasoner.js";
+import { composeSystemPrompt } from "./reasoner.js";
 import { PLANNER_TOOL_NAMES } from "./planner-first.js";
 
 // W1 close-out Step 1: the planner protocol is planner-only. A worker prompt must not tell the worker it
 // plans, delegates, or has the Naelao tool, because a worker has none of those tools.
 
-/** Production order: reasoner.ts passes the role's decisionInstructions as the protocol. */
+/** Production order: reasoner.ts passes DECISION_INSTRUCTIONS (via composeSystemPrompt with no business) as the protocol. */
 const build = (planner: boolean) => composeUniversalPrompt({
   manifest: defaultManifest(planner ? "planner" : "worker"),
   planner,
-  protocol: decisionInstructions(planner),
+  protocol: composeSystemPrompt(undefined),
 });
 
 // Source protocol text is hard-wrapped, so sentences can span a newline in the prompt. Compare on single spaces.
