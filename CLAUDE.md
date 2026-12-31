@@ -4,14 +4,13 @@
 
 **Finish W6** (owner, 2026-12-30: `/goal start and finish up w6`). The master spec is the source of truth; history is
 in [the implementation queue](docs/operations/implementation-queue.md), row states in
-[the leaf ledger](docs/operations/leaf-ledger.md). 50 of 54 W6 leaves are done or closed; do not mark partial leaves done.
+[the leaf ledger](docs/operations/leaf-ledger.md). 51 of 54 W6 leaves are done or closed; do not mark partial leaves done.
 
 Owner, 2026-12-30: test emails and test spending are approved (staging only, within the OpenRouter balance, buying
 nothing; production stays gated); "If anything needs me skip for now and complete the others". 2026-12-31: deploys to
 staging need not wait for their Gmail run. Keep replies short and plain.
 
-Left, 4 leaves. D12.8.14 is ready work: B8 must run through Naelao's real customer answering path (the old
-harness asked a model directly). The other 3 wait on the owner:
+Left, 3 leaves, all waiting on the owner:
 1. D12.8.11 website chat: the check also failed outside our chat frame and on another site, so it looks like their
    phone or network. Do not ask for the retest until they say their network is stable.
 2. D12.8.9, D13.8.8: parked, no phone number.
