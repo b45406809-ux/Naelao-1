@@ -51,6 +51,12 @@ app calls and shell commands themselves are fast (1 to 20 s); the time goes into
 Gmail answers, gets a preview, reads and greps the saved file, and makes `jq` mistakes. Open: give a repeated lookup a
 short answer by default, so there is nothing to dig through.
 
+**Token use, 2026-12-31 (short answers for repeated lookups).** For any connected app: `params_list`, and `mcp.call` from a
+shell loop or from the third call of one command, answer with long text and lists cut and nested detail left out; the
+answer names what went and says that `"full": true` gives all of it. Tested on Gmail-shaped answers built from the
+declared schema, not on saved real ones. Not on staging. Next: a staging turn, 20 searches twice (3-minute stop), the
+table task, and 100 only if both finish; drop 4a5c989's additions if they prove idle.
+
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 **Canvas refresh, 2026-12-31** (owner: canvas tabs only updated after a page reload). Every `useLoad` under a canvas
