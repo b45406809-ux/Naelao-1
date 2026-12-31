@@ -215,6 +215,7 @@ import {
 } from "../script-engine/index.js";
 import { createTracer, currentTraceId, traced, traceClass, currentTrace } from "@naelao/tracing";
 import { emitWorkflowReceiptCard, resolveOperatingMode, SystemOneDecisionClient, decisionTokenBound, verifyCapabilityGrant, validateExtensionManifest, validateWidgetHostEvent, validateExtensionWidgetView, type WidgetHostEvent, type ExtensionWidgetView } from "@naelao/agent-sdk";
+import { scrubSecrets, secretValuesOf } from "@naelao/security";
 import { applyDurableObjectJurisdiction, issueDelegationClaim, verifyDelegationClaim, readSpaceEgressPolicy } from "@naelao/security";
 import { routeMentionsWithSentry } from "../script-engine/mention-router.js";
 import { GatewayReasoner, OpenRouterEmbedder } from "../script-engine/reasoner.js";
@@ -518,6 +519,11 @@ const RUN_WALL_CLOCK_MS = 10 * 60 * 1000;
 /** One live-progress step as it is held in memory and stored in `run_stream` — a TraceStep plus
  *  the transient `partial` marker (the model is mid-sentence and this row will be rewritten). */
 type LiveRunStepRow = Omit<TraceStep, "ts"> & { ts: number; partial?: boolean };
+
+/** P30.08: what is saved or logged about a run goes through this. What the run itself holds does not. */
+function forRecord<T>(env: object, value: T): T {
+  return scrubSecrets(value, secretValuesOf(env));
+}
 
 interface FinishedRunState {
   status: string;
@@ -7628,7 +7634,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         this.ctx.storage.sql.exec(
           `INSERT INTO run_stream (run_id, seq, step_json, ts) VALUES (?, ?, ?, ?)
            ON CONFLICT(run_id, seq) DO UPDATE SET step_json = excluded.step_json, ts = excluded.ts`,
-          runId, step.seq, JSON.stringify(step), step.ts
+          runId, step.seq, JSON.stringify(forRecord(this.env, step)), step.ts
         );
       }
     } catch { /* see openDurableRun */ }
@@ -7866,7 +7872,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       this.ctx.storage.sql.exec(`UPDATE run_traces SET run_status = ? WHERE run_id = ?`, outcome, runId);
       this.ctx.storage.sql.exec(
         `UPDATE run_state SET status = ?, terminal_json = ?, updated_at = ? WHERE run_id = ?`,
-        terminal.status, JSON.stringify(terminal), Date.now(), runId
+        terminal.status, JSON.stringify(terminal.error ? { ...terminal, error: forRecord(this.env, terminal.error) } : terminal), Date.now(), runId
       );
       this.lastDurableWrite.delete(runId);
     } catch { /* see openDurableRun */ }
@@ -7879,7 +7885,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    */
   private finishScriptFailure(runId: string, error: string, status = 500, errorCode?: string): Response {
     // A refusal before the run starts leaves no trace steps, so this line is the only record of why.
-    console.warn(JSON.stringify({ event: "script_run_refused", runId, status, errorCode, error: error.slice(0, 300) }));
+    console.warn(JSON.stringify({ event: "script_run_refused", runId, status, errorCode, error: forRecord(this.env, error).slice(0, 300) }));
     this.finishLiveRun(runId, {
       status: "failed",
       error,
@@ -10257,11 +10263,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           await engineEnv.memoryStore.recordFabric({
             ...(userId ? { userId } : {}),
             sessionId,
-            summary: buildRunDigest({
+            summary: forRecord(this.env, buildRunDigest({
               goal: userGoal, ok: true, output: result.result.output, trace: result.trace ?? [], sessionId,
               trigger: typeof body.context?.["trigger"] === "string" ? String(body.context["trigger"]) : "chat", at: new Date(),
-            }),
-            keyInsights: result.notes.slice(-5),
+            })),
+            keyInsights: forRecord(this.env, result.notes.slice(-5)),
           });
         } catch {
           /* best-effort — Fabric is a memory convenience, not run-critical */
@@ -10308,12 +10314,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           await engineEnv.memoryStore.recordFabric({
             ...(userId ? { userId } : {}),
             sessionId,
-            summary: buildRunDigest({
+            summary: forRecord(this.env, buildRunDigest({
               goal: userGoal, ok: false, error: typeof result.result.error === "string" ? result.result.error : undefined,
               trace: result.trace ?? [], sessionId,
               trigger: typeof body.context?.["trigger"] === "string" ? String(body.context["trigger"]) : "chat", at: new Date(),
-            }),
-            keyInsights: result.notes.slice(-5),
+            })),
+            keyInsights: forRecord(this.env, result.notes.slice(-5)),
           });
         } catch { /* best-effort */ }
       }
@@ -12536,8 +12542,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * has, so a slow/failed AE write never delays or fails the caller's run). SQLite persistence
    * is unconditional (it's what the builder trace endpoint reads); AE is purely supplementary.
    */
-  private persistRunTrace(runId: string, tenantId: string, trace: TraceStep[], userId?: string): void {
-    if (trace.length === 0) return;
+  private persistRunTrace(runId: string, tenantId: string, runSteps: TraceStep[], userId?: string): void {
+    if (runSteps.length === 0) return;
+    const trace = forRecord(this.env, runSteps);
     // One log line per persisted batch so Workers observability shows where a run's time went
     // (each step's phase, tool name, duration, outcome and offset from the first step). No
     // params, output, narration or thinking: those can hold user content.
@@ -12735,7 +12742,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             thread_id: opts.threadId ?? null,
             agent_id: agentId,
             event_type: eventType,
-            summary: opts.summary ?? "",
+            summary: forRecord(this.env, opts.summary ?? ""),
             tokens_used: opts.tokensUsed ?? null,
             cost_credits: opts.costCredits ?? null,
             failure_kind: opts.failureKind ?? null,
