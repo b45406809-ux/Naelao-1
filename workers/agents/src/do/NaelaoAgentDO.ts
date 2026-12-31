@@ -1329,6 +1329,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       try { this.ctx.storage.sql.exec(`ALTER TABLE run_traces ADD COLUMN ${name} ${type}`); } catch { /* exists */ }
     }
 
+    // 11.G2: who asked for the run, so a shared DO can export and erase one person's finished runs. Older rows stay NULL.
+    try { this.ctx.storage.sql.exec(`ALTER TABLE run_traces ADD COLUMN user_id TEXT`); } catch { /* exists */ }
+
     // The durable stream: a run's live progress and its answer AS IT IS BEING WRITTEN.
     //
     // This exists so a person can close the tab and come back. The in-memory `liveRuns` map is
@@ -1359,6 +1362,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     this.ctx.storage.sql.exec(`CREATE INDEX IF NOT EXISTS idx_run_state_session ON run_state(session_id, started_at DESC)`);
     this.ctx.storage.sql.exec(`CREATE INDEX IF NOT EXISTS idx_run_state_age ON run_state(updated_at)`);
     try { this.ctx.storage.sql.exec(`ALTER TABLE run_state ADD COLUMN trace_id TEXT`); } catch { /* exists */ }
+    try { this.ctx.storage.sql.exec(`ALTER TABLE run_state ADD COLUMN user_id TEXT`); } catch { /* exists */ }
     this.ctx.storage.sql.exec(`
       CREATE TABLE IF NOT EXISTS run_stream (
         run_id  TEXT NOT NULL,
@@ -1827,7 +1831,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }
     }
     if (request.method === "POST" && new URL(request.url).pathname === "/internal/session-memory")
-      return handleSessionMemory(this.ctx.storage.sql as never, this.env as never, request);
+      return handleSessionMemory(this.ctx.storage.sql as never, this.env as never, request, this.ctx.storage as never);
     this.ensureInit();
 
     const url = new URL(request.url);
@@ -7583,13 +7587,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   /** Register a run as in flight BEFORE any progress exists, so a client that reconnects during
    *  the first slow reasoning call finds "running" rather than nothing at all. */
-  private openDurableRun(runId: string, sessionId: string): void {
+  private openDurableRun(runId: string, sessionId: string, userId?: string): void {
     try {
       const now = Date.now();
       this.ctx.storage.sql.exec(
-        `INSERT INTO run_state (run_id, session_id, status, started_at, updated_at, trace_id) VALUES (?, ?, 'running', ?, ?, ?)
-         ON CONFLICT(run_id) DO UPDATE SET session_id = excluded.session_id, updated_at = excluded.updated_at`,
-        runId, sessionId, now, now, currentTrace()?.traceId ?? null
+        `INSERT INTO run_state (run_id, session_id, status, started_at, updated_at, trace_id, user_id) VALUES (?, ?, 'running', ?, ?, ?, ?)
+         ON CONFLICT(run_id) DO UPDATE SET session_id = excluded.session_id, updated_at = excluded.updated_at, user_id = COALESCE(run_state.user_id, excluded.user_id)`,
+        runId, sessionId, now, now, currentTrace()?.traceId ?? null, userId || null
       );
       this.pruneDurableRuns();
       this.pruneRunLogs(now);
@@ -8662,7 +8666,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ...(recoveredSteps.length && durablePrior?.partial_answer ? { partialAnswer: durablePrior.partial_answer } : {}),
       updatedAt: Date.now(),
     });
-    this.openDurableRun(runId, sessionId);
+    this.openDurableRun(runId, sessionId, userId);
     // NQA02: run start, queue redelivery, approval resume, budget resume and interrupted-run continue all re-enter here.
     const runBudget = await auditBudgetCheck(this.env, `run:${runId}`);
     if (!runBudget.ok) return this.persistAuditBudgetStop(runId, runBudget);
@@ -10018,7 +10022,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           threadId: sessionId,
           summary: `Waiting for approval to run '${result.pending_approval.action_name}'`,
         });
-        this.persistRunTrace(runId, tenantId, result.trace);
+        this.persistRunTrace(runId, tenantId, result.trace, userId);
         // Retained like any other resolved run, so a client polling a suspended run is told it is
         // waiting on a human rather than getting a 404 that reads as "your message vanished".
         this.finishLiveRun(runId, {
@@ -10047,7 +10051,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           threadId: sessionId,
           summary: "Waiting for an answer before continuing",
         });
-        this.persistRunTrace(runId, tenantId, result.trace);
+        this.persistRunTrace(runId, tenantId, result.trace, userId);
         this.finishLiveRun(runId, {
           status: "awaiting_approval",
           final_answer: result.pending_question.app_tool ? result.pending_question.question : `I need your answer before I continue: ${result.pending_question.question}`,
@@ -10060,7 +10064,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // not create a human approval request here; the planner can answer and dispatch a resume
       // against the same worker session and workspace branch.
       if (result.pending_worker_question) {
-        this.persistRunTrace(runId, tenantId, result.trace);
+        this.persistRunTrace(runId, tenantId, result.trace, userId);
         this.finishLiveRun(runId, {
           status: "awaiting_planner_input",
           pending_question: result.pending_worker_question,
@@ -10079,7 +10083,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const pendingBudgetApproval = { state: "awaiting_budget_approval" as const, task_id: budgetHeld.taskId, reason: budgetHeld.reason,
           credit_ceiling: budgetHeld.ceiling, credits_settled: budgetHeld.settled, credits_held: budgetHeld.held,
           tasks_completed: budgetHeld.completed, tasks_total: budgetHeld.total, message };
-        this.persistRunTrace(runId, tenantId, result.trace);
+        this.persistRunTrace(runId, tenantId, result.trace, userId);
         await settleRun();
         await this.writeAgentAnswerToSession(sessionId, spaceId, tenantId, message, agentId, { run_id: runId, pending_budget_approval: pendingBudgetApproval }, runId, userId);
         void this.logAgentActivity(spaceId, tenantId, agentId, "approval_requested", {
@@ -10113,7 +10117,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // TraceStep[]). Never blocks/fails the run itself (persistRunTrace swallows its own
       // errors) — this must run even when result.result.ok is false, since a failed run's
       // trace is exactly what a builder (or a future skill-evolution job) needs to diagnose it.
-      this.persistRunTrace(runId, tenantId, result.trace);
+      this.persistRunTrace(runId, tenantId, result.trace, userId);
 
       // A run that went wrong is checkpointed so it can be CONTINUED rather than restarted.
       // Restarting is what created a second project when a user pressed Try again: a fresh run
@@ -12524,7 +12528,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * has, so a slow/failed AE write never delays or fails the caller's run). SQLite persistence
    * is unconditional (it's what the builder trace endpoint reads); AE is purely supplementary.
    */
-  private persistRunTrace(runId: string, tenantId: string, trace: TraceStep[]): void {
+  private persistRunTrace(runId: string, tenantId: string, trace: TraceStep[], userId?: string): void {
     if (trace.length === 0) return;
     // One log line per persisted batch so Workers observability shows where a run's time went
     // (each step's phase, tool name, duration, outcome and offset from the first step). No
@@ -12544,8 +12548,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     try {
       for (const step of trace) {
         this.ctx.storage.sql.exec(
-          `INSERT OR REPLACE INTO run_traces (run_id, seq, phase, name, tier, duration_ms, tokens, ok, detail, ts, narration, thinking, params, output, message, commit_oid, input_tokens, output_tokens, usage_source, model, provider, cost_usd, ttft_ms, error_code, trace_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR REPLACE INTO run_traces (run_id, seq, phase, name, tier, duration_ms, tokens, ok, detail, ts, narration, thinking, params, output, message, commit_oid, input_tokens, output_tokens, usage_source, model, provider, cost_usd, ttft_ms, error_code, trace_id, user_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           runId,
           step.seq,
           step.phase,
@@ -12564,7 +12568,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           step.commit_oid ?? null, step.input_tokens ?? null, step.output_tokens ?? null, step.usage_source ?? null,
           step.model ?? null, step.provider ?? null, step.cost_usd ?? null, step.ttft_ms ?? null,
           step.error_code ?? (step.ok === false ? errorCodeOf(step.detail) ?? /^([a-z0-9]+(?:_[a-z0-9]+)+):/.exec(step.detail ?? "")?.[1] ?? null : null),
-          currentTrace()?.traceId ?? null
+          currentTrace()?.traceId ?? null,
+          userId || null
         );
       }
     } catch {

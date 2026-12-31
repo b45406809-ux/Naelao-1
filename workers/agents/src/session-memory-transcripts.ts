@@ -1,6 +1,6 @@
 // 11.G2: an agent DO's chat transcripts and run history, for `handleSessionMemory`. `whole`: everything in this DO
-// is one person's. Otherwise only runs recorded as theirs (a paused or interrupted run names its user; a run that
-// finished normally names nobody, so it stays).
+// is one person's. Otherwise only runs recorded as theirs (run state, trace, paused or interrupted rows name the
+// requesting user; `theirs` adds run ids known from elsewhere). Rows from before that was recorded stay.
 interface Sql { exec(query: string, ...params: unknown[]): { toArray(): unknown[] } }
 type Row = Record<string, unknown>;
 
@@ -25,9 +25,14 @@ const TABLES: Array<{ table: string; run?: string; keep?: string[] }> = [
 ];
 
 export function transcripts(sql: Sql, present: ReadonlySet<string>, action: "export" | "erase", userId: string, whole: boolean,
-  limit: number): Record<string, Row[]> {
+  limit: number, theirs: readonly string[] = []): Record<string, Row[]> {
   // Collected first: these rows are among the ones erased below.
-  const runs = new Set<unknown>();
+  const runs = new Set<unknown>(theirs);
+  if (!whole) for (const table of ["run_state", "run_traces"]) {
+    // An object that has not run since the column was added has nothing attributed here.
+    if (!present.has(table) || !(sql.exec(`PRAGMA table_info(${table})`).toArray() as Row[]).some((column) => column.name === "user_id")) continue;
+    for (const row of sql.exec(`SELECT DISTINCT run_id FROM ${table} WHERE user_id = ?`, userId).toArray() as Row[]) runs.add(row.run_id);
+  }
   if (!whole) for (const [table, next] of [["suspended_runs", "resumed_run_id"], ["interrupted_runs", "continued_run_id"]] as const) {
     if (!present.has(table)) continue;
     for (const row of sql.exec(`SELECT * FROM ${table} WHERE user_id = ?`, userId).toArray() as Row[])

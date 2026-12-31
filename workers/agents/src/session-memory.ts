@@ -13,6 +13,7 @@ const LIMIT = 5000;
 const TABLES = { facts: "structured_facts", episodic: "episodic_log", summaries: "fabric_store", wiki: "wiki_store" } as const;
 
 interface Sql { exec(query: string, ...params: unknown[]): { toArray(): unknown[] } }
+interface Kv { list(options: { prefix: string }): Promise<Map<string, unknown>>; delete(key: string): Promise<unknown> }
 interface StoreEnv { PLATFORM_SECRET?: string; MEMORY_VECTORIZE?: { deleteByIds(ids: string[]): Promise<unknown> } }
 
 async function signedBody(request: Request, secret: string | undefined): Promise<Record<string, unknown> | null> {
@@ -24,7 +25,7 @@ async function signedBody(request: Request, secret: string | undefined): Promise
 }
 
 /** Inside one agent DO. `own`: the DO holds only this person's work, so rows with no user are theirs too. */
-export async function handleSessionMemory(sql: Sql, env: StoreEnv, request: Request): Promise<Response> {
+export async function handleSessionMemory(sql: Sql, env: StoreEnv, request: Request, kv?: Kv): Promise<Response> {
   const body = await signedBody(request, env.PLATFORM_SECRET);
   if (!body) return Response.json({ error_code: "forbidden" }, { status: 403 });
   const where = body.own === true ? "user_id IN (?, '')" : "user_id = ?";
@@ -33,9 +34,14 @@ export async function handleSessionMemory(sql: Sql, env: StoreEnv, request: Requ
   const tables = Object.entries(TABLES).filter(([, table]) => present.has(table));
   // The old key/value store has no user column.
   const legacy = body.own === true && present.has("agent_memory");
+  // Background goals are the key/value entries that name their person; each goal's id is also its run id.
+  const goals = [...await kv?.list?.({ prefix: "background-goal:" }) ?? []]
+    .filter(([, value]) => body.runs === true || (value as { userId?: unknown } | undefined)?.userId === body.userId);
+  const goalRuns = goals.map(([key]) => key.slice("background-goal:".length));
 
   if (body.action === "export") {
-    const out: Record<string, unknown[]> = transcripts(sql, present, "export", body.userId as string, body.runs === true, LIMIT);
+    const out: Record<string, unknown[]> = transcripts(sql, present, "export", body.userId as string, body.runs === true, LIMIT, goalRuns);
+    if (goals.length) out.background_goals = goals.slice(0, LIMIT).map(([, value]) => value);
     for (const [key, table] of tables) {
       const rows = sql.exec(`SELECT * FROM ${table} WHERE ${where} LIMIT ${LIMIT}`, body.userId).toArray();
       if (rows.length) out[key] = rows;
@@ -52,7 +58,9 @@ export async function handleSessionMemory(sql: Sql, env: StoreEnv, request: Requ
   }
   for (const [, table] of tables) sql.exec(`DELETE FROM ${table} WHERE ${where}`, body.userId);
   if (legacy) sql.exec("DELETE FROM agent_memory");
-  transcripts(sql, present, "erase", body.userId as string, body.runs === true, LIMIT);
+  transcripts(sql, present, "erase", body.userId as string, body.runs === true, LIMIT, goalRuns);
+  // Last: a retry after a failure above still finds the goals' runs.
+  for (const [key] of goals) await kv!.delete(key);
   return Response.json({});
 }
 
