@@ -11606,7 +11606,7 @@ The product never creates an X account. A person creates it.
 X's pay-per-use prices ([X API pricing](https://docs.x.com/x-api/getting-started/pricing), read
 2026-12-31; prices can change, and the Developer Console shows the current rate):
 
-| Action | X charges | Credits (D10.M11.2: cost plus 30%) |
+| Action | X charges | Credits (D10.M11: cost plus 30%) |
 |---|---:|---:|
 | Post without a link | $0.015 | about 2 |
 | Post with a link | $0.200 | about 26 |
