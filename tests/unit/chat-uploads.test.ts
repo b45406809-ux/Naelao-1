@@ -160,6 +160,20 @@ describe("chat uploads — POST /spaces/:spaceId/sessions/:sessionId/uploads", (
     expect(body.error_code).toBe("too_many_files");
   });
 
+  it("refuses programs by name or by content, and writes nothing from that upload", async () => {
+    const headers = await authedHeaders("tenant-1");
+    for (const bad of [{ name: "setup.EXE", content: "x" }, { name: "run.bat ", content: "x" }, { name: "photo.png", content: "MZ\u0090\u0000\u0003\u0000" }, { name: "tool", content: "\u007fELF\u0002\u0001" }]) {
+      const env = makeEnv({ spacesOk: true });
+      const res = await app.fetch(makeUploadRequest("/spaces/space1/sessions/sess1/uploads", [{ name: "a.txt", content: "hi" }, bad], headers), env);
+      expect(res.status, bad.name).toBe(415);
+      expect((await res.json() as { error_code: string }).error_code).toBe("file_type_not_allowed");
+      expect(env.__store.size).toBe(0);
+    }
+    const env = makeEnv({ spacesOk: true });
+    const res = await app.fetch(makeUploadRequest("/spaces/space1/sessions/sess1/uploads", [{ name: "script.js", content: "1" }, { name: "cars.txt", content: "MZ is a marque" }], headers), env);
+    expect(res.status).toBe(201);
+  });
+
   it("rejects a file over the size cap", async () => {
     const env = makeEnv({ spacesOk: true });
     const headers = await authedHeaders("tenant-1");

@@ -5,6 +5,7 @@
 
 import { currentLocale, t } from "@/lib/i18n/translator";
 import { t as st } from "@/lib/i18n/screens/chat";
+import { uploadProblem, uploadRefusal } from "./upload-rules";
 import * as React from "react";
 import { watchGroupChat } from "@/lib/realtime";
 import { mergeNewest } from "@/lib/group-refresh";
@@ -1566,14 +1567,16 @@ export function useChatEngine({
   const attachFiles = React.useCallback(async (files: File[]) => {
     if (files.length === 0) return;
     if (pendingUploads.length + files.length > 6) { setUploadNotice(t("upload.tooMany")); return; }
+    const problem = uploadProblem(files);
+    if (problem) { setUploadNotice(problem); return; }
     setUploading(true);
     setUploadNotice(null);
     try {
       const sid = await ensureSessionId();
       const uploaded = await uploadChatFiles(spaceId, sid, files, session, projectId ?? undefined);
       setPendingUploads((current) => [...current, ...uploaded]);
-    } catch {
-      setUploadNotice(t("upload.failed"));
+    } catch (cause) {
+      setUploadNotice(uploadRefusal(cause, files) ?? t("upload.failed"));
     } finally {
       setUploading(false);
     }
