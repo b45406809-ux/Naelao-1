@@ -23,7 +23,7 @@ describe("provision rollback cleanup isolation", () => {
       PLATFORM_SECRET: "secret",
       PLATFORM_DB: { prepare },
       SCRIPTS_R2: { list: vi.fn(async () => { throw new Error("R2 unavailable"); }) },
-      PORTAL_KV: { delete: portalDelete },
+      PORTAL_KV: { get: async () => null, delete: portalDelete },
       SPACES_KV: { delete: spaceCacheDelete },
       SPACES_WORKER: { fetch: spacesFetch },
     } as never;

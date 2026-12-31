@@ -40,7 +40,7 @@ function harness() {
     PLATFORM_SECRET: "secret",
     PLATFORM_DB: platformDb,
     SPACES_KV: { delete: async (key: string) => { broken("space_cache"); cache.delete(key); } },
-    PORTAL_KV: { delete: async (key: string) => { broken("portal"); portal.delete(key); } },
+    PORTAL_KV: { get: async () => null, delete: async (key: string) => { broken("portal"); portal.delete(key); } },
     SCRIPTS_R2: {
       list: async () => { broken("r2"); return { objects: [...r2].map((key) => ({ key })), truncated: false }; },
       delete: async (keys: string[]) => { keys.forEach((key) => r2.delete(key)); },

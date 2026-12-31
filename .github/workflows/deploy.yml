@@ -225,6 +225,10 @@ jobs:
         run: |
           docker info > /dev/null
           infra/scripts/deploy-all-workers.sh "$TARGET"
+          # D19.8.6: the synthetics probe runs on staging only; it binds to the router deployed above.
+          if [ "$TARGET" = staging ]; then
+            npx wrangler deploy --env staging --config workers/synthetics/wrangler.toml
+          fi
 
       - name: Deploy shell and dashboard (Pages)
         if: github.event_name == 'push' || inputs.frontends

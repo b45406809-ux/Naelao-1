@@ -4717,3 +4717,14 @@ Ruling: 2FA recovery is by single-use backup codes, with no email bypass — the
 - D15-12, D01.W10 (2026-12-22): closed. D15-03 (needs a separately owned preview domain, a purchase) and D15-04 (needs a connected phone channel) blocked. W2 now 39 of 49. `STAGING_SEED_TOKEN` was generated and set on naelao-auth-staging and naelao-spaces-staging only; rotate it and add it to GitHub secrets when CI needs to seed.
 Ruling: product personas are written directly to D1, including one `staging-persona` business Space per run — the accept text asks for personas, not for the signup flows — a persona may lack side rows the real flows create.
 
+
+## W8 rulings (2026-12-31, D21-08 and D21-09)
+
+- Ruling: keep `naelao-admin` as the dead-letter consumer; its HTTP API stays unrouted until R-D21-2 (staff auth, MFA, audit tests) is met — it is the only consumer of `naelao-dlq` — an unreviewed admin surface is one route away. Its consumer now retries 5 times, so a failed D1 write no longer drops a dead letter.
+- Ruling: do not add `naelao-sweeper` to the deploy yet; keep its staging cron off until someone has looked at what it would delete — it deletes user data — nothing is swept until then.
+- Finding: the active pipeline (`deploy.yml` with `deploy-all-workers.sh`) does not deploy `admin`, `sweeper`, `assistant` or the connector shims; `deploy-staging.yml` lists them but only runs on `main`. So unless one was deployed by hand, `naelao-dlq` has no consumer. Resume: deploy `admin` once R-D21-2 is met, or move the consumer into a deployed worker.
+- Ruling: deploy `naelao-synthetics` (D19.8.6).
+- Ruling: keep `modal-host` undeployed with its gates off — no cost receipt or acceptance work yet.
+- Ruling: keep the `connector-gumroad` shim; do not count the connector as working until its catalogue route (`mcp.naelao.com/connectors/gumroad`) is routed and checked.
+- Owner decision wanted: delete `naelao-assistant` (no route or caller found) and `connector-whop` (the catalogue no longer points at it; check saved MCP servers first). Nothing is deleted meanwhile.
+- Ruling R-D21-9: cost tooling bundles no price table and no budget; the owner supplies both — list prices are not verified in the repo — estimates are off by the price error.

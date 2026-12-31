@@ -30,7 +30,7 @@ import { type ProvisionMessage } from "./message-contract.js";
 import { handleProvisionQueueMessage } from "./queue-message-handler.js";
 import { isProvisionableManifest } from "./manifest-contract.js";
 import { mayStartProvisioning } from "./provisioning-state.js";
-import { deleteAgentDefinitions, recordCleanupFailure, retryCleanupOutbox, runCleanupTask, type CleanupStep } from "./cleanup-outbox.js";
+import { deleteAgentDefinitions, deletePortalRoute, recordCleanupFailure, retryCleanupOutbox, runCleanupTask, type CleanupStep } from "./cleanup-outbox.js";
 import { claimProvisionLease, ProvisionLeaseBusyError, releaseProvisionLease } from "./provisioning-lease.js";
 import { traced, traceHandlers, entryTrace, runWithTrace } from "../../../packages/tracing/src/index.js";
 
@@ -257,6 +257,8 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
     }
 
     // Step 4: Initialize R2 workspace prefixes declared in manifest
+    // Each multi-write step is recorded before its first write, so a step that fails part-way is rolled back too.
+    provisioned.push("r2_prefixes");
     for (const prefix of manifest.backend.r2Prefixes) {
       await env.SCRIPTS_R2.put(
         `spaces/${spaceId}/${prefix}/.keep`,
@@ -264,7 +266,6 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
         { customMetadata: { initializedAt: Date.now().toString() } }
       );
     }
-    provisioned.push("r2_prefixes");
 
     // Step 5: SpaceDO init hook (space-type-specific initialization, e.g. default KB categories)
     // We call the spaces worker which proxies to SpaceDO.initSpaceType()
@@ -340,13 +341,14 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
     if (manifest.ui.externalPortal?.enabled) {
       const portal = manifest.ui.externalPortal;
       const slug = `${portal.defaultSlug}-${spaceId.slice(0, 8)}`;
+      provisioned.push("external_portal");
       if (env.PORTAL_KV) {
-        await env.PORTAL_KV.put(`portal-slug:${slug}`, spaceId);
+        // portal-space first: cleanup reads the slug from it.
         await env.PORTAL_KV.put(`portal-space:${spaceId}`, JSON.stringify({
           slug, templateId: portal.templateId, authModel: portal.authModel,
         }));
+        await env.PORTAL_KV.put(`portal-slug:${slug}`, spaceId);
       }
-      provisioned.push("external_portal");
     }
 
     // Step 7: Custom lifecycle.provisionerWorker (no-op for Launchpad; reserved for future types)
@@ -366,10 +368,10 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
     // manifest that opts in via `backend.scriptAgentsEnabled` gets this step; a manifest that
     // doesn't declare it (the default for a future SpaceType with no script-agent story yet)
     // installs nothing.
+    provisioned.push("agents");
     if (manifest.backend.scriptAgentsEnabled) {
       await installLaunchpadAgents(spaceId, tenantId, undefined, manifest, env);
     }
-    provisioned.push("agents");
 
     // Step 8a-bis: every Space gets its Space bot (role='space' project — replaces the old
     // projectless Space Assistant and the "General" landing project). Best-effort: the shell
@@ -525,12 +527,7 @@ async function deprovisionSpace(msg: SpaceDeprovisionMessage, env: Env): Promise
     cursor = list.truncated ? list.cursor : undefined;
   } while (cursor);
 
-  // Remove portal slug
-  if (env.PORTAL_KV) {
-    const portalMeta = await env.PORTAL_KV.get(`portal-space:${spaceId}`, "json") as { slug?: string } | null;
-    if (portalMeta?.slug) await env.PORTAL_KV.delete(`portal-slug:${portalMeta.slug}`);
-    await env.PORTAL_KV.delete(`portal-space:${spaceId}`);
-  }
+  await deletePortalRoute(env, spaceId);
 
   // The D1 row was marked deleted before cleanup to close the stale-provision race.
   await env.SPACES_KV.delete(`space:${tenantId}:${spaceId}`);

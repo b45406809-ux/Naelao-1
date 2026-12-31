@@ -42,6 +42,17 @@ function ensureOk(response: Response, what: string): void {
   if (!response.ok) throw new Error(`${what} returned ${response.status}`);
 }
 
+/** Removes the Space's portal route. The slug key is deleted only while it still points at this Space. */
+export async function deletePortalRoute(env: Env, spaceId: string): Promise<void> {
+  if (!env.PORTAL_KV) return;
+  const meta = await env.PORTAL_KV.get(`portal-space:${spaceId}`, "json") as { slug?: string } | null;
+  if (meta?.slug && await env.PORTAL_KV.get(`portal-slug:${meta.slug}`) === spaceId) {
+    await env.PORTAL_KV.delete(`portal-slug:${meta.slug}`);
+  }
+  // Last, so a retry after a failed slug delete can still find the slug.
+  await env.PORTAL_KV.delete(`portal-space:${spaceId}`);
+}
+
 export async function runCleanupTask(env: Env, task: CleanupTask): Promise<void> {
   const { tenantId, spaceId, step, target } = task;
   switch (step) {
@@ -56,7 +67,7 @@ export async function runCleanupTask(env: Env, task: CleanupTask): Promise<void>
       return;
     }
     case "portal":
-      await env.PORTAL_KV?.delete(`portal-space:${spaceId}`);
+      await deletePortalRoute(env, spaceId);
       return;
     case "scheduled_jobs":
       await env.PLATFORM_DB.prepare("DELETE FROM scheduled_jobs WHERE space_id = ? AND tenant_id = ?").bind(spaceId, tenantId).run();

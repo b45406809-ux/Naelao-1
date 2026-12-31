@@ -2,7 +2,6 @@
 import { traced, traceHandlers } from "../../../packages/tracing/src/index.js";
 interface Env {
   ENVIRONMENT: string;
-  PLATFORM_SECRET: string;
   PLATFORM_DB: D1Database;
   PLATFORM_API_URL: string;
   /** Shell origin to probe; the shell check is skipped where it is not set. */
@@ -111,14 +110,12 @@ export function buildSyntheticChecks(apiBase: string, shellBase?: string): Array
 
 export default traceHandlers({
   async fetch(_request: Request, env: Env): Promise<Response> {
-    if (!env.PLATFORM_SECRET) throw new Error("Missing required secret: PLATFORM_SECRET");
     return new Response(JSON.stringify({ ok: true, service: "synthetics" }), {
       headers: { "Content-Type": "application/json" },
     });
   },
 
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    if (!env.PLATFORM_SECRET) throw new Error("Missing required secret: PLATFORM_SECRET");
     ctx.waitUntil(runSyntheticCycle(env));
   },
 }) satisfies ExportedHandler<Env>;
