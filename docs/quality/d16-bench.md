@@ -71,6 +71,13 @@ and the hub never answered the close, so the program waited 10 s before trying a
 per command. Each one does two permission lookups in the database before it is sent; their share was not measured.
 The cloudflared/ngrok comparison was not run.
 
+### Re-measure (2026-12-31, staging `6ca6ab2`, $0)
+
+Same flow, 10 batches of 100 `echo hello` through the temporary route: **1,000 of 1,000 succeeded, p50 233 ms, p95
+327 ms** (before: 425 / 558). Server-timed round trip. p95 is now under 400 ms; p50 is still over 150 ms. Reconnect was
+not re-measured. The container needs `bubblewrap` installed: without it every command fails with
+`bridge_bubblewrap_unavailable`.
+
 ## B19 computer use on staging (2026-12-31, $1.19)
 
 `scripts/staging-b19-bench.mjs`, 10 tasks x 5 tries, this Linux container as the connected computer, default model GLM
@@ -87,3 +94,11 @@ The cloudflared/ngrok comparison was not run.
 so helpers report that screen use is not permitted. Also seen: the browser helper is sent, which lacks
 `environment.list`; 3 tries hit the 7-minute limit. This is a small home-made task set, not OSWorld, and is not
 comparable with published scores.
+
+### After the card fix (2026-12-31, staging `973be92` and `6ca6ab2`, about $0.35)
+
+Two more tries of each of the seven tasks that had failed: **11 of 14 passed** (type 2/2, read 2/2, tabs 2/2, sum 2/2,
+checkbox 1/2, table 1/2, scroll 1/2). This does not replace the 33 of 50 baseline: it is a different, smaller sample of
+only the harder tasks. One of the three failures (a scroll try) ran while staging was redeploying. Two further tries
+were cut off by the check's own time limit and rerun; they are not counted. Two failures ended with the browser helper
+asking the person for consent before touching the screen.

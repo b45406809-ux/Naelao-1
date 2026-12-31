@@ -17,8 +17,8 @@ Ruling: a third answer within a minute of our reply, in one thread in a day, sto
 still stored) — a machine that sends no auto-reply headers is otherwise answered forever — cost if wrong: a person who
 answers three times in under a minute each gets no bot reply in that thread until the next day.
 
-## B13 placement on staging (2026-12-31)
+## B13 placement, first run (2026-12-31)
 
-One test email from the bot mail path to each of 8 Gmail inboxes the owner controls. The owner reports none in spam
-(8 of 8 inbox; target at least 90%). Limits: 8 of the 10 seeds asked for, Gmail only (no Outlook or Yahoo), one short
-message each.
+One short text email from a staging assistant mailbox (`@naelao.com`) to each of 8 addresses the owner gave, after the
+reply-address fix (`20db8c4`): 8 of 8 accepted, and the owner reports **none in spam**. All 8 are Gmail. The benchmark
+asks for 10 inboxes across Gmail, Outlook and Yahoo, so D12b.8.7 is not complete: Outlook and Yahoo are untested.
