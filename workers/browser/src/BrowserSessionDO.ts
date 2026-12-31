@@ -10,6 +10,7 @@ import { BrowserActionJournal, browserActionLimitReached, browserErasureScope, b
 import { cookiesForAuthorizedOrigins, localStorageForOrigin, profileOwner, sealProfile, openProfile, type WebsiteState } from "./website-profile.js";
 import { boundedValues, collectBoundedFrameIds, redactObservationText } from "./browser-observation-bounds.js";
 import { agentBlockedByUserControl, liveIndexName, LIVE_VIEW_LINK_MS, safeLiveViewUrl, USER_CONTROL_IDLE_MS, WATCH_IDLE_MS, type LiveSessionEntry } from "./browser-live.js";
+import { traced, traceClass } from "../../../packages/tracing/src/index.js";
 
 export interface BrowserEnv {
   ENVIRONMENT: string; PLATFORM_SECRET: string; PLATFORM_DB: D1Database; BROWSER?: Fetcher;
@@ -154,7 +155,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
     validateBrowserScope(scope);
     if (scope.connectionId) {
       if (!this.env.SPACES_WORKER) throw new Error("browser_authorization_unavailable");
-      const checked = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request("http://spaces-worker/internal/website-connection-authorize", {
+      const checked = await traced(this.env.SPACES_WORKER).fetch(await signInternalRequest(new Request("http://spaces-worker/internal/website-connection-authorize", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId,
           "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, scope.tenantId),
           "x-naelao-browser-human-login": humanLogin ? "true" : "false" }, body: JSON.stringify(scope),
@@ -165,13 +166,13 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
     if (!this.env.SPACES_WORKER) throw new Error("browser_authorization_unavailable");
     const headers = { "x-naelao-tenant-id": scope.tenantId, "x-naelao-user-id": scope.actorId,
       "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, scope.tenantId) };
-    const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/members", { headers }), this.env.PLATFORM_SECRET));
+    const response = await traced(this.env.SPACES_WORKER).fetch(await signInternalRequest(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/members", { headers }), this.env.PLATFORM_SECRET));
     if (!response.ok) throw new Error("browser_grant_revoked");
     const members = await response.json<{ data?: Array<{ user_id: string; role: string }> }>();
     const member = members.data?.find(item => item.user_id === scope.actorId);
     if (!member || (mutation && !["owner", "admin", "editor", "operator", "member"].includes(member.role))) throw new Error("browser_grant_revoked");
     if (scope.projectId) {
-      const project = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/projects/" + encodeURIComponent(scope.projectId) + "/assistant-access?user_id=" + encodeURIComponent(scope.actorId), { headers: { ...headers, "x-naelao-user-id": scope.actorId } }), this.env.PLATFORM_SECRET));
+      const project = await traced(this.env.SPACES_WORKER).fetch(await signInternalRequest(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/projects/" + encodeURIComponent(scope.projectId) + "/assistant-access?user_id=" + encodeURIComponent(scope.actorId), { headers: { ...headers, "x-naelao-user-id": scope.actorId } }), this.env.PLATFORM_SECRET));
       if (!project.ok) throw new Error("browser_grant_revoked");
       const access = await project.json<{ effective_role?: string | null }>();
       const allowedRoles = mutation ? ["owner", "editor"] : ["owner", "editor", "viewer"];
@@ -426,7 +427,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
     if (!this.env.WEBSITE_PROFILE_DO) throw new Error("browser_profile_unavailable");
     const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(profileOwner(scope))))].map(x => x.toString(16).padStart(2, "0")).join("");
     const stub = this.env.WEBSITE_PROFILE_DO.get(this.env.WEBSITE_PROFILE_DO.idFromName(digest));
-    const response = await stub.fetch(new Request("http://profile" + operation, { method: "POST", body: JSON.stringify({ scope, state }) }));
+    const response = await traced(stub).fetch(new Request("http://profile" + operation, { method: "POST", body: JSON.stringify({ scope, state }) }));
     if (!response.ok) { const error = await response.json<{error_code: string}>(); throw new Error(error.error_code); }
     return (await response.json<{ state?: WebsiteState }>()).state;
   }
@@ -458,7 +459,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
   private async liveIndex(scope: BrowserRuntimeScope, operation: "/upsert" | "/remove", body: unknown): Promise<void> {
     if (!this.env.BROWSER_LIVE_INDEX_DO) return;
     const stub = this.env.BROWSER_LIVE_INDEX_DO.get(this.env.BROWSER_LIVE_INDEX_DO.idFromName(liveIndexName(scope)));
-    await stub.fetch(new Request("http://browser-live" + operation, { method: "POST", body: JSON.stringify(body) }));
+    await traced(stub).fetch(new Request("http://browser-live" + operation, { method: "POST", body: JSON.stringify(body) }));
   }
 
   /** Lists this session for its owner's live view. Best effort: browsing never fails on the index. */
@@ -548,7 +549,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
   private async admission(scope: BrowserRuntimeScope, operation: "/acquire" | "/release"): Promise<Response | undefined> {
     if (!this.env.BROWSER_ADMISSION_DO) return undefined;
     const stub = this.env.BROWSER_ADMISSION_DO.get(this.env.BROWSER_ADMISSION_DO.idFromName(`admission:${scope.tenantId}:${scope.spaceId}`));
-    return stub.fetch(new Request(`http://browser-admission${operation}`, { method: "POST",
+    return traced(stub).fetch(new Request(`http://browser-admission${operation}`, { method: "POST",
       body: JSON.stringify({ holder: this.ctx.id.toString(), lease_ms: IDLE_MS + 60_000 }) }));
   }
 
@@ -597,3 +598,4 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
     if (record) await this.closeSession(record);
   }
 }
+traceClass(BrowserSessionDO);

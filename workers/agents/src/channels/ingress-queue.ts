@@ -1,3 +1,4 @@
+import { tracedQueue } from "@naelao/tracing";
 /**
  * Ack fast, work later (spec D12.M1.2). A verified channel webhook is stored and put on a queue, the provider
  * gets 200 at once, and the queue replays it through the same route. A replay that fails is retried by the
@@ -46,7 +47,7 @@ export async function enqueueIngress(
   const objectKey = `spaces/${input.spaceId}/channel-ingress/${input.channel}/${digest}.json`;
   try {
     await env.SCRIPTS_R2.put(objectKey, JSON.stringify({ headers: input.headers, rawBody: input.rawBody, ...(input.path ? { path: input.path } : {}) } satisfies Stored));
-    await env.CHANNEL_SESSIONS.send({ type: "channel_ingress", channel: input.channel, spaceId: input.spaceId, objectKey, ...(input.requestId ? { request_id: input.requestId } : {}) });
+    await tracedQueue(env.CHANNEL_SESSIONS).send({ type: "channel_ingress", channel: input.channel, spaceId: input.spaceId, objectKey, ...(input.requestId ? { request_id: input.requestId } : {}) });
     return true;
   } catch (error) {
     console.error(`[channel-ingress] could not queue channel=${input.channel}:`, error instanceof Error ? error.message : String(error));
@@ -62,7 +63,7 @@ export async function enqueuePlatformIngress(
   const stored: Stored = { headers: input.headers, rawBody: input.rawBody };
   if (!env.CHANNEL_SESSIONS || new TextEncoder().encode(JSON.stringify(stored)).byteLength > 100_000) return false;
   try {
-    await env.CHANNEL_SESSIONS.send({ type: "channel_ingress", channel: input.channel, spaceId: "platform", stored,
+    await tracedQueue(env.CHANNEL_SESSIONS).send({ type: "channel_ingress", channel: input.channel, spaceId: "platform", stored,
       ...(input.requestId ? { request_id: input.requestId } : {}) });
     return true;
   } catch (error) {

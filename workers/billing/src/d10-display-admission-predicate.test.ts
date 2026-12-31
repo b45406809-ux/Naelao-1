@@ -10,7 +10,7 @@ import { getUsageSummary, llmReservationAdmission, type QuotaLimits } from "./qu
 
 const ORG = "org-display-admission";
 const migration = (name: string) => readFileSync(join(__dirname, "../../../infra/migrations", name), "utf8");
-const USAGE_EVENTS = "CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 0,recorded_at TEXT NOT NULL,event_hash TEXT,schema_version INTEGER NOT NULL DEFAULT 1,payer_kind TEXT)";
+const USAGE_EVENTS = "CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 0,recorded_at TEXT NOT NULL,event_hash TEXT,schema_version INTEGER NOT NULL DEFAULT 1,payer_kind TEXT)";
 
 interface Row { type: string; qty: number; schema: number; payer: string | null; at: string }
 

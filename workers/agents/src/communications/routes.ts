@@ -35,6 +35,7 @@ import {
   type CommunicationScope,
   type CommunicationIdentity,
 } from "./core.js";
+import { traced } from "@naelao/tracing";
 type C = Context<{ Bindings: AgentsEnv }>;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/;
 function constantTimeSecretEqual(expected:string|undefined,provided:string){
@@ -53,7 +54,7 @@ export async function manageIdentity(
   identity: CommunicationIdentity
 ) {
   if (!scope.projectId) return identity.owner_user_id === scope.userId;
-  const response = await env.SPACES_WORKER.fetch(
+  const response = await traced(env.SPACES_WORKER).fetch(
     await signInternalRequest(new Request(
       `http://spaces/spaces/${encodeURIComponent(scope.spaceId)}/projects/${encodeURIComponent(scope.projectId)}/assistant-access?user_id=${encodeURIComponent(scope.userId)}`,
       {
@@ -111,7 +112,7 @@ export async function dispatchCommunicationCommand(
     ),
   };
   try {
-    const response = await env.AGENTS_WORKER.fetch(
+    const response = await traced(env.AGENTS_WORKER).fetch(
       await upgradeInternalRequest(new Request("http://agents/agents/naelao-agent/script/run", {
         method: "POST",
         headers,
@@ -230,7 +231,7 @@ async function handle(c: C, agent: boolean) {
     const targets=scope.projectId?[false]:[false,true];
     for(const projectDefaults of targets){
       const query=new URLSearchParams({...scope.projectId?{project_id:scope.projectId}:{},...projectDefaults?{project_defaults:"true"}:{}});
-      const response=await c.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces/spaces/${encodeURIComponent(space)}/assistant-channels?${query}`,{method:"PATCH",headers:{"content-type":"application/json","x-naelao-tenant-id":tenant,"x-naelao-user-id":user,"x-naelao-role":c.req.header("x-naelao-role")??"owner","x-naelao-internal-token":await mintInternalToken(c.env.PLATFORM_SECRET,tenant)},body:JSON.stringify({emailProvisioning})}), c.env.PLATFORM_SECRET));
+      const response=await traced(c.env.SPACES_WORKER).fetch(await signInternalRequest(new Request(`http://spaces/spaces/${encodeURIComponent(space)}/assistant-channels?${query}`,{method:"PATCH",headers:{"content-type":"application/json","x-naelao-tenant-id":tenant,"x-naelao-user-id":user,"x-naelao-role":c.req.header("x-naelao-role")??"owner","x-naelao-internal-token":await mintInternalToken(c.env.PLATFORM_SECRET,tenant)},body:JSON.stringify({emailProvisioning})}), c.env.PLATFORM_SECRET));
       if(!response.ok)return c.json({error_code:"assistant_email_override_save_failed"},503);
     }
   }

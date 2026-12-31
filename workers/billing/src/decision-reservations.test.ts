@@ -10,7 +10,7 @@ describe("durable decision reservations", () => {
     storage.sql.exec("INSERT INTO orgs(id) VALUES(?)", "org");
     storage.sql.exec("CREATE TABLE spaces(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL)");
     storage.sql.exec("INSERT INTO spaces(id,tenant_id) VALUES(?,?)", "space", "org");
-    storage.sql.exec("CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE,payer_id TEXT)");
+    storage.sql.exec("CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE,payer_id TEXT)");
     storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0109_usage_events_v2.sql"), "utf8"));
     storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0152_decision_call_reservations.sql"), "utf8"));
     storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0153_decision_provider_usage_receipts.sql"), "utf8"));
@@ -30,7 +30,7 @@ describe("durable decision reservations", () => {
     storage.sql.exec("INSERT INTO orgs(id) VALUES(?)", "org");
     storage.sql.exec("CREATE TABLE spaces(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL)");
     storage.sql.exec("INSERT INTO spaces(id,tenant_id) VALUES(?,?)", "space", "org");
-    storage.sql.exec("CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE,payer_id TEXT)");
+    storage.sql.exec("CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE,payer_id TEXT)");
     storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0109_usage_events_v2.sql"), "utf8"));
     storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0152_decision_call_reservations.sql"), "utf8"));
     storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0153_decision_provider_usage_receipts.sql"), "utf8"));

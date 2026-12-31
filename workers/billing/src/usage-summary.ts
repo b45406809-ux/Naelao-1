@@ -4,6 +4,7 @@
 // Events recorded without a space_id are not attributable to a Space and are excluded.
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import { readUsageWindowSummary, type UsageWindowProjection } from "./usage-window-summary.js";
+import { traced } from "../../../packages/tracing/src/index.js";
 
 export const USAGE_MAX_DAYS = 93;
 
@@ -100,7 +101,7 @@ export async function usageSummaryHandler(c: Ctx): Promise<Response> {
   let projection: UsageWindowProjection | null = null;
   if (c.env.SPACES_WORKER && c.env.PLATFORM_SECRET) {
     try {
-      const response = await c.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/plan`, {
+      const response = await traced(c.env.SPACES_WORKER).fetch(await signInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/plan`, {
         headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
       }), c.env.PLATFORM_SECRET));
       if (response.ok) projection = await response.json<UsageWindowProjection>();

@@ -4,6 +4,7 @@ import { parseArtifactLinters } from "@naelao/agent-sdk";
 import type { StateDeltaConformanceReport } from "@naelao/security";
 import type { WorkerLoaderBinding } from "../../agents/src/script-engine/code-runner.js";
 import type { FixtureSeed, StateAssertion } from "./conformance-state.js";
+import { traced } from "@naelao/tracing";
 
 export interface StateDeltaFixture {
   id: string; projectIndex: number; input: unknown; seed: FixtureSeed;
@@ -34,12 +35,12 @@ export async function runStateDeltaFixture(env: Environment, stateFactory: State
   if (!source || !/\.(?:js|ts)$/.test(String(entry))) throw new Error("installed_conformance_entry_required");
   const compiled = await compileDynamicCode(source, String(entry).endsWith(".ts") ? "typescript" : "javascript");
   const sandboxId = env.CONFORMANCE_SANDBOX_DO.newUniqueId(); const sandbox = env.CONFORMANCE_SANDBOX_DO.get(sandboxId);
-  const call = (path: string, body: unknown) => sandbox.fetch(new Request(`http://sandbox${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+  const call = (path: string, body: unknown) => traced(sandbox).fetch(new Request(`http://sandbox${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
   try {
     const prepared = await call("/prepare", { ...fixture.seed, artifactLinters: parseArtifactLinters(project?.configuration?.artifactLinters) }); if (!prepared.ok) throw new Error("fixture_prepare_failed");
     const worker = env.LOADER.load ? env.LOADER.load({ compatibilityDate: "2026-10-01", mainModule: "harness.js", modules: { "harness.js": HARNESS, "subject.js": compiled.javascript }, globalOutbound: null, limits: { cpuMs: 100, subRequests: 64 }, env: { STATE: stateFactory({ props: { sandboxId: sandboxId.toString() } }) } }) : undefined;
     if (!worker) throw new Error("fresh_worker_loader_required");
-    const response = await worker.getEntrypoint().fetch(new Request("http://fixture/run", { method: "POST", body: JSON.stringify({ input: fixture.input }), signal: AbortSignal.timeout(3000) }));
+    const response = await traced(worker.getEntrypoint()).fetch(new Request("http://fixture/run", { method: "POST", body: JSON.stringify({ input: fixture.input }), signal: AbortSignal.timeout(3000) }));
     if (!response.ok) throw new Error("worker_execution_failed");
     // Submitted output is ignored. Only the independent host database/file snapshots count.
     await response.body?.cancel();

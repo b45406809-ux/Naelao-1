@@ -3,6 +3,7 @@ import { compileDynamicCode, buildGuestHarness, buildChannelGuestHarness, buildP
 import type { CodeRunnerOptions, WorkerLoaderModuleConfig, WorkerLoaderStub } from "./code-runner.js";
 import type { CodeRpcBinding } from "./code-rpc-broker.js";
 import type { ExecutionTier, ScriptRunResult, TieredCodeRunner } from "./types.js";
+import { traced } from "@naelao/tracing";
 
 export type CodeRunParams = Parameters<TieredCodeRunner["run"]>[0];
 
@@ -162,7 +163,7 @@ async function runIsolateInternal(opts: CodeRunnerOptions, params: CodeRunParams
     // Fresh execution globals. Cache only the immutable compiled artifact.
     stub = opts.loader.load ? opts.loader.load(config) : opts.loader.get(params.tenantId + ":" + params.spaceId + ":" + executionId, () => config);
     entrypoint = stub.getEntrypoint();
-    const response = await raceAbort(entrypoint.fetch(new Request("http://script/run", {
+    const response = await raceAbort(traced(entrypoint).fetch(new Request("http://script/run", {
       method: "POST", headers: { "content-type": "application/json" }, body: requestBody, signal: controller.signal,
     })), controller.signal);
     const body = JSON.parse(await raceAbort(readBoundedResponse(response, outputBytes + 4096), controller.signal)) as {

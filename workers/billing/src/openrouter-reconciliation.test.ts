@@ -33,10 +33,10 @@ describe("OpenRouter daily reconciliation", () => {
   it("loads each usage row once and aggregates its durable generation IDs for the UTC window", async () => {
     const migration = readFileSync(join(__dirname, "../../../infra/migrations/0339_openrouter_generation_receipts.sql"), "utf8");
     const db = createFakeD1([migration, `CREATE TABLE usage_events(id TEXT PRIMARY KEY,provider TEXT,payer_kind TEXT,
-      provider_cost_micros INTEGER,recorded_at TEXT);`]);
-    db.db.exec(`INSERT INTO usage_events VALUES('run-a','openrouter','platform',1000,'2026-12-08T12:00:00.000Z');
-      INSERT INTO usage_events VALUES('run-b','openrouter','byok',2000,'2026-12-08T12:00:00.000Z');
-      INSERT INTO usage_events VALUES('run-old','openrouter','platform',4000,'2026-12-07T23:00:00.000Z');
+      provider_cost_micros INTEGER,recorded_at TEXT,trace_id TEXT);`]);
+    db.db.exec(`INSERT INTO usage_events(id,provider,payer_kind,provider_cost_micros,recorded_at) VALUES('run-a','openrouter','platform',1000,'2026-12-08T12:00:00.000Z');
+      INSERT INTO usage_events(id,provider,payer_kind,provider_cost_micros,recorded_at) VALUES('run-b','openrouter','byok',2000,'2026-12-08T12:00:00.000Z');
+      INSERT INTO usage_events(id,provider,payer_kind,provider_cost_micros,recorded_at) VALUES('run-old','openrouter','platform',4000,'2026-12-07T23:00:00.000Z');
       INSERT INTO openrouter_generation_receipts(usage_event_id,generation_id,model_id) VALUES
         ('run-a','gen-alpha','openrouter/example/model'),('run-a','gen-beta','openrouter/example/model');`);
     await expect(loadOpenRouterDayUsage(db, "2026-12-08T00:00:00.000Z", "2026-12-09T00:00:00.000Z"))

@@ -3,6 +3,7 @@ import {
   AuditSpendGate, emptyAuditSpendState, type AuditSpendState, type AuditSpendStore, type ReserveRequest,
 } from "@naelao/billing-core";
 import { parseAuditSpendConfig } from "../shared/audit-gate.js";
+import { traceClass } from "@naelao/tracing";
 
 interface AuditBudgetEnv { AUDIT_SPEND_CONFIG?: string }
 const KEY = "audit-spend-state";
@@ -52,3 +53,4 @@ export class AuditBudgetDO extends DurableObject<AuditBudgetEnv> {
     }
   }
 }
+traceClass(AuditBudgetDO);

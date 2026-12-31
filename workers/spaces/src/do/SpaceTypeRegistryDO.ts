@@ -13,6 +13,7 @@ import { validateTemplateBilling, type TemplateBillingConfig } from "@naelao/bil
 import { loadOfferablePlanCatalog, type PlanCatalogEnv } from "../plan-catalog.js";
 import { computerSettingsError } from "../routes/space-plan.js";
 import { LAUNCHPAD_MANIFEST, WORKSPACE_MANIFEST } from "../workspace-manifest.js";
+import { traceClass } from "@naelao/tracing";
 
 // ── SpaceType Manifest v2 (spec §61) ─────────────────────────────────────────
 
@@ -584,3 +585,4 @@ export class SpaceTypeRegistryDO extends DurableObject {
     return Response.json({ error: "not_found" }, { status: 404 });
   }
 }
+traceClass(SpaceTypeRegistryDO);

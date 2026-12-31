@@ -56,6 +56,7 @@ import { isSpaceNetworkEgressDenied } from "@naelao/security";
 import { workspaceCoordinatorRequest } from "../workspace/workspace-client.js";
 import { validateWorkspaceScope, type WorkspaceEntry, type WorkspaceHead, type WorkspaceScope } from "../workspace/workspace-contract.js";
 import { environmentArtifactObjectKey } from "../script-engine/environment-artifacts.js";
+import { traced, traceClass } from "@naelao/tracing";
 
 // The container runtime surface exposed on DurableObjectState (cast to stay
 // version-agnostic across @cloudflare/workers-types).
@@ -1466,7 +1467,7 @@ export abstract class SandboxRuntimeBase extends DurableObject {
       const gateKey = `lock:${publication.scope.spaceId}:${publication.scope.projectId}:workspace-migration-barrier`;
       const gate = bindings.CONCURRENCY_DO.get(bindings.CONCURRENCY_DO.idFromName(gateKey));
       const gateHolder = `sandbox:${holderId}:${crypto.randomUUID()}`.slice(0, 128);
-      const acquired = await gate.fetch(new Request("http://concurrency-do/locks/acquire", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: gateKey, holderId: gateHolder, ttlMs: 10 * 60_000 }) }));
+      const acquired = await traced(gate).fetch(new Request("http://concurrency-do/locks/acquire", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: gateKey, holderId: gateHolder, ttlMs: 10 * 60_000 }) }));
       const lease = await acquired.json<{ acquired?: boolean; fencingToken?: number }>().catch((): { acquired?: boolean; fencingToken?: number } => ({}));
       if (!acquired.ok || !lease.acquired || !lease.fencingToken) throw new Error("workspace_project_mutation_barrier_busy");
       try {
@@ -1477,7 +1478,7 @@ export abstract class SandboxRuntimeBase extends DurableObject {
         if (state.migration) throw new Error("workspace_legacy_migration_barrier_active");
         await this.applyWorkspacePublication(holderId);
       } finally {
-        await gate.fetch(new Request("http://concurrency-do/locks/release", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: gateKey, holderId: gateHolder, fencingToken: lease.fencingToken }) })).catch(() => undefined);
+        await traced(gate).fetch(new Request("http://concurrency-do/locks/release", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: gateKey, holderId: gateHolder, fencingToken: lease.fencingToken }) })).catch(() => undefined);
       }
       return;
     }
@@ -1504,14 +1505,14 @@ export abstract class SandboxRuntimeBase extends DurableObject {
       if (newHash !== null && staged?.hash !== newHash) throw new Error(`Workspace staging integrity failed: ${path}`);
       const lockKey = `lock:${scope.spaceId}:${scope.projectId ?? "_"}:workspace-file:${key}`;
       const stub = bindings.CONCURRENCY_DO.get(bindings.CONCURRENCY_DO.idFromName(lockKey));
-      const acquired = await stub.fetch(new Request("http://concurrency-do/lock/acquire", {
+      const acquired = await traced(stub).fetch(new Request("http://concurrency-do/lock/acquire", {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ key: lockKey, holderId, ttlMs: 30_000 }),
       }));
       const lease = await acquired.json<{ acquired?: boolean; fencingToken?: number }>();
       if (!acquired.ok || !lease.acquired || !lease.fencingToken) throw new Error(`Workspace lock unavailable for '${path}'`);
       try {
-        const result = await stub.fetch(new Request("http://concurrency-do/workspace/publish", {
+        const result = await traced(stub).fetch(new Request("http://concurrency-do/workspace/publish", {
           method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ key: lockKey, holderId, fencingToken: lease.fencingToken, path: key,
             operation: newHash === null ? "delete" : "write", expectedHash,
@@ -1521,7 +1522,7 @@ export abstract class SandboxRuntimeBase extends DurableObject {
         }));
         if (!result.ok) throw new Error(`Workspace CAS conflict for '${path}' (${result.status})`);
       } finally {
-        await stub.fetch(new Request("http://concurrency-do/lock/release", {
+        await traced(stub).fetch(new Request("http://concurrency-do/lock/release", {
           method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ key: lockKey, holderId, fencingToken: lease.fencingToken }),
         })).catch(() => undefined);
@@ -2290,3 +2291,4 @@ export abstract class SandboxRuntimeBase extends DurableObject {
     return Response.json({ status: receipt.status, request_id: receipt.requestId }, { headers: { "cache-control": "no-store" } });
   }
 }
+traceClass(SandboxRuntimeBase);

@@ -12,6 +12,7 @@ import {
 import type { Env } from "./index.js";
 import type { StateDeltaSuite } from "./state-delta-conformance.js";
 import { certifiedBlueprintKey } from "./certified-blueprint.js";
+import { traced, traceClass } from "@naelao/tracing";
 
 export interface BlueprintConformanceParams {
   tenantId: string;
@@ -79,7 +80,7 @@ export class BlueprintConformanceWorkflow extends WorkflowEntrypoint<
         async () => {
           if (!this.env.CONFORMANCE_EXECUTOR)
             throw new Error("conformance_executor_unavailable");
-          const response = await this.env.CONFORMANCE_EXECUTOR.fetch(
+          const response = await traced(this.env.CONFORMANCE_EXECUTOR).fetch(
             await signInternalRequest(new Request("http://spaces/internal/conformance/fixture", {
               method: "POST",
               headers: {
@@ -141,3 +142,4 @@ export class BlueprintConformanceWorkflow extends WorkflowEntrypoint<
     });
   }
 }
+traceClass(BlueprintConformanceWorkflow);

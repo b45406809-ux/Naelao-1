@@ -11,6 +11,7 @@ import type { AgentsEnv } from "../index.js";
 import { ensureAgentPortAssistantIdentity, type CommunicationScope } from "./core.js";
 import { ensureManagedServiceOwnerLink } from "./managed-service-ownership.js";
 import type { ProviderResource } from "./providers/contract.js";
+import { traced } from "@naelao/tracing";
 
 const EMAIL_CAPABILITIES = ["email.read", "email.send", "email.search", "email.threads", "email.attachments", "channels.manage", "messages.read", "messages.send"];
 
@@ -19,7 +20,7 @@ async function sha256Hex(value: string) {
 }
 
 async function agentPort(env: AgentsEnv, tenantId: string, path: string, method = "GET", body?: unknown) {
-  const response = await env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request(`https://agentport.internal/internal/agentport${path}`, {
+  const response = await traced(env.AGENTPORT_WORKER).fetch(await upgradeInternalRequest(new Request(`https://agentport.internal/internal/agentport${path}`, {
     method,
     headers: {
       "content-type": "application/json", "x-agentport-tenant-id": tenantId, "x-agentport-actor-role": "client_system",

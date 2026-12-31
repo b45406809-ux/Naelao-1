@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite";
 import { readUsageWindowSummary, type UsageWindowProjection } from "./usage-window-summary.js";
 
-const USAGE = "CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT,recorded_at TEXT NOT NULL,charge_micros INTEGER,payer_kind TEXT,price_status TEXT)";
+const USAGE = "CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT,recorded_at TEXT NOT NULL,charge_micros INTEGER,payer_kind TEXT,price_status TEXT)";
 const RESERVATIONS = `CREATE TABLE llm_token_reservations(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT NOT NULL,status TEXT NOT NULL,max_charge_micros INTEGER,created_at TEXT NOT NULL,expires_at TEXT NOT NULL);
   CREATE TABLE decision_call_reservations(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT NOT NULL,status TEXT NOT NULL,max_credits INTEGER NOT NULL,created_at TEXT NOT NULL);
   CREATE TABLE workflow_budget_reservations(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT NOT NULL,status TEXT NOT NULL,credits INTEGER NOT NULL,created_at TEXT NOT NULL,expires_at TEXT NOT NULL);

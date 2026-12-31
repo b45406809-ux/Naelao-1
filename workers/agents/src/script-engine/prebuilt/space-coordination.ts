@@ -1,6 +1,7 @@
 import { mintInternalToken, readBoundedResponseJson, readBoundedResponseText, signInternalRequest } from "@naelao/http";
 import type { ScriptEngineEnv } from "../types.js";
 import type { PrebuiltOpContext, PrebuiltScript } from "./index.js";
+import { traced } from "@naelao/tracing";
 
 type CoordinationEntry = {
   entry_id: string;
@@ -38,7 +39,7 @@ export async function readVisibleSpaceCoordinationFacts(
   const query = new URLSearchParams();
   if (cursor) query.set("after", cursor);
   const url = `/spaces/${encodeURIComponent(env.spaceId)}/coordination-registry/v2${cursor ? `?${query.toString()}` : ""}`;
-  const response = await env.spacesWorker.fetch(await signInternalRequest(new Request(`http://spaces-worker${url}`, {
+  const response = await traced(env.spacesWorker).fetch(await signInternalRequest(new Request(`http://spaces-worker${url}`, {
     headers: {
       "x-naelao-tenant-id": env.tenantId,
       "x-naelao-user-id": env.userId,

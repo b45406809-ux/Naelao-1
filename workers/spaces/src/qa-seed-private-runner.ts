@@ -3,6 +3,7 @@ import { mintInternalToken, upgradeInternalRequest, signingFetcher } from "@nael
 import { createSpaceRecord, type CreateSpaceEnv } from "./create-space.js";
 import { getQaSeedRunMode, QA_SEED_TICK_MS, runQaSeedBatch } from "./qa-seed-smoke.js";
 import { runPrivateChatSeedFixture } from "./qa-seed-private-chat.js";
+import { traced } from "@naelao/tracing";
 
 const TENANT = "3bc4f42b-cec3-4bb2-8a70-e4abab3aa5e4";
 const OWNER = "89801a91-e670-47d2-a10d-1ac8bfdc7c71";
@@ -43,7 +44,7 @@ export async function runPrivateStagingSeedSmoke(env: RunnerEnv, scheduledTime: 
 
   const lockName = await getDOName("w0-private-qa", String(armedTick), TENANT, env.PLATFORM_SECRET);
   const lock = env.LOCK_DO.get(env.LOCK_DO.idFromName(lockName));
-  const acquired = await lock.fetch(new Request("http://lock/acquire", {
+  const acquired = await traced(lock).fetch(new Request("http://lock/acquire", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ caller_id: "w0:" + crypto.randomUUID(), ttl_ms: 180_000 }),
   }));
@@ -75,7 +76,7 @@ export async function runPrivateStagingSeedSmoke(env: RunnerEnv, scheduledTime: 
     "x-naelao-qa-seed-secret": env.QA_SEED_SECRET,
   };
   const request = (worker: Fetcher, path: string, body: Record<string, unknown>) =>
-    signingFetcher(worker, env.PLATFORM_SECRET!).fetch(new Request("https://qa-seed.internal" + path, {
+    traced(signingFetcher(worker, env.PLATFORM_SECRET!)).fetch(new Request("https://qa-seed.internal" + path, {
       method: "POST", headers, redirect: "manual", body: JSON.stringify(body),
     }));
 

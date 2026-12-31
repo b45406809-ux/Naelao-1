@@ -1,4 +1,5 @@
 // G-Q02: Daily Cleanup Cron Worker — sweeps expired sessions, failed docs, expired keys
+import { traceHandlers } from "../../../packages/tracing/src/index.js";
 interface Env {
   ENVIRONMENT: string;
   PLATFORM_SECRET: string;
@@ -322,7 +323,7 @@ export async function cleanExpiredIdempotencyKeys(db: D1Database): Promise<numbe
   return result.meta.changes ?? 0;
 }
 
-export default {
+export default traceHandlers({
   async fetch(_request: Request, env: Env): Promise<Response> {
     if (!env.PLATFORM_SECRET) throw new Error("Missing required secret: PLATFORM_SECRET");
     return new Response(JSON.stringify({ ok: true, service: "sweeper" }), {
@@ -346,4 +347,4 @@ export default {
       cleanOrphanedKnowledgeChunks(env.PLATFORM_DB, env.KB_BUCKET, env.KB_VECTORS).then((n) => console.log(`[sweeper] Cleaned ${n} orphaned KB chunks`)),
     ]));
   },
-} satisfies ExportedHandler<Env>;
+}) satisfies ExportedHandler<Env>;

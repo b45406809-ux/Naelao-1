@@ -6,6 +6,7 @@ import { parseThreadSessionBinding, type ThreadSessionBinding } from "./thread-s
 import { validEmailAddress, validInboundWebhookUrl } from "../email.js";
 import { WEBHOOK_SECRET_PURPOSE, deleteNaelaoEmailMailbox, naelaoEmailRequest, nemailIdempotencyKey, type NaelaoEmailResult } from "../naelao-email.js";
 import { deliverEventNotifications, eventWebhookSecret } from "../notifications.js";
+import { recordAudit } from "../../../../packages/security/src/audit.js";
 
 interface AgentPortEnv {
   PLATFORM_DB: D1Database; PLATFORM_SECRET: string; AGENTPORT_JWT_SECRET?: string; AGENTPORT_ISSUER?: string; PLATFORM_APEX?: string;
@@ -510,12 +511,18 @@ routes.post("/accounts/:accountId/grants", async (c) => {
   if(prior&&prior.status==="revoked"){
     const result=await db.prepare("UPDATE agentport_account_grants SET granted_by=?,permissions_json=?,expires_at=?,status='active',updated_at=? WHERE id=? AND status='revoked'")
       .bind(body.grantedBy,JSON.stringify([...new Set(body.permissions)]),body.expiresAt??null,at,prior.id).run();
-    if(result.meta.changes)return c.json({grant:{id:prior.id,accountId:c.req.param("accountId"),agentId:body.agentId,permissions:[...new Set(body.permissions)],expiresAt:body.expiresAt??null},idempotent:true},200);
+    if(result.meta.changes){
+      await recordAudit(db, { tenantId, eventType: "agentport_account_grant", actorId: c.req.header("x-agentport-actor-id") || body.grantedBy,
+      resourceType: "account_grant", resourceId: prior.id, action: "grant", metadata: { account_id: c.req.param("accountId"), agent_id: body.agentId, permission_count: body.permissions.length, expires_at: body.expiresAt ?? null } });
+      return c.json({grant:{id:prior.id,accountId:c.req.param("accountId"),agentId:body.agentId,permissions:[...new Set(body.permissions)],expiresAt:body.expiresAt??null},idempotent:true},200);
+    }
   }
   const grantId = id("grt");
   try { await db.prepare("INSERT INTO agentport_account_grants(id,tenant_id,account_id,agent_id,granted_by,permissions_json,expires_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)")
     .bind(grantId, tenantId, c.req.param("accountId"), body.agentId, body.grantedBy, JSON.stringify([...new Set(body.permissions)]), body.expiresAt ?? null, at, at).run();
   } catch { return c.json({ error_code: "grant_conflict" }, 409); }
+  await recordAudit(db, { tenantId, eventType: "agentport_account_grant", actorId: c.req.header("x-agentport-actor-id") || body.grantedBy,
+      resourceType: "account_grant", resourceId: grantId, action: "grant", metadata: { account_id: c.req.param("accountId"), agent_id: body.agentId, permission_count: body.permissions.length, expires_at: body.expiresAt ?? null } });
   return c.json({ grant: { id: grantId, accountId: c.req.param("accountId"), agentId: body.agentId, permissions: [...new Set(body.permissions)], expiresAt: body.expiresAt ?? null } }, 201);
 });
 
@@ -643,6 +650,9 @@ routes.delete("/grants/:grantId", async (c) => {
     if(!owner)return c.json({error_code:"grant_unavailable"},404);
   }
   const result = await c.env.PLATFORM_DB.prepare("UPDATE agentport_account_grants SET status='revoked',updated_at=? WHERE id=? AND tenant_id=? AND status='active'").bind(stamp(), c.req.param("grantId"), c.get("tenantId")).run();
+  if (result.meta.changes > 0) await recordAudit(c.env.PLATFORM_DB, { tenantId: c.get("tenantId"), eventType: "agentport_account_grant",
+    actorId: c.req.header("x-agentport-actor-id") || c.req.header("x-agentport-owner-id") || "internal",
+    resourceType: "account_grant", resourceId: c.req.param("grantId"), action: "revoke" });
   return c.json({ revoked: result.meta.changes > 0 });
 });
 

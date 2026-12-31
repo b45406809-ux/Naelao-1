@@ -3,7 +3,7 @@ import { createFakeD1 } from "../../../tests/stubs/d1-sqlite.js";
 import { insertUsageEventRow } from "./usage-event-dao.js";
 
 function harness() {
-  const fake = createFakeD1([`CREATE TABLE usage_events (
+  const fake = createFakeD1([`CREATE TABLE usage_events (trace_id TEXT,
     id TEXT PRIMARY KEY, org_id TEXT NOT NULL, space_id TEXT, event_type TEXT NOT NULL, quantity INTEGER NOT NULL,
     recorded_at TEXT NOT NULL, event_hash TEXT UNIQUE, schema_version INTEGER NOT NULL, unit TEXT NOT NULL,
     rate_card_version TEXT, cost_credits INTEGER, project_id TEXT, installation_id TEXT, run_id TEXT,

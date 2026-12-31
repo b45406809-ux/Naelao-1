@@ -32,6 +32,7 @@ import { isProvisionableManifest } from "./manifest-contract.js";
 import { mayStartProvisioning } from "./provisioning-state.js";
 import { deleteAgentDefinitions, recordCleanupFailure, retryCleanupOutbox, runCleanupTask, type CleanupStep } from "./cleanup-outbox.js";
 import { claimProvisionLease, ProvisionLeaseBusyError, releaseProvisionLease } from "./provisioning-lease.js";
+import { traced, traceHandlers, entryTrace, runWithTrace } from "../../../packages/tracing/src/index.js";
 
 async function responseErrorDetail(response: Response): Promise<string> {
   return (await readBoundedResponseText(response, 8 * 1024).catch(() => "")).slice(0, 500);
@@ -80,7 +81,7 @@ async function loadManifest(
   env: Env,
   tenantId: string
 ): Promise<NaelaoSpaceTypeManifestV2 | null> {
-  const resp = await env.SPACES_WORKER.fetch(
+  const resp = await traced(env.SPACES_WORKER).fetch(
     await signInternalRequest(new Request(`http://spaces-worker/internal/space-types/${spaceTypeId}`, {
       headers: {
         "x-naelao-tenant-id": tenantId,
@@ -136,7 +137,7 @@ async function registerAgentIndex(
   spaceTypeId: string,
   env: Env,
 ): Promise<void> {
-  const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
+  const response = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
     `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/agent-definitions`,
     {
       method: "POST",
@@ -161,7 +162,7 @@ export async function seedOwnerMember(env: Env, spaceId: string, tenantId: strin
   // Older queued provision messages can still omit the creator. Do not make an unscoped
   // membership request or turn that legacy shape into a provisioning failure.
   if (!userId) return false;
-  const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
+  const response = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
     `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/members`,
     {
       method: "POST",
@@ -272,7 +273,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
       // (a separate, pre-existing gap — best-effort/non-fatal, so it doesn't block provisioning,
       // but flagging rather than silently leaving it). Fixed the forgeable static header to a
       // real minted token regardless, for consistency with every other provisioner→spaces call.
-      const initResp = await env.SPACES_WORKER.fetch(
+      const initResp = await traced(env.SPACES_WORKER).fetch(
         await signInternalRequest(new Request(`http://spaces-worker/spaces/${spaceId}/init-spacetype`, {
           method: "POST",
           headers: {
@@ -299,7 +300,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
         "UPDATE spaces SET tenancy_mode = ?, agency_shell = ? WHERE id = ? AND tenant_id = ?"
       ).bind(tenancy, agencyShell ? 1 : 0, spaceId, tenantId).run();
 
-      const rootResp = await env.SPACES_WORKER.fetch(
+      const rootResp = await traced(env.SPACES_WORKER).fetch(
         await signInternalRequest(new Request(`http://spaces-worker/spaces/${spaceId}/registry`, {
           method: "POST",
           headers: {
@@ -375,7 +376,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
     // ensures it again on first open.
     if (manifest.backend.scriptAgentsEnabled) {
       const postToSpaces = async (path: string, body: unknown) =>
-        env.SPACES_WORKER.fetch(
+        traced(env.SPACES_WORKER).fetch(
           await signInternalRequest(new Request(`http://spaces-worker${path}`, {
             method: "POST",
             headers: {
@@ -387,7 +388,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
           }), env.PLATFORM_SECRET)
         );
       const getFromSpaces = async (path: string) =>
-        env.SPACES_WORKER.fetch(
+        traced(env.SPACES_WORKER).fetch(
           await signInternalRequest(new Request(`http://spaces-worker${path}`, {
             headers: {
               "x-naelao-tenant-id": tenantId,
@@ -402,7 +403,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
     }
 
     // Step 9: Record install in SpaceTypeRegistryDO + flip space to 'active'
-    const installResp = await env.SPACES_WORKER.fetch(
+    const installResp = await traced(env.SPACES_WORKER).fetch(
       await signInternalRequest(new Request(`http://spaces-worker/internal/space-types-record-install/${spaceTypeId}`, {
         method: "POST",
         headers: {
@@ -437,7 +438,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
         const setting=(JSON.parse(stored?.config_json??"{}") as Record<string,unknown>).assistantEmailProvisioning as Record<string,unknown>|undefined;
         const mode=setting?.defaultMode;
         const emailProvisioningOverride=["none","naelao_managed","user_connected"].includes(String(mode))?{provider:"agentmail",defaultMode:mode,provisionOnCreate:mode==="naelao_managed"}:undefined;
-        const response=await env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(`http://agents/spaces/${encodeURIComponent(spaceId)}/assistant-communications`,{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":tenantId,"x-naelao-user-id":msg.userId,"x-naelao-role":"owner","x-naelao-internal-token":await mintInternalToken(env.PLATFORM_SECRET,tenantId)},body:JSON.stringify({action:"identity",...(emailProvisioningOverride?{emailProvisioningOverride}:{})})}), env.PLATFORM_SECRET));if(!response.ok)console.warn(`[provisioner] Assistant identity or template inbox setup deferred: ${response.status}`);
+        const response=await traced(env.AGENTS_WORKER).fetch(await signInternalRequest(new Request(`http://agents/spaces/${encodeURIComponent(spaceId)}/assistant-communications`,{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":tenantId,"x-naelao-user-id":msg.userId,"x-naelao-role":"owner","x-naelao-internal-token":await mintInternalToken(env.PLATFORM_SECRET,tenantId)},body:JSON.stringify({action:"identity",...(emailProvisioningOverride?{emailProvisioningOverride}:{})})}), env.PLATFORM_SECRET));if(!response.ok)console.warn(`[provisioner] Assistant identity or template inbox setup deferred: ${response.status}`);
       }
       catch { console.warn("[provisioner] Assistant identity or template inbox setup deferred"); }
     }
@@ -546,10 +547,10 @@ export async function queue(batch: MessageBatch<ProvisionMessage>, env: Env): Pr
   const pending = [...batch.messages];
   const worker = async (): Promise<void> => {
     for (let message = pending.shift(); message !== undefined; message = pending.shift()) {
-      await handleProvisionQueueMessage(message, {
+      await runWithTrace(entryTrace(message.body), () => handleProvisionQueueMessage(message, {
         provision: (body) => provisionSpace(body, env),
         deprovision: (body) => deprovisionSpace(body, env),
-      }).catch(() => message.retry());
+      })).catch(() => message.retry());
     }
   };
   const lanes = Math.min(PROVISION_QUEUE_CONCURRENCY, pending.length);
@@ -570,8 +571,8 @@ async function scheduled(_controller: ScheduledController, env: Env): Promise<vo
   await retryCleanupOutbox(env);
 }
 
-export default {
+export default traceHandlers({
   fetch: app.fetch,
   scheduled,
   queue: queue as ExportedHandlerQueueHandler<Env>,
-} satisfies ExportedHandler<Env>;
+}) satisfies ExportedHandler<Env>;

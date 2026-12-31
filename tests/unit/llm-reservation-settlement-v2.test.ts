@@ -17,7 +17,7 @@ function billingDb() {
     migration("0098_llm_token_reservations.sql"), migration("0109_usage_events_v2.sql"),
     migration("0281_scheduled_service_billing_attribution.sql"), migration("0309_usage_events_metadata.sql"),
     migration("0312_usage_events_token_split.sql"), migration("0315_group_llm_billing_attribution.sql"),
-    migration("0325_usage_events_micro_usd.sql"), migration("0327_usage_events_price_status.sql"),
+    migration("0325_usage_events_micro_usd.sql"), migration("0327_usage_events_price_status.sql"), migration("0372_provisioner_cleanup_outbox.sql"),
     migration("0328_llm_token_reservations_max_charge_micros.sql"), migration("0329_llm_token_reservations_project_attribution.sql"),
     migration("0330_llm_reservations_payer_attribution.sql"), migration("0340_credit_wallet_usage_micros.sql"),
     migration("0343_llm_usage_chain_attribution.sql"),

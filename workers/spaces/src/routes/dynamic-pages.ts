@@ -4,6 +4,7 @@ import { gadgetActorId } from "../do/MicroAppDO.js";
 import { signHmac } from "@naelao/crypto";
 import { readBoundedRequestBytes, requireInternalHmac, deriveSubkey } from "@naelao/http";
 import { extensionRuntimeWork, releaseRuntimeWorkAfterResponse, sharedExtensionRuntimeError } from "./gadget-mcp.js";
+import { traced } from "@naelao/tracing";
 
 function identity(c: Context<{ Bindings: Env }>) {
   return { tenantId: c.req.header("x-naelao-tenant-id") ?? "", userId: c.req.header("x-naelao-user-id") ?? "",
@@ -79,7 +80,7 @@ export function registerDynamicPageRoutes(app: Hono<{ Bindings: Env }>): void {
       WHERE s.id = ? AND s.tenant_id = ? AND s.status = 'active' AND o.status = 'active'`).bind(spaceId, tenantId).first();
     if (!owned) return c.notFound();
     const actor = gadgetActorId(c.env.MICRO_APP_DO, { scope: "SPACE_SHARED", spaceId, appId });
-    return c.env.MICRO_APP_DO.get(actor).fetch(new Request("http://micro-app/page/list"));
+    return traced(c.env.MICRO_APP_DO.get(actor)).fetch(new Request("http://micro-app/page/list"));
   });
   app.post("/spaces/:spaceId/apps/:appId/pages", async c => {
     const { tenantId, userId, role } = identity(c);
@@ -98,7 +99,7 @@ export function registerDynamicPageRoutes(app: Hono<{ Bindings: Env }>): void {
     if (lease.error) return c.json({ error_code: lease.error }, 409);
     const release = () => releasePageRuntime(c.env, tenantId, spaceId, lease);
     try {
-      const response = await c.env.MICRO_APP_DO.get(actor).fetch(new Request("http://micro-app/page/review", {
+      const response = await traced(c.env.MICRO_APP_DO.get(actor)).fetch(new Request("http://micro-app/page/review", {
         method: "POST", body: JSON.stringify({ actor_id: userId, draft }), headers: { "content-type": "application/json" },
       }));
       return await releaseRuntimeWorkAfterResponse(new Response(response.body, { status: response.status, headers: response.headers }), release);
@@ -122,7 +123,7 @@ export function registerDynamicPageRoutes(app: Hono<{ Bindings: Env }>): void {
     const actor = gadgetActorId(c.env.MICRO_APP_DO, { scope: "SPACE_SHARED", spaceId, appId });
     const release = () => releasePageRuntime(c.env, tenantId, spaceId, lease);
     try {
-      const response = await c.env.MICRO_APP_DO.get(actor).fetch(new Request("http://micro-app/page/publish-reviewed", {
+      const response = await traced(c.env.MICRO_APP_DO.get(actor)).fetch(new Request("http://micro-app/page/publish-reviewed", {
         method: "POST", body: JSON.stringify({ ...(publication as object), actor_id: userId }), headers: { "content-type": "application/json" },
       }));
       return await releaseRuntimeWorkAfterResponse(new Response(response.body, { status: response.status, headers: response.headers }), release);
@@ -139,7 +140,7 @@ export function registerDynamicPageRoutes(app: Hono<{ Bindings: Env }>): void {
       WHERE s.id = ? AND s.tenant_id = ? AND s.status = 'active' AND o.status = 'active'`).bind(spaceId, tenantId).first();
     if (!owned) return c.notFound();
     const actor = gadgetActorId(c.env.MICRO_APP_DO, { scope: "SPACE_SHARED", spaceId, appId });
-    return c.env.MICRO_APP_DO.get(actor).fetch(new Request(`http://micro-app/page/unpublish?${new URLSearchParams({ slug })}`, {
+    return traced(c.env.MICRO_APP_DO.get(actor)).fetch(new Request(`http://micro-app/page/unpublish?${new URLSearchParams({ slug })}`, {
       method: "DELETE", body: JSON.stringify({ actor_id: userId }), headers: { "content-type": "application/json" },
     }));
   });
@@ -154,7 +155,7 @@ export function registerDynamicPageRoutes(app: Hono<{ Bindings: Env }>): void {
     const actor = gadgetActorId(c.env.MICRO_APP_DO, { scope: "SPACE_SHARED", spaceId, appId });
     const query = new URLSearchParams({ spaceId, slug });
     const release = () => releasePageRuntime(c.env, tenant, spaceId, lease);
-    try { return await releaseRuntimeWorkAfterResponse(await c.env.MICRO_APP_DO.get(actor).fetch(new Request(`http://micro-app/page/render?${query}`)), release); }
+    try { return await releaseRuntimeWorkAfterResponse(await traced(c.env.MICRO_APP_DO.get(actor)).fetch(new Request(`http://micro-app/page/render?${query}`)), release); }
     catch (error) { await release(); throw error; }
   });
 
@@ -177,7 +178,7 @@ export function registerDynamicPageRoutes(app: Hono<{ Bindings: Env }>): void {
     const query = new URLSearchParams({ spaceId, slug, action });
     const release = () => releasePageRuntime(c.env, tenant, spaceId, lease);
     try {
-      return await releaseRuntimeWorkAfterResponse(await c.env.MICRO_APP_DO.get(actor).fetch(new Request(`http://micro-app/page/action?${query}`, {
+      return await releaseRuntimeWorkAfterResponse(await traced(c.env.MICRO_APP_DO.get(actor)).fetch(new Request(`http://micro-app/page/action?${query}`, {
         method: "POST", body, headers: { "content-type": "application/json", "x-naelao-page-client": clientKey },
       })), release);
     } catch (error) { await release(); throw error; }

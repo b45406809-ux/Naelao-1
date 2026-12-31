@@ -120,7 +120,7 @@ describe("guest bot owner approvals", () => {
     expect(ownerRead.status).toBe(200);
     const ownerDecision = await requestAs(`${base}/approval-group-1/approve`, "PUT", "owner-b", bindings);
     expect(ownerDecision.status).toBe(200);
-    expect(bindings.hitl.fetch).toHaveBeenCalledWith("http://do/requests/approval-group-1/approve", { method: "PUT" });
+    expect(bindings.hitl.fetch).toHaveBeenCalledWith("http://do/requests/approval-group-1/approve", expect.objectContaining({ method: "PUT" }));
   });
 
   it("hides and refuses the owner decision when the guest bot has been removed from its group", async () => {
@@ -130,6 +130,6 @@ describe("guest bot owner approvals", () => {
     expect((await requestAs(base, "GET", "owner-b", bindings)).status).toBe(200);
     expect((await requestAs(`${base}/approval-group-1`, "GET", "owner-b", bindings)).status).toBe(404);
     expect((await requestAs(`${base}/approval-group-1/approve`, "PUT", "owner-b", bindings)).status).toBe(403);
-    expect(bindings.hitl.fetch).not.toHaveBeenCalledWith("http://do/requests/approval-group-1/approve", { method: "PUT" });
+    expect(bindings.hitl.fetch).not.toHaveBeenCalledWith("http://do/requests/approval-group-1/approve", expect.objectContaining({ method: "PUT" }));
   });
 });

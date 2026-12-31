@@ -7,6 +7,7 @@
 // would make this one object a single point of failure for all internal traffic.
 
 /** Longer than a token can stay valid: 60 s either side of the verifier's clock. */
+import { traceHeaders } from "./trace-headers.js";
 export const NONCE_KEEP_MS = 180_000;
 
 export class NonceStoreDO {
@@ -59,7 +60,7 @@ export async function takeNonce(request: Request, token: string, env?: ReplayEnv
   let answer: string;
   try {
     const shard = bindings.INTERNAL_NONCES.get(bindings.INTERNAL_NONCES.idFromName(nonce.slice(0, 2)));
-    const response = await shard.fetch("https://nonce/take", { method: "POST", body: `${receiver}:${nonce}` });
+    const response = await shard.fetch("https://nonce/take", { method: "POST", headers: traceHeaders(), body: `${receiver}:${nonce}` });
     answer = response.ok ? await response.text() : "unavailable";
   } catch {
     answer = "unavailable";

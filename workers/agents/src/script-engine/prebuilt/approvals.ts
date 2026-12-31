@@ -26,11 +26,12 @@
 
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { mintInternalToken, readBoundedResponseJson, readBoundedResponseText, signInternalRequest } from "@naelao/http";
+import { traced } from "@naelao/tracing";
 
 async function agentsCall(ctx: PrebuiltOpContext, path: string, method: "GET" | "PUT", body?: Record<string, unknown>): Promise<unknown> {
   if (!ctx.env.agentsWorker) throw new Error("approvals unavailable: agents worker binding not configured");
   const token = await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId);
-  const resp = await ctx.env.agentsWorker.fetch(
+  const resp = await traced(ctx.env.agentsWorker).fetch(
     await signInternalRequest(new Request(`http://agents-worker${path}`, {
       method,
       headers: {

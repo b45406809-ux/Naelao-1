@@ -5,6 +5,7 @@ import { errorResponse, mintInternalToken, parseBoundedInteger, requestId, requi
 import { verifyArtifactCertificate, type ConformanceCertificate } from "@naelao/security";
 import { Hono } from "hono";
 import { buildListingSearch } from "./listing-search.js";
+import { traced, traceHandlers } from "../../../packages/tracing/src/index.js";
 
 interface Env {
   REFERENCE_TEMPLATES_ENABLED?: string;
@@ -345,7 +346,7 @@ app.post("/v1/marketplace/:id/license-checkout", async c => {
   if (listing.price_cents <= 0) return c.json({ error_code: "license_not_required" }, 409);
   if (!await certifiedListing(c.env, listing)) return c.json({ error_code: "conformance_certificate_invalid" }, 422);
   if (listing.developer_user_id === userId) return c.json({ error_code: "self_purchase_not_allowed" }, 409);
-  const response = await c.env.BILLING_WORKER.fetch(await signInternalRequest(new Request("http://billing/internal/marketplace/license-checkout", {
+  const response = await traced(c.env.BILLING_WORKER).fetch(await signInternalRequest(new Request("http://billing/internal/marketplace/license-checkout", {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
     body: JSON.stringify({ listing_id: listing.id, buyer_tenant_id: tenantId,
@@ -374,4 +375,4 @@ app.post("/v1/marketplace/:id/fork", async (c) => {
   return c.json({ space_type_id: row.space_type_id, name: row.name, source_listing_id: row.id }, 201);
 });
 app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));
-export default { fetch: app.fetch } satisfies ExportedHandler<Env>;
+export default traceHandlers({ fetch: app.fetch }) satisfies ExportedHandler<Env>;

@@ -321,6 +321,8 @@ describe("owner-controlled website refresh schedule", () => {
     const insert = f.sqlCalls.findIndex((sql) => sql.includes("INSERT INTO kb_source_refresh_schedules"));
     expect(insert).toBeGreaterThanOrEqual(0);
     expect(f.sqlCalls[insert]).toContain("ON CONFLICT(document_id) DO UPDATE");
+    // D19.8.8: the schedule change leaves an audit row.
+    expect(f.sqlCalls.some((sql) => sql.includes("INSERT INTO audit_log"))).toBe(true);
   });
 
   it("does not let a Project member opt a website source into automatic refresh", async () => {

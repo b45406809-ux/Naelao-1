@@ -5,6 +5,7 @@ import type { WorkerLoaderBinding } from "../script-engine/code-runner.js";
 import { SkillLibrary } from "../script-engine/skill-library.js";
 import type { StoredScript } from "../script-engine/types.js";
 import type { WorkflowRunDO } from "../do/WorkflowRunDO.js";
+import { traced } from "@naelao/tracing";
 
 export interface WorkflowProviderInstance { id: string; status(): Promise<{ status: string; output?: unknown; error?: unknown }>; terminate(): Promise<void>; restart(): Promise<void>; sendEvent(event: { type: string; payload: unknown }): Promise<void> }
 export interface DurableWorkflowHostEnv {
@@ -169,7 +170,7 @@ export async function readWorkflowGrant(env: DurableWorkflowHostEnv, scope: Pick
   }
   const headers = await workflowHeaders(env, scope.tenantId, scope.actorId);
   const base = "http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId);
-  const response = await env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request(base + "/members", { headers }), env.PLATFORM_SECRET));
+  const response = await traced(env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request(base + "/members", { headers }), env.PLATFORM_SECRET));
   if (!response.ok) throw new Error("workflow_membership_unavailable");
   const members = await readBoundedResponseJson<{ data?: Array<Record<string, unknown>> }>(response, 2 * 1024 * 1024);
   const member = members.data?.find((row) => row.user_id === scope.actorId);
@@ -177,7 +178,7 @@ export async function readWorkflowGrant(env: DurableWorkflowHostEnv, scope: Pick
   let role = String(member.role);
   let projectMember: unknown = null;
   if (scope.projectId) {
-    const projectResponse = await env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request(base + "/projects/" + encodeURIComponent(scope.projectId) + "/assistant-access?user_id=" + encodeURIComponent(scope.actorId), { headers: { ...headers, "x-naelao-user-id": scope.actorId } }), env.PLATFORM_SECRET));
+    const projectResponse = await traced(env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request(base + "/projects/" + encodeURIComponent(scope.projectId) + "/assistant-access?user_id=" + encodeURIComponent(scope.actorId), { headers: { ...headers, "x-naelao-user-id": scope.actorId } }), env.PLATFORM_SECRET));
     if (!projectResponse.ok) throw new Error("workflow_project_unavailable");
     const access = await readBoundedResponseJson<{ effective_role?: string | null; authorization_revision?: number | null }>(projectResponse, 16 * 1024);
     if (!access.effective_role) throw new Error("workflow_project_membership_revoked");
@@ -186,7 +187,7 @@ export async function readWorkflowGrant(env: DurableWorkflowHostEnv, scope: Pick
   }
   let installation: WorkflowInstallationGrant | null = null;
   if (scope.installationId) {
-    const installed = await env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request(base + "/workflow-installations/" + encodeURIComponent(scope.installationId), { headers }), env.PLATFORM_SECRET));
+    const installed = await traced(env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request(base + "/workflow-installations/" + encodeURIComponent(scope.installationId), { headers }), env.PLATFORM_SECRET));
     if (!installed.ok) throw new Error("workflow_installation_revoked");
     const record = await readBoundedResponseJson<WorkflowInstallationGrant>(installed, 2 * 1024 * 1024);
     const instance = record.instance;
@@ -264,7 +265,7 @@ export async function resolveGroupWorkflowBinding(env: DurableWorkflowHostEnv, i
   if (!groupCapabilities.length || groupCapabilities.length !== declaration?.toolNames.length) throw new Error("workflow_group_capabilities_only");
   let generation: number | undefined;
   for (const capability of groupCapabilities) {
-    const response = await env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request(
+    const response = await traced(env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request(
       `http://spaces-worker/internal/spaces/${encodeURIComponent(input.spaceId)}/groups/${encodeURIComponent(input.trigger.threadId)}/extension-authority`,
       { method: "POST", headers: await workflowHeaders(env, input.tenantId, input.actorId),
         body: JSON.stringify({ installation_id: input.installationId, capability }) },

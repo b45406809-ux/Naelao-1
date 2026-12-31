@@ -19,6 +19,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
+import { traceClass } from "@naelao/tracing";
 
 interface FlagRow {
   flag_id: string;
@@ -219,3 +220,4 @@ export class FeatureFlagDO extends DurableObject {
     return Response.json({ error: "not_found" }, { status: 404 });
   }
 }
+traceClass(FeatureFlagDO);

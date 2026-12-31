@@ -1,5 +1,6 @@
 // D20.M2: the outbound event catalogue, subscription secrets and publishing.
 import type { WebhookQueue } from "./index.js";
+import { withTraceId } from "./trace.js";
 
 export const EVENT_SCHEMA = "naelao.event.v1";
 
@@ -54,8 +55,8 @@ export async function publishEvent(db: D1Database, queue: WebhookQueue, input: P
       `INSERT INTO webhook_deliveries (id, subscription_id, event_type, payload_json, status, attempt_count, next_attempt_at, created_at)
        VALUES (?, ?, ?, ?, 'pending', 0, ?, ?)`,
     ).bind(deliveryId, subscription.id, input.type, body, now, now).run();
-    await queue.send({ type: "webhook_delivery", delivery_id: deliveryId, subscription_id: subscription.id,
-      tenant_id: input.tenantId, event_type: input.type, payload: body, attempt: 1 });
+    await queue.send(withTraceId({ type: "webhook_delivery", delivery_id: deliveryId, subscription_id: subscription.id,
+      tenant_id: input.tenantId, event_type: input.type, payload: body, attempt: 1 }));
     queued++;
   }
   return queued;

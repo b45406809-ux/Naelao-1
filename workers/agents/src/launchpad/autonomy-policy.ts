@@ -1,6 +1,7 @@
 /** Translate the three ordered autonomy choices used by Launchpad onboarding into the
  * authoritative Space Assistant policy. Templates can phrase each choice for their domain, but
  * keep the order stable: ask first, routine work, then autonomous within enforced limits. */
+import { traced } from "@naelao/tracing";
 export function onboardingAutonomyPolicy(
   options: readonly string[] | undefined,
   answer: unknown
@@ -26,7 +27,7 @@ export async function applyOnboardingAutonomyPolicy(input: {
   const policy = onboardingAutonomyPolicy(input.options, input.answer);
   if (!policy) return { configured: false, applied: true };
   try {
-    const response = await input.fetch(new Request(input.policyUrl, {
+    const response = await traced(input).fetch(new Request(input.policyUrl, {
       method: "PATCH",
       headers: { ...input.headers, "content-type": "application/json" },
       body: JSON.stringify(policy),

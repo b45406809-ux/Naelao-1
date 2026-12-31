@@ -1,5 +1,6 @@
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import type { OwnerVoiceTicket } from "./voice-ticket.js";
+import { traced } from "@naelao/tracing";
 
 const MAX_TURN_CHARS = 2_000;
 
@@ -12,7 +13,7 @@ export async function dispatchOwnerVoiceTurn(
   if (!goal) throw new Error("voice_transcript_empty");
   if (input.signal?.aborted) throw new Error("voice_turn_cancelled");
   const url = `http://agents-worker/spaces/${encodeURIComponent(ticket.spaceId)}/sessions/${encodeURIComponent(ticket.sessionId)}/agent/run`;
-  const response = await input.agentsWorker.fetch(await signInternalRequest(new Request(url, {
+  const response = await traced(input.agentsWorker).fetch(await signInternalRequest(new Request(url, {
     method: "POST",
     headers: {
       "content-type": "application/json",

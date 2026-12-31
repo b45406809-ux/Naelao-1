@@ -1,5 +1,6 @@
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import type { Env } from "./index.js";
+import { traced } from "@naelao/tracing";
 export async function eraseAssistantCommunications(
   env: Env,
   tenantId: string,
@@ -17,7 +18,7 @@ export async function eraseAssistantCommunications(
       throw new Error("Assistant communication erasure requires Agents Worker");
     return;
   }
-  const response = await env.AGENTS_WORKER.fetch(
+  const response = await traced(env.AGENTS_WORKER).fetch(
     await signInternalRequest(new Request("http://agents/internal/assistant-communications/erase", {
       method: "POST",
       headers: {

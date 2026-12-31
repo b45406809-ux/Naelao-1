@@ -1,5 +1,6 @@
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import type { Env } from "./index.js";
+import { traced } from "@naelao/tracing";
 /** Purge encrypted profiles before removing the metadata needed to find their Durable Objects. */
 export async function eraseWebsiteConnections(
   env: Env,
@@ -43,7 +44,7 @@ export async function eraseWebsiteConnections(
       )
         .bind(row.id)
         .run();
-      const response = await env.BROWSER_WORKER.fetch(
+      const response = await traced(env.BROWSER_WORKER).fetch(
         await signInternalRequest(new Request("http://browser/v1/website-profile/revoke", {
           method: "POST",
           headers: {

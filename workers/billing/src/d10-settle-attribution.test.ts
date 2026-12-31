@@ -16,7 +16,7 @@ function harness() {
     migration("0336_billing_shadow_decisions.sql"),
     "CREATE TABLE orgs(id TEXT PRIMARY KEY)",
     "CREATE TABLE spaces(id TEXT PRIMARY KEY)",
-    `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL,
+    `CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL,
       recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE,schema_version INTEGER NOT NULL,unit TEXT NOT NULL,rate_card_version TEXT,cost_credits INTEGER,
       project_id TEXT,run_id TEXT,provider TEXT,model_id TEXT,payer_kind TEXT,decision TEXT,charge_micros INTEGER,provider_cost_micros INTEGER,price_status TEXT,payer_id TEXT,originator_user_id TEXT)`,
     `CREATE TABLE decision_call_reservations(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT NOT NULL,project_id TEXT,run_id TEXT NOT NULL,

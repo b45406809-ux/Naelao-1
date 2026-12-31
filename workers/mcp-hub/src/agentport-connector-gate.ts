@@ -1,4 +1,5 @@
 import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
+import { traced } from "../../../packages/tracing/src/index.js";
 
 export type AgentPortConnectorGateEnv = {
   PLATFORM_SECRET: string;
@@ -129,7 +130,7 @@ export async function authorizeUserPortConnectorTool(input: {
     input.runId || crypto.randomUUID(), selected.action, requestHash]));
   let response: Response;
   try {
-    response = await env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request(
+    response = await traced(env.AGENTPORT_WORKER).fetch(await upgradeInternalRequest(new Request(
       `https://agentport.internal/internal/agentport/accounts/${encodeURIComponent(binding.account_id)}/actions/authorize`,
       { method: "POST", headers: { "content-type": "application/json", "x-agentport-tenant-id": input.tenantId,
         "x-agentport-actor-role": "client_system", "x-agentport-actor-id": input.tenantId,

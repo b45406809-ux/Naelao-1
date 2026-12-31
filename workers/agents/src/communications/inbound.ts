@@ -16,6 +16,7 @@ import { dispatchCommunicationCommand } from "./routes.js";
 import { botReplyAllowed, classifyAutoReply, looksLikeMachineLoop } from "../../../email/src/loop-guard.js";
 import { CLOUDFLARE_AUTHSERV_ID, parseAuthenticationResults, senderVerified } from "../../../email/src/auth-results.js";
 import { stripQuotedText } from "../../../email/src/quote-strip.js";
+import { tracedQueue } from "@naelao/tracing";
 /** Returns false without consuming the stream when the address belongs to the legacy reply path. */
 /** Whether Naelao ever issued this address: a bot's, an alias, an older agent address or a reply address. Any
  *  status counts, so a disabled bot's or an expired reply's mail is never passed on to the domain's owner. */
@@ -319,7 +320,7 @@ export async function receiveAssistantEmail(
   // Approved owner commands already start their own run. Ordinary inbound email uses the same
   // durable wake queue as messaging channels and is scoped to the Space or project assistant.
   if (!commandDispatched && mayWake && env.CHANNEL_SESSIONS) {
-    await env.CHANNEL_SESSIONS.send({
+    await tracedQueue(env.CHANNEL_SESSIONS).send({
       type: "inbound_channel",
       channel_type: "email",
       space_id: identity.space_id,

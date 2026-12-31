@@ -2,12 +2,13 @@
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import { workspacePrefix } from "../types.js";
+import { traced } from "@naelao/tracing";
 
 async function call(ctx: PrebuiltOpContext, path: string, args: Record<string, unknown> = {}): Promise<unknown> {
   if (!ctx.env.taskId) throw new Error(`attachment ${path.endsWith("/list") ? "list" : "read"} requires an active task run`);
   if (!ctx.env.agentsWorker) throw new Error("attachment tool unavailable: Agents Worker binding not configured");
   const endpoint = path.startsWith("/") ? path : `/internal/attachments/${path}`;
-  const response = await ctx.env.agentsWorker.fetch(await signInternalRequest(new Request(`http://agents-worker${endpoint}`, {
+  const response = await traced(ctx.env.agentsWorker).fetch(await signInternalRequest(new Request(`http://agents-worker${endpoint}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",

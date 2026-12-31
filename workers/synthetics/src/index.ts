@@ -1,4 +1,5 @@
 // G-BE04: Synthetic Monitoring Worker — CF Cron triggered health checks
+import { traced, traceHandlers } from "../../../packages/tracing/src/index.js";
 interface Env {
   ENVIRONMENT: string;
   PLATFORM_SECRET: string;
@@ -33,7 +34,7 @@ export async function runSyntheticCycle(
 ): Promise<SyntheticResult[]> {
   const checks = buildSyntheticChecks(env.PLATFORM_API_URL, env.SHELL_URL);
   const router = env.ROUTER;
-  const viaRouter: typeof fetch = router ? (input, init) => router.fetch(input, init) : fetcher;
+  const viaRouter: typeof fetch = router ? (input, init) => traced(router).fetch(input, init) : fetcher;
   const results = await Promise.all(checks.map(({ name, url }) =>
     runCheckWithFetch(url, name, name === "shell_page" ? fetcher : viaRouter)));
   await env.PLATFORM_DB.prepare(
@@ -108,7 +109,7 @@ export function buildSyntheticChecks(apiBase: string, shellBase?: string): Array
   ];
 }
 
-export default {
+export default traceHandlers({
   async fetch(_request: Request, env: Env): Promise<Response> {
     if (!env.PLATFORM_SECRET) throw new Error("Missing required secret: PLATFORM_SECRET");
     return new Response(JSON.stringify({ ok: true, service: "synthetics" }), {
@@ -120,4 +121,4 @@ export default {
     if (!env.PLATFORM_SECRET) throw new Error("Missing required secret: PLATFORM_SECRET");
     ctx.waitUntil(runSyntheticCycle(env));
   },
-} satisfies ExportedHandler<Env>;
+}) satisfies ExportedHandler<Env>;

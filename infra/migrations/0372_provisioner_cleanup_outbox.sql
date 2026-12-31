@@ -14,3 +14,6 @@ CREATE TABLE IF NOT EXISTS provisioner_cleanup_outbox (
 
 CREATE INDEX IF NOT EXISTS idx_provisioner_cleanup_outbox_due
   ON provisioner_cleanup_outbox (next_attempt_at);
+
+-- D19.8.4 (spec D19.M1.1): the trace of the request that produced a usage row. NULL on older rows.
+ALTER TABLE usage_events ADD COLUMN trace_id TEXT;

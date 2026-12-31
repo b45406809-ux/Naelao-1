@@ -1,5 +1,5 @@
 {
-  "workers/admin/src/index.ts": 4,
+  "workers/admin/src/index.ts": 3,
   "workers/agentport/src/core/routes.ts": 4,
   "workers/agentport/src/index.ts": 13,
   "workers/agentport/src/notifications.ts": 3,

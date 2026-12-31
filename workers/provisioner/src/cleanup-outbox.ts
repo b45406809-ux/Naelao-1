@@ -4,7 +4,7 @@
  */
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 // A relative path: this worker has no @naelao/tracing link in its node_modules.
-import { generateTraceId, withTrace } from "../../../packages/tracing/src/index.js";
+import { traced } from "../../../packages/tracing/src/index.js";
 import type { Env } from "./index.js";
 import { claimProvisionLease, releaseProvisionLease } from "./provisioning-lease.js";
 
@@ -27,7 +27,7 @@ const BATCH_SIZE = 25;
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 500);
 
 async function spacesRequest(env: Env, tenantId: string, method: string, path: string): Promise<Response> {
-  return withTrace(env.SPACES_WORKER, { traceId: generateTraceId() }).fetch(
+  return traced(env.SPACES_WORKER).fetch(
     await signInternalRequest(new Request(`http://spaces-worker${path}`, {
       method,
       headers: {

@@ -1,4 +1,5 @@
 import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
+import { traced } from "../../../packages/tracing/src/index.js";
 
 export const AGENT37_AGENTPORT_CAPABILITIES = [
   "agent37.computer.start",
@@ -34,7 +35,7 @@ function validId(value: string): boolean { return /^[A-Za-z0-9][A-Za-z0-9._:-]{0
 
 async function agentPort(env: Agent37AgentPortEnv, tenantId: string, path: string, method = "GET", body?: unknown, allowNotFound = false) {
   if (!env.AGENTPORT_WORKER) throw new Error("agentport_worker_unavailable");
-  const response = await env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request(`https://agentport.internal/internal/agentport${path}`, {
+  const response = await traced(env.AGENTPORT_WORKER).fetch(await upgradeInternalRequest(new Request(`https://agentport.internal/internal/agentport${path}`, {
     method,
     headers: {
       "content-type": "application/json",

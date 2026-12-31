@@ -28,6 +28,7 @@ import {
   resolvePhoneCredentials,
   xml,
 } from "./phone-provider.js";
+import { traced } from "@naelao/tracing";
 const response = (body: string, status = 200) =>
   new Response(
     `<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`,
@@ -417,7 +418,7 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
           if (!quota.meta.changes) return reject();
           let settingsRevision: number | null;
           try {
-            const pinned = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
+            const pinned = await traced(c.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
               method: "POST",
               headers: {
                 "content-type": "application/json",
@@ -458,7 +459,7 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
         const callbackToken = c.req.header("i-twilio-idempotency-token") ?? form.get("SequenceNumber") ?? `${digits}:${speech}`;
         const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(callbackToken));
         const eventHash = Array.from(new Uint8Array(digest).slice(0, 12), byte => byte.toString(16).padStart(2, "0")).join("");
-        const dispatched = await c.env.AGENTS_WORKER.fetch(
+        const dispatched = await traced(c.env.AGENTS_WORKER).fetch(
           await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
             method: "POST",
             headers: {
@@ -587,7 +588,7 @@ export function registerPhoneWebhooks(app: Hono<{ Bindings: AgentsEnv }>) {
           .run();
       }
       if (binding.purpose === "extension") {
-        const dispatched = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
+        const dispatched = await traced(c.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
           method: "POST", headers: {
             "content-type": "application/json", "x-naelao-tenant-id": identity.tenant_id,
             "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenant_id),

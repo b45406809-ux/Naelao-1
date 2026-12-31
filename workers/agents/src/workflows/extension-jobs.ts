@@ -3,6 +3,7 @@ import { finalizeWorkflowBudget, reserveWorkflowBudget } from "./report-infra-us
 import { readWorkflowGrant, resolveApprovedJobsGrant, resolveExtensionResourceBudget, startDurableWorkflow, workflowHash, workflowRunStub,
   type DurableWorkflowHostEnv, type WorkflowInstallationGrant } from "./workflow-host.js";
 import type { WorkflowJournalRecord } from "./workflow-state.js";
+import { tracedQueue } from "@naelao/tracing";
 
 export interface ExtensionJobQueueMessage { kind: "extension_job"; tenantId: string; spaceId: string; jobId: string; request_id?: string }
 export interface ExtensionJobScope extends Pick<DurableWorkflowIdentity, "tenantId" | "spaceId" | "projectId" | "installationId" | "actorId" | "agentId" | "runId" | "definitionId" | "workflowClass"> {}
@@ -61,7 +62,7 @@ async function readJob(db: D1Database, jobId: string, tenantId: string, spaceId:
 }
 
 async function queueJob(queue: NonNullable<ExtensionJobEnvironment["AGENT_TICKS"]>, row: Pick<JobRow, "tenant_id" | "space_id" | "job_id">): Promise<void> {
-  await queue.send({ kind: "extension_job", tenantId: row.tenant_id, spaceId: row.space_id, jobId: row.job_id, request_id: crypto.randomUUID() });
+  await tracedQueue(queue).send({ kind: "extension_job", tenantId: row.tenant_id, spaceId: row.space_id, jobId: row.job_id, request_id: crypto.randomUUID() });
 }
 
 export async function enqueueExtensionJob(env: ExtensionJobEnvironment, input: {

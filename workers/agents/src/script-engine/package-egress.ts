@@ -1,4 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { traceClass } from "@naelao/tracing";
 
 /** Package hosts reachable from the Tier-6 tool container. Keep this list exact:
  * redirects are returned to the container and must match another intercepted host. */
@@ -32,3 +33,4 @@ export class PackageEgress extends WorkerEntrypoint {
     return fetch(request, { redirect: "manual" });
   }
 }
+traceClass(PackageEgress);

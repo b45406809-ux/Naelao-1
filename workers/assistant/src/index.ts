@@ -2,6 +2,7 @@
 import { Hono } from "hono";
 import { DEFAULT_WORKING_MODEL } from "@naelao/billing-core";
 import { errorResponse, requestId, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError } from "@naelao/http";
+import { traceHandlers } from "../../../packages/tracing/src/index.js";
 
 const MAX_CHAT_REQUEST_BYTES = 64 * 1024;
 const MAX_CHAT_MESSAGE_BYTES = 16 * 1024;
@@ -255,4 +256,4 @@ async function callLlm(
 
 app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));
 
-export default { fetch: app.fetch } satisfies ExportedHandler<Env>;
+export default traceHandlers({ fetch: app.fetch }) satisfies ExportedHandler<Env>;

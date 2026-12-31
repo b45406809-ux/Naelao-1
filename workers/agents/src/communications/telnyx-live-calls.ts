@@ -19,6 +19,7 @@ import {
   markTelnyxExtensionStreamIndeterminate,
   type ExtensionStreamSessionPin,
 } from "./telnyx-extension-stream-session.js";
+import { traced } from "@naelao/tracing";
 
 const internalCallSid = async (bindingId: string, callControlId: string) => {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${bindingId}:${callControlId}`)));
@@ -191,7 +192,7 @@ async function callExtension(env: AgentsEnv, binding: AssistantPhoneBinding, ide
   caller: string, callControlId: string, type: "call.received" | "call.digits", providerEventId: string, payload: Record<string, unknown>,
   pin: { installationId: string; handlerSha256: string; settingsRevision: number | null }) {
   if (!env.AGENTS_WORKER) throw new Error("phone_extension_dispatch_unavailable");
-  const response = await env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
+  const response = await traced(env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenant_id,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, identity.tenant_id) },
@@ -210,7 +211,7 @@ async function callExtension(env: AgentsEnv, binding: AssistantPhoneBinding, ide
 async function pinExtensionCall(env: AgentsEnv, binding: AssistantPhoneBinding, identity: CommunicationIdentity,
   installationId: string, handlerSha256: string): Promise<number | null> {
   if (!env.AGENTS_WORKER) throw new Error("phone_extension_dispatch_unavailable");
-  const response = await env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
+  const response = await traced(env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenant_id,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, identity.tenant_id) },

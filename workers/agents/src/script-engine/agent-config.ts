@@ -14,6 +14,7 @@ import { validateStepPipeline } from "./step-pipeline.js";
 import type { UniversalAgentManifest } from "@naelao/agent-sdk";
 import { putTextCas, readTextWithHash } from "./r2-cas.js";
 import type { LockGateway } from "./types.js";
+import { traced } from "@naelao/tracing";
 
 export type { UniversalAgentManifest } from "@naelao/agent-sdk";
 
@@ -39,7 +40,7 @@ export function createAgentConfigLockGateway(
 ): LockGateway {
   const stub = namespace.get(namespace.idFromName(`agent-config-lock:${spaceId}`));
   const call = async <T>(path: string, body?: unknown): Promise<T> => {
-    const response = await stub.fetch(new Request(`http://agent-config-lock${path}`, {
+    const response = await traced(stub).fetch(new Request(`http://agent-config-lock${path}`, {
       method: body === undefined ? "GET" : "POST",
       ...(body === undefined ? {} : {
         headers: { "content-type": "application/json" },
@@ -76,7 +77,7 @@ export function createRemoteAgentConfigLockGateway(
   const call = async <T>(path: string, body?: unknown): Promise<T> => {
     const target = new URL(`http://agents-worker/internal/agent-config-lock${path}`);
     if (body === undefined) target.searchParams.set("space_id", spaceId);
-    const response = await fetcher.fetch(new Request(target, {
+    const response = await traced(fetcher).fetch(new Request(target, {
       method: body === undefined ? "GET" : "POST",
       headers: { ...Object.fromEntries(new Headers(headers).entries()), ...(body === undefined ? {} : { "content-type": "application/json" }) },
       ...(body === undefined ? {} : { body: JSON.stringify({ space_id: spaceId, ...body as Record<string, unknown> }) }),
