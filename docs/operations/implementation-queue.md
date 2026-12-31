@@ -63,6 +63,11 @@ sender, recipient, ids, date and labels. 20 searches: 20/20 in 172 s (85,766 tok
 first stopped to ask before clicking (seen before this change). Still open: commands that call apps ask for approval
 (2 to 6 per run).
 
+**Approvals, 2026-12-31 (69df38c, staging).** Listing connected apps and actions no longer asks (`UNASKED_READS`,
+held shell). 20 searches: 20/20, 173 s, 86,863 tokens, 1 approval (was 2 to 6). Sending an email still asks. Left: a
+loop with `$( )` inside quotes cannot be read by the word scan, so it asks; the held shell would still refuse anything
+but reads, so letting it run is possible but loosens a safety rule. Not changed. Wave 6's cut-off reply fix went in too.
+
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 **Canvas refresh, 2026-12-31** (owner: canvas tabs only updated after a page reload). Every `useLoad` under a canvas
