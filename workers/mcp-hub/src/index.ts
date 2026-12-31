@@ -995,6 +995,8 @@ app.post("/v1/spaces/:spaceId/mcp-servers/:serverId/tools/call", async (c) => {
     }
     const providerResult = await composioToolCall(server.provider_connection_id, body.tool_name, body.input, keyRes.apiKey);
     if (providerResult.error) {
+      // Only Composio's status or our own fixed words: the body can quote the person's data.
+      console.error({ event: "connector_call_failed", provider: "composio", reason: providerResult.code ?? (/^Composio (returned an invalid|reported)/.exec(providerResult.error)?.[0] ?? "provider_error") });
       return c.json({ error_code: "upstream_error", message: providerResult.error }, 502);
     }
     return c.json({ result: providerResult.result });

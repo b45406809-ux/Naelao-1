@@ -1,3 +1,10 @@
+**Token use, 2026-12-31 (app action lists).** In the user's Gmail run the bot's steps grew from 10k to 22k tokens
+each. Cause found in code and measured on the public Gmail catalogue: `mcp.list_tools` returned the provider's raw
+entries (75,000 characters, about 25,000 tokens, past the 1,500-token result limit) under display titles instead of
+the names a call needs. A catalogue app now answers with names only (about 200 tokens) or, with a search, the best
+matches' parameters (about 500). A server's own tool list is unchanged. Unit tests pass; the staging run on a Gmail
+task and the table task is still to do.
+
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 **Canvas refresh, 2026-12-31** (owner: canvas tabs only updated after a page reload). Every `useLoad` under a canvas

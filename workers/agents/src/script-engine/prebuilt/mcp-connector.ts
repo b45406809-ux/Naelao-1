@@ -21,11 +21,13 @@
  * ledger a user's external sales; connector operations remain subject to scope and approval policy.
  */
 
+import { isReadOnlyAppCall } from "../app-reads.js";
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { getConnector } from "../../connectors/catalogue.js";
 import { botAppDecision, botAppRefusal, connectorActionKind, isAppOfferedToBot } from "../../connectors/bot-app-grants.js";
 import { mintInternalToken, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
-import { rankToolsByMeaning, type ListedTool } from "../tool-ranking.js";
+import { rankToolsByMeaning } from "../tool-ranking.js";
+import { appTool, showListing, SHOW_ALL_UP_TO, type AppTool } from "./mcp-tool-listing.js";
 import { traced } from "@naelao/tracing";
 
 interface HubServer {
@@ -172,9 +174,6 @@ export async function resolveServer(ctx: PrebuiltOpContext, ref: string): Promis
   throw new Error(`mcp-connector: no registered server named '${ref}'`);
 }
 
-/** The hub's progressive-disclosure threshold (workers/mcp-hub/src/tool-search.ts). */
-const SHOW_ALL_UP_TO = 30;
-
 async function resolveConnectorAlias(ctx: PrebuiltOpContext, ref: string): Promise<HubAlias | null> {
   const listed = (await hubFetch(ctx, "/connector-aliases", { method: "GET" })) as { data?: HubAlias[] };
   return listed.data?.find((entry) => entry.alias === ref) ?? null;
@@ -240,14 +239,16 @@ Verify the result after an external write. If a request times out or returns an 
       const path = `/mcp-servers/${server.id}/tools`;
       const embed = ctx.env.embedTexts;
       if (search && embed) {
-        const full = (await hubFetch(ctx, path, { method: "GET" })) as { tools?: ListedTool[] };
-        // Small catalogues are shown whole, as the hub does.
-        if (!full.tools || full.tools.length <= SHOW_ALL_UP_TO) return full;
+        const full = (await hubFetch(ctx, path, { method: "GET" })) as { tools?: unknown[] };
+        const tools = (full.tools ?? []).map(appTool).filter((tool): tool is AppTool => !!tool);
+        // A server's small list is shown whole, as the hub does; a provider's is too long to, however few its actions.
+        if (tools.length <= SHOW_ALL_UP_TO && !tools.some((tool) => tool.source["slug"] !== undefined)) return full;
         try {
-          return await rankToolsByMeaning(full.tools, search, embed);
-        } catch { /* word matching in the hub still answers */ }
+          const best = await rankToolsByMeaning<AppTool>(tools, search, embed);
+          return showListing(full, search, [...best.tools, ...best.other_names.map((name) => tools.find((tool) => tool.name === name)!)]);
+        } catch { /* word matching still answers */ }
       }
-      return await hubFetch(ctx, `${path}${search ? `?q=${encodeURIComponent(search)}` : ""}`, { method: "GET" });
+      return showListing(await hubFetch(ctx, `${path}${search ? `?q=${encodeURIComponent(search)}` : ""}`, { method: "GET" }), search);
     },
 
     async call(args, ctx) {
@@ -260,7 +261,10 @@ Verify the result after an external write. If a request times out or returns an 
       // Per-bot app permissions (Connected apps → Who can touch what). The hub re-checks live;
       // refusing here gives the model the reason without a provider round trip.
       const visible = isAppOfferedToBot(ctx.env, server.name);
-      const decision = botAppDecision(ctx.env, server.name, tool);
+      // Catalogue apps state each tool's kind. A Composio tool is a read only by the app's own marking.
+      let kind = connectorActionKind(server.name, tool);
+      if (kind === "write" && botAppDecision(ctx.env, server.name, tool) !== "allow" && await isReadOnlyAppCall(ctx.env, args)) kind = "read";
+      const decision = botAppDecision(ctx.env, server.name, tool, kind);
       if (!visible || decision === "deny") throw await reportBlockedAction(ctx, botAppRefusal(server.name, decision, tool, visible), server.name, tool);
       // asks_first: only a call the loop's approval flow approved (exact input, one use) may say so.
       const approved = decision === "approval"
@@ -274,7 +278,7 @@ Verify the result after an external write. If a request times out or returns an 
         method: "POST",
         body: { tool_name: tool, input: params },
       }, ref, {
-        "x-naelao-connector-action-kind": connectorActionKind(server.name, tool),
+        "x-naelao-connector-action-kind": kind,
         ...(approved ? { "x-naelao-app-grant-approved": "1" } : {}),
       });
     },

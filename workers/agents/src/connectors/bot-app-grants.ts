@@ -43,8 +43,9 @@ export function isAppOfferedToBot(env: BotAppGrantScope, appKey: string): boolea
 }
 
 /** The run-start view of what this bot may do with one tool of one app. */
-export function botAppDecision(env: BotAppGrantScope, appKey: string, toolName: string): BotAppGrantDecision {
-  return decideBotAppAction(levelsFor(env, appKey), connectorActionKind(appKey, toolName));
+export function botAppDecision(env: BotAppGrantScope, appKey: string, toolName: string,
+  kind: ConnectorActionKind = connectorActionKind(appKey, toolName)): BotAppGrantDecision {
+  return decideBotAppAction(levelsFor(env, appKey), kind);
 }
 
 /** Whether any loaded grant could require approval — lets the loop skip name resolution otherwise. */

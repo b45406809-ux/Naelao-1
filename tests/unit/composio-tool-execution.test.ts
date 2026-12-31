@@ -133,13 +133,15 @@ describe("composio tool execution — real v3 API shape", () => {
     const body = (await res.json()) as { result: unknown };
     expect(body.result).toEqual({ id: 42 });
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.url).toBe("https://backend.composio.dev/api/v3/tools/execute/GITHUB_CREATE_ISSUE");
-    expect(calls[0]!.method).toBe("POST");
-    expect(calls[0]!.headers["x-api-key"]).toBe(PLATFORM_COMPOSIO_KEY);
+    // The connection is looked up first, then the tool is sent once.
+    const sent = calls.filter((call) => call.url.includes("/tools/execute/"));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe("https://backend.composio.dev/api/v3/tools/execute/GITHUB_CREATE_ISSUE");
+    expect(sent[0]!.method).toBe("POST");
+    expect(sent[0]!.headers["x-api-key"]).toBe(PLATFORM_COMPOSIO_KEY);
     // The v3 body shape — connected_account_id (not connectedAccountId) and the tool's params
     // under "arguments" (not "input"), per Composio's real OpenAPI schema.
-    expect(calls[0]!.body).toEqual({ connected_account_id: "ca_abc123", arguments: { repo: "x", title: "y" } });
+    expect(sent[0]!.body).toEqual({ connected_account_id: "ca_abc123", arguments: { repo: "x", title: "y" } });
   });
 
   it("treats successful:false as a failure even though the HTTP status was 200", async () => {
