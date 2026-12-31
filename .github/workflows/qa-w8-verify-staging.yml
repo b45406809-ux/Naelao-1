@@ -1,0 +1,33 @@
+name: QA W8 schema snapshot (staging, read only, one-off)
+
+on:
+  push:
+    branches: [claude/project-thread-dk9mt9]
+    paths: [.github/workflows/qa-w8-verify-staging.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Dump the staging D1 schema and applied migration names (no table data)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --config workers/agents/wrangler.toml --env staging --remote --json \
+            --command "SELECT type,name,tbl_name,sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE '\_cf%' ESCAPE '\' AND name NOT LIKE 'sqlite_%' ORDER BY type,name" > schema.json
+          gzip -9 -c schema.json > schema.json.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staging-schema
+          path: schema.json.gz
+          retention-days: 1
