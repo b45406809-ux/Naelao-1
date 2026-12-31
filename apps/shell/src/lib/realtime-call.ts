@@ -3,6 +3,8 @@
 import type { VoiceStatus } from "agents/voice/client";
 
 const RATE = 24_000;
+/** Failures of the live voice itself. Anything else (credits, access, settings) would stop a basic call too. */
+const NO_LIVE_VOICE = /^(voice_provider_refused|voice_key_unavailable|voice_language_unsupported|voice_call_failed|provider_lost)/;
 /** How long the server keeps a dropped call open. */
 const RETURN_MS = 30_000;
 
@@ -84,6 +86,8 @@ export class RealtimeCallClient {
   private timer: number | undefined;
   private ended = false;
   private droppedAt?: number;
+  private live = false;
+  private refusals = 0;
   private status: VoiceStatus = "idle";
 
   constructor(private options: {
@@ -91,6 +95,8 @@ export class RealtimeCallClient {
     onStatus(status: VoiceStatus): void;
     onLine(role: "user" | "assistant", text: string): void;
     onError(): void;
+    /** Live voice cannot be used: the caller of this class starts an ordinary call instead. */
+    onUnavailable(): void;
   }) {}
 
   async start(): Promise<void> {
@@ -121,6 +127,7 @@ export class RealtimeCallClient {
   private lost(): void {
     this.socket = null;
     if (this.ended) return;
+    if (!this.live && (this.refusals += 1) >= 2) return this.giveUp();
     this.droppedAt ??= Date.now();
     this.tracker?.interrupt();
     this.show("idle");
@@ -131,11 +138,19 @@ export class RealtimeCallClient {
   private receive(raw: string): void {
     let event: { type?: string; data?: string; item_id?: string; role?: "user" | "assistant"; text?: string; reason?: string };
     try { event = JSON.parse(raw); } catch { return; }
-    if (event.type === "ready") { delete this.droppedAt; this.show("listening"); }
+    if (event.type === "ready") { this.live = true; delete this.droppedAt; this.show("listening"); }
     else if (event.type === "audio" && event.data && event.item_id) this.play(event.item_id, event.data);
     else if (event.type === "spoken" && event.item_id) this.tracker?.complete(event.item_id);
     else if (event.type === "clear") { this.tracker?.interrupt(); this.show("listening"); }
     else if (event.type === "line" && event.role && event.text) this.options.onLine(event.role, event.text);
+    else if (event.type === "ended" && NO_LIVE_VOICE.test(event.reason ?? "")) {
+      // One more try for a call that never connected; a call that was lost has already had its retry.
+      if (this.live || (this.refusals += 1) >= 2) return this.giveUp();
+      const socket = this.socket;
+      this.socket = null;
+      socket?.close(1000);
+      void this.connect(true).catch(() => this.lost());
+    }
     else if (event.type === "ended") {
       this.ended = true;
       if (!["done", "hangup", "silence", "time_limit"].includes(event.reason ?? "")) this.options.onError();
@@ -166,6 +181,13 @@ export class RealtimeCallClient {
     this.send({ type: "end" });
     this.ended = true;
     this.release();
+  }
+
+  private giveUp(): void {
+    this.tracker?.interrupt();
+    this.ended = true;
+    this.release();
+    this.options.onUnavailable();
   }
 
   private fail(): void {

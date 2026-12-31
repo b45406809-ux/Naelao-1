@@ -70,6 +70,8 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
     if (auditModeEnabled(this.env as { AUDIT_SPEND_ENABLED?: string })) throw new Error("voice_realtime_unavailable_in_audit_mode");
     const preferences = await this.preferences(ticket);
     if (!preferences) throw new Error("voice_disabled_or_unavailable");
+    // No speech-to-speech model is known to handle Shona: the app falls back to speech to text.
+    if (/^sn(-|$)/i.test(preferences.language)) throw new Error("voice_language_unsupported");
     const callId = ticket.nonce;
     const admission = createVoiceAudioAdmission({
       tenantId: ticket.tenantId, spaceId: ticket.spaceId, callId, secret: this.env.PLATFORM_SECRET, billingWorker: this.env.BILLING_WORKER,

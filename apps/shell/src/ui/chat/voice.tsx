@@ -60,14 +60,29 @@ export function useVoiceCall({ spaceId, session, projectId, sessionId }: { space
   const [status, setStatus] = React.useState<VoiceStatus>("idle");
   const [lines, setLines] = React.useState<Array<{ role: string; text: string }>>([]);
   const [error, setError] = React.useState("");
+  const [notice, setNotice] = React.useState("");
   const [on, setOn] = React.useState(false);
   const drop = React.useCallback(() => { clientRef.current?.endCall(); clientRef.current?.disconnect(); clientRef.current = null; realtimeRef.current?.end(); realtimeRef.current = null; }, []);
   React.useEffect(() => drop, [drop]);
   const start = async () => {
     if (!sessionId || clientRef.current || realtimeRef.current) return;
-    setOn(true); setError(""); setLines([]);
+    setOn(true); setError(""); setNotice(""); setLines([]);
     try {
       const ticket = await requestOwnerVoiceTicket(spaceId, sessionId, session, projectId);
+      const failed = (cause: unknown) => {
+        drop(); setStatus("idle");
+        setError(cause instanceof ApiError && cause.status === 403 ? t("voice.ownerOnly") : userFacingErrorMessage(cause, undefined, t("voice.callFailed")));
+      };
+      // Speech to text, the usual planner, then text to speech.
+      const basic = async (use: typeof ticket) => {
+        const client = new VoiceClient({ agent: use.agent, name: use.name, host: getAgentVoiceHost(), query: { ticket: use.ticket }, maxTranscriptMessages: 24 });
+        client.addEventListener("statuschange", setStatus);
+        client.addEventListener("transcriptchange", (messages) => setLines(messages.slice(-4).map(({ role, text }) => ({ role, text }))));
+        client.addEventListener("error", (message) => { if (message) setError(message); });
+        clientRef.current = client;
+        client.connect();
+        await client.startCall();
+      };
       if (ticket.mode === "realtime") {
         const realtime = new RealtimeCallClient({
           url: async (again) => {
@@ -77,23 +92,25 @@ export function useVoiceCall({ spaceId, session, projectId, sessionId }: { space
           onStatus: setStatus,
           onLine: (role, text) => setLines((current) => [...current, { role, text }].slice(-4)),
           onError: () => setError(t("voice.callFailed")),
+          onUnavailable: () => {
+            if (realtimeRef.current !== realtime) return;
+            setNotice(t("voice.basicCall"));
+            setStatus("idle");
+            void requestOwnerVoiceTicket(spaceId, sessionId, session, projectId)
+              .then(async (next) => { if (realtimeRef.current !== realtime) return; realtimeRef.current = null; await basic(next); })
+              .catch(failed);
+          },
         });
         realtimeRef.current = realtime;
         await realtime.start();
         return;
       }
-      const client = new VoiceClient({ agent: ticket.agent, name: ticket.name, host: getAgentVoiceHost(), query: { ticket: ticket.ticket }, maxTranscriptMessages: 24 });
-      client.addEventListener("statuschange", setStatus);
-      client.addEventListener("transcriptchange", (messages) => setLines(messages.slice(-4).map(({ role, text }) => ({ role, text }))));
-      client.addEventListener("error", (message) => { if (message) setError(message); });
-      clientRef.current = client;
-      client.connect();
-      await client.startCall();
+      await basic(ticket);
     } catch (cause) {
       drop(); setStatus("idle");
       setError(cause instanceof ApiError && cause.status === 403 ? t("voice.ownerOnly") : userFacingErrorMessage(cause, undefined, t("voice.callFailed")));
     }
   };
   const typed = React.useCallback((text: string) => realtimeRef.current?.typed(text), []);
-  return { on, status, lines, error, typed, start: () => void start(), end: () => { drop(); setStatus("idle"); setOn(false); setError(""); } };
+  return { on, status, lines, error, notice, typed, start: () => void start(), end: () => { drop(); setStatus("idle"); setOn(false); setError(""); setNotice(""); } };
 }
