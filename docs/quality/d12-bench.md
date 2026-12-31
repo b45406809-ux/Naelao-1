@@ -84,3 +84,14 @@ Actions job (the key is an Actions secret). Rows: `evidence/w6-b8-2026-12-31.jso
 parts; 4 of 4 appeared in the joined inbox with the handler's reply. No model call, nothing left Naelao. The first
 try found that the inbox route refuses an installation id over 160 characters, which a longer extension id reaches
 (the check now uses a short one; not fixed in the product).
+
+## B8 through Naelao's own answering (2026-12-31)
+
+The earlier B8 scores (58.4%, 61.2%, and 59.3% on the marks) came from a prompt written in the harness, not from Naelao.
+They are not product scores. `PRODUCT=1` now answers with `GatewayReasoner.answerExternal`.
+
+- Sample of 10: 6 resolved; 3 replies stopped mid-sentence, because the output limit also had to hold the model's thinking.
+  Fixed: the limit leaves room for thinking, and a reply that still runs out goes to a person.
+- The 50 marked questions, after the fix: judge 88%, Claude's marks 80% (target 60%), none cut off, $0.016.
+  Rows: `d12-b8-product-check.md`. One reply promised to pass the request on; the prompt now forbids that (not re-run).
+- Not yet run: the full 500 the target is defined on (about $0.17), which waits for the owner.
