@@ -24,8 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           q() { npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --config workers/agents/wrangler.toml --env staging --remote --command "$1"; }
-          since="julianday('2026-12-31T08:50:00Z')"
-          spaces="SELECT DISTINCT space_id FROM usage_events WHERE event_type='platform_connector_key' AND julianday(recorded_at) > $since"
-          q "SELECT substr(space_id,1,8) AS space, event_type, COUNT(*) AS n, SUM(quantity) AS qty, MIN(recorded_at) AS first, MAX(recorded_at) AS last FROM usage_events WHERE julianday(recorded_at) > $since AND space_id IN ($spaces) GROUP BY space_id, event_type"
-          q "SELECT substr(run_id,1,12) AS run, step_index, kind, name, status, error_code, duration_ms, tokens_in, tokens_out, started_at FROM run_timeline_steps WHERE julianday(started_at) > $since AND space_id IN ($spaces) ORDER BY started_at LIMIT 120"
-          q "SELECT substr(run_id,1,12) AS run, substr(space_id,1,8) AS space, COUNT(*) AS steps, SUM(status='error') AS errors, MIN(started_at) AS first, MAX(started_at) AS last FROM run_timeline_steps WHERE julianday(started_at) > $since GROUP BY run_id LIMIT 30"
+          since="julianday('2026-12-31T08:45:00Z')"
+          q "SELECT substr(space_id,1,8) AS space, event_type, COUNT(*) AS n, SUM(quantity) AS qty, MIN(recorded_at) AS first, MAX(recorded_at) AS last FROM usage_events WHERE julianday(recorded_at) > $since GROUP BY space_id, event_type ORDER BY first LIMIT 60"
+          q "SELECT COUNT(*) AS timeline_rows, MAX(started_at) AS newest FROM run_timeline_steps"
+          q "SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE '%usage%' OR name LIKE '%llm%') LIMIT 30"
