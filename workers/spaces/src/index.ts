@@ -4708,6 +4708,14 @@ app.delete("/spaces/:spaceId/member-invitations/:invitationId", async (c) => {
   return changed.meta.changes ? c.json({ id: invitationId, status: "revoked" }) : c.json({ error_code: "invitation_not_pending" }, 409);
 });
 
+// A member's bot runs only if the Space DO's own list has them too. Read from D1, so a replay never restores
+// someone who was since removed or gives back an old role. Failing leaves the accepted invitation to be retried.
+async function listInvitedMember(c: Context<{ Bindings: Env }>, spaceId: string, tenantId: string, userId: string): Promise<boolean> {
+  const member = await c.env.PLATFORM_DB.prepare("SELECT role FROM space_members WHERE space_id=? AND tenant_id=? AND end_user_id=? AND suspended_at IS NULL")
+    .bind(spaceId, tenantId, userId).first<{ role: string }>();
+  return !member || projectSpaceMember(c, spaceId, tenantId, userId, member.role).catch(() => false);
+}
+const notListed = (c: Context<{ Bindings: Env }>) => c.json({ error_code: "membership_projection_failed", message: "You joined. Open the invitation again to finish." }, 503);
 app.post("/spaces/:spaceId/member-invitations/:invitationId/redeem", async (c) => {
   const identity = getCallerIdentity(c), spaceId = c.req.param("spaceId"), invitationId = c.req.param("invitationId");
   if (identity.role !== "product_end_user" || !identity.userId || !identity.tenantId) return c.json({ error_code: "product_identity_required" }, 403);
@@ -4731,6 +4739,7 @@ app.post("/spaces/:spaceId/member-invitations/:invitationId/redeem", async (c) =
       blueprint_id: string | null; artifact_sha256: string | null; business_role_id: string | null }>();
   if (!invite) return c.json({ error_code: "invitation_not_found" }, 404);
   if (invite.status === "accepted" && invite.redeemed_by === identity.userId) {
+    if (!await listInvitedMember(c, spaceId, identity.tenantId, identity.userId)) return notListed(c);
     if (!invite.business_role_id) return c.json({ id: invite.id, status: "accepted", role: invite.role, business_role_id: null, grants_applied: false, replayed: true });
     const review = await c.env.PLATFORM_DB.prepare(
       `SELECT id,status,grants_applied FROM space_business_role_reviews WHERE tenant_id=? AND space_id=?
@@ -4816,6 +4825,7 @@ app.post("/spaces/:spaceId/member-invitations/:invitationId/redeem", async (c) =
   ).bind(invitationId, identity.tenantId, spaceId).first<{ status: string; redeemed_by: string | null; role: string | null }>();
   if (accepted?.status !== "accepted" || accepted.redeemed_by !== identity.userId || !accepted.role)
     return c.json({ error_code: "invitation_redemption_conflict" }, 409);
+  if (!await listInvitedMember(c, spaceId, identity.tenantId, identity.userId)) return notListed(c);
   if (roleProposal) {
     const review = await c.env.PLATFORM_DB.prepare(
       `SELECT id,status,grants_applied FROM space_business_role_reviews WHERE tenant_id=? AND space_id=?

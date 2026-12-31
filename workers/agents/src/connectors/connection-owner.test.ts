@@ -9,8 +9,8 @@ function setup(people: Array<[string, string]> = [["ana", "owner"], ["ben", "mem
   const db = new DatabaseSync(":memory:");
   db.exec(`CREATE TABLE space_members (space_id TEXT, tenant_id TEXT, end_user_id TEXT, role TEXT, suspended_at TEXT);
     CREATE TABLE mcp_servers (space_id TEXT, tenant_id TEXT, name TEXT, auth_type TEXT, connector_provider TEXT, provider_connection_id TEXT);
-    CREATE TABLE scheduled_jobs (id TEXT, tenant_id TEXT, space_id TEXT, created_by_user_id TEXT);
-    INSERT INTO scheduled_jobs VALUES ('job1','t','s','ana')`);
+    CREATE TABLE scheduled_jobs (id TEXT, tenant_id TEXT, space_id TEXT, created_by_user_id TEXT, active_revision_id TEXT);
+    INSERT INTO scheduled_jobs VALUES ('job1','t','s','ana',NULL)`);
   db.exec(readFileSync(new URL("../../../../infra/migrations/0381_connection_owner.sql", import.meta.url), "utf8"));
   for (const [id, role] of people) db.prepare("INSERT INTO space_members VALUES ('s','t',?,?,NULL)").run(id, role);
   db.exec("INSERT INTO mcp_servers (space_id,tenant_id,name,auth_type,connector_provider,provider_connection_id) VALUES ('s','t','gmail','none','composio','c1'), ('s','t','docs','none','direct',NULL)");
