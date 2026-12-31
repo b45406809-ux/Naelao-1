@@ -1855,6 +1855,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const method = request.method;
 
     if (url.pathname === "/keep-awake") return new Response(null, { status: 204 });
+    if (method === "POST" && url.pathname === "/internal/staging/old-run-steps") return this.handleOldRunSteps(request);
 
     // WebSocket upgrade
     if (request.headers.get("Upgrade") === "websocket") {
@@ -12576,6 +12577,25 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * has, so a slow/failed AE write never delays or fails the caller's run). SQLite persistence
    * is unconditional (it's what the builder trace endpoint reads); AE is purely supplementary.
    */
+  /**
+   * One-off, staging only (owner, 2026-12-31): counts or deletes the steps saved before secrets were
+   * hidden. Touches `run_traces` and `run_stream` and nothing else. Remove once it has been run.
+   */
+  private async handleOldRunSteps(request: Request): Promise<Response> {
+    if ((this.env as { ENVIRONMENT?: string }).ENVIRONMENT !== "staging") return Response.json({ error_code: "staging_only" }, { status: 403 });
+    const body = await request.json().catch(() => null) as { before?: unknown; apply?: unknown } | null;
+    const before = body?.before;
+    if (typeof before !== "number" || !Number.isSafeInteger(before) || before <= 0 || before > Date.now()) return Response.json({ error_code: "invalid_before" }, { status: 400 });
+    const sql = this.ctx.storage.sql;
+    const count = (table: "run_traces" | "run_stream") => Number((sql.exec(`SELECT COUNT(*) AS n FROM ${table} WHERE ts < ?`, before).toArray()[0] as { n: number }).n);
+    const found = { run_traces: count("run_traces"), run_stream: count("run_stream") };
+    if (body?.apply === true) {
+      sql.exec(`DELETE FROM run_traces WHERE ts < ?`, before);
+      sql.exec(`DELETE FROM run_stream WHERE ts < ?`, before);
+    }
+    return Response.json({ ...found, deleted: body?.apply === true });
+  }
+
   private nextTraceSeq(runId: string): number {
     try {
       const row = this.ctx.storage.sql.exec(`SELECT MAX(seq) AS seq FROM run_traces WHERE run_id = ?`, runId).toArray()[0] as { seq: number | null } | undefined;
