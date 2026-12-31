@@ -1,4 +1,5 @@
 import { connect } from "cloudflare:sockets";
+import { vouchedAddresses } from "../script-engine/web-addresses.js";
 import { handleSessionMemory } from "../session-memory.js";
 import { pushApproval } from "../approval-push.js";
 import { projectAppRequest } from "../communications/project-app-request.js";
@@ -219,7 +220,7 @@ import { applyDurableObjectJurisdiction, issueDelegationClaim, verifyDelegationC
 import { routeMentionsWithSentry } from "../script-engine/mention-router.js";
 import { GatewayReasoner, OpenRouterEmbedder } from "../script-engine/reasoner.js";
 import { readVisibleSpaceCoordinationFacts, renderSpaceCoordinationContext } from "../script-engine/prebuilt/space-coordination.js";
-import { resolveAssistantApprovalPlan, restrictAutonomousServiceApprovalPlan, withGranted, type AssistantEffectiveRole } from "../script-engine/assistant-access.js";
+import { askFirstPolicy, resolveAssistantApprovalPlan, restrictAutonomousServiceApprovalPlan, restrictStrangerApprovalPlan, withGranted, type AssistantEffectiveRole } from "../script-engine/assistant-access.js";
 import { resolveGroupGuestFileAccess } from "../group-guest-access.js";
 import { buildCodeRunner, type WorkerLoaderBinding } from "../script-engine/code-runner.js";
 import { SkillLibrary } from "../script-engine/skill-library.js";
@@ -5962,6 +5963,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                 ...(contract.knowledgeScopes !== undefined ? { knowledge_scopes: contract.knowledgeScopes } : {}),
                 ...(modelRequirements ? {worker_model_requirements:modelRequirements}:{}),
                 parent_run_id: parentRunId,
+                // Spec P29.02/P29.03: a helper keeps a stranger's mark, and only addresses this run could open itself.
+                ...(runtimeEnv?.runOrigin?.stranger ? { stranger_origin: true } : {}),
+                ...(runtimeEnv?.webAddresses ? { vouched_addresses: vouchedAddresses(runtimeEnv.webAddresses, goal) } : {}),
                 ...((runtimeEnv?.approvalSessionId ?? parentThreadId) ? { approval_session_id: runtimeEnv?.approvalSessionId ?? parentThreadId } : {}),
                 sub_agent_id: subId,
                 max_steps: maxSteps,
@@ -8773,6 +8777,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         maxTokens: context["max_tokens"] as number, maxSteps: context["max_steps"] as number,
         ...(typeof context["runtime_capability"] === "string" ? { runtimeCapability: context["runtime_capability"] } : {}),
         model: requestedModel, role: body.functionalRole ?? "DEV_OPERATOR", ...(callerRole ? { callerRole } : {}),
+        ...(context["stranger_origin"] === true ? { strangerOrigin: true } : {}),
         maxTier: context["delegation_max_tier"] as number, localOnly: body.airGappedOnly === true,
         ...(context["worker_model_requirements"] !== undefined ? {modelRequirements:context["worker_model_requirements"] as NonNullable<DelegationContract["modelRequirements"]>}:{}),
         ...(context["worker_capabilities"] && typeof context["worker_capabilities"] === "object"
@@ -8957,6 +8962,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     this.executionControllers.set(runId, executionController);
     if (this.isCancelRequested(runId)) executionController.abort(new Error("run_cancelled_by_user"));
     if (callerRole) engineEnv.callerRole = callerRole;
+    // Spec P29.02/P29.03: who started this run decides what it may open or change without a person.
+    const trigger = typeof body.context?.["trigger"] === "string" ? body.context["trigger"] : "";
+    const stranger = trigger === "inbound_channel" || trigger === "connector_webhook" || body.context?.["stranger_origin"] === true;
+    const vouched = body.context?.["vouched_addresses"];
+    engineEnv.runOrigin = {
+      helper: isSubAgent, stranger,
+      unattended: stranger || !callerRole || ["scheduled_job", "connector_poll", "space_trigger", "blackboard_wake"].includes(trigger),
+      ...(Array.isArray(vouched) ? { vouched: vouched.filter((item): item is string => typeof item === "string").slice(0, 100) } : {}),
+    };
     // An explicit file list bounds the worker exactly. An empty list is what a plain Delegate sends
     // when the planner names no files; it used to forbid every write, so a coding worker could not
     // create a single file and reported success with nothing on disk. Empty means the Project's
@@ -9206,8 +9220,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // reach only the Project's own memory and files.
     const sharedGranted = !sharedRun ? [] : ["memory.remember", "code.execute_python", "project.shell", "project.apps", "project.app_tools", "project.app_call", ...(engineEnv.sharedProjectWorkflows ? ["workflow.run"] : []), ...(sharedRun.preset === "read_only" ? [] : ["Write", "Edit", "project.add_task", "project.finish_task"])];
     const approvalPlanForRun = (plan: ReturnType<typeof resolveAssistantApprovalPlan>) =>
-      withGranted(restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun, scheduledReadSafeActions,
-        scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : []), sharedGranted);
+      withGranted(restrictStrangerApprovalPlan(restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun, scheduledReadSafeActions,
+        scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : []), stranger), sharedGranted);
+    const planFor = (policy: Parameters<typeof resolveAssistantApprovalPlan>[0]) =>
+      approvalPlanForRun(resolveAssistantApprovalPlan(stranger ? askFirstPolicy(policy) : policy, callerRole, spaceRole));
 
     // Approval policy. A project-bound Naelao Agent keeps the ordinary allowlist-of-gated
     // actions (spec §11, appendix A1.16.1). The Space Assistant (no projectId) is different:
@@ -9226,7 +9242,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // Fall back to the markdown parse only for agents provisioned before this field existed.
       alwaysGatedActions = config.requiresApprovalFor ?? [...parseRequiresApprovalFor(config.agentsMd)];
       const policy = await this.fetchAgentPolicy(spaceId, agentId, tenantId);
-      const plan = approvalPlanForRun(resolveAssistantApprovalPlan(policy, callerRole, spaceRole));
+      const plan = planFor(policy);
       requiresApprovalFor = plan.requiresApprovalFor;
       approvalMode = plan.approvalMode;
     } else {
@@ -9243,7 +9259,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // spaceRole is what stops that downgrade from locking a business OWNER out of the yolo
       // they set on their own business — resolved server-side from business_memberships by the
       // agents worker, never taken from the client.
-      const plan = approvalPlanForRun(resolveAssistantApprovalPlan(policy, callerRole, spaceRole));
+      const plan = planFor(policy);
       requiresApprovalFor = plan.requiresApprovalFor;
       approvalMode = plan.approvalMode;
     }
@@ -9841,10 +9857,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                 ])
               : [null, null];
             const latestPolicy = latestConfig ? await this.fetchAgentPolicy(spaceId, agentId, tenantId) : null;
-            const policyPlan = approvalPlanForRun(resolveAssistantApprovalPlan(latestPolicy, callerRole, spaceRole));
+            const policyPlan = planFor(latestPolicy);
             const policyVersion = `${latestPolicy?.updated_at ?? "missing"}:${policyFiles[0]?.etag ?? "missing"}:${policyFiles[0]?.customMetadata?.["updatedAt"] ?? "legacy"}:${policyFiles[1]?.etag ?? "missing"}:${policyFiles[1]?.customMetadata?.["updatedAt"] ?? "legacy"}`;
             if (!latestConfig) {
-              const failClosed = withGranted(resolveAssistantApprovalPlan(null, callerRole, spaceRole), sharedGranted);
+              const failClosed = withGranted(restrictStrangerApprovalPlan(resolveAssistantApprovalPlan(null, callerRole, spaceRole), stranger), sharedGranted);
               requiresApprovalFor = failClosed.requiresApprovalFor;
               approvalMode = failClosed.approvalMode;
               alwaysGatedActions = [];
@@ -9862,7 +9878,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             // Approval is checked per action, not just at run admission. Bypass the 30-second
             // ingress cache so an owner revoking autonomy affects the next action in this run.
             const latestPolicy = await this.fetchAssistantPolicy(spaceId, tenantId, true);
-            const latestPlan = approvalPlanForRun(resolveAssistantApprovalPlan(latestPolicy, callerRole, spaceRole));
+            const latestPlan = planFor(latestPolicy);
             requiresApprovalFor = latestPlan.requiresApprovalFor;
             approvalMode = latestPlan.approvalMode;
             const policyVersion = latestPolicy?.updated_at;
@@ -12409,6 +12425,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           worker_resume_authorized: resumeDelegation.resumeAuthorized,
           root_run_id: resumeDelegation.rootRunId, delegation_max_tier: resumeDelegation.maxTier,
           parent_run_id: resumeDelegation.parentRunId, parent_do_id: resumeDelegation.parentDoId,
+          ...(resumeDelegation.strangerOrigin ? { stranger_origin: true } : {}),
           sub_agent_id: resumeDelegation.workerId, max_steps: resumeDelegation.maxSteps, max_tokens: resumeDelegation.maxTokens,
           worker_token_budget: resumeDelegation.maxTokens,
           ...(resumeDelegation.runtimeCapability ? { runtime_capability: resumeDelegation.runtimeCapability } : {}),

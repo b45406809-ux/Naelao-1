@@ -132,7 +132,7 @@ export async function receiveBotTelegram(
   const chatId = String(message.chat.id), external = `${botId}:${chatId}`;
   const reply = async (text: string) => {
     const token = await ports.readToken(row.tenant_id, row.space_id, row.credential_name);
-    if (token) await telegram(ports, token, "sendMessage", { chat_id: chatId, text }).catch(() => {});
+    if (token) await telegram(ports, token, "sendMessage", { chat_id: chatId, text, link_preview_options: { is_disabled: true } }).catch(() => {});
   };
   const code = /^\/start link_([a-f0-9]{48})$/.exec(String(message.text ?? "").trim())?.[1];
   if (code) {

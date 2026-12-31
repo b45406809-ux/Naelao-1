@@ -27,6 +27,7 @@
  * failure's stderr trimmed to its last 15 lines (Node's raw exec error can otherwise be enormous).
  */
 
+import { mayOpen, noteResult, MADE_UP_REFUSAL } from "../web-addresses.js";
 import { APP_LISTINGS, isReadOnlyAppCall } from "../app-reads.js";
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { machinePrefix, workspacePrefix, type ExecutionTier } from "../types.js";
@@ -320,6 +321,24 @@ async function runTier(
     : { result: result.output, actual_tier: result.actual_tier, engine: result.engine, runtime_receipt: result.runtime_receipt };
 }
 
+/** Spec P29.02 where a shell address is finally sent, so one built at run time is judged too. */
+async function assertMayOpen(ctx: PrebuiltOpContext, url: string): Promise<void> {
+  const state = ctx.env.webAddresses;
+  if (!state?.outside) return;
+  if (!mayOpen(state, url, (await ctx.env.loadEgressPolicy?.())?.allowedHosts ?? [])) throw new Error(MADE_UP_REFUSAL);
+}
+
+/** Addresses a server itself wrote (a page's links, a redirect) count as found. */
+async function noteShellResponse(ctx: PrebuiltOpContext, url: string, response: Response): Promise<void> {
+  const state = ctx.env.webAddresses;
+  if (!state) return;
+  const moved = response.headers.get("location");
+  if (moved) noteResult(state, "fetch_page", { url }, new URL(moved, url).href);
+  if (/^(?:text\/|application\/(?:json|xml|[\w.]+\+(?:json|xml)))/i.test(response.headers.get("content-type") ?? "")) {
+    noteResult(state, "fetch_page", { url }, (await response.clone().text()).slice(0, 200_000));
+  }
+}
+
 /** `curl` egress for the just-bash shell: public http(s) only, DNS-verified per hop (redirects come back here). */
 export async function shellEgress(request: Request): Promise<Response> {
   const verdict = await checkSsrf(request.url);
@@ -453,6 +472,7 @@ async function runBash(
           ...(ctx.env.projectId ? { projectId: ctx.env.projectId } : {}),
           fetchMarkdown: async (url) => {
             if (!ctx.env.knowledgeWorker) throw new Error("fetch-md unavailable: knowledge worker is not configured");
+            await assertMayOpen(ctx, url);
             const token = await mintInternalToken(ctx.env.platformSecret!, ctx.env.tenantId);
             const response = await traced(ctx.env.knowledgeWorker).fetch(await signInternalRequest(new Request("http://knowledge-worker/internal/web-search/fetch", {
               method: "POST",
@@ -561,10 +581,13 @@ async function runBash(
         guard: async (path) => { assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path); },
         ...(ctx.env.airGappedOnly || readsOnly ? {} : { egress: ctx.env.egressConnector ? async (request: Request) => {
           const space = await ctx.env.loadEgressPolicy?.();
-          return createShellEgress({ connector: ctx.env.egressConnector!, policy: {
+          await assertMayOpen(ctx, request.url);
+          const response = await createShellEgress({ connector: ctx.env.egressConnector!, policy: {
             allowedHosts: [...(space?.allowedHosts ?? []), ...(ctx.env.approvedEgressHosts ?? [])],
             ...(space?.allowHttp ? { allowHttp: true } : {}),
           } })(request);
+          await noteShellResponse(ctx, request.url, response);
+          return response;
         } : shellEgress }),
         ...(readsOnly ? {} : { extensions: shellExtensions(ctx, fileCallbacks.write) }),
         onFallback: (reason) => console.warn(`[shell] just-bash fallback reason=${reason} runner=${Boolean(ctx.env.codeRunner)} scope=${ctx.env.workspaceFileScope !== undefined} sqlite=${Boolean(ctx.env.shellSqlite)}`),

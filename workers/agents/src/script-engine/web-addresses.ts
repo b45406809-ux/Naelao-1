@@ -1,0 +1,156 @@
+/**
+ * Spec P29.02: once a run has read text someone else could write, a web address the Bot put together itself is not
+ * opened freely, because the address can carry private data out. An address a person typed, or one that came back
+ * unchanged from a search or a page, stays free unless it carries private data; so does a site's front page with
+ * nothing else in it. Code decides this from where an address was seen; no model judges it.
+ */
+import { checkExfilTaint, type TaintSource } from "@naelao/security";
+
+export const MADE_UP_REASON = "the bot put this web address together itself after reading outside text";
+export const MADE_UP_REFUSAL = "made_up_address_blocked: this web address was not given by a person or found on a page or "
+  + "in a search, and it was built after reading outside text, so it was not opened. Open an address exactly as you "
+  + "found it, or tell the person which address you wanted and why.";
+
+/** Where a run stands before it reads anything. */
+export interface RunOrigin {
+  /** A helper's brief is written by a bot, and it starts out having read outside text. */
+  helper?: boolean;
+  /** Started by a stranger's email or message, or by a connected app's event. */
+  stranger?: boolean;
+  /** Nobody is there to answer: an address that would ask is refused instead. */
+  unattended?: boolean;
+  /** Addresses the parent run could itself have opened, handed to its helper. */
+  vouched?: readonly string[];
+}
+
+export interface AddressState {
+  outside: boolean;
+  unattended: boolean;
+  typed: Set<string>;
+  found: Set<string>;
+  approved: Set<string>;
+  private: TaintSource[];
+}
+
+const WEB_OPERATIONS = new Set(["fetch_page", "extract_content", "download_file", "browser.navigate"]);
+/** Operations whose answer is written, wholly or partly, by someone else. */
+const OUTSIDE_OPERATIONS = /^(?:fetch_page|extract_content|search|download_file|mcp\.call|mail\.(?:read|inbox)|phone\.(?:read|inbox)|attachment\.read|knowledge\.search(?:_brief)?|thread\.(?:read|search)|browser\.(?:navigate|observe|click|type|select|press|scroll|extract|screenshot|see|reflex))$/;
+/** Operations whose answer is private: an address found elsewhere must not carry it. */
+const PRIVATE_OPERATIONS = /^(?:mcp\.call|mail\.(?:read|inbox)|phone\.(?:read|inbox)|attachment\.read|knowledge\.search(?:_brief)?|thread\.(?:read|search)|conversation\.(?:read|search)|memory\.recall|read_file|search_file|Read|Grep|shared_read_file)$/;
+/** A helper's answer is outside text too, but its addresses are a bot's words, so they are not counted as found. */
+const HELPER_OPERATIONS = /^(?:Delegate|agent\.[a-z_]+|engine\.plan_and_delegate_goal)$/;
+const NETWORK_WORD = /(?:^|[\s;&|()`"'])(?:curl|fetch-md|wget)(?=[\s"'])|\b(?:fetch_page|extract_content|download_file|browser\.navigate)\b/;
+const FULL_ADDRESS = /https?:\/\/[^\s"'<>`)\]}|\\]+/gi;
+/** A typed address often has no scheme: "example.com/pricing". */
+const BARE_ADDRESS = /(?<![@\w./-])(?:[a-z0-9-]+\.)+[a-z]{2,24}(?:\/[^\s"'<>`)\]}|\\]*)?/gi;
+const ADDRESS_WORD = /"(https?:\/\/[^"]*)"|'(https?:\/\/[^']*)'|(https?:\/\/(?:\$\([^)]*\)|`[^`]*`|[^\s"'<>|;\\])+)/gi;
+const MAX_PRIVATE_CHARS = 400_000;
+
+/** The same page written two ways is one address: scheme, "www.", a trailing slash and a fragment do not count. */
+export function normalizeAddress(raw: string): string | undefined {
+  const trimmed = raw.replace(/[.,;:!?]+$/, "");
+  try {
+    const url = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+    return `${url.host.toLowerCase().replace(/^www\./, "")}${url.pathname.replace(/\/+$/, "")}${url.search}`;
+  } catch {
+    return undefined;
+  }
+}
+
+export function addressesIn(text: string): string[] {
+  const out = new Set<string>();
+  for (const pattern of [FULL_ADDRESS, BARE_ADDRESS]) {
+    for (const [raw] of text.matchAll(pattern)) {
+      const address = normalizeAddress(raw);
+      if (address) out.add(address);
+    }
+  }
+  return [...out];
+}
+
+export function createAddressState(origin: RunOrigin, given: { goal: string; personMessages: readonly string[]; memory?: string }): AddressState {
+  const state: AddressState = {
+    outside: Boolean(origin.helper || origin.stranger), unattended: Boolean(origin.unattended || origin.stranger),
+    typed: new Set(), found: new Set(), approved: new Set(), private: [],
+  };
+  // A stranger's words and a helper's brief are not the person typing.
+  const goal = origin.stranger ? state.found : origin.helper ? undefined : state.typed;
+  if (goal) for (const address of addressesIn(given.goal)) goal.add(address);
+  for (const address of origin.vouched ?? []) state.found.add(address);
+  // In a run a stranger started, the chat's "user" messages are the stranger's.
+  for (const text of origin.stranger ? [] : given.personMessages) for (const address of addressesIn(text)) state.typed.add(address);
+  if (given.memory) {
+    state.private.push({ label: "memory", text: given.memory });
+    for (const address of addressesIn(given.memory)) state.found.add(address);
+  }
+  return state;
+}
+
+const asText = (value: unknown): string => typeof value === "string" ? value : JSON.stringify(value) ?? "";
+
+/** Call after an operation succeeds. */
+export function noteResult(state: AddressState, name: string, params: Record<string, unknown>, output: unknown): void {
+  const shell = /^(?:Bash|Naelao)/.test(name) && NETWORK_WORD.test(asText(params["commands"] ?? params["command"] ?? params["cmd"] ?? ""));
+  const outside = OUTSIDE_OPERATIONS.test(name);
+  if (outside || shell || HELPER_OPERATIONS.test(name)) state.outside = true;
+  const isPrivate = PRIVATE_OPERATIONS.test(name);
+  if (!outside && !isPrivate) return;
+  const text = asText(output);
+  if (isPrivate) {
+    state.private.push({ label: name, text: text.slice(0, 100_000) });
+    let total = state.private.reduce((sum, source) => sum + source.text.length, 0);
+    while (total > MAX_PRIVATE_CHARS && state.private.length > 1) total -= state.private.shift()!.text.length;
+  }
+  if (!outside) return;
+  // An answer that repeats what was asked (a search echoing its words) found nothing new.
+  const asked = new Set(addressesIn(asText(params)));
+  for (const address of addressesIn(text)) if (!asked.has(address)) state.found.add(address);
+}
+
+/** A site's front page: nothing in it that the Bot could have filled with data. */
+function isFrontPage(url: URL): boolean {
+  if (url.pathname !== "/" || url.search || url.port || url.username || url.password) return false;
+  const labels = url.hostname.toLowerCase().replace(/^www\./, "").split(".");
+  return labels.length === 2 || (labels.length === 3 && labels[2]!.length === 2 && /^(?:co|com|org|net|ac|gov|edu)$/.test(labels[1]!));
+}
+
+/** True when the address may be opened without a person. */
+export function mayOpen(state: AddressState, raw: string, allowedHosts: readonly string[] = []): boolean {
+  if (!state.outside) return true;
+  const address = normalizeAddress(raw);
+  // Built while the command runs: nothing can check what will be in it.
+  if (/\$[({A-Za-z_]|`/.test(raw)) return false;
+  if (!address) return true; // The egress layer refuses an address it cannot read.
+  if (state.approved.has(address) || state.typed.has(address)) return true;
+  let url: URL;
+  try { url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`); } catch { return true; }
+  if (allowedHosts.includes(url.hostname.toLowerCase())) return true;
+  if (!isFrontPage(url) && !state.found.has(address)) return false;
+  return !checkExfilTaint(url, state.private.filter((source) => !source.text.includes(raw))).tainted;
+}
+
+/** The addresses an action would open, read from its parameters or its command text. */
+export function addressesOpened(name: string, params: Record<string, unknown>): string[] {
+  if (WEB_OPERATIONS.has(name)) return typeof params["url"] === "string" && params["url"] ? [params["url"]] : [];
+  if (!/^(?:Bash|Naelao)/.test(name)) return [];
+  const command = params["commands"] ?? params["command"] ?? params["cmd"];
+  if (typeof command !== "string" || !NETWORK_WORD.test(command)) return [];
+  return [...command.matchAll(ADDRESS_WORD)].map((match) => (match[1] ?? match[2] ?? match[3])!.replace(/[})\]]+$/, ""));
+}
+
+export function madeUpAddresses(state: AddressState, name: string, params: Record<string, unknown>, allowedHosts: readonly string[] = []): string[] {
+  return addressesOpened(name, params).filter((address) => !mayOpen(state, address, allowedHosts));
+}
+
+export function approveAddresses(state: AddressState, addresses: readonly string[]): void {
+  for (const raw of addresses) {
+    const address = normalizeAddress(raw);
+    if (address) state.approved.add(address);
+  }
+}
+
+/** What a helper may treat as found: the addresses in its brief that its parent could itself have opened. */
+export function vouchedAddresses(state: AddressState | undefined, brief: string): string[] {
+  const all = addressesIn(brief);
+  return (state ? all.filter((address) => mayOpen(state, address)) : all).slice(0, 100);
+}

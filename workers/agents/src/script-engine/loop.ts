@@ -1,4 +1,5 @@
 import { commandCarriesPrivateText, literalHosts } from "./egress-gate.js";
+import { addressesOpened, approveAddresses, createAddressState, madeUpAddresses, noteResult, MADE_UP_REASON, MADE_UP_REFUSAL } from "./web-addresses.js";
 import { classifyToolResult, withoutFlaggedPassages, QUARANTINED_RESULT } from "./tool-result-classifier.js";
 import { astCommandWords } from "./shell-ast-words.js";
 import {isReadSafeOperation} from "./assistant-access.js";
@@ -1021,6 +1022,18 @@ export async function runScriptLoop(
   let approvalMode: ApprovalMode = opts.approvalMode ?? "gate_listed";
   let alwaysGatedActions = new Set(opts.alwaysGatedActions ?? []);
   const runId = opts.runId ?? crypto.randomUUID();
+  if (!env.webAddresses) {
+    env.webAddresses = createAddressState(env.runOrigin ?? {}, { goal: opts.goal,
+      personMessages: (opts.conversation?.recent ?? []).filter((message) => message.role === "user").map((message) => message.content),
+      ...(opts.memoryContext ? { memory: opts.memoryContext } : {}) });
+    for (const step of opts.resumeSteps ?? []) if (step.ok) noteResult(env.webAddresses, step.name, step.params, step.output);
+  }
+  /** Addresses this action would open that the rule (spec P29.02) does not let it open by itself. */
+  const madeUp = async (name: string, params: Record<string, unknown>): Promise<string[]> => {
+    const state = env.webAddresses;
+    if (!state?.outside || !addressesOpened(name, params).length) return [];
+    return madeUpAddresses(state, name, params, (await env.loadEgressPolicy?.())?.allowedHosts ?? []);
+  };
   const sessionId = opts.sessionId ?? "unknown";
   const preApproved = buildPreApprovedMap(opts.preApprovedActions ?? []);
   const shellOperationNames: ReadonlySet<string> = new Set(tools.shellOperationNames?.() ?? []);
@@ -1151,7 +1164,13 @@ export async function runScriptLoop(
       && !APP_LISTINGS.some((op) => script.includes(op) && (alwaysGatedActions.has(op) || isGated(op, gatedActions, approvalMode)));
     if (shellRead) (env.readsOnlyShellCommands ??= new Set()).add(script);
     else env.readsOnlyShellCommands?.delete(script);
-    const outcome: GateOutcome = standingAllowed || appRead || shellRead ? { verdict:"proceed" } : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason);
+    // With nobody to ask, the action is refused where it runs (runOnce) instead.
+    const made = await madeUp(name, params);
+    const askAddress = made.length > 0 && !env.webAddresses!.unattended;
+    const outcome: GateOutcome = made.length && !askAddress ? { verdict:"proceed" }
+      : !askAddress && (standingAllowed || appRead || shellRead) ? { verdict:"proceed" }
+      : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason ?? (askAddress ? MADE_UP_REASON : undefined));
+    if (askAddress && outcome.verdict === "proceed") approveAddresses(env.webAddresses!, made);
     if (overreach && outcome.verdict === "proceed") env.groupGuestApprovedPath = overreach.path;
     // D14-04: the answer to a `Bash.network` request covers the hosts written in that command, this once.
     if (name === BASH_NETWORK_SUBJECT && outcome.verdict === "proceed") {
@@ -1201,7 +1220,12 @@ export async function runScriptLoop(
     return outcome;
   };
   const runOnce = async (name: string, params: Record<string, unknown>): Promise<ScriptRunResult> => {
+    if (env.webAddresses?.unattended && (await madeUp(name, params)).length) {
+      notes.push(`Action ${name} was not run: its web address was made up after reading outside text, and nobody is here to ask`);
+      return { ok: false, error: MADE_UP_REFUSAL, tier: 1, duration_ms: 0, tokens_used: 0 };
+    }
     const result = await runLedgered(name, params);
+    if (result.ok && env.webAddresses && !rehearsal) noteResult(env.webAddresses, name, params, result.output);
     const judge = env.toolResultJudge;
     if (rehearsal || !judge || !result.ok || result.output === undefined) return result;
     // A picture reaches the model as a picture (perception.ts), never as text: its base64 is not words to judge.
