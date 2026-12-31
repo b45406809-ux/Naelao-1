@@ -3,13 +3,14 @@
  * a chat only they can see, or it is their own schedule. Anything unsure answers nobody.
  */
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
+import { traced } from "@naelao/tracing";
 
 interface PrivateRunEnv { SPACES_WORKER?: { fetch(request: Request): Promise<Response> } | undefined; PLATFORM_DB?: D1Database | undefined; PLATFORM_SECRET: string }
 
 export async function isPrivateChatOf(env: PrivateRunEnv, input: { tenantId: string; spaceId: string; sessionId: string; userId: string }): Promise<boolean> {
   if (!env.SPACES_WORKER || !input.tenantId || !input.sessionId || !input.userId) return false;
   try {
-    const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
+    const response = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
       `http://spaces-worker/spaces/${encodeURIComponent(input.spaceId)}/threads?session_id=${encodeURIComponent(input.sessionId)}`,
       { headers: { "x-naelao-tenant-id": input.tenantId, "x-naelao-user-id": input.userId, "x-naelao-role": "product_end_user",
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId) } },

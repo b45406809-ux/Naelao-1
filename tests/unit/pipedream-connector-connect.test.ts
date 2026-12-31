@@ -59,7 +59,7 @@ function makeEnv(overrides: Partial<AgentsEnv> = {}): AgentsEnv & {
   };
   return {
     PLATFORM_SECRET: SECRET,
-    PLATFORM_DB: { prepare: () => ({ bind: () => ({ first: async () => ({ config_json: "{}" }) }) }) } as unknown as D1Database,
+    PLATFORM_DB: { prepare: () => ({ bind: () => ({ first: async () => ({ config_json: "{}" }), all: async () => ({ results: [] }), run: async () => ({ meta: { changes: 0 } }) }) }) } as unknown as D1Database,
     PUBLIC_AGENTS_URL: "https://agents.naelao.com",
     PIPEDREAM_CLIENT_ID: "pd_client_test",
     PIPEDREAM_CLIENT_SECRET: "pd_secret_test",

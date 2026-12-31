@@ -28,6 +28,7 @@ function makeEnv() {
       prepare: () => ({
         bind: () => ({
           run: async () => ({ meta: { changes: 1 } }), // the one-time ticket claim
+          all: async () => ({ results: [] }), // no other members, no earlier account
           first: async () => ({
             config_json: JSON.stringify({
               security: {

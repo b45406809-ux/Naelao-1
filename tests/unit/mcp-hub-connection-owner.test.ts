@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mintInternalToken } from "@naelao/http";
-import worker, { type Env } from "./index.js";
+import worker, { type Env } from "../../workers/mcp-hub/src/index.js";
 
 function setup(people: Array<[string, string]>, owner: string | null) {
   const db = new DatabaseSync(":memory:");
@@ -14,7 +14,7 @@ function setup(people: Array<[string, string]>, owner: string | null) {
       connector_provider TEXT, provider_connection_id TEXT, created_at TEXT, updated_at TEXT);
     CREATE TABLE connector_aliases (id TEXT, tenant_id TEXT, space_id TEXT, alias TEXT, scope TEXT, project_id TEXT, user_id TEXT, server_id TEXT, granted_scopes_json TEXT);
     CREATE TABLE bot_app_grants (tenant_id TEXT, space_id TEXT, app_key TEXT, owner_user_id TEXT, project_id TEXT, level TEXT)`);
-  db.exec(readFileSync(new URL("../../../infra/migrations/0381_connection_owner.sql", import.meta.url), "utf8"));
+  db.exec(readFileSync(new URL("../../infra/migrations/0381_connection_owner.sql", import.meta.url), "utf8"));
   db.prepare("INSERT INTO mcp_servers VALUES ('srv','space-a','tenant-a','gmail','','none',NULL,1,'composio','conn','', '', ?, 0)").run(owner);
   for (const [id, role] of people) db.prepare("INSERT INTO space_members VALUES ('space-a','tenant-a',?,?,NULL)").run(id, role);
   const statement = (sql: string, values: unknown[] = []) => ({
