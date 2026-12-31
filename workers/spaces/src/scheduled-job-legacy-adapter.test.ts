@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mintInternalToken } from "@naelao/http";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite.js";
 import { readFileSync } from "node:fs";
@@ -116,24 +116,21 @@ describe("legacy scheduled-job routes are adapters over revisions (D09.8.6)", ()
   });
 
   it("maintains next_run_at: set on create, moved on a cron change, cleared on pause", async () => {
-    // Fixed mid-month: on a month's last day after 09:00 the daily and monthly crons share a next run.
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-06-10T12:00:00Z"));
-    onTestFinished(() => void vi.useRealTimers());
-    const h = harness();
-    const id = await createLegacyJob(h);
-    const created = job(h, id).next_run_at as number;
-    expect(typeof created).toBe("number");
-    expect(created).toBeGreaterThan(Date.now());
-    // Monthly is less frequent than daily, so a Space admin may apply it (a tightening).
-    const patched = await call(h.env, "PATCH", `${legacy}/${id}`, "space-admin", { cron_expression: "0 9 1 * *" });
-    expect(patched.status).toBe(200);
-    const moved = job(h, id).next_run_at as number;
-    expect(moved).not.toBe(created);
-    expect(moved).toBeGreaterThan(Date.now() - 1000);
-    expect(moved).toBeLessThanOrEqual(Date.now() + 31 * 24 * 60 * 60_000);
-    expect((await call(h.env, "PATCH", `${legacy}/${id}`, "space-admin", { enabled: false })).status).toBe(200);
-    expect(job(h, id).next_run_at).toBeNull();
+    // Pinned to the last day of a year. 10:00, not 09:00: on the last day of a month "monthly at 09:00" is the daily next run.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-31T12:00:00Z") });
+    try {
+      const h = harness();
+      const id = await createLegacyJob(h);
+      expect(job(h, id).next_run_at).toBe(Date.parse("2027-01-01T09:00:00Z"));
+      // Monthly is less frequent than daily, so a Space admin may apply it (a tightening).
+      const patched = await call(h.env, "PATCH", `${legacy}/${id}`, "space-admin", { cron_expression: "0 10 1 * *" });
+      expect(patched.status).toBe(200);
+      expect(job(h, id).next_run_at).toBe(Date.parse("2027-01-01T10:00:00Z"));
+      expect((await call(h.env, "PATCH", `${legacy}/${id}`, "space-admin", { enabled: false })).status).toBe(200);
+      expect(job(h, id).next_run_at).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a legacy PATCH that only renames does not create a revision", async () => {
