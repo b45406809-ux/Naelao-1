@@ -20,6 +20,11 @@ Fix: `mcp.call` takes `params_list` (read-only tools only, up to 100, 8 at a tim
 approvals. The helper still split the work because a shell command stops after 30 s. A command that calls a connected app
 now gets 120 s.
 
+**Token use, 2026-12-31 (100 searches, df5aebe).** 100 of 100: 157,424 tokens, 1.88 credits, 425 s, 7 approvals. The
+long answer was cut in the bot's view, so it ran the 100 twice; the coder's tips now say how to keep only the counts
+(tested locally, not measured on staging). Left: each shell command with an app call still asks approval; the
+repeated-click fix and one table-task rerun.
+
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 **Canvas refresh, 2026-12-31** (owner: canvas tabs only updated after a page reload). Every `useLoad` under a canvas

@@ -41,8 +41,9 @@ describe("a scripted search of a connected app", () => {
       withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation() } as unknown as ScriptEngineEnv;
     const tools = new ScriptToolSurface(env, findRosterWorker("coder")!.prebuilts);
     const line = findRosterWorker("coder")!.tips!.match(/`(naelao op mcp\.call [^`]+)`/)![1]!.replace("APP", "gmail").replace("TOOL", "GMAIL_FETCH_EMAILS");
-    // Only what was sent is checked: a long answer is put away by the running bot, which this test has no store for.
-    await tools.run("Bash", { commands: line });
+    // The counts alone are short; the whole answer would be put away, which this test has no store for.
+    const counted = await tools.run("Bash", { commands: `${line} | jq -c 'del(.results)'` });
+    expect(counted).toMatchObject({ ok: true, output: { stdout: '{"total":100,"succeeded":100,"failed":0,"failures":[]}\n' } });
     expect(sent).toHaveLength(100);
     expect(sent.at(-1)!.input.query).toMatch(/^newer_than:/);
     expect(new Set(sent.map((body) => body.input.query)).size).toBe(100);
