@@ -670,6 +670,8 @@ export class ScriptToolSurface {
     if (this.env.effectiveRole === "viewer" && !this.isViewerOperationDiscoverable(name)) return undefined;
     const entry = this.ops.get(name);
     if (!entry || this.isPlannerVisible(name)) return undefined;
+    // The coder can script connected apps too, but the helper for app work is the apps one.
+    if (entry.prebuilt.name === "mcp-connector") return WORKER_ROSTER.find((worker) => worker.id === "apps");
     return WORKER_ROSTER.find((worker) => worker.tools.includes(name))
       ?? WORKER_ROSTER.find((worker) => worker.prebuilts.includes(entry.prebuilt.name));
   }
