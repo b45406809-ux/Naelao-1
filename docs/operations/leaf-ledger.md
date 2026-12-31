@@ -14,10 +14,10 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
 | W6 | 54 | 33 | 20 | 0 | 0 | 1 | 61% |
-| W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
+| W7 | 27 | 17 | 8 | 2 | 0 | 0 | 63% |
 | W8 | 19 | 16 | 2 | 1 | 0 | 0 | 84% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 165 | 75 | 8 | 0 | 70 | 52% |
+| **All** | 318 | 174 | 75 | 8 | 0 | 61 | 55% |
 
 ## W1
 
@@ -310,33 +310,33 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 
 | Leaf | Domain | Spec line | Title | Depends | Status | Note |
 |---|---|---:|---|---|---|---|
-| D22.W1 | D22 | 1601 | `ui-routes.json` inventory + CI gate (D22.M3.1) |  | partial |  |
-| D22.W2 | D22 | 1603 | Align Playwright projects with `journeys.json` viewports; add staging mode that points API at staging with see |  | open |  |
-| D22.W3 | D22 | 1605 | axe sweep test over all routes × 4 viewports; file each violation as a defect |  | open |  |
-| D22.W4 | D22 | 1607 | Fix focus visibility tokens in `packages/ui/styles.css` (` |  | partial |  |
-| D22.W5 | D22 | 1609 | Chat list `role="log"` + polite live region on completion + `dir="auto"` |  | partial |  |
-| D22.W6 | D22 | 1610 | Composer IME safety + mobile visual viewport |  | partial |  |
-| D22.W7 | D22 | 1611 | Split `lib/api.ts` by domain (`api/auth.ts`, `api/spaces.ts`, `api/chats.ts`…), re-export barrel for one relea |  | open |  |
-| D22.W8 | D22 | 1613 | Split `Chat.tsx` into transport hook, list, composer, panels; add RTL tests for each |  | open |  |
-| D22.W9 | D22 | 1615 | Widget |  | open |  |
-| D22.W10 | D22 | 1617 | i18n framework in shell (ICU catalog, pseudo-locale CI) |  | open |  |
-| D22.W11 | D22 | 1618 | CSP + security headers for shell/dash/portal |  | open |  |
-| D22.W12 | D22 | 1619 | PWA manifest + offline read cache |  | open |  |
-| D22.W13 | D22 | 1620 | Performance budgets in CI (bundle + Lighthouse CI on staging) |  | open |  |
+| D22.W1 | D22 | 1601 | `ui-routes.json` inventory + CI gate (D22.M3.1) |  | closed | ui-routes.json lists every page with a smoke test; CI gate, seen failing first (2026-12-31). |
+| D22.W2 | D22 | 1603 | Align Playwright projects with `journeys.json` viewports; add staging mode that points API at staging with see |  | partial | Viewports match journeys.json. Left: most J1-J3 cases have no staging actions, so they do not run against staging. |
+| D22.W3 | D22 | 1605 | axe sweep test over all routes × 4 viewports; file each violation as a defect |  | closed | 16-axe-sweep passes on all four viewports in CI, shell light and dark; violations filed as D-090 to D-095 (D-095 open). |
+| D22.W4 | D22 | 1607 | Fix focus visibility tokens in `packages/ui/styles.css` (` |  | partial | Focus rings added in the shell and packages/ui. Needs the owner: a manual keyboard pass. |
+| D22.W5 | D22 | 1609 | Chat list `role="log"` + polite live region on completion + `dir="auto"` |  | partial | role=log, reply announcement only on completion, 500-message axe test on all viewports. Needs the owner: NVDA or VoiceOver check. |
+| D22.W6 | D22 | 1610 | Composer IME safety + mobile visual viewport |  | closed | IME-safe Enter, visual viewport fit, per-chat drafts (11.G14); unit tests and browser tests on all viewports. |
+| D22.W7 | D22 | 1611 | Split `lib/api.ts` by domain (`api/auth.ts`, `api/spaces.ts`, `api/chats.ts`…), re-export barrel for one relea |  | closed | api.ts is a barrel over lib/api/*. Main route first load now 152 kB gzipped (was 315 kB before lazy loading). |
+| D22.W8 | D22 | 1613 | Split `Chat.tsx` into transport hook, list, composer, panels; add RTL tests for each |  | partial | Chat is split and has RTL tests. Left: J3.1/J3.2 parity (J3.2 has no journey; no regenerate control). |
+| D22.W9 | D22 | 1615 | Widget |  | closed | Incremental rows, aria-live, size, XSS, axe and 200-message long-task tests. |
+| D22.W10 | D22 | 1617 | i18n framework in shell (ICU catalog, pseudo-locale CI) |  | partial | Built with 11.G15; client bundles English and receives the active language. Left: most UI text still English, no pseudo-locale screenshot test. |
+| D22.W11 | D22 | 1618 | CSP + security headers for shell/dash/portal |  | closed | Security headers for shell, dashboard and portal with T0 tests; not re-checked from a live page (this session cannot reach staging). |
+| D22.W12 | D22 | 1619 | PWA manifest + offline read cache |  | partial | Manifest, service worker and offline page built with 11.G6. Left: M6.3 test (offline reload shows the cached chat and a banner). |
+| D22.W13 | D22 | 1620 | Performance budgets in CI (bundle + Lighthouse CI on staging) |  | partial | Budgets enforced on push; Lighthouse runs after deploy on 3 public pages. Left: the top 10 routes (signed-in routes need a test login in CI). |
 | D23-01 | D23 | 6179 | Add `_headers`, favicon, OG tags, canonical, robots, sitemap, 404 |  | closed |  |
-| D23-02 | D23 | 6180 | Add a Pages deploy workflow for `sites/*` (preview on PR, production project deploy only with owner approval |  | partial |  |
+| D23-02 | D23 | 6180 | Add a Pages deploy workflow for `sites/*` (preview on PR, production project deploy only with owner approval |  | partial | Preview deploy runs on push and succeeded. Needs the owner: required reviewers on the sites-production environment before a production run. |
 | D23-03 | D23 | 6181 | Link checker plus banned-phrase lint in CI. |  | closed |  |
-| D23-04 | D23 | 6182 | Capability mapping attributes plus a register check. |  | partial |  |
+| D23-04 | D23 | 6182 | Capability mapping attributes plus a register check. |  | closed | Capability status test. |
 | D23-05 | D23 | 6183 | Contact form → dogfood bot with Turnstile (depends on D12 widget) | D12 | blocked | owner Turnstile keys |
 | D23-06 | D23 | 6184 | Privacy and terms pages (Blocked |  | blocked | owner legal text |
 | D24-01 | D24 | 6285 | client-sdk request core (encoding, timeout, retries, errors) plus tests. |  | closed | client-sdk core 10/10 |
 | D24-02 | D24 | 6286 | SDK↔routes.json contract test. |  | closed | routes gate |
-| D24-03 | D24 | 6287 | Bot/chat naming with deprecated aliases. |  | partial | guard only, no mutation proof |
+| D24-03 | D24 | 6287 | Bot/chat naming with deprecated aliases. |  | closed | chats create/messages/send; sessions and messages deprecated; types checked. Ruling: spaces keeps its name. |
 | D24-04 | D24 | 6288 | Real-SQL D1 test helper; delete `InMemoryD1`. |  | closed | real-SQL D1 helper |
 | D24-05 | D24 | 6289 | Direct tests for crypto, idempotency, logger, tracing, events, entitlements, config, webhooks (one commit per  |  | closed | 8 package suites, 3 real fixes |
 | D24-06 | D24 | 6290 | Merge duplicate SSRF and bounded-body code. |  | closed | one implementation each |
 | D24-07 | D24 | 6291 | API snapshot in CI. |  | closed | API snapshot gate |
-| D24-08 | D24 | 6292 | Fast-decision client OpenRouter-only. |  | partial | owner decision on routing and model |
+| D24-08 | D24 | 6292 | Fast-decision client OpenRouter-only. |  | closed | OpenRouter Decisions only. Ruling: the chat provider-routing field does not apply to a decisions body; Jev per the owner rule, perplexity decider kept for long inputs as the spec says. |
 
 ## W8
 

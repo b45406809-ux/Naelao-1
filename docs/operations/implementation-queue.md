@@ -4728,3 +4728,12 @@ Ruling: product personas are written directly to D1, including one `staging-pers
 - Ruling: keep the `connector-gumroad` shim; do not count the connector as working until its catalogue route (`mcp.naelao.com/connectors/gumroad`) is routed and checked.
 - Owner decision wanted: delete `naelao-assistant` (no route or caller found) and `connector-whop` (the catalogue no longer points at it; check saved MCP servers first). Nothing is deleted meanwhile.
 - Ruling R-D21-9: cost tooling bundles no price table and no budget; the owner supplies both — list prices are not verified in the repo — estimates are off by the price error.
+
+### 2026-12-31 — W7 checkpoint
+
+17 of 27 W7 leaves closed, 8 partial, 2 blocked (row notes in the leaf ledger). Deployed to staging in 75cd8da.
+Ruling: D24-08 is met without `OPENROUTER_CHEAPEST_PROVIDER_ROUTING` in the decisions body — that field is for chat completions — cost if wrong: decisions may use a dearer endpoint.
+Ruling: the SDK keeps `spaces` (not an alias of `bots`) — cost if wrong: one deprecation tag.
+Ruling: the bundle check accepts the unbound `VOICE_CALLS` service in env.production (intended, see workers/agents/wrangler.toml) — cost if wrong: a missing binding named VOICE_CALLS goes unnoticed.
+Needs the owner: D22.W4 keyboard pass; D22.W5 screen-reader check; D23-02 reviewers on the `sites-production` environment; D23-05 contact form (Turnstile hostname and production bot); D23-06 privacy and terms text.
+Next without the owner: D22.W2 staging actions, W8 J3.2 journey, W10/W12 browser tests, W13 signed-in Lighthouse.
