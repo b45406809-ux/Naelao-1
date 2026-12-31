@@ -3,6 +3,7 @@
  * Every step is safe to repeat. A response that is not ok is a failure.
  */
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
+import { checkSsrf } from "@naelao/security";
 // A relative path: this worker has no @naelao/tracing link in its node_modules.
 import { traced } from "../../../packages/tracing/src/index.js";
 import type { Env } from "./index.js";
@@ -10,14 +11,33 @@ import { claimProvisionLease, releaseProvisionLease } from "./provisioning-lease
 
 export type CleanupStep =
   | "r2_prefixes" | "portal" | "scheduled_jobs" | "agent_definitions" | "agent_definition"
-  | "owner_member" | "status" | "space_cache";
+  | "owner_member" | "space_bot" | "install_record" | "custom_provisioner" | "status" | "space_cache";
 
 export interface CleanupTask {
   tenantId: string;
   spaceId: string;
   step: CleanupStep;
-  /** Agent definition id or member user id; empty for the other steps. */
+  /** Agent definition id, member user id, SpaceType id or custom provisioner URL; empty for the other steps. */
   target: string;
+}
+
+/** The optional third-party lifecycle hook is the only manifest-supplied outbound URL. */
+export async function callCustomProvisioner(
+  url: string,
+  payload: Record<string, unknown>,
+  fetchImpl: typeof fetch = fetch,
+  beforeSend?: () => void,
+): Promise<Response> {
+  const destination = await checkSsrf(url, { fetchImpl });
+  if (destination.blocked) throw new Error(`Custom provisioner URL blocked: ${destination.reason ?? "SSRF validation failed"}`);
+  beforeSend?.();
+  return fetchImpl(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+    redirect: "manual",
+    signal: AbortSignal.timeout(30_000),
+  });
 }
 
 const RETRY_BASE_MS = 60_000;
@@ -84,6 +104,16 @@ export async function runCleanupTask(env: Env, task: CleanupTask): Promise<void>
     case "owner_member":
       ensureOk(await spacesRequest(env, tenantId, "DELETE",
         `/spaces/${spaceId}/members/${encodeURIComponent(target)}?space_id=${encodeURIComponent(spaceId)}`), "owner member delete");
+      return;
+    case "space_bot":
+      ensureOk(await spacesRequest(env, tenantId, "DELETE", `/spaces/${spaceId}/space-bot`), "space bot delete");
+      return;
+    case "install_record":
+      ensureOk(await spacesRequest(env, tenantId, "DELETE",
+        `/internal/space-types-record-install/${encodeURIComponent(target)}?space_id=${encodeURIComponent(spaceId)}`), "install record delete");
+      return;
+    case "custom_provisioner":
+      ensureOk(await callCustomProvisioner(target, { action: "deprovision", spaceId, tenantId }), "custom provisioner deprovision");
       return;
     case "status":
       await env.PLATFORM_DB.prepare(

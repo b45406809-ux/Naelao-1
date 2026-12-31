@@ -27,7 +27,7 @@ describe("D22.W7 shell API client split", () => {
   });
 
   it("no domain module is a directory-only leftover (every api/ file is listed)", () => {
-    const files = readdirSync(join(LIB, "api")).filter((f) => statSync(join(LIB, "api", f)).isFile());
+    const files = readdirSync(join(LIB, "api")).filter((f) => statSync(join(LIB, "api", f)).isFile() && !f.endsWith(".test.ts"));
     expect(files.sort()).toEqual(DOMAINS.map((d) => `${d}.ts`).sort());
   });
 

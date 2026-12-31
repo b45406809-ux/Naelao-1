@@ -159,7 +159,6 @@ export class NaelaoClient {
   };
 
   // Bots and chats are the public names for the existing project/thread resources.
-  // Session methods below intentionally remain: sessions describe run lifecycle, not chat identity.
   readonly bots = {
     list: (spaceId: string, query?: Record<string, string | number | boolean>) =>
       this.get<Bot[]>(this.withQuery(`/v1/spaces/${encodeURIComponent(spaceId)}/bots`, query)),
@@ -174,6 +173,31 @@ export class NaelaoClient {
       this.get<Chat[]>(this.withQuery(`/v1/spaces/${encodeURIComponent(spaceId)}/bots/${encodeURIComponent(botId)}/chats`, query)),
     get: (spaceId: string, botId: string, chatId: string, query?: Record<string, string | number | boolean>) =>
       this.get<Chat>(this.withQuery(`/v1/spaces/${encodeURIComponent(spaceId)}/bots/${encodeURIComponent(botId)}/chats/${encodeURIComponent(chatId)}`, query)),
+    /** A new private chat with a bot you own. */
+    create: async (spaceId: string, botId: string, input: { title?: string } = {}): Promise<ApiResult<Chat>> => {
+      const result = await this.post<Chat>(`/v1/spaces/${encodeURIComponent(spaceId)}/threads`, { ...input, project_id: botId });
+      if (result.error) return result;
+      return { data: { ...result.data, chat_id: result.data.id, bot_id: botId } };
+    },
+    /** Empty until the first message is sent. */
+    messages: async (spaceId: string, botId: string, chatId: string): Promise<ApiResult<Message[]>> => {
+      const chat = await this.chats.get(spaceId, botId, chatId);
+      if (chat.error) return { error: chat.error, status: chat.status };
+      if (!chat.data.session_id) return { data: [] };
+      return this.messages.list(spaceId, chat.data.session_id);
+    },
+    /** `idempotencyKey` covers the message itself, not the first-message session setup. */
+    send: async (spaceId: string, botId: string, chatId: string, content: string, options?: RequestOptions): Promise<ApiResult<Message>> => {
+      const chat = await this.chats.get(spaceId, botId, chatId);
+      if (chat.error) return { error: chat.error, status: chat.status };
+      let sessionId = chat.data.session_id;
+      if (!sessionId) {
+        const session = await this.post<Session>(`/v1/spaces/${encodeURIComponent(spaceId)}/sessions`, { thread_id: chatId });
+        if (session.error) return { error: session.error, status: session.status };
+        sessionId = session.data.id;
+      }
+      return this.messages.send(spaceId, sessionId, content, options);
+    },
   };
 
   /** Convenience methods for the current group conversation. Space/owner membership is
@@ -226,14 +250,14 @@ export class NaelaoClient {
     },
   };
 
-  // Sessions
+  /** @deprecated Use `chats` (`chats.create`). Kept for one minor version. */
   readonly sessions = {
     list: (spaceId: string) => this.get<Session[]>(`/v1/spaces/${encodeURIComponent(spaceId)}/sessions`),
     create: (spaceId: string, params?: { end_user_id?: string }, options?: RequestOptions) =>
       this.post<Session>(`/v1/spaces/${encodeURIComponent(spaceId)}/sessions`, params ?? {}, options),
   };
 
-  // Messages
+  /** @deprecated Use `chats.messages` and `chats.send`. Kept for one minor version; `messages.stream` has no chat form yet. */
   readonly messages = {
     list: (spaceId: string, sessionId: string) =>
       this.get<Message[]>(`/v1/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/messages`),

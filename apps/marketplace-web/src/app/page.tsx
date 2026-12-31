@@ -105,12 +105,12 @@ export default function MarketplacePage() {
             className="w-full pl-9 pr-4 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
           />
         </div>
-        <select value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }}
+        <select aria-label="Category" value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }}
           className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 bg-white">
           <option value="">All categories</option>
           {CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
         </select>
-        <select value={sort} onChange={(e) => { setSort(e.target.value as SortBy); setPage(1); }}
+        <select aria-label="Sort by" value={sort} onChange={(e) => { setSort(e.target.value as SortBy); setPage(1); }}
           className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 bg-white">
           {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>

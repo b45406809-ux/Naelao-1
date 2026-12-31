@@ -8,6 +8,8 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      // D22.W3: gray-400 and gray-500 text failed WCAG AA contrast (4.5:1) on this app's light surfaces.
+      textColor: { gray: { 400: "#646b78", 500: "#4b5563" } },
       colors: {
         // Phase D reskin: retargeted from the original sky-blue scale onto the launchpad-6
         // mockup's accent (packages/ui/src/tokens.css's --accent #5b52f0) so every existing

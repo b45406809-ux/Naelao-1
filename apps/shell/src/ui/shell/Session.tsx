@@ -14,33 +14,21 @@ import { ChatPanel, type Speaker } from "../chat/ChatPanel";
 import type { MentionTarget } from "../chat/mentions";
 import { useChatEngine } from "../chat/useChatEngine";
 import { Icon } from "../icons";
-import { Button, Empty, IconButton, Loading, Note, plainError, useFeedback, useIsPhone } from "../kit";
+import { Button, IconButton, Note, plainError, useFeedback, useIsPhone } from "../kit";
 import { InviteBots } from "../panels/bots/InviteBots";
 import type { PanelId, PanelProps } from "../panels/registry";
 import { hashSession } from "../sessions";
 import { Canvas, CanvasControls, PhoneBar, useCanvas, type Accent } from "./Canvas";
 import { SessionProviders, type SessionTools } from "./SessionContext";
 import { useShell } from "./ShellData";
+import { SessionSkeleton, Shut, TODAY, isHash, opening, sessionName, threadPath } from "./session-common";
 
-/** The everyday chat with the Space bot, kept as one session. */
-export const TODAY = "Today";
-export const isHash = (thread: ThreadSummary) => /^#[a-z]+$/.test(thread.title ?? "");
-export const sessionName = (thread: ThreadSummary) => thread.title?.trim() || "New session";
-export const threadPath = (thread: ThreadSummary, spaceBotId?: string | null) => {
-  if (thread.project_id && thread.project_id === spaceBotId) {
-    const hash = isHash(thread) ? hashSession(thread.title!.slice(1)) : undefined;
-    return hash ? hash.path : thread.title === TODAY ? "tickets" : `tickets/${thread.id}`;
-  }
-  return thread.project_id ? `bots/${thread.project_id}/chats/${thread.id}` : `threads/${thread.id}`;
-};
 const titleFrom = (words: string) => { const line = words.replace(/\s+/g, " ").trim(); return line.length > 44 ? `${line.slice(0, 43).trimEnd()}…` : line || "New session"; };
 
 /** A fresh session keeps its place on screen when its thread is made, so its first reply is not cut off. */
 const mountedAs = new Map<string, string>();
 const freshKeys = new Map<string, string>();
 const freshKeyFor = (botId: string) => { let key = freshKeys.get(botId); if (!key) { key = `${botId}:new:${crypto.randomUUID()}`; freshKeys.set(botId, key); } return key; };
-/** Words typed on the new session page, sent once the session is open. */
-export const opening = new Map<string, { text: string; files?: File[] }>();
 
 interface Group { members: Array<{ agentId: string; botName: string; projectId: string; projectName: string }>; names: Record<string, string>; rootProjectId?: string }
 
@@ -250,14 +238,6 @@ function SessionFrame({ engine, canvas, title, status, icon, strip, newPath, ext
       <PhoneBar canvas={canvas} view={view} setView={setView} waiting={engine.unattachedApprovals.length > 0} />
     </SessionProviders>
   );
-}
-
-export function SessionSkeleton() {
-  return <><div className="n-top" /><div className="n-canvas show-canvas" style={{ gridTemplateColumns: "minmax(0,1fr) minmax(0,392px)" }}><div className="n-panel"><div className="n-panel-body"><Loading rows={4} /></div></div><div className="n-panel chat"><div className="n-panel-body"><Loading rows={2} /></div></div></div></>;
-}
-export function Shut({ title, children }: { title: string; children?: React.ReactNode }) {
-  const { go } = useShell();
-  return <div className="n-page" style={{ minHeight: "100%" }}><div className="n-page-card"><Empty title={title}>{children}<Button tone="dark" onClick={() => go("")}>Go home</Button></Empty></div></div>;
 }
 
 /** A thread or an old conversation opened by its own address: find where it lives and open it there. */

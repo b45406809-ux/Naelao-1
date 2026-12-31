@@ -4,7 +4,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { readFileSync } from "node:fs";
-import { ensureSignedIn, isSettledReply, readEnvFile, runCase, validateActions } from "./journey-adapter-staging.mjs";
+import { createServer } from "node:http";
+import { ensureSignedIn, isSettledReply, readEnvFile, registerViewport, runCase, validateActions } from "./journey-adapter-staging.mjs";
 
 test("validateActions accepts the vocabulary and rejects unknown or incomplete steps", () => {
   assert.equal(validateActions([{ do: "persona", name: "owner_a" }, { do: "goto", path: "/" }]), null);
@@ -79,4 +80,39 @@ test("isSettledReply treats a plan-step status line as still working", () => {
   assert.equal(isSettledReply("Copy\nw0-j01 bot is ran Delegate · step 4\nGLM 5.3 Flash"), false);
   assert.equal(isSettledReply("w0-j01 bot · Ran Delegate · step 4"), false);
   assert.equal(isSettledReply("All three commands ran successfully: 5 42 81\nCopy\nGLM 5.3 Flash"), true);
+});
+
+test("D22.W2: the viewport of a run comes from journeys.json", () => {
+  assert.deepEqual(registerViewport("mobile-chromium"), { width: 360, height: 780 });
+  assert.deepEqual(registerViewport(undefined), { width: 1280, height: 800 });
+  assert.throws(() => registerViewport("watch"), /viewport_unknown/);
+});
+
+test("offline, online and upload are accepted and need their fields", () => {
+  assert.equal(validateActions([{ do: "offline" }, { do: "online" }, { do: "upload", selector: "input[type=file]", name: "a.txt", size: 3 }]), null);
+  assert.equal(validateActions([{ do: "upload", selector: "input" }]), "action_0_upload_invalid");
+});
+
+test("offline, online and upload drive a real page", async (t) => {
+  const server = createServer((_req, res) => res.writeHead(200, { "content-type": "text/html" }).end(
+    '<p id="s">online</p><input type="file"><p id="f"></p><script>addEventListener("offline",()=>s.textContent="gone");addEventListener("online",()=>s.textContent="back");document.querySelector("input").onchange=(e)=>f.textContent=e.target.files[0].name+" "+e.target.files[0].size</script>'));
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const cwd = process.cwd();
+  process.chdir(mkdtempSync(join(tmpdir(), "qa-run-"))); // the adapter writes artifacts/ under the working folder
+  try {
+    const out = await runCase({ journey: { id: "J3" }, case: { id: "J3.local", actions: [
+      { do: "goto", path: "/" }, { do: "offline" }, { do: "expect_text", text: "gone", timeout_ms: 5000 },
+      { do: "online" }, { do: "expect_text", text: "back", timeout_ms: 5000 },
+      { do: "upload", selector: "input[type=file]", name: "a.txt", size: 3 }, { do: "expect_text", text: "a.txt 3", timeout_ms: 5000 },
+    ] } }, { origin: `http://127.0.0.1:${server.address().port}`, viewport: { width: 360, height: 780 } });
+    if (/Executable doesn't exist|Cannot find module/.test(out.error ?? "")) return t.skip("no browser installed");
+    assert.equal(out.error, null);
+    assert.equal(out.status, "passed");
+  } catch (error) {
+    if (/Executable doesn't exist|Cannot find module/.test(String(error))) return t.skip("no browser installed");
+    throw error;
+  } finally {
+    process.chdir(cwd);
+    server.close();
+  }
 });

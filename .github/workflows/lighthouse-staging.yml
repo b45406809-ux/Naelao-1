@@ -1,0 +1,33 @@
+# D22.W13 / D22.M6.2: Lighthouse (mobile profile, the default) on the public pages of the staging shell, held to
+# apps/shell/perf/lighthouse-budget.json. Signed-in routes are not covered: no login is stored in CI.
+name: Lighthouse (staging)
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Deploy (launch stack)"]
+    types: [completed]
+    branches: [Mcbt5s-Backup-2]
+
+permissions:
+  contents: read
+
+jobs:
+  lighthouse:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run Lighthouse CI
+        run: npx --yes @lhci/cli@0.15.1 autorun --config=apps/shell/perf/lighthouserc.json
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-staging
+          path: lighthouse-results/
+          if-no-files-found: ignore

@@ -76,9 +76,8 @@ describe("D22.M3.1 page inventory gate", () => {
     expect(result.failures.map((f: { reason: string }) => f.reason).sort()).toEqual(["no owner domain", "no roles"]);
   });
 
-  it("the repository inventory covers every discovered page once the lead writes ui-routes.json", () => {
+  it("the repository inventory covers every discovered page", () => {
     const path = join(ROOT, "docs/quality/inventory/ui-routes.json");
-    if (!existsSync(path)) return; // inventory file is lead-owned; gate CLI enforces it in CI
     const data = JSON.parse(readFileSync(path, "utf8")) as { routes: Entry[] };
     const result = checkUiRoutes({ pages: discoverPageRoutes(ROOT), entries: data.routes, exists: (p: string) => existsSync(join(ROOT, p)) });
     expect(result.failures).toEqual([]);
