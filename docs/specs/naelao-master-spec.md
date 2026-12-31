@@ -11878,3 +11878,180 @@ To be closed or accepted by the owner, one by one:
 - T2 (staging, made-up data, never a real person's account): each Accept above.
 - *Metrics:* private data sent to an address nobody chose (must be 0); approvals asked for ordinary
   reading and searching (must be 0).
+
+## Part 30 — Replay and the audit log
+
+**Owner direction · 2026-12-31 · design, not yet built.** The owner asked for replay and auditing.
+This part adds no leaf to the wave counts, does not change the Part 12 wave order and authorizes no
+deploy, flag, spend or outward message. The owner confirmed the five choices in 30.8 on 2026-12-31.
+Lines marked **(proposed)** are still unconfirmed. It extends D19.M1 (run trace), D19.M5 (audit) and 11.G12; where it differs on retention it
+wins.
+
+### 30.1 Two records
+
+| Record | Answers | Holds content? |
+|---|---|---|
+| **Run record** | What did this run read, do and decide? | Yes, filtered for secrets, for a limited time |
+| **Audit log** | Who did what, with which account, and who allowed it? | No. Names of things and IDs only |
+
+A run record can be deleted. The audit line about it stays, without content, for its own period.
+
+### 30.2 What exists today (code read 2026-12-31)
+
+| Area | Exists | Missing |
+|---|---|---|
+| Run steps | `run_traces` in the agent's Durable Object: tool, inputs, output, thoughts, model, tokens, cost, time; trace and timeline routes; "How it got there" under a reply | Written when the run ends, so a run cut off may leave none; older ReAct runs write none; no link to the account or the approval |
+| Retention | 90-day clean-up, switched off (`RUN_LOG_RETENTION_ENABLED`), so steps are kept | A period per plan |
+| Approvals | `approvals` in the approval Durable Object; approve and refuse written to `audit_log` | One view from a step to who approved it |
+| Audit log | D1 `audit_log`; Activity → log for Space owners and admins: people, permissions, approvals, schedules, billing | Sends, payments, changes and deletes made by bots; the account used; most blocks; a member's view of their own; search; export |
+| Tamper evidence | Signed, chained action receipts, written for credential use | Nothing stops a change to `audit_log` |
+| Secrets | Filters on isolated code output and some error text; a filter on saved run records (P30.08) written 2026-12-31, awaiting its staging check | Paused runs, approvals and helper state are saved unfiltered (30.9); old records are as they were |
+
+### 30.3 Replay
+
+**P30.01 — A complete run record.** Every run has one, whatever started it: chat, schedule, workflow,
+extension, incoming message, call, or a helper (linked to its parent). Each step is saved as it
+happens. A step holds: what was read and from where, marked as outside text or private data (29.1);
+the tool; the account used; the input; what came back, as it was then; what the Bot said it decided;
+the approval, with who and when; and the outcome, including refused or blocked and by which rule. Large
+results are cut with their size shown. Accept: a run stopped halfway shows every step up to the stop.
+
+**P30.02 — Replay shows, never does.** Replay opens a past run and steps through the saved record. It
+calls no tool, model, app or outside address, and needs no approval. Pictures and links follow P29.01.
+It is a panel in the chat (tab), opened from a reply or an audit line. Accept: with every outward
+binding set to fail, replaying a run with a send and a payment works and nothing is sent or charged.
+
+**P30.03 — Run again is a different thing (build later, confirmed).** A clearly labelled action starts
+a new run from the same request with today's permissions. It may spend credits and says so first. No
+old approval, result or effect key is reused, and every send, payment, change or delete asks, even in
+a never-ask Space. Accept: running a send again parks at the approval.
+
+### 30.4 The audit log
+
+**P30.04 — What is written.** One log, the existing `audit_log`, one writer. Written:
+
+- every send, payment, change and delete a Bot, workflow or extension tries, whether it was allowed
+  without asking, approved, refused, blocked or failed;
+- every approval and refusal, with the person;
+- one line per run for each connected account it used (ordinary reads are in the run record);
+- every Part 29 block or ask, and every refused read under P28.02 and P28.06;
+- every change to sharing, permissions, members, connections, rules, schedules, plan and retention;
+- every export, erasure, run-again, and every admin search of the log.
+
+Each entry: tenant, Space, Project; actor (person, Bot, extension or system) and the person it acted
+for; action and target ID; connection ID; where it started (chat, workflow, schedule, extension,
+channel); run and step; outcome; approver; time; who may see it. No message text, file content, tool
+input or secret. An outward action is written before it is attempted, and its result is a second
+entry. If the first write fails, the action does not happen. Accept: a test lists every outward tool
+and fails when one writes no entry.
+
+**P30.05 — Search and export.** Filter by date, person, Bot, account, action, outcome, and chat,
+workflow or extension. Export the filtered result as CSV or JSON, under the same access rules, itself
+logged. It lives in Activity → log. Accept: "everything sent from the business Gmail last week" is one
+filter, and the export matches the screen.
+
+**P30.06 — Hard to change.** No route edits or deletes an entry, and the database refuses both except
+through the retention job. Entries are chained by hash per Space, and a daily checkpoint is stored in
+R2 under a bucket lock. A check reports the first broken link. This shows tampering; it cannot stop
+whoever runs the platform, and the product must not claim it does. Accept: altering or removing one
+row in a test copy is detected.
+
+### 30.5 Privacy, secrets and deletion
+
+**P30.07 — Who sees what.** The server checks every read, search, count and export.
+
+| Who | Run record | Audit entries |
+|---|---|---|
+| The person the run acted for | Full | All of theirs |
+| Others who can see that shared chat or Project | Full for runs there | Entries for that place |
+| Space owner and admins | Only runs they could already open | Shared accounts, shared chats and Projects, Space money, sharing and permission changes, blocks. From another person's private chat: only what used a shared account or Space credits, with no chat title or content |
+| Others | None | None |
+
+Actions with a personal account in a private chat are visible only to that person. This keeps P28.02:
+the lead bot and admins cannot read others' private chats or personal accounts. Accept: each row,
+allowed and refused; forged run and entry IDs return nothing.
+
+**P30.08 — No secrets.** Keys, tokens, passwords, cookies, one-time codes and card numbers are removed
+before anything is saved, in both records and in exports. Filter by field name, known vault values and
+known formats. Accept: planted secrets in inputs, results, errors and addresses appear nowhere.
+
+**P30.09 — Deletion.** Deleting a chat, Project, Space or account removes its run records. Audit entries
+stay until their period ends, with no name, email, IP address or browser detail: entries
+hold opaque IDs, so removing the ID's link shows "deleted member" and leaves the chain intact. The
+screen says what stays and why. Accept: after erasure, no content or name is found and the chain
+still verifies.
+
+### 30.6 How long, plans and cost
+
+**P30.10 — Periods by plan (confirmed).**
+
+| Plan | Run records | Audit log |
+|---|---|---|
+| Free | 30 days | 90 days |
+| Growth | 90 days | 1 year |
+| Business | 1 year | 3 years |
+
+Replay, search and export are on every plan. A downgrade keeps the old records for 30
+days before shortening, so they can be exported. Run records stay in the agent's Durable Object; older
+audit entries move to R2 so D1 stays small.
+
+Cost, as an estimate from assumed sizes, not a measurement: 1,000 runs a month at 20 KB each, kept a
+year, is about 0.25 GB, about 5 cents a month at Cloudflare's Durable Object rate of $0.20 per GB-month
+(D1 is $0.75; rows written are $1 per million; checked 2026-12-31). Measure real sizes on staging
+before fixing the periods.
+
+### 30.7 Order and tests
+
+Build order when scheduled: P30.08 first; then P30.04 and P30.01; then P30.07 and P30.02; then P30.05;
+then P30.06, P30.09 and P30.10; P30.03 last.
+
+- T0: each Accept above; the tests stay in CI.
+- T2 (staging, made-up data): one run with a read, an approved send, a refused delete and a Part 29
+  block shows all four in replay and in the log, with the account and approver.
+- *Metrics:* outward actions with no entry (0), secrets found in records (0), reads of another person's
+  private run (0).
+
+### 30.8 Owner choices
+
+Confirmed by the owner on 2026-12-31:
+
+1. Periods by plan (P30.10).
+2. What a Space admin sees of members' private chats (P30.07): no content, only that a shared account
+   or Space credits were used.
+3. Audit entries stay, without names, after someone deletes their account (P30.09).
+4. Replay only shows the past. Run again for real is built later and still asks before any send or
+   change (P30.03).
+5. Replay, search and export on every plan (P30.10).
+
+### 30.9 What still holds secrets (code read 2026-12-31, not built)
+
+P30.08 covers run steps while running and when finished, run errors, their log line, activity
+summaries and run digests. It works by field name, known formats and known values, so a secret
+written in plain words is not recognised. These are outside it:
+
+| Kept | Why it is exact | Today |
+|---|---|---|
+| Paused runs (`suspended_runs`) and interrupted runs (`interrupted_runs`): request, action input, finished steps | The run resumes from them | Never cleared after they finish |
+| Approvals (`approvals.tool_input`, description, questions, answers) | The approved action and its card | Never cleared |
+| Helpers (`sub_agents` goal, result, checkpoint) | The planner reads them | Checkpoint cleared only with the 90-day clean-up, which is off |
+| Repeat protection (`action_ledger` results) | A resume must not repeat an action | No clean-up found |
+| The reply while it is written and after (`run_state`), chat messages, memory notes | They are what the person was told or what the Bot remembers | As written |
+
+**P30.11 — Clear a paused run once it is finished.** When a suspended run is resumed, rejected,
+stale or out of budget, or an interrupted run is continued, superseded or dismissed, empty its
+content columns and keep its IDs, status and next run ID. Nothing reads the content after that; the
+run record holds the filtered copy. Accept: resume and repeated resume behave as before; a finished
+row holds no input or steps.
+
+**P30.12 — Filter a decided approval.** Once an approval can no longer run (used, refused, expired),
+pass its input and texts through the P30.08 filter. Accept: history still shows what was asked; a
+planted secret is gone; a pending or unused approval is unchanged.
+
+**P30.13 — Waiting items (proposed).** While they wait, encrypt the content of paused runs and
+approvals with the platform's envelope encryption. This helps against a copied table or a faulty read
+route, not against whoever holds the key, and Cloudflare already encrypts storage at rest. Do P30.11
+and P30.12 first; they remove most of the exposure.
+
+**Still open:** helper results and repeat-protection results need a period after which they are
+cleared; data export includes paused runs as stored, so it needs the same filter; old records on
+staging are untouched and wait for the owner.
