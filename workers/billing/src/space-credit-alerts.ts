@@ -1,13 +1,14 @@
 // 11.G1: tell a Space when its plan credits cross 50/80/100%. In-app only; no money moves.
 // The Spaces worker owns the plan and the saved thresholds; this only counts and posts.
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
+import { traced } from "@naelao/tracing";
 import { DEFAULT_USAGE_ALERT_THRESHOLDS, evaluateUsageAlerts } from "./usage-alerts.js";
 
 interface AlertEnv { PLATFORM_DB: D1Database; PLATFORM_SECRET: string; SPACES_WORKER?: Fetcher }
 interface PlanView { plan?: { cycle_start?: string; cycle_end?: string; included_credits?: number } | null; alert_thresholds?: number[] }
 
 async function toSpaces(env: AlertEnv, tenantId: string, spaceId: string, path: string, body?: unknown): Promise<Response> {
-  return env.SPACES_WORKER!.fetch(await signInternalRequest(new Request(`http://spaces-worker${path.replace(":id", encodeURIComponent(spaceId))}`, {
+  return traced(env.SPACES_WORKER!).fetch(await signInternalRequest(new Request(`http://spaces-worker${path.replace(":id", encodeURIComponent(spaceId))}`, {
     method: body === undefined ? "GET" : "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),

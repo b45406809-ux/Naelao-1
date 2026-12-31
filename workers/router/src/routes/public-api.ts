@@ -2,7 +2,7 @@
 // worker; every downstream call is rebuilt here (no caller header is forwarded) and signed as the Space owner who
 // made the key. Isolation: the Space comes from the key, a bot key sees one bot, and only chats and runs this key
 // opened are readable.
-import { traceparentFor, withTrace } from "@naelao/tracing";
+import { traced, traceparentFor, withTrace } from "@naelao/tracing";
 import { Hono, type Context } from "hono";
 import { signInternalRequest } from "@naelao/http";
 import { publicApiKeyUsage } from "../../../auth/src/public-api-usage";
@@ -36,7 +36,7 @@ publicApi.use("*", async (c, next) => {
   if (c.env.RATE_LIMIT_DO) {
     const key = `public-api:${c.req.header("cf-connecting-ip") ?? "anonymous"}`;
     const stub = c.env.RATE_LIMIT_DO.get(c.env.RATE_LIMIT_DO.idFromName(key));
-    const result = await stub.fetch("http://do/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, limit: 300 }) })
+    const result = await traced(stub).fetch("http://do/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, limit: 300 }) })
       .then(r => r.json<{ allowed: boolean }>()).catch(() => ({ allowed: true }));
     if (!result.allowed) return c.json({ error_code: "rate_limited" }, 429);
   }
@@ -69,7 +69,7 @@ async function downstream(c: Ctx, key: KeyContext, worker: Fetcher, method: "GET
   const request = new Request(`http://internal/spaces/${encodeURIComponent(key.spaceId)}${path}`, {
     method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  return worker.fetch(await signInternalRequest(request, c.env.PLATFORM_SECRET, "x-naelao-internal-token"));
+  return withTrace(worker, traceparentFor(c.req.raw.headers)).fetch(await signInternalRequest(request, c.env.PLATFORM_SECRET, "x-naelao-internal-token"));
 }
 
 async function json<T>(response: Response): Promise<T> {

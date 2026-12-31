@@ -448,7 +448,7 @@ shared_chat_history_kept space_bot_protected template_setup_update_schema_unchan
 userport_connector_cleanup_requested verified_archive_integrity_failed_use_new_request_id verified_archive_object_missing_use_new_request_id verify_owner_email_first
 website_crawl_key_reused website_crawl_superseded website_crawl_total_bytes website_refresh_backoff
 website_upstream_status workflow_knowledge_resource_result_exceeded_schema workflow_object_resource_result_exceeded_schema workflow_structured_data_result_exceeded_schema
-workspace_manual_resolution_stale_input workspace_manual_resolution_stale_target`.split(/\s+/));
+sole_space_owner workspace_manual_resolution_stale_input workspace_manual_resolution_stale_target`.split(/\s+/));
 
 /** The kind a code alone implies, or null when the code has no mapping (a test fails on that). */
 export function errorCodeKind(code: string): FailureKindName | null {

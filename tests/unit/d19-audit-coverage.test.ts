@@ -102,8 +102,6 @@ const EXEMPT: Record<string, string> = {
   [`${S} POST "/spaces/:spaceId/member-invitations/:invitationId/redeem"`]: INVITE,
   [`${S} POST "/spaces/:spaceId/scheduled-jobs"`]:
     "Writes the initial scheduled_job_revisions row with its author, which the Space audit log reads as job_schedule_created.",
-  "workers/spaces/src/routes/imports.ts POST \"/spaces/:spaceId/imports/memories/:id/:decision{approve|reject}\"":
-    "A signed-in person reviews memory imported into their own chats; no authority over anyone else changes. Ruling: not a D19.M5.3 approval.",
   [`${S} POST "/spaces/:spaceId/projects/:projectId/members"`]: RETIRED,
   [`${S} DELETE "/spaces/:spaceId/projects/:projectId/members/:userId"`]: RETIRED,
   "workers/spaces/src/member-role-change.ts PATCH MEMBERSHIP_PATH": SAME_BATCH,

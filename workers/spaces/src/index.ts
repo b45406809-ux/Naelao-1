@@ -53,7 +53,7 @@ import { handleUnsubscribe } from "./routes/unsubscribe.js";
 import { createSubscription, deleteSubscription, listSubscriptions, rotateSubscriptionSecret, type SubscriptionScope } from "./routes/event-subscriptions.js";
 import { requireSpaceMembership, resolveEndUserSpaceRole } from "./space-auth.js";
 import { registerActionLimitRoutes } from "./routes/action-limits.js";
-import { traced, traceHandlers } from "@naelao/tracing";
+import { traced, traceHandlers, traceparentFor, withTrace } from "@naelao/tracing";
 import { canAssignSubspaceMemberRole } from "./subspace-member-role.js";
 import { ALLOWED_MODELS, isAllowedModel, evaluatePlanModelAccess, isValidEffortLevel, priceExtensionResourceUnits, isKnownSttModel, isSttModelAllowedForPlan, MEDIA_MODEL_FIELDS, isValidMediaModel } from "@naelao/billing-core";
 import { registerProjectMcpRoutes } from "./routes/mcp.js";

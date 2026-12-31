@@ -11582,7 +11582,7 @@ async function ownsSession(
   const { tenantId, userId, role } = getCallerIdentity(c);
   if (role !== "product_end_user") return true;
   if (!tenantId || !userId || !c.env.SPACES_WORKER) return false;
-  const response = await c.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
+  const response = await traced(c.env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
     `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/compact-scope`,
     { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-role": role,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } },

@@ -45,7 +45,7 @@ export async function memberSpaces(db: D1Database, tenantId: string, productId: 
 export async function callStore<E extends DataExportEnv, T>(env: E, deps: DataExportDeps<E>, who: { tenantId: string; spaceId: string; userId: string; scope: "user" | "space" },
   action: string, extra: Record<string, unknown> = {}): Promise<T> {
   const stub = await deps.spaceStub(env, who.spaceId, who.tenantId);
-  const response = await stub.fetch(await signInternalRequest(new Request(`http://space-do/data-export/${action}`, {
+  const response = await traced(stub).fetch(await signInternalRequest(new Request(`http://space-do/data-export/${action}`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": who.tenantId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, who.tenantId) },
     body: JSON.stringify({ tenant_id: who.tenantId, space_id: who.spaceId, user_id: who.userId, scope: who.scope, ...extra }),
@@ -54,7 +54,7 @@ export async function callStore<E extends DataExportEnv, T>(env: E, deps: DataEx
   return response.json() as Promise<T>;
 }
 
-const traced = (target: Fetcher) => withTrace(target, { traceId: crypto.randomUUID().replace(/-/g, "") });
+const traced = (target: Parameters<typeof withTrace>[0]) => withTrace(target, { traceId: crypto.randomUUID().replace(/-/g, "") });
 
 /** A signed JSON call to another worker. Throws when it is not bound or does not answer 200. */
 async function callWorker<T>(env: DataExportEnv, target: Fetcher | undefined, url: string, tenantId: string, body: unknown): Promise<T> {
@@ -97,7 +97,7 @@ async function microApps<E extends DataExportEnv>(env: E, deps: DataExportDeps<E
     const item = `spaces/${safe(id)}/micro-apps.json`;
     try {
       const stub = await deps.spaceStub(env, id, job.tenant_id);
-      const response = await stub.fetch(await signInternalRequest(new Request(
+      const response = await traced(stub).fetch(await signInternalRequest(new Request(
         `http://space-do/product-user-micro-app-archives?${new URLSearchParams({ tenant_id: job.tenant_id, space_id: id })}`,
         { headers: { "x-naelao-tenant-id": job.tenant_id, "x-naelao-user-id": job.end_user_id,
           "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, job.tenant_id) } }), env.PLATFORM_SECRET));

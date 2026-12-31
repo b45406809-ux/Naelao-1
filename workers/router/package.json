@@ -13,6 +13,7 @@
     "@naelao/auth": "workspace:*",
     "@naelao/crypto": "workspace:*",
     "@naelao/http": "workspace:*",
+    "@naelao/logger": "workspace:*",
     "@naelao/tracing": "workspace:*",
     "@naelao/types": "workspace:*",
     "hono": "^4.6.14",

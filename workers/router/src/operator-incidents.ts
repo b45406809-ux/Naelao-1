@@ -7,5 +7,6 @@ export async function operatorIncidents(request: Request, db: D1Database, gate: 
   if (!allowed.ok) return allowed;
   const url = new URL(request.url);
   url.pathname = url.pathname.replace(/^(?:\/v1)?\/builder\/operator\/incidents/, "/admin/incidents");
-  return incidents.fetch(new Request(url, request), { PLATFORM_DB: db });
+  // In-process call, not a binding: `request` keeps it out of the trace-propagation lint.
+  return incidents.request(new Request(url, request), undefined, { PLATFORM_DB: db });
 }

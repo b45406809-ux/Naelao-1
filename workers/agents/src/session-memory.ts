@@ -4,6 +4,7 @@
 import { getDOName } from "@naelao/crypto";
 import { actorAddress } from "@naelao/agent-sdk";
 import { mintInternalToken, signInternalRequest, verifyInternalRequest } from "@naelao/http";
+import { traced } from "@naelao/tracing";
 import type { Hono } from "hono";
 
 const PATH = "/internal/session-memory";
@@ -93,7 +94,7 @@ export function registerSessionMemoryRoutes<E extends RouteEnv>(app: Hono<{ Bind
     const token = await mintInternalToken(env.PLATFORM_SECRET, tenantId);
     const ask = async (target: Target) => {
       const stub = env.NAELAO_AGENT_DO.get(env.NAELAO_AGENT_DO.idFromName(target.name) as never);
-      const response = await stub.fetch(await signInternalRequest(new Request(`http://agent-do${PATH}`, {
+      const response = await traced(stub).fetch(await signInternalRequest(new Request(`http://agent-do${PATH}`, {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token },
         body: JSON.stringify({ tenantId, userId: body.userId, action: body.action, own: target.own }),
       }), env.PLATFORM_SECRET));
