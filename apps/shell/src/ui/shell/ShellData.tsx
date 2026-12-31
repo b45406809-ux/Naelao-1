@@ -57,7 +57,8 @@ export interface ShellData {
   go: (path: string) => void;
 }
 
-const Context = React.createContext<ShellData | null>(null);
+/** Exported so a hook that reads it can be driven in a test. */
+export const Context = React.createContext<ShellData | null>(null);
 export function useShell(): ShellData {
   const value = React.useContext(Context);
   if (!value) throw new Error("useShell needs ShellData");
@@ -237,6 +238,7 @@ export function ShellDataProvider({ children }: { children: (gate: ShellGate) =>
 
 export type ThreadState = "running" | "done" | "failed" | "you" | "empty";
 const known = new Map<string, { at: number; state: ThreadState }>();
+const RUNNING_RECHECK_MS = 5_000;
 
 /** The ring beside each listed session. Asks the server only for the ones on screen, at most once a minute each. */
 export function useThreadStates(threads: ThreadSummary[]): (thread: ThreadSummary) => ThreadState {
@@ -244,6 +246,14 @@ export function useThreadStates(threads: ThreadSummary[]): (thread: ThreadSummar
   const [, redraw] = React.useReducer((n: number) => n + 1, 0);
   const running = Object.values(liveRuns).filter((run) => run.running).length;
   const ids = threads.map((thread) => thread.session_id).filter(Boolean).join(",");
+  // A run can end with no chat open to say so, so a session shown as running is asked again until it is not.
+  const busy = threads.some((thread) => known.get(thread.session_id ?? "")?.state === "running");
+  const [turn, again] = React.useReducer((n: number) => n + 1, 0);
+  React.useEffect(() => {
+    if (!busy) return;
+    const timer = window.setInterval(again, RUNNING_RECHECK_MS);
+    return () => window.clearInterval(timer);
+  }, [busy]);
   React.useEffect(() => {
     let stale = false;
     for (const id of ids ? ids.split(",") : []) {
@@ -256,7 +266,7 @@ export function useThreadStates(threads: ThreadSummary[]): (thread: ThreadSummar
       }).catch(() => {});
     }
     return () => { stale = true; };
-  }, [ids, spaceId, session, running]);
+  }, [ids, spaceId, session, running, turn]);
   return React.useCallback((thread) => {
     if (!thread.session_id) return "empty";
     if (approvals.some((item) => item.session_id === thread.session_id)) return "you";

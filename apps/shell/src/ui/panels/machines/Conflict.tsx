@@ -51,7 +51,7 @@ function Editor({ spaceId, session, sessionId, agentId, projectId, workerId, con
   const [problem, setProblem] = React.useState("");
   const other = conflict.otherPath ?? picked;
   const scope = { sessionId, ...(agentId ? { agentId } : {}), projectId };
-  const { data, error, reload } = useLoad(async () => { setChoices({}); setSent(null); setProblem(""); return readPreview((await readWorkerWorkspaceConflictPreview(spaceId, workerId, session, { ...scope, path: conflict.path, ...(other ? { pairedPath: other } : {}) })).preview, conflict.path, other); }, [spaceId, workerId, session, sessionId, agentId, projectId, conflict.path, other]);
+  const { data, error, reload } = useLoad(async () => { setChoices({}); setSent(null); setProblem(""); return readPreview((await readWorkerWorkspaceConflictPreview(spaceId, workerId, session, { ...scope, path: conflict.path, ...(other ? { pairedPath: other } : {}) })).preview, conflict.path, other); }, [spaceId, workerId, session, sessionId, agentId, projectId, conflict.path, other], { live: false });
   if (!data) return error ? <Failed onRetry={() => void reload()}>{conflict.path}: {error}</Failed> : <Loading rows={2} />;
   const changes = settled(data.versions, choices), fixed = busy || sent !== null;
   const publish = async () => {

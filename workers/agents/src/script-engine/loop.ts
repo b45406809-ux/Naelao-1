@@ -52,7 +52,7 @@ import { asCommandOperation, buildRunState, SAVE_STATE_PERCENT, saveRunState, ty
 import { SEE } from "./perception.js";
 import { newPrivateOutputPath } from "./tool-output.js";
 import { PLATFORM_COMMAND_NAMES } from "./just-bash-shell.js";
-import { evaluateLoopAfterTool } from "./loop-evaluator.js";
+import { announcesUndoneWork, evaluateLoopAfterTool } from "./loop-evaluator.js";
 import { beginConsultation, restoreDeliberationState } from "./deliberation-state.js";
 import { botAppDecision, hasAsksFirstGrant } from "../connectors/bot-app-grants.js";
 import { resolveServer } from "./prebuilt/mcp-connector.js";
@@ -1530,6 +1530,8 @@ export async function runScriptLoop(
       /** How many times in a row the plan gate has refused a premature stop — bounded so it can
        *  never itself drive the run to the runaway ceiling (see MAX_PLAN_GATE_REFUSALS). */
       let planGateRefusals = 0;
+      /** A reply that only announces the work is sent back once, never more. */
+      let promiseRefused = false;
       const recordPath = newPrivateOutputPath();
       let recordSaved = false, recordAttempt = "", timesCleared = 0;
       let wasNearlyFull = false;
@@ -2169,6 +2171,22 @@ export async function runScriptLoop(
                 `plan.complete_step. If a step is genuinely impossible, finish every step you CAN, ` +
                 `then in your answer say plainly which step you couldn't do and why. Do not repeat ` +
                 `this answer/give_up until every step is done or explicitly resolved.`,
+            });
+            stallSteps++;
+            continue;
+          }
+          if (decision.action === "answer" && !isFinalStep && !promiseRefused && !env.airGappedOnly && !env.localModelMachine
+            && await announcesUndoneWork(env.fastDecision, { goal: opts.goal, reply: decision.text, ran: priorSteps.filter((p) => p.ok).map((p) => p.name) })) {
+            promiseRefused = true;
+            notes.push(`${level} answered with a plan and no result — sent back once to do the work`);
+            pushTrace({ phase: "gate", detail: "announced_not_done", ok: false });
+            priorSteps.push({
+              name: "(work not done)",
+              params: {},
+              ok: false,
+              error:
+                "Your reply only said what you were going to do, and replying ends your turn, so nothing would happen. " +
+                "Do the work now with your tools and then answer with the results. If you cannot do it, say so plainly.",
             });
             stallSteps++;
             continue;

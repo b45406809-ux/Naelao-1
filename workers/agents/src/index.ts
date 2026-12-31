@@ -145,6 +145,7 @@ import { isGuestOpenRouterModelId, selectGroupGuestModel } from "./group-guest-m
 import { storeChannelAttachments } from "./channels/channel-attachment-store.js";
 import { indexChatUploads } from "./channels/chat-upload-attachments.js";
 import { resolveChatUploadScope } from "./channels/chat-upload-scope.js";
+import { isProgramContent, isProgramName } from "./channels/chat-upload-types.js";
 import { runModalityTask, ModalityTaskError } from "./media/modality-task.js";
 import {
   isPairableChannel, issuePairingToken, consumePairingToken, buildPairing,
@@ -13401,6 +13402,11 @@ app.post("/spaces/:spaceId/sessions/:sessionId/uploads", async (c) => {
   }
   if (incoming.reduce((total, file) => total + file.size, 0) > MAX_UPLOAD_TOTAL_BYTES) {
     return c.json({ error_code: "upload_total_too_large", message: "Attached files must total no more than 60 MiB" }, 413);
+  }
+  // Checked for every file before any is written.
+  for (const file of incoming) {
+    if (isProgramName(file.name) || isProgramContent(new Uint8Array(await file.slice(0, 64).arrayBuffer())))
+      return c.json({ error_code: "file_type_not_allowed", message: `"${file.name}" is a program, so it can't be attached` }, 415);
   }
   const projectId = uploadScope.projectId;
   const unifiedProjectWorkspace = c.env.UNIFIED_WORKSPACE_ENABLED === "true" && !!projectId;
