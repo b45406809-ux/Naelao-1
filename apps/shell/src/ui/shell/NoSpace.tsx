@@ -8,11 +8,13 @@ import { useProductAuth } from "@/lib/auth-provider";
 import { LogoTile } from "../avatar";
 import { Button, Loading, Note, plainError, useFeedback } from "../kit";
 import { panelComponent } from "../panels/registry";
+import { StarterPicker } from "../panels/work/setup";
 import { parseRoute } from "../sessions";
 import { useShell } from "./ShellData";
 
 export function NoSpace() {
-  const { spaceId, session, route } = useShell();
+  const { spaceId, spaces, session, route } = useShell();
+  const [starter, setStarter] = React.useState("");
   const { signOut } = useProductAuth();
   const { say } = useFeedback();
   const view = parseRoute(route), Spaces = panelComponent("spaces");
@@ -22,7 +24,12 @@ export function NoSpace() {
       <div className="n-page-card" style={{ width: "min(600px, 100%)" }}>
         <span className="n-line"><span className="n-brand"><LogoTile size={32} />naelao</span><Button size="small" icon="signOut" onClick={() => signOut().then(() => window.location.assign("/")).catch((cause) => say(plainError(cause)))}>Sign out</Button></span>
         <ConfirmEmail />
-        <React.Suspense fallback={<Loading />}><div><Spaces spaceId={spaceId} session={session} small={false} rest={view.kind === "hash" && view.name === "spaces" ? view.rest : []} /></div></React.Suspense>
+        {!spaces.length && <>
+          <p className="n-grey">Start with a bot that already knows its job, or make an empty Space below.</p>
+          {/* The form below reads the template from the address when it starts. */}
+          <StarterPicker picked={starter} onPick={({ id }) => { window.history.replaceState(null, "", `?template=${id}${window.location.hash}`); setStarter(id); }} />
+        </>}
+        <React.Suspense fallback={<Loading />}><div key={starter}><Spaces spaceId={spaceId} session={session} small={false} rest={view.kind === "hash" && view.name === "spaces" ? view.rest : []} /></div></React.Suspense>
       </div>
     </main>);
 }

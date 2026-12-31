@@ -1,6 +1,7 @@
 // Plan classes, server side (records and gating only, no money). A Space's plan lives in its config_json at
 // `productConfig.planSubscription`; B9 checkout will move it to a table. Everything here is pure data plus three
 // Space-scoped routes (GET /plan, POST /plan/quote, POST /plan/change) and the shared settings gate.
+import { planChangeAuditStatement } from "./audit.js";
 import {
   ACCOUNTS_PER_PROFILE, DEFAULT_PLAN_CATALOG, SANDBOX_PROFILE_ORDER, classPlan, classPlanIds, evaluateSpaceUsage, planClass, quotePlanChange, retailMonthlyUsd,
   templatePlanOffers, validateTemplateBilling, windowCredits,
@@ -256,8 +257,11 @@ export function registerSpacePlanRoutes<T extends SpacePlanEnv>(app: Hono<{ Bind
     const next: PlanSubscription = quote.kind === "upgrade" ? { ...rest, level: to } : { ...sub, pendingDowngradeTo: to };
     const pc = obj(config.productConfig);
     const updated = { ...config, productConfig: { ...pc, planSubscription: next } };
-    await c.env.PLATFORM_DB.prepare("UPDATE spaces SET config_json = ?, updated_at = ? WHERE id = ? AND tenant_id = ?")
-      .bind(JSON.stringify(updated), new Date().toISOString(), spaceId, tenantId).run();
+    await c.env.PLATFORM_DB.batch([
+      c.env.PLATFORM_DB.prepare("UPDATE spaces SET config_json = ?, updated_at = ? WHERE id = ? AND tenant_id = ?")
+        .bind(JSON.stringify(updated), new Date().toISOString(), spaceId, tenantId),
+      planChangeAuditStatement(c.env.PLATFORM_DB, { tenantId, spaceId, actorId: c.req.header("x-naelao-user-id") ?? "builder", from: sub.level, to }),
+    ]);
     return c.json({ from: sub.level, to, quote, applied: quote.kind === "upgrade", scheduled: quote.kind === "downgrade", plan: next });
   });
 }
