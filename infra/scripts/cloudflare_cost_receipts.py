@@ -1,0 +1,157 @@
+"""D21-09: monthly cost receipts per bot and per resource, with an owner-budget exit code.
+
+Read-only: it reads files and calls nothing. The inputs are
+- a usage_events export: a JSON array of rows, or the output of `wrangler d1 execute ... --json`, for example
+  SELECT id,event_type,quantity,recorded_at,project_id,provider,model_id,connector_provider,
+         provider_cost_micros,charge_micros,seed_batch_id FROM usage_events WHERE recorded_at LIKE '2026-12%'
+- optionally --cloudflare-usage and --prices, in the shapes cloudflare_cost_estimate.py takes (ruling R-D21-9:
+  no price table is bundled).
+
+A bot is a project (project_id). Owner cost of an event is provider_cost_micros, or charge_micros when the provider
+cost was not recorded (counted in charge_fallback_events). BYOK events cost the owner nothing. Events with neither
+amount are counted in unpriced_events and make the total a lower bound.
+
+Exit code: 0 within budget (stderr warns from 80%), 1 budget exceeded, 2 bad input. No budget is assumed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+from typing import Any
+
+import cloudflare_cost_estimate as estimator
+
+UNATTRIBUTED = "(unattributed)"
+
+
+def load_rows(export: Any) -> list[dict[str, Any]]:
+    if isinstance(export, list) and export and all(isinstance(item, dict) and "results" in item for item in export):
+        if any(item.get("success") is False or not isinstance(item["results"], list) for item in export):
+            raise ValueError("the D1 export reports a failed query")
+        export = [row for item in export for row in item["results"]]
+    if not isinstance(export, list) or any(not isinstance(row, dict) for row in export):
+        raise ValueError("usage_events export must be a JSON array of rows or `wrangler d1 execute --json` output")
+    return export
+
+
+def _micros(row: dict[str, Any], field: str) -> int | None:
+    value = row.get(field)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"row {row.get('id')}: {field} must be a non-negative integer")
+    return value
+
+
+def _resource(row: dict[str, Any]) -> str:
+    kind = row["event_type"]
+    detail = "/".join(str(row[k]) for k in ("provider", "model_id") if row.get(k)) or row.get("connector_provider")
+    return f"{kind}:{detail}" if detail else kind
+
+
+def build(rows: list[dict[str, Any]], *, month: str | None = None, cf_usage: dict[str, Any] | None = None,
+          prices: dict[str, Any] | None = None, budget_usd: float | None = None) -> dict[str, Any]:
+    if budget_usd is not None and not (math.isfinite(budget_usd) and budget_usd >= 0):
+        raise ValueError("budget must be a non-negative number")
+    if cf_usage is not None and prices is None:
+        raise ValueError("Cloudflare usage needs a price table (--prices)")
+
+    by_bot: dict[str, float] = {}
+    by_resource: dict[str, float] = {}
+    counts = {"events": 0, "charge_fallback_events": 0, "unpriced_events": 0, "byok_events": 0,
+              "seed_events_skipped": 0, "duplicate_events_skipped": 0}
+    seen: set[str] = set()
+    months: set[str] = set()
+
+    def add(bot: str, resource: str, usd: float) -> None:
+        by_bot[bot] = by_bot.get(bot, 0.0) + usd
+        by_resource[resource] = by_resource.get(resource, 0.0) + usd
+
+    for row in rows:
+        if any(not row.get(field) for field in ("id", "event_type", "recorded_at")):
+            raise ValueError("every row needs id, event_type and recorded_at")
+        row_month = str(row["recorded_at"])[:7]
+        if month is not None and row_month != month:
+            continue
+        if row["id"] in seen:
+            counts["duplicate_events_skipped"] += 1
+            continue
+        seen.add(row["id"])
+        if row.get("seed_batch_id"):
+            counts["seed_events_skipped"] += 1
+            continue
+        months.add(row_month)
+        counts["events"] += 1
+        micros = 0
+        if str(row["event_type"]).endswith("_byok"):
+            counts["byok_events"] += 1
+        else:
+            provider_cost, charge = _micros(row, "provider_cost_micros"), _micros(row, "charge_micros")
+            if provider_cost is not None:
+                micros = provider_cost
+            elif charge is not None:
+                micros = charge
+                counts["charge_fallback_events"] += 1
+            else:
+                counts["unpriced_events"] += 1
+        add(str(row.get("project_id") or UNATTRIBUTED), _resource(row), micros / 1_000_000)
+
+    if len(months) > 1:
+        raise ValueError(f"the export spans {', '.join(sorted(months))}; the budget is monthly, so pass --month")
+
+    if cf_usage is not None:
+        for bot, metrics in cf_usage.get("bots", {}).items():
+            for metric, quantity in metrics.items():
+                add(bot, f"cloudflare:{estimator.RESOURCE_TYPE.get(metric, 'other')}",
+                    estimator.metric_cost(metric, float(quantity), prices))
+
+    total = round(sum(by_resource.values()), 6)
+    if budget_usd is None:
+        status = "not configured"
+    elif total > budget_usd:
+        status = "exceeded"
+    else:
+        status = "alert" if total >= round(estimator.ALERT_FRACTION * budget_usd, 6) else "ok"
+    return {
+        "month": month or next(iter(months), None),
+        "total_usd": total,
+        "total_is_lower_bound": counts["unpriced_events"] > 0,
+        "by_bot_usd": {k: round(v, 6) for k, v in sorted(by_bot.items())},
+        "by_resource_usd": {k: round(v, 6) for k, v in sorted(by_resource.items())},
+        "budget_usd": budget_usd,
+        "budget_status": status,
+        **counts,
+    }
+
+
+def _read(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("usage_events", type=Path)
+    parser.add_argument("--month", help="YYYY-MM; required when the export spans more than one month")
+    parser.add_argument("--cloudflare-usage", type=Path, help="this month's Cloudflare usage per bot")
+    parser.add_argument("--prices", type=Path, help="owner-supplied price table for --cloudflare-usage")
+    parser.add_argument("--budget-usd", type=float)
+    args = parser.parse_args(argv)
+    try:
+        result = build(load_rows(_read(args.usage_events)), month=args.month,
+                       cf_usage=_read(args.cloudflare_usage) if args.cloudflare_usage else None,
+                       prices=_read(args.prices) if args.prices else None, budget_usd=args.budget_usd)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
+        print(f"cost receipts stopped: {error}", file=sys.stderr)
+        return 2
+    print(json.dumps(result, indent=2))
+    if result["budget_status"] in ("alert", "exceeded"):
+        print(f"budget {result['budget_status']}: ${result['total_usd']:.2f} of ${result['budget_usd']:.2f}", file=sys.stderr)
+    return 1 if result["budget_status"] == "exceeded" else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,4 +1,4 @@
-import { traced, traceHandlers } from "@naelao/tracing";
+import { currentTraceId, parseTraceparent, traced, traceHandlers } from "@naelao/tracing";
 import { Hono, type Context } from "hono";
 import { requestId, jwtAuth, errorResponse, unauthorized, mintInternalToken, readDeskSession, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { isInactiveBillingRouteAllowed } from "./inactive-billing-access.js";
@@ -284,6 +284,17 @@ app.use("*", async (c, next) => {
   return;
 });
 app.use("*", requestId);
+// D19.M1.1: one log line per request, carrying the trace id that every downstream call carries. It logs
+// the matched route pattern, never the URL: paths and queries can hold tokens.
+app.use("*", async (c, next) => {
+  const trace_id = currentTraceId();
+  const startedAt = Date.now();
+  await next();
+  console.log(JSON.stringify({
+    event: "router_request", trace_id, request_id: c.get("requestId"),
+    method: c.req.method, route: c.req.routePath, status: c.res.status, duration_ms: Date.now() - startedAt,
+  }));
+});
 // D21.M1.5 path hygiene: a path that carries a bidi override/isolate control (U+202A–U+202E,
 // U+2066–U+2069, U+200E/U+200F, U+061C) or a C0/C1 control character is rejected before auth and
 // routing, so it can never be displayed or matched as if it were a different route.
@@ -322,6 +333,8 @@ export function withRequestId<T extends object>(env: T, id: string): T {
             return (input: RequestInfo | URL, init?: RequestInit) => {
               const request = new Request(input as RequestInfo, init);
               request.headers.set("x-request-id", id);
+              // An unparseable client traceparent would give each downstream worker its own trace id.
+              if (!parseTraceparent(request.headers.get("traceparent"))) request.headers.delete("traceparent");
               return traced(inner).fetch(request);
             };
           }
