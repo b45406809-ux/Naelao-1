@@ -12244,6 +12244,16 @@ short (P31.03). At 50 tokens a second Qwen would be $2.10 an hour. Gemini Live 1
 price; whether a live session gets it is unverified, so test it beside GPT Mini. The first test measures
 Qwen's real token rate: if it is near 25 and its tool calls are as good, Qwen Flash is the cheaper start.
 
+**Start with (proposed):** `openai/gpt-realtime-2.1-mini`, with `fish-audio/realtime-1-mini` (cheapest, but
+new and its tool use is untested), Gemini Live 1 and Qwen Flash compared on the same test calls. The planner must call
+tools correctly first; price comes second. The model is a setting, not code.
+
+**Languages.** No realtime model here is confirmed for Shona or Ndebele. Qwen Audio 3.1 lists no Shona,
+Zulu or Swahili. [Gemini Live](https://ai.google.dev/gemini-api/docs/live-api/capabilities) lists Zulu and
+Swahili, not Shona. Shona on GPT, Fish or Qwen Omni is unverified. Whisper lists Shona for the fallback,
+with quality untested, and a Shona voice for the reply is also unverified. Test with real speech before
+claiming any of these.
+
 ### 31.5 Voice recordings
 
 **P31.13 — TinyASR on the phone, Whisper as backup.** Recordings and dictation use Telegram's TinyASR
