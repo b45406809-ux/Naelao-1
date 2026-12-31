@@ -24,4 +24,4 @@ reply-address fix (`20db8c4`): 8 of 8 accepted, and the owner reports **none in 
 asks for 10 inboxes across Gmail, Outlook and Yahoo, so D12b.8.7 is not complete: Outlook and Yahoo are untested.
 
 2026-12-31 08:49 UTC: the same test email went once to 1 Yahoo address the owner gave. Staging accepted the send
-(1 of 1); the owner has not yet said inbox or spam. Outlook is untested.
+(1 of 1) and the owner reports it landed in the inbox. Outlook is untested, so D12b.8.7 stays partial.

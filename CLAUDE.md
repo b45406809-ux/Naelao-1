@@ -13,10 +13,10 @@ staging need not wait for their Gmail run. Keep replies short and plain.
 Left, 6 leaves:
 1. D12.8.11 website chat: the check also failed outside our chat frame and on another site, so it looks like their
    phone or network. Do not ask for the retest until they say their network is stable.
-2. D11.8.12: the owner's 100-search Gmail run (steps sent 2026-12-31). Hold deploys while it runs.
+2. D11.8.12: the owner's 100-search Gmail run (steps sent 2026-12-31; the first try made no searches, fixed that day, needs a rerun). Hold deploys while it runs.
 3. D12.8.14: B8 is 61.2%; Claude marked the 50 rows at the owner's request (about 59.3% on those marks). Needs the
    owner to accept that in place of a human check.
-4. D12b.8.7: B13 has Gmail 8 of 8 and one Yahoo test pending; no Outlook address.
+4. D12b.8.7: B13 has Gmail 8 of 8 and Yahoo 1 of 1 in the inbox; no Outlook address.
 5. D12.8.9, D13.8.8: parked, no phone number.
 
 ## Remind the owner when the waves are done
