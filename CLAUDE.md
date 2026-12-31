@@ -4,19 +4,18 @@
 
 **Finish W6** (owner, 2026-12-30: `/goal start and finish up w6`). The master spec is the source of truth; history is
 in [the implementation queue](docs/operations/implementation-queue.md), row states in
-[the leaf ledger](docs/operations/leaf-ledger.md). 49 of 54 W6 leaves are done or closed; do not mark partial leaves done.
+[the leaf ledger](docs/operations/leaf-ledger.md). 51 of 54 W6 leaves are done or closed; do not mark partial leaves done.
 
 Owner, 2026-12-30: test emails and test spending are approved (staging only, within the OpenRouter balance, buying
 nothing; production stays gated); "If anything needs me skip for now and complete the others". 2026-12-31: deploys to
 staging need not wait for their Gmail run. Keep replies short and plain.
 
-Left, 5 leaves, all waiting on the owner:
+Left, 3 leaves, all waiting on the owner:
 1. D12.8.11 website chat: the check also failed outside our chat frame and on another site, so it looks like their
    phone or network. Do not ask for the retest until they say their network is stable.
-2. D12.8.14: B8 is 61.2%; Claude marked the 50 rows at the owner's request (about 59.3% on those marks). Needs the
-   owner to accept that in place of a human check.
-3. D12b.8.7: B13 has Gmail 8 of 8 and Yahoo 1 of 1 in the inbox; no Outlook address.
-4. D12.8.9, D13.8.8: parked, no phone number.
+2. D12.8.9, D13.8.8: parked, no phone number.
+
+The owner has no Outlook address: do not ask for one again (Outlook placement stays untested).
 
 ## Remind the owner when the waves are done
 
