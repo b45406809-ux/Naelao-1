@@ -95,6 +95,7 @@ async function turn(line: string, options: { noise?: boolean; interrupt?: boolea
     saveLine: async () => {},
     spend: async (cost) => { spent += cost; return spent < LIMIT_USD; },
     now: Date.now,
+    sleep: wait,
   });
   socket.addEventListener("message", (message) => {
     const event = JSON.parse(String(message.data));

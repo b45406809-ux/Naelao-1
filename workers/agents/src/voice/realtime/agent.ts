@@ -121,6 +121,7 @@ export class RealtimeVoiceCall extends DurableObject<AgentsEnv> {
         try { reservation = await hold(); return true; } catch { return false; }
       },
       now: Date.now,
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     });
     const setup: CallSetup = {
       botName: "the owner's assistant", language: preferences.language, voice: "marin",

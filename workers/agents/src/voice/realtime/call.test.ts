@@ -19,12 +19,20 @@ function harness(overrides: Partial<CallDeps> = {}, saved: Job[] = []) {
     saveLine: async (role, text) => { lines.push([role, text]); },
     spend: async () => true,
     now: () => time,
+    sleep: async (ms) => { time += ms; },
     ...overrides,
   });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const lookUp = async (callId: string) => {
+    await call.provider({ type: "response.created" });
+    await call.provider({ type: "response.function_call_arguments.done", name: "look_up", call_id: callId, arguments: JSON.stringify({ question: "next meeting" }) });
+    await call.provider({ type: "response.done", response: {} });
+  };
   const delegate = async (callId: string, task = "find the invoice") => {
     await call.provider({ type: "response.created" });
     await call.provider({ type: "response.function_call_arguments.done", name: "delegate", call_id: callId, arguments: JSON.stringify({ task }) });
     await call.provider({ type: "response.done", response: {} });
+    await settle();
     // The reply that follows the tool result.
     await call.provider({ type: "response.done", response: {} });
   };
@@ -37,15 +45,44 @@ function harness(overrides: Partial<CallDeps> = {}, saved: Job[] = []) {
     if (heardMs !== undefined) await call.played(item, heardMs);
   };
   const told = () => sent.filter((event) => event.item?.role === "system" && /finished|failed|waiting for the owner/.test(event.item.content[0].text)).length;
-  return { call, sent, heard, lines, started, results, delegate, say, told, jobs: () => jobs, later: (ms: number) => { time += ms; } };
+  return { call, lookUp, settle, sent, heard, lines, started, results, delegate, say, told, jobs: () => jobs, later: (ms: number) => { time += ms; } };
 }
 const setup = { botName: "Nae", language: "auto", voice: "marin", history: "" };
 
 describe("realtime call", () => {
-  it("offers only delegate, task_status and end_call", async () => {
+  it("offers only look_up, delegate, task_status and end_call", async () => {
     const h = harness();
     await h.call.start(setup);
-    expect(h.sent[0].session.tools.map((tool: any) => tool.name)).toEqual(["delegate", "task_status", "end_call"]);
+    expect(h.sent[0].session.tools.map((tool: any) => tool.name)).toEqual(["look_up", "delegate", "task_status", "end_call"]);
+  });
+
+  it("answers a quick lookup in the call, through an ordinary job, and only once", async () => {
+    const h = harness();
+    await h.call.start(setup);
+    h.results.set("run-1", { status: "done", answer: "At three." });
+    await h.lookUp("a");
+    await h.settle();
+    expect(h.started[0]!.task).toContain("reading only");
+    const output = h.sent.find((event) => event.item?.type === "function_call_output");
+    expect(JSON.parse(output.item.output)).toMatchObject({ result: "At three.", status: "done" });
+    expect(h.sent.at(-1)).toEqual({ type: "response.create" });
+    await h.say("i1", "It is at three.", 2_000);
+    await h.call.tick();
+    expect(h.jobs()[0]!.told).toBe(true);
+    expect(h.told()).toBe(0);
+  });
+
+  it("carries a slow lookup on as a task and announces it later", async () => {
+    const h = harness();
+    await h.call.start(setup);
+    await h.lookUp("a");
+    await h.settle();
+    const output = h.sent.find((event) => event.item?.type === "function_call_output");
+    expect(JSON.parse(output.item.output).status).toBe("started");
+    await h.call.provider({ type: "response.done", response: {} });
+    h.results.set("run-1", { status: "done", answer: "At three." });
+    await h.call.tick();
+    expect(h.told()).toBe(1);
   });
 
   it("starts a job at once, once per tool call, and runs at most two", async () => {
