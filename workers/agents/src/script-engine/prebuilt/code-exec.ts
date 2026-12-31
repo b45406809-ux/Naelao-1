@@ -404,6 +404,9 @@ function shellExtensions(ctx: PrebuiltOpContext, writeFile: (path: string, conte
   };
 }
 
+const APP_LOOP_SECONDS = 300;
+const ADVISE_AFTER = 8;
+
 async function runBash(
   args: Record<string, unknown>,
   ctx: PrebuiltOpContext
@@ -438,6 +441,7 @@ async function runBash(
   const prefix = workspacePrefix(ctx.env);
   const observed = new Map<string, string | null>();
   let actualTier: ExecutionTier = 1;
+  let singleAppCalls = 0;
   if (useJustBash || canRunVirtually(command, (name) => ctx.commands?.has(name) ?? false)) {
     const cli =(ctx.env.credentialsWorker || ctx.env.knowledgeWorker) && ctx.env.platformSecret
       ? new VirtualCliDispatcher({
@@ -500,9 +504,10 @@ async function runBash(
       ...(shellRunState ? { environment: shellRunState.environment } : {}),
       ...(cli && !readsOnly ? { cli } : {}),
       ...(ctx.authorizeShell ? { authorize: ctx.authorizeShell } : {}),
-      // A call to a connected app takes about a second, so 100 of them do not fit in the usual 30: the bot
-      // cut its work into pieces and paid a model call and an approval for each.
-      deadline: Date.now() + Math.max(1, Math.min(120, Number(args["timeout"]) || (command.includes("naelao op mcp.call") ? 120 : 30))) * 1000,
+      // A call to a connected app takes a second or two, so a loop of 100 does not fit in the usual limit: the bot
+      // cut its work into pieces and paid a model call for each. Waiting on the app costs no computing time.
+      deadline: Date.now() + (command.includes("naelao op mcp.call") ? APP_LOOP_SECONDS
+        : Math.max(1, Math.min(120, Number(args["timeout"]) || 30))) * 1000,
       maxOutputBytes: 65_536,
       resolve: async (words, stdin, execution) => {
         if (execution.signal.aborted) throw new Error("shell_cancelled");
@@ -523,6 +528,7 @@ async function runBash(
           if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("--params requires a JSON object");
           parameters = parsed as Record<string, unknown>;
         }
+        if (operation === "mcp.call" && !(dispatch?.params ?? parameters)["params_list"]) singleAppCalls++;
         const value = await ctx.run(operation, dispatch?.params ?? parameters);
         return { exit_code: 0, stdout: typeof value === "string" ? value : JSON.stringify(value),
           ...(operation === "delegate_to_space_worker" || operation === "thread.delegate" ? { events: [{ type: "worker" as const, name: operation, data: value }] } : {}),
@@ -531,6 +537,9 @@ async function runBash(
     };
     let result: { exit_code: number; stdout: string; stderr?: string; events?: unknown[] } | null = null;
     let shell: "just-bash" | undefined;
+    // Said where the bot reads it, once a command shows it is repeating: instructions up front did not take.
+    const withAdvice = (stderr: string | undefined) => singleAppCalls < ADVISE_AFTER ? stderr
+      : `${stderr ?? ""}naelao: ${singleAppCalls} single app calls. For more lookups with one tool use one mcp.call with params_list (up to 100, no loop).\n`;
     if (useJustBash) {
       // null = the script needs something just-bash does not have (python, git, npm, native tools...):
       // fall through to the legacy path and then the container tiers, exactly as with the flag off.
@@ -562,8 +571,9 @@ async function runBash(
     }
     if (result) {
       if (result.exit_code !== 0)
-        throw new Error(result.stderr ?? "virtual command failed");
-      return { ...result, virtual: true, ...(shell ? { shell } : {}), actual_tier: actualTier, engine: actualTier === 1 ? "sqlite_fs" : undefined };
+        throw new Error(withAdvice(result.stderr) ?? "virtual command failed");
+      const stderr = withAdvice(result.stderr);
+      return { ...result, ...(stderr ? { stderr } : {}), virtual: true, ...(shell ? { shell } : {}), actual_tier: actualTier, engine: actualTier === 1 ? "sqlite_fs" : undefined };
     }
   }
 

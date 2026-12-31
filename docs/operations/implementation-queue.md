@@ -39,6 +39,12 @@ about 10 minutes or more in chunks of 10. The first finished 100 of 100; the sec
 Next: make the batched call take without relying on tips, for example by saying so in the shell's output when one
 command or run repeats the same lookup more than a few times.
 
+**Token use, 2026-12-31 (plain loops).** Hub timings for the last runs: about 1.6 s per search (the app call 0.87 s,
+three lookups before it), so a loop of 100 overran the 120 s limit and was split; the model's pauses between the parts
+made up much of the 10 minutes. A shell command that calls apps now gets 300 s, the app and account lookups are kept
+briefly, and after 8 single calls the shell's output names `params_list`. 20 searches before deploying: one run 127 s
+and 81,230 tokens, one not finished at 3 minutes.
+
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 **Canvas refresh, 2026-12-31** (owner: canvas tabs only updated after a page reload). Every `useLoad` under a canvas
