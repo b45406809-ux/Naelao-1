@@ -5,6 +5,12 @@ the names a call needs. A catalogue app now answers with names only (about 200 t
 matches' parameters (about 500). A server's own tool list is unchanged. Unit tests pass; the staging run on a Gmail
 task and the table task is still to do.
 
+**Token use, 2026-12-31 (Gmail on a test account).** Staging bab3b62: three searches (ids only, at most 3 results each)
+took 141,118 tokens and 2.04 credits over 202 s; all three worked. The helper first parsed the answers as 0 results
+and ran the searches again. A catalogue action's search result now says where the data sits (`returns`); not yet on
+staging. Still open: after a click that changes something, the bot should check the result or ask before clicking
+again (table task, 2293a4c: clicked Charlie's Delete twice); rerun that task once after the fix.
+
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 **Canvas refresh, 2026-12-31** (owner: canvas tabs only updated after a page reload). Every `useLoad` under a canvas
