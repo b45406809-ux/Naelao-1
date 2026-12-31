@@ -43,6 +43,7 @@ import { VirtualCliDispatcher } from "../virtual-cli.js";
 import { createVaultProxy } from "../vault-proxy.js";
 import { checkSsrf, inspectMutation } from "@naelao/security";
 import { createShellEgress } from "../shell-egress.js";
+import { auditedShellEgress } from "../action-audit.js";
 import { isDeclaredNativeCommand } from "../execution-ladder.js";
 import { assertWorkspaceFileAllowed, normalizeWorkspacePath } from "../workspace-paths.js";
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
@@ -559,13 +560,13 @@ async function runBash(
         } } : {}),
         isPlatformCommand: (name) => ctx.commands?.has(name) ?? false,
         guard: async (path) => { assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path); },
-        ...(ctx.env.airGappedOnly || readsOnly ? {} : { egress: ctx.env.egressConnector ? async (request: Request) => {
+        ...(ctx.env.airGappedOnly || readsOnly ? {} : { egress: auditedShellEgress(ctx.env, ctx.env.egressConnector ? async (request: Request) => {
           const space = await ctx.env.loadEgressPolicy?.();
           return createShellEgress({ connector: ctx.env.egressConnector!, policy: {
             allowedHosts: [...(space?.allowedHosts ?? []), ...(ctx.env.approvedEgressHosts ?? [])],
             ...(space?.allowHttp ? { allowHttp: true } : {}),
           } })(request);
-        } : shellEgress }),
+        } : shellEgress) }),
         ...(readsOnly ? {} : { extensions: shellExtensions(ctx, fileCallbacks.write) }),
         onFallback: (reason) => console.warn(`[shell] just-bash fallback reason=${reason} runner=${Boolean(ctx.env.codeRunner)} scope=${ctx.env.workspaceFileScope !== undefined} sqlite=${Boolean(ctx.env.shellSqlite)}`),
       });

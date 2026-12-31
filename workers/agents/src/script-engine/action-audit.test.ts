@@ -1,6 +1,6 @@
 // P30.04: every operation that sends, pays, changes or deletes leaves an entry, before and after.
 import { describe, expect, it, vi } from "vitest";
-import { actionAuditWriter, auditGate, auditedRun, isAuditedAction, type ActionAuditEntry } from "./action-audit.js";
+import { actionAuditWriter, auditGate, auditedRun, auditedShellEgress, isAuditedAction, type ActionAuditEntry } from "./action-audit.js";
 import { ScriptToolSurface } from "./tool-surface.js";
 import type { ScriptEngineEnv, ScriptRunResult } from "./types.js";
 
@@ -75,5 +75,19 @@ describe("P30.04 one door", () => {
     entries.length = 0;
     await surface.run("Read", { file_path: "/a" }).catch(() => undefined);
     expect(entries).toEqual([]);
+  });
+});
+
+describe("P30.04 sends from the shell", () => {
+  it("logs a POST by its host only, not a GET, and sends nothing it cannot record", async () => {
+    const { env, entries } = setup();
+    const send = vi.fn(async () => new Response("ok"));
+    await auditedShellEgress(env, send)(new Request("https://api.example.test/pay?token=abc", { method: "POST", body: "amount=5" }));
+    await auditedShellEgress(env, send)(new Request("https://api.example.test/a"));
+    expect(entries.map((entry) => [entry.action, entry.target, entry.outcome])).toEqual([["Bash.network", "api.example.test", "started"], ["Bash.network", "api.example.test", "done"]]);
+    expect(JSON.stringify(entries)).not.toMatch(/abc|amount/);
+    send.mockClear();
+    await expect(auditedShellEgress(setup(true).env, send)(new Request("https://api.example.test/pay", { method: "POST" }))).rejects.toThrow("audit_log_unavailable");
+    expect(send).not.toHaveBeenCalled();
   });
 });

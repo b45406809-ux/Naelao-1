@@ -97,6 +97,27 @@ export async function auditedRun(env: ScriptEngineEnv, name: string, params: Rec
   return result;
 }
 
+/**
+ * A shell request that sends something (anything but GET or HEAD) is logged by the host it goes to, never its
+ * address or body. If the first entry cannot be written, nothing is sent.
+ */
+export function auditedShellEgress(env: ScriptEngineEnv, send: (request: Request) => Promise<Response>): (request: Request) => Promise<Response> {
+  return async (request) => {
+    const write = env.auditAction;
+    if (!write || request.method === "GET" || request.method === "HEAD") return send(request);
+    const target = plain(new URL(request.url).hostname);
+    const entry = { attempt: crypto.randomUUID(), action: "Bash.network", ...(target ? { target } : {}) };
+    try { await write({ ...entry, outcome: "started" }, env); }
+    catch { throw new Error("audit_log_unavailable: nothing was sent, because it could not be recorded"); }
+    const finish = (outcome: ActionOutcome) => write({ ...entry, outcome }, env).catch(() => { console.error(JSON.stringify({ event: "audit_outcome_not_written", action: "Bash.network" })); });
+    let response: Response;
+    try { response = await send(request); }
+    catch (error) { await finish("failed"); throw error; }
+    await finish(response.ok ? "done" : "failed");
+    return response;
+  };
+}
+
 /** An action the approval gate stopped, or parked for a person, is logged too. Best-effort: nothing ran. */
 export async function auditGate(env: ScriptEngineEnv, name: string, params: Record<string, unknown>, verdict: "denied" | "pending"): Promise<void> {
   if (!env.auditAction || !isAuditedAction(name)) return;
