@@ -11,6 +11,7 @@ import { isErasureLifecycleAccess, isTenantActive } from "./tenant-status";
 import { evictProductSessionToken, productSessionCacheKey, resolveProductSessionCached } from "./product-session-cache";
 import { stripNaelaoRequestHeaders } from "./naelao-header-strip.js";
 import { signWsTicket, WS_TICKET_TTL_SECONDS } from "./ws-ticket";
+import { publicApi } from "./routes/public-api";
 export { RateLimitDO } from "./RateLimitDO";
 
 export interface Env {
@@ -840,6 +841,10 @@ app.get("/v1/spaces/:spaceId/shell/manifest", async (c) => {
 // Authenticated Product-user Space invitations and reviews are identity-routed here; owner/admin
 // authority, verified email and all durable invitation rules are enforced by the Spaces Worker.
 export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/model$/,
+  /^\/spaces\/([^/]+)\/customer-portal$/,
+  /^\/spaces\/([^/]+)\/api-keys(?:\/[^/]+(?:\/(?:rotate|usage))?)?$/,
+  /^\/spaces\/([^/]+)\/product-users\/me\/(?:deletion|data-exports(?:\/[^/]+\/download)?)$/,
   /^\/spaces\/([^/]+)\/audit-log$/,
   /^\/spaces\/([^/]+)\/imports\/(?:chats|memories)$/,
   /^\/spaces\/([^/]+)\/imports\/memories\/[^/]+\/(?:approve|reject)$/,
@@ -1161,7 +1166,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/model-config$/,
   // Plan classes: member-level read of the Space's plan, admin-level quote/change and plan-limited settings
   // (requireSpaceMembership on the spaces worker).
-  /^\/spaces\/([^/]+)\/plan(?:\/(?:quote|change))?$/,
+  /^\/spaces\/([^/]+)\/plan(?:\/(?:quote|change|alerts))?$/,
   /^\/spaces\/([^/]+)\/product-config$/,
   // Phase 3 item 27/28: a self-serve Crons editing UI needs write access too, not just the list
   // — the trailing `(\/[^/]+)?` also allows the single-job PATCH/DELETE path (`:jobId`), gated
@@ -2245,6 +2250,7 @@ api.all("/spaces/:spaceId/bots/:botId/chats/:chatId", async c => {
 // it would swallow every /spaces/:spaceId/kb, /credentials, /sessions, /bootstrap,
 // /projects/from-template, and /channels request before the specific routes ever got a look.
 api.all("/me/preferences", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
+for (const p of ["/spaces/:spaceId/api-keys", "/spaces/:spaceId/api-keys/*"]) api.all(p, async c => proxyTo(c.env.AUTH_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/spaces/*", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/spaces", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 
@@ -2292,6 +2298,7 @@ api.all("/billing/notification-deliveries", proxyBilling);
 api.all("/billing/plans", proxyBilling);
 api.all("/billing/usage-alerts", proxyBilling);
 api.all("/billing/model-catalog", proxyBilling);
+api.all("/billing/invoices", proxyBilling);
 
 // Builder/platform notifications are keyed by the verified platform JWT identity in
 // PLATFORM_DB. Keep them distinct from SpaceDO notifications and ProductUserDO inbox records;
@@ -2371,6 +2378,7 @@ api.all("/templates/*", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"
 api.all("/channels/:channel/connect", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 
 
+app.route("/v1/public", publicApi);
 app.route("/v1", api);
 
 export { app };

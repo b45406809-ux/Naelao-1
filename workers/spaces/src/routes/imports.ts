@@ -5,6 +5,15 @@ import type { Context, Hono } from "hono";
 import { requireSpaceMembership } from "../space-auth.js";
 
 const MAX_IMPORT_BYTES = 1024 * 1024;
+
+/** Records who decided, never what the memory says. */
+async function writeImportAuditEvent(db: D1Database, event: { tenantId: string; userId: string; spaceId: string; suggestionId: string; decision: string }): Promise<void> {
+  try {
+    await db.prepare(`INSERT INTO audit_log (id,tenant_id,actor_id,actor_type,event_type,resource_type,resource_id,event_data,created_at)
+      VALUES (?,?,?,'user',?,'imported_memory',?,?,?)`)
+      .bind(crypto.randomUUID(), event.tenantId, event.userId, `imported_memory_${event.decision}`, event.suggestionId, JSON.stringify({ space_id: event.spaceId }), new Date().toISOString()).run();
+  } catch (error) { console.error("[imports] audit write failed", error instanceof Error ? error.name : "unknown"); }
+}
 type Stub = { fetch(request: Request): Promise<Response> };
 
 export function registerImportRoutes<E extends { PLATFORM_SECRET: string; PLATFORM_DB: D1Database }>(
@@ -48,6 +57,11 @@ export function registerImportRoutes<E extends { PLATFORM_SECRET: string; PLATFO
   app.post("/spaces/:spaceId/imports/chats", (c) => forward(c, "POST", "/imports/chats", "chats"));
   app.post("/spaces/:spaceId/imports/memories", (c) => forward(c, "POST", "/imports/memories", "memories"));
   app.get("/spaces/:spaceId/imports/memories", (c) => forward(c, "GET", "/imports/memories"));
-  app.post("/spaces/:spaceId/imports/memories/:id/:decision{approve|reject}", (c) =>
-    forward(c, "POST", `/imports/memories/${encodeURIComponent(c.req.param("id") ?? "")}/${c.req.param("decision")}`));
+  app.post("/spaces/:spaceId/imports/memories/:id/:decision{approve|reject}", async (c) => {
+    const id = c.req.param("id") ?? "", decision = c.req.param("decision");
+    const res = await forward(c, "POST", `/imports/memories/${encodeURIComponent(id)}/${decision}`);
+    if (res.ok) await writeImportAuditEvent(c.env.PLATFORM_DB, { tenantId: c.req.header("x-naelao-tenant-id") ?? "", userId: c.req.header("x-naelao-user-id") ?? "",
+      spaceId: c.req.param("spaceId") ?? "", suggestionId: id, decision });
+    return res;
+  });
 }

@@ -12,6 +12,7 @@ import { buildCloudflareEmail, selectEmailProvider, sendViaCloudflareEmail, type
 import { deliverWebhook, isEventType, openSubscriptionSecret, publishEvent, webhookSubscriptionLoader, type WebhookQueue, type WebhookQueueMessage } from "@naelao/webhooks";
 import { signUnsubscribeToken, unsubscribeHeaders } from "./unsubscribe.js";
 import { checkPushPreferences } from "./push-preferences.js";
+import { pushTargetPath } from "./push-target.js";
 import { decryptSubscription, deliverWebPush, encryptSubscription, hashEndpoint, validatePushSubscription, type BrowserPushSubscription } from "./web-push.js";
 
 // ── Env ───────────────────────────────────────────────────────────────────────
@@ -641,7 +642,7 @@ async function sendBrowserPush(env: NotificationsEnv, msg: NotificationMessage):
   const payload = {
     title: (msg.title ?? "Naelao notification").slice(0, 120),
     body: (msg.body ?? "You have an update.").slice(0, 500),
-    url: "/notifications",
+    url: pushTargetPath(msg.alertKind, msg.notificationId),
   };
   const stale: string[] = [];
   for (const row of rows.results) {
@@ -650,7 +651,7 @@ async function sendBrowserPush(env: NotificationsEnv, msg: NotificationMessage):
       const status = await deliverWebPush(subscription, payload, {
         publicKey: env.WEB_PUSH_VAPID_PUBLIC_KEY,
         privateKey: env.WEB_PUSH_VAPID_PRIVATE_KEY,
-        subject: env.WEB_PUSH_VAPID_SUBJECT ?? "mailto: support@naelao.com",
+        subject: env.WEB_PUSH_VAPID_SUBJECT ?? "mailto:support@naelao.com",
       });
       if (status === 404 || status === 410) stale.push(row.endpoint_hash);
       else if (status >= 400) throw new Error(`Web Push service returned HTTP ${status}`);
@@ -1395,7 +1396,7 @@ export async function queue(
             break;
           }
           try {
-            const delivered = await sendBrowserPush(env, msg);
+            const delivered = await sendBrowserPush(env, { ...msg, notificationId });
             await recordNotificationDeliveryAttempt(env, msg, notificationId, "web_push", delivered > 0 ? "provider_accepted" : "not_sent", message.attempts, {
               ...(delivered > 0 ? {} : { failureCode: "no_active_subscriptions" }),
             });
@@ -1742,7 +1743,8 @@ app.post("/internal/notify", async (c) => {
     let delivered: number;
     try {
       delivered = await sendBrowserPush(c.env, {
-        type: "web_push", tenantId, userId: body.user_id,
+        type: "web_push", tenantId, userId: body.user_id, notificationId,
+        ...(body.alert_kind ? { alertKind: body.alert_kind } : {}),
         ...(body.space_id ? { spaceId: body.space_id } : {}),
         ...(body.subject ? { title: body.subject } : {}),
         ...((body.message ?? body.body) ? { body: body.message ?? body.body } : {}),

@@ -27,6 +27,7 @@ export const HASH_SESSIONS: readonly HashSession[] = [
   { name: "workflows", path: "workflows", icon: "flow", about: "Work that runs in steps", panel: "workflows", ask: "Describe the steps and I will draft the workflow." },
   { name: "apps", path: "connectors", icon: "plug", about: "Accounts bots can use", panel: "apps", ask: "Ask which bot can use what." },
   { name: "analytics", path: "analytics", icon: "chart", about: "Results over time", panel: "analytics", ask: "Ask what changed this week and why." },
+  { name: "api-keys", path: "api-keys", icon: "plug", about: "Keys for your own programs", panel: "apikeys", ask: "Ask how to use a key." },
   { name: "usage", path: "usage", icon: "gauge", about: "Credits spent, by bot and model", panel: "usage", ask: "Ask where the credits went." },
   { name: "activity", path: "notifications", icon: "bell", about: "What happened, newest first", panel: "activity", ask: "Ask what happened while you were away." },
   { name: "settings", path: "settings", icon: "gear", about: "Your account, look, alerts and keys", panel: "settings", ask: "Tell me what you want to change." },

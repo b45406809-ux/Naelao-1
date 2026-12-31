@@ -26,6 +26,8 @@ export interface SpacePlanResponse {
   usage: { seats: { used: number; allowed: number } } | null;
   settings_evaluation?: unknown;
   gating: "shadow" | "enforced" | "none";
+  /** Percent of the month's credits at which the Space is told. Empty means no notices. */
+  alert_thresholds?: number[];
 }
 
 export interface PlanPreviewResponse { ok: boolean; violations: PlanViolationDto[]; upgradeTo: string | null; upgrade_quote?: PlanQuoteDto | null }
@@ -34,6 +36,11 @@ const base = (spaceId: string) => `/v1/spaces/${encodeURIComponent(spaceId)}`;
 
 export function getSpacePlan(spaceId: string, session: SessionCredentials): Promise<SpacePlanResponse> {
   return apiFetch<SpacePlanResponse>(`${base(spaceId)}/plan`, { session, cache: "no-store" });
+}
+
+export async function saveAlertThresholds(spaceId: string, session: SessionCredentials, thresholds: number[]): Promise<number[]> {
+  const res = await apiFetch<{ alert_thresholds: number[] }>(`${base(spaceId)}/plan/alerts`, { method: "PUT", body: JSON.stringify({ thresholds }), session });
+  return res.alert_thresholds;
 }
 
 /** POST plan/quote → {from,to,quote}; returns the quote. */

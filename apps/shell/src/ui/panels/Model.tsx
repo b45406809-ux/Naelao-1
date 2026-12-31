@@ -6,6 +6,7 @@ import {
   effortOptionsForModel, labelForCatalogModel, speedOptions, type SpeedLevel,
 } from "@naelao/billing-core";
 import { compactSession, getContextUsage, setMediaModel, updateModelConfig } from "@/lib/api";
+import { priceLine } from "@/lib/bot-model";
 import { accessForCatalogModel, formatUsdPer1M, searchCatalogModels, type PublicCatalogModel } from "@/lib/model-catalog";
 import { Bar, Button, Empty, More, Note, PanelHead, Row, Rows, SearchField, Segment, Select, useLoad } from "../kit";
 import { Icon } from "../icons";
@@ -19,10 +20,12 @@ const price = (into: number | null, out: number | null) => `${formatUsdPer1M(int
 const credits = (amount: number) => amount < 0.01 ? "less than 0.01 credits" : `${amount < 1 ? Math.round(amount * 100) / 100 : amount < 10 ? Math.round(amount * 10) / 10 : Math.round(amount)} credits`;
 const EFFORT: Record<string, string> = { low: "Quick answers, fewest credits", medium: "Right for most work", high: "Thinks longer, for tricky work", ultra: "Thinks longest and uses the most credits" };
 
-export default function Model({ spaceId, session, small }: PanelProps) {
+export default function Model({ spaceId, session, bot, small }: PanelProps) {
   const { model, agents } = useEngine();
   const { manifest, go } = useShell();
-  const { admin } = useRights();
+  const { admin, mine } = useRights(bot);
+  // In a bot's session the choice is saved for the bot, so only its owner or an admin may pick.
+  const fixed = Boolean(bot) && !admin && !mine;
   const { busy, error: failed, act } = useAct();
   const [saved, setSaved] = React.useState<string | null>(null);
   const efforts = effortOptionsForModel(model.selected), effort = efforts.find((one) => one.level === model.effort);
@@ -35,9 +38,9 @@ export default function Model({ spaceId, session, small }: PanelProps) {
   const spaceDefault = saved ?? manifest?.model;
   return (
     <div className="n-stack">
-      <PanelHead title="Model" lead={cost} />
+      <PanelHead title="Model" lead={[bot && (fixed ? `Only ${bot.name}'s owner or an admin can change its model.` : `${bot.name} uses this everywhere, unless a channel has its own.`), cost].filter(Boolean).join(" ") || undefined} />
       {choices.length === 0 ? <Rows><Row title={nameOf(model.selected)}><Icon name="check" size={18} /></Row></Rows>
-        : <Rows>{[...choices].sort((a, b) => Number(b.model === model.selected) - Number(a.model === model.selected) || Number(b.isDefault) - Number(a.isDefault)).slice(0, 4).map((one) => <Row key={one.model} title={one.label} sub={one.bestFor} pressed={one.model === model.selected} onOpen={() => model.set(one.model)}>{one.model === model.selected && <Icon name="check" size={18} />}</Row>)}
+        : <Rows>{[...choices].sort((a, b) => Number(b.model === model.selected) - Number(a.model === model.selected) || Number(b.isDefault) - Number(a.isDefault)).slice(0, 4).map((one) => <Row key={one.model} title={one.label} sub={`${one.bestFor} · ${priceLine(one)}`} pressed={one.model === model.selected} onOpen={fixed ? undefined : () => model.set(one.model)}>{one.model === model.selected && <Icon name="check" size={18} />}</Row>)}
           {!choices.some((one) => one.model === model.selected) && <Row title={nameOf(model.selected)}><Icon name="check" size={18} /></Row>}</Rows>}
       <Rows>
         {efforts.length > 1 && <Row title="Effort" sub={EFFORT[model.effort]}><Segment label="Effort" value={model.effort} options={efforts.map((one) => ({ value: one.level, label: one.label }))} onChange={model.setEffort} /></Row>}
@@ -45,9 +48,9 @@ export default function Model({ spaceId, session, small }: PanelProps) {
         {helpers.length > 1 && <Row title="Who answers"><Select aria-label="Who answers" value={agents.selected ?? helpers[0]!.id} style={{ width: "auto", maxWidth: 190, minHeight: 38 }} onChange={(event) => agents.set(event.target.value)}>{helpers.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</Select></Row>}
       </Rows>
       <Full spaceId={spaceId} session={session} />
-      {model.catalog && <More title="All models"><Catalog choices={choices.slice(0, 40)} models={model.catalog.models.filter((one) => offered(one.model))} tier={model.catalog.plan_tier} stale={model.catalog.catalog_stale} missing={!model.catalog.catalog_available} selected={model.selected} onPick={model.set} onPlans={() => go("plan")} /></More>}
+      {model.catalog && !fixed && <More title="All models"><Catalog choices={choices.slice(0, 40)} models={bot ? [] : model.catalog.models.filter((one) => offered(one.model))} tier={model.catalog.plan_tier} stale={model.catalog.catalog_stale} missing={!model.catalog.catalog_available} selected={model.selected} onPick={model.set} onPlans={() => go("plan")} /></More>}
       {admin && manifest && <More title="For the whole Space">
-        <Rows><Row title="Everyone starts with" sub={spaceDefault ? nameOf(spaceDefault) : "The usual model"}>{spaceDefault !== model.selected && <Button tone="line" busy={busy === "space"} onClick={() => void act("space", async () => { await updateModelConfig(spaceId, session, model.selected, model.effort); setSaved(model.selected); }, "Saved for the Space")}>Use mine</Button>}</Row></Rows>
+        <Rows><Row title="Everyone starts with" sub={spaceDefault ? nameOf(spaceDefault) : "The usual model"}>{spaceDefault !== model.selected && <Button tone="line" busy={busy === "space"} onClick={() => void act("space", async () => { await updateModelConfig(spaceId, session, model.selected, model.effort); setSaved(model.selected); }, "Saved for the Space")}>Use this one</Button>}</Row></Rows>
         <Media spaceId={spaceId} session={session} current={{ sttModel: manifest.stt_model, ttsModel: manifest.tts_model, visionModel: manifest.vision_model, embeddingModel: manifest.embedding_model }} />
       </More>}
       {failed && <Note tone="bad">{failed}</Note>}
@@ -86,10 +89,10 @@ function Catalog({ choices, models, tier, stale, missing, selected, onPick, onPl
     <div className="n-stack">
       <SearchField value={search} onChange={setSearch} placeholder={`Search ${models.length || choices.length} models`} />
       {wanted && <Note tone="warn"><strong>{wanted.name}: </strong>{wanted.message} {wanted.upgrade && <Button size="small" tone="line" onClick={onPlans}>See plans</Button>}</Note>}
-      {mine.length > 0 && <Rows label="In your plan">{mine.map((one) => <Row key={one.model} title={one.label} sub={`${one.bestFor} · ${price(one.listInUsdPer1M, one.listOutUsdPer1M)}`} pressed={one.model === selected} onOpen={() => { setWanted(null); onPick(one.model); }}>{mark(one.model)}</Row>)}</Rows>}
+      {mine.length > 0 && <Rows label="In your plan">{mine.map((one) => <Row key={one.model} title={one.label} sub={`${one.bestFor} · ${priceLine(one)}`} pressed={one.model === selected} onOpen={() => { setWanted(null); onPick(one.model); }}>{mark(one.model)}</Row>)}</Rows>}
       {others.length > 0 && <Rows label="More models">{others.map((one) => { const access = accessForCatalogModel(tier, one); return <Row key={one.model} title={one.name} sub={price(one.inUsdPer1M, one.outUsdPer1M)} onOpen={() => { if (access.allowed) { setWanted(null); onPick(one.model); } else setWanted({ name: one.name, message: one.tools ? access.message : "It cannot use tools, so a bot cannot work with it.", upgrade: Boolean(access.upgradeTo) }); }}>{access.allowed ? mark(one.model) : <span className="n-small n-grey">Not in your plan</span>}</Row>; })}</Rows>}
       {needle && !mine.length && !others.length && <Empty title="No model matches" />}
-      <span className="n-small n-grey">Prices are US dollars for a million tokens, read and written.{stale ? " They may be a little old." : ""}{missing ? " The full list is not available right now." : ""}</span>
+      <span className="n-small n-grey">Prices are in US dollars; a typical task is 4,000 tokens read and 1,000 written.{stale ? " They may be a little old." : ""}{missing ? " The full list is not available right now." : ""}</span>
     </div>
   );
 }

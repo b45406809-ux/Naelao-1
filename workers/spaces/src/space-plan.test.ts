@@ -141,10 +141,8 @@ describe("GET /plan, quote, change", () => {
     expect(await res.json()).toMatchObject({ error_code: "plan_change_requires_checkout", quote: { kind: "upgrade" } });
     expect(h.state.updates).toHaveLength(0);
   });
-  it("change applies upgrades now and schedules downgrades when the flag is on", async () => {
-    const h = harness({ config: withPlan({}, sub({ level: "B" })), env: { PLAN_CHANGE_SELF_SERVE_ENABLED: "true" } });
-    await call(h, "POST", "/spaces/space-1/plan/change", { to: "C" });
-    expect(readPlanSubscription(JSON.parse(h.state.config))!.level).toBe("C");
+  it("change schedules downgrades when the flag is on", async () => {
+    const h = harness({ config: withPlan({}, sub({ level: "C" })), env: { PLAN_CHANGE_SELF_SERVE_ENABLED: "true" } });
     const res = await call(h, "POST", "/spaces/space-1/plan/change", { to: "A" });
     expect(res.status).toBe(200);
     const after = readPlanSubscription(JSON.parse(h.state.config))!;

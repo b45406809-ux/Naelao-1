@@ -1,13 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { getBillingModelCatalog, getBillingPlans, getBillingUsageAlerts, type UsageAlertMetric } from "@/lib/api";
+import { getBillingInvoices, getBillingModelCatalog, getBillingPlans, getBillingUsageAlerts, getProductUserBillingStatus, openBillingPortal, openCustomerPortal, startCustomerCheckout, startPlanCheckout, USAGE_ALERT_THRESHOLDS, type PaidTier, type PurchaseHistory, type UsageAlertMetric } from "@/lib/api";
 import { modelLabel } from "@/lib/model-label";
-import { changePlan, getSpacePlan, quotePlanChangeRequest, type SpacePlanResponse } from "@/lib/plan-api";
+import { changePlan, getSpacePlan, quotePlanChangeRequest, saveAlertThresholds, type SpacePlanResponse } from "@/lib/plan-api";
 import { formatCount, formatDate, formatUsd, planLetter, type PlanOfferDto, type PlanQuoteDto } from "@/lib/plan-format";
 import { roleAtLeast } from "@/lib/roles";
 import { getSpaceUsage } from "@/lib/usage-api";
-import { Bar, Button, Failed, Loading, More, Note, PanelHead, Pill, plainError, useFeedback, useLoad } from "../kit";
+import { Bar, Button, Failed, Loading, More, Note, PanelHead, Pill, plainError, Row, Rows, Switch, useFeedback, useLoad } from "../kit";
 import { useShell } from "../shell/ShellData";
 import type { PanelProps } from "./registry";
 import { Blank, SoftLine, SoftLines, Table, refused } from "./work/parts";
@@ -36,6 +36,66 @@ function Account({ session, spacePlans }: Pick<PanelProps, "session"> & { spaceP
       {models.length && data.models ? <More title="What models cost"><p className="n-grey n-small">An everyday task reads about {formatCount(data.models.typical_task_tokens.input)} tokens and writes {formatCount(data.models.typical_task_tokens.output)}.</p>
         <Table head={["Model", "1,000 read", "1,000 written", "Everyday task"]} rows={models.map((item) => [`${modelLabel(item.model_id)}${item.is_default ? " (standard)" : ""}`, `$${item.input_usd_per_1k_tokens.toFixed(4)}`, `$${item.output_usd_per_1k_tokens.toFixed(4)}`, `$${item.estimated_cost_per_typical_task_usd.toFixed(4)}`])} /></More> : null}
       {!spacePlans && data.plans?.length ? <More title="Naelao account plans"><Table head={["Plan", "A month", "Credits", "Bots at once"]} rows={data.plans.map((plan) => [`${plan.tier.replace(/^./, (letter) => letter.toUpperCase())}${plan.byok_only ? " (with your own key)" : ""}`, plan.monthly_price_usd ? formatUsd(plan.monthly_price_usd) : "Free", formatCount(plan.monthly_credits), formatCount(plan.max_parallel_workers)])} /></More> : null}
+    </>
+  );
+}
+
+const OFF = "Payments are not switched on yet.";
+
+/** Card, account plan and invoices. A team sign-in pays for the account; a person pays for their own subscription. */
+function Payments({ session, help }: Pick<PanelProps, "session"> & { help: string | null | undefined }) {
+  const { rootId } = useShell();
+  const [busy, setBusy] = React.useState(""), [said, setSaid] = React.useState("");
+  const { data, error, reload } = useLoad(async () => {
+    try {
+      const plans = await getBillingPlans(session);
+      const invoices = await getBillingInvoices(session).then((list) => list.data.map((row) => ({ ...row, at: row.paid_at }))).catch((cause) => { if (refused(cause)) return []; throw cause; });
+      return { team: true, on: plans.payments_enabled === true, invoices };
+    } catch (cause) {
+      if (!refused(cause)) throw cause;
+      const own = await getProductUserBillingStatus(rootId, session).catch(() => null) as PurchaseHistory | null;
+      // A person's sign-in can't ask whether payments are on; the first try says so.
+      return { team: false, on: true, invoices: (own?.purchase_history?.purchases ?? []).map((row) => ({ ...row, at: row.purchased_at })) };
+    }
+  }, [rootId]);
+  if (error) return <Failed onRetry={() => void reload()}>Your payment details did not load.</Failed>;
+  if (!data) return <Loading rows={1} />;
+  const go = async (what: string, open: () => Promise<string | null>) => {
+    setBusy(what); setSaid("");
+    try { const url = await open(); if (url) window.location.assign(url); else setSaid(`${OFF} Nothing was charged.`); }
+    catch (cause) { setSaid(plainError(cause, "The payment page did not open. Try again.")); }
+    setBusy("");
+  };
+  const buy = (tier: PaidTier) => void go(tier, () => data.team ? startPlanCheckout(session, tier, window.location.href) : startCustomerCheckout(rootId, session, tier, window.location.href));
+  return (
+    <div className="n-stack">
+      {data.on ? <div className="n-line" style={{ flexWrap: "wrap", gap: 8 }}>
+        <Button tone="line" busy={busy === "growth"} disabled={busy !== ""} onClick={() => buy("growth")}>Get Growth</Button>
+        <Button tone="line" busy={busy === "business"} disabled={busy !== ""} onClick={() => buy("business")}>Get Business</Button>
+        <Button tone="line" busy={busy === "card"} disabled={busy !== ""} onClick={() => void go("card", () => data.team ? openBillingPortal(session) : openCustomerPortal(rootId, session))}>Card and billing</Button>
+      </div> : <Note>{OFF}</Note>}
+      {said ? <Note tone="warn">{said}</Note> : null}
+      {data.invoices.length ? <Table head={["Paid on", "Plan", "Amount"]} rows={data.invoices.map((row) => [formatDate(row.at), row.plan_tier.replace(/^./, (letter) => letter.toUpperCase()), `${(row.amount_cents / 100).toFixed(2)} ${row.currency}`])} /> : <p className="n-grey">No invoices yet.</p>}
+      <p className="n-grey n-small">Extra credits can&apos;t be bought yet.{help ? <> Need some now? <a className="n-link" href={/^(https?:|mailto:)/i.test(help) ? help : `mailto:${help}`}>Ask for it</a>.</> : null}</p>
+    </div>
+  );
+}
+
+/** The notices a Space gets as its monthly credits run low. */
+function Alerts({ spaceId, session, saved, edit }: Pick<PanelProps, "spaceId" | "session"> & { saved: number[]; edit: boolean }) {
+  const { say } = useFeedback();
+  const [on, setOn] = React.useState(saved), [busy, setBusy] = React.useState(false), [failed, setFailed] = React.useState("");
+  const flip = async (value: number, next: boolean) => {
+    setBusy(true); setFailed("");
+    try { setOn(await saveAlertThresholds(spaceId, session, next ? [...on, value] : on.filter((item) => item !== value))); say("Saved"); }
+    catch (cause) { setFailed(plainError(cause, "That did not save. Try again.")); }
+    setBusy(false);
+  };
+  return (
+    <>
+      <Rows label="Tell us when credits run low">{USAGE_ALERT_THRESHOLDS.map((value) => <Row key={value} title={value === 100 ? "All credits used" : `${value}% of credits used`}>
+        {edit ? <Switch label={`Notice at ${value}%`} on={on.includes(value)} disabled={busy} onChange={(next) => void flip(value, next)} /> : <Pill>{on.includes(value) ? "On" : "Off"}</Pill>}</Row>)}</Rows>
+      {failed ? <Note tone="bad">{failed}</Note> : null}
     </>
   );
 }
@@ -95,17 +155,19 @@ export default function Plan({ spaceId, session, small }: PanelProps) {
       {change && change.state !== "asking" ? <div className="n-soft" role="status" style={{ marginTop: 14, padding: "14px 16px", flexWrap: "wrap" }}>
         <span style={{ flex: "1 1 240px", display: "flex", flexDirection: "column", gap: 2 }}>
           {words ? <><strong>{words.title}</strong><span className="n-grey">{words.text}</span></>
-            : change.state === "closed" ? <><strong>You can&apos;t pay here yet</strong><span className="n-grey">Nothing changed and nothing was charged. You can move to {change.offer.name} as soon as payments open.</span></>
+            : change.state === "closed" ? <><strong>Payments are not switched on yet</strong><span className="n-grey">Nothing changed and nothing was charged. You can move to {change.offer.name} once they are.</span></>
               : change.state === "failed" ? <><strong>{change.text}</strong>{change.lines?.map((line) => <span key={line} className="n-grey">{line}</span>)}</> : <strong>Changing your plan…</strong>}
         </span>
         {words?.yes ? <Button tone="dark" onClick={() => void confirm(change.offer)}>{words.yes}</Button> : null}
         {change.state === "paying" ? <Button tone="dark" busy disabled>One moment</Button> : <Button onClick={() => setChange(null)}>{words?.yes ? "Not now" : "Close"}</Button>}
       </div> : null}
 
+      {sub ? <div style={{ marginTop: 18 }}><Alerts key={spaceId} spaceId={spaceId} session={session} saved={plan.data.alert_thresholds ?? [80, 100]} edit={canChange} /></div> : null}
+
       <div className="n-rows" style={{ marginTop: 18 }}>
         {offers.length ? <More title="Compare everything"><Table head={["", ...offers.map((offer) => offer.name)]} rows={compareRows(offers[0]!).map(([label], index) => [label, ...offers.map((offer) => compareRows(offer)[index]![1])])} /></More> : null}
         <Account session={session} spacePlans={offers.length > 0} />
-        <More title="Extra credits, card and invoices"><p className="n-grey">You can&apos;t buy extra credits, change your card or download invoices here yet.{help ? <> Need one now? <a className="n-link" href={/^(https?:|mailto:)/i.test(help) ? help : `mailto:${help}`}>Ask for it</a>.</> : null}</p></More>
+        <More title="Card, account plan and invoices"><Payments session={session} help={help} /></More>
       </div>
       <div className="n-line" style={{ marginTop: 14 }}><Button tone="line" onClick={() => go("usage")}>See what uses your credits</Button></div>
     </>

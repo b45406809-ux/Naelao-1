@@ -6,6 +6,7 @@ import { generateBackupCodes, generateTotpSecret, hashBackupCode, otpauthUri, ve
 import { issueTotpChallenge, openTotpSecret, sealTotpSecret, verifyTotpChallenge } from "./totp-box.js";
 import { AUDIT_VIEW_CATEGORIES, buildUnifiedAuditQuery, canViewUnifiedAudit, type AuditViewCategory } from "./audit-view.js";
 import { authorizePublicApiKey, canCreatePublicApiKey, generatePublicApiKey, normalizeScopes, type StoredPublicApiKey } from "./public-api-keys.js";
+import { isLiveSpaceOwner, PUBLIC_API_KEY_DEFAULT_DAILY_LIMIT, registerSpaceApiKeyRoutes } from "./public-api-key-space-routes.js";
 import { STAGING_SEED_HEADER, cleanupStagingBuilderPersonas, isValidRunId, seedStagingBuilderPersonas, stagingSeedAllowed } from "./staging-seed.js";
 
 export interface AuthEnv {
@@ -684,7 +685,6 @@ app.post("/verify", async (c) => {
 });
 
 // ── 11.G7 public API keys (owner creates; keys are scoped, hashed, expiring, revocable and metered per day) ──
-const PUBLIC_API_KEY_DEFAULT_DAILY_LIMIT = 10_000;
 const PUBLIC_API_KEY_MAX_DAILY_LIMIT = 1_000_000;
 
 async function requireTenantOwner(c: Context<{ Bindings: AuthEnv }>) {
@@ -740,36 +740,52 @@ app.delete("/api-keys/:id", async (c) => {
   return c.json({ revoked: true, request_id: c.get("requestId") });
 });
 
-// Key-authenticated check for a single scope. Counts a request against the key's UTC-day allowance only when the
-// key is active, unexpired and carries the scope; the counter update is conditional so the limit cannot be overrun.
+// Key-authenticated check for a single scope. Counts a request against the key's minute and UTC-day allowances only
+// when the key is active, unexpired and carries the scope; the counter updates are conditional so a limit cannot be
+// overrun. A Space-bound key also stops working when its creator no longer owns the Space.
 app.post("/api-keys/authorize", async (c) => {
   const body = await readJsonObject(c.req.raw);
   const scope = normalizeScopes([body.scope]);
   if (!scope) throw badRequest("scope must be a catalogued scope");
-  let dailyLimit = 0;
+  type Row = StoredPublicApiKey & { daily_request_limit: number; per_minute_limit: number; space_id: string | null; bot_id: string | null; created_by: string };
+  let row: Row | null = null;
   const result = await authorizePublicApiKey({
     header: c.req.header("authorization"),
     requiredScope: scope[0]!,
     now: new Date(),
     lookup: async (keyId) => {
-      const row = await c.env.PLATFORM_DB.prepare("SELECT id, tenant_id, key_hash, scopes_json, status, expires_at, daily_request_limit FROM public_api_keys WHERE id = ?1")
-        .bind(keyId).first<StoredPublicApiKey & { daily_request_limit: number }>();
-      dailyLimit = row?.daily_request_limit ?? 0;
-      return row ?? null;
+      row = await c.env.PLATFORM_DB.prepare(`SELECT id, tenant_id, key_hash, scopes_json, status, expires_at, daily_request_limit, per_minute_limit, space_id, bot_id, created_by
+          FROM public_api_keys WHERE id = ?1`).bind(keyId).first<Row>();
+      return row;
     },
   });
   if (!result.ok) {
     return c.json({ ok: false, reason: result.reason }, result.reason === "scope_denied" ? 403 : 401);
   }
-  const day = new Date().toISOString().slice(0, 10);
+  const key = row as unknown as Row;
+  if (key.space_id && !(await isLiveSpaceOwner(c.env.PLATFORM_DB, key.tenant_id, key.space_id, key.created_by))) {
+    return c.json({ ok: false, reason: "owner_changed" }, 401);
+  }
+  const now = new Date().toISOString();
+  const minute = now.slice(0, 16);
+  const inMinute = await c.env.PLATFORM_DB.prepare(`INSERT INTO public_api_key_minute (key_id, minute, request_count) VALUES (?1, ?2, 1)
+      ON CONFLICT(key_id, minute) DO UPDATE SET request_count = request_count + 1 WHERE request_count < ?3`)
+    .bind(result.keyId, minute, key.per_minute_limit).run();
+  if (inMinute.meta.changes === 0) {
+    return c.json({ ok: false, reason: "minute_limit", error_code: "public_api_key_minute_limit" }, 429);
+  }
+  await c.env.PLATFORM_DB.prepare("DELETE FROM public_api_key_minute WHERE key_id = ?1 AND minute < ?2").bind(result.keyId, minute).run();
   const counted = await c.env.PLATFORM_DB.prepare(`INSERT INTO public_api_key_usage (key_id, tenant_id, usage_date, request_count) VALUES (?1, ?2, ?3, 1)
       ON CONFLICT(key_id, usage_date) DO UPDATE SET request_count = request_count + 1 WHERE request_count < ?4`)
-    .bind(result.keyId, result.tenantId, day, dailyLimit).run();
+    .bind(result.keyId, result.tenantId, now.slice(0, 10), key.daily_request_limit).run();
   if (counted.meta.changes === 0) {
     return c.json({ ok: false, reason: "daily_limit", error_code: "public_api_key_daily_limit" }, 429);
   }
-  return c.json({ ok: true, key_id: result.keyId, tenantId: result.tenantId, scopes: result.scopes, request_id: c.get("requestId") });
+  return c.json({ ok: true, key_id: result.keyId, tenantId: result.tenantId, scopes: result.scopes, space_id: key.space_id, bot_id: key.bot_id,
+    created_by: key.created_by, request_id: c.get("requestId") });
 });
+
+registerSpaceApiKeyRoutes(app);
 
 // ── 11.G12 unified audit view (owners and admins of the caller's workspace only) ──
 app.get("/audit", async (c) => {

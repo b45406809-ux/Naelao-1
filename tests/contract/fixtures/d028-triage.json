@@ -3,19 +3,57 @@
     "defect": "D-028",
     "generated_by": "tests/contract/helpers/d028-triage.ts (static analysis; regenerate with UPDATE_D028=1)",
     "note": "Heuristic. `likely_bug` = downstream spaces/agents declares an end-user member floor but the router allowlist (PRODUCT_END_USER_PATH_PATTERNS) does not list the path. `likely_owner_only` = admin/owner floor, explicit router gate, or no end-user floor at all. Verify against the shell UI that calls it before changing the allowlist.",
-    "unique_paths": 72,
-    "call_sites": 89,
+    "unique_paths": 77,
+    "call_sites": 94,
     "by_triage": {
-      "likely_owner_only": 54,
-      "unknown": 18
+      "unknown": 21,
+      "likely_owner_only": 55,
+      "likely_bug": 1
     },
     "by_principal": {
-      "owner_jwt_default": 48,
-      "unknown": 18,
-      "end_user_admin": 6
+      "unknown": 21,
+      "owner_jwt_default": 49,
+      "end_user_admin": 6,
+      "end_user_member": 1
     }
   },
   "paths": {
+    "/v1/billing/checkout": {
+      "router_route_exists": true,
+      "router_match": {
+        "method": "ALL",
+        "path": "/v1/billing/checkout",
+        "concrete": true
+      },
+      "principal_required": "unknown",
+      "downstream": null,
+      "shell_caller_file": [
+        "apps/shell/src/lib/api/billing.ts:95"
+      ],
+      "shell_functions": [
+        "paymentPage"
+      ],
+      "triage": "unknown",
+      "basis": "exported API wrapper paymentPage has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
+    },
+    "/v1/billing/invoices": {
+      "router_route_exists": true,
+      "router_match": {
+        "method": "ALL",
+        "path": "/v1/billing/invoices",
+        "concrete": true
+      },
+      "principal_required": "unknown",
+      "downstream": null,
+      "shell_caller_file": [
+        "apps/shell/src/lib/api/billing.ts:99"
+      ],
+      "shell_functions": [
+        "paymentPage"
+      ],
+      "triage": "unknown",
+      "basis": "exported API wrapper paymentPage has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
+    },
     "/v1/billing/model-catalog": {
       "router_route_exists": true,
       "router_match": {
@@ -26,7 +64,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/billing.ts:67"
+        "apps/shell/src/lib/api/billing.ts:70"
       ],
       "shell_functions": [
         "getBillingModelCatalog"
@@ -44,13 +82,31 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/billing.ts:56"
+        "apps/shell/src/lib/api/billing.ts:59"
       ],
       "shell_functions": [
         "getBillingPlans"
       ],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+    },
+    "/v1/billing/portal": {
+      "router_route_exists": true,
+      "router_match": {
+        "method": "ALL",
+        "path": "/v1/billing/portal",
+        "concrete": true
+      },
+      "principal_required": "unknown",
+      "downstream": null,
+      "shell_caller_file": [
+        "apps/shell/src/lib/api/billing.ts:96"
+      ],
+      "shell_functions": [
+        "paymentPage"
+      ],
+      "triage": "unknown",
+      "basis": "exported API wrapper paymentPage has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/billing/usage-alerts": {
       "router_route_exists": true,
@@ -62,7 +118,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/billing.ts:63"
+        "apps/shell/src/lib/api/billing.ts:66"
       ],
       "shell_functions": [
         "getBillingUsageAlerts"
@@ -943,6 +999,48 @@
       ],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+    },
+    "/v1/spaces/:p/imports": {
+      "router_route_exists": true,
+      "router_match": {
+        "method": "ALL",
+        "path": "/v1/spaces/*",
+        "concrete": false
+      },
+      "principal_required": "owner_jwt_default",
+      "downstream": null,
+      "shell_caller_file": [
+        "apps/shell/src/lib/api/import.ts:40"
+      ],
+      "shell_functions": [
+        "sendImport"
+      ],
+      "triage": "likely_owner_only",
+      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+    },
+    "/v1/spaces/:p/imports/memories/:p": {
+      "router_route_exists": true,
+      "router_match": {
+        "method": "ALL",
+        "path": "/v1/spaces/*",
+        "concrete": false
+      },
+      "principal_required": "end_user_member",
+      "downstream": {
+        "worker": "spaces",
+        "floors": {
+          "GET": "member",
+          "POST": "member"
+        }
+      },
+      "shell_caller_file": [
+        "apps/shell/src/lib/api/import.ts:64"
+      ],
+      "shell_functions": [
+        "decideImportedMemory"
+      ],
+      "triage": "likely_bug",
+      "basis": "spaces requireSpaceMembership floors {\"GET\":\"member\",\"POST\":\"member\"} on /spaces/:spaceId/imports/*: designed for end-user members, but the router allowlist rejects nps_ tokens here"
     },
     "/v1/spaces/:p/kb/*": {
       "router_route_exists": true,

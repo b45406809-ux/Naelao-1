@@ -13,6 +13,7 @@ import { Bar, Button, Failed, Field, IconButton, Input, Loading, More, Note, Row
 import { useSession } from "../../shell/SessionContext";
 import { useShell } from "../../shell/ShellData";
 import { AgentRules } from "./AgentRules";
+import { BotModel } from "./BotModel";
 import { Departments, Decisions, SharedFacts } from "./BotExtras";
 import { TOOL_LEVELS, payerLabel, usageLabel } from "./logic";
 import { AvatarPicker, NumberRow, Rehearse, useAct, useRights, type Scope } from "./parts";
@@ -75,6 +76,7 @@ function Job({ spaceId, session, bot, edit, save, merge }: TabProps) {
         <Field label="Job" hint={`${bot.name} reads this before every chat.`}><TextArea rows={3} value={job} maxLength={2000} disabled={!edit} placeholder="What it does, for whom, and what it must never do" onChange={(event) => setJob(event.target.value)} style={{ padding: "10px 14px", lineHeight: 1.5 }} /></Field>
         {edit && <span className="n-line"><Button type="submit" tone="dark" busy={saving} disabled={!changed || !name.trim()}>Save</Button><Button onClick={() => draft(`Change ${bot.name}'s job so that `)}>Say it in the chat</Button></span>}
       </form>
+      <BotModel spaceId={spaceId} session={session} bot={bot} />
       {bot.viewer_can_change_avatar && <Picture spaceId={spaceId} session={session} bot={bot} merge={merge} />}
       <div>
         <More title={`Try ${bot.name} out`}><Rehearse spaceId={spaceId} session={session} name={bot.name} projectId={bot.id} /></More>

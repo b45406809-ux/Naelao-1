@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { LOCALE_COOKIE, resolveUserLocale } from "@/lib/user-locale";
+import { ServiceWorker } from "@/ui/ServiceWorker";
 import "@/ui/ui.css";
 
 export const metadata: Metadata = {
@@ -28,7 +29,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* Sets light or dark before the first paint. */}
         <script nonce={headers().get("x-nonce") ?? undefined} src="/theme.js" suppressHydrationWarning />
       </head>
-      <body>{children}</body>
+      <body>{children}<ServiceWorker /></body>
     </html>
   );
 }

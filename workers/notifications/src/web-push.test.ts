@@ -95,3 +95,19 @@ describe("browser Web Push", () => {
     expect(writes).toHaveLength(1);
   });
 });
+
+describe("push payload target", () => {
+  it("sends the path the alert should open", async () => {
+    webPushMock.sendNotification.mockReset().mockResolvedValue({ statusCode: 201 });
+    const encrypted = await encryptSubscription(subscription, "platform-secret");
+    const db = { prepare: (sql: string) => ({ bind: () => ({
+      all: async () => ({ results: [{ endpoint_hash: "hash-1", encrypted_subscription: encrypted }] }),
+      first: async () => sql.includes("FROM orgs") ? { status: "active" } : sql.includes("FROM spaces") ? { id: "space-a", config_json: "{}" } : null, run: async () => ({ meta: { changes: 1 } }),
+    }) }) };
+    const env = { ENVIRONMENT: "test", PLATFORM_SECRET: "platform-secret", PLATFORM_DB: db,
+      WEB_PUSH_VAPID_PUBLIC_KEY: "public", WEB_PUSH_VAPID_PRIVATE_KEY: "private" } as unknown as NotificationsEnv;
+    const delivery = { body: { type: "web_push" as const, tenantId: "tenant-a", userId: "user-a", spaceId: "space-a", notificationId: "approval:a1:user-a:web_push" }, ack: vi.fn(), retry: vi.fn(), attempts: 1 };
+    await queue({ messages: [delivery] } as unknown as MessageBatch<never>, env);
+    expect(JSON.parse(webPushMock.sendNotification.mock.calls[0]![1] as string).url).toBe("/approvals");
+  });
+});

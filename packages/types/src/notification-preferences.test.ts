@@ -33,7 +33,7 @@ describe("notification preference defaults", () => {
 describe("validateNotificationPreferences", () => {
   it("merges a partial update over the base", () => {
     const result = validateNotificationPreferences({ alerts: { routine: false }, timezone: "Europe/Paris" });
-    expect(result.ok && result.value.alerts).toEqual({ decision: true, failure: true, sign_in: true, credits: true, routine: false });
+    expect(result.ok && result.value.alerts).toEqual({ decision: true, mention: true, failure: true, sign_in: true, credits: true, routine: false });
     expect(result.ok && result.value.timezone).toBe("Europe/Paris");
   });
   it("rejects unknown fields, bad times, bad zones and unavailable channels", () => {
@@ -106,5 +106,22 @@ describe("isDigestDue", () => {
     expect(isDigestDue(prefs, null, Date.parse("2026-01-14T23:00:00Z"))).toEqual({ due: true, localDate: "2026-01-15" });
     expect(isDigestDue(prefs, "2026-01-15", Date.parse("2026-01-15T05:00:00Z")).due).toBe(false);
     expect(isDigestDue({ ...prefs, digest: { ...prefs.digest, enabled: false } }, null, Date.parse("2026-01-15T05:00:00Z")).due).toBe(false);
+  });
+});
+
+describe("@mention alerts (D22.W12, 11.G6)", () => {
+  it("is its own switch, on by default, and held by quiet hours", () => {
+    expect(defaultNotificationPreferences().alerts.mention).toBe(true);
+    expect(alertKindForPush("mention")).toBe("mention");
+    expect(alertKindForPush(undefined, "mention:t1:m1:u1")).toBe("mention");
+    expect(alertKindForActivity("chat_mention")).toBe("mention");
+    const off = validateNotificationPreferences({ alerts: { mention: false } });
+    expect(off.ok && off.value.alerts.mention).toBe(false);
+    if (off.ok) expect(decidePushDelivery(off.value, "mention", 0)).toEqual({ deliver: false, reason: "alert_disabled" });
+  });
+
+  it("reads a row from before the column existed as on", () => {
+    expect(notificationPreferencesFromRow({ alert_decision: 1 } as never).alerts.mention).toBe(true);
+    expect(notificationPreferencesFromRow({ alert_mention: 0 } as never).alerts.mention).toBe(false);
   });
 });

@@ -72,7 +72,7 @@ function You({ session }: Scope) {
       <Problem>{error}</Problem>
       {space ? <Rows label="This Space">
         <Row lead={<SpaceFace name={space.name} />} title={space.name} sub="Parts, shared notes and your other Spaces" onOpen={() => go("spaces")}><Icon name="chevronRight" size={16} /></Row>
-        {([["members", "Members", "Invite people and set what they may do"], ["apps", "Apps", "Accounts your bots can use"], ["channels", "Channels", "Email, phone, voice and chat"], ["computers", "Computers", "Computers bots can work on"], ["plan", "Plan and usage", "What you have and what it costs"]] as const).map(([to, title, sub]) => <Row key={to} title={title} sub={sub} onOpen={() => go(to)}><Icon name="chevronRight" size={16} /></Row>)}
+        {([["members", "Members", "Invite people and set what they may do"], ["apps", "Apps", "Accounts your bots can use"], ["channels", "Channels", "Email, phone, voice and chat"], ["computers", "Computers", "Computers bots can work on"], ["plan", "Plan and usage", "What you have and what it costs"], ["api-keys", "API keys", "Let your own programs use your bots"]] as const).map(([to, title, sub]) => <Row key={to} title={title} sub={sub} onOpen={() => go(to)}><Icon name="chevronRight" size={16} /></Row>)}
       </Rows> : null}
       <Payments session={session} />
       {spaceId ? <More title="For support"><Rows>

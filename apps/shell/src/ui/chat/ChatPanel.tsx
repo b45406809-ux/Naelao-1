@@ -18,6 +18,7 @@ import { highlightMentions, splitMentionText, type MentionTarget } from "./menti
 import { authorLabel, liveStepStatus, splitSentPictures } from "./message-helpers";
 import { RevealText } from "./RevealText";
 import { SavedSteps, Steps } from "./Steps";
+import { rememberOfflineChat } from "@/lib/offline-chats";
 import { useVoiceCall } from "./voice";
 import type { ChatEngine } from "./useChatEngine";
 
@@ -153,6 +154,10 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
 
   const headItems = <>{engine.temporary && <span>Not remembered</span>}{messages[0] && new Date(messages[0].created_at).toDateString() === today && !engine.temporary && <span>Today</span>}
     {head}{engine.chatSessionId && <IconButton small icon="phone" label={call.on ? "End the call" : `Call ${lead.name}`} aria-pressed={call.on} onClick={call.on ? call.end : call.start} />}</>;
+  // 11.G6: recent chats stay readable offline.
+  React.useEffect(() => {
+    if (!engine.initializing && !engine.temporary && engine.chatSessionId) rememberOfflineChat(`${spaceId}:${session.endUserId}`, { id: engine.chatSessionId, title: lead.name, messages });
+  }, [engine.initializing, engine.temporary, engine.chatSessionId, messages, spaceId, session.endUserId, lead.name]);
   // A phone has no room for a second bar: these sit beside the session's name instead.
   const phone = useIsPhone();
   const [slot, setSlot] = React.useState<HTMLElement | null>(null);

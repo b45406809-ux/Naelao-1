@@ -105,6 +105,11 @@ import { cancelPendingErasure, createPendingErasureRequest, dispatchPendingErasu
 import { activateBlueprintStarter, previewBlueprintActivation, recordFirstSuccess } from "./blueprint-activation.js";
 import { registerSpaceAuditRoutes } from "./routes/audit.js";
 import { registerImportRoutes } from "./routes/imports.js";
+import { handleBotModel } from "./bot-model.js";
+import { refuseTeamMemberModelWrite, requireTeamAdminToWrite } from "./byok-admin-gate.js";
+import { registerDataExportRoutes } from "./routes/data-export.js";
+import { sweepDataExports } from "./data-export-job.js";
+import { sweepAccountDeletions } from "./account-deletion.js";
 import { loadTemplateCostEstimate, selectedTemplateListingId, validateTemplateExpectedUsage } from "./template-cost-estimate.js";
 import { assertExecutionPlanResources, EntitlementsChecker, getExecutionLimits, isPlanTierAtLeast } from "@naelao/entitlements";
 import { findUnsafeProjectExtensionUpgrade } from "./extension-upgrade-guard.js";
@@ -3027,6 +3032,39 @@ async function installReviewedSpaceExtension(env: Env, tenantId: string, spaceId
   return installedRoot.ok ? { ok: true, installationId: installedRoot.installationId, dependencyInstallations }
     : { ok: false, error: installedRoot.error, dependencyInstallations };
 }
+
+const botModelPath = "/spaces/:spaceId/projects/:projectId/model";
+app.use(botModelPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use(botModelPath, requireSpaceMembership({ GET: "member", PUT: "member" }));
+app.on(["GET", "PUT"], botModelPath, async (c) => {
+  const { spaceId, projectId } = c.req.param() as { spaceId: string; projectId: string };
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
+  const userId = identity.userId ?? "";
+  const result = await handleBotModel({ method: c.req.method, db: c.env.PLATFORM_DB, tenantId, spaceId, projectId, userId,
+    isProductUser: c.req.header("x-naelao-role") === "product_end_user",
+    body: c.req.method === "PUT" ? await c.req.json().catch(() => null) : null,
+    loadBot: async () => {
+      const stub = await spaceDoStub(c.env, spaceId, tenantId);
+      const res = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}?${userId ? `viewer_id=${encodeURIComponent(userId)}` : "space_manager=1"}`, "GET");
+      if (!res.ok) return { ok: false, status: res.status };
+      return { ok: true, ownerUserId: (await res.json<{ owner_user_id?: string | null }>()).owner_user_id };
+    },
+    spaceRole: async () => await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId, tenantId) ?? null });
+  return c.json(result.body, result.status);
+});
+
+app.use("/spaces/:spaceId/customer-portal", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET ?? ""));
+app.post("/spaces/:spaceId/customer-portal", async (c) => {
+  const owner = await getProductSpaceOwner(c, c.req.param("spaceId"));
+  if (!owner) return c.json({ error_code: "forbidden" }, 403);
+  if (!c.env.BILLING_WORKER) return c.json({ error_code: "customer_billing_unavailable" }, 503);
+  const response = await withTrace(c.env.BILLING_WORKER, traceparentFor(c.req.raw.headers)).fetch(await signInternalRequest(new Request("http://billing/internal/product-user-portal", { method: "POST",
+    headers: { "content-type": "application/json", "x-naelao-tenant-id": owner.tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, owner.tenantId) },
+    body: JSON.stringify({ product_id: owner.root.id, end_user_id: owner.userId }) }), c.env.PLATFORM_SECRET));
+  return new Response(response.body, { status: response.status, headers: { "content-type": "application/json" } });
+});
 
 app.use("/spaces/:spaceId/first-success", requireSpaceMembership({ POST: "member" }));
 app.post("/spaces/:spaceId/first-success", async (c) => {
@@ -9177,6 +9215,12 @@ app.use("/spaces/:spaceId/llm-byok/remove", requireInternalHmac((c) => (c as unk
 app.use("/spaces/:spaceId/llm-byok/remove", requireSpaceMembership({ POST: "admin" }));
 app.use("/spaces/:spaceId/llm-byok/:provider", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.use("/spaces/:spaceId/llm-byok/:provider", requireSpaceMembership({ DELETE: "admin" }));
+app.use("/spaces/:spaceId/llm-byok", requireTeamAdminToWrite);
+app.use("/spaces/:spaceId/llm-byok/*", requireTeamAdminToWrite);
+app.use("/spaces/:spaceId/model-config", refuseTeamMemberModelWrite);
+app.use("/spaces/:spaceId/llm-byok/models/activate", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use("/spaces/:spaceId/llm-byok/models/activate", requireSpaceMembership({ POST: "admin" }));
+app.post("/spaces/:spaceId/llm-byok/models/activate", async (c) => proxyToAgentsWorker(c, `/spaces/${encodeURIComponent(c.req.param("spaceId"))}/llm-byok/models/activate`, "POST", await c.req.json<Record<string, unknown>>().catch(() => ({})), { "x-naelao-role": c.req.header("x-naelao-role") ?? "" }));
 
 app.get("/spaces/:spaceId/llm-byok", async (c) =>
   proxyToAgentsWorker(c, `/spaces/${encodeURIComponent(c.req.param("spaceId"))}/llm-byok`, "GET")
@@ -13266,6 +13310,16 @@ app.onError((err, c) => err instanceof RequestBodyTooLargeError
 
 const MAX_SPACES_REQUEST_BYTES = 8 * 1024 * 1024;
 
+// 11.G2: export jobs and account deletion with a 30-day grace.
+const dataDeps = { spaceStub: spaceDoStub, resolveProduct: resolveProductIdentity,
+  eraseAccount: async (env: Env, w: { tenantId: string; spaceId: string; userId: string }) => {
+    const res = await app.fetch(await signInternalRequest(new Request(`http://spaces/spaces/${w.spaceId}/product-users/me`, { method: "DELETE",
+      headers: { "x-naelao-tenant-id": w.tenantId, "x-naelao-user-id": w.userId, "x-naelao-role": "product_end_user",
+        "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, w.tenantId) } }), env.PLATFORM_SECRET), env);
+    return res.ok && (await res.json<{ erased?: boolean }>()).erased === true;
+  } };
+registerDataExportRoutes(app, dataDeps);
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (!request.body || request.method === "GET" || request.method === "HEAD")
@@ -13305,6 +13359,10 @@ export default {
     console.log(`[product-auth-email-outbox] accepted=${authEmails.accepted} deferred=${authEmails.deferred}`);
     const inviteEmails = await dispatchPendingSpaceMemberInvitationEmails(env.PLATFORM_DB, env);
     console.log(`[space-member-invitation-email-outbox] accepted=${inviteEmails.accepted} deferred=${inviteEmails.deferred}`);
+    try {
+      await sweepDataExports(env, dataDeps);
+      await sweepAccountDeletions(env, dataDeps);
+    } catch (error) { console.error("[data-export] sweep failed", error instanceof Error ? error.name : "unknown"); }
     try {
       const retention = await sweepChatRetention(env);
       if (retention.spaces) console.log(`[chat-retention] spaces=${retention.spaces} deleted=${retention.deleted} failed=${retention.failed}`);

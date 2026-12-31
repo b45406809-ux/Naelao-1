@@ -24,6 +24,7 @@ import { getPreferredModel, storePreferredModel, getPreferredEffort, storePrefer
 import { DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, nativeReasoningForEffort, isValidEffortLevel, isSpeedLevel, type EffortLevel, type SpeedLevel } from "@naelao/billing-core";
 import { compactSteps, publishLiveRun } from "@/lib/live-run-bus";
 import { useModelCatalog } from "@/lib/model-catalog";
+import { getBotModel, onBotModelChange, setBotModel } from "@/lib/bot-model";
 import { userFacingErrorMessage } from "@/lib/user-facing-errors";
 import { isTrustedDomInspectionMessage } from "@/lib/dom-inspector-message";
 import { buildRunGoal, buildRunOptions, groupMentionOutcome, groupOnlyNotice, isSendBlocked, shouldPostToGroupOnly } from "@/lib/chat-send-plan";
@@ -136,7 +137,7 @@ export function useChatEngine({
   // preference (modelPreference.ts), NOT the business's own stored default (that's
   // updateModelConfig/the Dashboard tab). Lazily read from localStorage so it survives reloads;
   // falls back to the platform default the very first time this space is ever opened.
-  const [selectedModel, setSelectedModel] = React.useState<string>(() => getPreferredModel(spaceId) ?? DEFAULT_WORKING_MODEL);
+  const [selectedModel, setSelectedModel] = React.useState<string>(() => (projectId ? null : getPreferredModel(spaceId)) ?? DEFAULT_WORKING_MODEL);
   const [recentUsage, setRecentUsage] = React.useState<UsageSummary | null>(null);
   React.useEffect(() => {
     let cancelled = false;
@@ -156,28 +157,36 @@ export function useChatEngine({
   // DEFAULT_WORKING_MODEL and the model a builder had configured was never used. (On a deployment
   // whose default model is out of quota, that alone makes chat fail while a request that simply
   // omits the field succeeds.) Only a real choice is sent.
-  const [modelIsExplicit, setModelIsExplicit] = React.useState<boolean>(() => getPreferredModel(spaceId) !== null);
-  // The business's own configured model, for DISPLAY only — so the picker and the context-window
-  // meter show what a run will really use instead of the placeholder. Never sent as an override.
+  const [modelIsExplicit, setModelIsExplicit] = React.useState<boolean>(() => !projectId && getPreferredModel(spaceId) !== null);
+  // What a run will really use, for DISPLAY only and never sent as an override: the bot's own model
+  // (set by its owner, kept on the server), else the Space's configured one.
   React.useEffect(() => {
-    if (getPreferredModel(spaceId) !== null) return; // an explicit choice wins over the default
+    if (!projectId && getPreferredModel(spaceId) !== null) return; // an explicit choice wins over the default
     let cancelled = false;
-    getShellManifest(spaceId, session)
-      .then((m) => {
-        // A Space with no configured model runs the free-plan default (GLM 5.3 Flash on Naelao's
-        // connection), so show that rather than the legacy placeholder.
-        if (!cancelled && !getPreferredModel(spaceId)) setSelectedModel(m.model ?? GLM_5_3_FLASH_MODEL);
-      })
-      .catch(() => { /* keep the placeholder — display only, never blocks sending */ });
-    return () => { cancelled = true; };
-  }, [spaceId, session]);
+    const show = (model: string) => {
+      setSelectedModel(model);
+      const stored = getPreferredEffort(spaceId, model);
+      setSelectedEffort(stored && isValidEffortLevel(model, stored) ? (stored as EffortLevel) : "low");
+    };
+    const load = async () => {
+      const own = projectId ? await getBotModel(spaceId, projectId, session).catch(() => null) : null;
+      // A Space with no configured model runs the free-plan default (GLM 5.3 Flash on Naelao's
+      // connection), so show that rather than the legacy placeholder.
+      const model = own ?? (await getShellManifest(spaceId, session)).model ?? GLM_5_3_FLASH_MODEL;
+      if (!cancelled && (projectId || !getPreferredModel(spaceId))) show(model);
+    };
+    const reload = () => void load().catch(() => { /* keep the placeholder — display only, never blocks sending */ });
+    reload();
+    const stop = onBotModelChange((botId) => { if (botId === projectId) reload(); });
+    return () => { cancelled = true; stop(); };
+  }, [spaceId, session, projectId]);
   // Effort supersedes a directly-chosen reasoning level as the thing a person actually sets — the
   // model's own native reasoning param (selectedReasoningLevel below) is DERIVED from it, never
   // picked independently, so the two can never disagree. Defaults to "low": every model offers it,
   // and it's the safest default for someone who hasn't thought about escalation cost yet — see
   // effort.ts's own EFFORT_DESCRIPTIONS for what each level actually does.
   const [selectedEffort, setSelectedEffort] = React.useState<EffortLevel>(() => {
-    const model = getPreferredModel(spaceId) ?? DEFAULT_WORKING_MODEL;
+    const model = (projectId ? null : getPreferredModel(spaceId)) ?? DEFAULT_WORKING_MODEL;
     const stored = getPreferredEffort(spaceId, model);
     return stored && isValidEffortLevel(model, stored) ? (stored as EffortLevel) : "low";
   });
@@ -188,15 +197,23 @@ export function useChatEngine({
   const handleModelChange = React.useCallback(
     (model: string) => {
       setSelectedModel(model);
-      setModelIsExplicit(true);
-      storePreferredModel(spaceId, model);
+      if (projectId) {
+        const before = selectedModel;
+        void setBotModel(spaceId, projectId, model, session).catch((err) => {
+          setSelectedModel(before);
+          setError(userFacingErrorMessage(err, undefined, "The model was not changed."));
+        });
+      } else {
+        setModelIsExplicit(true);
+        storePreferredModel(spaceId, model);
+      }
       // A level stored for the PREVIOUS model may not exist on the new one's own ladder (a model
       // switch can shrink the ladder, e.g. from gpt-oss's 4 levels down to llama-3.3's 2) —
       // re-validate rather than carry over blindly.
       const stored = getPreferredEffort(spaceId, model);
       setSelectedEffort(stored && isValidEffortLevel(model, stored) ? (stored as EffortLevel) : "low");
     },
-    [spaceId]
+    [spaceId, session, projectId, selectedModel]
   );
   const handleEffortChange = React.useCallback(
     (effort: EffortLevel) => {

@@ -11,7 +11,7 @@ export type UsageCategory = "models" | "compute" | "workflows" | "phone" | "tran
 
 export function usageCategory(eventType: string): UsageCategory {
   const t = eventType.toLowerCase();
-  if (t === "llm_tokens" || t === "project_llm_tokens") return "models";
+  if (t === "llm_tokens" || t === "project_llm_tokens" || t === "llm_tokens_byok") return "models";
   if (t === "infra_credits" || t.startsWith("container")) return "compute";
   if (t.startsWith("workflow")) return "workflows";
   if (t.startsWith("telnyx") || t.startsWith("sms") || t.startsWith("call")) return "phone";
@@ -29,7 +29,9 @@ export interface UsageSummary {
   period: { from: string; to: string };
   totals: { cost_credits: number; events: number; unpriced_events: number };
   by_category: Record<string, UsageMetric>;
-  by_model: Array<{ model_id: string; tokens: number; cost_credits: number; events: number; unpriced_events: number }>;
+  by_model: Array<{ model_id: string; tokens: number; cost_credits: number; events: number; unpriced_events: number; byok?: true }>;
+  /** Usage the Space paid with its own OpenRouter key: listed, never charged. */
+  byok: { tokens: number; events: number };
   by_day: Record<string, number>;
   by_payer_kind: Record<string, UsageMetric>;
   by_payer_id: Record<string, UsageMetric>;
@@ -41,15 +43,17 @@ export interface UsageSummary {
 export function aggregateUsage(rows: Row[], base: { tenant_id: string; space_id: string; from: string; to: string; truncated?: boolean }): UsageSummary {
   const out: UsageSummary = { tenant_id: base.tenant_id, space_id: base.space_id, period: { from: base.from, to: base.to },
     totals: { cost_credits: 0, events: 0, unpriced_events: 0 }, by_category: {}, by_model: [], by_day: {}, by_payer_kind: {},
-    by_payer_id: {}, by_project: {}, by_chat: {}, truncated: base.truncated ?? false };
-  const models = new Map<string, { tokens: number; cost_credits: number; events: number; unpriced_events: number }>();
+    by_payer_id: {}, by_project: {}, by_chat: {}, byok: { tokens: 0, events: 0 }, truncated: base.truncated ?? false };
+  const models = new Map<string, Omit<UsageSummary["by_model"][number], "model_id">>();
   for (const r of rows) {
     const cost = Number(r.cost_credits) || 0, events = Number(r.events) || 0;
     const unpricedEvents = Number(r.unpriced_events) || 0;
     out.totals.cost_credits += cost; out.totals.events += events; out.totals.unpriced_events += unpricedEvents;
     const cat = usageCategory(r.event_type);
+    const ownKey = r.event_type === "llm_tokens_byok";
+    if (ownKey) { out.byok.tokens += Number(r.quantity) || 0; out.byok.events += events; }
     const c = out.by_category[cat] ??= { cost_credits: 0, events: 0, unpriced_events: 0 }; c.cost_credits += cost; c.events += events; c.unpriced_events += unpricedEvents;
-    const p = out.by_payer_kind[r.payer_kind ?? "unknown"] ??= { cost_credits: 0, events: 0, unpriced_events: 0 }; p.cost_credits += cost; p.events += events; p.unpriced_events += unpricedEvents;
+    const p = out.by_payer_kind[ownKey ? "byok" : r.payer_kind ?? "unknown"] ??= { cost_credits: 0, events: 0, unpriced_events: 0 }; p.cost_credits += cost; p.events += events; p.unpriced_events += unpricedEvents;
     for (const [dimension, value] of [[out.by_project, r.project_id], [out.by_chat, r.chat_id], [out.by_payer_id, r.payer_id]] as const) {
       if (!value) continue;
       const metric = dimension[value] ??= { cost_credits: 0, events: 0, unpriced_events: 0 };
@@ -57,11 +61,12 @@ export function aggregateUsage(rows: Row[], base: { tenant_id: string; space_id:
     }
     out.by_day[r.day] = (out.by_day[r.day] ?? 0) + cost;
     if (cat === "models" && r.model_id) {
-      const m = models.get(r.model_id) ?? { tokens: 0, cost_credits: 0, events: 0, unpriced_events: 0 };
-      m.tokens += Number(r.quantity) || 0; m.cost_credits += cost; m.events += events; m.unpriced_events += unpricedEvents; models.set(r.model_id, m);
+      const key = JSON.stringify([r.model_id, ownKey]);
+      const m = models.get(key) ?? { tokens: 0, cost_credits: 0, events: 0, unpriced_events: 0, ...(ownKey ? { byok: true as const } : {}) };
+      m.tokens += Number(r.quantity) || 0; m.cost_credits += cost; m.events += events; m.unpriced_events += unpricedEvents; models.set(key, m);
     }
   }
-  out.by_model = [...models].map(([model_id, v]) => ({ model_id, ...v })).sort((a, b) => b.cost_credits - a.cost_credits || b.tokens - a.tokens).slice(0, 50);
+  out.by_model = [...models].map(([key, v]) => ({ model_id: (JSON.parse(key) as [string])[0], ...v })).sort((a, b) => b.cost_credits - a.cost_credits || b.tokens - a.tokens).slice(0, 50);
   return out;
 }
 

@@ -1,5 +1,6 @@
 import { badRequest, errorResponse, internalError, notFound, requestId, readBoundedRequestText, readBoundedRequestBytes, readBoundedResponseJson, RequestBodyTooLargeError, requireInternalHmac, verifyQaSeedRequest, isQaLabTenant, mintInternalToken, signInternalRequest } from "@naelao/http";
 import { usageSummaryHandler } from "./usage-summary.js";
+import { runSpaceCreditAlerts } from "./space-credit-alerts.js";
 import { evaluateUsageAlerts, normalizeUsageAlertThresholds } from "./usage-alerts.js";
 import { buildModelCatalogPreview } from "./model-cost-preview.js";
 // G-D05: Billing worker — Lemon Squeezy webhooks, checkout, subscription sync.
@@ -242,10 +243,62 @@ app.get("/billing/subscription", async (c) => {
   });
 });
 
+/** True once a provider key and at least one platform plan id are set, so a checkout can really open. */
+function paymentsEnabled(env: BillingEnv): boolean {
+  return Boolean((env.WHOP_API_KEY && (env.WHOP_GROWTH_PLAN_ID || env.WHOP_BUSINESS_PLAN_ID))
+    || (env.LEMON_SQUEEZY_API_KEY && env.LEMON_SQUEEZY_STORE_ID && (env.LEMON_SQUEEZY_GROWTH_VARIANT_ID || env.LEMON_SQUEEZY_BUSINESS_VARIANT_ID)));
+}
+
+/** Lemon Squeezy exposes a signed customer-portal URL on the customer object itself. */
+async function lemonSqueezyPortalUrl(apiKey: string, customerId: string): Promise<string> {
+  const resp = await fetch(`https://api.lemonsqueezy.com/v1/customers/${encodeURIComponent(customerId)}`, {
+    redirect: "manual",
+    signal: AbortSignal.timeout(10_000),
+    headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/vnd.api+json" },
+  });
+  if (!resp.ok) throw internalError(`Lemon Squeezy customer lookup failed (${resp.status})`);
+  const data = await readBoundedResponseJson<{ data?: { attributes?: { urls?: { customer_portal?: string } } } }>(resp, 1024 * 1024);
+  const portalUrl = data.data?.attributes?.urls?.customer_portal;
+  if (!portalUrl) throw internalError("Lemon Squeezy returned no customer portal URL");
+  return portalUrl;
+}
+
+// ── GET /billing/invoices (P11 G1) ────────────────────────────────────────────
+// The provider-reported payments this account has made (stored by the webhooks). No provider call.
+app.get("/billing/invoices", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  if (!isOrgBillingAdmin(c.req.header("x-naelao-role"))) return c.json({ error_code: "forbidden", message: "Only organization owners and admins can see invoices" }, 403);
+  const { results } = await c.env.PLATFORM_DB.prepare(`SELECT provider, plan_tier, amount_cents, currency, COALESCE(provider_event_at, recorded_at) AS paid_at
+    FROM billing_plan_purchase_receipts WHERE purchase_scope='platform_plan' AND org_id=?
+    ORDER BY COALESCE(provider_event_at, recorded_at) DESC, provider_event_id DESC LIMIT 51`).bind(orgId).all();
+  return c.json({ data: (results ?? []).slice(0, 50), has_more: (results ?? []).length > 50 }, 200, { "cache-control": "private, no-store" });
+});
+
+// The card and billing page of one product user's own subscription. Spaces verifies the person first.
+app.use("/internal/product-user-portal", requireInternalHmac((c) => c.env.PLATFORM_SECRET ?? ""));
+app.post("/internal/product-user-portal", async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  const body = await c.req.json<{ product_id?: string; end_user_id?: string }>().catch(() => ({} as { product_id?: string; end_user_id?: string }));
+  if (!tenantId || !body.product_id || !body.end_user_id) throw badRequest("product_id and end_user_id are required");
+  const sub = await c.env.PLATFORM_DB.prepare(`SELECT s.provider, s.provider_customer_id FROM products p
+    JOIN product_end_users u ON u.product_space_id=p.id
+    JOIN product_user_subscriptions s ON s.product_id=p.id AND s.end_user_id=u.end_user_id
+    WHERE p.id=? AND p.tenant_id=? AND p.status='active' AND u.end_user_id=? AND u.deleted_at IS NULL AND u.suspended_at IS NULL`)
+    .bind(body.product_id, tenantId, body.end_user_id).first<{ provider: string | null; provider_customer_id: string | null }>();
+  if (sub?.provider === "whop") {
+    const { WHOP_CUSTOMER_ORDERS_URL } = await import("@naelao/billing-core");
+    return c.json({ portal_url: WHOP_CUSTOMER_ORDERS_URL });
+  }
+  if (!sub?.provider_customer_id) return c.json({ error_code: "billing_profile_not_found" }, 404);
+  if (!c.env.LEMON_SQUEEZY_API_KEY) return c.json({ error_code: "customer_billing_unavailable" }, 503);
+  return c.json({ portal_url: await lemonSqueezyPortalUrl(c.env.LEMON_SQUEEZY_API_KEY, sub.provider_customer_id) });
+});
+
 // ── GET /billing/plans (P11 G1) ───────────────────────────────────────────────
 // Display-only plan catalogue for the plans page. Prices and credits are not enforced here.
 app.get("/billing/plans", (c) =>
-  c.json({ plans: Object.values(PLANS).map(p => ({ tier: p.tier, monthly_price_usd: p.monthlyPriceUsd,
+  c.json({ payments_enabled: paymentsEnabled(c.env), plans: Object.values(PLANS).map(p => ({ tier: p.tier, monthly_price_usd: p.monthlyPriceUsd,
     monthly_credits: p.monthlyCredits, max_parallel_workers: p.maxParallelWorkers, byok_only: p.byokOnly })) }));
 
 // ── GET /billing/model-catalog (P11 G9) ───────────────────────────────────────
@@ -561,25 +614,7 @@ app.post("/billing/portal", async (c) => {
     return c.json({ error_code: "billing_unavailable", message: "Lemon Squeezy is not configured" }, 503);
   }
 
-  // LS exposes a signed customer-portal URL on the customer object itself.
-  const resp = await fetch(`https://api.lemonsqueezy.com/v1/customers/${encodeURIComponent(customerId)}`, {
-    redirect: "manual",
-    signal: AbortSignal.timeout(10_000),
-    headers: {
-      Authorization: `Bearer ${c.env.LEMON_SQUEEZY_API_KEY}`,
-      Accept: "application/vnd.api+json",
-    },
-  });
-  if (!resp.ok) {
-    throw internalError(`Lemon Squeezy customer lookup failed (${resp.status})`);
-  }
-  const data = await readBoundedResponseJson<{ data?: { attributes?: { urls?: { customer_portal?: string } } } }>(resp, 1024 * 1024);
-  const portalUrl = data.data?.attributes?.urls?.customer_portal;
-  if (!portalUrl) {
-    throw internalError("Lemon Squeezy returned no customer portal URL");
-  }
-
-  return c.json({ portal_url: portalUrl });
+  return c.json({ portal_url: await lemonSqueezyPortalUrl(c.env.LEMON_SQUEEZY_API_KEY, customerId) });
 });
 
 // ── POST /billing/usage ───────────────────────────────────────────────────────
@@ -2649,6 +2684,10 @@ export default {
       expireLlmTokenReservations(env.PLATFORM_DB),
       expiredGroupPools,
       dailyWalletClose,
+      // 11.G1: hourly, tell Spaces that crossed a credit threshold.
+      event.cron === "15 * * * *"
+        ? runSpaceCreditAlerts(env, new Date(event.scheduledTime)).catch((error: unknown) => console.error("billing_space_credit_alerts_failed", error instanceof Error ? error.message : "unknown"))
+        : Promise.resolve(),
     ]));
   },
   queue: handleQueue as unknown as ExportedHandlerQueueHandler<BillingEnv>,

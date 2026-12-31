@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { postUserMessage, sendMessage } from "./chats";
+import { postUserMessage, sendMessage } from "./api/chats";
 
 // The micro-app tool list needs a built workspace package and plays no part here.
 vi.mock("../app-tools", () => ({ activeAppTools: () => null }));
