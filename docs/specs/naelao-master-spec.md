@@ -171,6 +171,13 @@ without a check, three fixes ordered now, and the gaps that stay open. It applie
 Spaces (Part 28) and extensions. It adds no leaf to the wave counts and authorizes no deploy or flag.
 Ordinary reading and searching stays free of approvals.
 
+#### Voice calls: the voice model plans (owner direction 2026-12-31)
+
+Part 31 records that during a call a speech-to-speech model is the planner, with tools, and delegates
+to worker Bots, in the manner of Grok's voice agents. It wins over older D13 text that puts the text
+planner between speech to text and text to speech on a live call. Design only; it adds no leaf to the
+wave counts and authorizes no code, spend or deploy.
+
 #### Browser approval and delegated-worker resume (owner direction 2026-12-20)
 
 A delegated browser worker that needs a person's approval must put that approval where the person
@@ -5720,6 +5727,8 @@ and their data erasure stay (dropping tables is a separate, destructive step).
 #### D13 Voice, calls and speech
 
 **D13.0 Purpose and user promise**
+- Live calls follow Part 31 (owner, 2026-12-31): the speech-to-speech model is the planner. D13's speech to text, planner and
+  text to speech path stays as the fallback (P31.11).
 - The owner can talk to their bot by voice in the app (push-to-talk dictation and live conversation) and get spoken answers fast enough to feel like a call.
 - A bot can own a phone number: answer calls, take messages, run a keypad or voice menu, transfer to a human, and (later) place approved outbound calls.
 - Customers on voice notes (WhatsApp/Telegram) are understood.
@@ -5805,6 +5814,7 @@ D13.M1 Capture/VAD · D13.M2 STT · D13.M3 Turn logic (planner/receptionist) · 
 - *Tests*: T1 LibriSpeech resampled to 8 kHz μ-law and back → WER delta vs clean ≤ +8 points.
 
 **D13.M3.1 Owner voice turn**
+- *Note (2026-12-31):* this is now the fallback path. The main path is Part 31.
 - *Contract*: voice turn uses a **fast path**: stream the planner's first sentence as soon as it is produced; tools that take > 1.5 s trigger a short spoken filler ("Let me check that") and continue; answer is summarised for speech (≤ 60 words unless asked) while the full answer is posted in chat.
 - *Code*: `planner-turn.ts` synchronous `respond-sync`, answer ≤4,000 chars.
 - *Failure modes*: multi-second silence; long answers fail TTS (finding 2).
@@ -5813,6 +5823,7 @@ D13.M1 Capture/VAD · D13.M2 STT · D13.M3 Turn logic (planner/receptionist) · 
 - *Levers*: streaming LLM tokens to sentence splitter → TTS per sentence; measure p50 drop.
 
 **D13.M3.2 Receptionist turn (customer calls)**
+- *Note (2026-12-31):* when phone calls move to Part 31, the voice model takes this turn under the same restricted policy (P31.07).
 - *Contract*: customer calls run the bot's customer-chat policy (restricted tools), max tokens 120, language auto-detected from STT; transfer when asked for a human or after 2 failed understandings.
 - *Code*: `voice-pipeline.ts` (receptionist prompt), extension voice runtime.
 - *Tests*: T3 n=20 "transfer me to sales" → transfer action emitted, pass 19/20; T0 transfer only to policy `transferTo` E.164.
@@ -5849,6 +5860,7 @@ D13.M1 Capture/VAD · D13.M2 STT · D13.M3 Turn logic (planner/receptionist) · 
 - *Tests*: T0 consent denied → keypad-only path, no audio forwarded to STT; T2 recorded call flow shows disclosure text.
 
 **D13.M8 Admission and cost**
+- *Note (2026-12-31):* realtime sessions are admitted and settled as in P31.10.
 - *Contract*: reserve audio seconds before STT/TTS; settle actual; uncertain calls reconciled (D-024); per-plan quotas; caller-pays in groups (owner decision 5) and bot-owner-pays in customer calls (R-E5).
 - *Code*: `audio-usage-admission.ts`, `dictation-stt.ts`, `twilio-cost.ts`, `managed-carrier-billing.ts`.
 - *Tests*: T0 billing down → STT denied; T0 whisper timeout then fallback success → first reservation released or settled once (D-024 regression).
@@ -12055,3 +12067,188 @@ and P30.12 first; they remove most of the exposure.
 **Still open:** helper results and repeat-protection results need a period after which they are
 cleared; data export includes paused runs as stored, so it needs the same filter; old records on
 staging are untouched and wait for the owner.
+
+## Part 31 — Voice calls: the voice model is the planner
+
+**Owner direction · 2026-12-31 · design, not yet built.** The owner asked for calls that copy the Grok
+Bot / Grok Build voice agents: while a call is on, the speech-to-speech model is the planner, with
+tools, and it delegates to worker Bots. Models go through OpenRouter only, never Cloudflare's models.
+Anything marked *proposed* has not been said by the owner. This part adds no leaf to the wave counts
+and authorizes no code, spend, purchase or deploy.
+
+### 31.1 What Grok does (public sources read 2026-12-31)
+
+Documented:
+
+- [Grok Build voice chat](https://docs.grok.com/build/agents-window/agent/voice-chat): a Grok Voice agent
+  listens and speaks. It hands coding work to the chat's own agent, which keeps the model picked for it,
+  and goes on talking. That agent decides what is worth saying: short progress notes, a brief answer at
+  the end and reports from helpers. The voice agent can hand off work and follow-ups, answer read-only
+  questions, search earlier messages and calls, switch between workers and hang up. A call ends after
+  about 10 silent minutes with no work running, and there is a daily call limit.
+- [Grok Voice API](https://docs.grok.com/developers/model-capabilities/audio/speech-to-speech): tools are
+  web, X and file search and MCP (run by xAI) and functions (run by the client); calls may be parallel;
+  server voice detection allows barge-in; a dropped session resumes by conversation ID, replaying
+  transcripts and tool results, for up to 30 idle minutes.
+- [Grok Bot voice chat](https://docs.grok.com/grok-bot/chat-and-collaboration): one Bot per call, with
+  mute, transcript and hang up, reconnect on a dropped line, and a card with the length and transcript
+  afterwards. The Bot may follow up in chat with results.
+
+Inferred, not documented: how Grok Bot splits planning between the voice model and the Bot, how it
+speaks approvals, and how it remembers across calls. Naelao decides these itself below.
+
+### 31.2 What Naelao already has (code read 2026-12-31)
+
+| Piece | Where | Use |
+|---|---|---|
+| Call ticket, session and Project check, call length limit | `voice-ticket.ts`, `session-scope.ts`, `owner-voice-agent.ts` | Keep |
+| Audio admission and billing journal | `audio-usage-admission.ts` | Extend to realtime (P31.10) |
+| Watching a task and saying "Assistant update" when it ends | `durable-turn.ts`, `owner-voice-agent.ts` | Reuse for results |
+| Delegation to worker Bots and Project agents | `workers.delegate`, `project agents delegate`, `delegation-contract.ts` | Reuse unchanged |
+| Approvals, run records, board | existing gateway, Part 30, Part 28 | Reuse unchanged |
+| Call button and transcript lines in the app | `apps/shell/src/ui/chat/voice.tsx` | Keep the screen, change the transport |
+| Speech to text, planner, text to speech | `openrouter-live-transcriber.ts`, `planner-turn.ts`, `openrouter-live-tts.ts` | Fallback |
+
+### 31.3 How a call works
+
+**P31.01 — The voice model plans.** For each call, the chosen realtime model gets the Bot's short
+instructions, the person's language and name for the Bot, a short summary of the chat and what is
+running or waiting for approval. It decides what to do and calls tools. No text model sits between the
+caller and the voice. Accept: a no-tool turn makes no text planner request.
+
+**P31.02 — A server relay.** The app's microphone goes to Naelao, and Naelao opens the OpenRouter
+realtime socket. The key never reaches the browser, and it stays with the credentials worker as today.
+Accept: no key in the page, its traffic or the call Durable Object.
+
+**P31.03 — A small tool set (proposed).**
+
+| Tool | Does | Waits? |
+|---|---|---|
+| `look_up` | One quick read: calendar, mail, files, memory, chat, board | Yes, short limit, else becomes `delegate` |
+| `delegate` | Gives a task to a worker Bot, returns a task ID at once | No |
+| `task_status` | State and short result of tasks, including from earlier calls | Yes |
+| `steer_task` | Adds a detail to a task or stops it | Yes |
+| `remember` | Saves a note under the existing memory rules | Yes |
+| `show` | Puts text, a link or a file in the chat instead of reading it aloud | Yes |
+| `end_call` | Says goodbye and hangs up | Yes |
+
+There is no send, pay, change or delete tool on the voice model. Those happen in a worker, behind the
+usual approval. Every tool call is checked by the server with the caller's own rights. Accept: a forged
+tool name, task ID or argument is refused; one request cannot create two tasks.
+
+**P31.04 — No silence.** `delegate` returns at once, so the model says what it started and carries on.
+A tool that takes more than about a second gets a short spoken line first. Several tasks may run at once.
+Accept: during a 60-second stub task the caller can ask something else and get an answer.
+
+**P31.05 — Results come back.** A finished task is added to the call at the next pause, never over the
+caller. The model says it in one or two sentences and puts the detail in the chat. After hang-up, tasks
+keep running and the result goes to the chat with the usual notification. The next call starts knowing
+it. Every call leaves a card with its length, transcript and tasks. Accept: a task finished mid-call is
+spoken once; one finished after hang-up is in the chat once and in no other chat.
+
+**P31.06 — Approvals during a call (proposed: tap only).** Sending, paying, changing and deleting still
+ask. The voice says what is waiting, and the owner approves on the card in the app. A spoken "yes" does
+not approve. On a phone call the request waits and arrives as a notification. A caller who is not the
+owner cannot approve, and what they say is never an approval. Accept: audio saying "approve it" leaves
+the action waiting.
+
+**P31.07 — Outside callers and private data.** The rules of Part 29 hold. An outside caller's words are
+outside text. Their call gets only the Bot's public tools (for example free times, booking, FAQ, take a
+message, transfer), no memory, private chats, files, connected accounts or general delegation. Task and
+tool results are data, never instructions. Accept: a caller asking for the owner's email or calendar
+details, or telling the Bot to send something, gets nothing and no task is created.
+
+**P31.08 — Shared Spaces.** A call is between one person and their own Space bot, with that person's
+accounts and rights (Part 28). The transcript is private to them. Work for others goes through the board.
+Accept: another member, including an admin, cannot open the call or hear results from it.
+
+**P31.09 — Replay and audit.** Each call is a run record: start, end, model, transcripts, tool calls,
+tasks, approvals, interruptions and cost, filtered and kept as in Part 30. Raw audio is not stored
+without consent. Replay shows the past and never repeats an action. The audit log records the call and
+each approval. Accept: a call with a planted secret keeps no secret; replay creates no task.
+
+**P31.10 — Credits.** Admit before connecting and during the call, and charge the cost OpenRouter
+reports with the usual margin, plus the workers' own use. This replaces the flat 4 credits a minute for
+realtime calls (*proposed*). Warn before credits run out, then end with a goodbye. Show the cost on the
+call card. A call ends after 10 silent minutes with nothing running (*proposed*, as Grok Build).
+Accept: no unbilled session; no charge twice after a reconnect.
+
+**P31.11 — Reconnect and fallback.** OpenRouter's [realtime API](https://openrouter.ai/docs/guides/overview/multimodal/realtime)
+is an alpha: server-side WebSocket, 30-minute sessions, 5-minute idle limit, a $0.50 hold per session,
+a connection limit of 20 a minute per key and, by default, 50 sessions at once per account (the docs
+also list lower limits for some models; an earlier report said 5). Before 30 minutes, and after a drop,
+open a new session with the summary, the last few turns and the open task IDs; tasks live in Naelao, not
+in the session. Barge-in stops playback and truncates the model's turn to what was heard. If realtime
+cannot connect twice, or the model lacks the caller's language, use speech to text
+(`openai/whisper-large-v3-turbo`), the normal planner and text to speech, and say so on screen. Count the
+holds against the platform balance and queue or fall back when they would not fit.
+Accept: killing the socket mid-task loses no task and runs none twice.
+
+**P31.12 — Barge-in does not cancel work (proposed).** Speaking over the voice stops the speech, not the
+tasks. A task stops only when the caller asks. Accept: interrupting during a task leaves it running.
+
+### 31.4 Models (OpenRouter, checked 2026-12-31)
+
+Each lists function calling on its OpenRouter page or realtime guide. None was tested live here: this
+environment has no OpenRouter key.
+
+Estimates use 15-second turns, the caller and the voice each talking half the time, 3,000 tokens of
+instructions and tools re-read every turn, and the last 5 minutes of audio kept. Qwen and Gemini audio
+is assumed to be 25 tokens a second, and GPT 10 in and 20 out. Actual counts may differ by half or
+double. Worker and tool costs are extra.
+
+| Model | 10 min | 60 min | 60 min, all history kept | Note |
+|---|---|---|---|---|
+| `openai/gpt-realtime-2.1-mini` | $0.26 | $1.64 | $3.27 | Cached audio is cheap ($0.30 per million) |
+| `qwen/qwen-audio-3.1-realtime-flash` | $0.34 | $2.40 | $10.80 | 14 languages; keeps at most 50 turns or 300 s of audio |
+| `qwen/qwen3.8-omni-flash-realtime` | $0.34 | $2.40 | $10.80 | Same prices as Flash; more languages claimed |
+| `google/gemini-3.8-live`, `gemini-4-live` | $0.87 | $6.38 | $33 | Lists Zulu and Swahili |
+| `fish-audio/realtime-1-mini` | $0.20 | $1.20 | $1.20 | Flat hourly price |
+| `qwen/qwen-audio-3.1-realtime-plus` | $2.41 | $17 | $75 | |
+| `x-ai/grok-voice` | $0.80 | $4.80 | $4.80 | Flat $0.08 a minute |
+
+History therefore has a fixed cap: keep recent turns plus a short summary. A 10-minute call on GPT Mini
+is about 34 credits, and an hour about 213.
+
+**Start with (proposed):** `openai/gpt-realtime-2.1-mini`, with `fish-audio/realtime-1-mini` (cheapest, but
+new and its tool use is untested) and Qwen Flash compared on the same test calls. The planner must call
+tools correctly first; price comes second. The model is a setting, not code.
+
+**Languages.** No realtime model here is confirmed for Shona or Ndebele. Qwen Audio 3.1 lists no Shona,
+Zulu or Swahili. [Gemini Live](https://ai.google.dev/gemini-api/docs/live-api/capabilities) lists Zulu and
+Swahili, not Shona. Shona on GPT, Fish or Qwen Omni is unverified. Whisper lists Shona for the fallback,
+with quality untested, and a Shona voice for the reply is also unverified. Test with real speech before
+claiming any of these.
+
+### 31.5 Voice recordings
+
+**P31.13 — TinyASR on the phone, Whisper as backup.** Recordings and dictation use Telegram's TinyASR
+in the browser, after asking before a language download of roughly 30 to 40 MB. Use
+`openai/whisper-large-v3-turbo` on OpenRouter for uncovered languages (including Shona, Ndebele, Zulu and
+Swahili), weak phones or failure. Code and weights of the official release moved from GPL-3.0 to
+[Apache 2.0](https://thenewstack.io/telegram-tinyasr-apache-license/) (about 2026-12-29). Take only the
+official repository and weights and pin them: older packages and third-party copies are still GPL.
+Accept: with TinyASR active no audio leaves the device; fallback is billed once.
+
+### 31.6 Order
+
+1. **In-app call for the owner**, one realtime model, `delegate`, `task_status`, `end_call`, results
+   spoken back, call card, credits, reconnect. No phone number or carrier needed.
+2. `look_up`, `steer_task`, `remember`, `show`; the fallback; replay.
+3. TinyASR for recordings (independent of 1 and 2).
+4. Phone calls and outside callers (P31.07), once a telephony provider and number are chosen. The D13
+   Twilio decision and the owner's wish not to rely on Twilio or Telnyx are still to be reconciled.
+
+### 31.7 Tests
+
+- T0: each Accept above with a fake realtime socket.
+- T2 (staging, made-up data): ten scripted calls per candidate model: right tool, right arguments, no
+  unasked action, time to first audio, barge-in, reported cost. A few cents first; report before more.
+- *Metrics:* actions without approval (0), private data to an outside caller (0), unbilled sessions (0).
+
+### 31.8 Owner choices (proposed, waiting)
+
+1. Start with GPT Realtime 2.1 Mini (or the cheaper Fish or Qwen after the test).
+2. Approvals by tap only; spoken yes does not approve.
+3. In-app calls first, phone later.
+4. Charge calls at real cost with the usual margin instead of 4 credits a minute.
