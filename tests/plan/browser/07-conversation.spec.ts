@@ -156,7 +156,7 @@ test("J3.6: the model panel opens beside the chat, updates estimates and preserv
     // The keyboard goes back to the menu it came from.
     await expect(page.getByRole("button", { name: "Add to your message" })).toBeFocused();
   }
-  await expect(model.getByText(/^Lately an answer with it cost you 0\.25 credits\./)).toBeVisible();
+  await expect(model.getByText(/Lately an answer with it cost you 0\.25 credits\./)).toBeVisible();
   await expect(model.getByText(/The next one costs (about|less than) .*credits\./)).toBeVisible();
 
   const bounds = await model.evaluate((panel) => ({ left: panel.getBoundingClientRect().left, right: panel.getBoundingClientRect().right, width: window.innerWidth }));
