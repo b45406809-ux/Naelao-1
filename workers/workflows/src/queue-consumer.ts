@@ -1,4 +1,5 @@
 import type { Env } from "./env.js";
+import { storeDeadLetter } from "./dead-letter.js";
 import { isDunningEventMessage } from "@naelao/types";
 import { EventsQueueMessageSchema } from "@naelao/types/contracts";
 import { entryTrace, runWithTrace } from "../../../packages/tracing/src/index.js";
@@ -33,6 +34,7 @@ export async function queue(
   env: Env
 ): Promise<void> {
   for (const message of batch.messages) await runWithTrace(entryTrace(message.body), async () => {
+    if (batch.queue?.startsWith("naelao-dlq")) return storeDeadLetter(message, env);
     const body = message.body;
     try {
       // Lifecycle notifications have always been acknowledged without a side effect. Preserve

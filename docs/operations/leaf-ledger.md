@@ -344,7 +344,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 |---|---|---:|---|---|---|---|
 | D19.8.1 | D19 | 4270 |  |  | closed |  |
 | D19.8.2 | D19 | 4270 | Adopt `@naelao/analytics-schema` in analytics ingest (T0-3). |  | closed |  |
-| D19.8.3 | D19 | 4270 | `error_code`-first classification (T0-8, T0-9, FAIL-CLASS). |  | partial | 2026-12-31: classification wired at its callers; 200-label set is synthetic and was tuned on itself. Open: a set of redacted real staging error strings |
+| D19.8.3 | D19 | 4270 | `error_code`-first classification (T0-8, T0-9, FAIL-CLASS). |  | partial | 2026-12-31: classification wired at its callers; 200-label set is synthetic and was tuned on itself. 16 real staging strings now pass. Open: the spec's 200; staging has had no more |
 | D19.8.4 | D19 | 4270 | Trace id propagation helper + lint (T0-1). |  | closed | 2026-12-31: every internal fetch carries the trace; lint allows 0. Staging: every usage row of the last hour (352) has a trace id. Not checked: one chat matched across router log and agent run |
 | D19.8.5 | D19 | 4270 | Run timeline storage + API. |  | closed | 2026-12-31: GET .../runs/:runId/timeline over run_traces, deployed to staging. run_timeline_steps (0352) is unused |
 | D19.8.6 | D19 | 4270 | Synthetics on staging with correct URLs. |  | closed | 2026-12-31 staging: router health, dependencies and shell /login probes recorded 200 in synthetic_results. M6 sign-in, chat and scheduled-job probes are not built |
@@ -358,8 +358,8 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D21-05 | D21 | 6081 | Router `index.test.ts` |  | closed | 2026-12-31: claims matrix and 50k path fuzz; 89% lines with an 85% floor in CI. Fixed an encoded-path login rate-limit bypass |
 | D21-06 | D21 | 6082 | Provisioner |  | closed | 2026-12-31: rollback through an outbox, failure injected at every outbound call, receipt in audit_log. Tests use node:sqlite, not miniflare D1 |
 | D21-07 | D21 | 6083 | Migration lint |  | closed | 2026-12-31: lint and schema hash in CI; later migrations are applied on a staging schema snapshot and compared with a fresh build |
-| D21-08 | D21 | 6084 | Rulings for each undeployed worker (security-gateway, admin, sweeper, synthetics, threads, assistant, modal-ho |  | closed | 2026-12-31: rulings in the implementation queue. Deleting assistant and connector-whop waits for the owner. admin is not deployed, so the dead-letter queue has no consumer |
-| D21-09 | D21 | 6085 | Cost receipts per resource and per bot; alert at owner budget. |  | partial | 2026-12-31: cost receipt script built. Open: owner budget and price table, and a run on a real export |
+| D21-08 | D21 | 6084 | Rulings for each undeployed worker (security-gateway, admin, sweeper, synthetics, threads, assistant, modal-ho |  | closed | 2026-12-31: rulings in the implementation queue. Deleting assistant and connector-whop waits for the owner. On staging the workflows worker drains the dead-letter queue; admin stays undeployed |
+| D21-09 | D21 | 6085 | Cost receipts per resource and per bot; alert at owner budget. |  | partial | 2026-12-31: cost receipt script built. Prices dated 2026-12-31 in infra/release/cloudflare-prices.json. Open: owner budget, and a run on a real export |
 | D21-10 | D21 | 6086 | Router custom domain for staging when the owner confirms the zone (Blocked |  | blocked | owner confirms DNS zone |
 
 ## W9

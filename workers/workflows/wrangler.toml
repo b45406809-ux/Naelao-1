@@ -194,6 +194,13 @@ binding = "ANALYTICS_QUEUE"
 queue = "naelao-analytics-staging"
 
 
+# D21-08: drained here on staging because the admin worker is not deployed. To undo: remove this block, then
+# `wrangler queues consumer remove naelao-dlq-staging naelao-workflows-staging`.
+[[env.staging.queues.consumers]]
+queue = "naelao-dlq-staging"
+max_batch_size = 10
+max_retries = 5
+
 [[env.staging.queues.consumers]]
 queue = "naelao-events-staging"
 max_batch_size = 100
