@@ -141,6 +141,8 @@ export { MicroAppDO } from "./do/MicroAppDO.js";
 export { gadgetActorId, gadgetStorageKey } from "./do/MicroAppDO.js";
 
 export interface Env {
+  /** Space ids (comma separated) where an accepted invitation also lists the person for bot runs. */
+  MEMBER_BOT_SPACES?: string;
   LOADER?: WorkerLoaderBinding;
   CONFORMANCE_SANDBOX_DO?: DurableObjectNamespace;
   CONFORMANCE_EXECUTOR?: Fetcher;
@@ -4713,6 +4715,8 @@ app.delete("/spaces/:spaceId/member-invitations/:invitationId", async (c) => {
 async function listInvitedMember(c: Context<{ Bindings: Env }>, spaceId: string, tenantId: string, userId: string): Promise<boolean> {
   const member = await c.env.PLATFORM_DB.prepare("SELECT role FROM space_members WHERE space_id=? AND tenant_id=? AND end_user_id=? AND suspended_at IS NULL")
     .bind(spaceId, tenantId, userId).first<{ role: string }>();
+  // Until a member's bot can't load what is remembered for someone else, invited members get one only in listed Spaces.
+  if (!(c.env.MEMBER_BOT_SPACES ?? "").split(",").includes(spaceId)) return true;
   return !member || projectSpaceMember(c, spaceId, tenantId, userId, member.role).catch(() => false);
 }
 const notListed = (c: Context<{ Bindings: Env }>) => c.json({ error_code: "membership_projection_failed", message: "You joined. Open the invitation again to finish." }, 503);
