@@ -4,6 +4,7 @@ import { listApps, removeApp, saveApp } from "./shared-project-apps.js";
 import { searchMessages } from "./message-search.js";
 import { addNote, findNotes, removeNote } from "./project-notes.js";
 import { convertGroup, previewGroupConversion } from "./group-conversion.js";
+import { CHAT_IMPORT_MIGRATION_SQL, eraseImportData, handleChatImport } from "../import-store.js";
 import { isBotAvatarKey, pickOrigamiDropKey } from "@naelao/types";
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
 import { buildBotTotals, buildDailyBotSeries, parseAnalyticsWindowDays, type BotTotalsRow, type DailyBotRow } from "./analytics-rollup.js";
@@ -4298,6 +4299,7 @@ const MIGRATIONS: Migration[] = [
     description: "D05.M7.1: the chat a fact was learned in",
     up: `ALTER TABLE project_facts ADD COLUMN source_thread_id TEXT;`,
   },
+  { version: 209, description: "11.G13 import ledger and private memory review queue", up: CHAT_IMPORT_MIGRATION_SQL },
 ];
 
 const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
@@ -8113,6 +8115,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         return Response.json({ data: searchMessages(this.ctx.storage.sql as never, url.searchParams.get("session_id") ?? "",
           url.searchParams.get("user_id") ?? "", (url.searchParams.get("q") ?? "").slice(0, 2_000), limit) });
       }
+      if (url.pathname.startsWith("/imports/")) return handleChatImport(this.ctx.storage as never, request,
+        (projectId, fact, rank, owner, visibility) => this.upsertProjectFact(projectId, fact, rank, owner, visibility));
       const learningsMatch = url.pathname.match(/^\/projects\/([^/]+)\/learnings$/);
       if (method === "GET" && learningsMatch?.[1])
         return this.listMemorySuggestions(learningsMatch[1], url.searchParams);
@@ -10453,6 +10457,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     execute(this.ctx.storage.sql as never, "DELETE FROM project_notes WHERE audience = ?", `user:${userId}`);
     deleteSessionActivityForOwner(this.ctx.storage.sql as never, userId);
     execute(this.ctx.storage.sql as never, "DELETE FROM project_memory_suggestions WHERE proposed_by = ? AND status = 'pending'", userId);
+    eraseImportData(this.ctx.storage.sql as never, userId);
 
     // Also remove injection attempt records for this user
     execute(
@@ -13640,7 +13645,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const recallContact = params.get("contact_id") || (params.get("user_id") ? "" : this.channelContactOf(recallThread) ?? "");
     const viewer: MemoryViewer = recallChat === "customer" && recallContact ? { kind: "contact", contactId: recallContact }
       : recallUser && this.isPrivateChatOf(recallThread, recallUser) ? { kind: "owner" } : { kind: "member" };
-    const visibilities = recallableVisibilities(recallChat, viewer);
+    const visibilities = [...recallableVisibilities(recallChat, viewer), ...(params.get("mine") === "true" && recallUser && !recallThread ? ["owner_only" as const] : [])];
     const visibilityList = visibilities.map(() => "?").join(", ");
     // Only the words that will be scored: "which" or "day" would fill the candidate list with other facts.
     const tokens = askedFactTokens(q)

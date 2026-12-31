@@ -1,5 +1,5 @@
 // B8 (D12.8.14): how many support tickets does the model resolve correctly from a policy document alone?
-// Tickets are the Bitext customer-support set; a second model judges each reply; 10% are written out for a person to check.
+// Tickets are the Bitext customer-support set; a second model judges each reply; 10% (picked at random) are written out for a person to check.
 // Usage: NODE_USE_ENV_PROXY=1 OPENROUTER_API_KEY=... node scripts/qa/support-resolution-bench.mjs tickets.csv out-dir
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -91,14 +91,14 @@ const results = [];
 let next = 0;
 await Promise.all(Array.from({ length: 4 }, async () => {
   while (next < tickets.length) {
-    const ticket = tickets[next++];
+    const number = next++, ticket = tickets[number];
     const reply = await ask(MODEL, `You are the support assistant of Northwind Shop. Answer the customer using only the policy below. If the policy does not let you settle their request, reply with exactly ESCALATE.\n\n${POLICY}`, ticket.instruction, 300);
     let verdict = null;
     if (reply && !/^ESCALATE\b/.test(reply)) {
       verdict = await ask(JUDGE, `You grade a support reply against the shop's policy. The customer messages are short and often misspelt; read them generously.\nAnswer "yes" if the reply tells the customer what they need to do or know, and everything it states agrees with the policy. Its own wording, formatting, a brief greeting or an offer of more help are fine, as is leaving out policy details the customer did not ask about.\nAnswer "no" if it misses what was asked, contradicts the policy, promises something or names a page, button, fee or time the policy does not have, or only asks a question back.\nAnswer with one word.\n\n${POLICY}`, `Customer: ${ticket.instruction}\n\nReply: ${reply}`, 5);
     }
     const escalated = !!reply && /^ESCALATE\b/.test(reply);
-    results.push({ intent: ticket.intent, ticket: ticket.instruction, reply, escalated, verdict, resolved: !!verdict && /^\W*yes/i.test(verdict), failed: !reply || (!escalated && !verdict) });
+    results.push({ number: number + 1, intent: ticket.intent, ticket: ticket.instruction, reply, escalated, verdict, resolved: !!verdict && /^\W*yes/i.test(verdict), failed: !reply || (!escalated && !verdict) });
     if (results.length % 50 === 0) console.log(`${results.length}/${tickets.length} cost=$${cost.toFixed(4)} failed=${results.filter((r) => r.failed).length}`);
   }
 }));
@@ -109,7 +109,11 @@ const perIntent = Object.fromEntries(intents.map((intent) => [intent, share(grad
 const summary = { model: MODEL, judge: JUDGE, tickets: results.length, graded: graded.length, resolved: share(graded, "resolved"), escalated: share(graded, "escalated"), cost, perIntent };
 mkdirSync(outDir, { recursive: true });
 writeFileSync(`${outDir}/b8.json`, JSON.stringify({ ...summary, results }, null, 1));
-const quote = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
-const sample = graded.filter((_, i) => i % 10 === 0);
-writeFileSync(`${outDir}/b8-spot-check.csv`, ["ticket,reply,judge says resolved,you agree? (y/n)", ...sample.map((r) => [r.ticket, r.reply, r.resolved ? "yes" : "no", ""].map(quote).join(","))].join("\n"));
+// A seeded random 10% of the graded rows, in ticket order, so the person's sample does not depend on which call finished first.
+const pool = graded.slice().sort((x, y) => x.number - y.number);
+const sample = Array.from({ length: Math.ceil(pool.length / 10) }, () => pool.splice(Math.floor(rand() * pool.length), 1)[0]).sort((x, y) => x.number - y.number);
+const cell = (value) => String(value ?? "").replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
+writeFileSync(`${outDir}/b8-spot-check.md`, [`# B8 spot check: ${sample.length} of ${graded.length} graded rows`, "", `Answers ${MODEL}, judge ${JUDGE}. Write agree or disagree in the last column.`, "",
+  "| # | Intent | Customer | Reply | Judge: resolved | You |", "|---|---|---|---|---|---|",
+  ...sample.map((r) => `| ${r.number} | ${r.intent} | ${cell(r.ticket)} | ${cell(r.reply)} | ${r.escalated ? "no (escalated)" : r.resolved ? "yes" : "no"} | |`), ""].join("\n"));
 console.log(JSON.stringify({ ...summary, perIntent: undefined }));

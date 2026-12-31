@@ -127,7 +127,7 @@ class NaelaoChat extends HTMLElement {
         window.removeEventListener("message", heard);
         clearTimeout(timer);
         frame.remove();
-        if (token) resolve(token); else reject(new Error(`The security check did not finish. Try again.${code ? ` (code ${code})` : ""}`));
+        if (token) resolve(token); else reject(new Error(`The security check did not finish. Try again, or open this page in Chrome or Safari.${code ? ` (code ${code})` : ""}`));
       };
       const heard = (event: MessageEvent) => {
         const data = event.data as { naelaoTurnstile?: unknown; naelaoTurnstileError?: unknown } | null;

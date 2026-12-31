@@ -32,8 +32,10 @@ import { getSpaceUsage } from "@/lib/usage-api";
 import { estimateRequestCreditsFromCatalog, recentAverageCreditsForModel, type UsageSummary } from "@/lib/usage-format";
 import { BILLING_ERROR_CODES, POLL_INTERVAL_MS, STALL_TIMEOUT_MS, nextPollDeadline } from "@/lib/run-poll-progress";
 import { applyAnswerDelta, resolveFinalAnswer } from "@/lib/stream-render";
+import { afterFailure, autoResends, claim, isHeld, resumeStep, wasAnswered, type OutboxEntry } from "@/lib/outbox";
 import { stepLabel } from "./steps";
 import { rememberTemporaryChat, useTemporaryChat } from "./temporary-chat";
+import { useOutbox } from "./useOutbox";
 import { groupDelegations, hideReplyMarks } from "./message-helpers";
 
 export interface PlanStep { label: string; state: "done" | "now" | "next" }
@@ -84,8 +86,10 @@ export function useChatEngine({
     }
     return undefined;
   }, [messages]);
-  const [input, setInput] = React.useState("");
   const [isLoading, setIsLoading] = React.useState(false);
+  // 11.G14: the composer's words and every message on its way out are kept on this device.
+  const outbox = useOutbox({ spaceId, endUserId: session.endUserId, sessionKey, sessionId: chatSessionId });
+  const { input, setInput } = outbox;
   // D22.W5: streaming deltas stay silent; only a completed reply is announced (polite status region).
   const [replyAnnouncement, setReplyAnnouncement] = React.useState("");
   const wasLoadingRef = React.useRef(false);
@@ -1109,27 +1113,43 @@ export function useChatEngine({
   // the first attempt it's either already promoted (no-op) or genuinely not a heartbeat session.
   const heartbeatPromoteAttemptedRef = React.useRef(false);
 
-  const send = React.useCallback(async (text: string) => {
+  const send = React.useCallback(async (text: string, resent?: OutboxEntry) => {
     const trimmed = text.trim();
-    if (isSendBlocked({ trimmed, uploadCount: pendingUploads.length, hasInspectedElement: Boolean(inspectedElement), isLoading })) return;
+    // A resent message carries its own files and element; the composer's belong to the next one.
+    const uploadNames = resent ? resent.uploadNames ?? [] : pendingUploads.map((upload) => upload.name);
+    const inspected = resent ? resent.inspected ?? null : inspectedElement;
+    if (isSendBlocked({ trimmed, uploadCount: uploadNames.length, hasInspectedElement: Boolean(inspected), isLoading })) return;
+    // Written down before anything is sent, so the words survive a lost connection or a reload.
+    const entry = resent ?? outbox.create(trimmed, { uploadNames: uploadNames.length ? uploadNames : undefined, inspected: inspected ?? undefined });
+    if (isHeld(entry.id)) return;
+    // Busy from here, before any wait, so nothing else is sent alongside.
+    setIsLoading(true);
+    const release = await claim(entry.id);
+    // Null: another tab is sending it. Gone: another tab has sent it.
+    if (!release || !outbox.get(entry.id)) { release?.(); setIsLoading(false); return; }
+    outbox.patch(entry.id, { error: undefined, refused: false });
+    // After a refusal, a retry takes the model and effort chosen by then.
+    const failed = (cause: unknown, message: string) => { const after = afterFailure(cause); outbox.patch(entry.id, { error: message, ...after, ...(after.refused ? { options: undefined } : {}) }); };
+    try {
     firstWordsRef.current = trimmed;
     setError(null);
     setBillingWall(null);
     setBackgroundNotice(null);
     setRetryStatus(null);
-    setIsLoading(true);
     setStreamingContent("");
     setLiveActivity([]);
-    const optimistic: Message = { id: `optimistic_${Date.now()}`, role: "user", content: trimmed, created_at: new Date().toISOString() };
-    setMessages((prev) => [...prev, optimistic]);
+    const optimistic: Message = { id: `optimistic_${entry.id}`, role: "user", content: trimmed, created_at: new Date().toISOString() };
+    if (!entry.messageId || !messages.some((message) => message.id === entry.messageId)) setMessages((prev) => [...prev, optimistic]);
     if (sharedProject && threadId) {
       let posted = false;
       const asked = { text: trimmed, stopped: false };
       projectAskRef.current = asked;
       try {
         const sid = await ensureSessionId();
-        await postUserMessage(spaceId, sid, trimmed, session);
+        outbox.patch(entry.id, { sessionId: sid });
+        await postUserMessage(spaceId, sid, trimmed, session, entry.id);
         posted = true;
+        outbox.remove(entry.id);
         // Every slot taken: say so and ask again until one is free or the person stops.
         while (sharedProject.hasBots && !asked.stopped && (await replyInProjectChat(spaceId, session, sharedProject.id, threadId, trimmed)).queued) {
           setProjectQueued(true);
@@ -1140,7 +1160,7 @@ export function useChatEngine({
       } catch (err) {
         const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? "Failed to get a bot reply" : "Failed to send message");
         if (!asked.stopped) setError(posted ? `Message sent. ${detail}` : detail);
-        if (!posted) setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
+        if (!posted) { failed(err, detail); setMessages((prev) => prev.filter((m) => m.id !== optimistic.id)); }
       }
       projectAskRef.current = null;
       setProjectQueued(false);
@@ -1153,8 +1173,10 @@ export function useChatEngine({
       let posted = false;
       try {
         sid = await ensureSessionId();
-        await postUserMessage(spaceId, sid, trimmed, session);
+        outbox.patch(entry.id, { sessionId: sid });
+        await postUserMessage(spaceId, sid, trimmed, session, entry.id);
         posted = true;
+        outbox.remove(entry.id);
         const result = await mentionRun(spaceId, sid, { text: trimmed, project_id: group.rootProjectId ?? projectId, thread_id: threadId }, session);
         const outcome = groupMentionOutcome(result.dispatched);
         if (result.chain_limit_reached) setBackgroundNotice("The bots stopped replying to each other: the limit for one message was reached.");
@@ -1163,6 +1185,7 @@ export function useChatEngine({
       } catch (err) {
         const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? "Failed to get a bot reply" : "Failed to send message");
         setError(posted ? `Message sent. ${detail}` : detail);
+        if (!posted) failed(err, detail);
       }
       try {
         if (sid) setMessages(await getMessages(spaceId, sid, session));
@@ -1177,11 +1200,15 @@ export function useChatEngine({
       // Group chat with other people in it and no @mention: post to the people, do not run the bot.
       try {
         const sid = await ensureSessionId();
-        await postUserMessage(spaceId, sid, trimmed, session);
+        outbox.patch(entry.id, { sessionId: sid });
+        await postUserMessage(spaceId, sid, trimmed, session, entry.id);
+        outbox.remove(entry.id);
         setMessages(await getMessages(spaceId, sid, session));
         setBackgroundNotice(groupOnlyNotice(mentionNames ?? []));
       } catch (err) {
-        setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
+        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message");
+        setError(detail);
+        if (outbox.get(entry.id)) failed(err, detail);
       }
       setIsLoading(false);
       return;
@@ -1195,27 +1222,34 @@ export function useChatEngine({
       // A path relative to the agent's OWN r2-workspace root (see workspacePrefix() /
       // uploadsPrefix() on the agents worker) — the model can read it directly with
       // r2-workspace.read_file without needing to discover its own session id first.
-      const goal = buildRunGoal({ trimmed, sid, uploadNames: pendingUploads.map((u) => u.name), inspectedElement });
-      setPendingUploads([]);
-      setInspectedElement(null);
-      if (temporary) rememberTemporaryChat(sid);
+      const goal = buildRunGoal({ trimmed, sid, uploadNames, inspectedElement: inspected });
+      if (!resent) { setPendingUploads([]); setInspectedElement(null); }
+      const options = entry.options ?? { ...(temporary ? { temporary: true } : {}), ...buildRunOptions({
+        modelIsExplicit,
+        selectedModel,
+        selectedEffort,
+        selectedSpeed,
+        selectedReasoningLevel,
+        selectedAgentId,
+        projectId,
+        uploadNames,
+      }) };
+      outbox.patch(entry.id, { sessionId: sid, options });
+      if (options.temporary) rememberTemporaryChat(sid);
       const { agentRunId } = await sendMessage(
         spaceId,
         sid,
         goal,
         session,
-        { ...(temporary ? { temporary: true } : {}), ...buildRunOptions({
-          modelIsExplicit,
-          selectedModel,
-          selectedEffort,
-          selectedSpeed,
-          selectedReasoningLevel,
-          selectedAgentId,
-          projectId,
-          uploadNames: pendingUploads.map((upload) => upload.name),
-        }) },
-        (attempt, max) => setRetryStatus({ attempt, max })
+        options,
+        (attempt, max) => setRetryStatus({ attempt, max }),
+        {
+          clientMessageId: entry.id,
+          onPosted: (message) => outbox.patch(entry.id, { messageId: message.id }),
+          beforeRun: () => outbox.patch(entry.id, { runDispatched: true }),
+        }
       );
+      outbox.remove(entry.id);
       setRetryStatus(null);
       storeActiveRunId(spaceId, agentRunId, sessionKey);
       attachToRun(sid, agentRunId);
@@ -1231,8 +1265,13 @@ export function useChatEngine({
       } else {
         setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
       }
+      failed(err, userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
     }
-  }, [isLoading, pendingUploads, inspectedElement, ensureSessionId, spaceId, sessionKey, session, attachToRun, selectedModel, modelIsExplicit, selectedEffort, selectedSpeed, selectedReasoningLevel, selectedAgentId, sessionId, projectId, group, threadId, chatSessionId, threadChatKind, mentionNames, messages, sharedProject, temporary]);
+    } finally {
+      release();
+      outbox.refresh();
+    }
+  }, [outbox.create, outbox.get, outbox.patch, outbox.remove, outbox.refresh, isLoading, pendingUploads, inspectedElement, ensureSessionId, spaceId, sessionKey, session, attachToRun, selectedModel, modelIsExplicit, selectedEffort, selectedSpeed, selectedReasoningLevel, selectedAgentId, sessionId, projectId, group, threadId, chatSessionId, threadChatKind, mentionNames, messages, sharedProject, temporary]);
 
   /**
    * A message typed while the agent is still working.
@@ -1242,18 +1281,24 @@ export function useChatEngine({
    * automatically, in order, as soon as the run finishes — so you can keep talking at your own
    * pace rather than the agent's.
    */
-  const [queued, setQueued] = React.useState<string[]>([]);
-  const queuedRef = React.useRef<string[]>([]);
-  queuedRef.current = queued;
+  const [queued, setQueued] = React.useState<OutboxEntry[]>([]);
+  const enqueue = React.useCallback((text: string) => {
+    const entry = outbox.create(text);
+    setQueued((current) => [...current, entry]);
+  }, [outbox.create]);
+  const clearQueued = React.useCallback(() => {
+    for (const entry of queued) outbox.remove(entry.id);
+    setQueued([]);
+  }, [queued, outbox.remove]);
 
   // Generated widgets are validated before rendering. Fold their typed interaction back into
   // the same planner conversation as a structured user action; if a run is active, queue it so
   // the interaction cannot be dropped or race the current run.
   const handleWidgetAction = React.useCallback((widgetId: string, value: unknown) => {
     const action = `The user interacted with UI widget "${widgetId}". Action value: ${JSON.stringify(value)}. Continue the task using this choice.`;
-    if (isLoading) setQueued((current) => [...current, action]);
+    if (isLoading) enqueue(action);
     else void send(action);
-  }, [isLoading, send]);
+  }, [isLoading, send, enqueue]);
 
   /** Stop the run in flight — OR, if the agent is between retry attempts (the backoff wait, no
    *  server-side run actually executing), end that retry loop right here. Optimistic on the
@@ -1294,11 +1339,11 @@ export function useChatEngine({
     // Mid-run, the message is queued rather than dropped — the drain effect below sends it the
     // moment the agent is free, in the order you typed.
     if (isLoading) {
-      setQueued((prev) => [...prev, trimmed]);
+      enqueue(trimmed);
       return;
     }
     await send(trimmed);
-  }, [input, send, isLoading]);
+  }, [input, send, isLoading, enqueue, setInput]);
 
   // Drain the queue when the agent goes idle. One at a time and in order: sending them together
   // would collapse several separate thoughts into one goal, which is not what was typed.
@@ -1306,8 +1351,72 @@ export function useChatEngine({
     if (isLoading || queued.length === 0) return;
     const [next, ...rest] = queued;
     setQueued(rest);
-    void send(next!);
+    void send(next!.text, next!);
   }, [isLoading, queued, send]);
+
+  // 11.G14: what did not go out is sent again when the chat opens and when the connection returns, one at
+  // a time. A message whose run start went unanswered is looked for on the server first.
+  const [resume, setResume] = React.useState<Array<{ id: string; manual: boolean }>>([]);
+  const sendRef = React.useRef(send);
+  sendRef.current = send;
+  const busyRef = React.useRef(isLoading);
+  busyRef.current = isLoading;
+  const resumingRef = React.useRef(false);
+  const queuedIds = React.useRef(new Set<string>());
+  queuedIds.current = new Set(queued.map((entry) => entry.id));
+  React.useEffect(() => {
+    if (initializing) return;
+    const collect = () => setResume(outbox.all().filter((entry) => autoResends(entry) && !isHeld(entry.id) && !queuedIds.current.has(entry.id)).map((entry) => ({ id: entry.id, manual: false })));
+    collect();
+    window.addEventListener("online", collect);
+    return () => window.removeEventListener("online", collect);
+  }, [initializing, outbox.all]);
+
+  /** True when a run is going and this chat now follows it; the message must wait or is already answered. */
+  const followActiveRun = React.useCallback(async (sid: string) => {
+    const active = await getActiveRun(spaceId, sid, session);
+    if (!active.active || !active.run_id) return false;
+    setIsLoading(true);
+    storeActiveRunId(spaceId, active.run_id, sessionKey);
+    attachToRun(sid, active.run_id);
+    return true;
+  }, [spaceId, session, sessionKey, attachToRun]);
+
+  const deliver = React.useCallback(async (id: string, manual: boolean) => {
+    const entry = outbox.get(id);
+    if (!entry || isHeld(id)) return;
+    const later = () => setResume((items) => [{ id, manual }, ...items]);
+    if (entry.sessionId) {
+      try {
+        const history = entry.runDispatched ? await getMessages(spaceId, entry.sessionId, session) : null;
+        const answered = history ? wasAnswered(history, entry.messageId) : false;
+        const running = !answered && await followActiveRun(entry.sessionId);
+        const step = resumeStep(entry, { answered, running, manual });
+        if (step === "drop") { outbox.remove(id); if (answered) setMessages(history!); return; }
+        if (step === "wait") { later(); return; }
+        if (step === "ask") { outbox.patch(id, { error: "Your message was saved, but we couldn't confirm the bot started. Retry only if no reply comes." }); return; }
+      } catch (err) {
+        outbox.patch(id, { error: userFacingErrorMessage(err, undefined, "Failed to send message") });
+        return;
+      }
+    }
+    // Something else was sent while we asked: wait for it.
+    if (busyRef.current) { later(); return; }
+    await sendRef.current(entry.text, entry);
+  }, [outbox.get, outbox.remove, outbox.patch, spaceId, session, followActiveRun]);
+
+  React.useEffect(() => {
+    if (initializing || isLoading || queued.length > 0 || resume.length === 0 || resumingRef.current) return;
+    const [next, ...rest] = resume;
+    resumingRef.current = true;
+    setResume(rest);
+    void deliver(next!.id, next!.manual).finally(() => { resumingRef.current = false; setResume((items) => [...items]); });
+  }, [initializing, isLoading, queued, resume, deliver]);
+
+  const retrySend = React.useCallback((id: string) => {
+    setError(null);
+    setResume((items) => [{ id, manual: true }, ...items.filter((item) => item.id !== id)]);
+  }, []);
 
   // Home hands its opening line over here rather than duplicating the chat surface on the landing
   // page. Guarded by a ref, not just the empty-history check: React 18 StrictMode double-invokes
@@ -1463,7 +1572,7 @@ export function useChatEngine({
     error, setError, billingWall, setBillingWall, retryStatus, selfHealStatus, backgroundNotice,
     interrupted, onInterruptedContinued, onInterruptedDismissed,
     unattachedApprovals, resolvedApprovalIds, approvalAnswered, handleWidgetAction,
-    queued, setQueued, pendingUploads, setPendingUploads, attachFiles, uploading, uploadNotice, setUploadNotice, inspectedElement, setInspectedElement,
+    queued, clearQueued, unsent: outbox.unsent.filter((entry) => !queued.some((other) => other.id === entry.id)), retrySend, discardSend: outbox.remove, pendingUploads, setPendingUploads, attachFiles, uploading, uploadNotice, setUploadNotice, inspectedElement, setInspectedElement,
     editingId, setEditingId, editDraft, setEditDraft, submitEdit, lastUserMessageId,
     temporary, setTemporary,
     /** Only a chat with one person may use that person's own accounts; the server refuses it elsewhere. */

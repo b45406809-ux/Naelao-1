@@ -80,7 +80,7 @@ describe("scoped assistant communications", () => {
       "reconciliation"
     );
     await expect(sendDraft(f.env, scope, identity, "draft")).rejects.toThrow(
-      "approval"
+      "reconciliation"
     );
     expect(f.send).toHaveBeenCalledTimes(1);
   });

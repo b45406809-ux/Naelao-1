@@ -406,10 +406,10 @@ export interface RunModelOptions {
 
 /** Persists just the user's message (no agent run) — used by group threads, where mentionRun
  *  decides which bots reply. Same idempotency/retry behaviour as sendMessage's first half. */
-export async function postUserMessage(spaceId: string, sessionId: string, content: string, session: SessionCredentials): Promise<Message> {
+export async function postUserMessage(spaceId: string, sessionId: string, content: string, session: SessionCredentials, clientMessageId: string = crypto.randomUUID()): Promise<Message> {
   return apiFetch<Message>(`/v1/spaces/${spaceId}/sessions/${sessionId}/messages`, {
     method: "POST",
-    body: JSON.stringify({ role: "user", content, client_message_id: crypto.randomUUID() }),
+    body: JSON.stringify({ role: "user", content, client_message_id: clientMessageId }),
     session,
     timeoutMs: 30_000,
     retries: 2,
@@ -442,6 +442,14 @@ export async function mentionRun(
   });
 }
 
+export interface SendControl {
+  /** The outbox entry's key, so a resend of the same message is not saved twice. */
+  clientMessageId?: string;
+  onPosted?: (message: Message) => void;
+  /** Called just before the run start, which the server cannot deduplicate. */
+  beforeRun?: () => void;
+}
+
 /** Persists the user's message, then kicks off an agent run.
  *  `onRetry`, when given, is called on every transient-failure retry attempt (network hiccup or
  *  a 5xx/429 from the gateway) — the caller's hook for showing "Request failed, retrying (x/10)…"
@@ -452,7 +460,8 @@ export async function sendMessage(
   content: string,
   session: SessionCredentials,
   modelOptions?: RunModelOptions,
-  onRetry?: (attempt: number, max: number) => void
+  onRetry?: (attempt: number, max: number) => void,
+  control: SendControl = {}
 ): Promise<{ userMessage: Message; agentRunId: string }> {
   // Minted ONCE, outside the retry loop inside apiFetch, so every retry of this same send carries
   // the same key. apiFetch retries a POST on a network-level throw or a 5xx/429 — and neither
@@ -460,7 +469,7 @@ export async function sendMessage(
   // way back both throw here while the write succeeded). Without this the retry wrote a second
   // identical message: invisible live, since the client only renders the one response it finally
   // got, and plainly visible the moment you reload. SpaceDO dedupes on (session_id, this).
-  const clientMessageId = crypto.randomUUID();
+  const clientMessageId = control.clientMessageId ?? crypto.randomUUID();
   const userMessage = await apiFetch<Message>(`/v1/spaces/${spaceId}/sessions/${sessionId}/messages`, {
     method: "POST",
     body: JSON.stringify({ role: "user", content, client_message_id: clientMessageId }),
@@ -471,6 +480,8 @@ export async function sendMessage(
     retries: 2,
     ...(onRetry ? { onRetry } : {}),
   });
+  control.onPosted?.(userMessage);
+  control.beforeRun?.();
   // §A1.17 Phase Q: pass `goal` explicitly (the message just persisted above) — the backend
   // will still derive it from the session's latest user message if this is ever omitted, but
   // sending it directly avoids that extra round trip on every single message.
