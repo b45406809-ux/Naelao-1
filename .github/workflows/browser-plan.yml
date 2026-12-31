@@ -8,6 +8,8 @@ on:
       - "apps/shell/**"
       - "apps/dashboard/**"
       - "apps/widget/**"
+      - "apps/portal/**"
+      - "apps/marketplace-web/**"
       - "packages/ui/**"
       - "tests/plan/browser/**"
       - "tests/plan/runtime/spaces-worker-test-entry.ts"
@@ -55,5 +57,38 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: browser-plan-traces-${{ matrix.project }}
+          path: tests/test-results/
+          if-no-files-found: ignore
+
+  pages:
+    name: page smoke and axe sweep (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [desktop-chromium, mobile-chromium, mobile-webkit, tablet]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build workspace package prerequisites
+        run: pnpm exec turbo run build --filter=./packages/* --concurrency=2
+      - name: Build the website widget
+        run: pnpm --filter @naelao/widget build
+      - name: Install Chromium and WebKit with system dependencies
+        run: pnpm --filter @naelao/tests exec playwright install --with-deps chromium webkit
+      - name: Run the page smoke tests and axe sweep (D22.M3.1, D22.W3)
+        run: pnpm --filter @naelao/tests exec playwright test --config playwright.plan.config.ts --project '${{ matrix.project }}' 15-page-smoke 16-axe-sweep
+      - name: Upload browser traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: page-sweep-traces-${{ matrix.project }}
           path: tests/test-results/
           if-no-files-found: ignore
