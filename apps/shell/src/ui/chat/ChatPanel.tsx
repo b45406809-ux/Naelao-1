@@ -205,7 +205,7 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
           {!shared && !engine.temporary && <Remembered spaceId={spaceId} session={session} running={engine.isLoading} />}
           <SendNotices engine={engine} bot={lead.name} />
           {engine.backgroundNotice && <span className="n-status">{engine.backgroundNotice}</span>}
-          <Composer engine={engine} spaceId={spaceId} session={session} projectId={projectId} placeholder={placeholder} mentions={mentions}
+          <Composer engine={call.on ? { ...engine, send: (...args: Parameters<typeof engine.send>) => { call.typed(args[0]); return engine.send(...args); } } : engine} spaceId={spaceId} session={session} projectId={projectId} placeholder={placeholder} mentions={mentions}
             menu={[!shared && messages.length === 0 && { label: engine.temporary ? st("chat.temp.remember") : st("chat.temp.forget"), icon: "memory", onSelect: () => engine.setTemporary(!engine.temporary) }, ...menu]} />
         </div>
         {engine.billingWall && <LimitDialog code={engine.billingWall.code} message={engine.billingWall.message} support={supportContact} onPlan={onPlan} onClose={() => engine.setBillingWall(null)} />}
