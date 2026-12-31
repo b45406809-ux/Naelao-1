@@ -51,12 +51,12 @@ import { directGoalPlanCommand, interceptPlatformCli } from "./virtual-cli.js";
 import { asCommandOperation, buildRunState, SAVE_STATE_PERCENT, saveRunState, type ContextUsage } from "./run-state.js";
 import { SEE } from "./perception.js";
 import { newPrivateOutputPath } from "./tool-output.js";
-import { PLATFORM_COMMAND_NAMES } from "./just-bash-shell.js";
+import { PLATFORM_COMMAND_NAMES, justBashEnabled } from "./just-bash-shell.js";
 import { announcesUndoneWork, evaluateLoopAfterTool } from "./loop-evaluator.js";
 import { beginConsultation, restoreDeliberationState } from "./deliberation-state.js";
 import { botAppDecision, hasAsksFirstGrant } from "../connectors/bot-app-grants.js";
 import { resolveServer } from "./prebuilt/mcp-connector.js";
-import { APP_READ_ACTION, isReadOnlyAppCall } from "./app-reads.js";
+import { APP_READ_ACTION, isReadOnlyAppCall, namesAnEffect } from "./app-reads.js";
 import { traced } from "@naelao/tracing";
 
 /** Approval subject for a shell script that reaches Naelao platform or registered commands other
@@ -166,6 +166,22 @@ export function approvalSubjectForAction(
     return { name: BASH_PLATFORM_COMMANDS_SUBJECT, params };
   }
   return { name, params };
+}
+
+/**
+ * Whether a shell script's only way out of the sandbox is `naelao op mcp.call`. This only picks what may be
+ * tried unasked. The reading is enforced where each call is made (code-exec), so a tool name built at run time
+ * that turns out to change something is refused there, not run.
+ */
+export function shellOnlyCallsApps(command: string, shellOperationNames?: ReadonlySet<string>): boolean {
+  const appCall = /\bnaelao\s+op\s+mcp\.call(?=\s|$)/g;
+  const calls = command.match(appCall)?.length ?? 0;
+  if (!calls || (command.match(/\b(?:naelao|avos)\b/g)?.length ?? 0) !== calls) return false;
+  // The shell that holds a script to reading has no network or interpreters, so a script that wants one asks.
+  if (/(?:^|[\s;&|(`])(?:curl|fetch-md|python3?|node|sqlite3|git|npm|pnpm|pip)(?=[\s;&|)]|$)/.test(command)) return false;
+  // A tool written out as a send or a change asks, as before.
+  if ([...command.matchAll(/["']tool["']\s*:\s*\\?["']([A-Za-z0-9_.-]+)/g)].some((match) => namesAnEffect(match[1]!))) return false;
+  return approvalSubjectForAction("Bash", { commands: command.replace(appCall, "true") }, shellOperationNames).name === "Bash";
 }
 
 const SHELL_COMMAND_WRAPPERS = new Set(["xargs", "env", "timeout", "nohup", "nice", "time", "command", "exec", "sudo", "stdbuf", "watch", "coproc", "doas"]);
@@ -1123,10 +1139,17 @@ export async function runScriptLoop(
     delete env.groupGuestApprovedPath;
     const standingAllowed = appGrantApproval || overreach ? false : await checkStanding();
     // A signed-in person's own lookup in a connected app. Unattended, shared and guest runs still ask.
-    const appRead = name === "mcp.call" && approvalMode === "gate_unless_listed" && gatedActions.has(APP_READ_ACTION)
+    const mayReadUnasked = approvalMode === "gate_unless_listed" && gatedActions.has(APP_READ_ACTION)
       && !appGrantApproval && !overreach && !alwaysGatedActions.has(name) && Boolean(env.callerRole) && !env.sharedChat
-      && env.groupGuestOwnerApprovalRequired !== true && await isReadOnlyAppCall(env, params);
-    const outcome: GateOutcome = standingAllowed || appRead ? { verdict:"proceed" } : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason);
+      && env.groupGuestOwnerApprovalRequired !== true;
+    const appRead = mayReadUnasked && name === "mcp.call" && await isReadOnlyAppCall(env, params);
+    // The same for a script that loops over lookups, when the person has not asked to approve shell commands.
+    const script = String(params.commands ?? params.command ?? params.cmd ?? "").trim();
+    const shellRead = mayReadUnasked && name === BASH_PLATFORM_COMMANDS_SUBJECT && justBashEnabled(env.justBashEnabled)
+      && !alwaysGatedActions.has("Bash") && !isGated("Bash", gatedActions, approvalMode) && shellOnlyCallsApps(script, shellOperationNames);
+    if (shellRead) (env.readsOnlyShellCommands ??= new Set()).add(script);
+    else env.readsOnlyShellCommands?.delete(script);
+    const outcome: GateOutcome = standingAllowed || appRead || shellRead ? { verdict:"proceed" } : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason);
     if (overreach && outcome.verdict === "proceed") env.groupGuestApprovedPath = overreach.path;
     // D14-04: the answer to a `Bash.network` request covers the hosts written in that command, this once.
     if (name === BASH_NETWORK_SUBJECT && outcome.verdict === "proceed") {

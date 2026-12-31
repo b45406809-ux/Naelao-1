@@ -1038,6 +1038,9 @@ export interface ScriptEngineEnv {
   loadEgressPolicy?: () => Promise<import("@naelao/security").SpaceEgressPolicy>;
   /** Hosts covered by the `Bash.network` answer for the invocation that is about to run; cleared at every gate. */
   approvedEgressHosts?: string[];
+  /** Shell commands the loop let run unasked because they only read connected apps. The shell holds each to
+   *  that: no other platform command, no network, no container. */
+  readsOnlyShellCommands?: Set<string>;
   /** `JUST_BASH_ENABLED === "true"`, resolved by the host. Tier 1 `Bash` then runs in the real just-bash interpreter
    * (heredocs, `mkdir -p`, full redirection, coreutils); anything it cannot run still escalates as before. */
   justBashEnabled?: boolean;

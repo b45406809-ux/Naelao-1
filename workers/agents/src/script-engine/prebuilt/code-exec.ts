@@ -27,6 +27,7 @@
  * failure's stderr trimmed to its last 15 lines (Node's raw exec error can otherwise be enormous).
  */
 
+import { isReadOnlyAppCall } from "../app-reads.js";
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { machinePrefix, workspacePrefix, type ExecutionTier } from "../types.js";
 import { canRunVirtually, executeVirtualPosix } from "../virtual-posix.js";
@@ -411,9 +412,13 @@ async function runBash(
     args["commands"] ?? args["command"] ?? args["cmd"] ?? ""
   ).trim();
   if (!command) throw new Error("commands is required");
+  // Let run without asking because it only reads connected apps: held to that here, whatever it computes.
+  const readsOnly = ctx.env.readsOnlyShellCommands?.has(command) === true;
+  const refused = () => new Error("This command ran without approval, so it may only read connected apps. Do anything else as its own mcp.call or command, which asks the person.");
   // just-bash parses heredocs and command substitution itself, so with the flag on the legacy admission
   // parse (which rejects both) only runs if the script has to leave Tier 1.
   const useJustBash = justBashEnabled(ctx.env.justBashEnabled);
+  if (readsOnly && !useJustBash) throw refused();
   const shellRunState = ctx.env.runId && ctx.env.tierOneShellState?.runId === ctx.env.runId
     ? ctx.env.tierOneShellState
     : undefined;
@@ -493,7 +498,7 @@ async function runBash(
     };
     const shellOptions: NonNullable<Parameters<typeof executeVirtualPosix>[2]> = {
       ...(shellRunState ? { environment: shellRunState.environment } : {}),
-      ...(cli ? { cli } : {}),
+      ...(cli && !readsOnly ? { cli } : {}),
       ...(ctx.authorizeShell ? { authorize: ctx.authorizeShell } : {}),
       // A call to a connected app takes about a second, so 100 of them do not fit in the usual 30: the bot
       // cut its work into pieces and paid a model call and an approval for each.
@@ -504,6 +509,7 @@ async function runBash(
         const dispatch = interceptPlatformWords(words);
         if (dispatch?.operation === "lsp.command") return await runLspCommand(dispatch.params.argv as string[], ctx);
         const registered = ctx.commands?.get(words[0] ?? "");
+        if (readsOnly && !(dispatch?.operation === "mcp.call" && await isReadOnlyAppCall(ctx.env, dispatch.params))) throw refused();
         if (!dispatch && !registered) return null;
         if (registered && words.includes("--help")) return { exit_code: 0, stdout: registered.usage };
         const operation = dispatch?.operation ?? registered!.operation;
@@ -537,18 +543,20 @@ async function runBash(
         } } : {}),
         isPlatformCommand: (name) => ctx.commands?.has(name) ?? false,
         guard: async (path) => { assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path); },
-        ...(ctx.env.airGappedOnly ? {} : { egress: ctx.env.egressConnector ? async (request: Request) => {
+        ...(ctx.env.airGappedOnly || readsOnly ? {} : { egress: ctx.env.egressConnector ? async (request: Request) => {
           const space = await ctx.env.loadEgressPolicy?.();
           return createShellEgress({ connector: ctx.env.egressConnector!, policy: {
             allowedHosts: [...(space?.allowedHosts ?? []), ...(ctx.env.approvedEgressHosts ?? [])],
             ...(space?.allowHttp ? { allowHttp: true } : {}),
           } })(request);
         } : shellEgress }),
-        extensions: shellExtensions(ctx, fileCallbacks.write),
+        ...(readsOnly ? {} : { extensions: shellExtensions(ctx, fileCallbacks.write) }),
         onFallback: (reason) => console.warn(`[shell] just-bash fallback reason=${reason} runner=${Boolean(ctx.env.codeRunner)} scope=${ctx.env.workspaceFileScope !== undefined} sqlite=${Boolean(ctx.env.shellSqlite)}`),
       });
       if (result) shell = "just-bash";
     }
+    // Never on to the older shell or a container, which do not hold a script to reading.
+    if (readsOnly && !result) throw refused();
     if (!result && canRunVirtually(command, (name) => ctx.commands?.has(name) ?? false)) {
       result = await executeVirtualPosix(command, fileCallbacks, shellOptions);
     }

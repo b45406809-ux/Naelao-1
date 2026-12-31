@@ -16,11 +16,14 @@ const CHANGE_HINTS = ["createHint", "updateHint", "destructiveHint"];
 
 interface ComposioTool { slug?: string; tags?: unknown }
 
+/** A tool name that says it changes, sends or spends something. */
+export const namesAnEffect = (slug: string): boolean => slug.toUpperCase().split(/[_.-]/).some((word) => EFFECT_WORDS.has(word));
+
 /** The app's own marking says read-only and nothing else does, and the name does not say otherwise. */
 export function isReadOnlyTool(tool: ComposioTool | undefined): boolean {
   const tags = Array.isArray(tool?.tags) ? tool.tags : [];
   return tags.includes("readOnlyHint") && !CHANGE_HINTS.some((hint) => tags.includes(hint))
-    && !String(tool?.slug).split("_").some((word) => EFFECT_WORDS.has(word));
+    && !namesAnEffect(String(tool?.slug));
 }
 
 /** A scripted loop asks about the same app many times; its tool list is read once per run. */

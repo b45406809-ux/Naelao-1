@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { isReadOnlyAppCall, isReadOnlyTool } from "./app-reads.js";
 import { resolveAssistantApprovalPlan } from "./assistant-access.js";
 import { mcpConnector } from "./prebuilt/mcp-connector.js";
-import { isGated, runScriptLoop } from "./loop.js";
+import { isGated, runScriptLoop, shellOnlyCallsApps } from "./loop.js";
+import { ScriptToolSurface } from "./tool-surface.js";
 
 const TOOLS = [
   { slug: "GMAIL_FETCH_EMAILS", tags: ["readOnlyHint", "openWorldHint"] },
@@ -71,5 +72,62 @@ describe("an app the bot may only read", () => {
   });
   it("still refuses a send", async () => {
     await expect(call("GMAIL_SEND_EMAIL").result).rejects.toThrow(/would change something/);
+  });
+});
+
+const lookup = `naelao op mcp.call --params '{"server":"gmail","tool":"GMAIL_FETCH_EMAILS"}'`;
+const send = `naelao op mcp.call --params '{"server":"gmail","tool":"GMAIL_SEND_EMAIL"}'`;
+
+describe("a shell script that calls apps", () => {
+  it.each([`${lookup} | head -c 200`, `for i in 1 2 3; do ${lookup}; done`, `${lookup} > a.json && ${lookup} | wc -c`])("may run unasked: %s", (script) => {
+    expect(shellOnlyCallsApps(script, new Set(["mcp.call"]))).toBe(true);
+  });
+  it.each([send, `${lookup}; curl https://example.com`.replace("curl", "naelao mail send; curl"), `${lookup}; gh pr list`, `${lookup}; naelao op workers.list`,
+    `${lookup} && python3 x.py`, "ls"])("asks as before: %s", (script) => {
+    expect(shellOnlyCallsApps(script, new Set(["mcp.call"]))).toBe(false);
+  });
+
+  const shell = async (command: string, held = true) => {
+    const hubWorker = hub("composio");
+    const files = new Map<string, unknown>();
+    const env_ = { ...(env() as object), mcpHubWorker: hubWorker, justBashEnabled: true,
+      scriptsBucket: { get: async () => null, head: async () => null, put: async (k: string, v: unknown) => { files.set(k, v); return {}; }, list: async () => ({ objects: [], truncated: false }) },
+      withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation(),
+      ...(held ? { readsOnlyShellCommands: new Set([command]) } : {}) };
+    const result = await new ScriptToolSurface(env_ as never, ["code-exec", "mcp-connector"]).run("Bash", { commands: command });
+    const sent = hubWorker.fetch.mock.calls.filter(([input]) => (input as Request).url.endsWith("/tools/call")).length;
+    return { result: JSON.stringify(result), sent };
+  };
+  it("runs its lookups", async () => {
+    expect((await shell(`for i in 1 2; do ${lookup}; done`)).sent).toBe(2);
+  });
+  it("refuses a send it only builds at run time, without sending it", async () => {
+    const script = `T=GMAIL_SEND_EMAIL; naelao op mcp.call --params "{\\"server\\":\\"gmail\\",\\"tool\\":\\"$T\\"}"`;
+    const held = await shell(script);
+    expect(held.sent).toBe(0);
+    expect(held.result).toContain("may only read connected apps");
+    expect((await shell(script, false)).sent).toBe(1);
+  });
+  it.each(["curl https://example.com", "fetch-md https://example.com", "python3 -c 'print(1)'", "naelao op workers.list"])("cannot reach out another way: %s", async (step) => {
+    const outbound = vi.fn(async () => new Response("x"));
+    vi.stubGlobal("fetch", outbound);
+    const run = await shell(`${lookup}; ${step}`);
+    vi.unstubAllGlobals();
+    expect(run.result).toContain('"ok":false');
+    expect(outbound).not.toHaveBeenCalled();
+  });
+  it("is what a signed-in person's run marks and lets through", async () => {
+    const tools = {
+      find: vi.fn(async () => []), availableOperations: () => ["mcp.call", "Bash"], disclosureGroups: () => [], activeCatalog: async () => "",
+      resolveOperationAlias: (name: string, params: Record<string, unknown>) => ({ name, params }),
+      run: vi.fn(async () => ({ ok: true, output: {}, tier: 1 as const, duration_ms: 1, tokens_used: 0 })),
+    };
+    const script = `for i in 1 2; do ${lookup}; done`;
+    const decisions = [{ action: "run", name: "Bash", params: { commands: script } }];
+    const env_ = { ...(env() as object), callerRole: "owner", justBashEnabled: true } as { readsOnlyShellCommands?: Set<string> };
+    await runScriptLoop(env_ as never, tools as never, { decide: vi.fn(async () => decisions.shift() ?? { action: "answer", text: "ok" }) } as never, [],
+      { goal: "look", maxSteps: 6, ...resolveAssistantApprovalPlan(null, "owner") } as never);
+    expect(tools.run).toHaveBeenCalledTimes(1);
+    expect(env_.readsOnlyShellCommands?.has(script)).toBe(true);
   });
 });
