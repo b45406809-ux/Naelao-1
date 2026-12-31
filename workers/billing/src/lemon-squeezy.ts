@@ -223,7 +223,7 @@ export async function recordPlatformPlanSubscription(
        ls_subscription_id   = COALESCE(excluded.ls_subscription_id, subscriptions.ls_subscription_id),
        whop_customer_id     = COALESCE(excluded.whop_customer_id, subscriptions.whop_customer_id),
        whop_subscription_id = COALESCE(excluded.whop_subscription_id, subscriptions.whop_subscription_id),
-       current_period_end = excluded.current_period_end,
+       current_period_end = COALESCE(excluded.current_period_end, subscriptions.current_period_end),
        billing_provider   = excluded.billing_provider,
        provider_event_at  = excluded.provider_event_at,
        updated_at         = datetime('now')
@@ -336,15 +336,17 @@ export async function recordProductUserPlanSubscription(event: NormalizedBilling
        plan_tier=excluded.plan_tier,status=excluded.status,provider=excluded.provider,
        provider_customer_id=COALESCE(excluded.provider_customer_id,product_user_subscriptions.provider_customer_id),
        provider_subscription_id=COALESCE(excluded.provider_subscription_id,product_user_subscriptions.provider_subscription_id),
-       current_period_end=excluded.current_period_end,provider_event_at=excluded.provider_event_at,updated_at=datetime('now')
+       current_period_end=COALESCE(excluded.current_period_end,product_user_subscriptions.current_period_end),
+       provider_event_at=excluded.provider_event_at,updated_at=datetime('now')
      WHERE (product_user_subscriptions.provider=excluded.provider OR product_user_subscriptions.provider IS NULL)
        AND (product_user_subscriptions.provider_subscription_id=excluded.provider_subscription_id
-            OR (excluded.provider_event_at IS NOT NULL AND (product_user_subscriptions.provider_event_at IS NULL OR excluded.provider_event_at>product_user_subscriptions.provider_event_at)))
+            OR (? = 'subscription.created' AND excluded.provider_event_at IS NOT NULL
+                AND (product_user_subscriptions.provider_event_at IS NULL OR excluded.provider_event_at>product_user_subscriptions.provider_event_at)))
        AND ((excluded.provider_event_at IS NULL AND product_user_subscriptions.provider_event_at IS NULL)
             OR (excluded.provider_event_at IS NOT NULL AND (product_user_subscriptions.provider_event_at IS NULL
                 OR excluded.provider_event_at>product_user_subscriptions.provider_event_at)))`
   ).bind(productId, endUserId, planTier, status, provider, event.customerId ?? null, providerSubscriptionId,
-    event.currentPeriodEnd ?? null, event.providerUpdatedAt ?? null).run();
+    event.currentPeriodEnd ?? null, event.providerUpdatedAt ?? null, event.type).run();
   if (!result.meta.changes) console.warn(`[billing/${provider}] Ignored stale Product user plan event product=${productId} user=${endUserId}`);
   return true;
 }

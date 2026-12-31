@@ -4,7 +4,7 @@
   "source_files": [
     {
       "path": "workers/admin/wrangler.toml",
-      "sha256": "7292fcb7475f1845d308786d2cce0545c28f2541f54acbbc940144468b193193"
+      "sha256": "11e59da365cbe09197444561abc598efe37817f1a0de6a9c6acdc38d46e32ddd"
     },
     {
       "path": "workers/agentport/wrangler.toml",
@@ -28,7 +28,7 @@
     },
     {
       "path": "workers/billing/wrangler.toml",
-      "sha256": "762a1b8f3550c8c45bf9068a7cb38ea479687f16cbcb344bcf21ebf137e5e940"
+      "sha256": "69fe49f237404624639ee97bfc4dd1298e2e85de0c3cd12c320ff03bb50ad1f2"
     },
     {
       "path": "workers/browser/wrangler.toml",
@@ -96,7 +96,7 @@
     },
     {
       "path": "workers/workflows/wrangler.toml",
-      "sha256": "1a4a7e2c697f9050ca1a37ac64b62b5de8434cd4cd429be80e3ba0eb5c937ccd"
+      "sha256": "5899e2f7e90c1798a08f70d5d9bcf000d253d58438acb9493824ef60cc7c89f9"
     },
     {
       "path": "workers/ws-gateway/wrangler.toml",
@@ -1447,7 +1447,7 @@
           {
             "id_or_name": "naelao-dlq-staging",
             "workers": [
-              "workers/admin/wrangler.toml"
+              "workers/workflows/wrangler.toml"
             ]
           },
           {
@@ -3192,7 +3192,8 @@
         "MANAGED_LIMITS_COMPOSED_ENABLED",
         "MANAGED_OFFERINGS_ENABLED",
         "PLATFORM_APEX",
-        "QA_SEED_ENABLED"
+        "QA_SEED_ENABLED",
+        "WHOP_API_BASE"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
