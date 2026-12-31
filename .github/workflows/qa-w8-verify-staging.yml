@@ -1,0 +1,27 @@
+name: QA W8 queue check (staging, read only, one-off)
+
+on:
+  push:
+    branches: [claude/project-thread-dk9mt9]
+    paths: [.github/workflows/qa-w8-verify-staging.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read the staging dead-letter queue's consumers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          set -uo pipefail
+          npx --yes wrangler@4.149.0 queues info naelao-dlq-staging --config workers/workflows/wrangler.toml --env staging
+          npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --config workers/workflows/wrangler.toml --env staging --remote --command "SELECT COUNT(*) AS n, MAX(failed_at) AS last FROM platform_failures"
