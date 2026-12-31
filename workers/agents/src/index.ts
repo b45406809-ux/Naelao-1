@@ -3520,7 +3520,7 @@ app.post("/agents/:agentId/script/run", async (c) => {
 async function fireScriptDirectly(
   env: AgentsEnv,
   params: { spaceId: string; tenantId: string; agentId?: string; projectId?: string; scriptName: string; params?: Record<string, unknown>; airGappedOnly?: boolean; runId?: string;
-    serviceIdentity?: { id: string; authorizationRevision: string } },
+    serviceIdentity?: { id: string; authorizationRevision: string }; sessionOwnerId?: string },
   reqId?: string
 ): Promise<Response> {
   const agentId = params.agentId ?? "naelao-agent";
@@ -3529,7 +3529,7 @@ async function fireScriptDirectly(
   if (params.serviceIdentity) {
     if (!params.projectId || !params.runId) return Response.json({ error_code: "scheduled_script_scope_required" }, { status: 400 });
     sessionId = await createHeartbeatSession(env, params.spaceId, params.tenantId, `Scheduled script — ${params.runId}`,
-      params.projectId, undefined, undefined, params.serviceIdentity);
+      params.projectId, undefined, undefined, params.serviceIdentity, params.sessionOwnerId);
     if (!sessionId) return Response.json({ error_code: "scheduled_script_session_unavailable" }, { status: 503 });
   }
   return traced(stub).fetch(
@@ -3833,7 +3833,9 @@ async function resolveWakeContext(
  * blocking the wake — a heartbeat that can't get a session should still try to do its job.
  */
 async function createHeartbeatSession(env: AgentsEnv, spaceId: string, tenantId: string, title: string, projectId?: string, sessionId?: string, userId?: string,
-  serviceIdentity?: { id: string; authorizationRevision: string }): Promise<string | null> {
+  serviceIdentity?: { id: string; authorizationRevision: string },
+  /** Who may open the chat, when nobody is acting in the run (a schedule's creator). Not a run identity. */
+  sessionOwnerId?: string): Promise<string | null> {
   const fallback = null;
   if (!env.SPACES_WORKER) return null;
   try {
@@ -3860,7 +3862,8 @@ async function createHeartbeatSession(env: AgentsEnv, spaceId: string, tenantId:
     const res = await traced(env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request(`http://spaces-worker/spaces/${spaceId}/sessions`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ ...(sessionId ? { id: sessionId } : {}), ...(threadId ? { thread_id: threadId } : {}), metadata: { session_kind: "heartbeat", title,
+      body: JSON.stringify({ ...(sessionId ? { id: sessionId } : {}), ...(threadId ? { thread_id: threadId } : {}),
+        ...(sessionOwnerId ? { end_user_id: sessionOwnerId } : {}), metadata: { session_kind: "heartbeat", title,
         ...(projectId ? { project_id: projectId } : {}), ...(serviceIdentity ? { service_identity_id: serviceIdentity.id,
           authorization_revision: serviceIdentity.authorizationRevision } : {}) } }),
     }), env.PLATFORM_SECRET));
@@ -3977,7 +3980,8 @@ async function wakeAgentGoal(
     sessionCreditCeiling?: number;
     /** D10.8.6 part 2: the scheduled run's plan hold (`<runId>:allowance`) the AgentDO adopts and settles. */
     allowanceReservationId?: string;
-    serviceIdentity?: { id: string; authorizationRevision: string }; trigger?: "scheduled_job" | "blackboard_wake" },
+    serviceIdentity?: { id: string; authorizationRevision: string }; trigger?: "scheduled_job" | "blackboard_wake";
+    sessionOwnerId?: string },
   reqId?: string
 ): Promise<Response> {
   const agentId = params.agentId ?? "naelao-agent";
@@ -4007,6 +4011,7 @@ async function wakeAgentGoal(
     undefined,
     params.userId,
     params.serviceIdentity,
+    params.sessionOwnerId,
   );
   if (!heartbeatSessionId) return Response.json({ error_code: "project_thread_unavailable" }, { status: 503 });
   // The model and the business, resolved the same way /agent/run resolves them.

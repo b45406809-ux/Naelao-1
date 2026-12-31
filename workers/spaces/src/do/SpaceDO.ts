@@ -7038,7 +7038,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         "SELECT end_user_id FROM sessions WHERE id = ?",
         sessionOwnerMatch[1]
       );
-      if (!ownedSession || ownedSession.end_user_id !== sessionOwnerId) {
+      if (!ownedSession || (ownedSession.end_user_id !== sessionOwnerId
+        && !(ownedSession.end_user_id === null && await this.claimScheduledRunSession(sessionOwnerMatch[1], sessionOwnerId)))) {
         const actorUserId = request.headers.get("x-naelao-user-id") ?? undefined;
         const isSharedTranscriptRoute = (method === "GET" || method === "POST") &&
           /^\/sessions\/[^/]+\/(?:compact-scope|messages)$/.test(url.pathname);
@@ -9522,6 +9523,22 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       { id, space_id: body.space_id, status: "active", created_at: now },
       { status: 201 }
     );
+  }
+
+  /** Scheduled runs used to save their chat with no owner, so nobody could open it. The person who
+   *  created that schedule, and only they, take it over the first time they open it. */
+  private async claimScheduledRunSession(sessionId: string, userId: string): Promise<boolean> {
+    const session = queryOne<{ space_id: string; tenant_id: string; job_id: string | null }>(this.ctx.storage.sql as never,
+      `SELECT space_id, tenant_id, substr(json_extract(metadata, '$.service_identity_id'), 15) AS job_id FROM sessions
+        WHERE id = ? AND end_user_id IS NULL AND json_extract(metadata, '$.session_kind') = 'heartbeat'
+          AND substr(json_extract(metadata, '$.service_identity_id'), 1, 14) = 'scheduled_job:'`, sessionId);
+    if (!session?.job_id || !this.env.PLATFORM_DB) return false;
+    const job = await this.env.PLATFORM_DB.prepare(
+      "SELECT 1 AS mine FROM scheduled_jobs WHERE id = ? AND space_id = ? AND tenant_id = ? AND created_by_user_id = ?",
+    ).bind(session.job_id, session.space_id, session.tenant_id, userId).first();
+    if (!job) return false;
+    execute(this.ctx.storage.sql as never, "UPDATE sessions SET end_user_id = ? WHERE id = ? AND end_user_id IS NULL", userId, sessionId);
+    return true;
   }
 
   private getSession(sessionId: string, endUserId?: string): Response {

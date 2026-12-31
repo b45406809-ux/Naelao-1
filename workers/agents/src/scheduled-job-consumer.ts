@@ -39,6 +39,8 @@ export interface ScheduledJobRow {
   quiet_hours_timezone: string;
   approved_actions_json: string;
   max_run_credits: number;
+  /** Owns each run's chat, so the person who set the schedule can open it. */
+  created_by_user_id?: string | null;
 }
 
 /** D09.8.10: runs per UTC day for one job. Ruling: the job row has no per-day column until the
@@ -205,7 +207,8 @@ export async function handleScheduledJobMessage(
   const row = await env.PLATFORM_DB.prepare(
     `SELECT id, space_id, tenant_id, project_id, cron_expression, script_name, params, agent_id, goal,
             approved_actions_json, max_run_credits,
-            quiet_hours_start, quiet_hours_end, quiet_hours_timezone, last_run_at, created_at, updated_at, consecutive_failures, tz
+            quiet_hours_start, quiet_hours_end, quiet_hours_timezone, last_run_at, created_at, updated_at, consecutive_failures, tz,
+            created_by_user_id
        FROM scheduled_jobs WHERE id = ? AND space_id = ? AND tenant_id = ? AND enabled = 1`
   ).bind(msg.jobId, msg.spaceId, msg.tenantId).first<ScheduledJobRow>();
   const manual = msg.manual;
@@ -353,6 +356,7 @@ export async function handleScheduledJobMessage(
           ...(row.max_run_credits > 0 ? { sessionCreditCeiling: row.max_run_credits } : {}),
           goal: [wakeBrief, row.goal].filter(Boolean).join("\n"),
           ...(wakePolicy.airGappedOnly ? { airGappedOnly: true } : {}),
+          ...(row.created_by_user_id ? { sessionOwnerId: row.created_by_user_id } : {}),
         })
       : await fireScriptDirectly(env, {
           spaceId: row.space_id,
@@ -364,6 +368,7 @@ export async function handleScheduledJobMessage(
           runId: serviceIdentity.runId,
           serviceIdentity: { id: serviceIdentity.serviceIdentityId, authorizationRevision: serviceIdentity.authorizationRevision },
           ...(wakePolicy.airGappedOnly ? { airGappedOnly: true } : {}),
+          ...(row.created_by_user_id ? { sessionOwnerId: row.created_by_user_id } : {}),
         });
     // A 2xx goal wake means the AgentDO took the run and its run-end settlement owns the hold.
     runAcceptedByDo = Boolean(row.goal) && doResp.ok;
