@@ -21,7 +21,6 @@ export async function resolveWhop(env, fetcher = fetch) {
   secrets.WHOP_API_KEY = key;
   const hook = value("WHOP_PLATFORM_PLAN_WEBHOOK_SECRET");
   if (hook) { secrets.WHOP_PLATFORM_PLAN_WEBHOOK_SECRET = hook; if (!hook.startsWith("ws_")) notes.push("WHOP_PLATFORM_PLAN_WEBHOOK_SECRET: does not start with ws_"); }
-  let listed = null;
   // Whop calls a plan a "variant" (ids still start `plan_`). Variants and products are listed per account.
   const all = async (path) => {
     const rows = [];
