@@ -4,6 +4,10 @@ interface Env {
   PLATFORM_SECRET: string;
   PLATFORM_DB: D1Database;
   PLATFORM_API_URL: string;
+  /** Shell origin to probe; the shell check is skipped where it is not set. */
+  SHELL_URL?: string;
+  /** Service binding to the router: a same-account public fetch can fail with error 1042. */
+  ROUTER?: Fetcher;
   ANALYTICS?: AnalyticsEngineDataset;
 }
 
@@ -24,11 +28,14 @@ export async function runCheck(url: string, name: string): Promise<SyntheticResu
 /** Execute the check batch and persist each result. Kept injectable so local tests can
  * exercise timeout/failure handling, persistence, and alerts without live services. */
 export async function runSyntheticCycle(
-  env: Pick<Env, "PLATFORM_DB" | "PLATFORM_API_URL" | "ANALYTICS">,
+  env: Pick<Env, "PLATFORM_DB" | "PLATFORM_API_URL" | "SHELL_URL" | "ROUTER" | "ANALYTICS">,
   fetcher: typeof fetch = fetch,
 ): Promise<SyntheticResult[]> {
-  const checks = buildSyntheticChecks(env.PLATFORM_API_URL);
-  const results = await Promise.all(checks.map(({ name, url }) => runCheckWithFetch(url, name, fetcher)));
+  const checks = buildSyntheticChecks(env.PLATFORM_API_URL, env.SHELL_URL);
+  const router = env.ROUTER;
+  const viaRouter: typeof fetch = router ? (input, init) => router.fetch(input, init) : fetcher;
+  const results = await Promise.all(checks.map(({ name, url }) =>
+    runCheckWithFetch(url, name, name === "shell_page" ? fetcher : viaRouter)));
   await env.PLATFORM_DB.prepare(
     "DELETE FROM synthetic_results WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')"
   ).run().catch(() => undefined);
@@ -92,11 +99,12 @@ async function runCheckWithFetch(url: string, name: string, fetcher: typeof fetc
   }
 }
 
-export function buildSyntheticChecks(apiBase: string): Array<{ name: string; url: string }> {
+export function buildSyntheticChecks(apiBase: string, shellBase?: string): Array<{ name: string; url: string }> {
   const base = apiBase.replace(/\/+$/, "");
   return [
     { name: "router_health", url: `${base}/health` },
     { name: "platform_dependencies", url: `${base}/health/dependencies` },
+    ...(shellBase ? [{ name: "shell_page", url: `${shellBase.replace(/\/+$/, "")}/login` }] : []),
   ];
 }
 
