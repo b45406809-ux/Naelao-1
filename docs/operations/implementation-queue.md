@@ -57,6 +57,12 @@ answer names what went and says that `"full": true` gives all of it. Tested on G
 declared schema, not on saved real ones. Not on staging. Next: a staging turn, 20 searches twice (3-minute stop), the
 table task, and 100 only if both finish; drop 4a5c989's additions if they prove idle.
 
+**Token use, 2026-12-31, staging result (2b66949).** Short repeat answers are live. One real Gmail search kept subject,
+sender, recipient, ids, date and labels. 20 searches: 20/20 in 172 s (85,766 tokens) and 132 s (68,755). 100 searches:
+100/100 in 177 s (118,545 tokens, one run; earlier 425 s to over 10 min). Table task: passed on the second try; the
+first stopped to ask before clicking (seen before this change). Still open: commands that call apps ask for approval
+(2 to 6 per run).
+
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 **Canvas refresh, 2026-12-31** (owner: canvas tabs only updated after a page reload). Every `useLoad` under a canvas
