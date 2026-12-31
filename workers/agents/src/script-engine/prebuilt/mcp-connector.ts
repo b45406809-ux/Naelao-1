@@ -21,12 +21,12 @@
  * ledger a user's external sales; connector operations remain subject to scope and approval policy.
  */
 
-import { isReadOnlyAppCall } from "../app-reads.js";
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { getConnector } from "../../connectors/catalogue.js";
 import { botAppDecision, botAppRefusal, connectorActionKind, isAppOfferedToBot } from "../../connectors/bot-app-grants.js";
 import { mintInternalToken, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { rankToolsByMeaning } from "../tool-ranking.js";
+import { isReadOnlyAppCall } from "../app-reads.js";
 import { appTool, showListing, SHOW_ALL_UP_TO, type AppTool } from "./mcp-tool-listing.js";
 import { traced } from "@naelao/tracing";
 
@@ -179,6 +179,30 @@ async function resolveConnectorAlias(ctx: PrebuiltOpContext, ref: string): Promi
   return listed.data?.find((entry) => entry.alias === ref) ?? null;
 }
 
+/** One `mcp.call` may repeat a lookup this often. A shell loop over 100 searches ran past the command's time,
+ *  so the bot split it into chunks and paid for a model call and an approval on each. */
+const MANY_LOOKUPS = 100;
+const AT_ONCE = 8;
+
+async function lookUpEach(list: Record<string, unknown>[], one: (params: Record<string, unknown>) => Promise<unknown>) {
+  const results: Array<{ ok: true; result: unknown } | { ok: false; error: string }> = new Array(list.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, list.length) }, async () => {
+    while (next < list.length) {
+      const index = next++;
+      try {
+        const answer = await one(list[index]!) as { result?: unknown };
+        results[index] = { ok: true, result: answer?.result ?? answer };
+      } catch (error) {
+        results[index] = { ok: false, error: String((error as Error).message).slice(0, 200) };
+      }
+    }
+  }));
+  const failures = results.flatMap((entry, index) => entry.ok ? [] : [{ index, error: entry.error }]);
+  // The counts come first, so they are still there when a long answer is cut.
+  return { total: list.length, succeeded: list.length - failures.length, failed: failures.length, failures: failures.slice(0, 5), results };
+}
+
 export const mcpConnector: PrebuiltScript = {
   name: "mcp-connector",
   description:
@@ -199,6 +223,7 @@ Verify the result after an external write. If a request times out or returns an 
     "mcp.list_tools": { type: "object", required: ["server"], additionalProperties: false, properties: { server: { type: "string" }, search: { type: "string", description: "Keywords for what you want to do: the action and the thing, each with a few synonyms (for example \"add create new lead contact prospect\"), because apps name things differently. An app with more than 30 tools then returns the best 10 matches in full and only the names of the rest; search an exact name to see that tool." } } },
     "mcp.call": { type: "object", required: ["server", "tool"], additionalProperties: false, properties: {
       server: { type: "string" }, tool: { type: "string" }, params: { type: "object", additionalProperties: true },
+      params_list: { type: "array", maxItems: MANY_LOOKUPS, items: { type: "object", additionalProperties: true }, description: "Lookups only: run the tool once for each entry, instead of params." },
     } },
   },
   operations: {
@@ -271,16 +296,22 @@ Verify the result after an external write. If a request times out or returns an 
         ? ctx.env.consumeAppGrantApproval?.("mcp.call", args) === true
         : false;
       if (decision === "approval" && !approved) throw await reportBlockedAction(ctx, botAppRefusal(server.name, decision, tool, true), server.name, tool);
-      const params = (args["params"] as Record<string, unknown>) ?? {};
-      return await hubFetch(ctx, alias
+      const path = alias
         ? `/connector-aliases/${encodeURIComponent(alias.alias)}/tools/call`
-        : `/mcp-servers/${server.id}/tools/call`, {
+        : `/mcp-servers/${server.id}/tools/call`;
+      const send = (input: Record<string, unknown>) => hubFetch(ctx, path, {
         method: "POST",
-        body: { tool_name: tool, input: params },
+        body: { tool_name: tool, input },
       }, ref, {
         "x-naelao-connector-action-kind": kind,
         ...(approved ? { "x-naelao-app-grant-approved": "1" } : {}),
       });
+      const many = args["params_list"];
+      if (many === undefined) return await send((args["params"] as Record<string, unknown>) ?? {});
+      if (!Array.isArray(many) || !many.length || many.length > MANY_LOOKUPS) throw new Error(`params_list takes 1 to ${MANY_LOOKUPS} entries`);
+      // One approval must never cover many changes.
+      if (decision === "approval" || (kind !== "read" && !await isReadOnlyAppCall(ctx.env, { server: ref, tool }))) throw new Error(`params_list is for lookups only; call '${tool}' once with params`);
+      return await lookUpEach(many as Record<string, unknown>[], send);
     },
   },
 };

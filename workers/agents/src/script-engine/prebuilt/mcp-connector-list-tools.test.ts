@@ -75,3 +75,34 @@ describe("mcp.list_tools on a provider catalogue", () => {
     expect(JSON.stringify(found).length).toBeLessThan(2_500);
   });
 });
+
+// 100 searches from a shell loop cost a model call and an approval for each chunk of them.
+describe("mcp.call with params_list", () => {
+  const hub = (calls: unknown[]) => vi.fn(async (input: Request | string, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/mcp-servers")) return Response.json({ data: [{ id: "srv1", name: "gmail", connector_provider: "composio" }] });
+    if (path.endsWith("/tools")) return Response.json({ tools: [{ slug: "GMAIL_FETCH_EMAILS", tags: ["readOnlyHint"] }, { slug: "GMAIL_SEND_EMAIL", tags: ["createHint"] }] });
+    if (path.endsWith("/connector-aliases")) return Response.json({ data: [] });
+    const body = await request.json() as { input: { query: string } };
+    calls.push(body);
+    if (body.input.query === "bad") return Response.json({ message: "no" }, { status: 502 });
+    return Response.json({ result: { q: body.input.query } });
+  });
+  const context = (calls: unknown[]) => ({ env: { spaceId: "s1", tenantId: "t1", agentId: "a1", userId: "u1", platformSecret: "secret", mcpHubWorker: { fetch: hub(calls) } } }) as never;
+  const call = mcpConnector.operations["call"]!;
+
+  it("runs a lookup once for each entry and counts what failed", async () => {
+    const calls: unknown[] = [];
+    const out = await call({ server: "gmail", tool: "GMAIL_FETCH_EMAILS", params_list: [{ query: "a" }, { query: "bad" }, { query: "c" }] }, context(calls));
+    expect(out).toEqual({ total: 3, succeeded: 2, failed: 1, failures: [{ index: 1, error: "no" }],
+      results: [{ ok: true, result: { q: "a" } }, { ok: false, error: "no" }, { ok: true, result: { q: "c" } }] });
+    expect(calls).toHaveLength(3);
+  });
+
+  it("refuses to repeat a tool that changes something", async () => {
+    const calls: unknown[] = [];
+    await expect(call({ server: "gmail", tool: "GMAIL_SEND_EMAIL", params_list: [{ query: "a" }] }, context(calls))).rejects.toThrow("lookups only");
+    expect(calls).toHaveLength(0);
+  });
+});

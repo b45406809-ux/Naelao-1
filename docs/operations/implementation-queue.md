@@ -11,6 +11,11 @@ and ran the searches again. A catalogue action's search result now says where th
 staging. Still open: after a click that changes something, the bot should check the result or ask before clicking
 again (table task, 2293a4c: clicked Charlie's Delete twice); rerun that task once after the fix.
 
+**Token use, 2026-12-31 (measured on the test account, c1f9401).** The same three Gmail searches: 141,118 to 74,457
+tokens, 2.04 to 1.39 credits, 202 to 116 s (one run each). 100 searches: 100 of 100 worked, but the shell loop ran past
+the command's time and was split, so the helper made 27 model calls (416,396 input tokens, 26 approvals or commands).
+Fix: `mcp.call` takes `params_list` (read-only tools only, up to 100, 8 at a time). Unit tests pass; not yet on staging.
+
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 **Canvas refresh, 2026-12-31** (owner: canvas tabs only updated after a page reload). Every `useLoad` under a canvas
