@@ -3,7 +3,8 @@
 **Token use, 2026-12-31** (owner: the OpenRouter key drains too fast). Cause, measured on the real request builder:
 the `append_only` transcript repeated the whole operation list and every earlier result on every step, and planner
 runs sent their protocol twice. Both fixed. Six-step run: worker 250k to 140k characters, planner 403k to 209k.
-Passed: agents tests and `tsc`, D06 tool-choice unit tests. Next: live tool-choice and token check on staging. Not yet
+Passed: agents tests and `tsc`, D06 tool-choice unit tests. Staging (893b9ae, one try each): table task 176,641 to
+137,371 tokens and 1.97 to 1.68 credits; chat reply 11,590 to 10,546 tokens. Not run: live tool-choice bench. Not yet
 done, needs a live A/B first: trimming operation hints and `DECISION_INSTRUCTIONS`, lower reasoning effort.
 
 **W6 checkpoint 2026-12-31 00:30 UTC (c4509fc):** mail tools through `EmailProvider` with a send ledger, SMS queue, one
