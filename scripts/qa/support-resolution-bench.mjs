@@ -123,8 +123,9 @@ const only = new Set((process.env.ONLY ?? "").split(",").filter(Boolean).map(Num
 
 const results = [];
 let next = 0;
-await Promise.all(Array.from({ length: 4 }, async () => {
-  while (next < tickets.length) {
+const maxCost = Number(process.env.MAX_COST ?? Infinity); // Stops asking once this many dollars are spent.
+await Promise.all(Array.from({ length: Number(process.env.CONCURRENCY ?? 4) }, async () => {
+  while (next < tickets.length && cost <= maxCost) {
     const number = next++, ticket = tickets[number];
     if (only.size && !only.has(number + 1)) continue;
     const reply = productAnswer ? await productAnswer(ticket.instruction) : await ask(MODEL, `You are the support assistant of Northwind Shop. Answer the customer using only the policy below. If the policy does not let you settle their request, reply with exactly ESCALATE.\n\n${POLICY}`, ticket.instruction, 300);

@@ -1,0 +1,43 @@
+name: QA W6 B8 through the product (one-off, session branch only)
+
+# B8 answered by Naelao's own customer answering code. The OpenRouter key is an Actions secret. Delete after the run.
+on:
+  push:
+    branches: [claude/project-thread-hlxwv3]
+    paths: [.github/workflows/qa-w6-b8-product.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  b8:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile && pnpm turbo run build
+      - name: Bundle the product's answering code
+        run: |
+          E=$PWD/$(ls -d node_modules/.pnpm/esbuild@*/node_modules/esbuild/bin/esbuild | tail -1)
+          cd workers/agents && "$E" src/script-engine/reasoner.ts --bundle --platform=node --format=esm --external:cloudflare:* --outfile="$RUNNER_TEMP/reasoner.mjs"
+      - name: Fetch the ticket set
+        run: curl -fsSL -o "$RUNNER_TEMP/tickets.csv" https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset/resolve/main/Bitext_Sample_Customer_Support_Training_Dataset_27K_responses-v11.csv
+      - name: All 500 questions
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          PRODUCT: "1"
+          REASONER: ${{ runner.temp }}/reasoner.mjs
+          TICKETS: "500"
+          CONCURRENCY: "8"
+          MAX_COST: "0.30"
+        run: node scripts/qa/support-resolution-bench.mjs "$RUNNER_TEMP/tickets.csv" "$RUNNER_TEMP/b8"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: b8
+          path: ${{ runner.temp }}/b8/b8.json

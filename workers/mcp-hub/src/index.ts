@@ -5,6 +5,7 @@ import { errorResponse, requestId, requireInternalHmac, mintInternalToken, readB
 import { checkSsrf, isSpaceNetworkEgressDenied, scanAndScrubEgress } from "@naelao/security";
 import { missingToolScopes } from "./connector-policy";
 import type { ConnectorScope } from "./connector-policy";
+import { checkConnectionOwner, connectionUsable, PRIVATE_USER_HEADER, spaceMembers } from "./connection-owner-gate.js";
 import { composioListTools, composioToolCall, createHostedOAuthLink, executeComposioAction, personalComposioUserId, spaceComposioUserId } from "./composio";
 import { pipedreamConnected, pipedreamListTools, pipedreamToolCall } from "./pipedream";
 import { authorizeUserPortConnectorTool } from "./agentport-connector-gate.js";
@@ -175,6 +176,9 @@ export interface McpServer {
   connector_provider: ConnectorProvider;
   /** Provider's opaque connection reference. For Pipedream this is the external user id; never an OAuth token. */
   provider_connection_id: string | null;
+  /** Who connected a sign-in account, and whether they shared it with the Space. */
+  connected_by?: string | null;
+  shared?: number;
   created_at: string;
   updated_at: string;
 }
@@ -491,12 +495,16 @@ app.get("/v1/spaces/:spaceId/mcp-servers", async (c) => {
   const spaceId = c.req.param("spaceId");
 
   const { results } = await c.env.PLATFORM_DB.prepare(
-    "SELECT id, name, url, auth_type, enabled, connector_provider, provider_connection_id, created_at FROM mcp_servers WHERE space_id = ? AND tenant_id = ?"
+    "SELECT id, name, url, auth_type, enabled, connector_provider, provider_connection_id, connected_by, shared, created_at FROM mcp_servers WHERE space_id = ? AND tenant_id = ?"
   )
     .bind(spaceId, tenantId)
-    .all();
+    .all<{ connector_provider: string; auth_type: string; connected_by: string | null; shared: number }>();
 
-  return c.json({ data: results });
+  // A bot's run is told which accounts it may use; the call itself is checked again.
+  if (!c.req.header("x-naelao-agent-id")) return c.json({ data: results });
+  const members = await spaceMembers(c.env.PLATFORM_DB, spaceId, tenantId).catch(() => null);
+  const privateUserId = c.req.header(PRIVATE_USER_HEADER) ?? "";
+  return c.json({ data: (results ?? []).map((row) => ({ ...row, usable: members !== null && connectionUsable(row, privateUserId, members) })) });
 });
 
 // POST /v1/spaces/:spaceId/mcp-servers — register a new MCP server
@@ -678,6 +686,8 @@ app.get("/v1/spaces/:spaceId/mcp-servers/:serverId/tools", async (c) => {
     userId: c.req.header("x-naelao-user-id") ?? "", operation: "list", kind: "read", approved: false,
   });
   if (!listGrant.ok) return c.json({ error_code: listGrant.errorCode, message: listGrant.message }, listGrant.status);
+  const listOwner = await checkConnectionOwner(c.env.PLATFORM_DB, server, { spaceId, tenantId, privateUserId: c.req.header(PRIVATE_USER_HEADER) ?? "" });
+  if (listOwner) return c.json({ error_code: listOwner.errorCode, message: listOwner.message }, listOwner.status);
 
   // Provider-routed connectors skip direct SSRF/credential checks and go through the provider API.
   // G-BF02: key resolution is BYO-credential-first, then Naelao's platform key — see
@@ -923,6 +933,10 @@ app.post("/v1/spaces/:spaceId/mcp-servers/:serverId/tools/call", async (c) => {
   if (!body.tool_name) {
     return c.json({ error_code: "bad_request", message: "tool_name is required" }, 400);
   }
+
+  // Whose account this is comes first: no alias or bot grant can widen it.
+  const owner = await checkConnectionOwner(c.env.PLATFORM_DB, server, { spaceId, tenantId, privateUserId: c.req.header(PRIVATE_USER_HEADER) ?? "" });
+  if (owner) return c.json({ error_code: owner.errorCode, message: owner.message }, owner.status);
 
   // D11.8.7: the single scope gate for every tool call, alias-routed or direct by server id.
   const toolGrant = await resolveServerToolGrant(c.env.PLATFORM_DB, {

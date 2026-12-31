@@ -1159,6 +1159,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // additionally gated by requireSpaceMembership on the spaces worker exactly like the
   // routes above (status is member-level read, connect is admin-level write).
   /^\/spaces\/([^/]+)\/connectors\/status$/,
+  /^\/spaces\/([^/]+)\/connectors\/share$/,
   /^\/spaces\/([^/]+)\/connectors\/connect$/,
   /^\/spaces\/([^/]+)\/connectors\/oauth-start$/,
   // A business's own sign-in app: Spaces admits only an owner or admin to both.

@@ -37,6 +37,8 @@ interface HubServer {
   url: string;
   auth_type?: string;
   enabled?: boolean | number;
+  /** False when it is another person's account, or this run is not in private. */
+  usable?: boolean;
 }
 interface HubAlias { alias: string; server_id: string }
 
@@ -80,6 +82,7 @@ export async function hubHeaders(ctx: PrebuiltOpContext, connectorRef?: string):
     ...(ctx.env.projectId ? { "x-naelao-project-id": ctx.env.projectId } : {}),
     ...(ctx.env.runId ? { "x-naelao-run-id": ctx.env.runId } : {}),
     ...(mode ? { "x-naelao-connector-scope": mode } : {}),
+    ...(ctx.env.privateConnectionUser ? { "x-naelao-private-user": ctx.env.privateConnectionUser } : {}),
     "x-naelao-internal-token": await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId),
   };
 }
@@ -236,6 +239,9 @@ async function lookUpEach(list: Record<string, unknown>[], send: (params: Record
     results: cut?.shortened ? results.map((entry, index) => entry.ok ? { ok: true as const, result: cut.answers[index] } : entry) : results };
 }
 
+const NEEDS_SHARING_NOTE = "These apps are connected but private to a person, so they cannot be used in this chat or run. " +
+  "Tell the person the app needs to be shared: whoever connected it opens Apps and chooses Share.";
+
 export const mcpConnector: PrebuiltScript = {
   name: "mcp-connector",
   description:
@@ -286,7 +292,11 @@ Verify the result after an external write. If a request times out or returns an 
     async list_servers(_args, ctx) {
       const listed = (await hubFetch(ctx, "/mcp-servers", { method: "GET" })) as { data?: HubServer[] };
       // Per-bot app permissions: an app this bot has no access to is not offered at all.
-      return { servers: (listed.data ?? []).filter((server) => isAppOfferedToBot(ctx.env, server.name)) };
+      const offered = (listed.data ?? []).filter((server) => isAppOfferedToBot(ctx.env, server.name));
+      // Named, so the bot can say why it is not using a connected app instead of "not connected".
+      const needsShare = offered.filter((server) => server.usable === false).map((server) => server.name);
+      return { servers: offered.filter((server) => server.usable !== false),
+        ...(needsShare.length ? { needs_sharing: needsShare, note: NEEDS_SHARING_NOTE } : {}) };
     },
 
     async list_tools(args, ctx) {

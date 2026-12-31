@@ -15,7 +15,9 @@ function short(value: unknown, depth: number, inList: boolean, key: string, left
   }
   if (!value || typeof value !== "object") return value;
   // Inside a listed item, or far down, a nested value is detail: headers, parts, attachments.
-  if (depth >= DEEPEST || (inList && depth > 2)) {
+  // A list of plain values (labels, addresses) is small and often what tells items apart, so it stays.
+  const plain = Array.isArray(value) && value.every((item) => !item || typeof item !== "object");
+  if (depth >= DEEPEST && !plain) {
     left.fields.add(key);
     return undefined;
   }

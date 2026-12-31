@@ -14,6 +14,7 @@ import { clipChannelText, handoffFollowUp, runChannelHandoff } from "../communic
 import { JUDGE_INSTRUCTIONS } from "../script-engine/tool-result-classifier.js";
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
+import { isPrivateChatOf, onlyTheyCanSee, scheduleCreator } from "../connectors/private-run.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
 import type { SharedRunScope } from "../communications/shared-reply.js";
@@ -8190,6 +8191,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return rejectStaleScheduledRun("scheduled_script_authorization_unavailable", 503);
       }
       if (!current) return rejectStaleScheduledRun("scheduled_script_authorization_changed", 409);
+      engineEnv.privateConnectionUser = await scheduleCreator(this.env, { tenantId: body.tenantId, spaceId: body.spaceId, serviceIdentityId: identityId });
     }
 
     const tools = new ScriptToolSurface(engineEnv, config.scripts.prebuilt);
@@ -9027,7 +9029,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     engineEnv.connectorAccountMode = await this.fetchConnectorAccountMode(spaceId, sessionId, tenantId, userId);
     // Group chats (Grok Bot-style shared chats) use the project's shared business accounts only:
     // a person's own connected accounts are for their private chat, where the answer is theirs alone.
-    engineEnv.sharedChat = await this.isSharedChatSession(spaceId, sessionId, tenantId, userId);
+    engineEnv.sharedChat = Boolean(sharedRun || verifiedGroupExecution || verifiedGroupMemberInvocation)
+      || await this.isSharedChatSession(spaceId, sessionId, tenantId, userId);
+    // A person's own app accounts answer only to them: their private chat, or their own schedule.
+    engineEnv.privateConnectionUser = body.context?.["trigger"] === "scheduled_job"
+      ? await scheduleCreator(this.env, { tenantId, spaceId, serviceIdentityId: body.context["service_identity_id"] })
+      : userId && callerRole && !engineEnv.sharedChat
+        && await isPrivateChatOf(this.env, { tenantId, spaceId, sessionId, userId }) ? userId : "";
     // Per-bot app permissions (Connected apps → Who can touch what): this bot's grants, business
     // rows plus the acting member's own personal rows. Best-effort here; mcp-hub re-checks live.
     engineEnv.botAppGrants = await loadBotAppGrantsForRun(this.env.PLATFORM_DB, { tenantId, spaceId, projectId, userId });
@@ -12870,8 +12878,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (!response.ok) return true;
       const body = await readBoundedResponseJson<{ data?: Array<Record<string, unknown>> }>(response, 2 * 1024 * 1024);
       // Without a viewer a private chat is not listed at all, so any row there is a shared one.
-      return (body.data ?? []).some((row) => !userId || row["thread_tier"] !== "tier_4_scratchpad" || row["created_by"] !== userId
-        || row["chat_kind"] === "customer" || Boolean(row["group_host_bot_id"] ?? row["group_project_ids"]));
+      return !onlyTheyCanSee(body.data ?? [], userId);
     } catch {
       return true;
     }

@@ -793,7 +793,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api/knowledge.ts:649"
+        "apps/shell/src/lib/api/knowledge.ts:661"
       ],
       "shell_functions": [
         "getConnectorDirectory"
