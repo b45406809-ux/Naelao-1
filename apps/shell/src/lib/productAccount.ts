@@ -3,6 +3,8 @@
 // signed into several different builder products in the same browser, so session state is keyed
 // per spaceId, never global.
 
+import { clearOfflineChats, keepOfflineChatsFor } from "./offline-chats";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8787";
 
 export interface ProductEndUser {
@@ -44,6 +46,7 @@ export async function adoptCookieSession(spaceId: string, session: ProductEndUse
 }
 
 function storeProductSession(spaceId: string, session: ProductEndUser): void {
+  keepOfflineChatsFor(session.end_user_id);
   try {
     localStorage.setItem(storageKey(spaceId), JSON.stringify(session));
   } catch {
@@ -64,6 +67,7 @@ export async function upgradeStoredSession(spaceId: string): Promise<ProductEndU
 }
 
 export function clearProductSession(spaceId: string): void {
+  clearOfflineChats();
   try {
     localStorage.removeItem(storageKey(spaceId));
   } catch {

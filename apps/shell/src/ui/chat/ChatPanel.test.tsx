@@ -17,7 +17,7 @@ function engineWith(overrides: Record<string, unknown> = {}) {
     unattachedApprovals: [], resolvedApprovalIds: new Set(), hasEarlier: false, loadingEarlier: false, temporary: false,
     editingId: null, editDraft: "", lastUserMessageId: [...visibleMessages].reverse().find((m) => m.role === "user")?.id ?? null,
     input: "", pendingUploads: [], inspectedElement: null, uploading: false, ownAccounts: false, queued: [], unsent: [], backgroundNotice: null, uploadNotice: null,
-    loadEarlier: vi.fn(), setEditingId: vi.fn(), setEditDraft: vi.fn(), submitEdit: vi.fn(), setInput: vi.fn(), submit: vi.fn(), setBillingWall: vi.fn(),
+    loadEarlier: vi.fn(), setEditingId: vi.fn(), setEditDraft: vi.fn(), submitEdit: vi.fn(), regenerate: vi.fn(), setInput: vi.fn(), submit: vi.fn(), setBillingWall: vi.fn(),
     setTemporary: vi.fn(), setUploadNotice: vi.fn(), approvalAnswered: vi.fn(), handleWidgetAction: vi.fn(), clearQueued: vi.fn(), discardSend: vi.fn(), retrySend: vi.fn(),
     model: { selected: "m", catalog: null }, agents: { options: [], selected: null }, ...overrides,
   } as never;
@@ -105,6 +105,21 @@ describe("ChatPanel message list", () => {
     cleanup();
     draw({ visibleMessages, isLoading: true });
     expect(screen.queryByRole("button", { name: "Edit and send again" })).toBeNull();
+  });
+
+  it("offers Try again on the last reply only, when idle, alone, and with nothing waiting on the person", () => {
+    const regenerate = vi.fn();
+    const visibleMessages = [msg("1", "user", "q"), msg("2", "assistant", "first"), msg("3", "user", "again"), msg("4", "assistant", "second")];
+    draw({ visibleMessages, regenerate });
+    const buttons = screen.getAllByRole("button", { name: "Try again" });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]!);
+    expect(regenerate).toHaveBeenCalledTimes(1);
+    for (const [overrides, props] of [[{ isLoading: true }, {}], [{}, { shared: true }], [{ visibleMessages: visibleMessages.slice(0, 3) }, {}], [{ visibleMessages: [msg("1", "user", "q"), msg("2", "assistant", "first", { deferredApprovals: [{ approval_id: "a" }] })], resolvedApprovalIds: new Set(["a"]) }, {}]] as const) {
+      cleanup();
+      draw({ visibleMessages, ...overrides }, props);
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    }
   });
 
   it("sends or cancels an edit", () => {

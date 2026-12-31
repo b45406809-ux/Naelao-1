@@ -32,10 +32,13 @@ async function install(blueprint: Parameters<SpaceDO["instantiateBlueprint"]>[0]
     return { rowsWritten: 1, toArray: () => [], one: () => undefined, raw: function* () {}, [Symbol.iterator]: function* () {} };
   } };
   const stored = new Map<string, unknown>();
+  const objects = new Map<string, string>();
+  const bucket = { put: async (key: string, value: unknown) => { objects.set(key, typeof value === "string" ? value : new TextDecoder().decode(value as Uint8Array)); return { etag: "1" }; },
+    get: async () => null, head: async () => null, delete: async () => {} };
   const space = new SpaceDO({ storage: { sql, transactionSync: (run: () => unknown) => run(), get: async (key: string) => stored.get(key),
-    put: async (key: string, value: unknown) => { stored.set(key, value); } } } as never, { PLATFORM_DB: database() } as never);
+    put: async (key: string, value: unknown) => { stored.set(key, value); } } } as never, { PLATFORM_DB: database(), SCRIPTS_R2: bucket } as never);
   const result = await space.instantiateBlueprint(blueprint, "space-1", "");
-  return { result, stored, rows: (name: string) => writes.filter((write) => write.table === name) };
+  return { result, stored, objects, rows: (name: string) => writes.filter((write) => write.table === name) };
 }
 
 describe.each(BUSINESS_BOT_SPACE_TEMPLATES)("11.G10 journey: $id", (template) => {
@@ -53,6 +56,10 @@ describe.each(BUSINESS_BOT_SPACE_TEMPLATES)("11.G10 journey: $id", (template) =>
     const project = template.projects[0]!;
     expect(bot.result).toMatchObject({ taskCount: project.initialTasks.length, fileCount: project.starterFiles.length });
     expect(bot.rows("agent_definitions")).toHaveLength(1);
+    // The chat worker loads the bot's configuration from R2; without it every message fails.
+    const directory = `spaces/space-1/agents/${bot.rows("agent_definitions")[0]!.args[0]}/`;
+    expect(bot.objects.get(`${directory}system-prompt.md`)).toBe(project.systemPrompt);
+    expect(JSON.parse(bot.objects.get(`${directory}scripts.json`)!).prebuilt.length).toBeGreaterThan(0);
     const channels = resolveAssistantChannels("project_assistant", bot.stored.get(`channels:template-project:${bot.result.projectIds[0]}`) as never);
     expect(channels.enabled).toMatchObject({ chat: true, phone: false, whatsapp: false });
 

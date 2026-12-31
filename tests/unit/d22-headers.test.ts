@@ -79,6 +79,8 @@ describe("D22.W11 shell pages outside the middleware", () => {
     expectBaseline(h);
     const csp = h.get("content-security-policy") ?? "";
     expect(directive(csp, "default-src")).toEqual(["'none'"]);
+    // Its own script shows the chats saved on this device (D22.M6.3); nothing else may run.
+    expect(directive(csp, "script-src")).toEqual(["'self'"]);
     expect(directive(csp, "frame-ancestors")).toEqual(["'none'"]);
   });
 

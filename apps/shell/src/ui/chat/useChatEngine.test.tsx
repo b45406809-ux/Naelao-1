@@ -8,7 +8,7 @@ import { useChatEngine } from "./useChatEngine";
 
 const api = vi.hoisted(() => ({
   getMessages: vi.fn(), startSession: vi.fn(), sendMessage: vi.fn(), cancelRun: vi.fn(), pollRun: vi.fn(),
-  getStreamUrl: vi.fn(), getActiveRun: vi.fn(), getInterruptedRun: vi.fn(), listApprovals: vi.fn(), getShellManifest: vi.fn(),
+  getStreamUrl: vi.fn(), truncateMessagesFrom: vi.fn(), getActiveRun: vi.fn(), getInterruptedRun: vi.fn(), listApprovals: vi.fn(), getShellManifest: vi.fn(),
 }));
 vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api")>()), ...api }));
 vi.mock("@/lib/usage-api", () => ({ getSpaceUsage: () => Promise.resolve(null) }));
@@ -43,6 +43,7 @@ beforeEach(() => {
   let runs = 0;
   api.sendMessage.mockImplementation(async () => ({ userMessage: { id: "m" }, agentRunId: `run${++runs}` }));
   api.cancelRun.mockResolvedValue({});
+  api.truncateMessagesFrom.mockResolvedValue({ deleted: 2 });
   api.getStreamUrl.mockResolvedValue("https://stream.test/x");
   api.getActiveRun.mockResolvedValue({ active: false });
   api.pollRun.mockResolvedValue({ id: "run1", status: "running" });
@@ -100,6 +101,41 @@ describe("useChatEngine transport", () => {
     expect(hook.result.current.stopping).toBe(false);
     expect(hook.result.current.isLoading).toBe(false);
     expect(hook.result.current.error).toBeNull();
+  });
+
+  it("stops the run now going, not the one before it", async () => {
+    const hook = start(); await ready(hook);
+    await submit(hook, "first");
+    (await stream()).frame({ type: "done", status: "completed", run_id: "run1", final_answer: "one" });
+    await submit(hook, "second");
+    await stream(2);
+    await act(async () => { await hook.result.current.stop(); });
+    expect(api.cancelRun).toHaveBeenCalledWith("s1", "chat1", "run2", session);
+  });
+
+  it("asks again for the last message, removing the saved exchange first", async () => {
+    api.sendMessage.mockImplementationOnce(async (...args: unknown[]) => {
+      (args[6] as { onPosted: (m: { id: string }) => void }).onPosted({ id: "saved1" });
+      return { agentRunId: "run1" };
+    });
+    const hook = start(); await ready(hook);
+    await submit(hook, "question");
+    (await stream()).frame({ type: "done", status: "completed", run_id: "run1", final_answer: "one" });
+    await act(async () => { await hook.result.current.regenerate(); });
+    expect(api.truncateMessagesFrom).toHaveBeenCalledWith("s1", "chat1", "saved1", session);
+    expect(goals()).toEqual(["question", "question"]);
+    expect(answers(hook)).toEqual([]);
+    expect(hook.result.current.messages.map((m) => m.role)).toEqual(["user"]);
+  });
+
+  it("a run start refused after the message was saved still removes the pending bubble", async () => {
+    api.sendMessage.mockImplementationOnce(async (...args: unknown[]) => {
+      (args[6] as { onPosted: (m: { id: string }) => void }).onPosted({ id: "saved1" });
+      throw new ApiError("Nope", 400, "x_refused");
+    });
+    const hook = start(); await ready(hook);
+    await submit(hook, "keep me");
+    expect(hook.result.current.messages).toEqual([]);
   });
 
   it("a refused send removes the pending bubble, shows the reason and keeps the words for a retry", async () => {

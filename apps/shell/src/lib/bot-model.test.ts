@@ -11,6 +11,7 @@ describe("bot model", () => {
     const price = { listInUsdPer1M: 2, listOutUsdPer1M: 10 };
     expect(typicalTaskUsd(price)).toBeCloseTo(0.018);
     expect(priceLine(price)).toBe("$0.002 in, $0.01 out per 1,000 tokens. A typical task costs about $0.018");
+    expect(priceLine({ listInUsdPer1M: null, listOutUsdPer1M: null })).toBe("Its price is not listed");
     expect(priceLine({ listInUsdPer1M: 0.105, listOutUsdPer1M: 0.34 })).toBe("$0.0001 in, $0.0003 out per 1,000 tokens. A typical task costs about $0.0008");
   });
   it("reads and saves a bot's model and tells open chats", async () => {

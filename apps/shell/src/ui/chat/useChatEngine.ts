@@ -1157,6 +1157,8 @@ export function useChatEngine({
     setStreamingContent("");
     setLiveActivity([]);
     const optimistic: Message = { id: `optimistic_${entry.id}`, role: "user", content: trimmed, created_at: new Date().toISOString() };
+    // Once saved, the bubble takes the server's id, so editing or asking again can remove that row.
+    let savedId = optimistic.id;
     if (!entry.messageId || !messages.some((message) => message.id === entry.messageId)) setMessages((prev) => [...prev, optimistic]);
     if (sharedProject && threadId) {
       let posted = false;
@@ -1263,7 +1265,11 @@ export function useChatEngine({
         (attempt, max) => setRetryStatus({ attempt, max }),
         {
           clientMessageId: entry.id,
-          onPosted: (message) => outbox.patch(entry.id, { messageId: message.id }),
+          onPosted: (message) => {
+            outbox.patch(entry.id, { messageId: message.id });
+            savedId = message.id;
+            setMessages((prev) => prev.map((m) => m.id === optimistic.id ? { ...m, id: savedId } : m));
+          },
           beforeRun: () => outbox.patch(entry.id, { runDispatched: true }),
         }
       );
@@ -1274,7 +1280,7 @@ export function useChatEngine({
     } catch (err) {
       setIsLoading(false);
       setRetryStatus(null);
-      setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
+      setMessages((prev) => prev.filter((m) => m.id !== savedId));
       // The dispatch POST itself failing on a billing gate (rare — apps/shell doesn't send
       // Prefer: respond-sync, so this normally surfaces later via the async run's own error_code
       // above, not here) still deserves the same dialog rather than a bare banner.
@@ -1339,7 +1345,8 @@ export function useChatEngine({
       stopPendingRetry(chatSessionId);
       return;
     }
-    const runId = lastRun?.id ?? getActiveRunId(spaceId, sessionKey);
+    // The stored id is the run now going; lastRun may still be the one before it.
+    const runId = getActiveRunId(spaceId, sessionKey) ?? lastRun?.id;
     if (!runId) return;
     setStopping(true);
     try {
@@ -1451,11 +1458,8 @@ export function useChatEngine({
     return null;
   }, [messages]);
 
-  const submitEdit = React.useCallback(
-    async (messageId: string) => {
-      const text = editDraft.trim();
-      if (!text) return;
-      setEditingId(null);
+  const askAgain = React.useCallback(
+    async (messageId: string, text: string) => {
       // Drop the edited message and everything after it, then ask again — on the SERVER as well as
       // in the view. Truncating only locally used to leave the original question and answer in the
       // transcript, so the next reload rendered the old pair and the new pair: four bubbles for
@@ -1474,8 +1478,20 @@ export function useChatEngine({
       }
       await send(text);
     },
-    [editDraft, send, chatSessionId, spaceId, session]
+    [send, chatSessionId, spaceId, session]
   );
+
+  const submitEdit = React.useCallback(async (messageId: string) => {
+    const text = editDraft.trim();
+    if (!text) return;
+    setEditingId(null);
+    await askAgain(messageId, text);
+  }, [editDraft, askAgain]);
+  /** Try again: the last question, asked anew in a new run, replacing its reply. */
+  const regenerate = React.useCallback(async () => {
+    const asked = messages.find((message) => message.id === lastUserMessageId);
+    if (asked && !isLoading) await askAgain(asked.id, asked.content);
+  }, [messages, lastUserMessageId, isLoading, askAgain]);
 
   const initialSentRef = React.useRef(false);
   // Latched separately from the prop. The caller strips the message from the URL as soon as it has
@@ -1590,7 +1606,7 @@ export function useChatEngine({
     interrupted, onInterruptedContinued, onInterruptedDismissed,
     unattachedApprovals, resolvedApprovalIds, approvalAnswered, handleWidgetAction,
     queued, clearQueued, unsent: outbox.unsent.filter((entry) => !queued.some((other) => other.id === entry.id)), retrySend, discardSend: outbox.remove, pendingUploads, setPendingUploads, attachFiles, uploading, uploadNotice, setUploadNotice, inspectedElement, setInspectedElement,
-    editingId, setEditingId, editDraft, setEditDraft, submitEdit, lastUserMessageId,
+    editingId, setEditingId, editDraft, setEditDraft, submitEdit, regenerate, lastUserMessageId,
     temporary, setTemporary,
     /** Only a chat with one person may use that person's own accounts; the server refuses it elsewhere. */
     ownAccounts: !group && !sharedProject,

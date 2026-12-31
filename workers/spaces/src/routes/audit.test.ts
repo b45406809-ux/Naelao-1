@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Hono } from "hono";
 import { signInternalRequest } from "@naelao/http";
 import { createFakeD1 } from "../../../../tests/stubs/d1-sqlite.js";
+import { writeAudit } from "../../../../packages/security/src/audit.js";
 import { planChangeAuditStatement, registerSpaceAuditRoutes, type SpaceAuditEnv } from "./audit.js";
 
 const migration = (name: string) => readFileSync(join(__dirname, "../../../../infra/migrations", name), "utf8");
@@ -153,5 +154,21 @@ describe("11.G12 billing and approval events", () => {
     insert(db);
     const body = await (await call("platform-owner", "?category=billing", { role: "owner" })).json() as Page;
     expect(body.events.map((event) => event.id)).toEqual(["org", "sub"]);
+  });
+});
+
+describe("11.G12 approvers", () => {
+  it("says who approved, refused or answered, from the rows the approval routes write", async () => {
+    const { db, call } = fixture([]);
+    for (const [action, actorId] of [["approve", "admin-1"], ["reject", "owner-1"], ["answer", "admin-1"], ["request", "bot-a"], ["consume", "bot-a"]] as const) {
+      await writeAudit(db as unknown as D1Database, { tenantId: "tenant-a", eventType: "approval", actorId,
+        resourceType: "approval", resourceId: `ap-${action}`, action, metadata: { space_id: "space-a" } });
+    }
+    const body = await (await call("owner-1", "?category=approvals")).json() as Page;
+    expect(Object.fromEntries(body.events.map((event) => [event.event_type, event.actor_id]))).toEqual({
+      approval_approved: "admin-1", approval_rejected: "owner-1", approval_answered: "admin-1",
+      // A bot's own steps are not attributed to a person.
+      approval_requested: null, approval_used: null,
+    });
   });
 });

@@ -24,7 +24,7 @@ const nextConfig = {
     return [
       // /api/* is left alone: the proxy passes on what the API sends, including app previews.
       { source: '/((?!api/).*)', headers: shared },
-      { source: '/offline.html', headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }] },
+      { source: '/offline.html', headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }] },
     ];
   },
 };
