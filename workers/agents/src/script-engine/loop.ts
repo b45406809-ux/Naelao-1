@@ -56,6 +56,7 @@ import { announcesUndoneWork, evaluateLoopAfterTool } from "./loop-evaluator.js"
 import { beginConsultation, restoreDeliberationState } from "./deliberation-state.js";
 import { botAppDecision, hasAsksFirstGrant } from "../connectors/bot-app-grants.js";
 import { resolveServer } from "./prebuilt/mcp-connector.js";
+import { APP_READ_ACTION, isReadOnlyAppCall } from "./app-reads.js";
 import { traced } from "@naelao/tracing";
 
 /** Approval subject for a shell script that reaches Naelao platform or registered commands other
@@ -1121,7 +1122,11 @@ export async function runScriptLoop(
     const overreach = groupGuestOverreach(env, name, params);
     delete env.groupGuestApprovedPath;
     const standingAllowed = appGrantApproval || overreach ? false : await checkStanding();
-    const outcome: GateOutcome = standingAllowed ? { verdict:"proceed" } : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason);
+    // A signed-in person's own lookup in a connected app. Unattended, shared and guest runs still ask.
+    const appRead = name === "mcp.call" && approvalMode === "gate_unless_listed" && gatedActions.has(APP_READ_ACTION)
+      && !appGrantApproval && !overreach && !alwaysGatedActions.has(name) && Boolean(env.callerRole) && !env.sharedChat
+      && env.groupGuestOwnerApprovalRequired !== true && await isReadOnlyAppCall(env, params);
+    const outcome: GateOutcome = standingAllowed || appRead ? { verdict:"proceed" } : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason);
     if (overreach && outcome.verdict === "proceed") env.groupGuestApprovedPath = overreach.path;
     // D14-04: the answer to a `Bash.network` request covers the hosts written in that command, this once.
     if (name === BASH_NETWORK_SUBJECT && outcome.verdict === "proceed") {
