@@ -38,6 +38,6 @@ jobs:
               for s in steps:
                   if s.get("phase") in ("reason", "run"):
                       code = re.match(r"(shell_[a-z_]+|[a-z]+(?:_[a-z]+)+)", str(s.get("detail") or ""))
-                      print("STEP", rid[:6], s.get("seq"), s.get("phase"), s.get("name", ""), s.get("ok", ""), s.get("tokens", ""), "ms", s.get("ms", ""), code.group(1) if code else ("text" if s.get("detail") else ""))
+                      print("STEP", rid[:6], s.get("seq"), s.get("phase"), s.get("name", ""), s.get("ok", ""), s.get("tokens", ""), "ms", s.get("ms", ""), code.group(1) if code else "", ",".join(w for w in ["different request","shell_cancelled","deadline","permission","not found","jq:","parse error","syntax","upstream","502","429","params_list","single app calls","mcp-hub","Composio","output_limit","usage:","No such file","unsupported","denied","too many"] if w.lower() in str(s.get("detail") or "").lower()), "len", len(str(s.get("detail") or "")))
           PY
           python3 -I /tmp/read.py
