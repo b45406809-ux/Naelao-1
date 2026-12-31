@@ -12,6 +12,9 @@ import type { IconName } from "../../icons";
 import { Button, Failed, Loading, Note, Row, Rows, Select, useFeedback, useLoad } from "../../kit";
 import { useShell } from "../../shell/ShellData";
 import { useNames } from "../people/parts";
+import { useSessionIfAny } from "../../shell/SessionContext";
+import { t as chatText } from "@/lib/i18n/screens/chat";
+import { setReplayTarget } from "../replay-target";
 import { clock, dayOf, shortDate } from "./format";
 import { Blank, IconFace } from "./parts";
 
@@ -23,6 +26,12 @@ export function AuditLog({ spaceId, session }: { spaceId: string; session: Sessi
   const { botById } = useShell();
   const { say } = useFeedback();
   const { person } = useNames({ spaceId, session });
+  const tools = useSessionIfAny();
+  const replay = (event: AuditEvent) => {
+    const { chat_id: chatId, run_id: runId } = event.detail;
+    if (!tools || typeof chatId !== "string" || typeof runId !== "string") return null;
+    return <Button size="small" onClick={() => { setReplayTarget({ spaceId, chatId, runId }); tools.openPanel("replay"); }}>{chatText("chat.replay.open")}</Button>;
+  };
   const [kind, setKind] = React.useState<AuditCategory | "all">("all");
   const [busy, setBusy] = React.useState(false);
   const category = kind === "all" ? undefined : kind;
@@ -53,6 +62,7 @@ export function AuditLog({ spaceId, session }: { spaceId: string; session: Sessi
             {(["Today", "Yesterday", "Earlier"] as const).map((day) => { const list = data.events.filter((event) => dayOf(event.at) === day); return list.length ? (
               <Rows key={day} label={t(`people.day.${day}`)}>{list.map((event) => (
                 <Row key={`${event.category}:${event.id}`} lead={<IconFace icon={ICON[event.category]} />} title={auditSentence(event, person)} sub={sub(event)}>
+                  {replay(event)}
                   <span className="n-grey n-small" style={{ marginInlineEnd: 4 }} title={new Date(event.at).toLocaleString(dateLocale())}>{day === "Earlier" ? shortDate(event.at) : clock(event.at)}</span>
                 </Row>))}</Rows>) : null; })}
             {data.events.length ? null : <Blank title={t("people.audit.none")}>{t("people.audit.noneText")}</Blank>}

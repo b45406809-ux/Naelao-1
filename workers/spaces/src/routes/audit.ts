@@ -34,7 +34,7 @@ export interface SpaceAuditEvent {
 interface Cursor { createdAt: string; id: string }
 
 const DETAIL_KEYS = ["end_user_id", "to_end_user_id", "from_end_user_id", "lead_end_user_id", "role", "from", "to",
-  "retention_days", "app", "job", "project_id", "plan", "action", "target", "outcome", "for_user"] as const;
+  "retention_days", "app", "job", "project_id", "plan", "action", "target", "outcome", "for_user", "chat_id", "run_id"] as const;
 
 function detailOf(value: unknown): Record<string, string | number> {
   let data = value;

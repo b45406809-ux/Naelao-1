@@ -7,6 +7,8 @@ import * as React from "react";
 import { getAgentRunTrace, type LiveRunStep, type SessionCredentials } from "@/lib/api";
 import { ansiSegments, foldTerminalOutput, terminalText } from "@/lib/terminal-output";
 import { Ring } from "../kit";
+import { setReplayTarget } from "../panels/replay-target";
+import { useSessionIfAny } from "../shell/SessionContext";
 import { Markdown } from "./Markdown";
 import { t } from "@/lib/i18n/screens/chat";
 import { displayToolParams, groupSteps, mergeSteps, pendingRowLabel, segmentHeader, stepLabel, workerCallInfo, type ToolRow } from "./steps";
@@ -68,6 +70,7 @@ export function SavedSteps({ steps, spaceId, sessionId, runId, session }: { step
   const [saved, setSaved] = React.useState<LiveRunStep[] | null>(null);
   const [state, setState] = React.useState<"idle" | "loading" | "failed">("idle");
   const shown = steps?.length ? steps : saved;
+  const tools = useSessionIfAny();
   if (!steps?.length && (!runId || !sessionId)) return null;
   return (
     <details className="n-details" style={{ fontSize: 12 }} onToggle={(event) => {
@@ -76,6 +79,7 @@ export function SavedSteps({ steps, spaceId, sessionId, runId, session }: { step
       getAgentRunTrace(spaceId, sessionId, runId, session).then((next) => { setSaved(next); setState("idle"); }).catch(() => setState("failed"));
     }}>
       <summary style={{ minHeight: 26, fontWeight: 400, color: "var(--grey)" }}>{t("chat.steps.how")}</summary>
+      {tools && runId && sessionId && <button type="button" className="n-link" onClick={() => { setReplayTarget({ spaceId, chatId: sessionId, runId }); tools.openPanel("replay"); }}>{t("chat.replay.open")}</button>}
       {shown ? (shown.length ? <Steps steps={shown} /> : <span className="n-grey">{t("chat.steps.none")}</span>) : state === "failed" ? <span className="n-grey">{t("chat.steps.loadFailed")}</span> : <span className="n-grey">{t("chat.loading")}</span>}
     </details>
   );
