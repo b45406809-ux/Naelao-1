@@ -1,5 +1,10 @@
 # Naelao usage billing model (design, v3 2026-11-30)
 
+## v4 owner decision (2026-12-31): shared plans
+
+Master spec D10.M11 now governs and wins over everything below: three shared plans (Free, Growth, Business), a
+30% margin, a 10% fee on template sales, and templates sold separately with no plan classes or builder markup.
+
 ## v3 owner decision: plan classes + credits + builder markup (supersedes §3 below)
 
 - **Naelao defines plan classes** (`packages/billing-core/src/plan-classes.ts`, version

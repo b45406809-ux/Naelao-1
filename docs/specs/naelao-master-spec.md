@@ -232,6 +232,8 @@ a Next.js shell app. All model calls go to OpenRouter; GLM 5.3 Flash is the defa
    tightening applies at once, loosening needs owner confirmation; only the job's owner changes it.
 7. **For everyone**: sensible defaults everywhere, changeable by Space admins and template builders.
 8. **Reliability first**: a feature that fails one time in twenty is worse than a missing feature.
+9. **Shared plans and credits** (owner, 2026-12-31): every template uses the same Free, Growth and Business
+   plans; template sales are separate purchases. See D10.M11.
 
 ### 1.3 Who must be delighted (personas used in every E2E suite)
 
@@ -4556,6 +4558,31 @@ D10.M10 Commerce connectors (Whop, Gumroad)
 - **D10.M1.3 Model price source** — *Contract*: OpenRouter-routed calls charge `usage.cost` (USD) × margin; if absent, generation API lookup (`openrouter-usage.ts`); if still absent within 24 h, charge list × 1.1 (`PLATFORM_FALLBACK_PRICE_HEADROOM`) and flag `price_estimated`. Never 0 for platform-paid usage. *Code*: `NaelaoAgentDO.ts:12364-12385`; D10-B3. *Tests*: T0-5 missing cost → deferred settlement job; T1-1 replay 500 recorded OpenRouter responses (fixtures) → charges equal `usage.cost × margin`. T0-6 adversarial: `usage.cost` = 999 for a 10-token call → capped by reservation max and flagged.
 - **D10.M1.4 Margin policy** — *Contract*: margin per meter from rate card; owner decision pending (billing spec §12 Q1); default 1.15 until decided. *Tests*: T0-7 margin applied once (not on top of `usage.cost` already including OpenRouter fee — document).
 - **D10.M1.5 Unpriced meters** — *Contract*: `priced:false` meters write `charge_micros = 0`, `price_status='unpriced'`; usage page shows "recorded, not charged". *Code*: `UNPRICED_RECORDED_EVENT_TYPES` (`index.ts:527`). *Tests*: T0-8 each unpriced event type → 0 charge, visible.
+
+**D10.M11 Shared plans, credits and template sales** (owner, 2026-12-31; replaces the plan classes and builder
+markup of 2026-11-30)
+
+| Plan | US$ a month | Credits a month | Spaces / members |
+|---|---|---|---|
+| Free | 0 | 300 | 3 / 1 |
+| Growth | 29 | 1,500 | 25 / 5 |
+| Business | 99 | 6,000 | 100 / 25 |
+
+- **D10.M11.1 One set of plans** — every template uses these plans. A template never sets a subscription plan, price
+  or markup. Per-template plan classes stay in code behind `TEMPLATE_PLANS_ENABLED` (off).
+- **D10.M11.2 Credits** — 1 credit = US$0.01 of AI use at provider cost plus 30%. With `CREDIT_LIMITS_ENABLED`
+  (staging; production needs the owner) a model or decision call is admitted only while this month's charged use
+  plus open holds plus the request stays within the plan's credits. It replaces the token windows. A token with no
+  price counts as US$1 per million. *Tests*: exact boundary; a large count of cheap tokens is admitted; only this
+  month's plan-paid use counts.
+- **D10.M11.3 Top-ups** — 1,000 for $12, 5,000 for $55, 20,000 for $200, valid 12 months, spent after the plan's
+  credits. Not built: needs a one-time Whop plan per pack, the payment webhook grant and the draw order
+  (D10.M6.2).
+- **D10.M11.4 Template sales** — bought separately from the subscription: free, a one-time license ($49 to $499,
+  built) or a monthly add-on (not built). Naelao keeps 10%; the seller's payment fees come out of the seller's
+  share. Seller payouts are not built.
+- **D10.M11.5 Expert setup (FDE)** — a paid service, not part of a plan: from $500 once, optional $200 a month.
+  Idea only; the owner does the first setups. Not approved to build.
 
 **D10.M2 Metering**
 
