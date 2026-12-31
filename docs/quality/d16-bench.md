@@ -71,19 +71,19 @@ and the hub never answered the close, so the program waited 10 s before trying a
 per command. Each one does two permission lookups in the database before it is sent; their share was not measured.
 The cloudflared/ngrok comparison was not run.
 
-## B19
+## B19 computer use on staging (2026-12-31, $1.19)
 
-**No baseline yet: the benchmark (10 tasks, 5 tries each) is written and not run.** 2026-12-31: the cloud session that
-wrote it could not reach the staging hub (its network settings refuse `naelao-router-staging.crzzphillip.workers.dev`),
-so no try reached the bot and nothing was spent. Run it from a session or machine that can reach staging.
+`scripts/staging-b19-bench.mjs`, 10 tasks x 5 tries, this Linux container as the connected computer, default model GLM
+5.3 Flash, staging at `8f0a15b`. Success is read from the page. No try was lost to infrastructure.
 
-Harness: `scripts/staging-b19-bench.mjs` (build and run lines are at the top of the file; it needs `xdotool`, `Xvfb` and
-ImageMagick `import`). Tasks: click one of two buttons, type into one of two boxes, drop-down, checkboxes, scroll then
-click, three-step form, read an amount, one table row, switch tab then save, add two numbers. Each is judged from the
-page; the reading task is judged from the reply against a random amount. Local check without the bot: all ten pages
-fail untouched and pass after the right actions.
+**33 of 50 passed (66%).** Median 142 s and 6 approved screen actions a try; $1.19 at credit price (includes margin).
 
-The only live result so far is one try of one task: 2026-12-30 on staging (`b5093f8d1`),
-`scripts/staging-screen-check.mjs` (click CONFIRM, then look again) passed, button clicked, 3 approvals, 165 s. Three
-faults found on the way, fixed: the safety check withheld the screen (our own note in the result and the picture's
-base64 read as an attack); a second look was served the first picture; the browser helper offered itself for the screen.
+| Task | click | dropdown | wizard | type | checkbox | read | tabs | sum | table | scroll |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Passed of 5 | 5 | 5 | 5 | 3 | 3 | 3 | 3 | 3 | 2 | 1 |
+
+16 of the 17 failures never touched the page. Main cause: the computer's environment card lists only
+`storage:folder` even with screen control granted (`prebuilt/environments.ts` copies `machine.hardware.capabilities`),
+so helpers report that screen use is not permitted. Also seen: the browser helper is sent, which lacks
+`environment.list`; 3 tries hit the 7-minute limit. This is a small home-made task set, not OSWorld, and is not
+comparable with published scores.

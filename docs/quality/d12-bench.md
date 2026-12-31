@@ -70,3 +70,17 @@ From reading the harness, not from the rows:
 - Escalations count as unresolved, including complaints, which the policy says must go to a person (0% by design).
 - To check against the rows before changing anything: the policy reads "switch account" as signing in with another
   email, which may not be what those tickets ask (6% resolved). Rewriting the policy to fit would be tuning to the set.
+
+## B8 rerun (2026-12-31, $0.041)
+
+500 of 500 graded, same harness, models and seed as 2026-12-29: **61.2% resolved, 36.4% escalated** (before: 58.4%).
+Nothing was tuned, so treat the difference as run-to-run variation around the 60% target, not a fix. Run by a one-off
+Actions job (the key is an Actions secret). Rows: `evidence/w6-b8-2026-12-31.json`. The owner's 50-row check
+(`d12-b8-spot-check.md`) is still open, so the leaf is not done.
+
+## D12.8.10 split customer chat on staging (2026-12-31, $0)
+
+`scripts/staging-sharded-chat-check.mjs` at `8f0a15b`: four customers' signed Slack webhooks went to four different
+parts; 4 of 4 appeared in the joined inbox with the handler's reply. No model call, nothing left Naelao. The first
+try found that the inbox route refuses an installation id over 160 characters, which a longer extension id reaches
+(the check now uses a short one; not fixed in the product).

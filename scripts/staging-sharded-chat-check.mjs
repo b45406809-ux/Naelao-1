@@ -31,8 +31,8 @@ const project = (await call("GET", `/v1/spaces/${space}/projects`)).data?.[0]?.i
   ?? await call("POST", `/v1/spaces/${space}/projects`, { name: "Sharded chat" }).then((p) => p.id ?? p.data?.id ?? p.project?.id);
 
 const secret = randomBytes(24).toString("hex");
-await call("POST", "/v1/channels/slack/connect", { space_id: space, secret, project_id: project });
-const id = "ext_sharded_chat_check";
+await call("POST", `/v1/spaces/${space}/assistant/channels`, { action: "connect", channel: "slack", secret, project_id: project });
+const id = "ext_shard";
 const manifest = { id, releaseVersion: "1.0.0", type: "extension", declaredPermissions: [], capabilityRequirements: ["channel.invoke"], gadgets: [], daemons: [], commands: [],
   bundle: { schemaVersion: "1.0", kind: "extension_bundle", id, version: "1.0.0",
     primitives: [{ schemaVersion: "1.0", kind: "channel", id: "echo", version: "1.0.0", permissions: [], capabilityRequirements: [], lifecycle: {}, provider: "slack",
