@@ -386,6 +386,16 @@ export function validateAutonomy(value: unknown): CommunicationAutonomy {
     dailySendLimit: v.dailySendLimit,
   };
 }
+/** How much of a message id the reply address carries: its time and the first part of its random id. */
+export const REPLY_TOKEN_LENGTH = 22;
+/** The address a reply comes back to. A mail address allows 64 characters before the @, so it carries only the start
+ *  of the message id, and is left out when even that does not fit (In-Reply-To still finds the thread). */
+export function replyAddress(address: string, messageId: string): { replyTo?: string } {
+  const at = address.lastIndexOf("@");
+  const local = `${address.slice(0, at)}+t-${messageId.slice(0, REPLY_TOKEN_LENGTH)}`;
+  return at > 0 && local.length <= 64 ? { replyTo: local + address.slice(at) } : {};
+}
+
 export async function sendDraft(
   env: AgentsEnv,
   scope: CommunicationScope,
@@ -480,7 +490,7 @@ export async function sendDraft(
         "X-Naelao-Message-ID": id,
         ...(inReplyTo ? { "In-Reply-To": inReplyTo, References: inReplyTo } : {}),
       },
-      replyTo: identity.email_address.replace("@", `+thread-${id}@`),
+      ...replyAddress(identity.email_address, id),
     });
     await env.PLATFORM_DB.batch([
       env.PLATFORM_DB.prepare(

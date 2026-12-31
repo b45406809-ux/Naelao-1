@@ -10,6 +10,7 @@ import {
   storeBody,
   type CommunicationIdentity,
   type CommunicationScope,
+  REPLY_TOKEN_LENGTH,
 } from "./core.js";
 import { dispatchCommunicationCommand } from "./routes.js";
 // D12b.8.1-3: pure modules built by lane L in workers/email/src (no worker-specific imports).
@@ -237,8 +238,15 @@ export async function receiveAssistantEmail(
     auth_verdicts: authVerdicts,
   });
   const replyThread = /\+thread-([A-Za-z0-9._:-]{1,160})$/.exec(local)?.[1];
+  const replyToken = /\+t-(\d{13}-[0-9a-f]{8})$/.exec(local)?.[1];
   const references = (message.headers.get("in-reply-to") ?? "").slice(0, 998);
-  const prior = replyThread
+  const prior = replyToken
+    ? await env.PLATFORM_DB.prepare(
+        "SELECT COALESCE(thread_id,id) AS thread FROM assistant_communication_messages WHERE identity_id=? AND substr(id,1,?)=? AND direction='outbound'"
+      )
+        .bind(identity.id, REPLY_TOKEN_LENGTH, replyToken)
+        .first<{ thread: string }>()
+    : replyThread
     ? await env.PLATFORM_DB.prepare(
         "SELECT COALESCE(thread_id,id) AS thread FROM assistant_communication_messages WHERE identity_id=? AND id=?"
       )

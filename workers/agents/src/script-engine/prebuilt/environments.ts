@@ -79,7 +79,9 @@ async function cards(ctx: PrebuiltOpContext, command?: string): Promise<Environm
         && (!command || grant.commands.includes(command) || grant.shellAccess === "sandboxed"));
       if (!grants.length) continue;
       const status = await ctx.env.localTunnel.status(machine.machineId).catch(() => ({ connected: false }));
-      result.push({ ...scope, id: machine.machineId, name: machine.name, kind: "external", provider: "bridge", capabilities: machine.hardware.capabilities,
+      // The screen is allowed by the grant, not reported by the computer: without it here the bot is told it cannot look.
+      const screen = grants.some(grant => grant.screen === "control") ? ["screen:view", "screen:control"] : grants.some(grant => grant.screen === "view") ? ["screen:view"] : [];
+      result.push({ ...scope, id: machine.machineId, name: machine.name, kind: "external", provider: "bridge", capabilities: [...machine.hardware.capabilities, ...screen],
         observedAt: machine.heartbeatAt ?? machine.updatedAt, available: status.connected, authorized: true, persistence: "filesystem", filesystemModel: "machine-local", apps: machine.hardware.apps ?? [],
         externalUse: [...new Set(grants.flatMap(grant => grant.externalUse ?? []))] });
     }

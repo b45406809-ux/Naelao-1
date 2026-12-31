@@ -72,6 +72,27 @@ describe("scoped assistant communications", () => {
       headers: { "X-Naelao-Message-ID": "draft" },
     });
   });
+  it("keeps the reply address within 64 characters and threads a reply to it", async () => {
+    const f = fixture(),
+      identity = await ensureIdentity(f.env, scope),
+      id = `${Date.now()}-${crypto.randomUUID()}`,
+      key = await storeBody(f.env, identity, id, { text: "hi" });
+    await f.db
+      .prepare(
+        "INSERT INTO assistant_communication_messages(id,identity_id,direction,sender,recipient,subject,status,body_key) VALUES(?,?,'outbound','assistant','friend@example.com','Hello','approved',?)"
+      )
+      .bind(id, identity.id, key)
+      .run();
+    await sendDraft(f.env, scope, identity, id);
+    const replyTo = (f.send.mock.calls[0]?.[0] as unknown as { replyTo: string }).replyTo;
+    expect(replyTo.split("@")[0]!.length).toBeLessThanOrEqual(64);
+    await receiveAssistantEmail(incoming(replyTo), f.env);
+    expect(
+      await f.db
+        .prepare("SELECT thread_id FROM assistant_communication_messages WHERE direction='inbound'")
+        .first()
+    ).toEqual({ thread_id: id });
+  });
   it("never repeats an ambiguous provider send", async () => {
     const f = fixture(),
       identity = await draft(f);
