@@ -57,6 +57,9 @@ export function usageAlertThresholdQuery(thresholds: readonly number[]): string 
   return valid.join(",");
 }
 
+/** The team account's plan. */
+export const getBillingSubscription = (session: SessionCredentials) => apiFetch<{ plan_tier: string }>("/v1/billing/subscription", { session, cache: "no-store" });
+
 export function getBillingPlans(session?: SessionCredentials): Promise<BillingPlansResponse> {
   return apiFetch<BillingPlansResponse>("/v1/billing/plans", session ? { session, cache: "no-store" } : { cache: "no-store" });
 }

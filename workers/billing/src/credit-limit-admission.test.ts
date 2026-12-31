@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createDOStorage } from "../../../tests/unit/helpers/sqlite-do-shim";
-import { getPlanCreditUse, llmReservationAdmission, planQuotaLimits } from "./quota.js";
+import { creditLimitsFor, getPlanCreditUse, llmReservationAdmission, planQuotaLimits } from "./quota.js";
 
 function setup() {
   const storage = createDOStorage();
@@ -48,5 +48,19 @@ describe("plan credit limits (money, not tokens)", () => {
   it("keeps the token windows when credit limits are off", () => {
     expect(planQuotaLimits("free", false).monthlyCreditMicros).toBeUndefined();
     expect([planQuotaLimits("free", true).monthlyCreditMicros, planQuotaLimits("business", true).monthlyCreditMicros]).toEqual([3_000_000, 60_000_000]);
+  });
+
+  it("gives a signed-up person the plan they paid for, never the organisation's", async () => {
+    const storage = createDOStorage();
+    storage.sql.exec(`CREATE TABLE products(id TEXT,tenant_id TEXT);
+      CREATE TABLE product_user_subscriptions(product_id TEXT,end_user_id TEXT,plan_tier TEXT,status TEXT,current_period_end TEXT);
+      INSERT INTO products VALUES('p','org-a');
+      INSERT INTO product_user_subscriptions VALUES('p','paid','growth','active',NULL),('p','ended','growth','cancelled','2020-01-01T00:00:00Z');`);
+    const db = { prepare: (sql: string) => ({ bind: (...values: unknown[]) => ({ first: async () => storage.sql.exec(sql, ...values).toArray()[0] ?? null,
+      all: async () => ({ results: [] }) }) }) } as never;
+    const credits = async (person: string) => (await creditLimitsFor(db, "org-a", "business", true, { person })).monthlyCreditMicros;
+    await expect(credits("paid")).resolves.toBe(15_000_000);
+    await expect(credits("ended")).resolves.toBe(3_000_000);
+    await expect(credits("never")).resolves.toBe(3_000_000);
   });
 });

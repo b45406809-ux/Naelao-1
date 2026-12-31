@@ -73,9 +73,20 @@ export function planQuotaLimits(planTier: string, creditLimits: boolean): QuotaL
   return creditLimits ? { ...limits, monthlyCreditMicros: planCreditAllowanceMicros(planTier) } : limits;
 }
 
+/** The plan a signed-up person has paid for (the same rule as their Space limit), else Free. */
+export async function personPlanTier(db: D1Database, orgId: string, endUserId: string): Promise<string> {
+  const row = await db.prepare(`SELECT s.plan_tier,s.status,s.current_period_end FROM product_user_subscriptions s JOIN products p ON p.id=s.product_id
+      WHERE p.tenant_id=? AND s.end_user_id=? AND s.status IN ('active','trialing','cancelled','past_due') LIMIT 1`)
+    .bind(orgId, endUserId).first<{ plan_tier: string; status: string; current_period_end: string | null }>();
+  if (!row || (row.status === "cancelled" && !(Date.parse(row.current_period_end ?? "") > Date.now()))) return "free";
+  return row.plan_tier;
+}
+
 /** Plan limits with the credits an org bought added. A product's signed-up person spends only the plan's. */
 export async function creditLimitsFor(db: D1Database, orgId: string, planTier: string, creditLimits: boolean, scope?: QuotaScope): Promise<QuotaLimits> {
-  const limits = planQuotaLimits(planTier, creditLimits);
+  // A product's signed-up person pays for their own plan; they never take the organisation's.
+  const tier = creditLimits && scope && "person" in scope ? await personPlanTier(db, orgId, scope.person) : planTier;
+  const limits = planQuotaLimits(tier, creditLimits);
   if (limits.monthlyCreditMicros === undefined || (scope && "person" in scope)) return limits;
   const filter = scopeFilter(orgId, scope);
   const bought = await topupAllowanceMicros(db, orgId, limits.monthlyCreditMicros, async (month) => {
@@ -519,8 +530,10 @@ export async function checkWindowedQuota(
 ): Promise<WindowedQuotaResult> {
   if (creditLimits && metric === "llm_tokens") {
     // Credits, not tokens: `current` and `limit` are whole credits for the month.
-    const current = Math.ceil((await getPlanCreditUse(db, orgId)).usedMicros / MICROS_PER_CREDIT);
-    const limit = Math.floor((await creditLimitsFor(db, orgId, planTier, true)).monthlyCreditMicros! / MICROS_PER_CREDIT);
+    // No caller is named here, so it is the organisation's own use: signed-up people each have their own allowance.
+    const scope = await quotaScope(db, orgId, null);
+    const current = Math.ceil((await getPlanCreditUse(db, orgId, scope)).usedMicros / MICROS_PER_CREDIT);
+    const limit = Math.floor((await creditLimitsFor(db, orgId, planTier, true, scope)).monthlyCreditMicros! / MICROS_PER_CREDIT);
     if (current >= limit) return { allowed: allowOverage, current, limit, window: "month", ...(allowOverage ? { overage: true } : {}) };
     return { allowed: true, current, limit, window: "month" };
   }
