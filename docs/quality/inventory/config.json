@@ -365,7 +365,7 @@
     {"worker":"portal-router","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
     {"worker":"portal-router","scope":"top-level","kind":"var","name":"PORTAL_APEX","class":"public","value":"naelao.app"},
     {"worker":"portal-router","scope":"top-level","kind":"var","name":"PORTAL_ORIGIN","class":"url","value":"https://portal.naelao.app"},
-    {"worker":"provisioner","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":false,"source":"Env interface (heuristic): workers/provisioner/src/index.ts:58"},
+    {"worker":"provisioner","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":false,"source":"Env interface (heuristic): workers/provisioner/src/index.ts:43"},
     {"worker":"provisioner","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
     {"worker":"provisioner","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
     {"worker":"provisioner","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},

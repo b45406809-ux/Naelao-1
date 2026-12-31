@@ -7787,7 +7787,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       // DELETE /agent-definitions/:id
       if (method === "DELETE" && agentDefGetMatch?.[1]) {
-        return this.deleteAgentDefinition(agentDefGetMatch[1]);
+        // Ids are "<space>:<agent>", and callers URL-encode them.
+        return this.deleteAgentDefinition(decodeURIComponent(agentDefGetMatch[1]));
       }
 
       // ── space_members endpoints ───────────────────────────────────────────────
@@ -7928,6 +7929,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // POST /projects/space-bot — ensure the Space bot project exists (idempotent)
       if (method === "POST" && url.pathname === "/projects/space-bot") {
         return this.ensureSpaceBot(request);
+      }
+      // DELETE /projects/space-bot — provisioning rollback only (D21-06); an absent bot is a success.
+      if (method === "DELETE" && url.pathname === "/projects/space-bot") {
+        const spaceId = url.searchParams.get("space_id") ?? "";
+        if (!spaceId) return Response.json({ error_code: "bad_request", message: "space_id is required" }, { status: 400 });
+        // created_by is null only for the bot provisioning created, never for an adopted project.
+        execute(this.ctx.storage.sql as never, "DELETE FROM projects WHERE space_id = ? AND role = 'space' AND created_by IS NULL", spaceId);
+        return Response.json({ deleted: true });
       }
       // Part 24: shared Projects live in the same registry but have no Bot, so no Bot route may address one.
       const sharedGuardMatch = url.pathname.match(/^\/projects\/([^/]+)(?:\/|$)/);
