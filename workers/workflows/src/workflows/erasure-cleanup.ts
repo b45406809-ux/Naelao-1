@@ -1,6 +1,7 @@
 import type { WorkflowStep } from "cloudflare:workers";
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { TENANT_ERASURE_TABLES } from "./erasure-table-policy.js";
+import { traced } from "../../../../packages/tracing/src/index.js";
 
 const MAX_DOCUMENT_CHUNKS = 12_000;
 const R2_DELETE_BATCH_SIZE = 100;
@@ -73,7 +74,7 @@ export async function eraseWorkspaceCoordinatorsForSpace(input: {
   const headers = { "x-naelao-tenant-id": input.tenantId, "x-naelao-internal-token": token };
   const query = new URLSearchParams({ limit: "100" });
   if (input.after) query.set("after", input.after);
-  const listed = await input.spacesWorker.fetch(await upgradeInternalRequest(new Request(`http://spaces/internal/spaces/${encodeURIComponent(input.spaceId)}/workspace-projects?${query}`, { headers }), input.platformSecret));
+  const listed = await traced(input.spacesWorker).fetch(await upgradeInternalRequest(new Request(`http://spaces/internal/spaces/${encodeURIComponent(input.spaceId)}/workspace-projects?${query}`, { headers }), input.platformSecret));
   if (!listed.ok) throw new Error(`Workspace project enumeration failed (${listed.status})`);
   const listBody = await listed.json<{ projectIds?: unknown; nextCursor?: unknown; hasMore?: unknown }>().catch(() => ({} as { projectIds?: unknown; nextCursor?: unknown; hasMore?: unknown }));
   if (!Array.isArray(listBody.projectIds) || listBody.projectIds.length > 100 || typeof listBody.hasMore !== "boolean" ||
@@ -87,7 +88,7 @@ export async function eraseWorkspaceCoordinatorsForSpace(input: {
     let cursor: string | undefined;
     let cleanupPage = 0;
     do {
-      const erased = await input.agentsWorker.fetch(await upgradeInternalRequest(new Request("http://agents/internal/workspaces/delete-project", {
+      const erased = await traced(input.agentsWorker).fetch(await upgradeInternalRequest(new Request("http://agents/internal/workspaces/delete-project", {
         method: "POST", headers: { ...headers, "content-type": "application/json" },
         body: JSON.stringify({ scope, confirm: true, ...(cursor ? { cursor } : {}) }),
       }), input.platformSecret));
@@ -439,7 +440,7 @@ export async function eraseNaelaoEmailForOrg(input: {
   }
   let objectsDeleted = 0;
   for (let round = 1; round <= (input.maxRounds ?? 200); round++) {
-    const response = await input.emailWorker.fetch(await signInternalRequest(new Request("https://email.internal/internal/v1/erasure/org", {
+    const response = await traced(input.emailWorker).fetch(await signInternalRequest(new Request("https://email.internal/internal/v1/erasure/org", {
       method: "POST", headers: { "x-naelao-tenant-id": input.orgId,
         "x-naelao-internal-token": await mintInternalToken(input.platformSecret, input.orgId) },
     }), input.platformSecret));
@@ -548,7 +549,7 @@ export async function eraseSpaceDurableState(input: {
     throw new Error("Invalid SpaceDO erasure scope");
   }
   const token = await mintInternalToken(input.platformSecret, input.tenantId);
-  const response = await input.spacesWorker.fetch(await signInternalRequest(new Request(
+  const response = await traced(input.spacesWorker).fetch(await signInternalRequest(new Request(
     `http://spaces/internal/tenant/${encodeURIComponent(input.tenantId)}/spaces/${encodeURIComponent(input.spaceId)}/data-erasure`,
     { method: "DELETE", headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId, "x-naelao-internal-token": token },
       body: JSON.stringify({ request_id: input.requestId }) },
@@ -639,7 +640,7 @@ export async function invalidateSpaceKnowledgeCaches(input: {
   knowledgeWorker: Fetcher;
 }): Promise<{ cleanupPending: boolean; status: "not_started" | "pending" | "complete" }> {
   const token = await mintInternalToken(input.platformSecret, input.tenantId);
-  const response = await input.knowledgeWorker.fetch(await signInternalRequest(new Request(
+  const response = await traced(input.knowledgeWorker).fetch(await signInternalRequest(new Request(
     `http://knowledge-worker/internal/semantic-cache?spaceId=${encodeURIComponent(input.spaceId)}&requestId=${encodeURIComponent(input.requestId)}`,
     { method: "DELETE", headers: { "x-naelao-tenant-id": input.tenantId, "x-naelao-internal-token": token } },
   ), input.platformSecret));

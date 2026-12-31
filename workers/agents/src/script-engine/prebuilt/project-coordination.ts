@@ -39,6 +39,7 @@ import {
   isAllowedModel,
   suggestModels,
 } from "@naelao/billing-core";
+import { traced } from "@naelao/tracing";
 
 /** The general Space Assistant agent id — provisioned in every space, so it is a valid target in
  *  every project even one with no explicit agent_definitions rows. Kept in sync with
@@ -170,7 +171,7 @@ function validateModel(model: string | undefined): Record<string, unknown> | nul
 async function spacesCall(ctx: PrebuiltOpContext, method: string, path: string, body?: Record<string, unknown>): Promise<unknown> {
   if (!ctx.env.spacesWorker) throw new Error("project-coordination unavailable: spaces worker binding not configured");
   const token = await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId);
-  const resp = await ctx.env.spacesWorker.fetch(
+  const resp = await traced(ctx.env.spacesWorker).fetch(
     await signInternalRequest(new Request(`http://spaces-worker${path}`, {
       method,
       headers: {
@@ -204,7 +205,7 @@ async function repositoryCall(ctx: PrebuiltOpContext, operation: string, method:
   if (!ctx.env.artifactWorker || !ctx.env.projectId) throw new Error("project repository unavailable");
   const token = await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId);
   const query = method === "GET" ? `?${new URLSearchParams(Object.entries(payload).map(([key, value]): [string, string] => [key, String(value)]))}` : "";
-  const response = await ctx.env.artifactWorker.fetch(await signInternalRequest(new Request(
+  const response = await traced(ctx.env.artifactWorker).fetch(await signInternalRequest(new Request(
     `http://artifact-worker/spaces/${encodeURIComponent(ctx.env.spaceId)}/projects/${encodeURIComponent(ctx.env.projectId)}/repository/${operation}${query}`,
     { method, headers: { "content-type": "application/json", "x-naelao-tenant-id": ctx.env.tenantId, "x-naelao-internal-token": token }, ...(method === "POST" ? { body: JSON.stringify(payload) } : {}) },
   ), ctx.env.platformSecret ?? ""));

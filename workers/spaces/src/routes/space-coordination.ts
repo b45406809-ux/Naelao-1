@@ -4,6 +4,7 @@ import { getDOName } from "@naelao/crypto";
 import { readBoundedRequestText, verifyInternalRequest } from "@naelao/http";
 import { SPACE_COORDINATION_DISCLOSURE_V1, spaceCoordinationDisclosureV2, validateSpaceCoordinationDraft, validateSpaceCoordinationDraftV2, validateSpaceCoordinationSingletonKeys } from "@naelao/agent-sdk";
 import { resolveEndUserSpaceRole } from "../space-auth.js";
+import { traced } from "@naelao/tracing";
 
 const basePath = "/spaces/:spaceId/coordination-registry";
 const v2Path = `${basePath}/v2`;
@@ -29,7 +30,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
     const after = c.req.query("after");
     if (after !== undefined && (!after || after.length > 256)) return c.json({ error_code: "invalid_cursor" }, 400);
     const params = new URLSearchParams({ tenant_id: auth.tenantId, space_id: auth.spaceId, limit: "50", ...(after ? { after } : {}) });
-    return noStore(await auth.stub.fetch(new Request(`http://space/space-coordination-registry?${params}`)));
+    return noStore(await traced(auth.stub).fetch(new Request(`http://space/space-coordination-registry?${params}`)));
   });
 
   app.get(v2Path, async c => {
@@ -38,14 +39,14 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
     const after = c.req.query("after");
     if (after !== undefined && (!after || after.length > 256)) return c.json({ error_code: "invalid_cursor" }, 400);
     const params = new URLSearchParams({ tenant_id: auth.tenantId, space_id: auth.spaceId, limit: "50", schema_version: "2", viewer_role: auth.role, ...(after ? { after } : {}) });
-    return noStore(await auth.stub.fetch(new Request(`http://space/space-coordination-registry?${params}`)));
+    return noStore(await traced(auth.stub).fetch(new Request(`http://space/space-coordination-registry?${params}`)));
   });
 
   app.get(policyPath, async c => {
     const auth = await authorize(c, true);
     if (auth instanceof Response) return auth;
     const params = new URLSearchParams({ tenant_id: auth.tenantId, space_id: auth.spaceId });
-    return noStore(await auth.stub.fetch(new Request(`http://space/space-coordination-policy?${params}`)));
+    return noStore(await traced(auth.stub).fetch(new Request(`http://space/space-coordination-policy?${params}`)));
   });
 
   app.get(`${policyPath}/history`, async c => {
@@ -55,14 +56,14 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
     if (after !== undefined && (!/^(0|[1-9][0-9]*)$/.test(after) || !Number.isSafeInteger(Number(after))))
       return c.json({ error_code: "invalid_cursor" }, 400);
     const params = new URLSearchParams({ tenant_id: auth.tenantId, space_id: auth.spaceId, limit: "50", ...(after ? { after } : {}) });
-    return noStore(await auth.stub.fetch(new Request(`http://space/space-coordination-policy/history?${params}`)));
+    return noStore(await traced(auth.stub).fetch(new Request(`http://space/space-coordination-policy/history?${params}`)));
   });
 
   app.get(singletonPath, async c => {
     const auth = await authorize(c, true);
     if (auth instanceof Response) return auth;
     const params = new URLSearchParams({ tenant_id: auth.tenantId, space_id: auth.spaceId });
-    return noStore(await auth.stub.fetch(new Request(`http://space/space-coordination-singletons?${params}`)));
+    return noStore(await traced(auth.stub).fetch(new Request(`http://space/space-coordination-singletons?${params}`)));
   });
 
   app.get(`${singletonPath}/history`, async c => {
@@ -72,7 +73,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
     if (after !== undefined && (!/^(0|[1-9][0-9]*)$/.test(after) || !Number.isSafeInteger(Number(after))))
       return c.json({ error_code: "invalid_cursor" }, 400);
     const params = new URLSearchParams({ tenant_id: auth.tenantId, space_id: auth.spaceId, limit: "50", ...(after ? { after } : {}) });
-    return noStore(await auth.stub.fetch(new Request(`http://space/space-coordination-singletons/history?${params}`)));
+    return noStore(await traced(auth.stub).fetch(new Request(`http://space/space-coordination-singletons/history?${params}`)));
   });
 
   app.put(singletonPath, async c => {
@@ -85,7 +86,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
     if (!input || Object.keys(input).some(key => !["singleton_capability_keys", "expected_revision", "confirm"].includes(key))
       || !parsed.ok || !Number.isSafeInteger(input.expected_revision) || Number(input.expected_revision) < 0 || input.confirm !== true)
       return c.json({ error_code: "coordination_singleton_policy_invalid" }, 400);
-    const response = await auth.stub.fetch(new Request(`http://space/space-coordination-singletons?${new URLSearchParams({ tenant_id: auth.tenantId, space_id: auth.spaceId })}`, {
+    const response = await traced(auth.stub).fetch(new Request(`http://space/space-coordination-singletons?${new URLSearchParams({ tenant_id: auth.tenantId, space_id: auth.spaceId })}`, {
       method: "PUT", headers: { "content-type": "application/json" },
       body: JSON.stringify({ singleton_capability_keys: parsed.value, expected_revision: input.expected_revision,
         actor_id: auth.userId, actor_role: auth.role, confirmed: true }),
@@ -100,7 +101,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
     if (after !== undefined && (!after || after.length > 256)) return c.json({ error_code: "invalid_cursor" }, 400);
     const params = new URLSearchParams({ tenant_id: auth.tenantId, space_id: auth.spaceId, viewer_id: auth.userId,
       viewer_role: auth.role, limit: "50", ...(after ? { after } : {}) });
-    return noStore(await auth.stub.fetch(new Request(`http://space/space-coordination-use-requests?${params}`)));
+    return noStore(await traced(auth.stub).fetch(new Request(`http://space/space-coordination-use-requests?${params}`)));
   });
 
   app.post(`${v2Path}/:entryId/requests`, async c => {
@@ -113,7 +114,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
     const input = raw as Record<string, unknown> | null;
     if (!input || Object.keys(input).some(key => key !== "confirm_identity_sharing") || input.confirm_identity_sharing !== true)
       return c.json({ error_code: "coordination_identity_sharing_confirmation_required" }, 400);
-    const response = await auth.stub.fetch(new Request("http://space/space-coordination-use-requests", {
+    const response = await traced(auth.stub).fetch(new Request("http://space/space-coordination-use-requests", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ tenant_id: auth.tenantId, space_id: auth.spaceId, entry_id: entryId, request_id: crypto.randomUUID(),
         requester_id: auth.userId, requester_role: auth.role, confirm_identity_sharing: true }),
@@ -133,7 +134,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
       || !Number.isSafeInteger(input.expected_revision) || Number(input.expected_revision) < 1
       || (input.resolution !== "contacted" && input.resolution !== "unavailable"))
       return c.json({ error_code: "coordination_request_invalid" }, 400);
-    const response = await auth.stub.fetch(new Request(`http://space/space-coordination-use-requests/${encodeURIComponent(requestId)}`, {
+    const response = await traced(auth.stub).fetch(new Request(`http://space/space-coordination-use-requests/${encodeURIComponent(requestId)}`, {
       method: "PATCH", headers: { "content-type": "application/json" },
       body: JSON.stringify({ tenant_id: auth.tenantId, space_id: auth.spaceId, actor_id: auth.userId, actor_role: auth.role,
         expected_revision: input.expected_revision, resolution: input.resolution }),
@@ -148,7 +149,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
     if (after !== undefined && (!after || after.length > 256)) return c.json({ error_code: "invalid_cursor" }, 400);
     const params = new URLSearchParams({ tenant_id: auth.tenantId, space_id: auth.spaceId, viewer_id: auth.userId,
       viewer_role: auth.role, limit: "50", ...(after ? { after } : {}) });
-    return noStore(await auth.stub.fetch(new Request(`http://space/space-coordination-proposals?${params}`)));
+    return noStore(await traced(auth.stub).fetch(new Request(`http://space/space-coordination-proposals?${params}`)));
   });
 
   app.get("/spaces/:spaceId/projects/:projectId/coordination-proposals", async c => {
@@ -160,7 +161,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
     if (after !== undefined && (!after || after.length > 256)) return c.json({ error_code: "invalid_cursor" }, 400);
     const params = new URLSearchParams({ tenant_id: auth.tenantId, space_id: auth.spaceId, project_id: projectId,
       viewer_id: auth.userId, viewer_role: auth.role, limit: "50", ...(after ? { after } : {}) });
-    return noStore(await auth.stub.fetch(new Request(`http://space/space-coordination-proposals?${params}`)));
+    return noStore(await traced(auth.stub).fetch(new Request(`http://space/space-coordination-proposals?${params}`)));
   });
 
   app.post("/spaces/:spaceId/projects/:projectId/coordination-proposals", async c => {
@@ -181,7 +182,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
     if (!parsed.ok) return c.json({ error_code: parsed.error }, 400);
     if (isExpired(parsed.value.expires_at)) return c.json({ error_code: "coordination_expiry_must_be_future" }, 400);
     const requesterRole = auth.role === "owner" || auth.role === "admin" ? auth.role : "project_manager";
-    const response = await auth.stub.fetch(new Request("http://space/space-coordination-proposals", {
+    const response = await traced(auth.stub).fetch(new Request("http://space/space-coordination-proposals", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ tenant_id: auth.tenantId, space_id: auth.spaceId, proposal_id: input.request_id, project_id: projectId,
         requester_id: auth.userId, requester_role: requesterRole, confirm_disclosure: true, draft: parsed.value }),
@@ -201,7 +202,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
     if (!input || Object.keys(input).some(key => key !== "expected_revision")
       || !Number.isSafeInteger(input.expected_revision) || Number(input.expected_revision) < 1)
       return c.json({ error_code: "coordination_proposal_invalid" }, 400);
-    const response = await auth.stub.fetch(new Request(`http://space/space-coordination-proposals/${encodeURIComponent(proposalId)}`, {
+    const response = await traced(auth.stub).fetch(new Request(`http://space/space-coordination-proposals/${encodeURIComponent(proposalId)}`, {
       method: "DELETE", headers: { "content-type": "application/json" },
       body: JSON.stringify({ tenant_id: auth.tenantId, space_id: auth.spaceId, project_id: projectId,
         requester_id: auth.userId, expected_revision: input.expected_revision }),
@@ -236,7 +237,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
     } else if (input.draft !== undefined || input.confirm_disclosure !== undefined) {
       return c.json({ error_code: "coordination_proposal_invalid" }, 400);
     }
-    const response = await auth.stub.fetch(new Request(`http://space/space-coordination-proposals/${encodeURIComponent(proposalId)}`, {
+    const response = await traced(auth.stub).fetch(new Request(`http://space/space-coordination-proposals/${encodeURIComponent(proposalId)}`, {
       method: "PATCH", headers: { "content-type": "application/json" },
       body: JSON.stringify({ tenant_id: auth.tenantId, space_id: auth.spaceId, actor_id: auth.userId, actor_role: auth.role,
         expected_revision: input.expected_revision, action: input.action, ...(input.action === "approve" ? { confirm_disclosure: true, draft } : {}) }),
@@ -258,7 +259,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
       || Number(input.expected_revision) < 0 || input.confirm !== true) {
       return c.json({ error_code: "coordination_policy_invalid" }, 400);
     }
-    const response = await auth.stub.fetch(new Request(`http://space/space-coordination-policy?${new URLSearchParams({ tenant_id: auth.tenantId, space_id: auth.spaceId })}`, {
+    const response = await traced(auth.stub).fetch(new Request(`http://space/space-coordination-policy?${new URLSearchParams({ tenant_id: auth.tenantId, space_id: auth.spaceId })}`, {
       method: "PUT", headers: { "content-type": "application/json" },
       body: JSON.stringify({ member_facts_enabled: input.member_facts_enabled, expected_revision: input.expected_revision,
         actor_id: auth.userId, actor_role: auth.role, confirmed: true }),
@@ -301,7 +302,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
     if (!parsed.ok) return c.json({ error_code: parsed.error }, 400);
     if (input?.confirm_disclosure !== true) return c.json({ error_code: "coordination_disclosure_confirmation_required", disclosure: SPACE_COORDINATION_DISCLOSURE_V1 }, 400);
     const entryId = crypto.randomUUID();
-    const response = await auth.stub.fetch(new Request("http://space/space-coordination-registry", {
+    const response = await traced(auth.stub).fetch(new Request("http://space/space-coordination-registry", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ tenant_id: auth.tenantId, space_id: auth.spaceId, entry_id: entryId, actor_id: auth.userId,
         approved_role: auth.role, confirmed: true, draft: parsed.value }),
@@ -327,7 +328,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
     const disclosure = spaceCoordinationDisclosureV2(parsed.value.audience);
     if (input.confirm_disclosure !== true) return c.json({ error_code: "coordination_disclosure_confirmation_required", disclosure }, 400);
     const entryId = crypto.randomUUID();
-    const response = await auth.stub.fetch(new Request("http://space/space-coordination-registry", {
+    const response = await traced(auth.stub).fetch(new Request("http://space/space-coordination-registry", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ tenant_id: auth.tenantId, space_id: auth.spaceId, entry_id: entryId, schema_version: 2, actor_id: auth.userId,
         approved_role: auth.role, confirmed: true, draft: parsed.value }),
@@ -344,7 +345,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
     if (raw instanceof Response) return raw;
     const expectedVersion = (raw as Record<string, unknown>)?.expected_version;
     if (!Number.isInteger(expectedVersion) || (expectedVersion as number) < 1) return c.json({ error_code: "invalid_expected_version" }, 400);
-    const response = await auth.stub.fetch(new Request(`http://space/space-coordination-registry/${encodeURIComponent(entryId)}`, {
+    const response = await traced(auth.stub).fetch(new Request(`http://space/space-coordination-registry/${encodeURIComponent(entryId)}`, {
       method: "DELETE", headers: { "content-type": "application/json" },
       body: JSON.stringify({ tenant_id: auth.tenantId, space_id: auth.spaceId, actor_id: auth.userId, approved_role: auth.role, expected_version: expectedVersion }),
     }));
@@ -363,7 +364,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
       return c.json({ error_code: "invalid_coordination_draft" }, 400);
     const expectedVersion = input?.expected_version;
     if (!Number.isInteger(expectedVersion) || (expectedVersion as number) < 1) return c.json({ error_code: "invalid_expected_version" }, 400);
-    const response = await auth.stub.fetch(new Request(`http://space/space-coordination-registry/${encodeURIComponent(entryId)}`, {
+    const response = await traced(auth.stub).fetch(new Request(`http://space/space-coordination-registry/${encodeURIComponent(entryId)}`, {
       method: "DELETE", headers: { "content-type": "application/json" },
       body: JSON.stringify({ tenant_id: auth.tenantId, space_id: auth.spaceId, actor_id: auth.userId, approved_role: auth.role, schema_version: 2, expected_version: expectedVersion }),
     }));
@@ -390,7 +391,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
     if (isExpired(parsed.value.expires_at)) return c.json({ error_code: "coordination_expiry_must_be_future" }, 400);
     const disclosure = spaceCoordinationDisclosureV2(parsed.value.audience);
     if (input.confirm_disclosure !== true) return c.json({ error_code: "coordination_disclosure_confirmation_required", disclosure }, 400);
-    const response = await auth.stub.fetch(new Request(`http://space/space-coordination-registry/${encodeURIComponent(entryId)}`, {
+    const response = await traced(auth.stub).fetch(new Request(`http://space/space-coordination-registry/${encodeURIComponent(entryId)}`, {
       method: "PATCH", headers: { "content-type": "application/json" },
       body: JSON.stringify({ tenant_id: auth.tenantId, space_id: auth.spaceId, actor_id: auth.userId, approved_role: auth.role,
         schema_version: 2, expected_version: input.expected_version, confirmed: true, draft: parsed.value }),
@@ -408,7 +409,7 @@ export function registerSpaceCoordinationRoutes(app: Hono<{ Bindings: Env }>) {
     const after = c.req.query("after");
     if (after !== undefined && (!after || after.length > 256)) return c.json({ error_code: "invalid_cursor" }, 400);
     const params = new URLSearchParams({ tenant_id: auth.tenantId, space_id: auth.spaceId, limit: "50", ...(after ? { after } : {}) });
-    return noStore(await auth.stub.fetch(new Request(`http://space/space-coordination-registry/${encodeURIComponent(entryId)}/history?${params}`)));
+    return noStore(await traced(auth.stub).fetch(new Request(`http://space/space-coordination-registry/${encodeURIComponent(entryId)}/history?${params}`)));
   });
 }
 

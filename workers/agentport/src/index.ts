@@ -5,6 +5,7 @@ import { agentPortRoutes } from "./core/routes.js";
 import { deleteNaelaoEmailMailbox } from "./naelao-email.js";
 import { deliverEventNotifications } from "./notifications.js";
 import { buildLinkedOrgStatements, orgLinkEnabled } from "./org-link.js";
+import { entryTrace, runWithTrace } from "../../../packages/tracing/src/index.js";
 
 interface Env {
   PLATFORM_DB: D1Database;
@@ -21,6 +22,7 @@ interface DeveloperTokenClaims { sub: string; tid: string; email: string; role: 
 interface AuthContext { key?: ApiKeyRow; tenantId: string; ownerId: string; ownerType: string; scopes: string[]; userClaims?: DeveloperTokenClaims; developerId?: string; }
 const app = new Hono<{ Bindings: Env; Variables: { auth: AuthContext } }>();
 app.use("*", requestId);
+app.use("*", (c, next) => runWithTrace(entryTrace(c.req.raw), next));
 app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 const now = () => new Date().toISOString();
@@ -631,6 +633,6 @@ app.get("/mcp", c => c.json({ error_code: "method_not_allowed", message: "MCP St
 
 app.notFound(c => c.json({ error_code: "not_found" }, 404));
 const handler = Object.assign(app, {
-  scheduled: (_controller: ScheduledController, env: Env, ctx: ExecutionContext) => ctx.waitUntil(deliverEventNotifications(env)),
+  scheduled: (_controller: ScheduledController, env: Env, ctx: ExecutionContext) => runWithTrace(entryTrace(undefined), () => ctx.waitUntil(deliverEventNotifications(env))),
 });
 export default handler;

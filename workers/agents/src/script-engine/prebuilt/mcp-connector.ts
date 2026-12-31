@@ -26,6 +26,7 @@ import { getConnector } from "../../connectors/catalogue.js";
 import { botAppDecision, botAppRefusal, connectorActionKind, isAppOfferedToBot } from "../../connectors/bot-app-grants.js";
 import { mintInternalToken, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { rankToolsByMeaning, type ListedTool } from "../tool-ranking.js";
+import { traced } from "@naelao/tracing";
 
 interface HubServer {
   id: string;
@@ -86,7 +87,7 @@ async function reportBlockedAction(ctx: PrebuiltOpContext, refusal: Error, appKe
   const spaces = ctx.env.spacesWorker;
   if (!spaces || !ctx.env.tenantId || !ctx.env.spaceId) return refusal;
   try {
-    await spaces.fetch(await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/agent-activity`, {
+    await traced(spaces).fetch(await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/agent-activity`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -112,7 +113,7 @@ export async function hubFetch(
   connectorRef?: string,
   extraHeaders?: Record<string, string>
 ): Promise<unknown> {
-  const resp = await hub(ctx).fetch(
+  const resp = await traced(hub(ctx)).fetch(
     await upgradeInternalRequest(new Request(`http://mcp-hub/v1/spaces/${ctx.env.spaceId}${path}`, {
       method: init.method,
       headers: { ...(await hubHeaders(ctx, connectorRef)), ...extraHeaders },

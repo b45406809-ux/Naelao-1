@@ -17,6 +17,8 @@ function harness(options: { projectAccess?: "allow" | "deny" } = {}) {
     `CREATE TABLE product_end_users (product_space_id TEXT, end_user_id TEXT, erasure_started_at TEXT, deleted_at TEXT)`,
     `CREATE TABLE scheduled_jobs (id TEXT PRIMARY KEY, space_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
        project_id TEXT NOT NULL, created_by_user_id TEXT)`,
+    `CREATE TABLE audit_log (id TEXT PRIMARY KEY, tenant_id TEXT, event_type TEXT, actor_id TEXT, actor_role TEXT, resource_type TEXT,
+       resource_id TEXT, action TEXT, metadata_json TEXT, event_data TEXT, ip TEXT, user_agent TEXT, created_at TEXT)`,
   ]);
   db.db.exec(`INSERT INTO spaces (id, tenant_id, name) VALUES ('space-1', 'tenant-1', 'Team')`);
   db.db.exec(`INSERT INTO space_members (id, space_id, tenant_id, end_user_id, role) VALUES
@@ -46,7 +48,7 @@ function harness(options: { projectAccess?: "allow" | "deny" } = {}) {
       return Response.json({ job_id: "job-1", run_id: "scheduled-job:job-1:-5", status: "queued", replayed: false }, { status: 202 });
     } },
   };
-  return { env, forwarded, automationAccess };
+  return { env, forwarded, automationAccess, db };
 }
 
 async function run(env: unknown, userId: string, body: Record<string, unknown>) {
@@ -67,6 +69,9 @@ describe("POST /spaces/:spaceId/scheduled-job-manual-runs", () => {
     expect(response.status).toBe(202);
     expect(h.forwarded).toEqual([{ space_id: "space-1", job_id: "job-legacy", client_request_id: "click-0001", requested_by: user }]);
     expect(h.automationAccess).toEqual(["manage"]);
+    // D19.8.8: a hand-started run records who started it.
+    expect(h.db.db.prepare("SELECT actor_id, resource_id, action FROM audit_log").all())
+      .toEqual([{ actor_id: user, resource_id: "job-legacy", action: "manual_run" }]);
   });
 
   it("lets the job's creator start it with read access to its Project", async () => {

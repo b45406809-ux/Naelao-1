@@ -1,10 +1,11 @@
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import type { PrebuiltOpContext, PrebuiltScript } from "./index.js";
 import { rankSharedCards, rerankSharedCards, type SharedProjectCard } from "../../communications/blackboard-domain.js";
+import { traced } from "@naelao/tracing";
 
 async function call(ctx: PrebuiltOpContext, method: string, path: string, body?: Record<string, unknown>) {
   if (!ctx.env.spacesWorker || !ctx.env.platformSecret || !ctx.env.userId) throw new Error("blackboard_user_context_required");
-  const response = await ctx.env.spacesWorker.fetch(await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/blackboard/${path}`, {
+  const response = await traced(ctx.env.spacesWorker).fetch(await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/blackboard/${path}`, {
     method, headers: { "content-type": "application/json", "x-naelao-tenant-id": ctx.env.tenantId, "x-naelao-user-id": ctx.env.userId,
       "x-naelao-role": "product_end_user", "x-naelao-internal-token": await mintInternalToken(ctx.env.platformSecret, ctx.env.tenantId) },
     ...(body ? { body: JSON.stringify(body) } : {}),

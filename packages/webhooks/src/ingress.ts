@@ -1,4 +1,5 @@
 import { type ReplayLakeEnv, archiveWebhookEvent } from "./replay-lake.js";
+import { withTraceId } from "./trace.js";
 
 export type WebhookProvider = "stripe" | "github" | "shopify";
 
@@ -235,7 +236,7 @@ export async function handleWebhookIngress(
     receivedAt: new Date().toISOString(),
   };
   await archiveWebhookEvent(env, message);
-  if (env.WEBHOOK_INGRESS_QUEUE) await env.WEBHOOK_INGRESS_QUEUE.send(message);
+  if (env.WEBHOOK_INGRESS_QUEUE) await env.WEBHOOK_INGRESS_QUEUE.send(withTraceId(message));
   else await env.dispatchWebhook?.(message);
   return Response.json(
     { accepted: true, eventId: input.eventId },

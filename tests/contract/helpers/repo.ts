@@ -5,7 +5,9 @@ import { fileURLToPath } from "node:url";
 export const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
 export function read(rel: string): string {
-  return readFileSync(join(ROOT, rel), "utf8");
+  // The trace wrapper around a queue binding (D19.8.4) does not change what is sent; the contract
+  // tests anchor on the binding itself.
+  return readFileSync(join(ROOT, rel), "utf8").replace(/\btracedQueue\(([\w.]+[!?]?)\)/g, "$1");
 }
 
 /** Recursively list non-test .ts/.tsx files under a repo-relative directory. */

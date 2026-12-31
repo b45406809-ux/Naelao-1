@@ -9,6 +9,7 @@ import {
 import { storeBody, readBody } from "./core.js";
 import { coordinationHash } from "./approval-decisions.js";
 import { getDOName } from "@naelao/crypto";
+import { traced } from "@naelao/tracing";
 export const DELIVERY_CHANNELS = [
   "voice",
   "web_push",
@@ -227,7 +228,7 @@ export async function deliverAssistantEvent(
     project_id?: string | null;
   }> = [];
   if (policy.channels.some((c) => c === "whatsapp" || c === "telegram")) {
-    const response = await env.SPACES_WORKER.fetch(
+    const response = await traced(env.SPACES_WORKER).fetch(
       await upgradeInternalRequest(new Request(
         `http://spaces/internal/spaces/${scope.spaceId}/executive/contacts`,
         { headers }
@@ -258,9 +259,9 @@ export async function deliverAssistantEvent(
         .first<{ agent_name: string }>();
       if (!live) continue;
       try {
-        const result = await env.OWNER_VOICE_AGENT.get(
+        const result = await traced(env.OWNER_VOICE_AGENT.get(
           env.OWNER_VOICE_AGENT.idFromName(live.agent_name)
-        ).fetch(
+        )).fetch(
           await upgradeInternalRequest(new Request("http://voice/internal/voice-notification", {
             method: "POST",
             headers,
@@ -349,7 +350,7 @@ export async function deliverAssistantEvent(
     if ((channel === "telegram" || channel === "whatsapp") && env.NAELAO_AGENT_DO && !source?.startsWith(`channel-${channel}-`)) {
       try {
         const name = await getDOName("agent", `${scope.spaceId}:naelao-agent`, scope.tenantId, env.PLATFORM_SECRET);
-        const handed = await env.NAELAO_AGENT_DO.get(env.NAELAO_AGENT_DO.idFromName(name)).fetch(
+        const handed = await traced(env.NAELAO_AGENT_DO.get(env.NAELAO_AGENT_DO.idFromName(name))).fetch(
           await upgradeInternalRequest(new Request("http://agent-do/channels/handoff", {
             method: "POST",
             headers,
@@ -364,7 +365,7 @@ export async function deliverAssistantEvent(
     }
     if (!env.NOTIFICATIONS_WORKER) continue;
     try {
-      const response = await env.NOTIFICATIONS_WORKER.fetch(
+      const response = await traced(env.NOTIFICATIONS_WORKER).fetch(
         await upgradeInternalRequest(new Request("http://notifications/internal/notify", {
           method: "POST",
           headers,

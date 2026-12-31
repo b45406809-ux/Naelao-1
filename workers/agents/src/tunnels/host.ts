@@ -4,6 +4,7 @@ import { assertMachineIdentity } from "@naelao/agent-sdk";
 import type { NamedMachine } from "@naelao/agent-sdk";
 import { mintInternalToken, upgradeInternalRequest } from "@naelao/http";
 import type { LocalTunnelGateway } from "../script-engine/types.js";
+import { traced } from "@naelao/tracing";
 export async function namedTunnelStub(env: { PLATFORM_SECRET: string; LOCAL_TUNNEL?: DurableObjectNamespace<LocalTunnelDO> | undefined }, identity: { tenantId: string; spaceId: string; machineId: string }): Promise<DurableObjectStub<LocalTunnelDO>> {
   assertMachineIdentity(identity);
   if (!env.LOCAL_TUNNEL) throw new Error("tunnel_mesh_unavailable");
@@ -22,7 +23,7 @@ export function createNamedTunnelGateway(
   }
   async function list(): Promise<NamedMachine[]> {
     if (!scope.actorId || !await (scope.authorizeDiscovery ?? scope.authorize)()) throw new Error("tunnel_actor_grant_required");
-    const response = await env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/tunnels", { headers: await headers() }), env.PLATFORM_SECRET));
+    const response = await traced(env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/tunnels", { headers: await headers() }), env.PLATFORM_SECRET));
     if (!response.ok) throw new Error("tunnel_registry_access_denied");
     const body = await response.json<{ machines: NamedMachine[] }>();
     return body.machines.filter(machine => machine.tenantId === scope.tenantId && machine.spaceId === scope.spaceId && machine.status === "active");
@@ -30,7 +31,7 @@ export function createNamedTunnelGateway(
   async function lookup(machineId: string): Promise<NamedMachine> {
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(machineId) || !scope.actorId || !await scope.authorize())
       throw new Error("tunnel_actor_grant_required");
-    const response = await env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(scope.spaceId)}/tunnel-authority`, {
+    const response = await traced(env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request(`http://spaces-worker/spaces/${encodeURIComponent(scope.spaceId)}/tunnel-authority`, {
       method: "POST", headers: await headers(),
       body: JSON.stringify({ action: "lookup", tenantId: scope.tenantId, spaceId: scope.spaceId, actorId: scope.actorId, machineId }),
     }), env.PLATFORM_SECRET));
@@ -65,7 +66,7 @@ export function createNamedTunnelGateway(
     const { machine, stub } = path === "/exec" && isMachineId(machineName)
       ? { machine: { machineId: machineName }, stub: await namedTunnelStub(env, { tenantId: scope.tenantId, spaceId: scope.spaceId, machineId: machineName }) }
       : await selected(machineName);
-    const response = await stub.fetch(await upgradeInternalRequest(new Request("https://tunnel" + path, { method: "POST", headers: await headers(),
+    const response = await traced(stub).fetch(await upgradeInternalRequest(new Request("https://tunnel" + path, { method: "POST", headers: await headers(),
       body: JSON.stringify({ op, params, ...(more.page !== undefined ? { page: more.page } : {}), invocation: { actorId: scope.actorId, projectId: scope.projectId, runId, requestId,
         // A minute short of the hub's 30, so clock drift between workers cannot push a job over it.
         deadline: Date.now() + (more.jobMinutes !== undefined ? Math.min(29, Math.max(1, more.jobMinutes)) * 60000 : 60000),
@@ -82,7 +83,7 @@ export function createNamedTunnelGateway(
     exec: ({ machine, op, params, requestId, jobMinutes }) => call(machine, "/exec", op, params, requestId, undefined, { jobMinutes }),
     status: async machineName => {
       const { stub } = await selected(machineName);
-      const response = await stub.fetch(await upgradeInternalRequest(new Request("https://tunnel/status", { headers: await headers() }), env.PLATFORM_SECRET));
+      const response = await traced(stub).fetch(await upgradeInternalRequest(new Request("https://tunnel/status", { headers: await headers() }), env.PLATFORM_SECRET));
       if (!response.ok) throw new Error("tunnel_status_unavailable");
       return response.json<{ connected: boolean }>();
     },

@@ -10,12 +10,14 @@ import {
   storeBody,
   type CommunicationIdentity,
   type CommunicationScope,
+  REPLY_TOKEN_LENGTH,
 } from "./core.js";
 import { dispatchCommunicationCommand } from "./routes.js";
 // D12b.8.1-3: pure modules built by lane L in workers/email/src (no worker-specific imports).
 import { botReplyAllowed, classifyAutoReply, looksLikeMachineLoop } from "../../../email/src/loop-guard.js";
 import { CLOUDFLARE_AUTHSERV_ID, parseAuthenticationResults, senderVerified } from "../../../email/src/auth-results.js";
 import { stripQuotedText } from "../../../email/src/quote-strip.js";
+import { tracedQueue } from "@naelao/tracing";
 /** Returns false without consuming the stream when the address belongs to the legacy reply path. */
 /** Whether Naelao ever issued this address: a bot's, an alias, an older agent address or a reply address. Any
  *  status counts, so a disabled bot's or an expired reply's mail is never passed on to the domain's owner. */
@@ -236,8 +238,15 @@ export async function receiveAssistantEmail(
     auth_verdicts: authVerdicts,
   });
   const replyThread = /\+thread-([A-Za-z0-9._:-]{1,160})$/.exec(local)?.[1];
+  const replyToken = /\+t-(\d{13}-[0-9a-f]{8})$/.exec(local)?.[1];
   const references = (message.headers.get("in-reply-to") ?? "").slice(0, 998);
-  const prior = replyThread
+  const prior = replyToken
+    ? await env.PLATFORM_DB.prepare(
+        "SELECT COALESCE(thread_id,id) AS thread FROM assistant_communication_messages WHERE identity_id=? AND substr(id,1,?)=? AND direction='outbound'"
+      )
+        .bind(identity.id, REPLY_TOKEN_LENGTH, replyToken)
+        .first<{ thread: string }>()
+    : replyThread
     ? await env.PLATFORM_DB.prepare(
         "SELECT COALESCE(thread_id,id) AS thread FROM assistant_communication_messages WHERE identity_id=? AND id=?"
       )
@@ -319,7 +328,7 @@ export async function receiveAssistantEmail(
   // Approved owner commands already start their own run. Ordinary inbound email uses the same
   // durable wake queue as messaging channels and is scoped to the Space or project assistant.
   if (!commandDispatched && mayWake && env.CHANNEL_SESSIONS) {
-    await env.CHANNEL_SESSIONS.send({
+    await tracedQueue(env.CHANNEL_SESSIONS).send({
       type: "inbound_channel",
       channel_type: "email",
       space_id: identity.space_id,

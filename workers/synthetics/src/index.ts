@@ -1,9 +1,14 @@
 // G-BE04: Synthetic Monitoring Worker — CF Cron triggered health checks
+import { traced, traceHandlers } from "../../../packages/tracing/src/index.js";
 interface Env {
   ENVIRONMENT: string;
   PLATFORM_SECRET: string;
   PLATFORM_DB: D1Database;
   PLATFORM_API_URL: string;
+  /** Shell origin to probe; the shell check is skipped where it is not set. */
+  SHELL_URL?: string;
+  /** Service binding to the router: a same-account public fetch can fail with error 1042. */
+  ROUTER?: Fetcher;
   ANALYTICS?: AnalyticsEngineDataset;
 }
 
@@ -24,11 +29,14 @@ export async function runCheck(url: string, name: string): Promise<SyntheticResu
 /** Execute the check batch and persist each result. Kept injectable so local tests can
  * exercise timeout/failure handling, persistence, and alerts without live services. */
 export async function runSyntheticCycle(
-  env: Pick<Env, "PLATFORM_DB" | "PLATFORM_API_URL" | "ANALYTICS">,
+  env: Pick<Env, "PLATFORM_DB" | "PLATFORM_API_URL" | "SHELL_URL" | "ROUTER" | "ANALYTICS">,
   fetcher: typeof fetch = fetch,
 ): Promise<SyntheticResult[]> {
-  const checks = buildSyntheticChecks(env.PLATFORM_API_URL);
-  const results = await Promise.all(checks.map(({ name, url }) => runCheckWithFetch(url, name, fetcher)));
+  const checks = buildSyntheticChecks(env.PLATFORM_API_URL, env.SHELL_URL);
+  const router = env.ROUTER;
+  const viaRouter: typeof fetch = router ? (input, init) => traced(router).fetch(input, init) : fetcher;
+  const results = await Promise.all(checks.map(({ name, url }) =>
+    runCheckWithFetch(url, name, name === "shell_page" ? fetcher : viaRouter)));
   await env.PLATFORM_DB.prepare(
     "DELETE FROM synthetic_results WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')"
   ).run().catch(() => undefined);
@@ -92,15 +100,16 @@ async function runCheckWithFetch(url: string, name: string, fetcher: typeof fetc
   }
 }
 
-export function buildSyntheticChecks(apiBase: string): Array<{ name: string; url: string }> {
+export function buildSyntheticChecks(apiBase: string, shellBase?: string): Array<{ name: string; url: string }> {
   const base = apiBase.replace(/\/+$/, "");
   return [
     { name: "router_health", url: `${base}/health` },
     { name: "platform_dependencies", url: `${base}/health/dependencies` },
+    ...(shellBase ? [{ name: "shell_page", url: `${shellBase.replace(/\/+$/, "")}/login` }] : []),
   ];
 }
 
-export default {
+export default traceHandlers({
   async fetch(_request: Request, env: Env): Promise<Response> {
     if (!env.PLATFORM_SECRET) throw new Error("Missing required secret: PLATFORM_SECRET");
     return new Response(JSON.stringify({ ok: true, service: "synthetics" }), {
@@ -112,4 +121,4 @@ export default {
     if (!env.PLATFORM_SECRET) throw new Error("Missing required secret: PLATFORM_SECRET");
     ctx.waitUntil(runSyntheticCycle(env));
   },
-} satisfies ExportedHandler<Env>;
+}) satisfies ExportedHandler<Env>;

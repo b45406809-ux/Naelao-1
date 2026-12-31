@@ -15,7 +15,7 @@ import {
   type NotificationPreferencesRow,
   VERIFIED_MEMBER_EMAIL_SQL,
 } from "@naelao/types";
-import { traceparentFor, withTrace } from "@naelao/tracing";
+import { traced } from "@naelao/tracing";
 
 export interface DigestNotification {
   id: string;
@@ -141,7 +141,7 @@ export async function handleUserDailyDigest(env: UserDigestEnv, msg: UserDigestM
     ...(msg.request_id ? { "x-request-id": msg.request_id } : {}),
   };
   const query = new URLSearchParams({ viewer_user_id: msg.userId, limit: "200" });
-  const listed = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
+  const listed = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
     `http://spaces-worker/internal/spaces/${encodeURIComponent(msg.spaceId)}/notifications?${query}`, { headers },
   ), env.PLATFORM_SECRET));
   // A failed read must not claim the day: the next hourly tick retries.
@@ -158,7 +158,7 @@ export async function handleUserDailyDigest(env: UserDigestEnv, msg: UserDigestM
   if (!claim.meta.changes) return "claimed_elsewhere";
   if (!digest) return "nothing_to_report";
 
-  const created = await env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request(
+  const created = await traced(env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request(
     `http://spaces-worker/internal/spaces/${encodeURIComponent(msg.spaceId)}/notifications`,
     {
       method: "POST",
@@ -187,7 +187,7 @@ async function emailDigest(env: UserDigestEnv, msg: UserDigestMessage, headers: 
     const recipient = await env.PLATFORM_DB.prepare(VERIFIED_MEMBER_EMAIL_SQL)
       .bind(msg.spaceId, msg.tenantId, msg.userId).first<{ email: string }>();
     if (!recipient?.email || !env.NOTIFICATIONS_WORKER) return;
-    const sent = await withTrace(env.NOTIFICATIONS_WORKER, traceparentFor(new Headers(headers))).fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
+    const sent = await traced(env.NOTIFICATIONS_WORKER).fetch(await upgradeInternalRequest(new Request("http://notifications-worker/internal/notify", {
       method: "POST",
       headers,
       body: JSON.stringify({

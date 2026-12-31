@@ -42,4 +42,9 @@ describe("D21-03 no one-off reconcile literals in workflows", () => {
     const offenders = workflows().filter((w) => /46462688813/.test(w.text)).map((w) => w.name);
     expect(offenders).toEqual([]);
   });
+
+  it("no workflow keeps a one-off lock inspection of a named migration", () => {
+    const offenders = workflows().filter((w) => /--inspect-(lock|migration)\b/.test(w.text)).map((w) => w.name);
+    expect(offenders).toEqual([]);
+  });
 });

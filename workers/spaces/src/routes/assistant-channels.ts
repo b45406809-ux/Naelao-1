@@ -3,6 +3,7 @@ import type { Env } from "../index.js";
 import { getDOName } from "@naelao/crypto";
 import { readBoundedRequestText, verifyInternalRequest } from "@naelao/http";
 import { resolveEndUserSpaceRole } from "../space-auth.js";
+import { traced } from "@naelao/tracing";
 export function registerAssistantChannelRoutes(app: Hono<{ Bindings: Env }>) {
   app.get("/internal/spaces/:spaceId/assistant-channels", async (c) => {
     const tenant = c.req.header("x-naelao-tenant-id") ?? "",
@@ -33,7 +34,7 @@ export function registerAssistantChannelRoutes(app: Hono<{ Bindings: Env }>) {
         await getDOName("space", space, tenant, c.env.PLATFORM_SECRET)
       )
     );
-    const response = await stub.fetch(
+    const response = await traced(stub).fetch(
       new Request("http://space/assistant-channels?" + query)
     );
     return new Response(response.body, {
@@ -84,7 +85,7 @@ export function registerAssistantChannelRoutes(app: Hono<{ Bindings: Env }>) {
     });
     let projectRole: string | undefined;
     if (project) {
-      const r = await stub.fetch(
+      const r = await traced(stub).fetch(
         new Request(
           `http://space/projects/${encodeURIComponent(project)}/assistant-access?user_id=${encodeURIComponent(user)}`
         )
@@ -113,7 +114,7 @@ export function registerAssistantChannelRoutes(app: Hono<{ Bindings: Env }>) {
       )
         return c.json({ error_code: "forbidden" }, 403);
     }
-    const response = await stub.fetch(
+    const response = await traced(stub).fetch(
       new Request("http://space/assistant-channels?" + query, {
         method: c.req.method,
         ...(body

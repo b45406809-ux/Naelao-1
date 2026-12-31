@@ -1,3 +1,4 @@
+import { traced } from "@naelao/tracing";
 export interface CustomerConversationRecord {
   id: string;
   spaceId: string;
@@ -19,7 +20,7 @@ export async function persistCustomerConversation(
   record: CustomerConversationRecord,
   headers: Record<string, string>
 ): Promise<void> {
-  const response = await spacesWorker.fetch(
+  const response = await traced(spacesWorker).fetch(
     new Request(
       `http://spaces-worker/internal/spaces/${encodeURIComponent(record.spaceId)}/customer-conversations`,
       {

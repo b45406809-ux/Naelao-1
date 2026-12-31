@@ -1,0 +1,861 @@
+{
+ "note": "SYNTHETIC failure corpus for D19.8.3 FAIL-CLASS. Written by hand, not recorded from staging; not the D19.5 redacted staging corpus.",
+ "cases": [
+  {
+   "text": "reasoner gateway error 429: {\"error\":{\"message\":\"Rate limit exceeded: free-models-per-min\",\"code\":429}}",
+   "label": "rate_limited"
+  },
+  {
+   "text": "reasoner gateway error 429: Provider returned error",
+   "label": "rate_limited"
+  },
+  {
+   "text": "OpenRouter: rate_limit_exceeded for this key, retry after 12s",
+   "label": "rate_limited"
+  },
+  {
+   "text": "Too Many Requests",
+   "label": "rate_limited"
+  },
+  {
+   "text": "HTTP 429 from upstream while calling the model",
+   "label": "rate_limited"
+  },
+  {
+   "text": "reasoner gateway error 503: {\"error\":{\"message\":\"No instances available\"}}",
+   "label": "rate_limited"
+  },
+  {
+   "text": "This model is currently experiencing high demand. Spikes are usually temporary.",
+   "label": "rate_limited"
+  },
+  {
+   "text": "upstream provider is overloaded, try again later",
+   "label": "rate_limited"
+  },
+  {
+   "text": "502 Bad Gateway",
+   "label": "rate_limited"
+  },
+  {
+   "text": "reasoner gateway error 504: Gateway Timeout",
+   "label": "rate_limited"
+  },
+  {
+   "text": "Service Temporarily Unavailable",
+   "label": "rate_limited"
+  },
+  {
+   "text": "The server is overloaded or not ready yet.",
+   "label": "rate_limited"
+  },
+  {
+   "text": "error code: 502",
+   "label": "rate_limited"
+  },
+  {
+   "text": "Provider returned 503: capacity, please try again shortly",
+   "label": "rate_limited"
+  },
+  {
+   "text": "rate-limited upstream. Please retry in a moment",
+   "label": "rate_limited"
+  },
+  {
+   "text": "Requests per minute limit reached for this model; try again in a moment",
+   "label": "rate_limited"
+  },
+  {
+   "text": "upstream connect error: gateway time-out",
+   "label": "rate_limited"
+  },
+  {
+   "text": "You are sending too many requests. Slow down.",
+   "label": "rate_limited"
+  },
+  {
+   "text": "embedding request failed: 429",
+   "label": "rate_limited"
+  },
+  {
+   "text": "Please slow down",
+   "label": "rate_limited",
+   "status": 429
+  },
+  {
+   "text": "request refused",
+   "label": "rate_limited",
+   "error_code": "rate_limited"
+  },
+  {
+   "text": "the channel provider asked us to back off",
+   "label": "rate_limited",
+   "error_code": "rate_limited"
+  },
+  {
+   "text": "429 Too Many Requests",
+   "label": "rate_limited",
+   "error_code": "provider_request_failed"
+  },
+  {
+   "text": "too many sign-in attempts",
+   "label": "rate_limited",
+   "error_code": "too_many_attempts"
+  },
+  {
+   "text": "resource calls are arriving too fast",
+   "label": "rate_limited",
+   "error_code": "extension_resource_rate_limit"
+  },
+  {
+   "text": "AiError: 4006: you have used up your daily free allocation of 10,000 neurons",
+   "label": "quota_exhausted"
+  },
+  {
+   "text": "Insufficient balance: you are out of credits on the provider account",
+   "label": "quota_exhausted"
+  },
+  {
+   "text": "You exceeded your current quota; daily limit reached for this API key",
+   "label": "quota_exhausted"
+  },
+  {
+   "text": "Monthly usage limit reached for this OpenRouter key",
+   "label": "quota_exhausted"
+  },
+  {
+   "text": "This key has hit its billing hard limit",
+   "label": "quota_exhausted"
+  },
+  {
+   "text": "Your free allowance for the model has been used up",
+   "label": "quota_exhausted"
+  },
+  {
+   "text": "provider said: usage limit reached, resets at 00:00 UTC",
+   "label": "quota_exhausted"
+  },
+  {
+   "text": "Key limit exceeded (daily limit). Manage it in the provider dashboard",
+   "label": "quota_exhausted"
+  },
+  {
+   "text": "out of credits",
+   "label": "quota_exhausted"
+  },
+  {
+   "text": "neurons exhausted for today",
+   "label": "quota_exhausted"
+  },
+  {
+   "text": "The account has reached its billing limit",
+   "label": "quota_exhausted"
+  },
+  {
+   "text": "Daily limit exceeded for free model requests",
+   "label": "quota_exhausted"
+  },
+  {
+   "text": "plan_token_quota_reached: your plan's token allowance for today, this week or this month is used up; no inference was sent",
+   "label": "plan_quota_exhausted"
+  },
+  {
+   "text": "plan_token_quota_reached",
+   "label": "plan_quota_exhausted"
+  },
+  {
+   "text": "quota_exceeded",
+   "label": "plan_quota_exhausted"
+  },
+  {
+   "text": "infra_quota_exceeded",
+   "label": "plan_quota_exhausted"
+  },
+  {
+   "text": "{\"error_code\":\"plan_token_quota_reached\",\"window\":\"day\"}",
+   "label": "plan_quota_exhausted"
+  },
+  {
+   "text": "reserve failed: quota_exceeded window=week",
+   "label": "plan_quota_exhausted"
+  },
+  {
+   "text": "Monthly usage limit reached for your plan",
+   "label": "plan_quota_exhausted",
+   "error_code": "quota_exceeded"
+  },
+  {
+   "text": "Monthly infra usage limit reached for your plan",
+   "label": "plan_quota_exhausted",
+   "error_code": "infra_quota_exceeded"
+  },
+  {
+   "text": "your weekly allowance is used",
+   "label": "plan_quota_exhausted",
+   "error_code": "plan_token_quota_reached"
+  },
+  {
+   "text": "Voice minutes for this window are used up",
+   "label": "plan_quota_exhausted",
+   "error_code": "stt_quota_exceeded"
+  },
+  {
+   "text": "",
+   "label": "plan_quota_exhausted",
+   "error_code": "quota_exceeded",
+   "status": 402
+  },
+  {
+   "text": "usage limit",
+   "label": "plan_quota_exhausted",
+   "error_code": "quota_exceeded"
+  },
+  {
+   "text": "session_budget_ceiling: this session reached the ceiling you set",
+   "label": "budget_ceiling"
+  },
+  {
+   "text": "402 insufficient_credits: top up to continue",
+   "label": "budget_ceiling"
+  },
+  {
+   "text": "The project spend cap was reached",
+   "label": "budget_ceiling"
+  },
+  {
+   "text": "spend_cap exceeded for this space",
+   "label": "budget_ceiling"
+  },
+  {
+   "text": "inference_budget_cap_reached",
+   "label": "budget_ceiling"
+  },
+  {
+   "text": "insufficient_credits",
+   "label": "budget_ceiling"
+  },
+  {
+   "text": "This goal is over its spend cap",
+   "label": "budget_ceiling"
+  },
+  {
+   "text": "Payment Required",
+   "label": "budget_ceiling",
+   "status": 402
+  },
+  {
+   "text": "request refused",
+   "label": "budget_ceiling",
+   "status": 402
+  },
+  {
+   "text": "this session has used its credits",
+   "label": "budget_ceiling",
+   "error_code": "session_budget_ceiling"
+  },
+  {
+   "text": "the space is capped",
+   "label": "budget_ceiling",
+   "error_code": "spend_capped"
+  },
+  {
+   "text": "stopped to protect the budget",
+   "label": "budget_ceiling",
+   "error_code": "budget_stopped"
+  },
+  {
+   "text": "you have reached your daily budget",
+   "label": "budget_ceiling",
+   "error_code": "daily_user_budget_exhausted"
+  },
+  {
+   "text": "budget for this run is spent",
+   "label": "budget_ceiling",
+   "error_code": "budget_exceeded"
+  },
+  {
+   "text": "the window budget for this member is spent",
+   "label": "budget_ceiling",
+   "error_code": "user_window_budget_exhausted"
+  },
+  {
+   "text": "daily email cap reached",
+   "label": "budget_ceiling",
+   "error_code": "email_daily_limit"
+  },
+  {
+   "text": "this widget has had its messages for today",
+   "label": "budget_ceiling",
+   "error_code": "widget_daily_limit"
+  },
+  {
+   "text": "API key daily cap reached",
+   "label": "budget_ceiling",
+   "error_code": "public_api_key_daily_limit"
+  },
+  {
+   "text": "This model's maximum context length is 131072 tokens. However, you requested 190233 tokens.",
+   "label": "context_overflow"
+  },
+  {
+   "text": "reasoner gateway error 400: prompt is too long: 214000 tokens > 200000 maximum",
+   "label": "context_overflow"
+  },
+  {
+   "text": "context_length_exceeded",
+   "label": "context_overflow"
+  },
+  {
+   "text": "Input exceeds the context window of this model",
+   "label": "context_overflow"
+  },
+  {
+   "text": "too many tokens in the request",
+   "label": "context_overflow"
+  },
+  {
+   "text": "The request exceeds the maximum number of tokens allowed",
+   "label": "context_overflow"
+  },
+  {
+   "text": "context limit reached: please reduce the length of the messages",
+   "label": "context_overflow"
+  },
+  {
+   "text": "400 Bad Request: context window exceeded",
+   "label": "context_overflow"
+  },
+  {
+   "text": "your input exceeds the token limit for this model",
+   "label": "context_overflow"
+  },
+  {
+   "text": "maximum context exceeded after adding tool results",
+   "label": "context_overflow"
+  },
+  {
+   "text": "This endpoint's maximum context length is 32768 tokens",
+   "label": "context_overflow"
+  },
+  {
+   "text": "Please reduce the length of the messages or completion (context_length)",
+   "label": "context_overflow"
+  },
+  {
+   "text": "request is larger than the context window (compaction failed)",
+   "label": "context_overflow"
+  },
+  {
+   "text": "input length and max_tokens exceed context limit: 199000 + 8192 > 200000",
+   "label": "context_overflow"
+  },
+  {
+   "text": "Bad Request",
+   "label": "context_overflow",
+   "error_code": "context_length_exceeded"
+  },
+  {
+   "text": "provider refused the request",
+   "label": "context_overflow",
+   "error_code": "context_length_exceeded"
+  },
+  {
+   "text": "413 payload",
+   "label": "context_overflow",
+   "error_code": "context_length_exceeded"
+  },
+  {
+   "text": "model not found: openrouter/acme/retired-model",
+   "label": "model_unavailable"
+  },
+  {
+   "text": "404: No such model 'x-ai/grok-0'",
+   "label": "model_unavailable"
+  },
+  {
+   "text": "invalid provider for this model",
+   "label": "model_unavailable"
+  },
+  {
+   "text": "model_unavailable",
+   "label": "model_unavailable"
+  },
+  {
+   "text": "reasoner gateway error 404: {\"error\":{\"message\":\"No endpoints found for openrouter/foo/bar\"}}",
+   "label": "model_unavailable"
+  },
+  {
+   "text": "reasoner gateway error 400: acme/bot-9 is not a valid model ID",
+   "label": "model_unavailable"
+  },
+  {
+   "text": "the configured model cannot be used",
+   "label": "model_unavailable",
+   "error_code": "model_unavailable"
+  },
+  {
+   "text": "This model is not included in your plan",
+   "label": "model_unavailable",
+   "error_code": "model_not_in_plan"
+  },
+  {
+   "text": "model cannot run here",
+   "label": "model_unavailable",
+   "error_code": "model_not_eligible"
+  },
+  {
+   "text": "the connected account cannot serve it",
+   "label": "model_unavailable",
+   "error_code": "account_model_not_supported"
+  },
+  {
+   "text": "speech model is not on this plan",
+   "label": "model_unavailable",
+   "error_code": "stt_model_not_in_plan"
+  },
+  {
+   "text": "cannot base a fine-tune on it",
+   "label": "model_unavailable",
+   "error_code": "unsupported_base_model"
+  },
+  {
+   "text": "model_unsupported: 'anthropic/claude' is not an openrouter/* model; chat runs only on OpenRouter",
+   "label": "model_unavailable"
+  },
+  {
+   "text": "The model `gpt-old` does not exist or you do not have access to it",
+   "label": "model_unavailable"
+  },
+  {
+   "text": "The run used every step without reaching an answer",
+   "label": "step_exhaustion"
+  },
+  {
+   "text": "step_exhaustion",
+   "label": "step_exhaustion"
+  },
+  {
+   "text": "step exhausted after 24 turns",
+   "label": "step_exhaustion"
+  },
+  {
+   "text": "max_steps reached",
+   "label": "step_exhaustion"
+  },
+  {
+   "text": "maxSteps hit before the goal was met",
+   "label": "step_exhaustion"
+  },
+  {
+   "text": "no terminal action was chosen in the allotted turns",
+   "label": "step_exhaustion"
+  },
+  {
+   "text": "finished all turns without reaching an answer",
+   "label": "step_exhaustion"
+  },
+  {
+   "text": "max steps (40) reached",
+   "label": "step_exhaustion"
+  },
+  {
+   "text": "ran out of turns",
+   "label": "step_exhaustion",
+   "error_code": "step_exhaustion"
+  },
+  {
+   "text": "the loop ended",
+   "label": "step_exhaustion",
+   "error_code": "step_exhaustion"
+  },
+  {
+   "text": "pending_approval: mail.send is waiting for the owner",
+   "label": "approval_pending"
+  },
+  {
+   "text": "awaiting approval from an admin",
+   "label": "approval_pending"
+  },
+  {
+   "text": "this action requires approval",
+   "label": "approval_pending"
+  },
+  {
+   "text": "Pending approval",
+   "label": "approval_pending"
+  },
+  {
+   "text": "awaiting_approval",
+   "label": "approval_pending"
+  },
+  {
+   "text": "parked",
+   "label": "approval_pending",
+   "error_code": "session_budget_pending_approval"
+  },
+  {
+   "text": "the owner has not allowed this yet",
+   "label": "approval_pending",
+   "error_code": "extension_resource_owner_approval_required"
+  },
+  {
+   "text": "new permissions",
+   "label": "approval_pending",
+   "error_code": "permission_expansion_approval_required"
+  },
+  {
+   "text": "install needs a yes",
+   "label": "approval_pending",
+   "error_code": "runtime_install_approval_required"
+  },
+  {
+   "text": "I am waiting for you: this requires approval",
+   "label": "approval_pending",
+   "origin": "model"
+  },
+  {
+   "text": "calendar.list failed: 500 from the connector",
+   "label": "tool_error"
+  },
+  {
+   "text": "gmail.search threw TypeError: cannot read properties of undefined",
+   "label": "tool_error"
+  },
+  {
+   "text": "files.read errored: ENOENT /work/a.csv",
+   "label": "tool_error"
+  },
+  {
+   "text": "crm.update failed with status 422",
+   "label": "tool_error"
+  },
+  {
+   "text": "script daily_report failed at line 12",
+   "label": "tool_error"
+  },
+  {
+   "text": "The script weekly-digest failed: ReferenceError: foo is not defined",
+   "label": "tool_error"
+  },
+  {
+   "text": "sheets.append failed: column mismatch",
+   "label": "tool_error"
+  },
+  {
+   "text": "browser.click errored: element not found",
+   "label": "tool_error"
+  },
+  {
+   "text": "run_js.execute threw RangeError: invalid array length",
+   "label": "tool_error"
+  },
+  {
+   "text": "slack.post failed: channel_not_found",
+   "label": "tool_error"
+  },
+  {
+   "text": "shell.bash failed: exit status 2",
+   "label": "tool_error"
+  },
+  {
+   "text": "web.fetch failed: ECONNREFUSED",
+   "label": "tool_error"
+  },
+  {
+   "text": "drive.upload threw: file too big",
+   "label": "tool_error"
+  },
+  {
+   "text": "my script for invoices failed again",
+   "label": "tool_error"
+  },
+  {
+   "text": "kb.query errored: index missing",
+   "label": "tool_error"
+  },
+  {
+   "text": "notion.create_page failed: validation_error",
+   "label": "tool_error"
+  },
+  {
+   "text": "the tool did not work",
+   "label": "tool_error",
+   "error_code": "tool_failed"
+  },
+  {
+   "text": "projectId is required",
+   "label": "tool_error",
+   "error_code": "bad_request"
+  },
+  {
+   "text": "that path is not valid",
+   "label": "tool_error",
+   "error_code": "invalid_request"
+  },
+  {
+   "text": "you cannot do that here",
+   "label": "tool_error",
+   "error_code": "forbidden"
+  },
+  {
+   "text": "no such record",
+   "label": "tool_error",
+   "error_code": "not_found"
+  },
+  {
+   "text": "the grant was withdrawn",
+   "label": "tool_error",
+   "error_code": "workflow_group_authority_revoked"
+  },
+  {
+   "text": "the file changed under us",
+   "label": "tool_error",
+   "error_code": "stale_fencing_token"
+  },
+  {
+   "text": "too big to send",
+   "label": "tool_error",
+   "error_code": "request_body_too_large"
+  },
+  {
+   "text": "that bot token was refused",
+   "label": "tool_error",
+   "error_code": "telegram_bot_token_rejected"
+  },
+  {
+   "text": "you have as many bots as the plan allows to create",
+   "label": "tool_error",
+   "error_code": "bot_limit_reached"
+  },
+  {
+   "text": "Stopped by you",
+   "label": "user_cancelled"
+  },
+  {
+   "text": "stopped by you. Continue picks up from where it left off",
+   "label": "user_cancelled"
+  },
+  {
+   "text": "Stopped by you while running gmail.search",
+   "label": "user_cancelled"
+  },
+  {
+   "text": "Stopped by you (429 seen earlier)",
+   "label": "user_cancelled"
+  },
+  {
+   "text": "cancelled",
+   "label": "user_cancelled",
+   "error_code": "user_cancelled"
+  },
+  {
+   "text": "the queued task was cancelled",
+   "label": "user_cancelled",
+   "error_code": "run_cancelled"
+  },
+  {
+   "text": "Stopped by you",
+   "label": "user_cancelled",
+   "origin": "model"
+  },
+  {
+   "text": "aborted",
+   "label": "user_cancelled",
+   "error_code": "user_cancelled"
+  },
+  {
+   "text": "Something odd happened",
+   "label": "unknown"
+  },
+  {
+   "text": "TypeError: Cannot read properties of null (reading 'id')",
+   "label": "unknown"
+  },
+  {
+   "text": "internal_error",
+   "label": "unknown"
+  },
+  {
+   "text": "I could not find the file, probably a rate limit",
+   "label": "unknown",
+   "origin": "model"
+  },
+  {
+   "text": "The daily allowance is used up so I am giving up",
+   "label": "unknown",
+   "origin": "model"
+  },
+  {
+   "text": "Rate limit reached for requests. Limit: 20/min.",
+   "label": "rate_limited"
+  },
+  {
+   "text": "reasoner gateway error 529: overloaded_error",
+   "label": "rate_limited"
+  },
+  {
+   "text": "429: tokens per minute limit hit, retry in 8s",
+   "label": "rate_limited"
+  },
+  {
+   "text": "provider temporarily unavailable",
+   "label": "rate_limited"
+  },
+  {
+   "text": "HTTP/1.1 503 Service Unavailable",
+   "label": "rate_limited"
+  },
+  {
+   "text": "The model is busy right now, please retry shortly",
+   "label": "rate_limited"
+  },
+  {
+   "text": "prompt is too long",
+   "label": "context_overflow"
+  },
+  {
+   "text": "context window exceeded",
+   "label": "context_overflow"
+  },
+  {
+   "text": "The total number of tokens exceeds the model maximum",
+   "label": "context_overflow"
+  },
+  {
+   "text": "exceeds the maximum context size of 1048576",
+   "label": "context_overflow"
+  },
+  {
+   "text": "Your messages resulted in 150000 tokens, which exceeds the context length",
+   "label": "context_overflow"
+  },
+  {
+   "text": "calendar.create_event failed: invalid time zone",
+   "label": "tool_error"
+  },
+  {
+   "text": "telegram.send_message failed: chat not found",
+   "label": "tool_error"
+  },
+  {
+   "text": "python.run errored: SyntaxError: invalid syntax",
+   "label": "tool_error"
+  },
+  {
+   "text": "image.generate failed: content policy",
+   "label": "tool_error"
+  },
+  {
+   "text": "script sync_orders failed: KeyError 'sku'",
+   "label": "tool_error"
+  },
+  {
+   "text": "knowledge.search threw: D1_ERROR no such column",
+   "label": "tool_error"
+  },
+  {
+   "text": "stripe.list_charges failed: authentication_error",
+   "label": "tool_error"
+  },
+  {
+   "text": "files.write errored: path is read only",
+   "label": "tool_error"
+  },
+  {
+   "text": "github.create_issue failed: 404 Not Found",
+   "label": "tool_error"
+  },
+  {
+   "text": "mail.send failed: recipient rejected",
+   "label": "tool_error"
+  },
+  {
+   "text": "Your allowance with the provider is exhausted until tomorrow",
+   "label": "quota_exhausted"
+  },
+  {
+   "text": "usage limit exceeded for this billing period at the provider",
+   "label": "quota_exhausted"
+  },
+  {
+   "text": "you have hit the daily limit on this model provider",
+   "label": "quota_exhausted"
+  },
+  {
+   "text": "Workers AI error 4006",
+   "label": "quota_exhausted"
+  },
+  {
+   "text": "project spend cap reached; raise it in settings",
+   "label": "budget_ceiling"
+  },
+  {
+   "text": "Stopped: the session_budget_ceiling was hit",
+   "label": "budget_ceiling"
+  },
+  {
+   "text": "insufficient_credits: balance is 0",
+   "label": "budget_ceiling"
+  },
+  {
+   "text": "spend cap of 500 credits exceeded",
+   "label": "budget_ceiling"
+  },
+  {
+   "text": "The assistant used all of its steps without reaching an answer",
+   "label": "step_exhaustion"
+  },
+  {
+   "text": "step_exhaustion: 30 of 30 used",
+   "label": "step_exhaustion"
+  },
+  {
+   "text": "loop ended with no terminal action",
+   "label": "step_exhaustion"
+  },
+  {
+   "text": "reasoner gateway error 400: model not found",
+   "label": "model_unavailable"
+  },
+  {
+   "text": "No such model: openrouter/test/none",
+   "label": "model_unavailable"
+  },
+  {
+   "text": "tool call requires approval before it can run",
+   "label": "approval_pending"
+  },
+  {
+   "text": "status pending approval since 09:00",
+   "label": "approval_pending"
+  },
+  {
+   "text": "plan_token_quota_reached: month window exhausted",
+   "label": "plan_quota_exhausted"
+  },
+  {
+   "text": "error_code=infra_quota_exceeded",
+   "label": "plan_quota_exhausted"
+  },
+  {
+   "text": "stopped by you",
+   "label": "user_cancelled"
+  },
+  {
+   "text": "The upstream service asked us to retry after 30 seconds (throttled)",
+   "label": "rate_limited"
+  },
+  {
+   "text": "The conversation is too long for this model to read",
+   "label": "context_overflow"
+  },
+  {
+   "text": "sheets.read failed: range not found",
+   "label": "tool_error"
+  },
+  {
+   "text": "That model has been deprecated and is no longer served",
+   "label": "model_unavailable"
+  }
+ ]
+}

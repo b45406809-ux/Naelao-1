@@ -23,6 +23,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
 import { applyMigrations, type Migration } from "@naelao/db";
+import { traceClass } from "@naelao/tracing";
 
 interface SessionRow {
   session_id: string;
@@ -514,6 +515,7 @@ export class ProductUserDO extends DurableObject {
     return Response.json({ error: "not_found" }, { status: 404 });
   }
 }
+traceClass(ProductUserDO);
 
 // Type-only re-exports for consumers that want the row shapes without importing cloudflare:workers.
 export type { SessionRow };

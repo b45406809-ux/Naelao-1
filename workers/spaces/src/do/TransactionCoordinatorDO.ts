@@ -19,6 +19,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
 import { checkSsrf } from "@naelao/security";
+import { traceClass } from "@naelao/tracing";
 
 type SagaStatus = "pending" | "running" | "completed" | "compensating" | "compensated" | "failed";
 const MAX_SAGA_STEPS = 16;
@@ -325,3 +326,4 @@ export class TransactionCoordinatorDO extends DurableObject {
     };
   }
 }
+traceClass(TransactionCoordinatorDO);

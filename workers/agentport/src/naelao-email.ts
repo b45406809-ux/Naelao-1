@@ -3,6 +3,7 @@
 // route on first use and kept only as AES-GCM ciphertext (sealSecret). It is never logged, returned or put in an error.
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import { openSealedSecret, sealSecret } from "./core/identity.js";
+import { traced } from "../../../packages/tracing/src/index.js";
 
 export interface NaelaoEmailEnv {
   PLATFORM_DB: D1Database;
@@ -45,7 +46,7 @@ async function readBody(response: Response): Promise<Record<string, unknown> | n
 async function send(env: NaelaoEmailEnv, request: Request): Promise<NaelaoEmailResult> {
   if (!env.NAELAO_EMAIL) throw new NaelaoEmailUnavailable();
   let response: Response;
-  try { response = await env.NAELAO_EMAIL.fetch(request); } catch { throw new NaelaoEmailUnavailable(); }
+  try { response = await traced(env.NAELAO_EMAIL).fetch(request); } catch { throw new NaelaoEmailUnavailable(); }
   return { status: response.status, body: await readBody(response) };
 }
 

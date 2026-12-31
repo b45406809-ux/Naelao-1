@@ -30,7 +30,9 @@ import { type ProvisionMessage } from "./message-contract.js";
 import { handleProvisionQueueMessage } from "./queue-message-handler.js";
 import { isProvisionableManifest } from "./manifest-contract.js";
 import { mayStartProvisioning } from "./provisioning-state.js";
+import { deleteAgentDefinitions, recordCleanupFailure, retryCleanupOutbox, runCleanupTask, type CleanupStep } from "./cleanup-outbox.js";
 import { claimProvisionLease, ProvisionLeaseBusyError, releaseProvisionLease } from "./provisioning-lease.js";
+import { traced, traceHandlers, entryTrace, runWithTrace } from "../../../packages/tracing/src/index.js";
 
 async function responseErrorDetail(response: Response): Promise<string> {
   return (await readBoundedResponseText(response, 8 * 1024).catch(() => "")).slice(0, 500);
@@ -79,7 +81,7 @@ async function loadManifest(
   env: Env,
   tenantId: string
 ): Promise<NaelaoSpaceTypeManifestV2 | null> {
-  const resp = await env.SPACES_WORKER.fetch(
+  const resp = await traced(env.SPACES_WORKER).fetch(
     await signInternalRequest(new Request(`http://spaces-worker/internal/space-types/${spaceTypeId}`, {
       headers: {
         "x-naelao-tenant-id": tenantId,
@@ -135,7 +137,7 @@ async function registerAgentIndex(
   spaceTypeId: string,
   env: Env,
 ): Promise<void> {
-  const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
+  const response = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
     `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/agent-definitions`,
     {
       method: "POST",
@@ -160,7 +162,7 @@ export async function seedOwnerMember(env: Env, spaceId: string, tenantId: strin
   // Older queued provision messages can still omit the creator. Do not make an unscoped
   // membership request or turn that legacy shape into a provisioning failure.
   if (!userId) return false;
-  const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
+  const response = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
     `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/members`,
     {
       method: "POST",
@@ -271,7 +273,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
       // (a separate, pre-existing gap — best-effort/non-fatal, so it doesn't block provisioning,
       // but flagging rather than silently leaving it). Fixed the forgeable static header to a
       // real minted token regardless, for consistency with every other provisioner→spaces call.
-      const initResp = await env.SPACES_WORKER.fetch(
+      const initResp = await traced(env.SPACES_WORKER).fetch(
         await signInternalRequest(new Request(`http://spaces-worker/spaces/${spaceId}/init-spacetype`, {
           method: "POST",
           headers: {
@@ -298,7 +300,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
         "UPDATE spaces SET tenancy_mode = ?, agency_shell = ? WHERE id = ? AND tenant_id = ?"
       ).bind(tenancy, agencyShell ? 1 : 0, spaceId, tenantId).run();
 
-      const rootResp = await env.SPACES_WORKER.fetch(
+      const rootResp = await traced(env.SPACES_WORKER).fetch(
         await signInternalRequest(new Request(`http://spaces-worker/spaces/${spaceId}/registry`, {
           method: "POST",
           headers: {
@@ -374,7 +376,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
     // ensures it again on first open.
     if (manifest.backend.scriptAgentsEnabled) {
       const postToSpaces = async (path: string, body: unknown) =>
-        env.SPACES_WORKER.fetch(
+        traced(env.SPACES_WORKER).fetch(
           await signInternalRequest(new Request(`http://spaces-worker${path}`, {
             method: "POST",
             headers: {
@@ -386,7 +388,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
           }), env.PLATFORM_SECRET)
         );
       const getFromSpaces = async (path: string) =>
-        env.SPACES_WORKER.fetch(
+        traced(env.SPACES_WORKER).fetch(
           await signInternalRequest(new Request(`http://spaces-worker${path}`, {
             headers: {
               "x-naelao-tenant-id": tenantId,
@@ -401,7 +403,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
     }
 
     // Step 9: Record install in SpaceTypeRegistryDO + flip space to 'active'
-    const installResp = await env.SPACES_WORKER.fetch(
+    const installResp = await traced(env.SPACES_WORKER).fetch(
       await signInternalRequest(new Request(`http://spaces-worker/internal/space-types-record-install/${spaceTypeId}`, {
         method: "POST",
         headers: {
@@ -436,7 +438,7 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
         const setting=(JSON.parse(stored?.config_json??"{}") as Record<string,unknown>).assistantEmailProvisioning as Record<string,unknown>|undefined;
         const mode=setting?.defaultMode;
         const emailProvisioningOverride=["none","naelao_managed","user_connected"].includes(String(mode))?{provider:"agentmail",defaultMode:mode,provisionOnCreate:mode==="naelao_managed"}:undefined;
-        const response=await env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(`http://agents/spaces/${encodeURIComponent(spaceId)}/assistant-communications`,{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":tenantId,"x-naelao-user-id":msg.userId,"x-naelao-role":"owner","x-naelao-internal-token":await mintInternalToken(env.PLATFORM_SECRET,tenantId)},body:JSON.stringify({action:"identity",...(emailProvisioningOverride?{emailProvisioningOverride}:{})})}), env.PLATFORM_SECRET));if(!response.ok)console.warn(`[provisioner] Assistant identity or template inbox setup deferred: ${response.status}`);
+        const response=await traced(env.AGENTS_WORKER).fetch(await signInternalRequest(new Request(`http://agents/spaces/${encodeURIComponent(spaceId)}/assistant-communications`,{method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":tenantId,"x-naelao-user-id":msg.userId,"x-naelao-role":"owner","x-naelao-internal-token":await mintInternalToken(env.PLATFORM_SECRET,tenantId)},body:JSON.stringify({action:"identity",...(emailProvisioningOverride?{emailProvisioningOverride}:{})})}), env.PLATFORM_SECRET));if(!response.ok)console.warn(`[provisioner] Assistant identity or template inbox setup deferred: ${response.status}`);
       }
       catch { console.warn("[provisioner] Assistant identity or template inbox setup deferred"); }
     }
@@ -463,88 +465,32 @@ export async function rollbackSpace(
   userId?: string
 ): Promise<void> {
   const has = (step: string) => provisioned.includes(step);
-  const now = new Date().toISOString();
   console.warn(`[provisioner] Rolling back space ${spaceId} — provisioned steps: ${provisioned.join(", ")}`);
 
-  const cleanup = async (label: string, action: () => Promise<void>) => {
-    try { await action(); }
-    catch (error) { console.error(`[provisioner] Rollback ${label} failed for ${spaceId}:`, error); }
+  // Each step is isolated: one unavailable store must not prevent cleanup in the others. A failed step is
+  // written to the outbox, which the scheduled handler redelivers.
+  const cleanup = async (step: CleanupStep, target = "") => {
+    const task = { tenantId, spaceId, step, target };
+    try { await runCleanupTask(env, task); }
+    catch (error) { await recordCleanupFailure(env, task, error); }
   };
 
-  // Keep failures isolated: one unavailable store must not prevent cleanup in the others.
-  await cleanup("R2 cleanup", async () => {
-    if (has("r2_prefixes")) {
-      let cursor: string | undefined;
-      const prefix = `spaces/${spaceId}/`;
-      do {
-        const list = await env.SCRIPTS_R2.list(cursor ? { prefix, cursor } : { prefix });
-        if (list.objects.length > 0) {
-          await env.SCRIPTS_R2.delete(list.objects.map((o) => o.key));
-        }
-        cursor = list.truncated ? list.cursor : undefined;
-      } while (cursor);
-    }
-  });
-  await cleanup("portal cleanup", async () => {
-    if (has("external_portal") && env.PORTAL_KV) await env.PORTAL_KV.delete(`portal-space:${spaceId}`);
-  });
-  await cleanup("scheduled-job cleanup", async () => {
-    await env.PLATFORM_DB.prepare("DELETE FROM scheduled_jobs WHERE space_id = ?").bind(spaceId).run();
-  });
+  if (has("r2_prefixes")) await cleanup("r2_prefixes");
+  if (has("external_portal")) await cleanup("portal");
+  await cleanup("scheduled_jobs");
 
   // WS-8.6: clean SpaceDO-owned rows independently so a failed agent-list call cannot skip
   // owner removal, and a failed individual delete cannot skip later agent definitions.
-  await cleanup("agent-definition cleanup", async () => {
-    if (has("agents")) {
-      const listResp = await env.SPACES_WORKER.fetch(
-        await signInternalRequest(new Request(`http://spaces-worker/spaces/${spaceId}/agent-definitions`, {
-          headers: {
-            "x-naelao-tenant-id": tenantId,
-            "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
-          },
-        }), env.PLATFORM_SECRET)
-      );
-      if (listResp.ok) {
-        const { data } = await readBoundedResponseJson<{ data?: Array<{ id?: string }> }>(listResp, 1024 * 1024);
-        for (const row of data ?? []) {
-          if (!row.id || row.id.length > 256) continue;
-          const agentId = row.id;
-          await cleanup(`agent ${agentId} cleanup`, async () => {
-            await env.SPACES_WORKER.fetch(
-              await signInternalRequest(new Request(`http://spaces-worker/spaces/${spaceId}/agent-definitions/${encodeURIComponent(agentId)}`, {
-                method: "DELETE",
-                headers: {
-                  "x-naelao-tenant-id": tenantId,
-                  "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
-                },
-              }), env.PLATFORM_SECRET)
-            );
-          });
-        }
-      } else {
-        console.warn(`[provisioner] rollback: agent-definitions list failed for ${spaceId}: ${await responseErrorDetail(listResp)}`);
+  if (has("agents")) {
+    try {
+      for (const failure of await deleteAgentDefinitions(env, tenantId, spaceId)) {
+        await recordCleanupFailure(env, { tenantId, spaceId, step: "agent_definition", target: failure.id }, failure.error);
       }
+    } catch (error) {
+      await recordCleanupFailure(env, { tenantId, spaceId, step: "agent_definitions", target: "" }, error);
     }
-  });
-  await cleanup("owner-member cleanup", async () => {
-    if (has("owner_member") && userId) {
-      const memberResp = await env.SPACES_WORKER.fetch(
-        await signInternalRequest(new Request(
-          `http://spaces-worker/spaces/${spaceId}/members/${encodeURIComponent(userId)}?space_id=${encodeURIComponent(spaceId)}`,
-          {
-            method: "DELETE",
-            headers: {
-              "x-naelao-tenant-id": tenantId,
-              "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
-            },
-          }
-        ), env.PLATFORM_SECRET)
-      );
-      if (!memberResp.ok) {
-        console.warn(`[provisioner] rollback: owner member removal failed for ${spaceId}: ${await responseErrorDetail(memberResp)}`);
-      }
-    }
-  });
+  }
+  if (has("owner_member") && userId) await cleanup("owner_member", userId);
 
   // Always flip DB to 'error' so the UI can show a failure state. The `spaces` row itself and its
   // `config_json.onboarding` are deliberately KEPT (not deleted) — the row is what lets the
@@ -552,10 +498,8 @@ export async function rollbackSpace(
   // the only record that an attempt was made. The SpaceDO root-space registry row is left for the
   // same reason (no existing endpoint removes it, and doing so touches sub-space hierarchy state
   // this pass hasn't audited) — documented as a deferred follow-up, not silently dropped.
-  await cleanup("status update", async () => env.PLATFORM_DB.prepare(
-    "UPDATE spaces SET status = 'error', updated_at = ? WHERE id = ? AND tenant_id = ? AND status IN ('provisioning', 'error')"
-  ).bind(now, spaceId, tenantId).run().then(() => undefined));
-  await cleanup("space cache removal", async () => { await env.SPACES_KV.delete(`space:${tenantId}:${spaceId}`); });
+  await cleanup("status");
+  await cleanup("space_cache");
 }
 
 // ── Deprovisioner ────────────────────────────────────────────────────────────
@@ -603,10 +547,10 @@ export async function queue(batch: MessageBatch<ProvisionMessage>, env: Env): Pr
   const pending = [...batch.messages];
   const worker = async (): Promise<void> => {
     for (let message = pending.shift(); message !== undefined; message = pending.shift()) {
-      await handleProvisionQueueMessage(message, {
+      await runWithTrace(entryTrace(message.body), () => handleProvisionQueueMessage(message, {
         provision: (body) => provisionSpace(body, env),
         deprovision: (body) => deprovisionSpace(body, env),
-      }).catch(() => message.retry());
+      })).catch(() => message.retry());
     }
   };
   const lanes = Math.min(PROVISION_QUEUE_CONCURRENCY, pending.length);
@@ -621,7 +565,14 @@ app.get("/health", (c) => c.json({ ok: true, service: "provisioner" }));
 
 app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));
 
-export default {
+/** Cron: redeliver rollback cleanup steps that failed (D21.M2.2). */
+async function scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+  validateEnv(env);
+  await retryCleanupOutbox(env);
+}
+
+export default traceHandlers({
   fetch: app.fetch,
+  scheduled,
   queue: queue as ExportedHandlerQueueHandler<Env>,
-} satisfies ExportedHandler<Env>;
+}) satisfies ExportedHandler<Env>;

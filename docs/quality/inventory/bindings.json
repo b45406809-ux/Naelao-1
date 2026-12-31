@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 655,
+    "rows": 656,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -166,6 +166,7 @@
     {"from":"spaces","scope":"top-level","binding":"KNOWLEDGE_WORKER","to":"naelao-knowledge"},
     {"from":"spaces","scope":"top-level","binding":"NOTIFICATIONS_WORKER","to":"naelao-notifications"},
     {"from":"spaces","scope":"top-level","binding":"WS_GATEWAY","to":"naelao-ws-gateway"},
+    {"from":"synthetics","scope":"staging","binding":"ROUTER","to":"naelao-router-staging"},
     {"from":"workflows","scope":"production","binding":"AGENTS_WORKER","to":"naelao-agents-production"},
     {"from":"workflows","scope":"production","binding":"EMAIL_WORKER","to":"naelao-email-production"},
     {"from":"workflows","scope":"production","binding":"KNOWLEDGE_WORKER","to":"naelao-knowledge-production"},
@@ -769,6 +770,7 @@
     {"worker":"sweeper","scope":"top-level","kind":"vectorize","binding":"KB_VECTORS","target":"naelao-kb-vectors"},
     {"worker":"synthetics","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"database_id_set":true}},
     {"worker":"synthetics","scope":"staging","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-staging","detail":{"database_id_set":true}},
+    {"worker":"synthetics","scope":"staging","kind":"service","binding":"ROUTER","target":"naelao-router-staging"},
     {"worker":"synthetics","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"database_id_set":true}},
     {"worker":"workflows","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"database_id_set":true}},
     {"worker":"workflows","scope":"production","kind":"kv","binding":"QUOTA_CACHE","target":"<id set>"},

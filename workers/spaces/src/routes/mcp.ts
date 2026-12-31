@@ -3,6 +3,7 @@ import { readBytesWithHash, sha256Bytes } from "../../../agents/src/script-engin
 import { readWorkspaceCompat } from "../workspace-compat.js";
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import { inferWorkspaceContentType } from "@naelao/types";
+import { traced } from "@naelao/tracing";
 
 type RpcId = string | number | null;
 type RpcRequest = { jsonrpc?: string; id?: RpcId; method?: string; params?: Record<string, unknown> };
@@ -117,7 +118,7 @@ export function registerProjectMcpRoutes<Env extends { SCRIPTS_R2?: R2Bucket; AG
           let binary = "";
           for (let offset = 0; offset < updatedBytes.length; offset += 0x8000) binary += String.fromCharCode(...updatedBytes.subarray(offset, offset + 0x8000));
           const contentBase64 = btoa(binary);
-          const published = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/checked-publish", {
+          const published = await traced(c.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/checked-publish", {
             method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
               "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
             body: JSON.stringify({ scope: { tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" : "global" },
@@ -132,7 +133,7 @@ export function registerProjectMcpRoutes<Env extends { SCRIPTS_R2?: R2Bucket; AG
           let binary = "";
           for (let offset = 0; offset < updatedBytes.length; offset += 0x8000) binary += String.fromCharCode(...updatedBytes.subarray(offset, offset + 0x8000));
           const idempotencyKey = await sha256Bytes(new TextEncoder().encode(`${tenantId}\0${spaceId}\0${projectId}\0${path}\0${object.hash}\0${await sha256Bytes(updatedBytes)}`));
-          const written = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/legacy-write", {
+          const written = await traced(c.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/legacy-write", {
             method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
               "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
             body: JSON.stringify({ scope: { tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" : "global" },

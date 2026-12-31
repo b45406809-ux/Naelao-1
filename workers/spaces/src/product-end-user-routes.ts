@@ -19,6 +19,7 @@ import { airGappedOnlyFromConfig, isSpaceNetworkEgressDenied } from "@naelao/sec
 import { dispatchProductAuthEmailOutboxEntry, encryptProductAuthEmailPayload, type ProductAuthEmailDispatcherEnv } from "./product-auth-email-outbox.js";
 import type { SpaceTypeProductConfig } from "./do/SpaceTypeRegistryDO.js";
 import { buildGoogleAuthorizationRequest, decideAccountLink, exchangeGoogleCode, fetchGoogleSigningKeys, verifyGoogleIdToken } from "./oidc-google.js";
+import { traced } from "@naelao/tracing";
 
 export interface ProductEndUserRoutesEnv extends ProductAuthEmailDispatcherEnv {
   PLATFORM_DB: D1Database;
@@ -92,7 +93,7 @@ async function createProductSession(
   securityGeneration: number,
 ): Promise<{ session_id: string; session_token: string; expires_at: string } | null> {
   const stub = await productUserDoStub(env, productId, endUserId, tenantId);
-  const response = await stub.fetch(new Request("http://do/sessions", {
+  const response = await traced(stub).fetch(new Request("http://do/sessions", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ auth_provider: authProvider, security_generation: securityGeneration }),
@@ -105,7 +106,7 @@ async function createProductSession(
   ).bind(productId, endUserId).first<{ security_generation: number; suspended_at: string | null; deleted_at: string | null }>();
   if (!current || current.suspended_at || current.deleted_at || current.security_generation !== securityGeneration) {
     try {
-      await stub.fetch("http://do/sessions/revoke", {
+      await traced(stub).fetch("http://do/sessions/revoke", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session_id: session.session_id }),
       });
     } catch { /* generation is authoritative even if cleanup is temporarily unavailable */ }
@@ -478,7 +479,7 @@ export function registerProductEndUserRoutes(app: Hono<any>): void { // eslint-d
     ).bind(productId, body.end_user_id).first<{ security_generation: number }>();
     if (!account) return c.body(null, 204);
     const stub = await productUserDoStub(env, productId, body.end_user_id, resolved.product.tenant_id);
-    const verifiedResponse = await stub.fetch(new Request("http://do/sessions/verify", {
+    const verifiedResponse = await traced(stub).fetch(new Request("http://do/sessions/verify", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ session_token: body.session_token, security_generation: account.security_generation }),
     }));

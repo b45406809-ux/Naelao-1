@@ -20,6 +20,7 @@ import { mintInternalToken, readBoundedResponseText, upgradeInternalInit } from 
 import { chunkSourceCoordinates, type StructuralChunk, type TextChunkWithOffsets } from "@naelao/rag";
 import { chunkKnowledgeText, type IngestionChunk } from "./kb-ingestion-chunking.js";
 import type { Env } from "../env";
+import { traced, traceClass } from "../../../../packages/tracing/src/index.js";
 
 export interface IngestionParams {
   docId: string;
@@ -106,7 +107,7 @@ export class KbIngestionWorkflow extends WorkflowEntrypoint<Env, IngestionParams
 
       // ── Step 2: Mark document as processing ────────────────────────────────
       await step.do("update-status-processing", networkRetry, async () => {
-        const resp = await this.env.KNOWLEDGE_WORKER.fetch(
+        const resp = await traced(this.env.KNOWLEDGE_WORKER).fetch(
           `https://knowledge-worker${documentPath}/status`,
           await upgradeInternalInit(`https://knowledge-worker${documentPath}/status`, {
             method: "PUT",
@@ -147,7 +148,7 @@ export class KbIngestionWorkflow extends WorkflowEntrypoint<Env, IngestionParams
       });
 
       await step.do("set-total-chunks", networkRetry, async () => {
-        const resp = await this.env.KNOWLEDGE_WORKER.fetch(`https://knowledge-worker${documentPath}/status`, await upgradeInternalInit(`https://knowledge-worker${documentPath}/status`, {
+        const resp = await traced(this.env.KNOWLEDGE_WORKER).fetch(`https://knowledge-worker${documentPath}/status`, await upgradeInternalInit(`https://knowledge-worker${documentPath}/status`, {
           method: "PUT",
           headers: { "Content-Type": "application/json", ...(await internalHeaders()) },
           body: JSON.stringify({ status: "processing", chunk_count: chunkCount, project_id: params.projectId }),
@@ -167,7 +168,7 @@ export class KbIngestionWorkflow extends WorkflowEntrypoint<Env, IngestionParams
           if (chunks.length !== chunkCount) throw new Error("Staged document chunk count changed between workflow steps");
           const batch = chunks.slice(offset, offset + 50);
           const coordinates = chunkSourceCoordinates(content, batch);
-          const resp = await this.env.KNOWLEDGE_WORKER.fetch(`https://knowledge-worker${documentPath}/ingest-chunks`, await upgradeInternalInit(`https://knowledge-worker${documentPath}/ingest-chunks`, {
+          const resp = await traced(this.env.KNOWLEDGE_WORKER).fetch(`https://knowledge-worker${documentPath}/ingest-chunks`, await upgradeInternalInit(`https://knowledge-worker${documentPath}/ingest-chunks`, {
             method: "POST",
             headers: { "Content-Type": "application/json", ...(await internalHeaders()) },
             body: JSON.stringify({
@@ -188,7 +189,7 @@ export class KbIngestionWorkflow extends WorkflowEntrypoint<Env, IngestionParams
 
       // ── Step 4: Mark document as indexed ──────────────────────────────────
       await step.do("update-status-indexed", networkRetry, async () => {
-        const resp = await this.env.KNOWLEDGE_WORKER.fetch(
+        const resp = await traced(this.env.KNOWLEDGE_WORKER).fetch(
           `https://knowledge-worker${documentPath}/status`,
           await upgradeInternalInit(`https://knowledge-worker${documentPath}/status`, {
             method: "PUT",
@@ -225,7 +226,7 @@ export class KbIngestionWorkflow extends WorkflowEntrypoint<Env, IngestionParams
       console.error(`[KbIngestion] Failed for docId=${params.docId}: ${message}`);
 
       try {
-        await this.env.KNOWLEDGE_WORKER.fetch(
+        await traced(this.env.KNOWLEDGE_WORKER).fetch(
           `https://knowledge-worker${documentPath}/status`,
           await upgradeInternalInit(`https://knowledge-worker${documentPath}/status`, {
             method: "PUT",
@@ -244,3 +245,4 @@ export class KbIngestionWorkflow extends WorkflowEntrypoint<Env, IngestionParams
     }
   }
 }
+traceClass(KbIngestionWorkflow);

@@ -26,7 +26,11 @@ function privateApprovalEnv(opts: { recordedOwner?: boolean } = {}) {
   // Space role (product path) and organisation role (owner/admin path) per user.
   const spaceRoles: Record<string, string> = { "owner-b": "member", "admin-c": "admin", "caller-a": "member" };
   const orgRoles: Record<string, string> = { "owner-b": "member", "admin-c": "admin", "caller-a": "member" };
-  const database = { prepare: (sql: string) => ({ bind: (...values: unknown[]) => ({ first: async () => {
+  const audited: unknown[][] = [];
+  const database = { prepare: (sql: string) => ({ bind: (...values: unknown[]) => ({ run: async () => {
+    if (sql.includes("INSERT INTO audit_log")) audited.push(values);
+    return { success: true };
+  }, first: async () => {
     if (sql.includes("JOIN space_members")) {
       const role = spaceRoles[String(values[3])];
       return role ? { role } : null;
@@ -48,7 +52,7 @@ function privateApprovalEnv(opts: { recordedOwner?: boolean } = {}) {
     HITL_APPROVAL_DO: { idFromName: (name: string) => name, get: () => hitl },
     NAELAO_AGENT_DO: { idFromString: (v: string) => v, get: () => ({ fetch: async () => Response.json({}) }) },
   } as never;
-  return { value, hitl };
+  return { value, hitl, audited };
 }
 
 async function approveAs(sessionId: string, userId: string, bindings: ReturnType<typeof privateApprovalEnv>, role: string) {
@@ -68,41 +72,45 @@ describe("D14.M2.2 approval authority", () => {
     const bindings = privateApprovalEnv();
     const res = await approveAs("private-session", "owner-b", bindings, "product_end_user");
     expect(res.status).toBe(200);
-    expect(bindings.hitl.fetch).toHaveBeenCalledWith(APPROVE, { method: "PUT" });
+    expect(bindings.hitl.fetch).toHaveBeenCalledWith(APPROVE, expect.objectContaining({ method: "PUT" }));
+    // D19.8.8: one audit row naming the decider (actor, resource, action), without the tool input.
+    expect(bindings.audited).toHaveLength(1);
+    expect(bindings.audited[0]).toEqual(expect.arrayContaining(["owner-b", "approval-private-1", "approve", "tenant-a"]));
+    expect(JSON.stringify(bindings.audited[0])).not.toContain("amount");
   });
 
   it("T0-2: a Space admin on the admin path cannot approve a private-chat action (403), and nothing is decided", async () => {
     const bindings = privateApprovalEnv();
     const res = await approveAs("private-session", "admin-c", bindings, "admin");
     expect(res.status).toBe(403);
-    expect(bindings.hitl.fetch).not.toHaveBeenCalledWith(APPROVE, { method: "PUT" });
+    expect(bindings.hitl.fetch).not.toHaveBeenCalledWith(APPROVE, expect.objectContaining({ method: "PUT" }));
   });
 
   it("T0-3: approving through a different session's URL returns 404 and does not decide the row", async () => {
     const bindings = privateApprovalEnv();
     const res = await approveAs("other-session", "owner-b", bindings, "product_end_user");
     expect(res.status).toBe(404);
-    expect(bindings.hitl.fetch).not.toHaveBeenCalledWith(APPROVE, { method: "PUT" });
+    expect(bindings.hitl.fetch).not.toHaveBeenCalledWith(APPROVE, expect.objectContaining({ method: "PUT" }));
   });
 
   it("a plain member who is not the bot owner cannot approve a private-chat action (403)", async () => {
     const bindings = privateApprovalEnv();
     const res = await approveAs("private-session", "caller-a", bindings, "product_end_user");
     expect(res.status).toBe(403);
-    expect(bindings.hitl.fetch).not.toHaveBeenCalledWith(APPROVE, { method: "PUT" });
+    expect(bindings.hitl.fetch).not.toHaveBeenCalledWith(APPROVE, expect.objectContaining({ method: "PUT" }));
   });
 
   it("a Space-level approval with no recorded bot owner is still decided by a Space admin (200)", async () => {
     const bindings = privateApprovalEnv({ recordedOwner: false });
     const res = await approveAs("private-session", "admin-c", bindings, "admin");
     expect(res.status).toBe(200);
-    expect(bindings.hitl.fetch).toHaveBeenCalledWith(APPROVE, { method: "PUT" });
+    expect(bindings.hitl.fetch).toHaveBeenCalledWith(APPROVE, expect.objectContaining({ method: "PUT" }));
   });
 
   it("a Space-level approval with no recorded bot owner is refused to a plain member (403)", async () => {
     const bindings = privateApprovalEnv({ recordedOwner: false });
     const res = await approveAs("private-session", "caller-a", bindings, "product_end_user");
     expect(res.status).toBe(403);
-    expect(bindings.hitl.fetch).not.toHaveBeenCalledWith(APPROVE, { method: "PUT" });
+    expect(bindings.hitl.fetch).not.toHaveBeenCalledWith(APPROVE, expect.objectContaining({ method: "PUT" }));
   });
 });

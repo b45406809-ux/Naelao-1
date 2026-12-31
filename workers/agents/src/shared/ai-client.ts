@@ -373,6 +373,10 @@ function providerCost(u: unknown): { cost_usd?: number } {
   return typeof cost === "number" && Number.isFinite(cost) && cost >= 0 && cost < 1_000 ? { cost_usd: cost } : {};
 }
 
+function providerName(value: unknown): { provider?: string } {
+  return typeof value === "string" && value ? { provider: value.slice(0, 80) } : {};
+}
+
 export interface StreamProgress {
   /** Plain assistant text accumulated so far (prose outside any tool call). */
   text: string;
@@ -428,6 +432,8 @@ export async function parseUniversalStream(
    * failure is silently rendered as an answer.
    */
   error?: string;
+  /** The upstream provider OpenRouter says served the call. */
+  provider?: string;
 }> {
   const body = resp.body;
   const progress: StreamProgress = { text: "", toolArguments: "" };
@@ -439,6 +445,7 @@ export async function parseUniversalStream(
   let unkeyedReasoningDetailCounter = 0;
   const providerToolCalls = new Map<number, { id?: string; type?: string; name: string; arguments: string }>();
   let streamError: string | undefined;
+  let provider: string | undefined;
   let usage: ProviderUsage | undefined;
   let generationId = validGenerationId(resp.headers.get("x-generation-id"));
   if (!body) return { text: "", usage: undefined };
@@ -488,6 +495,7 @@ export async function parseUniversalStream(
       streamError = String(msg).slice(0, 300);
     }
     generationId ??= validGenerationId(evt["id"] ?? evt["generation_id"]);
+    provider ??= providerName(evt["provider"]).provider;
     const u = evt["usage"] as { prompt_tokens?: number; completion_tokens?: number; input_tokens?: number; output_tokens?: number; prompt_tokens_details?: unknown; input_tokens_details?: unknown } | undefined;
     if (u) {
       usage = {
@@ -671,6 +679,7 @@ export async function parseUniversalStream(
     ...(thinking ? { thinking } : {}),
     ...(assistantMessage ? { assistantMessage } : {}),
     ...(streamError ? { error: streamError } : {}),
+    ...(provider ? { provider } : {}),
   };
 }
 
@@ -691,6 +700,8 @@ export function normalizeUniversalResponse(data: unknown): {
    *  for every model that doesn't report one — never fabricated from `text`. */
   thinking?: string;
   assistantMessage?: ProviderAssistantMessage;
+  /** The upstream provider OpenRouter says served the call. */
+  provider?: string;
 } {
   if (data && typeof data === "object") {
     const d = data as Record<string, unknown>;
@@ -761,6 +772,7 @@ export function normalizeUniversalResponse(data: unknown): {
           (message?.tool_calls ?? []).slice(1).map((c) => ({ name: c.function?.name ?? "", args: typeof c.function?.arguments === "string" ? c.function.arguments : JSON.stringify(c.function?.arguments ?? {}) }))) } } : {}),
         ...(thinking ? { thinking } : {}),
         ...(assistantMessage ? { assistantMessage } : {}),
+        ...providerName(d["provider"]),
       };
     }
   }

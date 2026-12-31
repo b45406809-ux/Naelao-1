@@ -7,6 +7,7 @@
  */
 import { resolveWorkerPreferences, type ResolvedWorkerPreferences, type WorkerPreferenceLimits, type WorkerUserPreferences } from "./shared/worker-preferences.js";
 import { WORKER_MODEL_TIER_COST } from "./script-engine/worker-model-tier-policy.js";
+import { traced } from "@naelao/tracing";
 
 export type GoalPreferencesSnapshot =
   | ({ version: 1; unavailable?: false; takenAt: number } & Pick<ResolvedWorkerPreferences, "workerCount" | "allowedModelTiers" | "preferredModelTier" | "fallbackTiers" | "goalCreditCeiling" | "sources">)
@@ -73,7 +74,7 @@ export async function fetchStoredWorkerPreferences(input: {
   if (!input.spaces) return undefined;
   try {
     const query = new URLSearchParams({ space_id: input.spaceId, user_id: input.userId, ...(input.projectId ? { project_id: input.projectId } : {}) });
-    const response = await input.spaces.fetch(new Request(`http://spaces-worker/internal/worker-preferences?${query}`, { headers: input.headers }));
+    const response = await traced(input.spaces).fetch(new Request(`http://spaces-worker/internal/worker-preferences?${query}`, { headers: input.headers }));
     if (!response.ok) return undefined;
     const body = await input.readJson(response);
     return isStoredRows(body) ? body : undefined;

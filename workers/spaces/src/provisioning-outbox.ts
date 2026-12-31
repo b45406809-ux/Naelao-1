@@ -1,4 +1,5 @@
 import type { ProvisionMessage } from "./create-space.js";
+import { tracedQueue } from "@naelao/tracing";
 
 type Db = Pick<D1Database, "prepare">;
 type QueueSender = Pick<Queue<ProvisionMessage>, "send">;
@@ -21,7 +22,7 @@ export async function deliverProvisioningOutboxEntry(
     if (message.type !== "space_provision" || message.spaceId !== spaceId || message.tenantId !== entry.tenant_id) {
       throw new Error("invalid_provisioning_outbox_payload");
     }
-    await queue.send(message);
+    await tracedQueue(queue).send(message);
     await db.prepare(
       `UPDATE space_provisioning_outbox SET status = 'sent', sent_at = datetime('now'),
        updated_at = datetime('now'), last_error = NULL WHERE space_id = ? AND status = 'pending'`,

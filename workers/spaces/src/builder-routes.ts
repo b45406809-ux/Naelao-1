@@ -17,6 +17,7 @@ import type { Context, Hono } from "hono";
 import { getDOName } from "@naelao/crypto";
 import { verifyInternalRequest } from "@naelao/http";
 import { FOUNDRY_SPACE_TEMPLATE } from "@naelao/agent-sdk";
+import { traced } from "@naelao/tracing";
 
 /** The minimal env shape this file needs — kept local (not imported from index.ts's Env) so
  *  index.ts -> builder-routes.ts -> index.ts never forms a circular import. index.ts's real Env
@@ -91,7 +92,7 @@ async function resolveBuilderAuth(
   if (!indexRow) return null;
 
   const stub = await builderAccountDoStubFor(env, indexRow.tenant_id);
-  const verifyRes = await stub.fetch(
+  const verifyRes = await traced(stub).fetch(
     new Request("http://do/api-keys/verify", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -153,7 +154,7 @@ export function registerBuilderRoutes(app: Hono<any>): void {
       return c.json({ error_code: "api_key_scope_escalation_denied" }, 403);
     }
     const stub = await builderAccountDoStubFor(env, auth.tenantId);
-    const doRes = await stub.fetch(new Request("http://do/api-keys", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+    const doRes = await traced(stub).fetch(new Request("http://do/api-keys", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
     if (!doRes.ok) return new Response(doRes.body, { status: doRes.status, headers: { "content-type": "application/json" } });
 
     const created = await doRes.json<{ id: string; key: string; key_hash: string; name: string; key_prefix: string; scopes: string[]; last_used_at: string | null; expires_at: string | null; created_at: string }>();
@@ -171,7 +172,7 @@ export function registerBuilderRoutes(app: Hono<any>): void {
     const auth = await builderAuthFor(env, c);
     if (!auth) return c.json({ error_code: "unauthorized", message: "Missing or invalid credentials" }, 401);
     const stub = await builderAccountDoStubFor(env, auth.tenantId);
-    const doRes = await stub.fetch(new Request("http://do/api-keys"));
+    const doRes = await traced(stub).fetch(new Request("http://do/api-keys"));
     return new Response(doRes.body, { status: doRes.status, headers: { "content-type": "application/json" } });
   });
 
@@ -180,7 +181,7 @@ export function registerBuilderRoutes(app: Hono<any>): void {
     const auth = await builderAuthFor(env, c);
     if (!auth) return c.json({ error_code: "unauthorized", message: "Missing or invalid credentials" }, 401);
     const stub = await builderAccountDoStubFor(env, auth.tenantId);
-    const doRes = await stub.fetch(new Request(`http://do/api-keys/${encodeURIComponent(c.req.param("id"))}`, { method: "DELETE" }));
+    const doRes = await traced(stub).fetch(new Request(`http://do/api-keys/${encodeURIComponent(c.req.param("id"))}`, { method: "DELETE" }));
     return new Response(doRes.body, { status: doRes.status });
   });
 

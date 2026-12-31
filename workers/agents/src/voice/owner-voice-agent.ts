@@ -30,6 +30,7 @@ import type { CommunicationIdentity } from "../communications/core.js";
 import type { AssistantPhoneBinding } from "../communications/phones.js";
 import { withPlatformAudioKey } from "./platform-audio-key.js";
 import { spokenReply, spokenStream } from "./spoken-summary.js";
+import { traced, traceClass } from "@naelao/tracing";
 
 const VoiceAgent = withVoice(Agent, {
   historyLimit: 2,
@@ -159,7 +160,7 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
   private async loadPreferences(ticket: OwnerVoiceTicket): Promise<AssistantVoicePreferences | null> {
     const query = new URLSearchParams(ticket.projectId ? { project_id: ticket.projectId } : {});
     const url = `http://spaces/spaces/${encodeURIComponent(ticket.spaceId)}/assistant-voice${query.size ? `?${query}` : ""}`;
-    const response = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(url, { headers: {
+    const response = await traced(this.env.SPACES_WORKER).fetch(await signInternalRequest(new Request(url, { headers: {
       "x-naelao-tenant-id": ticket.tenantId, "x-naelao-user-id": ticket.userId,
       "x-naelao-role": ticket.callerRole,
       "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, ticket.tenantId),
@@ -534,3 +535,4 @@ export class OwnerVoiceAgent extends VoiceAgent<AgentsEnv> {
     if (ticket && await this.retryableUsageRemains(ticket)) await this.ctx.storage.setAlarm(Date.now() + 30_000);
   }
 }
+traceClass(OwnerVoiceAgent);

@@ -4,6 +4,7 @@ import { getDOName } from "@naelao/crypto";
 import { scopedInstallationId, type InstallationScope } from "@naelao/agent-sdk";
 import type { ProvisionMessage as SharedProvisionMessage } from "@naelao/types/contracts";
 import { deliverProvisioningOutboxEntry } from "./provisioning-outbox.js";
+import { traced } from "@naelao/tracing";
 
 /** Stable identity used by SpaceDO-owned extension records. A project is included only for
  * project scopes; no project can become the parent of a space-owned installation. */
@@ -384,7 +385,7 @@ export async function createSpaceRecord(env: CreateSpaceEnv, params: CreateSpace
     const callerId = `space-create:${crypto.randomUUID()}`;
     let acquired = false;
     try {
-      const response = await lock.fetch(new Request("http://lock/acquire", {
+      const response = await traced(lock).fetch(new Request("http://lock/acquire", {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ caller_id: callerId, ttl_ms: 30_000 }),
       }));
@@ -398,7 +399,7 @@ export async function createSpaceRecord(env: CreateSpaceEnv, params: CreateSpace
     } finally {
       if (acquired) {
         try {
-          await lock.fetch(new Request("http://lock/release", {
+          await traced(lock).fetch(new Request("http://lock/release", {
             method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ caller_id: callerId }),
           }));
         } catch { /* lock expires automatically if release delivery fails */ }

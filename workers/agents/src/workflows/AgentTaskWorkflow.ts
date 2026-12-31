@@ -19,6 +19,7 @@ import type { OpenRouterModelCandidate } from "../shared/openrouter-model-catalo
 import { checkpointAgentTask } from "./agent-task-checkpoints.js";
 import { workflowRunStub } from "./workflow-host.js";
 import { readBoundedResponseText } from "../shared/bounded-response-text.js";
+import { traced, traceClass } from "@naelao/tracing";
 
 export interface AgentTaskParams {
   taskId: string;
@@ -116,7 +117,7 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
     } catch (err) {
       try {
         const stub = this.env.TASK_DO.get(this.env.TASK_DO.idFromName(event.payload.taskDoName));
-        await stub.fetch(`http://task-do/tasks/${event.payload.taskId}/status`, {
+        await traced(stub).fetch(`http://task-do/tasks/${event.payload.taskId}/status`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -151,7 +152,7 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
     await step.do("mark-processing", retry, async () => {
       const doId = this.env.TASK_DO.idFromName(p.taskDoName);
       const stub = this.env.TASK_DO.get(doId);
-      const resp = await stub.fetch(`http://task-do/tasks/${p.taskId}/status`, {
+      const resp = await traced(stub).fetch(`http://task-do/tasks/${p.taskId}/status`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "processing" }),
@@ -218,7 +219,7 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
         // the body's tenantId) — mint the same signed internal token naelao-router's proxyTo and
         // every other internal caller uses. Without this the workflow's own run would now 403.
         const internalToken = await mintInternalToken(this.env.PLATFORM_SECRET, p.tenantId);
-        const resp = await this.env.AGENTS_WORKER.fetch(
+        const resp = await traced(this.env.AGENTS_WORKER).fetch(
           `https://agents-worker/internal/tasks/${p.taskId}/run`,
           await upgradeInternalInit(`https://agents-worker/internal/tasks/${p.taskId}/run`, {
             method: "POST",
@@ -381,7 +382,7 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
       const status = runResult.status === "awaiting_approval"
         ? "awaiting_approval"
         : hasError ? "failed" : "complete";
-      const resp = await stub.fetch(`http://task-do/tasks/${p.taskId}/status`, {
+      const resp = await traced(stub).fetch(`http://task-do/tasks/${p.taskId}/status`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -422,7 +423,7 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
     // Completion delivery is a separate idempotent step, never a replay of the agent/tools.
     if(p.userId&&outcome!=="waiting"&&Date.now()-event.timestamp.getTime()>=30000){
       await step.do("notify-result",retry,async()=>{
-        const response=await this.env.AGENTS_WORKER.fetch("http://agents/internal/assistant-communications",await upgradeInternalInit("http://agents/internal/assistant-communications", {method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":p.tenantId,"x-naelao-user-id":p.userId!,"x-naelao-role":p.callerRole??"product_end_user","x-naelao-internal-token":await mintInternalToken(this.env.PLATFORM_SECRET,p.tenantId)},body:JSON.stringify({action:"notify-owner",spaceId:p.spaceId,projectId:p.projectId,event_id:`task:${p.taskId}:completed`,message:outcome==="failed"?"Your assistant task stopped and needs attention. Its saved progress is available in Naelao.":(runResult.final_answer??"Your assistant task completed. Its result is available in Naelao.").slice(0,4000)})}, this.env.PLATFORM_SECRET));
+        const response=await traced(this.env.AGENTS_WORKER).fetch("http://agents/internal/assistant-communications",await upgradeInternalInit("http://agents/internal/assistant-communications", {method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":p.tenantId,"x-naelao-user-id":p.userId!,"x-naelao-role":p.callerRole??"product_end_user","x-naelao-internal-token":await mintInternalToken(this.env.PLATFORM_SECRET,p.tenantId)},body:JSON.stringify({action:"notify-owner",spaceId:p.spaceId,projectId:p.projectId,event_id:`task:${p.taskId}:completed`,message:outcome==="failed"?"Your assistant task stopped and needs attention. Its saved progress is available in Naelao.":(runResult.final_answer??"Your assistant task completed. Its result is available in Naelao.").slice(0,4000)})}, this.env.PLATFORM_SECRET));
         return {accepted:response.ok};
       });
     }
@@ -434,7 +435,7 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
   private async stopRequested(p: AgentTaskParams): Promise<boolean> {
     try {
       const stub = this.env.TASK_DO.get(this.env.TASK_DO.idFromName(p.taskDoName));
-      const resp = await stub.fetch(`http://task-do/tasks/${p.taskId}`);
+      const resp = await traced(stub).fetch(`http://task-do/tasks/${p.taskId}`);
       if (!resp.ok) return false;
       return (await readBoundedResponseJson<{ stop_requested?: boolean }>(resp, 2 * 1024 * 1024)).stop_requested === true;
     } catch { return false; }
@@ -458,7 +459,7 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
   } | null> {
     try {
       const stub = this.env.TASK_DO.get(this.env.TASK_DO.idFromName(p.taskDoName));
-      const resp = await stub.fetch(`http://task-do/tasks/${p.taskId}`);
+      const resp = await traced(stub).fetch(`http://task-do/tasks/${p.taskId}`);
       if (!resp.ok) throw new Error("workflow_task_ledger_unavailable");
       const task = await readBoundedResponseJson<{ status?: string; result?: string | null; error?: string | null }>(resp, 2 * 1024 * 1024);
       // "awaiting_approval" is deliberately NOT recorded-and-short-circuited here — unlike
@@ -489,3 +490,4 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
     }
   }
 }
+traceClass(AgentTaskWorkflow);

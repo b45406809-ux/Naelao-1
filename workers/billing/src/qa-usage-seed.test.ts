@@ -13,7 +13,7 @@ function harness() {
     "INSERT INTO orgs VALUES('tenant-lab','active',1)",
     "CREATE TABLE spaces(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,status TEXT NOT NULL)",
     "INSERT INTO spaces VALUES('space-lab','tenant-lab','active')",
-    `CREATE TABLE usage_events (
+    `CREATE TABLE usage_events (trace_id TEXT,
       id TEXT PRIMARY KEY, org_id TEXT NOT NULL, space_id TEXT, event_type TEXT NOT NULL, quantity INTEGER NOT NULL,
       recorded_at TEXT NOT NULL, event_hash TEXT UNIQUE, schema_version INTEGER NOT NULL, unit TEXT NOT NULL,
       rate_card_version TEXT, cost_credits INTEGER, project_id TEXT, installation_id TEXT, run_id TEXT,

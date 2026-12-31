@@ -273,7 +273,8 @@ describe("billing-events queue: `meter` producers <-> billing queue consumer", (
     log.mockRestore(); warn.mockRestore(); error.mockRestore();
     expect(acked).toEqual([0, 1, 2]);
     expect(retried).toEqual([3, 4]);
-    expect(dunningSent).toEqual([dunning]);
+    // The forwarded message carries the trace of the delivery (D19.8.4).
+    expect(dunningSent).toEqual([{ ...dunning, trace_id: expect.stringMatching(/^[0-9a-f]{32}$/) }]);
     expect([...meterDeliveries]).toEqual(["evt-1"]);
   });
 });

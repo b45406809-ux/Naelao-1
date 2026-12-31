@@ -6,7 +6,7 @@ import {
   buildRunTimeline,
   validateRunTimeline,
   type TimelineStepInput,
-} from "../../workers/analytics/src/run-timeline.js";
+} from "../../packages/analytics-schema/src/index.js";
 
 const RUN = { runId: "run-1", tenantId: "tenant-a", spaceId: "space-a", status: "completed" as const, startedAt: "2026-12-16T10:00:00.000Z", completedAt: "2026-12-16T10:00:05.000Z" };
 

@@ -26,6 +26,7 @@ function fixture() {
   db.exec(readFileSync(new URL("../../../../infra/migrations/0171_agentport_event_notifications.sql", import.meta.url), "utf8"));
   db.exec(readFileSync(new URL("../../../../infra/migrations/0299_agentport_naelao_email_link.sql", import.meta.url), "utf8"));
   db.exec(readFileSync(new URL("../../../../infra/migrations/0307_agentport_outcome_receipts.sql", import.meta.url), "utf8"));
+  db.exec("CREATE TABLE audit_log(id TEXT PRIMARY KEY,tenant_id TEXT,event_type TEXT,actor_id TEXT,actor_role TEXT,resource_type TEXT,resource_id TEXT,action TEXT,metadata_json TEXT,event_data TEXT,ip TEXT,user_agent TEXT,created_at TEXT)");
   const platformDb = { prepare(sql: string) {
     let values: unknown[] = [];
     const statement = {
@@ -61,6 +62,9 @@ describe("AgentPort internal registry API", () => {
     expect(db.prepare("SELECT status FROM agentport_accounts WHERE id=?").get(account.id)).toMatchObject({status:"revoked"});
     expect(db.prepare("SELECT status FROM agentport_account_grants WHERE account_id=?").get(account.id)).toMatchObject({status:"revoked"});
     expect(db.prepare("SELECT status FROM agentport_event_subscriptions WHERE id=?").get(createdSubscription.id)).toMatchObject({status:"revoked"});
+    // D19.8.8: creating a grant leaves an audit row naming who granted it.
+    expect(db.prepare("SELECT actor_id,action,tenant_id FROM audit_log WHERE event_type='agentport_account_grant'").all())
+      .toEqual([{actor_id:"user-a",action:"grant",tenant_id:"tenant-a"}]);
     expect((await call(`/accounts/${account.id}/reactivate`,"POST",{})).status).toBe(200);
     expect(db.prepare("SELECT status FROM agentport_accounts WHERE id=?").get(account.id)).toMatchObject({status:"active"});
     expect(db.prepare("SELECT status FROM agentport_account_grants WHERE account_id=?").get(account.id)).toMatchObject({status:"revoked"});

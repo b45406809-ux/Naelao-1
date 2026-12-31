@@ -1,5 +1,6 @@
 import type { Env } from "../env.js";
 import type { DunningEventIdentity } from "@naelao/types";
+import { tracedQueue } from "../../../../packages/tracing/src/index.js";
 
 export interface PlatformDunningEvent extends DunningEventIdentity { orgId: string }
 export interface ProductUserDunningEvent extends DunningEventIdentity { productId: string; endUserId: string }
@@ -39,7 +40,7 @@ export async function notifyCurrentPlatformPaymentFailure(
   for (const recipient of recipients.results ?? []) {
     if (!recipient.id || !recipient.email) continue;
     const notificationId = await stableNotificationId(event, "platform_subscription", event.orgId, recipient.id);
-    await env.NOTIFICATIONS_QUEUE.send({
+    await tracedQueue(env.NOTIFICATIONS_QUEUE).send({
       type: "email",
       tenantId: event.orgId,
       userId: recipient.id,
@@ -81,7 +82,7 @@ export async function notifyCurrentProductPaymentFailure(
 
   const notificationId = await stableNotificationId(event, "product_user_subscription", event.productId, event.endUserId);
   const inboxBody = "A payment for your product subscription failed. Sign in to review your current plan status and payment options.";
-  await env.NOTIFICATIONS_QUEUE.send({
+  await tracedQueue(env.NOTIFICATIONS_QUEUE).send({
     type: "in_app",
     tenantId: account.tenant_id,
     subscriptionScope: "product_user_subscription",
@@ -96,7 +97,7 @@ export async function notifyCurrentProductPaymentFailure(
   });
   const emailQueued = Boolean(account.email && account.email_verified_at);
   if (emailQueued) {
-    await env.NOTIFICATIONS_QUEUE.send({
+    await tracedQueue(env.NOTIFICATIONS_QUEUE).send({
       type: "email",
       tenantId: account.tenant_id,
       email: account.email!,

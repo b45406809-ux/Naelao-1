@@ -12,6 +12,7 @@ import {
   type AuditCheckResult, type AuditDenyReason, type AuditHeadroom, type AuditPriceBounds, type AuditRecordedOutcome, type AuditSpendConfig,
   type ReserveRequest, type ReserveResult,
 } from "@naelao/billing-core";
+import { traced } from "@naelao/tracing";
 
 export interface AuditGateEnv {
   AUDIT_SPEND_ENABLED?: string;
@@ -70,7 +71,7 @@ async function call<T>(env: AuditGateEnv, op: string, body: unknown): Promise<T>
   const ns = env.AUDIT_BUDGET;
   if (!ns) throw new Error("audit_budget_unbound");
   const stub = ns.get(ns.idFromName(AUDIT_BUDGET_NAME));
-  const res = await stub.fetch(new Request(`http://audit-budget/${op}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+  const res = await traced(stub).fetch(new Request(`http://audit-budget/${op}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
   if (!res.ok) throw new Error(`audit_budget_${res.status}`);
   return await res.json() as T;
 }

@@ -2,6 +2,7 @@ import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from 
 import { validateContainerScope, type ContainerInvocationScope } from "./container-policy.js";
 import { sandboxInstanceName } from "./sandbox-routing.js";
 import type { ContainerWorkspaceGateway } from "./types.js";
+import { traced } from "@naelao/tracing";
 
 interface WorkspaceActor {
   tenantId: string; spaceId: string; projectId?: string | undefined; actorId: string;
@@ -18,7 +19,7 @@ export function createContainerWorkspaceGateway(options: {
       actorId: actor.actorId, agentId: actor.agentId, runId: actor.runId, executionId: crypto.randomUUID(), workspaceBranch: actor.branch, timeoutMs: 55000, deadline: Date.now() + 55000 };
     validateContainerScope(scope);
     const stub = options.namespace.get(options.namespace.idFromName(sandboxInstanceName(actor.spaceId, actor.projectId, actor.branch)));
-    const response = await stub.fetch(await signInternalRequest(new Request("http://sandbox/workspace/" + operation, { method: "POST", headers: {
+    const response = await traced(stub).fetch(await signInternalRequest(new Request("http://sandbox/workspace/" + operation, { method: "POST", headers: {
       "content-type": "application/json", "x-naelao-container-scope": JSON.stringify(scope),
       ...(actor.projectId ? { "x-naelao-runtime-object-name": sandboxInstanceName(actor.spaceId, actor.projectId, actor.branch) } : {}),
       "x-naelao-tenant-id": actor.tenantId, "x-naelao-internal-token": await mintInternalToken(options.secret, actor.tenantId),

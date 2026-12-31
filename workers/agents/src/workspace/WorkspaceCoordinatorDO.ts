@@ -28,6 +28,7 @@ import {
   type WorkspaceScope,
   type WorkspacePublicationReceipt,
 } from "./workspace-contract.js";
+import { traced, traceClass } from "@naelao/tracing";
 
 interface Env {
   PLATFORM_SECRET: string;
@@ -1636,7 +1637,7 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
     if (!this.env.LIVE_CAPABILITY_VERIFIER) return { missing: ["authorityBackedVerification"] };
     let response: Response;
     try {
-      response = await this.env.LIVE_CAPABILITY_VERIFIER.fetch(await upgradeInternalRequest(new Request("https://live-capability-verifier/internal/search-and-verify", {
+      response = await traced(this.env.LIVE_CAPABILITY_VERIFIER).fetch(await upgradeInternalRequest(new Request("https://live-capability-verifier/internal/search-and-verify", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId,
           "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, scope.tenantId) },
@@ -3227,7 +3228,7 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
         this.env.LIVE_RUNTIME_CONTROL_DO.idFromName(await sha256Hex(new TextEncoder().encode(keyScope(scope)))),
       );
       if (!control) return null;
-      response = await control.fetch(await upgradeInternalRequest(request, this.env.PLATFORM_SECRET));
+      response = await traced(control).fetch(await upgradeInternalRequest(request, this.env.PLATFORM_SECRET));
     } catch {
       return null;
     }
@@ -3576,3 +3577,4 @@ export class WorkspaceCoordinatorDO extends DurableObject<Env> {
     return null;
   }
 }
+traceClass(WorkspaceCoordinatorDO);

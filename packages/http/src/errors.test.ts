@@ -40,7 +40,10 @@ describe("HTTP error responses", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const response = errorResponse(failure, "req-2");
     expect(response.status).toBe(500);
-    expect(log).toHaveBeenCalledWith("Unhandled error:", failure);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({
+      event: "unhandled_error", request_id: "req-2", status: 500, error_name: "Error", error_message: "sensitive upstream credential",
+    });
     await expect(response.json()).resolves.toEqual({
       error_code: "internal_error",
       message: "An unexpected error occurred",
@@ -61,7 +64,7 @@ describe("HTTP error responses", () => {
       message: "An unexpected error occurred",
       request_id: "req-3",
     });
-    expect(log).toHaveBeenCalledTimes(2);
-    expect(log).toHaveBeenCalledWith(expect.objectContaining({ event: "http_error", request_id: "req-3", code: "database_failure", status: 500 }));
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({ event: "http_error", request_id: "req-3", code: "database_failure", status: 500 });
   });
 });

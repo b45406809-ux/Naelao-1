@@ -24,6 +24,7 @@ import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from 
 import { workspacePrefix } from "../types.js";
 import { publishWorkspaceBytesCas, readBytesWithHash } from "../r2-cas.js";
 import { resolveFileContentType } from "@naelao/types";
+import { traced } from "@naelao/tracing";
 
 const MAX_WEB_QUERY_CHARS = 1_000;
 const MAX_WEB_URL_CHARS = 2_048;
@@ -46,7 +47,7 @@ async function proxy(ctx: PrebuiltOpContext, path: string, body: unknown, maxRes
     throw new Error("web-search: search proxy (KNOWLEDGE_WORKER) not configured");
   }
   const token = await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId);
-  const resp = await ctx.env.knowledgeWorker.fetch(
+  const resp = await traced(ctx.env.knowledgeWorker).fetch(
     await signInternalRequest(new Request(`http://knowledge-worker${path}`, {
       method: "POST",
       headers: {

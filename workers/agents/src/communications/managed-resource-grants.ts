@@ -4,6 +4,7 @@
 import { mintInternalToken, upgradeInternalRequest } from "@naelao/http";
 import type { AgentsEnv } from "../index.js";
 import type { CommunicationScope } from "./core.js";
+import { traced } from "@naelao/tracing";
 
 const ID = /^[A-Za-z0-9._:-]{1,200}$/;
 const ACTION = /^[A-Za-z0-9._:-]{1,160}$/;
@@ -37,7 +38,7 @@ export async function grantManagedResourceToAgent(
     throw new ResourceGrantError("agent_not_found", 404);
   let response: Response;
   try {
-    response = await env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request(
+    response = await traced(env.AGENTPORT_WORKER).fetch(await upgradeInternalRequest(new Request(
       `https://agentport.internal/internal/agentport/accounts/${encodeURIComponent(resource.agentport_account_id)}/grants`,
       {
         method: "POST",

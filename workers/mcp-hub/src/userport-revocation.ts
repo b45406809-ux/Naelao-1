@@ -1,4 +1,5 @@
 import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
+import { traced } from "../../../packages/tracing/src/index.js";
 
 export interface UserPortRevocationEnv {
   PLATFORM_SECRET: string;
@@ -16,7 +17,7 @@ async function sha256(value: string) {
 async function revokeAccount(env: UserPortRevocationEnv, tenantId: string, accountId: string) {
   if (!ID.test(accountId)) throw new Error("userport_agentport_account_invalid");
   if (!env.AGENTPORT_WORKER) throw new Error("agentport_worker_unavailable");
-  const response = await env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request(
+  const response = await traced(env.AGENTPORT_WORKER).fetch(await upgradeInternalRequest(new Request(
     `https://agentport.internal/internal/agentport/accounts/${encodeURIComponent(accountId)}/revoke`,
     { method: "POST", headers: { "content-type": "application/json", "x-agentport-tenant-id": tenantId,
       "x-agentport-actor-role": "client_system", "x-agentport-actor-id": tenantId,

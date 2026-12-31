@@ -4,6 +4,7 @@
 // resource, an AgentPort grant to agents the approver names. A template can never name the agent or create spend on its own.
 import { mintInternalToken, upgradeInternalRequest } from "@naelao/http";
 import type { BlueprintResourceRequirementV1, SpaceBlueprint } from "@naelao/agent-sdk";
+import { traced } from "@naelao/tracing";
 
 export interface TemplateResourceEnv {
   PLATFORM_SECRET: string;
@@ -42,9 +43,9 @@ async function agentsCall(env: TemplateResourceEnv, caller: TemplateResourceCall
   try {
     if (method === "GET") {
       const query = new URLSearchParams(Object.entries(body).flatMap(([key, value]): Array<[string, string]> => typeof value === "string" ? [[key, value]] : []));
-      return await env.AGENTS_WORKER.fetch(await upgradeInternalRequest(new Request(`${base}?${query}`, { headers }), env.PLATFORM_SECRET));
+      return await traced(env.AGENTS_WORKER).fetch(await upgradeInternalRequest(new Request(`${base}?${query}`, { headers }), env.PLATFORM_SECRET));
     }
-    return await env.AGENTS_WORKER.fetch(await upgradeInternalRequest(new Request(base, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) }), env.PLATFORM_SECRET));
+    return await traced(env.AGENTS_WORKER).fetch(await upgradeInternalRequest(new Request(base, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) }), env.PLATFORM_SECRET));
   } catch { return null; }
 }
 
@@ -138,9 +139,9 @@ const notFound = (): DecisionResult => ({ status: 404, body: { error_code: "not_
 /** Approval of ONE proposal. The SpaceDO claim makes concurrent or repeated approvals provision at most once. */
 export async function decideTemplateResourceProposal(env: TemplateResourceEnv, caller: TemplateResourceCaller, stub: DoStub, decision: ResourceProposalDecision): Promise<DecisionResult> {
   const actor = new URLSearchParams({ actor_id: caller.userId });
-  const doCall = (path: string, body: unknown) => stub.fetch(new Request(`http://space-do/template-resource-proposals/${path}?${actor}`,
+  const doCall = (path: string, body: unknown) => traced(stub).fetch(new Request(`http://space-do/template-resource-proposals/${path}?${actor}`,
     { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
-  const listed = await stub.fetch(new Request(`http://space-do/template-resource-proposals?${new URLSearchParams({ id: decision.id })}`));
+  const listed = await traced(stub).fetch(new Request(`http://space-do/template-resource-proposals?${new URLSearchParams({ id: decision.id })}`));
   const pending = listed.ok ? (await listed.json<{ proposals?: ProposalView[] }>().catch(() => ({} as { proposals?: ProposalView[] }))).proposals ?? [] : [];
   const proposal = pending.find((p) => p.id === decision.id);
   if (!proposal) return notFound();

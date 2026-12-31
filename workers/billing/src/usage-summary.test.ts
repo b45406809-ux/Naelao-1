@@ -5,7 +5,7 @@ import billing from "./index.js";
 import { aggregateUsage, usageCategory } from "./usage-summary.js";
 
 const SECRET = "usage-summary-secret";
-const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,
+const USAGE_EVENTS = `CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,
   cost_credits INTEGER,charge_micros INTEGER,model_id TEXT,payer_kind TEXT,price_status TEXT,project_id TEXT,chat_id TEXT,payer_id TEXT)`;
 const WINDOW_RESERVATIONS = `CREATE TABLE llm_token_reservations(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT NOT NULL,status TEXT NOT NULL,max_charge_micros INTEGER,created_at TEXT NOT NULL,expires_at TEXT NOT NULL);
   CREATE TABLE decision_call_reservations(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT NOT NULL,status TEXT NOT NULL,max_credits INTEGER NOT NULL,created_at TEXT NOT NULL);

@@ -6,6 +6,7 @@ import type { Env } from "../index.js";
 import { gadgetActorId } from "../do/MicroAppDO.js";
 import { resolveEndUserSpaceRole } from "../space-auth.js";
 import { extensionRuntimeWork, releaseRuntimeWorkAfterResponse, sharedExtensionRuntimeError } from "./gadget-mcp.js";
+import { traced } from "@naelao/tracing";
 
 const MAX_USER_APP_BODY_BYTES = 1024 * 1024;
 const USER_GADGET_SCOPES = new Set(["USER_PRIVATE", "SPACE_USER"]);
@@ -65,7 +66,7 @@ async function spaceStub(env: Env, tenantId: string, spaceId: string) {
 async function userErasureState(env: Env, tenantId: string, spaceId: string, userId: string): Promise<string | Response> {
   try {
     const query = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId });
-    const response = await (await spaceStub(env, tenantId, spaceId)).fetch(await signInternalRequest(new Request(`http://space-do/product-user-micro-app-erasure?${query}`,
+    const response = await traced(await spaceStub(env, tenantId, spaceId)).fetch(await signInternalRequest(new Request(`http://space-do/product-user-micro-app-erasure?${query}`,
       { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) } }), env.PLATFORM_SECRET));
     const result = await readBoundedResponseJson<{ status?: unknown }>(response, 16 * 1024).catch(() => null);
@@ -78,7 +79,7 @@ async function userErasureState(env: Env, tenantId: string, spaceId: string, use
 async function registerUserActor(env: Env, tenantId: string, spaceId: string, userId: string, ownerInstallationId: string,
   userInstallationId: string, extensionId: string, appId: string, gadgetScope: "USER_PRIVATE" | "SPACE_USER"): Promise<Response | null> {
   try {
-    const response = await (await spaceStub(env, tenantId, spaceId)).fetch(await signInternalRequest(new Request("http://space-do/product-user-micro-app-actors/register", {
+    const response = await traced(await spaceStub(env, tenantId, spaceId)).fetch(await signInternalRequest(new Request("http://space-do/product-user-micro-app-actors/register", {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
       body: JSON.stringify({ spaceId, userId, ownerInstallationId, userInstallationId, extensionId, appId, gadgetScope }),
@@ -90,7 +91,7 @@ async function registerUserActor(env: Env, tenantId: string, spaceId: string, us
 async function installations(stub: { fetch(request: Request): Promise<Response> }, tenantId: string, spaceId: string): Promise<InstallationRow[] | null> {
   try {
     const query = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, extension_id: "__all__", include_manifest: "1" });
-    const response = await stub.fetch(new Request(`http://space-do/extension-installations?${query}`));
+    const response = await traced(stub).fetch(new Request(`http://space-do/extension-installations?${query}`));
     if (!response.ok) return null;
     const value = await readBoundedResponseJson<{ installations?: unknown }>(response, 2 * 1024 * 1024);
     return Array.isArray(value.installations) ? value.installations as InstallationRow[] : null;
@@ -102,7 +103,7 @@ async function userAppUninstallStatus(env: Env, tenantId: string, spaceId: strin
   try {
     const query = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId,
       owner_installation_id: ownerInstallationId, app_id: appId });
-    const response = await (await spaceStub(env, tenantId, spaceId)).fetch(await signInternalRequest(new Request(
+    const response = await traced(await spaceStub(env, tenantId, spaceId)).fetch(await signInternalRequest(new Request(
       `http://space-do/product-user-micro-app-uninstall-status?${query}`, { headers: {
         "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
@@ -157,7 +158,7 @@ async function resolveSignedPackage(env: Env, tenantId: string, spaceId: string,
 async function releaseForPackage(env: Env, tenantId: string, spaceId: string, value: SignedPackage) {
   const stub = await spaceStub(env, tenantId, spaceId);
   const query = new URLSearchParams({ extension_id: value.row.extension_id, version: value.row.release_version ?? "" });
-  const response = await stub.fetch(new Request(`http://space-do/extension-package-release?${query}`));
+  const response = await traced(stub).fetch(new Request(`http://space-do/extension-package-release?${query}`));
   if (!response.ok) return null;
   const payload = await readBoundedResponseJson<{ release?: { extension_id: string; version: string; manifest: unknown;
     manifest_json: string; artifact_sha256: string; publisher?: { id?: string; key_id?: string; signature?: string; payload_sha256?: string } } }>(response, 2 * 1024 * 1024).catch(() => null);
@@ -239,7 +240,7 @@ async function activateUserGadget(env: Env, tenantId: string, spaceId: string, u
   const releaseProof = { extensionId: value.row.extension_id, version: value.row.release_version!, manifestJson: release.manifest_json,
     artifactSha256: release.artifact_sha256, hostSignature, canvasPath: artifact.canvas.component, canvasSha256,
     bindingSignature: await signHmac(bindingPayload, env.PLATFORM_SECRET) };
-  const initResponse = await stub.fetch(await upgradeInternalRequest(new Request("http://space-do/extensions", { method: "POST", headers: { "content-type": "application/json" },
+  const initResponse = await traced(stub).fetch(await upgradeInternalRequest(new Request("http://space-do/extensions", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ manifest: value.manifest, installedBy: userId, gatekeeperCapabilities: value.manifest.capabilityRequirements,
       tenantId, spaceId, scope: "SPACE_USER", userId, instanceKey: value.row.instance_key,
       artifactSha256: release.artifact_sha256, publisherId: release.publisher!.id, publisherKeyId: release.publisher!.key_id,
@@ -253,7 +254,7 @@ async function activateUserGadget(env: Env, tenantId: string, spaceId: string, u
   const registered = await registerUserActor(env, tenantId, spaceId, userId, value.row.instance_id,
     installed.installationId, value.row.extension_id, value.appId, value.gadget.scope);
   if (registered) {
-    await stub.fetch(await signInternalRequest(new Request("http://space-do/extension-installation/abort", { method: "POST",
+    await traced(stub).fetch(await signInternalRequest(new Request("http://space-do/extension-installation/abort", { method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
       body: JSON.stringify({ installationId: installed.installationId, tenantId, spaceId, scope: "SPACE_USER", userId }) }), env.PLATFORM_SECRET)).catch(() => undefined);
@@ -262,11 +263,11 @@ async function activateUserGadget(env: Env, tenantId: string, spaceId: string, u
   }
 
   const actorId = gadgetActorId(env.MICRO_APP_DO, { scope: value.gadget.scope, spaceId, appId: value.appId, userId });
-  const initialized = await env.MICRO_APP_DO.get(actorId).fetch(await upgradeInternalRequest(new Request("http://micro-app/initialize", { method: "POST",
+  const initialized = await traced(env.MICRO_APP_DO.get(actorId)).fetch(await upgradeInternalRequest(new Request("http://micro-app/initialize", { method: "POST",
     headers: { "content-type": "application/json" }, body: JSON.stringify({ appId: value.appId, scope: value.gadget.scope,
       gadgetTier: 1, tenantId, spaceId, userId, defaultSchemaSql: value.gadget.schema, migrations: value.gadget.migrations,
       extensionInstallationId: installed.installationId, sourceGadgetId: value.gadget.id, html: artifact.html, releaseProof }) }), env.PLATFORM_SECRET));
-  const abort = async () => stub.fetch(await signInternalRequest(new Request("http://space-do/extension-installation/abort", { method: "POST",
+  const abort = async () => traced(stub).fetch(await signInternalRequest(new Request("http://space-do/extension-installation/abort", { method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
     body: JSON.stringify({ installationId: installed.installationId, tenantId, spaceId, scope: "SPACE_USER", userId }) }), env.PLATFORM_SECRET)).catch(() => undefined);
@@ -280,7 +281,7 @@ async function activateUserGadget(env: Env, tenantId: string, spaceId: string, u
     await abort();
     return Response.json({ error_code: "micro_app_owner_installation_changed" }, { status: 409 });
   }
-  const activated = await stub.fetch(await signInternalRequest(new Request("http://space-do/extension-installation/activate", { method: "POST",
+  const activated = await traced(stub).fetch(await signInternalRequest(new Request("http://space-do/extension-installation/activate", { method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId) },
     body: JSON.stringify({ installationId: installed.installationId, extensionId: value.row.extension_id,
@@ -342,7 +343,7 @@ async function forwardUserApp(c: Context<{ Bindings: Env }>, path: "/app" | "/ap
   forwardedHeaders.set("x-naelao-active-release-version", actor.releaseVersion);
   const target = path === "/api/data" && method !== "POST" ? `${path}${new URL(c.req.url).search}` : path;
   try {
-    const response = await c.env.MICRO_APP_DO.get(actor.actor).fetch(await upgradeInternalRequest(new Request(`http://micro-app${target}`, {
+    const response = await traced(c.env.MICRO_APP_DO.get(actor.actor)).fetch(await upgradeInternalRequest(new Request(`http://micro-app${target}`, {
       method, headers: forwardedHeaders, ...(body ? { body: body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) as ArrayBuffer } : {}),
     }), c.env.PLATFORM_SECRET));
     return await releaseRuntimeWorkAfterResponse(new Response(response.body, { status: response.status, headers: response.headers }), actor.release);
@@ -404,7 +405,7 @@ export function registerProductUserMicroAppRoutes(app: Hono<{ Bindings: Env }>):
     const stub = await spaceStub(c.env, identity.tenantId, identity.spaceId);
     let response: Response;
     try {
-      response = await stub.fetch(await signInternalRequest(new Request("http://space-do/product-user-micro-app-uninstall", { method: "POST",
+      response = await traced(stub).fetch(await signInternalRequest(new Request("http://space-do/product-user-micro-app-uninstall", { method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
           "x-naelao-user-id": identity.userId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, identity.tenantId) },
         body: JSON.stringify({ spaceId: identity.spaceId, userId: identity.userId, ownerInstallationId, appId }) }), c.env.PLATFORM_SECRET));

@@ -10,6 +10,7 @@ import type { BrowserEnv } from "./BrowserSessionDO.js";
 import type { BrowserRuntimeScope } from "@naelao/agent-sdk";
 import { websiteProfileId } from "./website-profile.js";
 import { browserErasureScope } from "./browser-session-state.js";
+import { traceClass } from "../../../packages/tracing/src/index.js";
 /** Internal only. Profile plaintext is returned exclusively to the browser host, never the model. */
 export class WebsiteProfileDO extends DurableObject<BrowserEnv> {
   override async alarm(): Promise<void> {
@@ -94,3 +95,4 @@ export class WebsiteProfileDO extends DurableObject<BrowserEnv> {
     });
   }
 }
+traceClass(WebsiteProfileDO);

@@ -446,6 +446,8 @@ workers_dev = false
 [env.staging.vars]
 # D12.M3.3: customer chats spread over 16 objects. Staging only until the owner asks for it in production.
 CUSTOMER_CHAT_SHARDS = "16"
+# Temporary, staging only (B18).
+TUNNEL_BENCH_ENABLED = "true"
 # D12.M1.2: verified channel webhooks are acknowledged once stored and queued. Staging only.
 CHANNEL_INGRESS_QUEUE_ENABLED = "true"
 SCHEDULE_MINUTE_SWEEP = "true"

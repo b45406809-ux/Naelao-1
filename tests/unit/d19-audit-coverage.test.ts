@@ -1,7 +1,7 @@
 // D19.8.8 / D19.M5.3 (T0-13): mutating routes that change schedules, approvals, payer decisions,
 // ownership, membership or admin oversight must call an audit writer inside the handler.
-// Scope and accepted writers are a Ruling (see the comments); the baseline is a ratchet:
-// existing unaudited routes may not gain company, and a route that gets audited must leave the list.
+// Scope and accepted writers are a Ruling (see the comments); a route without a writer call needs
+// a written exemption below, and a route that gets audited must leave that list.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
@@ -73,67 +73,46 @@ function mutatingRoutes(): Array<{ key: string; sensitive: boolean; audited: boo
   return found;
 }
 
-// Unaudited sensitive routes at the time this lint landed (D19.8.8). Each row is a debt item: a
-// route that gains an audit writer leaves this list; a new sensitive route must be audited.
-const UNAUDITED_SENSITIVE_BASELINE = new Set<string>([
-  "workers/admin/src/index.ts PATCH \"/admin/tenants/:tenantId\"",
-  "workers/admin/src/index.ts POST \"/admin/feature-flags\"",
-  "workers/admin/src/index.ts PATCH \"/admin/failures/:id/reviewed\"",
-  "workers/admin/src/index.ts POST \"/admin/products/:spaceId/suspend\"",
-  "workers/admin/src/index.ts POST \"/admin/products/:spaceId/restore\"",
-  "workers/agentport/src/core/routes.ts POST \"/accounts/:accountId/grants\"",
-  "workers/agentport/src/core/routes.ts DELETE \"/grants/:grantId\"",
-  "workers/agents/src/communications/routes.ts POST \"/internal/managed-services/agreements/:agreementId/approve\"",
-  "workers/agents/src/communications/routes.ts POST \"/internal/assistant-communications/erase\"",
-  "workers/agents/src/index.ts POST \"/internal/qa/seed/scheduled-job-runs\"",
-  "workers/agents/src/index.ts POST \"/internal/qa/unseed/scheduled-job-runs\"",
-  "workers/agents/src/index.ts POST \"/internal/workspaces/erase\"",
-  "workers/agents/src/index.ts POST \"/internal/workspaces/revision-restore\"",
-  "workers/agents/src/index.ts POST \"/internal/scheduled-jobs/manual-runs\"",
-  "workers/agents/src/index.ts PUT \"/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/approve\"",
-  "workers/agents/src/index.ts PUT \"/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/reject\"",
-  "workers/agents/src/index.ts POST \"/internal/agent-approvals\"",
-  "workers/agents/src/index.ts POST \"/internal/agent-approvals/consume\"",
-  "workers/agents/src/index.ts PUT \"/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/answer\"",
-  "workers/knowledge/src/index.ts POST \"/spaces/:spaceId/kb/projects/:projectId/sources/website/:docId/schedule\"",
-  "workers/sandboxes/src/index.ts POST \"/computers/:id/artifact-transfers/:transferId/reconcile\"",
-  "workers/sandboxes/src/index.ts POST \"/computers/:id/artifact-transfers/:transferId/publish\"",
-  "workers/spaces/src/index.ts POST \"/internal/qa/seed/scheduled-jobs\"",
-  "workers/spaces/src/index.ts POST \"/internal/qa/unseed/scheduled-jobs\"",
-  "workers/spaces/src/index.ts DELETE \"/internal/tenant/:tenantId/spaces/:spaceId/product-users/erase\"",
-  "workers/spaces/src/index.ts DELETE \"/internal/tenant/:tenantId/spaces/:spaceId/domains/erase\"",
-  "workers/spaces/src/index.ts PUT `${spaceSharedProjectKnowledgePath}/:instanceId/knowledge-grants`",
-  "workers/spaces/src/index.ts PATCH \"/spaces/:spaceId/shared-extension-installations/:instanceId/filesystem-grants\"",
-  "workers/spaces/src/index.ts POST \"/spaces/:spaceId/member-invitations\"",
-  "workers/spaces/src/index.ts DELETE \"/spaces/:spaceId/member-invitations/:invitationId\"",
-  "workers/spaces/src/index.ts POST \"/spaces/:spaceId/member-invitations/:invitationId/redeem\"",
-  "workers/spaces/src/index.ts POST \"/spaces/:spaceId/member-role-reviews\"",
-  "workers/spaces/src/index.ts DELETE \"/spaces/:spaceId/member-role-reviews/:reviewId\"",
-  "workers/spaces/src/index.ts PUT projectExtensionResourceGrantsPath",
-  "workers/spaces/src/index.ts DELETE projectExtensionResourceGrantsPath",
-  "workers/spaces/src/index.ts POST botOwnershipTransferRequestPath",
-  "workers/spaces/src/index.ts POST botOwnershipTransferActionPath",
-  "workers/spaces/src/index.ts POST \"/spaces/:spaceId/projects/:projectId/members\"",
-  "workers/spaces/src/index.ts DELETE \"/spaces/:spaceId/projects/:projectId/members/:userId\"",
-  "workers/spaces/src/index.ts POST \"/spaces/:spaceId/projects/:projectId/learnings/:suggestionId/:decision{approve|reject}\"",
-  "workers/spaces/src/index.ts POST \"/spaces/:spaceId/local-grants\"",
-  "workers/spaces/src/index.ts DELETE \"/spaces/:spaceId/local-grants/:grantId\"",
-  "workers/spaces/src/index.ts POST \"/spaces/:spaceId/sub-spaces/:subId/members\"",
-  "workers/spaces/src/index.ts DELETE \"/spaces/:spaceId/sub-spaces/:subId/members/:userId\"",
-  "workers/spaces/src/index.ts POST \"/spaces/:spaceId/scheduled-jobs\"",
-  "workers/spaces/src/index.ts PATCH \"/spaces/:spaceId/scheduled-jobs/:jobId\"",
-  "workers/spaces/src/index.ts DELETE \"/spaces/:spaceId/scheduled-jobs/:jobId\"",
-  "workers/spaces/src/index.ts POST scheduledJobManualRunsPath",
-  "workers/spaces/src/index.ts POST scheduledJobRunReconciliationsPath",
-  "workers/spaces/src/index.ts POST \"/spaces/:spaceId/groups/:threadId/invites\"",
-  "workers/spaces/src/index.ts DELETE \"/spaces/:spaceId/groups/:threadId/members/:botId\"",
-  "workers/spaces/src/index.ts POST `/spaces/:spaceId/group-invitations/:membershipId/${action}`",
-  "workers/spaces/src/member-role-change.ts PATCH MEMBERSHIP_PATH",
-  "workers/spaces/src/member-role-change.ts DELETE MEMBER_PATH",
-  "workers/spaces/src/routes/bot-app-grants.ts PUT BOT_APP_GRANTS_PATH",
-  "workers/spaces/src/space-ownership-transfer.ts POST `${base}/:transferId/accept`",
-  "workers/spaces/src/space-ownership-transfer.ts POST `${base}/:transferId/cancel`",
-]);
+// Sensitive routes that need no writer call in the handler, each with the reason. Keys are
+// "file METHOD path". A new entry needs a written reason: the record that already exists, or why
+// there is nothing to record.
+const S = "workers/spaces/src/index.ts";
+const QA = "Staging-only synthetic QA data behind the QA seed guard; no user authority changes.";
+const ERASE = "Internal HMAC-only erasure fan-out; the erasure request itself is recorded in gdpr_requests by the route a person calls.";
+const INVITE = "space_member_invitations keeps actor and time, and the Space audit log (routes/audit.ts) reads it; a writeAudit row would double it.";
+const SAME_BATCH = "Writes its audit_log row in the same D1 batch as the change.";
+const RETIRED = "Retired route: answers 410 and changes nothing.";
+const EXEMPT: Record<string, string> = {
+  "workers/agents/src/index.ts POST \"/internal/qa/seed/scheduled-job-runs\"": QA,
+  "workers/agents/src/index.ts POST \"/internal/qa/unseed/scheduled-job-runs\"": QA,
+  [`${S} POST "/internal/qa/seed/scheduled-jobs"`]: QA,
+  [`${S} POST "/internal/qa/unseed/scheduled-jobs"`]: QA,
+  "workers/agents/src/index.ts POST \"/internal/workspaces/erase\"": ERASE,
+  "workers/agents/src/communications/routes.ts POST \"/internal/assistant-communications/erase\"": ERASE,
+  [`${S} DELETE "/internal/tenant/:tenantId/spaces/:spaceId/product-users/erase"`]: ERASE,
+  [`${S} DELETE "/internal/tenant/:tenantId/spaces/:spaceId/domains/erase"`]: ERASE,
+  "workers/agents/src/index.ts POST \"/internal/scheduled-jobs/manual-runs\"":
+    "Internal half of the Space manual-run route, which records the audit row with the person who asked.",
+  "workers/agents/src/communications/routes.ts POST \"/internal/managed-services/agreements/:agreementId/approve\"":
+    "approveCommercialAgreement writes managed_service_commercial_agreement_audit (actor, reason, before/after) in the same batch.",
+  [`${S} PUT \`\${spaceSharedProjectKnowledgePath}/:instanceId/knowledge-grants\``]:
+    "SpaceDO appends extension_project_knowledge_events (actor, revision, publications) in the same transaction.",
+  [`${S} POST "/spaces/:spaceId/member-invitations"`]: INVITE,
+  [`${S} DELETE "/spaces/:spaceId/member-invitations/:invitationId"`]: INVITE,
+  [`${S} POST "/spaces/:spaceId/member-invitations/:invitationId/redeem"`]: INVITE,
+  [`${S} POST "/spaces/:spaceId/scheduled-jobs"`]:
+    "Writes the initial scheduled_job_revisions row with its author, which the Space audit log reads as job_schedule_created.",
+  "workers/spaces/src/routes/imports.ts POST \"/spaces/:spaceId/imports/memories/:id/:decision{approve|reject}\"":
+    "A signed-in person reviews memory imported into their own chats; no authority over anyone else changes. Ruling: not a D19.M5.3 approval.",
+  [`${S} POST "/spaces/:spaceId/projects/:projectId/members"`]: RETIRED,
+  [`${S} DELETE "/spaces/:spaceId/projects/:projectId/members/:userId"`]: RETIRED,
+  "workers/spaces/src/member-role-change.ts PATCH MEMBERSHIP_PATH": SAME_BATCH,
+  "workers/spaces/src/member-role-change.ts DELETE MEMBER_PATH": SAME_BATCH,
+  "workers/spaces/src/space-ownership-transfer.ts POST `${base}/:transferId/accept`": SAME_BATCH,
+  "workers/spaces/src/space-ownership-transfer.ts POST `${base}/:transferId/cancel`": "Writes its audit_log row right after the change.",
+  "workers/spaces/src/routes/bot-app-grants.ts PUT BOT_APP_GRANTS_PATH":
+    "Writes bot_app_grant_audit in the same batch; the Space audit log reads it.",
+};
 
 describe("sensitive mutating routes call an audit writer (D19.8.8, T0-13)", () => {
   const routes = mutatingRoutes();
@@ -143,16 +122,16 @@ describe("sensitive mutating routes call an audit writer (D19.8.8, T0-13)", () =
     expect(routes.filter((r) => r.sensitive).length).toBeGreaterThan(0);
   });
 
-  it("no sensitive route is unaudited beyond the baseline", () => {
+  it("every sensitive route calls an audit writer or is exempt with a reason", () => {
     const newlyUnaudited = routes
-      .filter((r) => r.sensitive && !r.audited && !UNAUDITED_SENSITIVE_BASELINE.has(r.key))
+      .filter((r) => r.sensitive && !r.audited && !(r.key in EXEMPT))
       .map((r) => r.key);
     expect(newlyUnaudited).toEqual([]);
   });
 
-  it("the baseline is not stale: every baselined route still exists and is still unaudited", () => {
+  it("no exemption is stale: every exempt route still exists and calls no writer", () => {
     const current = new Map(routes.map((r) => [r.key, r]));
-    const stale = [...UNAUDITED_SENSITIVE_BASELINE].filter((k) => {
+    const stale = Object.keys(EXEMPT).filter((k) => {
       const r = current.get(k);
       return !r || r.audited || !r.sensitive;
     });

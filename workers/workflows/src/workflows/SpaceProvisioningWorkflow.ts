@@ -16,6 +16,7 @@ import { readBoundedResponseText } from "@naelao/http";
 import type { EventsQueueMessage } from "@naelao/types/contracts";
 import type { Env } from "../env";
 import { activateSpaceForActiveTenant } from "./space-provisioning-state.js";
+import { traced, traceClass, tracedQueue } from "../../../../packages/tracing/src/index.js";
 
 export interface ProvisioningParams {
   spaceId: string;
@@ -71,7 +72,7 @@ export class SpaceProvisioningWorkflow extends WorkflowEntrypoint<Env, Provision
 
     // ── Step 2: Init SpaceDO via SPACES_WORKER ──────────────────────────────
     await step.do("init-space-do", networkRetry, async () => {
-      const resp = await this.env.SPACES_WORKER.fetch(
+      const resp = await traced(this.env.SPACES_WORKER).fetch(
         `https://spaces-worker/internal/spaces/${params.spaceId}/init`,
         {
           method: "POST",
@@ -122,9 +123,10 @@ export class SpaceProvisioningWorkflow extends WorkflowEntrypoint<Env, Provision
         timestamp: new Date().toISOString(),
       } satisfies Extract<EventsQueueMessage, { type: "space.provisioned" }>;
 
-      await this.env.EVENTS_QUEUE.send(eventPayload);
+      await tracedQueue(this.env.EVENTS_QUEUE).send(eventPayload);
 
       return { sent: true, eventType: "space.provisioned" };
     });
   }
 }
+traceClass(SpaceProvisioningWorkflow);

@@ -16,6 +16,7 @@ import { type ContainerBackend, type Tier6ContainerOptions, type ScopedCodeRpcOp
 import { runIsolate, runBoundChannelIsolate, codeFailure } from "./isolated-runtime.js";
 import type { CodeRpcBinding } from "./code-rpc-broker.js";
 import { validateContainerScope, sidecarKey, assertBrowserContainerLease, type ContainerInvocationScope, type BrowserContainerLease, type InstalledContainer } from "./container-policy.js";
+import { traced } from "@naelao/tracing";
 
 // ── CF Worker Loader binding (beta) — minimal local typing ─────────────────────────────
 
@@ -187,7 +188,7 @@ async function runBrowser(
     };
     const headers = { "content-type": "application/json", "x-naelao-tenant-id": params.tenantId,
       "x-naelao-internal-token": await mintInternalToken(opts.platformSecret, params.tenantId) };
-    const send = async (method: string, signal?: AbortSignal) => opts.browserWorker!.fetch(await upgradeInternalRequest(new Request("http://browser/v1/browser/" + method, {
+    const send = async (method: string, signal?: AbortSignal) => traced(opts.browserWorker!).fetch(await upgradeInternalRequest(new Request("http://browser/v1/browser/" + method, {
       method: "POST", headers, body: JSON.stringify(body), ...(signal ? { signal } : {}) }), opts.platformSecret));
     sessions.set(key, scope);
     const cancel = () => { aborted = true; void send("cancel").catch(() => undefined); };
@@ -333,7 +334,7 @@ async function runContainer(
   const stub = opts.toolSandbox.get(doId);
   if (params.containerOptions?.migration) {
     if (!opts.webContainer) return unavailableBackend("webcontainer", started);
-    const terminated = await opts.webContainer.fetch(new Request("http://webcontainer/process/signal", {
+    const terminated = await traced(opts.webContainer).fetch(new Request("http://webcontainer/process/signal", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ signal: "SIGTERM", tenantId: params.tenantId, spaceId: params.spaceId, actorId: params.userId, runId: params.runId, previewId: params.containerOptions.migration.previewId }),
     }));
     if (!terminated.ok) return { ok: false, error: `WebContainer SIGTERM failed (${terminated.status})`, tier: 6, actual_tier: 6, engine: "container", duration_ms: Date.now() - started, tokens_used: 0 };
@@ -392,7 +393,7 @@ async function runContainerRequest(
     if (cancellationSent) return;
     cancellationSent = true;
     const cancelledScope = { ...scope, timeoutMs: 5000, deadline: Date.now() + 5000 };
-    void stub.fetch(new Request("http://sandbox/cancel", { method: "POST", headers: { ...headers, "x-naelao-container-scope": JSON.stringify(cancelledScope) }, body: "{}" })).catch(() => undefined);
+    void traced(stub).fetch(new Request("http://sandbox/cancel", { method: "POST", headers: { ...headers, "x-naelao-container-scope": JSON.stringify(cancelledScope) }, body: "{}" })).catch(() => undefined);
   };
   params.signal?.addEventListener("abort", cancel, { once: true });
   const timer = setTimeout(cancel, timeoutMs);
@@ -401,7 +402,7 @@ async function runContainerRequest(
     if (!params.onOutput || polling || completed || controller.signal.aborted) return;
     polling = true;
     try {
-      const response = await stub.fetch(new Request("http://sandbox/output", { headers, signal: controller.signal }));
+      const response = await traced(stub).fetch(new Request("http://sandbox/output", { headers, signal: controller.signal }));
       if (!response.ok) return;
       const output = await response.json<{ stdout?: unknown; stderr?: unknown }>();
       if (typeof output.stdout !== "string" || typeof output.stderr !== "string" || output.stdout.length + output.stderr.length > 2 * 1024 * 1024) return;
@@ -427,7 +428,7 @@ async function runContainerRequest(
     });
     let resp: Response;
     for (let attempt = 0; ; attempt++) {
-      resp = await stub.fetch(await upgradeInternalRequest(new Request(`http://sandbox${computerEndpoint}`, {
+      resp = await traced(stub).fetch(await upgradeInternalRequest(new Request(`http://sandbox${computerEndpoint}`, {
         method: "POST",
         headers: {
           ...headers,

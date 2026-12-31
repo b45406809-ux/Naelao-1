@@ -13,6 +13,7 @@ import { APP_GRANT_APPROVED_HEADER, APP_GRANT_KIND_HEADER, checkBotAppGrant, rea
 import { callMcpTool, listAllMcpTools, McpProtocolError } from "./mcp-client.js";
 import { durableMcpSessionHandle, mcpSessionKey, type McpSessionHandle } from "./mcp-session-store.js";
 import { resolveServerToolGrant } from "./tool-scope-resolver.js";
+import { traced, traceHandlers, currentTraceId } from "../../../packages/tracing/src/index.js";
 export { McpSessionDO } from "./mcp-session-store.js";
 
 export interface Env {
@@ -77,7 +78,7 @@ export async function reservePlatformKeyUsage(env: Env, tenantId: string, spaceI
   const unavailable: PlatformKeyReservation = { ok: false, status: 503, errorCode: "metering_unavailable" };
   if (!env.BILLING_WORKER) return unavailable;
   try {
-    const response = await env.BILLING_WORKER.fetch(
+    const response = await traced(env.BILLING_WORKER).fetch(
       await signInternalRequest(new Request("http://billing-worker/billing/usage", {
         method: "POST",
         headers: {
@@ -106,7 +107,7 @@ export async function generateCredentialToken(platformSecret: string, tenantId: 
   const timestamp = Math.floor(Date.now() / 1000);
   if (![tenantId, spaceId, agentId, ...(actorId ? [actorId] : []), ...(projectId ? [projectId] : [])].every((value) => /^[A-Za-z0-9._:-]{1,160}$/.test(value))) throw new Error("invalid_credential_token_scope");
   const runId = actorId ? crypto.randomUUID() : "";
-  const traceId = actorId ? crypto.randomUUID().replace(/-/g, "") : "";
+  const traceId = actorId ? currentTraceId() : "";
   const spanId = actorId ? crypto.randomUUID().replace(/-/g, "").slice(0, 16) : "";
   // Same layout as workers/credentials generateCredentialToken: the project id sits between agent and actor.
   const pid = projectId ?? "";
@@ -341,7 +342,7 @@ export async function buildAuthHeaders(
     throw new Error("Credential resolution requires CREDENTIALS_WORKER binding");
   }
   const token = await generateCredentialToken(env.PLATFORM_SECRET, server.tenant_id, server.space_id, agentId, actingUserId, projectId || undefined);
-  const resp = await env.CREDENTIALS_WORKER.fetch(
+  const resp = await traced(env.CREDENTIALS_WORKER).fetch(
     await upgradeInternalRequest(new Request(
       `http://credentials/v1/internal/spaces/${server.space_id}/credentials/${encodeURIComponent(server.auth_secret_name)}/plaintext`,
       {
@@ -423,7 +424,7 @@ async function refreshOAuthAccessToken(server: McpServer, env: Env, tokens: OAut
   let resp: Response;
   try {
     const token = await mintInternalToken(env.PLATFORM_SECRET, server.tenant_id);
-    resp = await env.AGENTS_WORKER.fetch(
+    resp = await traced(env.AGENTS_WORKER).fetch(
       await signInternalRequest(new Request("http://agents-worker/internal/connectors/oauth/refresh", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": server.tenant_id, "x-naelao-internal-token": token },
@@ -1049,4 +1050,4 @@ function sessionStoreFor(env: Env, serverId: string, tenantId: string, spaceId: 
   return durableMcpSessionHandle(env.MCP_SESSIONS, mcpSessionKey({ tenantId, spaceId, serverId, userId }));
 }
 
-export default { fetch: app.fetch } satisfies ExportedHandler<Env>;
+export default traceHandlers({ fetch: app.fetch }) satisfies ExportedHandler<Env>;
