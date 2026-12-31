@@ -1,0 +1,34 @@
+name: QA W8 dead-letter drain check (staging, one-off)
+
+on:
+  push:
+    branches: [claude/project-thread-dk9mt9]
+    paths: [.github/workflows/qa-w8-verify-staging.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Put one marked test message on the staging dead-letter queue and look for its row
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          wr() { npx --yes wrangler@4.149.0 "$@" --config workers/workflows/wrangler.toml --env staging; }
+          wr queues info naelao-dlq-staging
+          api() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' "$@"; }
+          account=$(api https://api.cloudflare.com/client/v4/accounts | jq -r '.result[0].id')
+          queue=$(api "https://api.cloudflare.com/client/v4/accounts/$account/queues?per_page=100" | jq -r '.result[] | select(.queue_name=="naelao-dlq-staging") | .queue_id')
+          api -X POST "https://api.cloudflare.com/client/v4/accounts/$account/queues/$queue/messages" \
+            --data '{"body":{"type":"qa.w8_drain_check","note":"test message, safe to ignore"},"content_type":"json"}' | jq '{success, errors}'
+          sleep 90
+          wr d1 execute naelao-platform-staging --remote --command "SELECT message_type, failed_at FROM platform_failures WHERE message_type='qa.w8_drain_check' ORDER BY failed_at DESC LIMIT 3"
