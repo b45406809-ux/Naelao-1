@@ -6,7 +6,7 @@ describe("Whop platform-plan checkout boundary", () => {
 
   it("rejects insecure checkout URLs from Naelao platform-plan checkout", async () => {
     vi.stubGlobal("fetch", vi.fn()
-      .mockResolvedValueOnce(Response.json({ checkout_url: "http://whop.com/checkout" })));
+      .mockResolvedValueOnce(Response.json({ purchase_url: "http://whop.com/checkout" })));
     await expect(createWhopPlatformPlanCheckout("key", { planId: "plan_1", metadata: {} })).rejects.toThrow("valid HTTPS checkout url");
   });
 });

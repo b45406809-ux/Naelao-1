@@ -63,7 +63,7 @@ async function addManagedConnectorBoundaryHeaders(
   spaceId: string,
 ): Promise<void> {
   const url = new URL(serverUrl);
-  if (url.hostname !== "mcp.naelao.com" || !/^\/connectors\/(?:whop|gumroad)\/?$/.test(url.pathname)) return;
+  if (url.hostname !== "mcp.naelao.com" || !/^\/connectors\/gumroad\/?$/.test(url.pathname)) return;
   headers["x-naelao-tenant-id"] = tenantId;
   headers["x-naelao-space-id"] = spaceId;
   headers["x-naelao-internal-token"] = await mintInternalToken(env.PLATFORM_SECRET, tenantId);

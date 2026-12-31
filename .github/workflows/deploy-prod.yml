@@ -3,10 +3,17 @@ name: Deploy to production
 permissions:
   contents: read
 
+# Owner, 2026-12-31: no production deploys until staging is done, so a version tag no longer starts this.
+# To undo, replace `workflow_dispatch:` with:
+#   push:
+#     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 on:
-  push:
-    tags:
-      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type deploy-production to run
+        required: true
+        type: string
 
 env:
   # node:sqlite is a Node builtin only from 22.5+ (see ci.yml's own note) — required by the
@@ -16,6 +23,7 @@ env:
 
 jobs:
   preflight:
+    if: ${{ inputs.confirm == 'deploy-production' }}
     name: Production preflight checks
     runs-on: ubuntu-latest
     steps:
@@ -191,8 +199,8 @@ jobs:
           # failure was silently masked by a later success — production could half-deploy and still
           # report green. Track every failure and fail the step (with a run summary) if any occurred.
           # B4: naelao-email goes first because agentport and agents bind it as a service.
-          WORKERS=(email admin agentport agents analytics artifact assistant auth billing browser \
-                   connector-gumroad connector-whop credentials eval knowledge marketplace \
+          WORKERS=(email admin agentport agents analytics artifact auth billing browser \
+                   connector-gumroad credentials eval knowledge marketplace \
                    mcp-hub notifications portal-router provisioner router sandboxes \
                    spaces sweeper synthetics workflows ws-gateway)
           failed=()
