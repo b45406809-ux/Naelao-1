@@ -123,7 +123,7 @@ Earlier notes on the same items:
 - `Ruling: the live call's access check runs alongside speech synthesis, not before it — the provider call is still checked at billing admission and nothing is heard until the check passes — cost if wrong: a revocation during that half second is noticed one sentence later.`
 - `Blocked: D13.8.8, D12.8.7/8/9 live phone, SMS and WhatsApp checks and template send — resume when a calling provider and a test number exist (parked by the owner).`
 - `Blocked: D12b.8.7 B13 (sends real email) — resume on the owner's approval.`
-- `Blocked: D11.8.12 100-call staging run — needs an app connected on a test account (a real sign-in).`
+- D11.8.12 100-call staging run: done 2026-12-31, 100 searches and 100 usage rows (leaf ledger).
 - D11.8.15 and D11.8.9 are done (2026-12-30, staging, stand-in app). Before this, no bot could use an app connected
   through the own sign-in form: the assistant lacked the connector and no helper had its tools.
   `Ruling: an owner or admin may allow a custom app's three addresses for their space with a tick-box on the connect
