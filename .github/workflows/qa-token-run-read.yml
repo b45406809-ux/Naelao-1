@@ -33,11 +33,14 @@ jobs:
           url = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/workers/observability/telemetry/query"
           start = 1798728000000  # 2026-12-31T14:40:00Z
           def query(needle):
-              body = {"queryId": "token-run", "timeframe": {"from": start, "to": int(time.time() * 1000)}, "view": "events", "limit": 2000,
+              body = {"queryId": "token-run", "timeframe": {"from": start, "to": int(time.time() * 1000)}, "view": "events", "limit": 2000, "dry": True,
                       "parameters": {"datasets": ["cloudflare-workers"], "filters": [], "needle": {"value": needle, "isRegex": False}}}
               request = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"], "content-type": "application/json"})
               result = json.load(urllib.request.urlopen(request, timeout=60))["result"]
-              return (result.get("events") or {}).get("events") or []
+              found = (result.get("events") or {}).get("events") or []
+              print("query", needle, "result keys", sorted(result), "count", (result.get("events") or {}).get("count"), len(found), "stats", result.get("statistics"))
+              if found: print("event keys", sorted(found[0]), "source keys", sorted(found[0].get("source", {}))[:20] if isinstance(found[0].get("source"), dict) else type(found[0].get("source")).__name__)
+              return found
           def body(event):
               source = event.get("source")
               if isinstance(source, str):
