@@ -24,5 +24,5 @@ export async function checkConnectionOwner(db: D1Database, row: OwnedRow, scope:
   try { members = await spaceMembers(db, scope.spaceId, scope.tenantId); }
   catch { return { status: 503, errorCode: "connection_owner_unavailable", message: "Who may use this account could not be checked, so it was not used" }; }
   return connectionUsable(row, scope.privateUserId, members) ? null : { status: 403, errorCode: "connection_private",
-    message: "This account belongs to another person, or this chat is not private. Whoever connected it can share it with the Space under Connected apps." };
+    message: "This app account is private to whoever connected it, so it was not used here. It needs to be shared: that person (or a Space owner or admin, if it was connected before accounts had owners) opens Apps and chooses Share." };
 }

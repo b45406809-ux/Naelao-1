@@ -239,6 +239,9 @@ async function lookUpEach(list: Record<string, unknown>[], send: (params: Record
     results: cut?.shortened ? results.map((entry, index) => entry.ok ? { ok: true as const, result: cut.answers[index] } : entry) : results };
 }
 
+const NEEDS_SHARING_NOTE = "These apps are connected but private to a person, so they cannot be used in this chat or run. " +
+  "Tell the person the app needs to be shared: whoever connected it opens Apps and chooses Share.";
+
 export const mcpConnector: PrebuiltScript = {
   name: "mcp-connector",
   description:
@@ -289,7 +292,11 @@ Verify the result after an external write. If a request times out or returns an 
     async list_servers(_args, ctx) {
       const listed = (await hubFetch(ctx, "/mcp-servers", { method: "GET" })) as { data?: HubServer[] };
       // Per-bot app permissions: an app this bot has no access to is not offered at all.
-      return { servers: (listed.data ?? []).filter((server) => server.usable !== false && isAppOfferedToBot(ctx.env, server.name)) };
+      const offered = (listed.data ?? []).filter((server) => isAppOfferedToBot(ctx.env, server.name));
+      // Named, so the bot can say why it is not using a connected app instead of "not connected".
+      const needsShare = offered.filter((server) => server.usable === false).map((server) => server.name);
+      return { servers: offered.filter((server) => server.usable !== false),
+        ...(needsShare.length ? { needs_sharing: needsShare, note: NEEDS_SHARING_NOTE } : {}) };
     },
 
     async list_tools(args, ctx) {
