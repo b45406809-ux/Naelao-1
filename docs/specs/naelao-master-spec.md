@@ -11905,7 +11905,7 @@ A run record can be deleted. The audit line about it stays, without content, for
 | Approvals | `approvals` in the approval Durable Object; approve and refuse written to `audit_log` | One view from a step to who approved it |
 | Audit log | D1 `audit_log`; Activity → log for Space owners and admins: people, permissions, approvals, schedules, billing | Sends, payments, changes and deletes made by bots; the account used; most blocks; a member's view of their own; search; export |
 | Tamper evidence | Signed, chained action receipts, written for credential use | Nothing stops a change to `audit_log` |
-| Secrets | Filters on isolated code output and some error text | No filter found where run steps are saved |
+| Secrets | Filters on isolated code output and some error text; a filter on saved run records (P30.08) written 2026-12-31, awaiting its staging check | Paused runs, approvals and helper state are saved unfiltered (30.9); old records are as they were |
 
 ### 30.3 Replay
 
@@ -12018,3 +12018,36 @@ then P30.06, P30.09 and P30.10; P30.03 last.
 3. Audit entries stay, without names, after someone deletes their account (P30.09).
 4. Run again for real: build later or not at all (P30.03).
 5. Replay, search and export on every plan (P30.10).
+
+### 30.9 What still holds secrets (code read 2026-12-31, not built)
+
+P30.08 covers run steps while running and when finished, run errors, their log line, activity
+summaries and run digests. It works by field name, known formats and known values, so a secret
+written in plain words is not recognised. These are outside it:
+
+| Kept | Why it is exact | Today |
+|---|---|---|
+| Paused runs (`suspended_runs`) and interrupted runs (`interrupted_runs`): request, action input, finished steps | The run resumes from them | Never cleared after they finish |
+| Approvals (`approvals.tool_input`, description, questions, answers) | The approved action and its card | Never cleared |
+| Helpers (`sub_agents` goal, result, checkpoint) | The planner reads them | Checkpoint cleared only with the 90-day clean-up, which is off |
+| Repeat protection (`action_ledger` results) | A resume must not repeat an action | No clean-up found |
+| The reply while it is written and after (`run_state`), chat messages, memory notes | They are what the person was told or what the Bot remembers | As written |
+
+**P30.11 — Clear a paused run once it is finished.** When a suspended run is resumed, rejected,
+stale or out of budget, or an interrupted run is continued, superseded or dismissed, empty its
+content columns and keep its IDs, status and next run ID. Nothing reads the content after that; the
+run record holds the filtered copy. Accept: resume and repeated resume behave as before; a finished
+row holds no input or steps.
+
+**P30.12 — Filter a decided approval.** Once an approval can no longer run (used, refused, expired),
+pass its input and texts through the P30.08 filter. Accept: history still shows what was asked; a
+planted secret is gone; a pending or unused approval is unchanged.
+
+**P30.13 — Waiting items (proposed).** While they wait, encrypt the content of paused runs and
+approvals with the platform's envelope encryption. This helps against a copied table or a faulty read
+route, not against whoever holds the key, and Cloudflare already encrypts storage at rest. Do P30.11
+and P30.12 first; they remove most of the exposure.
+
+**Still open:** helper results and repeat-protection results need a period after which they are
+cleared; data export includes paused runs as stored, so it needs the same filter; old records on
+staging are untouched and wait for the owner.
