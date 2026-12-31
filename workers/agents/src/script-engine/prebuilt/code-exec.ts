@@ -495,7 +495,9 @@ async function runBash(
       ...(shellRunState ? { environment: shellRunState.environment } : {}),
       ...(cli ? { cli } : {}),
       ...(ctx.authorizeShell ? { authorize: ctx.authorizeShell } : {}),
-      deadline: Date.now() + Math.max(1, Math.min(120, Number(args["timeout"]) || 30)) * 1000,
+      // A call to a connected app takes about a second, so 100 of them do not fit in the usual 30: the bot
+      // cut its work into pieces and paid a model call and an approval for each.
+      deadline: Date.now() + Math.max(1, Math.min(120, Number(args["timeout"]) || (command.includes("naelao op mcp.call") ? 120 : 30))) * 1000,
       maxOutputBytes: 65_536,
       resolve: async (words, stdin, execution) => {
         if (execution.signal.aborted) throw new Error("shell_cancelled");

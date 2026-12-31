@@ -16,6 +16,10 @@ tokens, 2.04 to 1.39 credits, 202 to 116 s (one run each). 100 searches: 100 of 
 the command's time and was split, so the helper made 27 model calls (416,396 input tokens, 26 approvals or commands).
 Fix: `mcp.call` takes `params_list` (read-only tools only, up to 100, 8 at a time). Unit tests pass; not yet on staging.
 
+**Token use, 2026-12-31 (100 searches again, 9c83e60).** 100 of 100 worked: 285,134 tokens, 2.40 credits, 517 s, 17
+approvals. The helper still split the work because a shell command stops after 30 s. A command that calls a connected app
+now gets 120 s.
+
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 **Canvas refresh, 2026-12-31** (owner: canvas tabs only updated after a page reload). Every `useLoad` under a canvas
