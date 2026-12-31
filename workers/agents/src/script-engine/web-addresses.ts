@@ -7,13 +7,19 @@
 import { checkExfilTaint, type TaintSource } from "@naelao/security";
 
 const TYPING = "typing:";
-export const TYPING_REASON = "the bot wants to type into a page on a site you did not name, after reading outside text";
 export const TYPING_REFUSAL = "typing_blocked: this page is on a site no person named, and this run holds private data and has "
   + "read outside text, so nothing was typed into it. Tell the person which page you wanted to fill in and why.";
-export const MADE_UP_REASON = "the bot put this web address together itself after reading outside text";
 export const MADE_UP_REFUSAL = "made_up_address_blocked: this web address was not given by a person or found on a page or "
   + "in a search, and it was built after reading outside text, so it was not opened. Open an address exactly as you "
   + "found it, or tell the person which address you wanted and why.";
+
+/** What the person is asked, in words they can act on: the whole address, or the site. The app reads these two
+ *  sentences to say the same in the person's language (shell `ui/chat/cards.tsx`). */
+export function heldReason(held: readonly string[]): string {
+  return isTyping(held)
+    ? `The bot wants to type into a page on ${held[0]!.slice(held[0]!.lastIndexOf(":") + 1)}, a site you did not name, so what it types goes to that site.`
+    : `The bot put this web address together itself after reading outside text, so it could carry your private data: ${held.join(" ")}`;
+}
 
 /** Where a run stands before it reads anything. */
 export interface RunOrigin {
@@ -158,6 +164,30 @@ function isFrontPage(url: URL): boolean {
   return labels.length === 2 || (labels.length === 3 && labels[2]!.length === 2 && /^(?:co|com|org|net|ac|gov|edu)$/.test(labels[1]!));
 }
 
+/** Page 2 of a list the person named: the same address as one seen on a site they typed, with a page number up to
+ *  999 added or changed. A number can carry nothing to a site the person did not already choose. */
+function isNextPage(state: AddressState, url: URL): boolean {
+  const host = url.host.toLowerCase().replace(/^www\./, "");
+  if (![...state.typed].some((address) => hostOf(address) === host)) return false;
+  const bases: string[] = [];
+  for (const name of ["page", "p"]) {
+    const values = url.searchParams.getAll(name);
+    if (values.length !== 1 || !/^[1-9]\d{0,2}$/.test(values[0]!)) continue;
+    const without = new URL(url);
+    without.searchParams.delete(name);
+    bases.push(without.href);
+  }
+  if (/\/page\/[1-9]\d{0,2}\/?$/.test(url.pathname)) {
+    const without = new URL(url);
+    without.pathname = url.pathname.replace(/\/page\/\d+\/?$/, "");
+    bases.push(without.href);
+  }
+  return bases.some((base) => {
+    const address = normalizeAddress(base)!;
+    return state.typed.has(address) || state.found.has(address);
+  });
+}
+
 /** True when the address may be opened without a person. */
 export function mayOpen(state: AddressState, raw: string, allowedHosts: readonly string[] = []): boolean {
   if (!state.outside || !state.holdsPrivate) return true;
@@ -169,6 +199,7 @@ export function mayOpen(state: AddressState, raw: string, allowedHosts: readonly
   let url: URL;
   try { url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`); } catch { return true; }
   if (allowedHosts.includes(url.hostname.toLowerCase())) return true;
+  if (isNextPage(state, url)) return true;
   if (!isFrontPage(url) && !state.found.has(address)) return false;
   return !checkExfilTaint(url, state.private.filter((source) => !source.text.includes(raw))).tainted;
 }

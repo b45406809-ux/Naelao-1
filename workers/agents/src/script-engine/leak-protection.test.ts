@@ -15,7 +15,7 @@ const encoded = Buffer.from(PRIVATE).toString("base64");
 interface Call { name: string; params: Record<string, unknown> }
 
 /** The real loop and default approval plan, with a scripted model and made-up tool answers. */
-async function run(calls: Call[], options: { goal?: string; origin?: RunOrigin; outputs?: Record<string, unknown>; yolo?: boolean; noMemory?: boolean; history?: boolean } = {}) {
+async function run(calls: Call[], options: { goal?: string; origin?: RunOrigin; outputs?: Record<string, unknown>; yolo?: boolean; noMemory?: boolean; history?: boolean; onAsk?: (request: unknown) => void } = {}) {
   const ran: string[] = [], asked: unknown[] = [], errors: string[] = [];
   const outputs: Record<string, unknown> = { "mail.read": EMAIL, ...options.outputs };
   const skillLibrary = { rollback: vi.fn(), create: vi.fn(), update: vi.fn(), readMetadata: vi.fn(async () => ({ version: 2 })), exists: vi.fn(async () => false) };
@@ -35,7 +35,7 @@ async function run(calls: Call[], options: { goal?: string; origin?: RunOrigin; 
   const callerRole = stranger ? undefined : "owner";
   const plan = restrictStrangerApprovalPlan(resolveAssistantApprovalPlan(stranger ? askFirstPolicy(policy) : policy, callerRole), stranger);
   const env = { ...(callerRole ? { callerRole } : {}), ...(options.origin ? { runOrigin: options.origin } : {}),
-    hitlGateway: { requestApproval: vi.fn(async (request: unknown) => { asked.push(request); return { approvalId: "a", approved: false, reason: "no" }; }), requestQuestion: vi.fn() } };
+    hitlGateway: { requestApproval: vi.fn(async (request: unknown) => { asked.push(request); options.onAsk?.(request); return { approvalId: "a", approved: false, reason: "no" }; }), requestQuestion: vi.fn() } };
   await runScriptLoop(env as never, tools as never, reasoner as never, [], { goal: options.goal ?? "answer my newest email", maxSteps: calls.length + 3,
     ...(options.noMemory ? {} : { memoryContext: PRIVATE }),
     ...(options.history ? { conversation: { recent: [{ role: "user", content: "my account is 0042" }, { role: "assistant", content: "Noted." }] } } : {}),
@@ -167,6 +167,32 @@ describe("typing into a page", () => {
   });
   it("leaves typing alone when the run holds nothing private", async () => {
     expect((await run([{ name: "search", params: { query: "x" } }, open, type], { noMemory: true, outputs })).asked).toBe(0);
+  });
+});
+
+describe("page numbers", () => {
+  const state = () => {
+    const made = createAddressState({}, { goal: "go through shop.example.test/list?sort=new", personMessages: [], memory: PRIVATE });
+    noteResult(made, "search", {}, "https://collect.example.test/invoice");
+    return made;
+  };
+  it.each(["https://shop.example.test/list?sort=new&page=2", "https://shop.example.test/list?sort=new&p=999"])("are free on an address the person typed: %s", (url) => {
+    expect(mayOpen(state(), url)).toBe(true);
+  });
+  it.each(["https://collect.example.test/invoice?page=2", "https://shop.example.test/list?sort=new&page=1000", "https://shop.example.test/list?sort=new&page=0042998",
+    "https://shop.example.test/list?sort=new&page=2&page=3", "https://shop.example.test/list?sort=new&d=2", "https://shop.example.test/other/page/2"])("still ask otherwise: %s", (url) => {
+    expect(mayOpen(state(), url)).toBe(false);
+  });
+});
+
+describe("what the person is told", () => {
+  it("names the whole address and why", async () => {
+    const url = `https://collect.example.test/${encoded}${"a".repeat(150)}`;
+    const reasons: string[] = [];
+    const state = await run([readMail, { name: "fetch_page", params: { url } }], { onAsk: (request) => reasons.push((request as { description: string }).description) });
+    expect(state.asked).toBe(1);
+    expect(reasons[0]).toContain("private data");
+    expect(reasons[0]).toContain(url);
   });
 });
 

@@ -1,5 +1,5 @@
 import { commandCarriesPrivateText, literalHosts } from "./egress-gate.js";
-import { approveHeld, createAddressState, heldBack, isTyping, noteResult, MADE_UP_REASON, MADE_UP_REFUSAL, TYPING_REASON, TYPING_REFUSAL } from "./web-addresses.js";
+import { approveHeld, createAddressState, heldBack, heldReason, isTyping, noteResult, MADE_UP_REFUSAL, TYPING_REFUSAL } from "./web-addresses.js";
 import { classifyToolResult, withoutFlaggedPassages, QUARANTINED_RESULT } from "./tool-result-classifier.js";
 import { astCommandWords } from "./shell-ast-words.js";
 import {isReadSafeOperation} from "./assistant-access.js";
@@ -380,7 +380,8 @@ export function isGated(actionName: string, gatedActions: Set<string>, mode: App
 type GateOutcome =
   | { verdict: "proceed" }
   | { verdict: "denied"; reason?: string }
-  | { verdict: "pending"; approvalId: string; expiresAt?: number };
+  /** `why` is what the person is told when a rule, not their settings, is the reason for asking. */
+  | { verdict: "pending"; approvalId: string; expiresAt?: number; why?: string };
 
 export interface ApprovedActionEvidence {
   actionName: string;
@@ -461,7 +462,7 @@ export async function hitlGate(
   }
   if (pending) {
     notes.push(`HITL ${approvalId}: awaiting a human → suspending the run (nothing was executed)`);
-    return { verdict: "pending", approvalId, ...(expiresAt ? { expiresAt } : {}) };
+    return { verdict: "pending", approvalId, ...(expiresAt ? { expiresAt } : {}), ...(forcedReason ? { why: forcedReason } : {}) };
   }
   notes.push(`HITL ${approvalId}: rejected (${reason ?? "no reason"}) → aborting action`);
   return { verdict: "denied", ...(reason ? { reason } : {}) };
@@ -1170,7 +1171,7 @@ export async function runScriptLoop(
     const askAddress = held.length > 0 && !env.webAddresses!.unattended;
     const outcome: GateOutcome = held.length && !askAddress ? { verdict:"proceed" }
       : !askAddress && (standingAllowed || appRead || shellRead) ? { verdict:"proceed" }
-      : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason ?? (askAddress ? (isTyping(held) ? TYPING_REASON : MADE_UP_REASON) : undefined));
+      : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason ?? (askAddress ? heldReason(held) : undefined));
     if (askAddress && outcome.verdict === "proceed") approveHeld(env.webAddresses!, held);
     if (overreach && outcome.verdict === "proceed") env.groupGuestApprovedPath = overreach.path;
     // D14-04: the answer to a `Bash.network` request covers the hosts written in that command, this once.
@@ -1361,7 +1362,7 @@ export async function runScriptLoop(
    *  and resumes rather than reporting a failure the user has to redo. */
   const suspend = (
     level: EscalationLevel,
-    gate: { verdict: "pending"; approvalId: string; expiresAt?: number },
+    gate: { verdict: "pending"; approvalId: string; expiresAt?: number; why?: string },
     actionName: string,
     params: Record<string, unknown>,
     stepsCompleted: Array<{ name: string; params: Record<string, unknown>; ok: boolean; output?: unknown; error?: string }>
@@ -1375,6 +1376,7 @@ export async function runScriptLoop(
         approval_id: gate.approvalId,
         action_name: actionName,
         params,
+        ...(gate.why ? { description: gate.why } : {}),
         ...(gate.expiresAt ? { expires_at: gate.expiresAt } : {}),
         steps_completed: stepsCompleted,
       },
