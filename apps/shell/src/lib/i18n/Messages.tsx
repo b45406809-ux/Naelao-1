@@ -5,8 +5,10 @@
 
 import * as React from "react";
 import { registerMessages, type Locale, type MessageKey } from "./catalog";
+import { setRenderLocale } from "./translator";
 
 export function Messages({ locale, strings, children }: { locale: Locale; strings: Record<MessageKey, string> | null; children?: React.ReactNode }) {
   if (strings) registerMessages(locale, strings);
+  if (typeof document === "undefined") setRenderLocale(locale);
   return <>{children}</>;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { t as st } from "@/lib/i18n/screens/panels-b";
 import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { answerQuestion, cancelRun, decideScheduledJobChange, getActiveRun, listDurableTasks, listProjectStewardReviews, listScheduledJobs, recordProjectStewardDecision, stopProjectTask, type DurableAgentTask, type Project, type ScheduledJob, type ThreadSummary } from "@/lib/api";
@@ -8,7 +9,7 @@ import { useSession } from "../shell/SessionContext";
 import { useShell, useThreadStates } from "../shell/ShellData";
 import type { PanelProps } from "./registry";
 import { botsOf, finishedThreads, realThreads, reviewIdea, type Idea } from "./work/crew";
-import { ago, count } from "./work/format";
+import { ago } from "./work/format";
 import { Blank, Face, IconFace, SoftLine, SoftLines, nameOf, threadPath, useAsker, useDecide } from "./work/parts";
 import { RequestDetail } from "./work/Request";
 import { askHint, askTitle, changeText, isQuestion, oldestFirst, quickAnswers, type Ask } from "./work/requests";
@@ -87,7 +88,7 @@ export default function Tickets({ spaceId, session, small }: PanelProps) {
     try { await work(); if (after) say(after); } catch (cause) { say(plainError(cause)); } finally { setBusy(null); }
   };
   const openThread = (thread: ThreadSummary) => go(threadPath(thread, spaceBot?.id));
-  const answerChange = (job: ScheduledJob, yes: boolean) => act(job.id, async () => { await decideScheduledJobChange(spaceId, job, job.pending_change!.revision_id, yes ? "approve" : "reject", session); await schedules.reload(); }, yes ? "Schedule changed." : "The schedule stays as it was.");
+  const answerChange = (job: ScheduledJob, yes: boolean) => act(job.id, async () => { await decideScheduledJobChange(spaceId, job, job.pending_change!.revision_id, yes ? "approve" : "reject", session); await schedules.reload(); }, yes ? st("panelsB.tix.scheduleChanged") : st("panelsB.tix.scheduleSame"));
   const closeIdea = (idea: Idea) => {
     const review = reviews.data?.find((item) => reviewIdea(item).id === idea.id);
     close(idea.id, true);
@@ -107,74 +108,74 @@ export default function Tickets({ spaceId, session, small }: PanelProps) {
     say(t("t.stopping"));
   });
 
-  const tabs = <Segment label="Which tickets" value={tab} onChange={setTab} options={[{ value: "you", label: "For you" }, { value: "working", label: working ? `Working ${working}` : "Working" }, { value: "done", label: "Done" }]} />;
+  const tabs = <Segment label={st("panelsB.tix.which")} value={tab} onChange={setTab} options={[{ value: "you", label: st("panelsB.tix.forYou") }, { value: "working", label: working ? st("panelsB.tix.workingCount", { count: working }) : st("panelsB.tix.working") }, { value: "done", label: st("panelsB.tix.done") }]} />;
 
   if (small) return (
-    <><PanelHead title={needs ? `${count(needs, "ticket needs", "tickets need")} you` : "Tickets"} />
+    <><PanelHead title={needs ? st("panelsB.tix.needYou", { count: needs }) : st("panelsB.tix.title")} />
       <SoftLines>
         {mine.slice(0, 4).map((item) => <SoftLine key={item.id} end={asker(item).name} onOpen={() => go("tickets")}>{askTitle(item)}</SoftLine>)}
-        {live.slice(0, Math.max(0, 4 - mine.length)).map((thread) => <SoftLine key={thread.id} end="Working" onOpen={() => openThread(thread)}>{thread.title ?? "Untitled session"}</SoftLine>)}
-        {!mine.length && !live.length ? <span className="n-grey">Nothing needs you.</span> : null}
+        {live.slice(0, Math.max(0, 4 - mine.length)).map((thread) => <SoftLine key={thread.id} end={st("panelsB.tix.working")} onOpen={() => openThread(thread)}>{thread.title ?? st("panelsB.tix.untitled")}</SoftLine>)}
+        {!mine.length && !live.length ? <span className="n-grey">{st("panelsB.tix.nothing")}</span> : null}
       </SoftLines></>
   );
 
   return (
     <>
-      <PanelHead title="Tickets">{tabs}</PanelHead>
+      <PanelHead title={st("panelsB.tix.title")}>{tabs}</PanelHead>
       {tab === "you" && <>
-        {needs > 0 && <Rows label="Needs you">
+        {needs > 0 && <Rows label={st("panelsB.tix.needs")}>
           {mine.map((item) => {
             const who = asker(item), quick = quickAnswers(item), question = isQuestion(item), shown = open === item.id;
             return (
               <div key={item.id}>
                 <Row lead={<Face bot={who.bot} name={who.name} />} title={who.place || who.name} sub={[askTitle(item), askHint(item)].filter(Boolean).join(" · ")} onOpen={() => setOpen(shown ? null : item.id)}>
-                  {shown ? <Button onClick={() => setOpen(null)}>Close</Button>
-                    : !question ? <><Button tone="dark" busy={decide.busy === item.id} onClick={() => void decide.decide(item, "yes")}>Approve</Button><Button disabled={decide.busy === item.id} onClick={() => void decide.decide(item, "no")}>Skip</Button></>
-                      : quick.length ? quick.map((option, index) => <Button key={option} tone={index ? "quiet" : "dark"} disabled={busy === item.id} onClick={() => void act(item.id, async () => { await answerQuestion(spaceId, item.id, option, session); decide.settle(item.id); }, `Told ${who.name}: ${option}`)}>{option}</Button>)
-                        : <Button tone="dark" onClick={() => setOpen(item.id)}>Answer</Button>}
+                  {shown ? <Button onClick={() => setOpen(null)}>{st("panelsB.tix.close")}</Button>
+                    : !question ? <><Button tone="dark" busy={decide.busy === item.id} onClick={() => void decide.decide(item, "yes")}>{st("panelsB.tix.approve")}</Button><Button disabled={decide.busy === item.id} onClick={() => void decide.decide(item, "no")}>{st("panelsB.tix.skip")}</Button></>
+                      : quick.length ? quick.map((option, index) => <Button key={option} tone={index ? "quiet" : "dark"} disabled={busy === item.id} onClick={() => void act(item.id, async () => { await answerQuestion(spaceId, item.id, option, session); decide.settle(item.id); }, st("panelsB.tix.told", { name: who.name, option }))}>{option}</Button>)
+                        : <Button tone="dark" onClick={() => setOpen(item.id)}>{st("panelsB.tix.answer")}</Button>}
                 </Row>
                 {shown ? <div style={{ padding: "2px 0 18px 40px" }}><RequestDetail plain item={item} decide={decide} /></div> : null}
               </div>);
           })}
           {changes.map((job) => { const bot = botById(job.project_id); return (
             <Row key={job.id} lead={<Face bot={bot} name={job.name} />} title={job.name} sub={changeText(job)}>
-              <Button tone="dark" busy={busy === job.id} onClick={() => void answerChange(job, true)}>Change it</Button><Button disabled={busy === job.id} onClick={() => void answerChange(job, false)}>Keep it</Button>
+              <Button tone="dark" busy={busy === job.id} onClick={() => void answerChange(job, true)}>{st("panelsB.tix.changeIt")}</Button><Button disabled={busy === job.id} onClick={() => void answerChange(job, false)}>{st("panelsB.tix.keepIt")}</Button>
             </Row>); })}
-          {broken.map((thread) => <Row key={thread.id} lead={<Face bot={botById(thread.project_id)} name={thread.title ?? undefined} />} title={thread.title ?? "Untitled session"} sub={`Stopped before it was finished, ${ago(thread.updated_at)}`} onOpen={() => openThread(thread)}>
-            <Button tone="line" onClick={() => openThread(thread)}>See why</Button><IconButton icon="close" label={`Close ${thread.title ?? "this"}`} onClick={() => { const id = `stopped:${thread.id}:${thread.updated_at}`; close(id, true); say(t("t.closed"), () => close(id, false)); }} />
+          {broken.map((thread) => <Row key={thread.id} lead={<Face bot={botById(thread.project_id)} name={thread.title ?? undefined} />} title={thread.title ?? st("panelsB.tix.untitled")} sub={st("panelsB.tix.stoppedEarly", { when: ago(thread.updated_at) })} onOpen={() => openThread(thread)}>
+            <Button tone="line" onClick={() => openThread(thread)}>{st("panelsB.tix.seeWhy")}</Button><IconButton icon="close" label={thread.title == null ? st("panelsB.tix.closeThis") : st("panelsB.tix.closeNamed", { name: thread.title })} onClick={() => { const id = `stopped:${thread.id}:${thread.updated_at}`; close(id, true); say(t("t.closed"), () => close(id, false)); }} />
           </Row>)}
         </Rows>}
-        {elsewhere > 0 && <div style={{ marginTop: needs ? 0 : 14 }}><Row lead={<IconFace icon="spaces" />} title={`${count(elsewhere, "more waits", "more wait")} in your other Spaces`}><Button tone="line" onClick={() => go("approvals")}>See them</Button></Row></div>}
-        {ideas.length > 0 && <Rows label="Suggested">
+        {elsewhere > 0 && <div style={{ marginTop: needs ? 0 : 14 }}><Row lead={<IconFace icon="spaces" />} title={st("panelsB.tix.elsewhere", { count: elsewhere })}><Button tone="line" onClick={() => go("approvals")}>{st("panelsB.tix.seeThem")}</Button></Row></div>}
+        {ideas.length > 0 && <Rows label={st("panelsB.tix.suggested")}>
           {(more ? ideas : ideas.slice(0, 4)).map((idea) => (
             <Row key={idea.id} lead={idea.botId ? <Face bot={botById(idea.botId)} name={idea.title} /> : <IconFace icon="spark" />} title={idea.title} sub={idea.why}>
-              <Button tone="line" onClick={() => doIdea(idea)}>{idea.step ? STEPS[idea.step].button : "Do it"}</Button>
-              <Button onClick={() => { draft(idea.ask); showChat(); }}>Talk first</Button>
-              <IconButton icon="close" label={`Close the suggestion: ${idea.title}`} onClick={() => closeIdea(idea)} />
+              <Button tone="line" onClick={() => doIdea(idea)}>{idea.step ? STEPS[idea.step].button : st("panelsB.tix.doIt")}</Button>
+              <Button onClick={() => { draft(idea.ask); showChat(); }}>{st("panelsB.tix.talkFirst")}</Button>
+              <IconButton icon="close" label={st("panelsB.tix.closeIdea", { title: idea.title })} onClick={() => closeIdea(idea)} />
             </Row>))}
-          {ideas.length > 4 && !more ? <div style={{ padding: "8px 0" }}><Button size="small" className="n-grey" onClick={() => setMore(true)}>{ideas.length - 4} more</Button></div> : null}
+          {ideas.length > 4 && !more ? <div style={{ padding: "8px 0" }}><Button size="small" className="n-grey" onClick={() => setMore(true)}>{st("panelsB.tix.more", { count: ideas.length - 4 })}</Button></div> : null}
         </Rows>}
         {needs + elsewhere + ideas.length === 0 && (setup === null || !threadsReady ? <div style={{ marginTop: 18 }}><Loading /></div>
-          : <Blank title={firstName === "there" ? "Nothing needs you" : `Nothing needs you, ${firstName}`} action={<Button tone="dark" onClick={() => { draft("I have an idea: "); showChat(); }}>Tell an idea</Button>}>When a bot needs a yes, an answer or a hand, it shows up here.</Blank>)}
+          : <Blank title={firstName === "there" ? st("panelsB.tix.nothingYou") : st("panelsB.tix.nothingYouName", { name: firstName })} action={<Button tone="dark" onClick={() => { draft("I have an idea: "); showChat(); }}>{st("panelsB.tix.tellIdea")}</Button>}>{st("panelsB.tix.whenNeeds")}</Blank>)}
       </>}
 
       {tab === "working" && (working ? <Rows label={null}>
         {live.map((thread) => { const bot = botById(thread.project_id), step = liveRuns[thread.project_id ?? ""]?.steps.slice(-1)[0]; return (
-          <Row key={thread.id} lead={<Ring state="running" size={20} />} title={thread.title ?? "Untitled session"} sub={[bot ? nameOf(bot) : "", step ?? `started ${ago(thread.updated_at)}`].filter(Boolean).join(" · ")} onOpen={() => openThread(thread)}>
-            <Button disabled={busy === thread.id} onClick={() => void stop(thread)}>Stop</Button></Row>); })}
-        {typing.map((bot) => <Row key={bot.id} lead={<Ring state="running" size={20} />} title={nameOf(bot)} sub={liveRuns[bot.id]?.steps.slice(-1)[0] ?? "Working on your message"} onOpen={() => go(bot.id === spaceBot?.id ? "tickets" : `bots/${bot.id}`)} />)}
+          <Row key={thread.id} lead={<Ring state="running" size={20} />} title={thread.title ?? st("panelsB.tix.untitled")} sub={[bot ? nameOf(bot) : "", step ?? st("panelsB.tix.startedAgo", { when: ago(thread.updated_at) })].filter(Boolean).join(" · ")} onOpen={() => openThread(thread)}>
+            <Button disabled={busy === thread.id} onClick={() => void stop(thread)}>{st("panelsB.tix.stop")}</Button></Row>); })}
+        {typing.map((bot) => <Row key={bot.id} lead={<Ring state="running" size={20} />} title={nameOf(bot)} sub={liveRuns[bot.id]?.steps.slice(-1)[0] ?? st("panelsB.tix.yourMessage")} onOpen={() => go(bot.id === spaceBot?.id ? "tickets" : `bots/${bot.id}`)} />)}
         {background.map(({ task, bot }) => { const thread = threads.find((entry) => entry.session_id === task.session_id), waits = task.status === "awaiting_approval"; return (
-          <Row key={task.task_id} lead={<Ring state={task.status === "processing" ? "running" : "waiting"} size={20} />} title={thread?.title ?? "Background work"} sub={`${nameOf(bot)} · ${waits ? "waiting for your answer" : task.status === "queued" ? "starts soon" : `started ${ago(task.created_at)}`}`} onOpen={thread ? () => openThread(thread) : undefined}>
-            {waits ? <Button tone="line" onClick={() => setTab("you")}>Answer</Button> : null}
-            <Button disabled={busy === task.task_id} onClick={() => void act(task.task_id, async () => { const result = await stopProjectTask(spaceId, bot.id, task.task_id, session); await jobs.reload(); reloadApprovals(); say(result.outcome === "stopped" ? t("t.stopped") : result.outcome === "already_terminal" ? t("t.alreadyFinished") : t("t.askedStop")); })}>Stop</Button></Row>); })}
+          <Row key={task.task_id} lead={<Ring state={task.status === "processing" ? "running" : "waiting"} size={20} />} title={thread?.title ?? st("panelsB.tix.background")} sub={`${nameOf(bot)} · ${waits ? st("panelsB.tix.waitAnswer") : task.status === "queued" ? st("panelsB.tix.soon") : st("panelsB.tix.startedAgo", { when: ago(task.created_at) })}`} onOpen={thread ? () => openThread(thread) : undefined}>
+            {waits ? <Button tone="line" onClick={() => setTab("you")}>{st("panelsB.tix.answer")}</Button> : null}
+            <Button disabled={busy === task.task_id} onClick={() => void act(task.task_id, async () => { const result = await stopProjectTask(spaceId, bot.id, task.task_id, session); await jobs.reload(); reloadApprovals(); say(result.outcome === "stopped" ? t("t.stopped") : result.outcome === "already_terminal" ? t("t.alreadyFinished") : t("t.askedStop")); })}>{st("panelsB.tix.stop")}</Button></Row>); })}
       </Rows> : jobs.loading && !jobs.data ? <div style={{ marginTop: 18 }}><Loading /></div>
-        : <Blank title="Nobody is working right now" action={<Button tone="dark" onClick={() => go("new")}>Start something</Button>}>Everything a bot is busy with shows up here, and you can stop it.</Blank>)}
+        : <Blank title={st("panelsB.tix.nobody")} action={<Button tone="dark" onClick={() => go("new")}>{st("panelsB.tix.startSomething")}</Button>}>{st("panelsB.tix.busyText")}</Blank>)}
 
       {tab === "done" && (done.length ? <><Rows label={null}>
         {done.slice(0, more ? 100 : 12).map((thread) => { const who = botsOf(thread).map(botById).filter((bot): bot is Project => Boolean(bot)).map(nameOf); return (
-          <Row key={thread.id} lead={<Ring state="done" size={20} />} title={thread.title ?? "Untitled session"} sub={[who.join(", "), ago(thread.updated_at)].filter(Boolean).join(" · ")} onOpen={() => openThread(thread)} />); })}
-      </Rows>{done.length > 12 ? <div className="n-line" style={{ marginTop: 10 }}>{more ? null : <Button tone="line" onClick={() => setMore(true)}>Show more</Button>}<Button onClick={() => go("sessions")}>All sessions</Button></div> : null}</>
-        : !threadsReady ? <div style={{ marginTop: 18 }}><Loading /></div> : <Blank title="Nothing finished yet" action={<Button tone="dark" onClick={() => go("new")}>Start something</Button>}>Work that is done lands here, newest first.</Blank>)}
+          <Row key={thread.id} lead={<Ring state="done" size={20} />} title={thread.title ?? st("panelsB.tix.untitled")} sub={[who.join(", "), ago(thread.updated_at)].filter(Boolean).join(" · ")} onOpen={() => openThread(thread)} />); })}
+      </Rows>{done.length > 12 ? <div className="n-line" style={{ marginTop: 10 }}>{more ? null : <Button tone="line" onClick={() => setMore(true)}>{st("panelsB.tix.showMore")}</Button>}<Button onClick={() => go("sessions")}>{st("panelsB.tix.allSessions")}</Button></div> : null}</>
+        : !threadsReady ? <div style={{ marginTop: 18 }}><Loading /></div> : <Blank title={st("panelsB.tix.noneDone")} action={<Button tone="dark" onClick={() => go("new")}>{st("panelsB.tix.startSomething")}</Button>}>{st("panelsB.tix.doneText")}</Blank>)}
     </>
   );
 }

@@ -10,6 +10,7 @@ import { MachineScreen } from "./machines/Screen";
 import { useNow } from "./machines/shared";
 import { useMachines } from "./machines/YourComputers";
 import type { PanelProps } from "./registry";
+import { t } from "@/lib/i18n/screens/panels-a";
 
 /** What a bot sees on its screen, with a way to take over. */
 export default function ComputerView({ spaceId, session, bot, small }: PanelProps) {
@@ -26,16 +27,16 @@ export default function ComputerView({ spaceId, session, bot, small }: PanelProp
   const nothing = !loading && !live.open?.length && !stream && mine.length === 0;
   return (
     <div className="n-stack">
-      <PanelHead title="Computer view" />
+      <PanelHead title={t("panelsA.view.title")} />
       <LiveBrowsers spaceId={spaceId} session={session} live={live} big={!small} />
-      {stream && <iframe title={`Screen of ${bot?.name ?? "the bot"}`} src={stream} referrerPolicy="no-referrer" allow="clipboard-read; clipboard-write" style={{ display: "block", width: "100%", height: small ? 220 : "min(68vh, 640px)", border: "1px solid var(--line)", borderRadius: 22 }} />}
-      {mine.length > 0 && <Rows label="Your computers">{mine.map(({ machine, grant, botId }) => (
+      {stream && <iframe title={bot?.name ? t("panelsA.view.screenOf", { name: bot.name }) : t("panelsA.view.screenOfBot")} src={stream} referrerPolicy="no-referrer" allow="clipboard-read; clipboard-write" style={{ display: "block", width: "100%", height: small ? 220 : "min(68vh, 640px)", border: "1px solid var(--line)", borderRadius: 22 }} />}
+      {mine.length > 0 && <Rows label={t("panelsA.computers.yours")}>{mine.map(({ machine, grant, botId }) => (
         <React.Fragment key={machine.machineId}>
-          <Row title={machine.name} sub={grant.screen === "control" ? "Watch, or use mouse and keyboard" : "Watch"}><Button size="small" tone="line" onClick={() => setViewing(viewing === machine.machineId ? null : machine.machineId)}>{viewing === machine.machineId ? "Close" : "See screen"}</Button></Row>
+          <Row title={machine.name} sub={grant.screen === "control" ? t("panelsA.view.control") : t("panelsA.view.watch")}><Button size="small" tone="line" onClick={() => setViewing(viewing === machine.machineId ? null : machine.machineId)}>{viewing === machine.machineId ? t("panelsA.close") : t("panelsA.view.see")}</Button></Row>
           {viewing === machine.machineId && <div style={{ padding: "12px 0" }}><MachineScreen spaceId={spaceId} botId={botId} machineId={machine.machineId} name={machine.name} control={grant.screen === "control"} session={session} /></div>}
         </React.Fragment>))}</Rows>}
       {loading && !live.open?.length && <Loading />}
-      {nothing && <Empty title="No screen to watch"><span>When a bot opens a website or uses a computer, you can watch it here and take over.</span>{!small && <Button tone="line" onClick={() => go("computers")}>See computers</Button>}</Empty>}
+      {nothing && <Empty title={t("panelsA.view.noneTitle")}><span>{t("panelsA.view.none")}</span>{!small && <Button tone="line" onClick={() => go("computers")}>{t("panelsA.view.seeComputers")}</Button>}</Empty>}
     </div>
   );
 }

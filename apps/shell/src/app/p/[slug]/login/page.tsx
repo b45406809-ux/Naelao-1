@@ -9,6 +9,7 @@ import { useProduct } from "@/lib/product-context";
 import { AuthLink, AuthPage, failure, Or, PasswordField, productHref } from "@/ui/auth/AuthPage";
 import { PhoneSignIn } from "@/ui/auth/PhoneSignIn";
 import { Button, Field, Input, Note } from "@/ui/kit";
+import { t } from "@/lib/i18n/screens/shell";
 
 type Way = "password" | "phone" | "whatsapp" | "code";
 
@@ -45,55 +46,55 @@ export default function LoginPage() {
     void run("form", async () => {
       setSession(await verifyWhatsAppLogin(product.space_id, { token }));
       router.replace(`/p/${product.slug}`);
-    }, "This sign-in link is invalid or has expired.");
+    }, t("shell.page.login.linkExpired"));
   }, [isHydrated, isAuthenticated, product.space_id, product.slug, router, setSession]);
 
   const signedIn = async (session: ReturnType<typeof logIn>) => { setSession(await session); router.replace(`/p/${product.slug}`); };
-  const sendCode = () => run("form", async () => { await requestWhatsAppLogin(product.space_id, phone); setWay("code"); }, "The code could not be sent. Try again.");
-  const back = <div><Button icon="back" size="small" style={{ marginLeft: -10 }} onClick={() => go("password")}>Back</Button></div>;
+  const sendCode = () => run("form", async () => { await requestWhatsAppLogin(product.space_id, phone); setWay("code"); }, t("shell.page.login.codeFailed"));
+  const back = <div><Button icon="back" size="small" style={{ marginLeft: -10 }} onClick={() => go("password")}>{t("shell.back")}</Button></div>;
   const problem = error && <Note tone="bad">{error}</Note>;
 
   if (way === "phone") return (
-    <AuthPage title="Sign in from your phone" lead="Scan with a phone where Naelao is already in your chats, then say yes there." foot={<>Never linked a chat? <button type="button" className="n-link" onClick={() => go("password")}>Sign in another way</button></>}>
+    <AuthPage title={t("shell.page.login.phoneTitle")} lead={t("shell.page.login.phoneLead")} foot={<>{t("shell.page.login.neverLinked")} <button type="button" className="n-link" onClick={() => go("password")}>{t("shell.page.login.otherWay")}</button></>}>
       <PhoneSignIn productId={product.space_id} />
     </AuthPage>);
 
   if (way === "whatsapp") return (
-    <AuthPage title="Sign in with WhatsApp" lead="We send a code to the number your Space knows.">
+    <AuthPage title={t("shell.page.login.whatsappTitle")} lead={t("shell.page.login.whatsappLead")}>
       <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void sendCode(); }}>
-        <Field label="WhatsApp number"><Input id="login-whatsapp-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="+27 82 123 4567" value={phone} onChange={(event) => setPhone(event.target.value)} disabled={!isHydrated} required /></Field>
+        <Field label={t("shell.page.login.whatsappNumber")}><Input id="login-whatsapp-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="+27 82 123 4567" value={phone} onChange={(event) => setPhone(event.target.value)} disabled={!isHydrated} required /></Field>
         {problem}
-        <Button type="submit" tone="dark" size="big" busy={busy === "form"} disabled={!isHydrated}>Send code</Button>
+        <Button type="submit" tone="dark" size="big" busy={busy === "form"} disabled={!isHydrated}>{t("shell.page.login.sendCode")}</Button>
       </form>
       {back}
     </AuthPage>);
 
   if (way === "code") return (
-    <AuthPage title="Enter the code" lead={`Sent on WhatsApp to ${phone}. The link in that message works too.`}
-      foot={<>No code yet? <button type="button" className="n-link" disabled={busy !== null} onClick={() => void sendCode()}>Send it again</button><br />Wrong number? <button type="button" className="n-link" onClick={() => { setCode(""); go("whatsapp"); }}>Use another</button></>}>
-      <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void run("form", () => signedIn(verifyWhatsAppLogin(product.space_id, { phone, code })), "That code did not work. Try again."); }}>
-        <Field label="6-digit code"><Input id="login-whatsapp-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} required style={{ letterSpacing: 6, fontSize: 18 }} /></Field>
+    <AuthPage title={t("shell.page.login.enterCode")} lead={t("shell.page.login.codeSent", { phone })}
+      foot={<>{t("shell.page.login.noCode")} <button type="button" className="n-link" disabled={busy !== null} onClick={() => void sendCode()}>{t("shell.page.login.sendAgain")}</button><br />{t("shell.page.login.wrongNumber")} <button type="button" className="n-link" onClick={() => { setCode(""); go("whatsapp"); }}>{t("shell.page.login.useAnother")}</button></>}>
+      <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void run("form", () => signedIn(verifyWhatsAppLogin(product.space_id, { phone, code })), t("shell.page.login.codeWrong")); }}>
+        <Field label={t("shell.page.login.sixDigit")}><Input id="login-whatsapp-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} required style={{ letterSpacing: 6, fontSize: 18 }} /></Field>
         {problem}
-        <Button type="submit" tone="dark" size="big" busy={busy === "form"} disabled={!isHydrated || code.length !== 6}>Sign in</Button>
+        <Button type="submit" tone="dark" size="big" busy={busy === "form"} disabled={!isHydrated || code.length !== 6}>{t("shell.page.signIn")}</Button>
       </form>
     </AuthPage>);
 
   return (
-    <AuthPage title="Your crew is waiting" lead="Sign in to see what they did while you were away." foot={<>New here? <AuthLink href={productHref(product.slug, "signup")}>Create an account</AuthLink></>}>
+    <AuthPage title={t("shell.page.login.title")} lead={t("shell.page.login.lead")} foot={<>{t("shell.page.login.newHere")} <AuthLink href={productHref(product.slug, "signup")}>{t("shell.page.login.createAccount")}</AuthLink></>}>
       <div className="n-stack" style={{ gap: 10 }}>
-        <Button tone="dark" size="big" icon="phone" disabled={!isHydrated} onClick={() => go("phone")}>Sign in from your phone</Button>
-        {product.google_login_available && <Button tone="line" size="big" icon="globe" busy={busy === "google"} disabled={busy !== null || !isHydrated} onClick={() => void run("google", () => startGoogleSignIn(product.space_id, product.slug), "Google sign-in did not work. Try again.")}>Continue with Google</Button>}
+        <Button tone="dark" size="big" icon="phone" disabled={!isHydrated} onClick={() => go("phone")}>{t("shell.page.login.phoneTitle")}</Button>
+        {product.google_login_available && <Button tone="line" size="big" icon="globe" busy={busy === "google"} disabled={busy !== null || !isHydrated} onClick={() => void run("google", () => startGoogleSignIn(product.space_id, product.slug), t("shell.page.login.googleRetry"))}>{t("shell.page.login.google")}</Button>}
       </div>
       <Or />
-      <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void run("form", () => signedIn(logIn(product.space_id, email, password)), "Sign-in did not work. Try again."); }}>
-        <Field label="Email"><Input id="login-email" type="email" autoComplete="email" placeholder="you@business.com" disabled={!isHydrated} value={email} onChange={(event) => setEmail(event.target.value)} required /></Field>
-        <PasswordField label="Password" id="login-password" autoComplete="current-password" disabled={!isHydrated} value={password} onChange={(event) => setPassword(event.target.value)} required />
+      <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void run("form", () => signedIn(logIn(product.space_id, email, password)), t("shell.page.login.failed")); }}>
+        <Field label={t("shell.page.email")}><Input id="login-email" type="email" autoComplete="email" placeholder="you@business.com" disabled={!isHydrated} value={email} onChange={(event) => setEmail(event.target.value)} required /></Field>
+        <PasswordField label={t("shell.page.password")} id="login-password" autoComplete="current-password" disabled={!isHydrated} value={password} onChange={(event) => setPassword(event.target.value)} required />
         {problem}
-        <Button type="submit" tone="line" size="big" busy={busy === "form"} disabled={!isHydrated || busy !== null}>Sign in</Button>
+        <Button type="submit" tone="line" size="big" busy={busy === "form"} disabled={!isHydrated || busy !== null}>{t("shell.page.signIn")}</Button>
       </form>
       <div className="n-line">
-        {product.whatsapp_login_available && <button type="button" className="n-link" disabled={!isHydrated} onClick={() => go("whatsapp")}>Get a code on WhatsApp</button>}
-        <span className="n-push"><AuthLink href={productHref(product.slug, "forgot-password")}>Forgot password?</AuthLink></span>
+        {product.whatsapp_login_available && <button type="button" className="n-link" disabled={!isHydrated} onClick={() => go("whatsapp")}>{t("shell.page.login.getCode")}</button>}
+        <span className="n-push"><AuthLink href={productHref(product.slug, "forgot-password")}>{t("shell.page.login.forgot")}</AuthLink></span>
       </div>
     </AuthPage>);
 }

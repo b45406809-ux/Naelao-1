@@ -1,7 +1,9 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import DocsPage from "./page";
+
+vi.mock("next/headers", () => ({ cookies: () => ({ get: () => undefined }), headers: () => new Headers() }));
 
 const render = (q?: string) => renderToStaticMarkup(<DocsPage {...(q ? { searchParams: { q } } : {})} />);
 

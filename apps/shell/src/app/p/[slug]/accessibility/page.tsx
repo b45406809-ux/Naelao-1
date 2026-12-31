@@ -6,11 +6,17 @@ import * as React from "react";
 import { getProductBySlug, getShellManifest } from "@/lib/api";
 import { createTranslator } from "@/lib/i18n/translator";
 import { LOCALE_COOKIE, resolveUserLocale } from "@/lib/user-locale";
+import "@/lib/i18n/screens/shell";
+import type { MessageKey } from "@/lib/i18n/catalog";
 
-export const metadata: Metadata = { title: "Naelao accessibility" };
+const translate = () => createTranslator(resolveUserLocale(cookies().get(LOCALE_COOKIE)?.value, headers().get("accept-language")).locale).t;
+
+export function generateMetadata(): Metadata {
+  return { title: translate()("shell.page.a11y.meta" as MessageKey) };
+}
 
 export default async function AccessibilityPage({ params }: { params: { slug: string } }) {
-  const { t } = createTranslator(resolveUserLocale(cookies().get(LOCALE_COOKIE)?.value, headers().get("accept-language")).locale);
+  const t = translate();
   // The same support contact the app's Help uses. The statement still shows when it cannot be read.
   const contact = await getProductBySlug(params.slug).then((product) => getShellManifest(product.space_id)).then((manifest) => manifest.legal?.support_contact ?? null).catch(() => null);
   return (

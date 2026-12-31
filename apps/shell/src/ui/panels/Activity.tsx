@@ -12,12 +12,14 @@ import { Alerts } from "./work/Alerts";
 import { AuditLog } from "./work/AuditLog";
 import { ago, clock, dayOf, shortDate } from "./work/format";
 import { Blank, Face, IconFace, SoftLine, SoftLines, nameOf } from "./work/parts";
+import { t as st } from "@/lib/i18n/screens/panels-a";
 
 type View = "all" | "needs" | "done" | "problem" | "alerts" | "log";
-const EMPTY: Record<Exclude<View, "alerts" | "log">, [string, string]> = {
-  all: ["Nothing happened yet", "What your bots do shows up here, newest first."], needs: ["Nothing needs you", "When something waits for you, it is listed here."],
-  done: ["Nothing finished yet", "Finished work is listed here."], problem: ["No problems", "If something breaks, you see it here with a way to fix it."],
-};
+const EMPTY = {
+  all: ["panelsA.activity.allTitle", "panelsA.activity.all"], needs: ["panelsA.activity.needsTitle", "panelsA.activity.needs"],
+  done: ["panelsA.activity.doneTitle", "panelsA.activity.done"], problem: ["panelsA.activity.problemTitle", "panelsA.activity.problem"],
+} as const;
+const DAYS = { Today: "panelsA.today", Yesterday: "panelsA.yesterday", Earlier: "panelsA.earlier" } as const;
 const DOT: Record<News, string> = { needs: "var(--t-orange)", problem: "var(--ring-fail)", done: "var(--ring-done)", info: "var(--ink)" };
 
 export default function Activity({ spaceId, session, bot, small, rest }: PanelProps) {
@@ -37,8 +39,8 @@ export default function Activity({ spaceId, session, bot, small, rest }: PanelPr
   const open = (item: AppNotification) => { read(item); const path = newsPath(item, spaceBot?.id); if (path) go(path); };
 
   if (small) return (
-    <><PanelHead title="Activity" />{error ? <div style={{ marginTop: 10 }}><Failed onRetry={() => void reload()}>Activity did not load.</Failed></div> : !data ? <div style={{ marginTop: 10 }}><Loading /></div>
-      : <SoftLines>{items.slice(0, 4).map((item) => <SoftLine key={item.id} end={ago(item.created_at)} onOpen={() => open(item)}>{item.title}</SoftLine>)}{items.length ? null : <span className="n-grey">Nothing happened yet.</span>}</SoftLines>}</>);
+    <><PanelHead title={st("panelsA.activity.title")} />{error ? <div style={{ marginTop: 10 }}><Failed onRetry={() => void reload()}>{st("panelsA.activity.notLoaded")}</Failed></div> : !data ? <div style={{ marginTop: 10 }}><Loading /></div>
+      : <SoftLines>{items.slice(0, 4).map((item) => <SoftLine key={item.id} end={ago(item.created_at)} onOpen={() => open(item)}>{item.title}</SoftLine>)}{items.length ? null : <span className="n-grey">{st("panelsA.activity.nothing")}</span>}</SoftLines>}</>);
 
   const label = (news: News, text: string) => { const n = fresh.filter((item) => newsOf(item) === news).length; return n ? `${text} ${n}` : text; };
   const words = query.trim().toLowerCase();
@@ -51,20 +53,20 @@ export default function Activity({ spaceId, session, bot, small, rest }: PanelPr
   };
   return (
     <>
-      <PanelHead title="Activity"><Segment label="Show" value={view} onChange={setView} options={[{ value: "all", label: "All" }, { value: "needs", label: label("needs", "Needs you") }, { value: "done", label: "Done" }, { value: "problem", label: label("problem", "Problems") }, { value: "alerts", label: "Alerts" }, ...(logs ? [{ value: "log" as const, label: "Log" }] : [])]} /></PanelHead>
+      <PanelHead title={st("panelsA.activity.title")}><Segment label={st("panelsA.show")} value={view} onChange={setView} options={[{ value: "all", label: st("panelsA.all") }, { value: "needs", label: label("needs", st("panelsA.activity.needsYou")) }, { value: "done", label: st("panelsA.done") }, { value: "problem", label: label("problem", st("panelsA.activity.problems")) }, { value: "alerts", label: st("panelsA.activity.alerts") }, ...(logs ? [{ value: "log" as const, label: st("panelsA.activity.log") }] : [])]} /></PanelHead>
       {view === "alerts" ? <Alerts spaceId={spaceId} session={session} />
         : view === "log" ? <AuditLog spaceId={spaceId} session={session} />
-        : error ? <div style={{ marginTop: 14 }}><Failed onRetry={() => void reload()}>Activity did not load. {error}</Failed></div>
+        : error ? <div style={{ marginTop: 14 }}><Failed onRetry={() => void reload()}>{st("panelsA.activity.notLoadedError", { error: String(error) })}</Failed></div>
           : !data ? <div style={{ marginTop: 14 }}><Loading /></div>
-            : !items.length ? <Blank title={EMPTY.all[0]} action={<Button tone="line" onClick={() => setView("alerts")}>Choose your alerts</Button>}>{one ? `What ${one.name} does shows up here, newest first.` : EMPTY.all[1]}</Blank>
+            : !items.length ? <Blank title={st(EMPTY.all[0])} action={<Button tone="line" onClick={() => setView("alerts")}>{st("panelsA.activity.chooseAlerts")}</Button>}>{one ? st("panelsA.activity.oneBot", { name: one.name }) : st(EMPTY.all[1])}</Blank>
               : <div style={{ marginTop: 12, flex: 1, display: "flex", flexDirection: "column" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}><div style={{ flex: 1, minWidth: 0 }}><SearchField value={query} onChange={setQuery} placeholder="Search what happened" /></div>{fresh.length ? <Button busy={busy} onClick={() => void readAll()}>Mark all read</Button> : null}</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}><div style={{ flex: 1, minWidth: 0 }}><SearchField value={query} onChange={setQuery} placeholder={st("panelsA.activity.search")} /></div>{fresh.length ? <Button busy={busy} onClick={() => void readAll()}>{st("panelsA.activity.markAll")}</Button> : null}</div>
                 {(["Today", "Yesterday", "Earlier"] as const).map((day) => { const list = shown.filter((item) => dayOf(item.created_at) === day); return list.length ? (
-                  <Rows key={day} label={day}>{list.map((item) => { const who = item.project_id ? botById(item.project_id) : undefined, news = newsOf(item), unread = item.status === "unread"; return (
+                  <Rows key={day} label={st(DAYS[day])}>{list.map((item) => { const who = item.project_id ? botById(item.project_id) : undefined, news = newsOf(item), unread = item.status === "unread"; return (
                     <Row key={item.id} lead={who ? <Face bot={who} /> : <IconFace icon={news === "problem" ? "warn" : "bell"} />} title={item.title} sub={[who && !one && !item.title.includes(who.name) ? nameOf(who) : "", item.body].filter(Boolean).join(" · ")} onOpen={newsPath(item, spaceBot?.id) ? () => open(item) : unread ? () => read(item) : undefined}>
-                      {unread ? <i role="img" aria-label="New" style={{ width: 8, height: 8, borderRadius: "50%", background: DOT[news], marginInlineEnd: 8 }} /> : null}<span className="n-grey n-small" style={{ marginInlineEnd: 4 }} title={new Date(item.created_at).toLocaleString(dateLocale())}>{day === "Earlier" ? shortDate(item.created_at) : clock(item.created_at)}</span>
+                      {unread ? <i role="img" aria-label={st("panelsA.activity.new")} style={{ width: 8, height: 8, borderRadius: "50%", background: DOT[news], marginInlineEnd: 8 }} /> : null}<span className="n-grey n-small" style={{ marginInlineEnd: 4 }} title={new Date(item.created_at).toLocaleString(dateLocale())}>{day === "Earlier" ? shortDate(item.created_at) : clock(item.created_at)}</span>
                     </Row>); })}</Rows>) : null; })}
-                {shown.length ? null : words ? <p className="n-grey" style={{ marginTop: 18 }}>Nothing matches “{query.trim()}”.</p> : <Blank title={EMPTY[view][0]}>{EMPTY[view][1]}</Blank>}
+                {shown.length ? null : words ? <p className="n-grey" style={{ marginTop: 18 }}>{st("panelsA.activity.noMatch", { query: query.trim() })}</p> : <Blank title={st(EMPTY[view][0])}>{st(EMPTY[view][1])}</Blank>}
               </div>}
     </>
   );

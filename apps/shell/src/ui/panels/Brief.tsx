@@ -10,6 +10,7 @@ import { useEngine, useSession } from "../shell/SessionContext";
 import { useShell } from "../shell/ShellData";
 import { briefCandidates, decodeText, fileName, filesFromChat, glimpse, imageType, niceName, shortTime, visibleFiles } from "./bots/logic";
 import type { PanelProps } from "./registry";
+import { t as st } from "@/lib/i18n/screens/panels-a";
 
 type Content = Omit<WorkspaceFileContent, "path" | "encoding"> & { encoding?: string; binary?: boolean };
 interface Piece { key: string; name: string; at: string; type?: string | undefined; read: () => Promise<Content> }
@@ -42,14 +43,14 @@ export default function Brief({ spaceId, session, bot, project, small }: PanelPr
 
   return (
     <div className="n-stack" style={{ minHeight: "100%" }}>
-      {small && <PanelHead title="Brief" />}
+      {small && <PanelHead title={st("panelsA.brief.title")} />}
       {piece ? <Reader key={piece.key} piece={piece} small={small} onFiles={() => openPanel("files")}
-        more={pieces.length > 1 && !small ? <Menu label="Other files" items={pieces.slice(0, 12).map((one) => ({ label: niceName(one.name), icon: one.key === piece.key ? "check" as const : "file" as const, onSelect: () => setPicked(one.key) }))} /> : null} />
+        more={pieces.length > 1 && !small ? <Menu label={st("panelsA.brief.otherFiles")} items={pieces.slice(0, 12).map((one) => ({ label: niceName(one.name), icon: one.key === piece.key ? "check" as const : "file" as const, onSelect: () => setPicked(one.key) }))} /> : null} />
         : stored.error ? <Failed onRetry={() => void reload()}>{stored.error}</Failed>
           : !stored.data && stored.loading ? <Loading rows={4} />
-            : engine.isLoading ? <Empty title="Working on it"><span>The result shows up here as soon as there is one.</span></Empty>
-              : <Empty title="Nothing made yet"><span>When {bot && !whole ? bot.name : "the bot"} writes a quote, a report or a plan, you read it here.</span>{!small && <Button tone="line" onClick={() => draft("Write me a short brief about ")}>Ask for a brief</Button>}</Empty>}
-      {waiting && !small && <div style={{ marginTop: "auto" }}><RequestCard key={waiting.id} spaceId={spaceId} session={session} request={requestOf(waiting)} who={(!whole && bot?.name) || "Space bot"} onDone={(resume) => { engine.approvalAnswered(waiting.id, resume); reloadApprovals(); }} /></div>}
+            : engine.isLoading ? <Empty title={st("panelsA.brief.working")}><span>{st("panelsA.brief.workingText")}</span></Empty>
+              : <Empty title={st("panelsA.brief.nothing")}><span>{bot && !whole ? st("panelsA.brief.nothingText", { name: bot.name }) : st("panelsA.brief.nothingTextBot")}</span>{!small && <Button tone="line" onClick={() => draft("Write me a short brief about ")}>{st("panelsA.brief.ask")}</Button>}</Empty>}
+      {waiting && !small && <div style={{ marginTop: "auto" }}><RequestCard key={waiting.id} spaceId={spaceId} session={session} request={requestOf(waiting)} who={(!whole && bot?.name) || st("panelsA.spaceBot")} onDone={(resume) => { engine.approvalAnswered(waiting.id, resume); reloadApprovals(); }} /></div>}
     </div>
   );
 }
@@ -75,16 +76,16 @@ function Reader({ piece, small, more, onFiles }: { piece: Piece; small: boolean;
       <div className="n-line" style={{ justifyContent: "space-between" }}>
         <span className="n-line n-small n-grey" style={{ flex: "1 1 140px", minWidth: 0, flexWrap: "nowrap" }}><Icon name="file" size={16} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[name, piece.at && shortTime(piece.at)].filter(Boolean).join(", ")}</span></span>
         {!small && <span className="n-line">
-          {canShare && file ? <Button size="small" tone="soft" onClick={() => void navigator.share({ files: [file] }).catch((cause: unknown) => { if (!(cause instanceof DOMException && cause.name === "AbortError")) say(t("t.shareFailed")); })}>Share</Button> : text !== null && <Button size="small" tone="soft" onClick={() => copy(text)}>Copy</Button>}
-          {url && <a className="n-btn soft small" href={url} download={name}>Download</a>}
-          <Button size="small" tone="soft" onClick={onFiles}>Open in Files</Button>{more}
+          {canShare && file ? <Button size="small" tone="soft" onClick={() => void navigator.share({ files: [file] }).catch((cause: unknown) => { if (!(cause instanceof DOMException && cause.name === "AbortError")) say(t("t.shareFailed")); })}>{st("panelsA.brief.share")}</Button> : text !== null && <Button size="small" tone="soft" onClick={() => copy(text)}>{st("panelsA.copy")}</Button>}
+          {url && <a className="n-btn soft small" href={url} download={name}>{st("panelsA.brief.download")}</a>}
+          <Button size="small" tone="soft" onClick={onFiles}>{st("panelsA.brief.openInFiles")}</Button>{more}
         </span>}
       </div>
       {!heading && !small && <PanelHead title={niceName(name)} />}
       {error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading rows={4} />
         // eslint-disable-next-line @next/next/no-img-element -- a file from the person's own storage, not a site asset
         : picture && url && !data.too_large ? <img src={url} alt={niceName(name)} style={{ maxWidth: "100%", borderRadius: 12 }} />
-          : small ? text ? <p className="n-grey n-small" style={{ margin: 0, overflowWrap: "anywhere" }}><strong style={{ color: "var(--ink)" }}>{niceName(name)}</strong><br />{/\.html?$/i.test(name) ? "A page, ready to open." : glimpse(text)}</p> : <Note>Open it to see it.</Note>
+          : small ? text ? <p className="n-grey n-small" style={{ margin: 0, overflowWrap: "anywhere" }}><strong style={{ color: "var(--ink)" }}>{niceName(name)}</strong><br />{/\.html?$/i.test(name) ? st("panelsA.brief.page") : glimpse(text)}</p> : <Note>{st("panelsA.brief.openIt")}</Note>
             : <FileView name={name} height={560} interactive file={{ content: text, content_type: data.content_type ?? piece.type, binary: data.binary ?? (Boolean(data.content) && text === null), too_large: data.too_large }} />}
     </>
   );
