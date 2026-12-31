@@ -1,9 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { addPanel, expectNoSeriousAccessibilityViolations, isPhone, showCanvas } from "../support/browser-ui";
 
-// The shell registers a service worker, and WebKit sends its requests past page.route. These tests answer requests.
-test.use({ serviceWorkers: "block" });
-
 const showChat = async (page: import("@playwright/test").Page) => {
   if (isPhone(page)) await page.getByRole("group", { name: "Show", exact: true }).getByRole("button", { name: "Chat" }).click();
 };

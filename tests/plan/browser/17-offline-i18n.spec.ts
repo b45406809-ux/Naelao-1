@@ -2,6 +2,9 @@ import { expect, test, type APIRequestContext, type Page, type TestInfo } from "
 import { isPhone } from "../support/browser-ui";
 import { SHELL, SLUG } from "../support/stub-api";
 
+// These tests are about the service worker, which the config otherwise blocks.
+test.use({ serviceWorkers: "allow" });
+
 // D22.W12 / D22.M6.3 (offline shell) and D22.W10 / D22.M6.1 (pseudo-locale, right to left).
 
 const ROOT = "space-bot-e2e";
