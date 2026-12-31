@@ -21,25 +21,46 @@ export async function resolveWhop(env, fetcher = fetch) {
   secrets.WHOP_API_KEY = key;
   const hook = value("WHOP_PLATFORM_PLAN_WEBHOOK_SECRET");
   if (hook) { secrets.WHOP_PLATFORM_PLAN_WEBHOOK_SECRET = hook; if (!hook.startsWith("ws_")) notes.push("WHOP_PLATFORM_PLAN_WEBHOOK_SECRET: does not start with ws_"); }
+  // Whop calls a plan a "variant" (ids still start `plan_`). Variants and products are listed per account.
+  const all = async (path) => {
+    const rows = [];
+    for (let after = "", page = 0; page < 10; page++) {
+      const body = await get(`${path}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
+      rows.push(...(body.data ?? []));
+      if (!body.page_info?.has_next_page) break;
+      after = body.page_info.end_cursor;
+    }
+    return rows;
+  };
   let listed = null;
   const list = async () => {
     if (listed) return listed;
-    const companies = (await get("/companies")).data ?? [];
-    listed = [];
-    for (const company of companies) listed.push(...((await get(`/plans?company_id=${encodeURIComponent(company.id)}`)).data ?? []));
+    listed = { variants: [], products: [] };
+    for (const account of await all("/accounts?first=50")) {
+      const id = encodeURIComponent(account.id);
+      listed.variants.push(...await all(`/variants?account_id=${id}&first=50`));
+      // Only needed to match a product page link; a key without that permission can still match by name.
+      listed.products.push(...await all(`/products?account_id=${id}&first=50`).catch(() => []));
+    }
     return listed;
   };
   for (const [name, customer, tier] of PLANS) {
     let id = value(name);
     if (!id) continue;
-    if (!/^plan_[A-Za-z0-9]+$/.test(id)) {
+    const given = /plan_[A-Za-z0-9]+/.exec(id)?.[0];
+    if (given) { id = given; notes.push(`${name}: holds a plan id`); }
+    else {
       try {
-        const found = (await list()).filter((plan) => [plan.title, plan.product?.title, plan.product?.route, plan.purchase_url].some((text) => String(text ?? "").toLowerCase().includes(tier)));
-        if (found.length !== 1) { notes.push(`${name}: not a plan_ id, and ${found.length} sandbox plans match "${tier}"`); continue; }
+        const { variants, products } = await list();
+        const slug = id.split(/[?#]/)[0].replace(/\/+$/, "").split("/").pop().toLowerCase();
+        const page = products.find((product) => String(product.route ?? "").toLowerCase() === slug);
+        const found = variants.filter((plan) => page ? plan.product?.id === page.id
+          : [plan.title, plan.product?.title].some((text) => String(text ?? "").toLowerCase().includes(tier)));
+        if (found.length !== 1) { notes.push(`${name}: not a plan_ id, and ${found.length} sandbox plans match it (of ${variants.length})`); continue; }
         id = found[0].id;
-        notes.push(`${name}: not a plan_ id, used the one sandbox plan matching "${tier}"`);
+        notes.push(`${name}: not a plan_ id, found the plan in the sandbox account`);
       } catch (error) { notes.push(`${name}: not a plan_ id, and the lookup failed (${error.message})`); continue; }
-    } else notes.push(`${name}: looks like a plan id`);
+    }
     secrets[name] = id; secrets[customer] = id;
   }
   return { secrets, notes };
