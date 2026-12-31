@@ -36,6 +36,8 @@ interface HubServer {
   url: string;
   auth_type?: string;
   enabled?: boolean | number;
+  /** False when it is another person's account, or this run is not in private. */
+  usable?: boolean;
 }
 interface HubAlias { alias: string; server_id: string }
 
@@ -79,6 +81,7 @@ export async function hubHeaders(ctx: PrebuiltOpContext, connectorRef?: string):
     ...(ctx.env.projectId ? { "x-naelao-project-id": ctx.env.projectId } : {}),
     ...(ctx.env.runId ? { "x-naelao-run-id": ctx.env.runId } : {}),
     ...(mode ? { "x-naelao-connector-scope": mode } : {}),
+    ...(ctx.env.privateConnectionUser ? { "x-naelao-private-user": ctx.env.privateConnectionUser } : {}),
     "x-naelao-internal-token": await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId),
   };
 }
@@ -264,7 +267,7 @@ Verify the result after an external write. If a request times out or returns an 
     async list_servers(_args, ctx) {
       const listed = (await hubFetch(ctx, "/mcp-servers", { method: "GET" })) as { data?: HubServer[] };
       // Per-bot app permissions: an app this bot has no access to is not offered at all.
-      return { servers: (listed.data ?? []).filter((server) => isAppOfferedToBot(ctx.env, server.name)) };
+      return { servers: (listed.data ?? []).filter((server) => server.usable !== false && isAppOfferedToBot(ctx.env, server.name)) };
     },
 
     async list_tools(args, ctx) {

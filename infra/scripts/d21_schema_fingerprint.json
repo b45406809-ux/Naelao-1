@@ -1,4 +1,4 @@
 {
-  "lastMigration": "0380_credit_topups.sql",
-  "schemaFingerprint": "e6b3f275319b80e91b8027deeb53604aad6ee806d8a42fdc8f0424e8d219e445"
+  "lastMigration": "0381_connection_owner.sql",
+  "schemaFingerprint": "36436bccd466f2c58aa2a677e25cbe30169f0d5bebf4dd4929ae26d81b2a1fcd"
 }

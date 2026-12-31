@@ -9241,6 +9241,13 @@ app.get("/spaces/:spaceId/connectors/status", async (c) =>
   proxyToAgentsWorker(c, `/connectors/status?space_id=${encodeURIComponent(c.req.param("spaceId"))}`, "GET")
 );
 
+// Sharing one's own signed-in account: any member may ask; the agents worker lets only its owner.
+app.use("/spaces/:spaceId/connectors/share", requireSpaceMembership({ POST: "member" }));
+app.post("/spaces/:spaceId/connectors/share", async (c) => {
+  const body = await c.req.json<{ connector?: unknown; shared?: unknown }>().catch(() => ({} as { connector?: unknown; shared?: unknown }));
+  return proxyToAgentsWorker(c, "/connectors/share", "POST", { space_id: c.req.param("spaceId"), connector: body.connector, shared: body.shared });
+});
+
 // Everything the platform can reach, not just the curated dozen (connectors/directory.ts).
 // Read-only and identical for every tenant, so "member" is the right floor — connecting one is
 // still gated by /connectors/provider-connect-start's own admin check. Registered as a static

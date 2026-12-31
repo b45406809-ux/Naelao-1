@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0380_credit_topups",
+  "requiredSchemaVersion": "0381_connection_owner",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1523,6 +1523,10 @@
     {
       "filename": "0380_credit_topups.sql",
       "sha256": "8be9391cb1a9c70d4f32dc9d951a419d23b179c58d3b009871c643126366309a"
+    },
+    {
+      "filename": "0381_connection_owner.sql",
+      "sha256": "33f7de51147b608eb5eb6ee729ac1c29d5be4d508d80ac20412396e031d03213"
     }
   ]
 }

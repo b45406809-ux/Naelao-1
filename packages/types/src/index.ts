@@ -357,3 +357,4 @@ export interface ManagedServiceOperationReceipt {
 
 export * from "./bot-avatar.js";
 export * from "./space-roles.js";
+export * from "./connection-access.js";

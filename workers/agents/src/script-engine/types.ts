@@ -1400,6 +1400,8 @@ export interface ScriptEngineEnv {
   /** The run answers in a group chat: connectors use the shared business account only, never the
    *  asker's own personal account (that stays for their private chat). */
   sharedChat?: boolean;
+  /** The person this run acts for in private; their own app accounts answer only then. */
+  privateConnectionUser?: string;
   /** Tools the person's app declared for this run (AG-UI client or canvas micro-app). Shown to the
    *  bot as `app.<name>`; calling one pauses the run until the app answers. */
   appTools?: Array<{ name: string; description: string; parameters?: Record<string, unknown> }>;
