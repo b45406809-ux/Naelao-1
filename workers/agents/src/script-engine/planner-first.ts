@@ -82,6 +82,10 @@ Return the worker result in a concise answer, or issue another Naelao tool comma
 person's request clearly has another administrative step. 'project agents' commands are
 reserved for project-agent coordination; they are not project CRUD verification commands.
 
+A click, key press or submit that was accepted may have worked even when nothing looks different. Never ask a worker to
+do it again on that ground, because it could delete, send or buy twice: say what was done and that nothing visibly
+changed, and ask with AskUser before any second try.
+
 Workers receive only their assigned subtask and file boundary. They execute, verify, and return a
 concise result; they do not create another plan unless explicitly configured as a planner.`;
 

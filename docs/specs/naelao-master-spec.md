@@ -150,6 +150,13 @@ Part 26 records an idea for `agentinfra.naelao.com`: a self-serve dashboard that
 first and possibly agent phone numbers later, at low prices. It is not approved for implementation,
 adds no leaf to the wave counts and does not change the Part 12 wave order.
 
+#### X accounts (owner direction 2026-12-31)
+
+Part 27 adds two features, to be built after the current work: a Naelao-run X account that announces
+a customer's new business only after the customer says yes, and Connect X, one customer-created X
+account per business that one Bot publishes to. It adds no leaf to the wave counts, does not change
+the Part 12 wave order and authorizes no code, account, spend, outward post, flag or deploy yet.
+
 #### Browser approval and delegated-worker resume (owner direction 2026-12-20)
 
 A delegated browser worker that needs a person's approval must put that approval where the person
@@ -11476,3 +11483,101 @@ measure them before setting a price.
 - Tenant isolation, erasure and billing admission tests pass on staging.
 - Terms of service, privacy and abuse contact published. Production launch is a separate owner
   approval.
+
+## Part 27 — X accounts: Naelao announcements and Connect X
+
+**Owner direction · 2026-12-31 · design only, to be built after the current work.** The owner asked
+whether a Bot can have its own X account and then asked for both features below. It is in no wave and
+adds no leaf to the programme counts. It authorizes no code yet, no account, no X developer purchase,
+no post and no flag.
+
+### 27.1 What exists today (code read 2026-12-31)
+
+- `workers/agents/src/connectors/catalogue.ts` already lists an "X (Twitter)" connector through Composio
+  (`COMPOSIO_TWITTER_AUTH_CONFIG_ID`). Nothing here shows that it has posted to a real account.
+- Composio connections are already one per Space (`naelao-space:{spaceId}`), which is one per business.
+- Composio does not offer its own managed sign-in for X
+  ([Composio's X page](https://docs.composio.dev/toolkits/twitter)), so Naelao needs its own X developer
+  app behind that auth config, and X bills that app's owner for its use.
+
+Extend this connector (D11). Do not add a second X connector, credential store or approval path.
+
+### 27.2 X's rules that both features must follow (read 2026-12-31)
+
+| Rule | Source |
+|---|---|
+| An automated account turns on the "Automated" label, says in its bio that it is a bot and who runs it, and links to an account a person manages. | [Developer guidelines](https://docs.x.com/developer-guidelines) |
+| Identical or substantially similar posts, on one account or across accounts run by one operator, are not allowed. | [Automation rules](https://help.x.com/en/rules-and-policies/x-automation), updated April 2026 |
+| An AI reply bot needs X's prior written approval. | Same |
+| Automated replies and mentions go only to people who asked for or clearly invited them, with an easy opt-out and one reply per interaction. A follow alone is not enough. | Same |
+
+The product never creates an X account. A person creates it.
+
+### 27.3 X1 — Naelao announcement account
+
+- *Contract:* one X account that Naelao creates and runs, with a name such as "New on Naelao" (the name
+  is not decided). It announces a customer's new business only after an owner of that business says yes.
+- *Consent:* asked per business, off by default, never bundled with sign-up or terms. The person sees
+  the exact post, links and handle before saying yes. The record holds who, when and the text approved.
+  A changed text needs a new yes. Before publication a no, or no answer, means nothing is posted.
+- *After publication:* the owner can ask for removal. The post is deleted, and deleting the business or
+  the account removes it too.
+- *Contents:* only what the customer approved. No private data. Each post is written for that business,
+  so the account does not repeat one template (27.2).
+- *Who posts and pays (proposal):* a Naelao operator approves each post before it goes out. The cost is
+  Naelao's marketing cost and uses no customer credits.
+- *Account setup:* the owner creates the account, turns on the label and writes the bio (27.2).
+
+### 27.4 X2 — Connect X
+
+- *Contract:* one X account per business (Space). The customer creates it and connects it with one tap,
+  like any other app (D11.M9). Naelao never sees the password.
+- *One publisher:* each business has one publishing Bot: the Space bot by default, or a marketing Bot if
+  an owner picks it. Any Bot can suggest a post as a draft. Only the publisher publishes, and the server
+  enforces this; hiding the tool is not enough.
+- *Approval:* every post needs the person's approval first, through the D14.M1 action gate, showing the
+  exact text, media, account and credit cost. Later an owner can add a standing rule for this account and
+  publisher to allow posting without asking (D07.P13), and can remove it at any time. The publish action
+  is classed as a write on every route, including `mcp.call` from a shell script.
+- *No duplicates:* refuse a post identical or nearly identical to one already published from this account
+  or from another account that Naelao posts to. A retry reuses the same effect key and checks X before
+  posting again (P24.11).
+- *Setup checks:* before the first post, the screen asks the customer to turn on the "Automated" label,
+  state in the bio that it is a bot and who runs it, and link a person's account. Standing rules stay
+  unavailable until the customer confirms these.
+- *Disconnect:* revoking takes effect on the next call and cancels queued posts.
+- *Scope:* **posting only** at first. No replies, mentions, direct messages, likes, follows or reposts.
+  AI-written replies wait until X has given Naelao written approval, and need their own owner decision.
+
+### 27.5 Credits and limits
+
+X's pay-per-use prices ([X API pricing](https://docs.x.com/x-api/getting-started/pricing), read
+2026-12-31; prices can change, and the Developer Console shows the current rate):
+
+| Action | X charges | Credits (D10.M11.2: cost plus 30%) |
+|---|---:|---:|
+| Post without a link | $0.015 | about 2 |
+| Post with a link | $0.200 | about 26 |
+
+- A customer's post reserves its credits before it is sent and is settled once. A post X refused is not
+  charged; an uncertain one is reconciled first. Media and any reads are priced from the same page when
+  built. No free or plan-included posts are decided.
+- Before launch set a spending limit in the X Developer Console, plus per-business and overall daily post
+  caps, because every customer's use is billed to Naelao's one app.
+
+### 27.6 Tests
+
+- T0: no announcement without a recorded yes for that exact text; a changed text is refused; a
+  non-publisher Bot's publish is refused; approval is required without a standing rule, on every route;
+  duplicate and near-duplicate text is refused; a retry posts once; the link price applies when the text
+  has a link; no credits means no send; disconnect cancels queued posts.
+- T2 (staging, fixture X provider, never a real account): connect, draft from a second Bot, approve, one
+  publish with one charge.
+- A live post to a real account needs the owner's approval at that time.
+- *Metrics:* posts published without consent or approval (must be 0), duplicate posts (must be 0).
+
+### 27.7 Needed from the owner before building or launch
+
+1. An X developer account and app for Naelao, with paid X API credit.
+2. The announcement account and its name.
+3. Whether to apply to X for AI replies, later.

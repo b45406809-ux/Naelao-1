@@ -1332,7 +1332,10 @@ export class ScriptToolSurface {
               // Executive Cabinet receives a closure for exactly one allowlisted operation. Its
               // nested call is therefore capability delegation, not a planner bypass.
               delegatedByCabinet: prebuilt.prebuilt.name === "executive-cabinet",
-              ...(invocation.codeResult ? { codeResult: true } : {}),
+              // A shell command pipes what an op returns into jq or a script, so it gets the whole answer: a
+              // preview in its place read as no results, and the bot ran every search again. What the command
+              // prints is still cut down before the model sees it.
+              ...(invocation.codeResult || prebuilt.prebuilt.name === "code-exec" ? { codeResult: true } : {}),
             });
             if (!r.ok) throw new Error(r.error ?? `nested script ${n} failed`);
             return r.output;
