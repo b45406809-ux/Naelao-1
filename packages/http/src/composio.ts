@@ -213,6 +213,8 @@ export interface ComposioLinkResult {
  *  builder rather than redirecting them into a broken flow. */
 export async function startComposioLink(params: {
   apiKey: string;
+  /** Another account of an app this user already has one of. */
+  another?: boolean;
   spaceId: string;
   authConfigId: string;
   callbackUrl: string;
@@ -226,6 +228,7 @@ export async function startComposioLink(params: {
       user_id: params.projectId ? `naelao-project:${params.spaceId}:${params.projectId}` : `naelao-space:${params.spaceId}`,
       auth_config_id: params.authConfigId,
       callback_url: params.callbackUrl,
+      ...(params.another ? { allow_multiple: true } : {}),
     }),
     signal: AbortSignal.timeout(15_000),
   });

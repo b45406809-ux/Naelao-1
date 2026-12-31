@@ -24,6 +24,20 @@ export async function connectionHolder(db: D1Database, scope: Scope, name: strin
   return (await members(db, scope)).has(owner) ? "held" : "left";
 }
 
+/** The name for a further account of an app, or "limit" when this person has as many as their plan allows.
+ *  With no account yet it is the app's own name. */
+export async function nextAccountName(db: D1Database, scope: Scope, app: string, userId: string, limit: number): Promise<string | "limit"> {
+  const { results } = await db.prepare("SELECT name, connected_by FROM mcp_servers WHERE space_id = ? AND tenant_id = ? AND COALESCE(app, name) = ?")
+    .bind(scope.spaceId, scope.tenantId, app).all<{ name: string; connected_by: string | null }>();
+  const rows = results ?? [];
+  // An account from before owners were recorded counts, or the limit could be passed by one.
+  if (rows.filter((row) => !row.connected_by || row.connected_by === userId).length >= limit) return "limit";
+  const taken = new Set(rows.map((row) => row.name));
+  let name = app;
+  for (let n = 2; taken.has(name); n += 1) name = `${app}-${n}`;
+  return name;
+}
+
 /** After a sign-in. The account is its owner's alone again unless the same person had already shared it. */
 export async function recordConnectionOwner(db: D1Database, scope: Scope, name: string, userId: string, connectionId?: string): Promise<void> {
   if (!(await members(db, scope)).has(userId)) return;

@@ -719,11 +719,12 @@ export async function startProviderConnect(
   session: SessionCredentials,
   platform: string,
   returnUrl: string,
-  preferredProvider?: "composio" | "pipedream"
+  preferredProvider?: "composio" | "pipedream",
+  addAccount?: boolean
 ): Promise<{ connect_url: string }> {
   return apiFetch(`/v1/spaces/${spaceId}/connectors/provider-connect-start`, {
     method: "POST",
-    body: JSON.stringify({ platform, return_url: returnUrl, ...(preferredProvider ? { preferred_provider: preferredProvider } : {}) }),
+    body: JSON.stringify({ platform, return_url: returnUrl, ...(preferredProvider ? { preferred_provider: preferredProvider } : {}), ...(addAccount ? { add_account: true } : {}) }),
     session,
   });
 }

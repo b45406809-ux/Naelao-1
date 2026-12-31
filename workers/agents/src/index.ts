@@ -49,7 +49,7 @@ import { opaqueExternalSubject } from "./channel-external-quota.js";
 //   POST   /spaces/:spaceId/sessions/:sessionId/agent/runs/:runId/cancel
 
 import { Hono, type Context } from "hono";
-import { inferWorkspaceContentType, isInlineTextContentType, resolveFileContentType } from "@naelao/types";
+import { ACCOUNTS_PER_APP, inferWorkspaceContentType, isInlineTextContentType, resolveFileContentType } from "@naelao/types";
 import { encodeWorkspaceFileContent } from "./workspace/workspace-file-response.js";
 import { routeAgentRequest } from "agents";
 import { resolveEndUserSpaceRole } from "../../spaces/src/space-auth.js";
@@ -131,7 +131,7 @@ import {
   providerTicketKey,
   ensureComposioAuthConfig,
 } from "./connectors/composio.js";
-import { connectionHolder, listConnectedAccounts, recordConnectionOwner, setConnectionShared } from "./connectors/connection-owner.js";
+import { connectionHolder, listConnectedAccounts, nextAccountName, recordConnectionOwner, setConnectionShared } from "./connectors/connection-owner.js";
 import { listDirectory, resolveConnectTarget, curatedLogos, type DirectoryApp } from "./connectors/directory.js";
 import { startPipedreamConnect, pipedreamConnectionActive } from "./connectors/pipedream.js";
 import { customerChatFetch, customerShardCount } from "./communications/customer-shards.js";
@@ -8603,7 +8603,7 @@ app.get("/connectors/:platform/oauth/callback", async (c) => {
 // Register or re-enable the MCP server once Composio confirms the account is active.
 async function upsertProviderMcpServer(
   env: AgentsEnv,
-  ticket: { spaceId: string; tenantId: string; userId: string; connectionId: string },
+  ticket: { spaceId: string; tenantId: string; userId: string; connectionId: string; registerAs?: string },
   connectorId: string,
   provider: "composio" | "pipedream"
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
@@ -8614,15 +8614,16 @@ async function upsertProviderMcpServer(
       headers: { "x-naelao-tenant-id": ticket.tenantId, "x-naelao-internal-token": mcpInternalToken },
     }), env.PLATFORM_SECRET)
   );
+  const name = ticket.registerAs ?? connectorId;
   let serverId: string | null = null;
   if (listResp.ok) {
     const { data } = await listResp.json<{ data?: Array<{ id: string; name: string; connector_provider?: string }> }>();
-    const existing = (data ?? []).find((s) => s.name === connectorId);
+    const existing = (data ?? []).find((s) => s.name === name);
     if (existing && existing.connector_provider && existing.connector_provider !== provider) return { ok: false, reason: "connector_provider_pinned" };
     serverId = existing?.id ?? null;
   }
   const owned = { tenantId: ticket.tenantId, spaceId: ticket.spaceId };
-  const holder = await connectionHolder(env.PLATFORM_DB, owned, connectorId, ticket.userId);
+  const holder = await connectionHolder(env.PLATFORM_DB, owned, name, ticket.userId);
   if (holder === "held") return { ok: false, reason: "connected_by_another_person" };
   // Its owner left: drop the old sign-in so this one takes its place.
   if (holder === "left" && serverId) {
@@ -8633,7 +8634,8 @@ async function upsertProviderMcpServer(
     serverId = null;
   }
   const upsertBody = {
-    name: connectorId,
+    name,
+    ...(ticket.registerAs ? { app: connectorId } : {}),
     auth_type: "none" as const,
     connector_provider: provider,
     provider_connection_id: ticket.connectionId,
@@ -8656,7 +8658,7 @@ async function upsertProviderMcpServer(
       }), env.PLATFORM_SECRET)
     );
   }
-  await recordConnectionOwner(env.PLATFORM_DB, owned, connectorId, ticket.userId, ticket.connectionId);
+  await recordConnectionOwner(env.PLATFORM_DB, owned, name, ticket.userId, ticket.connectionId);
   return { ok: true };
 }
 
@@ -8704,7 +8706,7 @@ app.post("/connectors/:platform/provider-connect/start", async (c) => {
   const connectorId = target.kind === "curated" ? target.id : target.slug;
   const displayName = target.kind === "curated" ? connector!.name : target.slug;
 
-  interface StartBody { space_id: string; return_url: string; preferred_provider?: "composio" | "pipedream" }
+  interface StartBody { space_id: string; return_url: string; preferred_provider?: "composio" | "pipedream"; add_account?: boolean }
   const body = await c.req.json<StartBody>().catch(() => ({ space_id: "", return_url: "" } as StartBody));
   if (!body.space_id) throw badRequest("space_id is required");
   if (!body.return_url) throw badRequest("return_url is required");
@@ -8743,6 +8745,16 @@ app.post("/connectors/:platform/provider-connect/start", async (c) => {
     if (!c.env.PIPEDREAM_CLIENT_ID || !c.env.PIPEDREAM_CLIENT_SECRET || !c.env.PIPEDREAM_PROJECT_ID) {
       return c.json({ error_code: "provider_not_configured", message: "Pipedream is not configured on this platform yet" }, 503);
     }
+  }
+
+  // A further account of an app gets its own name, up to the plan's number per person.
+  let registerAs: string | undefined;
+  if (body.add_account === true) {
+    if (provider !== "composio") return c.json({ error_code: "provider_not_supported", message: "Another account can only be added through Composio" }, 400);
+    const next = await nextAccountName(c.env.PLATFORM_DB, { tenantId, spaceId: body.space_id }, connectorId, userId,
+      ACCOUNTS_PER_APP[await new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId)] ?? 1);
+    if (next === "limit") return c.json({ error_code: "account_limit", message: `Your plan allows no more ${displayName} accounts. Disconnect one or change plan.` }, 409);
+    registerAs = next;
   }
 
   // Existing app rows are the authoritative provider pin. Never silently move a connection or
@@ -8797,7 +8809,7 @@ app.post("/connectors/:platform/provider-connect/start", async (c) => {
       }
     }
     try {
-      const link = await startComposioLink({ apiKey, spaceId: body.space_id, authConfigId, callbackUrl });
+      const link = await startComposioLink({ apiKey, spaceId: body.space_id, authConfigId, callbackUrl, ...(registerAs ? { another: true } : {}) });
       connectUrl = link.redirect_url;
       connectionId = link.connection_id;
     } catch (err) {
@@ -8811,7 +8823,7 @@ app.post("/connectors/:platform/provider-connect/start", async (c) => {
   await c.env.AGENT_CACHE.put(
     providerTicketKey(ticketPlaceholder),
     JSON.stringify({
-      spaceId: body.space_id, tenantId, userId, returnUrl: body.return_url, platform, connectionId,
+      spaceId: body.space_id, tenantId, userId, returnUrl: body.return_url, platform, connectionId, ...(registerAs ? { registerAs } : {}),
       // Resolved here, not re-derived in the callback: a directory app has no catalogue row for
       // the callback to look up, and carrying it means the two halves can never disagree.
       provider, connectorId, appSlug,

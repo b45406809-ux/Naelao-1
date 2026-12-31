@@ -3,7 +3,7 @@
 import { t as st } from "@/lib/i18n/screens/bots";
 import { t } from "@/lib/i18n/translator";
 import * as React from "react";
-import { getConnectorDirectory, type ConnectorInfo, type DirectoryApp, type SessionCredentials } from "@/lib/api";
+import { getConnectorDirectory, startProviderConnect, type ConnectorInfo, type DirectoryApp, type SessionCredentials } from "@/lib/api";
 import { consumeConnectorReturnMarker, startConnectorConnect, startDirectoryConnect, submitManualConnectorKey } from "@/lib/connectorActions";
 import { Button, Dialog, Empty, Field, Input, Loading, More, Note, Row, Rows, SearchField, Segment, useFeedback } from "../../../kit";
 import { errorText, Letter, Problem, useAct } from "../common";
@@ -22,6 +22,12 @@ export function useConnect(spaceId: string, session: SessionCredentials, connect
     say(last.mark.error ? t("t.notConnected", { name: last.item.name }) : t("t.isConnected", { name: last.item.name }));
     void reload();
   }, [connectors, reload, say]);
+  // Another account beside the one already connected, not in its place.
+  const addAccount = async (app: AppItem) => {
+    setBusy(app.id);
+    try { window.location.href = (await startProviderConnect(spaceId, session, app.id, window.location.href, "composio", true)).connect_url; }
+    catch (cause) { say(errorText(cause, t("t.connectStart", { name: app.name }))); setBusy(null); }
+  };
   const connect = async (app: AppItem) => {
     setBusy(app.id);
     try {
@@ -31,7 +37,7 @@ export function useConnect(spaceId: string, session: SessionCredentials, connect
     } catch (cause) { say(errorText(cause, t("t.connectStart", { name: app.name }))); setBusy(null); }
   };
   const dialog = keyFor && <KeyDialog app={keyFor} onClose={() => setKeyFor(null)} save={async (key) => { await submitManualConnectorKey(spaceId, session, keyFor.id, key); say(t("t.isConnected", { name: keyFor.name })); setKeyFor(null); await reload(); }} />;
-  return { busy, connect, dialog };
+  return { busy, connect, addAccount, dialog };
 }
 export type Connect = ReturnType<typeof useConnect>;
 
@@ -115,7 +121,7 @@ export function Catalogue({ spaceId, session, connectors, access, bots, connect 
         <Dialog title={open.name} onClose={() => setOpen(null)}>
           <p className="n-lead">{open.expired ? st("bots.cg.gone") : open.personal ? st("bots.cg.ownOnly") : st("bots.cg.biz")}</p>
           {grantOf(open) && bots.length > 0 && <Rows>{bots.map((bot) => <Row key={bot.id} title={bot.name}><LevelSelect access={access} app={grantOf(open)!} bot={bot} /></Row>)}</Rows>}
-          <div className="n-dialog-end"><Button size="big" busy={connect.busy === open.id} onClick={() => void connect.connect(open)}>{open.expired ? st("bots.cg.again") : st("bots.cg.otherAcct")}</Button><Button size="big" tone="dark" onClick={() => setOpen(null)}>{st("bots.ph.done")}</Button></div>
+          <div className="n-dialog-end"><Button size="big" busy={connect.busy === open.id} onClick={() => void (open.expired ? connect.connect(open) : connect.addAccount(open))}>{open.expired ? st("bots.cg.again") : st("bots.cg.otherAcct")}</Button><Button size="big" tone="dark" onClick={() => setOpen(null)}>{st("bots.ph.done")}</Button></div>
         </Dialog>
       )}
     </>

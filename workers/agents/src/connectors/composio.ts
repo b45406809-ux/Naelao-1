@@ -13,6 +13,8 @@ export interface ProviderConnectTicket {
   connectionId: string;
   /** The shared Project this account is for; unset for a Space connection. */
   sharedProjectId?: string;
+  /** Set for a further account of an app: the name this one is registered under. */
+  registerAs?: string;
   /**
    * What `platform` was resolved to at START time (directory.ts). Carried rather than re-derived
    * in the callback so the two halves of a flow can never disagree — and because a directory app

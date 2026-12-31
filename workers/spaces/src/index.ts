@@ -9825,7 +9825,7 @@ app.post("/spaces/:spaceId/connectors/custom-oauth-start", async (c) => {
 // browser navigation to it (see composio.ts's header).
 app.use("/spaces/:spaceId/connectors/provider-connect-start", requireSpaceMembership({ POST: "admin" }));
 app.post("/spaces/:spaceId/connectors/provider-connect-start", async (c) => {
-  const body = await c.req.json<{ platform?: string; return_url?: string; preferred_provider?: "composio" | "pipedream" }>().catch(() => ({}) as Record<string, never>);
+  const body = await c.req.json<{ platform?: string; return_url?: string; preferred_provider?: "composio" | "pipedream"; add_account?: boolean }>().catch(() => ({}) as Record<string, never>);
   const platform = body.platform ?? "";
   if (!platform) return c.json({ error_code: "bad_request", message: "platform is required" }, 400);
   if (!body.return_url) return c.json({ error_code: "bad_request", message: "return_url is required" }, 400);
@@ -9833,6 +9833,7 @@ app.post("/spaces/:spaceId/connectors/provider-connect-start", async (c) => {
     space_id: c.req.param("spaceId"),
     return_url: body.return_url,
     ...(body.preferred_provider ? { preferred_provider: body.preferred_provider } : {}),
+    ...(body.add_account === true ? { add_account: true } : {}),
   });
 });
 

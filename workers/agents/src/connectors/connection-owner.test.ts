@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { connectionHolder, listConnectedAccounts, recordConnectionOwner, setConnectionShared } from "./connection-owner.js";
+import { connectionHolder, listConnectedAccounts, recordConnectionOwner, setConnectionShared, nextAccountName } from "./connection-owner.js";
 import { isPrivateChatOf, scheduleCreator } from "./private-run.js";
 
 const scope = { tenantId: "t", spaceId: "s" };
@@ -12,6 +12,7 @@ function setup(people: Array<[string, string]> = [["ana", "owner"], ["ben", "mem
     CREATE TABLE scheduled_jobs (id TEXT, tenant_id TEXT, space_id TEXT, created_by_user_id TEXT, active_revision_id TEXT);
     INSERT INTO scheduled_jobs VALUES ('job1','t','s','ana',NULL)`);
   db.exec(readFileSync(new URL("../../../../infra/migrations/0381_connection_owner.sql", import.meta.url), "utf8"));
+  db.exec(readFileSync(new URL("../../../../infra/migrations/0382_connection_app.sql", import.meta.url), "utf8"));
   for (const [id, role] of people) db.prepare("INSERT INTO space_members VALUES ('s','t',?,?,NULL)").run(id, role);
   db.exec("INSERT INTO mcp_servers (space_id,tenant_id,name,auth_type,connector_provider,provider_connection_id) VALUES ('s','t','gmail','none','composio','c1'), ('s','t','docs','none','direct',NULL)");
   const statement = (sql: string, values: string[] = []) => ({
@@ -83,5 +84,22 @@ describe("who a run acts for in private", () => {
     expect(await scheduleCreator(env, { ...scope, serviceIdentityId: "scheduled_job:job1" })).toBe("ana");
     expect(await scheduleCreator(env, { ...scope, serviceIdentityId: "scheduled_job:none" })).toBe("");
     expect(await scheduleCreator(env, { ...scope, serviceIdentityId: "trigger:job1" })).toBe("");
+  });
+});
+
+describe("a further account of an app", () => {
+  it("gets the next free name, up to the plan's number for each person", async () => {
+    const { db, d1 } = setup();
+    db.exec("DELETE FROM mcp_servers");
+    const add = (user: string, limit: number) => nextAccountName(d1, scope, "gmail", user, limit);
+    expect(await add("ana", 1)).toBe("gmail");
+    db.exec("INSERT INTO mcp_servers (space_id,tenant_id,name,connector_provider,auth_type,connected_by) VALUES ('s','t','gmail','composio','none','ana')");
+    expect(await add("ana", 1)).toBe("limit");
+    expect(await add("ana", 3)).toBe("gmail-2");
+    // Someone else's accounts do not count against a person.
+    expect(await add("ben", 1)).toBe("gmail-2");
+    db.exec("INSERT INTO mcp_servers (space_id,tenant_id,name,app,connector_provider,auth_type,connected_by) VALUES ('s','t','gmail-2','gmail','composio','none','ana')");
+    expect(await add("ana", 3)).toBe("gmail-3");
+    expect(await add("ana", 2)).toBe("limit");
   });
 });
