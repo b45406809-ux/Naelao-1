@@ -11883,9 +11883,9 @@ To be closed or accepted by the owner, one by one:
 
 **Owner direction · 2026-12-31 · design, not yet built.** The owner asked for replay and auditing.
 This part adds no leaf to the wave counts, does not change the Part 12 wave order and authorizes no
-deploy, flag, spend or outward message. Lines marked **(proposed)** are choices the owner has not
-confirmed. It extends D19.M1 (run trace), D19.M5 (audit) and 11.G12; where it differs on retention it
-wins, once the owner confirms 30.6.
+deploy, flag, spend or outward message. The owner confirmed the five choices in 30.8 on 2026-12-31.
+Lines marked **(proposed)** are still unconfirmed. It extends D19.M1 (run trace), D19.M5 (audit) and 11.G12; where it differs on retention it
+wins.
 
 ### 30.1 Two records
 
@@ -11921,7 +11921,7 @@ calls no tool, model, app or outside address, and needs no approval. Pictures an
 It is a panel in the chat (tab), opened from a reply or an audit line. Accept: with every outward
 binding set to fail, replaying a run with a send and a payment works and nothing is sent or charged.
 
-**P30.03 — Run again is a different thing (proposed: build later).** A clearly labelled action starts
+**P30.03 — Run again is a different thing (build later, confirmed).** A clearly labelled action starts
 a new run from the same request with today's permissions. It may spend credits and says so first. No
 old approval, result or effect key is reused, and every send, payment, change or delete asks, even in
 a never-ask Space. Accept: running a send again parks at the approval.
@@ -11964,7 +11964,7 @@ row in a test copy is detected.
 |---|---|---|
 | The person the run acted for | Full | All of theirs |
 | Others who can see that shared chat or Project | Full for runs there | Entries for that place |
-| Space owner and admins **(proposed)** | Only runs they could already open | Shared accounts, shared chats and Projects, Space money, sharing and permission changes, blocks. From another person's private chat: only what used a shared account or Space credits, with no chat title or content |
+| Space owner and admins | Only runs they could already open | Shared accounts, shared chats and Projects, Space money, sharing and permission changes, blocks. From another person's private chat: only what used a shared account or Space credits, with no chat title or content |
 | Others | None | None |
 
 Actions with a personal account in a private chat are visible only to that person. This keeps P28.02:
@@ -11976,14 +11976,14 @@ before anything is saved, in both records and in exports. Filter by field name, 
 known formats. Accept: planted secrets in inputs, results, errors and addresses appear nowhere.
 
 **P30.09 — Deletion.** Deleting a chat, Project, Space or account removes its run records. Audit entries
-stay until their period ends **(proposed)**, with no name, email, IP address or browser detail: entries
+stay until their period ends, with no name, email, IP address or browser detail: entries
 hold opaque IDs, so removing the ID's link shows "deleted member" and leaves the chain intact. The
 screen says what stays and why. Accept: after erasure, no content or name is found and the chain
 still verifies.
 
 ### 30.6 How long, plans and cost
 
-**P30.10 — Periods by plan (proposed).**
+**P30.10 — Periods by plan (confirmed).**
 
 | Plan | Run records | Audit log |
 |---|---|---|
@@ -11991,7 +11991,7 @@ still verifies.
 | Growth | 90 days | 1 year |
 | Business | 1 year | 3 years |
 
-Replay, search and export are on every plan **(proposed)**. A downgrade keeps the old records for 30
+Replay, search and export are on every plan. A downgrade keeps the old records for 30
 days before shortening, so they can be exported. Run records stay in the agent's Durable Object; older
 audit entries move to R2 so D1 stays small.
 
@@ -12011,12 +12011,16 @@ then P30.06, P30.09 and P30.10; P30.03 last.
 - *Metrics:* outward actions with no entry (0), secrets found in records (0), reads of another person's
   private run (0).
 
-### 30.8 Owner choices (all proposed)
+### 30.8 Owner choices
+
+Confirmed by the owner on 2026-12-31:
 
 1. Periods by plan (P30.10).
-2. What a Space admin sees of members' private chats (P30.07).
+2. What a Space admin sees of members' private chats (P30.07): no content, only that a shared account
+   or Space credits were used.
 3. Audit entries stay, without names, after someone deletes their account (P30.09).
-4. Run again for real: build later or not at all (P30.03).
+4. Replay only shows the past. Run again for real is built later and still asks before any send or
+   change (P30.03).
 5. Replay, search and export on every plan (P30.10).
 
 ### 30.9 What still holds secrets (code read 2026-12-31, not built)
