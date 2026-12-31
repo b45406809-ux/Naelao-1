@@ -1,0 +1,37 @@
+name: QA token run read (staging, read only, one-off)
+
+# The repository is public, so this prints only step kinds, tool names, statuses, error codes, timings and token
+# counts. No ids beyond an 8-character run prefix, no arguments, no output, no messages.
+on:
+  push:
+    branches: [claude/project-thread-c6vss3]
+    paths: [.github/workflows/qa-token-run-read.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Steps of the runs since 14:40 UTC
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+        run: |
+          set -uo pipefail
+          q() { npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --config workers/agents/wrangler.toml --env staging --remote --command "$1"; }
+          q "SELECT substr(run_id,1,8) AS run, step_index AS i, substr(started_at,12,8) AS t, kind, name, status, error_code, tokens_in, tokens_out, duration_ms AS ms FROM run_timeline_steps WHERE substr(space_id,1,8)='441d7326' AND julianday(started_at) > julianday('2026-12-31T14:40:00Z') ORDER BY started_at LIMIT 400"
+          from=$(date -u -d '2026-12-31T14:40:00Z' +%s000); to=$(date -u +%s000)
+          code=$(curl -sS -o /tmp/logs.json -w '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/observability/telemetry/query" \
+            -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' \
+            -d "{\"queryId\":\"token-run\",\"timeframe\":{\"from\":$from,\"to\":$to},\"view\":\"events\",\"limit\":1000,\"parameters\":{\"datasets\":[\"cloudflare-workers\"],\"filters\":[{\"key\":\"event\",\"operation\":\"eq\",\"type\":\"string\",\"value\":\"run_trace_steps\"}]}}")
+          echo "observability http=$code"
+          jq -r '[.errors[]?.message] | join("; ")' /tmp/logs.json
+          jq -c '.result.events.events[]? | .source | {run: (.runId // "" | .[0:8]), steps: [.steps[]? | [.seq, .phase, .name, .ok, .tokens, .ms]]}' /tmp/logs.json | head -300
