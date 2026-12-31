@@ -23,9 +23,9 @@ describe("Composio tool call (recorded v3 shapes)", () => {
     const calls = recorded({ "/tools/execute/": () => Response.json({ successful: true, data: { id: "msg-1" }, error: null }) });
     const result = await composioToolCall("ca_1", "GMAIL_LIST_MESSAGES", { max: 1 }, "key-1");
     expect(result).toEqual({ result: { id: "msg-1" } });
-    expect(calls[0]!.url).toBe("https://backend.composio.dev/api/v3/tools/execute/GMAIL_LIST_MESSAGES");
-    expect((calls[0]!.init!.headers as Record<string, string>)["x-api-key"]).toBe("key-1");
-    expect(JSON.parse(String(calls[0]!.init!.body))).toEqual({ connected_account_id: "ca_1", arguments: { max: 1 } });
+    expect(calls.at(-1)!.url).toBe("https://backend.composio.dev/api/v3/tools/execute/GMAIL_LIST_MESSAGES");
+    expect((calls.at(-1)!.init!.headers as Record<string, string>)["x-api-key"]).toBe("key-1");
+    expect(JSON.parse(String(calls.at(-1)!.init!.body))).toEqual({ connected_account_id: "ca_1", arguments: { max: 1 } });
   });
 
   it("treats successful:false as a tool error even when HTTP is 200", async () => {
@@ -77,17 +77,17 @@ describe("per-user connected accounts (D11.M3.1)", () => {
 });
 
 
-describe("a refused tool call", () => {
-  it("is tried once more with the account's own user id, and reports Composio's slug", async () => {
+describe("a tool call", () => {
+  it("is sent once with the connection's own user id, and a refusal reports Composio's slug", async () => {
     const bodies: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).includes("/connected_accounts/")) return Response.json({ user_id: "naelao-space:s1" });
       bodies.push(String(init?.body));
       return Response.json({ error: { slug: "ActionExecute_Refused", message: "private words" } }, { status: 400 });
     }));
-    const result = await composioToolCall("ca_1", "GMAIL_FETCH_EMAILS", {}, "k");
-    expect(bodies).toHaveLength(2);
-    expect(JSON.parse(bodies[1]!).user_id).toBe("naelao-space:s1");
+    const result = await composioToolCall("ca_1", "GMAIL_SEND_EMAIL", { user_id: "someone-else" }, "k");
+    expect(bodies).toHaveLength(1);
+    expect(JSON.parse(bodies[0]!).user_id).toBe("naelao-space:s1");
     expect(result.code).toBe("400 ActionExecute_Refused");
     vi.unstubAllGlobals();
   });

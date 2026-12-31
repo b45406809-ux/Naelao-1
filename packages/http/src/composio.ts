@@ -75,18 +75,15 @@ export async function composioToolCall(
   input: Record<string, unknown>,
   apiKey: string,
 ): Promise<ComposioToolCallResult> {
-  const execute = (userId?: string) => fetch(`${API_BASE}/tools/execute/${encodeURIComponent(toolName)}`, {
+  // The connection's own user id, as Composio holds it: never a value from the request. Some projects refuse
+  // a call without it. Looked up before the call, so a tool is only ever sent once.
+  const userId = await composioAccountUserId(connectionId, apiKey);
+  const resp = await fetch(`${API_BASE}/tools/execute/${encodeURIComponent(toolName)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-api-key": apiKey },
     body: JSON.stringify({ connected_account_id: connectionId, arguments: input, ...(userId ? { user_id: userId } : {}) }),
     signal: AbortSignal.timeout(30_000),
   });
-  let resp = await execute();
-  // A request refused at the door ran nothing. Some projects require the account's own user id with it.
-  if ([400, 401, 403, 422].includes(resp.status)) {
-    const userId = await composioAccountUserId(connectionId, apiKey);
-    if (userId) { await resp.body?.cancel(); resp = await execute(userId); }
-  }
   if (!resp.ok) {
     const text = await readBoundedResponseText(resp, 8 * 1024).catch(() => "");
     const slug = /"(?:slug|error_code)"\s*:\s*"([A-Za-z][A-Za-z0-9_]{2,80})"/.exec(text)?.[1];
