@@ -11160,7 +11160,8 @@ app.get("/spaces/:spaceId/projects/:projectId/channel-extensions/:installationId
   const { userId, role: callerRole } = getCallerIdentity(c);
   const role = callerRole === "product_end_user" ? await resolveCallerSpaceRole(c, spaceId) : callerRole;
   if (!userId || !["owner", "admin"].includes(role ?? "")) throw forbidden("Project channel inbox requires Space owner or admin access");
-  if (!/^[A-Za-z0-9._:-]{1,160}$/.test(projectId) || !/^[A-Za-z0-9._:-]{1,160}$/.test(installationId)) throw badRequest("Invalid project or installation id");
+  if (!/^[A-Za-z0-9._:-]{1,160}$/.test(projectId) || !/^[A-Za-z0-9._:-]{1,512}$/.test(installationId)) throw badRequest("Invalid project or installation id");
+  // An installation id names the Space, Project and extension, so it is longer than other ids.
   const url = new URL(c.req.url);
   const query = new URLSearchParams({ project_id: projectId, installation_id: installationId,
     ...(url.searchParams.has("before") ? { before: url.searchParams.get("before")! } : {}),
