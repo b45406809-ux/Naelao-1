@@ -72,6 +72,6 @@ describe("mcp.list_tools on a provider catalogue", () => {
     const found = await listTools({ server: "gmail", search: "fetch emails" }, ctx) as { tools: unknown[] };
     expect(found.tools[0]).toEqual({ name: "GMAIL_FETCH_EMAILS", description: "Lists messages.", required: ["query"],
       params: { query: "string: Search text.", max_results: "integer" } });
-    expect(JSON.stringify(found).length).toBeLessThan(4_500);
+    expect(JSON.stringify(found).length).toBeLessThan(2_500);
   });
 });

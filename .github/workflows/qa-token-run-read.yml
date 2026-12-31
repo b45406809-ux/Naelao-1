@@ -1,6 +1,6 @@
 name: QA token run read (staging, read only, one-off)
 
-# Measures the public Gmail action catalogue as a bot sees it. No account data is read.
+# Measures (trimmed listing) the public Gmail action catalogue as a bot sees it. No account data is read.
 on:
   push:
     branches: [claude/project-thread-c6vss3]

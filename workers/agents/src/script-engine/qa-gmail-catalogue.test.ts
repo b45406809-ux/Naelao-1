@@ -27,5 +27,7 @@ it.skipIf(!composio)("measures the Gmail action list", async () => {
     const kept = verdict.flagged && verdict.by === "judge" ? await withoutFlaggedPassages(written, judge) : undefined;
     console.log(name, "flagged", verdict.flagged, "by", verdict.by, verdict.flagged ? `kept chars ${kept?.length ?? 0}` : "", "judge calls so far", calls);
   }
+  for (const query of ["fetch emails", "send an email", "search messages"]) console.log(query, JSON.stringify((showListing({ tools: items }, query) as { tools?: { name: string }[] }).tools?.map((tool) => tool.name)));
+  console.log("names", JSON.stringify(shown.after_names));
   console.log("first match", JSON.stringify((shown.after_search as { tools?: unknown[] }).tools?.[0]));
 }, 120_000);

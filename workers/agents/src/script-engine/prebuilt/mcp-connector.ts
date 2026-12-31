@@ -240,10 +240,10 @@ Verify the result after an external write. If a request times out or returns an 
       if (search && embed) {
         const full = (await hubFetch(ctx, path, { method: "GET" })) as { tools?: unknown[] };
         const tools = (full.tools ?? []).map(appTool).filter((tool): tool is AppTool => !!tool);
-        // Small catalogues are shown whole, as the hub does.
-        if (tools.length <= SHOW_ALL_UP_TO) return showListing(full, search);
+        // A server's small list is shown whole, as the hub does; a provider's is too long to, however few its actions.
+        if (tools.length <= SHOW_ALL_UP_TO && !tools.some((tool) => tool.source["slug"] !== undefined)) return full;
         try {
-          const best = await rankToolsByMeaning(tools, search, embed);
+          const best = await rankToolsByMeaning<AppTool>(tools, search, embed);
           return showListing(full, search, [...best.tools, ...best.other_names.map((name) => tools.find((tool) => tool.name === name)!)]);
         } catch { /* word matching still answers */ }
       }
