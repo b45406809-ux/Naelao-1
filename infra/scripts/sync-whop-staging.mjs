@@ -59,8 +59,11 @@ export async function resolveWhop(env, fetcher = fetch) {
         const { variants, products } = await list();
         const slug = id.split(/[?#]/)[0].replace(/\/+$/, "").split("/").pop().toLowerCase();
         const page = products.find((product) => String(product.route ?? "").toLowerCase() === slug);
-        const found = variants.filter((plan) => page ? plan.product?.id === page.id
+        let found = variants.filter((plan) => page ? plan.product?.id === page.id
           : [plan.title, plan.product?.title].some((text) => String(text ?? "").toLowerCase().includes(tier)));
+        // A price changed by making a new plan leaves the old one behind: the one at the right price is meant.
+        const priced = found.filter((plan) => Number(plan.renewal_price) === PRICES[tier]);
+        if (found.length > 1 && priced.length === 1) found = priced;
         if (found.length !== 1) { notes.push(`${name}: not a plan_ id, and ${found.length} sandbox plans match it (of ${variants.length})`); continue; }
         id = found[0].id;
         notes.push(`${name}: not a plan_ id, found the plan in the sandbox account`);
