@@ -32,7 +32,7 @@ describe("mid-run transcript auto compaction", () => {
     } as never);
 
     const steps: Array<{ name: string; params: Record<string, unknown>; ok: boolean; output?: unknown }> = [];
-    for (let step = 0; step < 60; step++) {
+    for (let step = 0; step < 140; step++) {
       const decision = await reasoner.decide({
         goal: "Read every file and report", level: "L3", snapshot: {}, candidates: [],
         availableOperations: ["files.read"], priorSteps: steps.slice(-3),
@@ -42,7 +42,7 @@ describe("mid-run transcript auto compaction", () => {
       steps.push({ name: "files.read", params: { path: `f${step}` }, ok: true, output: `content ${step} `.repeat(400) });
     }
 
-    expect(fetcher).toHaveBeenCalledTimes(60);
+    expect(fetcher).toHaveBeenCalledTimes(140);
     expect(reasoner.transcriptCompactions).toBeGreaterThan(0);
     const limitBytes = Math.floor(MAX_REASONER_INPUT_TOKENS * 3.2) + "Read every file and report".length;
     for (const body of bodies) {

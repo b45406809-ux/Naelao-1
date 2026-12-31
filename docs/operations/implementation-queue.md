@@ -1,5 +1,11 @@
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
+**Token use, 2026-12-31** (owner: the OpenRouter key drains too fast). Cause, measured on the real request builder:
+the `append_only` transcript repeated the whole operation list and every earlier result on every step, and planner
+runs sent their protocol twice. Both fixed. Six-step run: worker 250k to 140k characters, planner 403k to 209k.
+Passed: agents tests and `tsc`, D06 tool-choice unit tests. Next: live tool-choice and token check on staging. Not yet
+done, needs a live A/B first: trimming operation hints and `DECISION_INSTRUCTIONS`, lower reasoning effort.
+
 **W6 checkpoint 2026-12-31 00:30 UTC (c4509fc):** mail tools through `EmailProvider` with a send ledger, SMS queue, one
 permission lookup per computer command, widget failure advice. Passed: typecheck, unit and workspace tests except two
 `BrowserSessionDO` admission tests (this session's network blocks the address they resolve), quality checks. Owner: "Why

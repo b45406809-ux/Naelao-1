@@ -61,7 +61,7 @@ describe("what a run keeps when its context is cleared", () => {
         return { ok: true, output: name === "files.read" ? `content of ${String(params["path"])} `.repeat(200) : { saved: true }, tier: 1 as const, duration_ms: 1, tokens_used: 0 };
       },
     };
-    await runScriptLoop(env as never, tools as never, reasoner as never, [], { goal: "Read every file and report", maxSteps: 60, contextWindowTokens: 1_000_000 } as never);
+    await runScriptLoop(env as never, tools as never, reasoner as never, [], { goal: "Read every file and report", maxSteps: 100, contextWindowTokens: 1_000_000 } as never);
 
     expect(reasoner.transcriptCompactions).toBeGreaterThan(0);
     const tails = bodies.map((body) => {

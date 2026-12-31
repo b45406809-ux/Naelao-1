@@ -136,8 +136,8 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/ui/panels/machines/Rented.tsx:36",
-        "apps/shell/src/ui/panels/machines/Rented.tsx:82"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:37",
+        "apps/shell/src/ui/panels/machines/Rented.tsx:83"
       ],
       "shell_functions": [
         "Rented"
@@ -155,7 +155,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/ui/panels/machines/Rented.tsx:45"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:46"
       ],
       "shell_functions": [
         "Rented"
@@ -173,8 +173,8 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/ui/panels/machines/Rented.tsx:36",
-        "apps/shell/src/ui/panels/machines/Rented.tsx:80"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:37",
+        "apps/shell/src/ui/panels/machines/Rented.tsx:81"
       ],
       "shell_functions": [
         "Rented"
@@ -192,7 +192,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/ui/panels/machines/Rented.tsx:74"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:75"
       ],
       "shell_functions": [
         "Rented"
@@ -210,7 +210,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/ui/panels/machines/Rented.tsx:73"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:74"
       ],
       "shell_functions": [
         "Rented"
@@ -228,7 +228,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/ui/panels/machines/Rented.tsx:72"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:73"
       ],
       "shell_functions": [
         "Rented"
@@ -282,7 +282,7 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/ui/panels/machines/Rented.tsx:36"
+        "apps/shell/src/ui/panels/machines/Rented.tsx:37"
       ],
       "shell_functions": [
         "Rented"
