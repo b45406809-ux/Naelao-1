@@ -14,10 +14,10 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
 | W6 | 54 | 33 | 20 | 0 | 0 | 1 | 61% |
-| W7 | 27 | 17 | 8 | 2 | 0 | 0 | 63% |
+| W7 | 27 | 19 | 6 | 2 | 0 | 0 | 70% |
 | W8 | 19 | 16 | 2 | 1 | 0 | 0 | 84% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 174 | 75 | 8 | 0 | 61 | 55% |
+| **All** | 318 | 176 | 73 | 8 | 0 | 61 | 55% |
 
 ## W1
 
@@ -317,11 +317,11 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D22.W5 | D22 | 1609 | Chat list `role="log"` + polite live region on completion + `dir="auto"` |  | partial | role=log, reply announcement only on completion, 500-message axe test on all viewports. Needs the owner: NVDA or VoiceOver check. |
 | D22.W6 | D22 | 1610 | Composer IME safety + mobile visual viewport |  | closed | IME-safe Enter, visual viewport fit, per-chat drafts (11.G14); unit tests and browser tests on all viewports. |
 | D22.W7 | D22 | 1611 | Split `lib/api.ts` by domain (`api/auth.ts`, `api/spaces.ts`, `api/chats.ts`…), re-export barrel for one relea |  | closed | api.ts is a barrel over lib/api/*. Main route first load now 152 kB gzipped (was 315 kB before lazy loading). |
-| D22.W8 | D22 | 1613 | Split `Chat.tsx` into transport hook, list, composer, panels; add RTL tests for each |  | partial | Chat is split and has RTL tests. Left: J3.1/J3.2 parity (J3.2 has no journey; no regenerate control). |
+| D22.W8 | D22 | 1613 | Split `Chat.tsx` into transport hook, list, composer, panels; add RTL tests for each |  | closed | Chat is split, with RTL tests and J3.1/J3.2 browser tests passing on all four viewports in CI. Added Try again on the last reply. |
 | D22.W9 | D22 | 1615 | Widget |  | closed | Incremental rows, aria-live, size, XSS, axe and 200-message long-task tests. |
-| D22.W10 | D22 | 1617 | i18n framework in shell (ICU catalog, pseudo-locale CI) |  | partial | Built with 11.G15; client bundles English and receives the active language. Left: most UI text still English, no pseudo-locale screenshot test. |
+| D22.W10 | D22 | 1617 | i18n framework in shell (ICU catalog, pseudo-locale CI) |  | partial | System messages are translated and the client bundles only English plus the active language; pseudo-locale 360 px and Arabic RTL browser tests pass. Left: most UI text is still hard-coded English. |
 | D22.W11 | D22 | 1618 | CSP + security headers for shell/dash/portal |  | closed | Security headers for shell, dashboard and portal with T0 tests; not re-checked from a live page (this session cannot reach staging). |
-| D22.W12 | D22 | 1619 | PWA manifest + offline read cache |  | partial | Manifest, service worker and offline page built with 11.G6. Left: M6.3 test (offline reload shows the cached chat and a banner). |
+| D22.W12 | D22 | 1619 | PWA manifest + offline read cache |  | closed | Installable PWA; offline reload shows the cached chat and a banner (browser test on Chromium; WebKit cannot run it in Playwright). |
 | D22.W13 | D22 | 1620 | Performance budgets in CI (bundle + Lighthouse CI on staging) |  | partial | Budgets enforced on push; Lighthouse runs after deploy on 3 public pages. Left: the top 10 routes (signed-in routes need a test login in CI). |
 | D23-01 | D23 | 6179 | Add `_headers`, favicon, OG tags, canonical, robots, sitemap, 404 |  | closed |  |
 | D23-02 | D23 | 6180 | Add a Pages deploy workflow for `sites/*` (preview on PR, production project deploy only with owner approval |  | partial | Preview deploy runs on push and succeeded. Needs the owner: required reviewers on the sites-production environment before a production run. |

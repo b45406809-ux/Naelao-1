@@ -4739,3 +4739,7 @@ Needs the owner: D22.W4 keyboard pass; D22.W5 screen-reader check; D23-02 review
 Next without the owner: D22.W2 staging actions, W8 J3.2 journey, W10/W12 browser tests, W13 signed-in Lighthouse.
 - Ruling R-D21-9 (updated 2026-12-31): no budget is bundled; the owner supplies it. Cloudflare list prices read from the public pricing pages on 2026-12-31 are in `infra/release/cloudflare-prices.json`, passed with `--prices` — prices change — estimates are off by the price error.
 - Ruling (2026-12-31): on staging `naelao-workflows` drains `naelao-dlq-staging` (the queue had no consumer) — `admin` stays undeployed until R-D21-2 — to undo, remove the consumer block and run `wrangler queues consumer remove naelao-dlq-staging naelao-workflows-staging`. Production is unchanged.
+
+### 2026-12-31 — W7 final
+
+19 of 27 closed, 6 partial (D22.W2, W4, W5, W10, W13, D23-02), 2 blocked (D23-05, D23-06). Browser plan and page sweep green on all four viewports (run 52920950875).
