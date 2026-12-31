@@ -124,14 +124,14 @@ import { authorizeEgressUrl, readSpaceEgressPolicy, checkRequestBodyByteLimit, w
 import { OwnerVoiceAgent } from "./voice/owner-voice-agent.js";
 import { mintOwnerVoiceTicket, verifyOwnerVoiceTicket } from "./voice/voice-ticket.js";
 export { validateModelForSpacePolicy } from "./model-policy.js";
-import {
+import { deleteComposioConnection,
   startComposioLink,
   getComposioConnectionStatus,
   consumeProviderConnectTicket,
   providerTicketKey,
   ensureComposioAuthConfig,
 } from "./connectors/composio.js";
-import { connectionHolder, listConnectedAccounts, nextAccountName, recordConnectionOwner, setConnectionShared } from "./connectors/connection-owner.js";
+import { accountNameFor, connectionHolder, forgetConnectionGrants, listConnectedAccounts, manageableConnection, recordConnectionOwner, setConnectionLabel, setConnectionShared } from "./connectors/connection-owner.js";
 import { listDirectory, resolveConnectTarget, curatedLogos, type DirectoryApp } from "./connectors/directory.js";
 import { startPipedreamConnect, pipedreamConnectionActive } from "./connectors/pipedream.js";
 import { customerChatFetch, customerShardCount } from "./communications/customer-shards.js";
@@ -6405,6 +6405,34 @@ app.post("/connectors/share", async (c) => {
   return c.json({ connector: body.connector, shared: body.shared });
 });
 
+// Name one's own account, or disconnect it without touching the others.
+app.post("/connectors/accounts/:action{rename|disconnect}", async (c) => {
+  const tenantId = await requireVerifiedTenant(c);
+  const { userId, role } = getCallerIdentity(c);
+  const body = await c.req.json<{ space_id?: unknown; connector?: unknown; label?: unknown }>().catch(() => ({} as Record<string, unknown>));
+  const action = c.req.param("action");
+  if (typeof body.space_id !== "string" || typeof body.connector !== "string" || (action === "rename" && typeof body.label !== "string"))
+    throw badRequest("space_id and connector are required, and label to rename");
+  const scope = { tenantId, spaceId: body.space_id };
+  const found = userId ? await manageableConnection(c.env.PLATFORM_DB, scope, body.connector, userId) : "forbidden";
+  if (typeof found === "string") return c.json({ error_code: found, message: found === "forbidden" ? "Only whoever connected this account can change it" : "Connected app not found" }, found === "forbidden" ? 403 : 404);
+  if (action === "rename") await setConnectionLabel(c.env.PLATFORM_DB, scope, found.id, body.label as string);
+  else {
+    if (!c.env.MCP_HUB) return c.json({ error_code: "unavailable" }, 503);
+    const removed = await traced(c.env.MCP_HUB).fetch(await signInternalRequest(new Request(`http://mcp-hub/v1/spaces/${encodeURIComponent(body.space_id)}/mcp-servers/${encodeURIComponent(found.id)}`, {
+      method: "DELETE", headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+    }), c.env.PLATFORM_SECRET));
+    if (!removed.ok) return c.json({ error_code: "disconnect_failed", message: "The account could not be disconnected. Try again." }, 502);
+    await forgetConnectionGrants(c.env.PLATFORM_DB, scope, body.connector);
+    // Gone here already; a failure to drop it at the provider is recorded, not shown as still connected.
+    if (found.provider === "composio" && found.connectionId && c.env.COMPOSIO_API_KEY
+      && !await deleteComposioConnection(c.env.COMPOSIO_API_KEY, found.connectionId).catch(() => false)) console.warn("composio connection could not be deleted");
+  }
+  await recordAudit(c.env.PLATFORM_DB, { tenantId, eventType: `connection_${action}`, actorId: userId, ...(role ? { actorRole: role } : {}),
+    resourceType: "connection", resourceId: body.connector, action, metadata: { space_id: body.space_id } });
+  return c.json({ connector: body.connector });
+});
+
 app.get("/connectors/status", async (c) => {
   const tenantId = await requireVerifiedTenant(c);
   const { userId } = getCallerIdentity(c);
@@ -6424,10 +6452,13 @@ app.get("/connectors/status", async (c) => {
         }), c.env.PLATFORM_SECRET)
       );
       if (resp.ok) {
-        const { data } = await resp.json<{ data?: Array<{ name: string; connector_provider?: string }> }>();
+        const { data } = await resp.json<{ data?: Array<{ name: string; connector_provider?: string; app?: string | null }> }>();
         for (const s of data ?? []) {
-          connectedNames.add(s.name);
-          if (s.connector_provider) connectedProviders.set(s.name, s.connector_provider);
+          // An app stays connected while any of its accounts is.
+          for (const name of new Set([s.name, s.app ?? s.name])) {
+            connectedNames.add(name);
+            if (s.connector_provider) connectedProviders.set(name, s.connector_provider);
+          }
         }
       }
     } catch {
@@ -8654,7 +8685,8 @@ async function upsertProviderMcpServer(
       await signInternalRequest(new Request(`http://mcp-hub/v1/spaces/${ticket.spaceId}/mcp-servers/${serverId}`, {
         method: "PATCH",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": ticket.tenantId, "x-naelao-internal-token": mcpInternalToken },
-      body: JSON.stringify({ enabled: true }),
+      // The name is this person's own or free (checked above), so this is their account signing in again.
+      body: JSON.stringify({ enabled: true, provider_connection_id: ticket.connectionId }),
       }), env.PLATFORM_SECRET)
     );
   }
@@ -8713,7 +8745,7 @@ app.post("/connectors/:platform/provider-connect/start", async (c) => {
   if (!isTrustedConnectorReturnUrl(body.return_url, c.env)) {
     return c.json({ error_code: "bad_request", message: "return_url must use an approved Naelao app origin" }, 400);
   }
-  if (!await requireEndUserSpaceMembership(c, body.space_id, "admin")) return c.json({ error_code: "forbidden", message: "Only a Space owner or admin may connect a provider" }, 403);
+  if (!await requireEndUserSpaceMembership(c, body.space_id, "member")) return c.json({ error_code: "forbidden", message: "Only a member of this Space may connect an account" }, 403);
   if (!await isActiveTenantSpace(c.env, body.space_id, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
   if (await isSpaceNetworkEgressDenied(c.env.PLATFORM_DB, body.space_id)) {
     return c.json({ error_code: "air_gap_egress_denied", message: "This space does not permit network connectors" }, 403);
@@ -8747,14 +8779,19 @@ app.post("/connectors/:platform/provider-connect/start", async (c) => {
     }
   }
 
-  // A further account of an app gets its own name, up to the plan's number per person.
+  // Each person's account is its own connection: a sign-in never replaces someone else's.
+  const admin = Boolean(await requireEndUserSpaceMembership(c, body.space_id, "admin"));
+  if (provider !== "composio" && (body.add_account === true || !admin)) {
+    return c.json({ error_code: "provider_not_supported", message: "A further or personal account can only be connected through Composio" }, 400);
+  }
   let registerAs: string | undefined;
-  if (body.add_account === true) {
-    if (provider !== "composio") return c.json({ error_code: "provider_not_supported", message: "Another account can only be added through Composio" }, 400);
-    const next = await nextAccountName(c.env.PLATFORM_DB, { tenantId, spaceId: body.space_id }, connectorId, userId,
-      ACCOUNTS_PER_APP[await new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId)] ?? 1);
+  let another = false;
+  if (provider === "composio" && userId) {
+    const next = await accountNameFor(c.env.PLATFORM_DB, { tenantId, spaceId: body.space_id }, { app: connectorId, userId, admin,
+      another: body.add_account === true, limit: ACCOUNTS_PER_APP[await new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId)] ?? 1 });
     if (next === "limit") return c.json({ error_code: "account_limit", message: `Your plan allows no more ${displayName} accounts. Disconnect one or change plan.` }, 409);
-    registerAs = next;
+    if (next.name !== connectorId) registerAs = next.name;
+    another = next.existing;
   }
 
   // Existing app rows are the authoritative provider pin. Never silently move a connection or
@@ -8809,7 +8846,7 @@ app.post("/connectors/:platform/provider-connect/start", async (c) => {
       }
     }
     try {
-      const link = await startComposioLink({ apiKey, spaceId: body.space_id, authConfigId, callbackUrl, ...(registerAs ? { another: true } : {}) });
+      const link = await startComposioLink({ apiKey, spaceId: body.space_id, authConfigId, callbackUrl, ...(another ? { another: true } : {}) });
       connectUrl = link.redirect_url;
       connectionId = link.connection_id;
     } catch (err) {

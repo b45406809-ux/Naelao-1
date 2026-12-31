@@ -16,7 +16,7 @@ function setup(people: Array<[string, string]>, owner: string | null) {
     CREATE TABLE bot_app_grants (tenant_id TEXT, space_id TEXT, app_key TEXT, owner_user_id TEXT, project_id TEXT, level TEXT)`);
   db.exec(readFileSync(new URL("../../infra/migrations/0381_connection_owner.sql", import.meta.url), "utf8"));
   db.exec(readFileSync(new URL("../../infra/migrations/0382_connection_app.sql", import.meta.url), "utf8"));
-  db.prepare("INSERT INTO mcp_servers VALUES ('srv','space-a','tenant-a','gmail','','none',NULL,1,'composio','conn','', '', ?, 0, NULL)").run(owner);
+  db.prepare("INSERT INTO mcp_servers VALUES ('srv','space-a','tenant-a','gmail','','none',NULL,1,'composio','conn','', '', ?, 0, NULL, NULL)").run(owner);
   for (const [id, role] of people) db.prepare("INSERT INTO space_members VALUES ('space-a','tenant-a',?,?,NULL)").run(id, role);
   const statement = (sql: string, values: unknown[] = []) => ({
     bind: (...next: unknown[]) => statement(sql, next),

@@ -7,6 +7,7 @@ import { getConnectorDirectory, startProviderConnect, type ConnectorInfo, type D
 import { consumeConnectorReturnMarker, startConnectorConnect, startDirectoryConnect, submitManualConnectorKey } from "@/lib/connectorActions";
 import { Button, Dialog, Empty, Field, Input, Loading, More, Note, Row, Rows, SearchField, Segment, useFeedback } from "../../../kit";
 import { errorText, Letter, Problem, useAct } from "../common";
+import { AppAccounts } from "./Accounts";
 import { AccessTable, LevelSelect, type Access, type AccessBot } from "./Access";
 import { appList, catalogueNote, whoUses, type AppItem } from "./apps";
 
@@ -91,7 +92,7 @@ function Tile({ app, sub, busy, onConnect, onOpen }: { app: AppItem; sub: string
 }
 export const tiles: React.CSSProperties = { gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 250px), 1fr))" };
 
-export function Catalogue({ spaceId, session, connectors, access, bots, connect }: { spaceId: string; session: SessionCredentials; connectors: ConnectorInfo[]; access: Access; bots: AccessBot[]; connect: Connect }) {
+export function Catalogue({ spaceId, session, connectors, access, bots, connect, reload }: { spaceId: string; session: SessionCredentials; connectors: ConnectorInfo[]; access: Access; bots: AccessBot[]; connect: Connect; reload: () => Promise<void> }) {
   const [query, setQuery] = React.useState("");
   const [sort, setSort] = React.useState<"popular" | "name">("popular");
   const [open, setOpen] = React.useState<AppItem | null>(null);
@@ -120,6 +121,7 @@ export function Catalogue({ spaceId, session, connectors, access, bots, connect 
       {open && (
         <Dialog title={open.name} onClose={() => setOpen(null)}>
           <p className="n-lead">{open.expired ? st("bots.cg.gone") : open.personal ? st("bots.cg.ownOnly") : st("bots.cg.biz")}</p>
+          <AppAccounts spaceId={spaceId} session={session} app={open.id} onChange={reload} />
           {grantOf(open) && bots.length > 0 && <Rows>{bots.map((bot) => <Row key={bot.id} title={bot.name}><LevelSelect access={access} app={grantOf(open)!} bot={bot} /></Row>)}</Rows>}
           <div className="n-dialog-end"><Button size="big" busy={connect.busy === open.id} onClick={() => void (open.expired ? connect.connect(open) : connect.addAccount(open))}>{open.expired ? st("bots.cg.again") : st("bots.cg.otherAcct")}</Button><Button size="big" tone="dark" onClick={() => setOpen(null)}>{st("bots.ph.done")}</Button></div>
         </Dialog>

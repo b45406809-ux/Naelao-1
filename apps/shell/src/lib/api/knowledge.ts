@@ -535,7 +535,8 @@ export async function getConnectorStatus(spaceId: string, session: SessionCreden
 }
 
 /** A signed-in app account and whose it is. Listed only when more than one person is in the Space. */
-export interface ConnectedAccount { connector: string; shared: boolean; mine: boolean; unclaimed: boolean; can_share: boolean }
+export interface ConnectedAccount { connector: string; app: string; label: string | null; shared: boolean; mine: boolean; unclaimed: boolean;
+  can_share: boolean; can_manage: boolean }
 
 export async function getConnectedAccounts(spaceId: string, session: SessionCredentials): Promise<ConnectedAccount[]> {
   const res = await apiFetch<{ accounts?: ConnectedAccount[] }>(`/v1/spaces/${spaceId}/connectors/status`, { session });
@@ -544,6 +545,14 @@ export async function getConnectedAccounts(spaceId: string, session: SessionCred
 
 export async function setConnectionShared(spaceId: string, connector: string, shared: boolean, session: SessionCredentials): Promise<void> {
   await apiFetch(`/v1/spaces/${spaceId}/connectors/share`, { method: "POST", body: JSON.stringify({ connector, shared }), session, retries: 0 });
+}
+
+export async function renameAccount(spaceId: string, connector: string, label: string, session: SessionCredentials): Promise<void> {
+  await apiFetch(`/v1/spaces/${spaceId}/connectors/accounts/rename`, { method: "POST", body: JSON.stringify({ connector, label }), session, retries: 0 });
+}
+
+export async function disconnectAccount(spaceId: string, connector: string, session: SessionCredentials): Promise<void> {
+  await apiFetch(`/v1/spaces/${spaceId}/connectors/accounts/disconnect`, { method: "POST", body: JSON.stringify({ connector }), session, retries: 0 });
 }
 
 // Per-bot app permissions (Connected apps → "Who can touch what"). A missing grant is today's

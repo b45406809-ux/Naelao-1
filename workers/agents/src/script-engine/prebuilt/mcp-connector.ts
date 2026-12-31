@@ -41,6 +41,8 @@ interface HubServer {
   usable?: boolean;
   /** The app, when this is a further account of it under another name. */
   app?: string | null;
+  /** What its owner calls the account. */
+  label?: string | null;
 }
 interface HubAlias { alias: string; server_id: string }
 
@@ -197,9 +199,10 @@ export async function resolveServer(ctx: PrebuiltOpContext, ref: string): Promis
 }
 
 /** Says which apps have more than one account here, so the bot asks instead of picking. */
-function accountChoices(servers: ReadonlyArray<{ name: string; app?: string | null }>): string {
+function accountChoices(servers: ReadonlyArray<{ name: string; app?: string | null; label?: string | null }>): string {
   const byApp = new Map<string, string[]>();
-  for (const server of servers) byApp.set(server.app ?? server.name, [...byApp.get(server.app ?? server.name) ?? [], server.name]);
+  for (const server of servers) byApp.set(server.app ?? server.name, [...byApp.get(server.app ?? server.name) ?? [],
+    server.label ? `${server.name} ("${server.label}")` : server.name]);
   return [...byApp].filter(([, names]) => names.length > 1)
     .map(([app, names]) => `Several ${app} accounts are connected: ${names.join(", ")}. Ask the person which one to use unless they have already said; never pick for them.`)
     .join(" ");

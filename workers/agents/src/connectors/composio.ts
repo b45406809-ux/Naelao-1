@@ -1,5 +1,5 @@
 // D11.8.11: the Composio client lives in @naelao/http; this file keeps the connect ticket.
-export { startComposioLink, getComposioConnectionStatus, listComposioToolkits, getComposioToolkit, ensureComposioAuthConfig, type ComposioLinkResult, type ComposioConnectionStatus, type ComposioToolkit, type ComposioToolkitPage } from "@naelao/http";
+export { deleteComposioConnection, startComposioLink, getComposioConnectionStatus, listComposioToolkits, getComposioToolkit, ensureComposioAuthConfig, type ComposioLinkResult, type ComposioConnectionStatus, type ComposioToolkit, type ComposioToolkitPage } from "@naelao/http";
 
 // ── Ticket (mirrors oauth.ts's issueOAuthTicket/consumeOAuthTicket precedent: a short-lived,
 // single-use, server-held record rather than putting any state in a browser-navigable URL) ──

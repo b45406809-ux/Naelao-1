@@ -9281,6 +9281,13 @@ app.post("/spaces/:spaceId/connectors/share", async (c) => {
   return proxyToAgentsWorker(c, "/connectors/share", "POST", { space_id: c.req.param("spaceId"), connector: body.connector, shared: body.shared });
 });
 
+// Naming or disconnecting an account: any member may ask; the agents worker lets only its owner.
+app.use("/spaces/:spaceId/connectors/accounts/:action", requireSpaceMembership({ POST: "member" }));
+app.post("/spaces/:spaceId/connectors/accounts/:action{rename|disconnect}", async (c) => {
+  const body = await c.req.json<{ connector?: unknown; label?: unknown }>().catch(() => ({} as { connector?: unknown; label?: unknown }));
+  return proxyToAgentsWorker(c, `/connectors/accounts/${c.req.param("action")}`, "POST", { space_id: c.req.param("spaceId"), connector: body.connector, label: body.label });
+});
+
 // Everything the platform can reach, not just the curated dozen (connectors/directory.ts).
 // Read-only and identical for every tenant, so "member" is the right floor — connecting one is
 // still gated by /connectors/provider-connect-start's own admin check. Registered as a static
@@ -9823,7 +9830,7 @@ app.post("/spaces/:spaceId/connectors/custom-oauth-start", async (c) => {
 // platform-in-body shape as oauth-start above (same router-corruption reasoning: never a dynamic
 // :platform URL segment on a spaces-worker route). Returns {connect_url}; the frontend does a real
 // browser navigation to it (see composio.ts's header).
-app.use("/spaces/:spaceId/connectors/provider-connect-start", requireSpaceMembership({ POST: "admin" }));
+app.use("/spaces/:spaceId/connectors/provider-connect-start", requireSpaceMembership({ POST: "member" }));
 app.post("/spaces/:spaceId/connectors/provider-connect-start", async (c) => {
   const body = await c.req.json<{ platform?: string; return_url?: string; preferred_provider?: "composio" | "pipedream"; add_account?: boolean }>().catch(() => ({}) as Record<string, never>);
   const platform = body.platform ?? "";

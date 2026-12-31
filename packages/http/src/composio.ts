@@ -262,6 +262,14 @@ export type ComposioConnectionStatus = "ACTIVE" | "INITIATED" | "FAILED" | "EXPI
 /** Polls the connection's real status rather than trusting the callback redirect alone — the
  *  return redirect proves the browser came back, not that the connection actually activated
  *  (same principle CLAUDE.md item 49 applied to Stripe Connect's charges_enabled poll). */
+/** Removes a connected account at Composio, which drops its tokens there. */
+export async function deleteComposioConnection(apiKey: string, connectionId: string): Promise<boolean> {
+  const resp = await fetch(`${COMPOSIO_API_BASE}/connected_accounts/${encodeURIComponent(connectionId)}`, {
+    method: "DELETE", headers: { "x-api-key": apiKey }, signal: AbortSignal.timeout(15_000),
+  });
+  return resp.ok || resp.status === 404;
+}
+
 export async function getComposioConnectionStatus(apiKey: string, connectionId: string): Promise<ComposioConnectionStatus> {
   const resp = await fetch(`${COMPOSIO_API_BASE}/connected_accounts/${encodeURIComponent(connectionId)}`, {
     headers: { "x-api-key": apiKey },
