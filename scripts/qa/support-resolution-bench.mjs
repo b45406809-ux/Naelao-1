@@ -69,7 +69,7 @@ const tickets = Array.from({ length: TICKETS }, (_, i) => {
   return rows.splice(Math.floor(rand() * rows.length), 1)[0];
 });
 
-let cost = 0;
+let cost = 0, cut = 0; // Product replies the model ran out of room for.
 async function ask(model, system, user, maxTokens) {
   let last = "";
   for (let attempt = 0; attempt < 8; attempt++) {
@@ -107,7 +107,9 @@ if (PRODUCT) {
   const model = `openrouter/${MODEL}`;
   const fetcher = async (url, init) => {
     const response = await fetch(url, init);
-    cost += (await response.clone().json().catch(() => ({})))?.usage?.cost ?? 0;
+    const body = await response.clone().json().catch(() => ({}));
+    cost += body?.usage?.cost ?? 0;
+    if (body?.choices?.[0]?.finish_reason === "length") cut++;
     return response;
   };
   productAnswer = async (question) => {
@@ -141,7 +143,7 @@ await Promise.all(Array.from({ length: 4 }, async () => {
 const graded = results.filter((r) => !r.failed);
 const share = (list, field) => (list.length ? Number((list.filter((r) => r[field]).length / list.length).toFixed(3)) : 0);
 const perIntent = Object.fromEntries(intents.map((intent) => [intent, share(graded.filter((r) => r.intent === intent), "resolved")]));
-const summary = { model: MODEL, judge: JUDGE, tickets: results.length, graded: graded.length, resolved: share(graded, "resolved"), escalated: share(graded, "escalated"), cost, perIntent };
+const summary = { model: MODEL, judge: JUDGE, tickets: results.length, graded: graded.length, resolved: share(graded, "resolved"), escalated: share(graded, "escalated"), cut, cost, perIntent };
 mkdirSync(outDir, { recursive: true });
 writeFileSync(`${outDir}/b8.json`, JSON.stringify({ ...summary, results }, null, 1));
 // A seeded random 10% of the graded rows, in ticket order, so the person's sample does not depend on which call finished first.
@@ -151,5 +153,5 @@ const cell = (value) => String(value ?? "").replace(/\s+/g, " ").replace(/\|/g, 
 writeFileSync(`${outDir}/b8-spot-check.md`, [`# B8 spot check: ${sample.length} of ${graded.length} graded rows`, "", `Answers ${MODEL}, judge ${JUDGE}. Write agree or disagree in the last column.`, "",
   "| # | Intent | Customer | Reply | Judge: resolved | You |", "|---|---|---|---|---|---|",
   ...sample.map((r) => `| ${r.number} | ${r.intent} | ${cell(r.ticket)} | ${cell(r.reply)} | ${r.escalated ? "no (escalated)" : r.resolved ? "yes" : "no"} | |`), ""].join("\n"));
-if (tickets.length <= 30 || only.size) for (const r of results) console.log(JSON.stringify({ n: r.number, intent: r.intent, resolved: r.resolved, escalated: r.escalated, reply: r.reply?.slice(0, 160) }));
+if (tickets.length <= 30 || only.size) for (const r of results) console.log(JSON.stringify({ n: r.number, intent: r.intent, resolved: r.resolved, escalated: r.escalated, reply: r.reply }));
 console.log(JSON.stringify({ ...summary, perIntent: undefined }));
