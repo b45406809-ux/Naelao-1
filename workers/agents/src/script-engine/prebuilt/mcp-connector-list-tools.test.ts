@@ -52,7 +52,7 @@ describe("mcp.list_tools on a provider catalogue", () => {
     slug: index === 41 ? "GMAIL_FETCH_EMAILS" : `GMAIL_ACTION_${index}`, name: index === 41 ? "Fetch emails" : `Action ${index}`,
     description: "Lists messages. A long second paragraph of guidance.",
     input_parameters: { required: ["query"], properties: { query: { type: "string", description: "Search text. More words." }, max_results: { type: "integer" } } },
-    output_parameters: { properties: { messages: { type: "array", description: "x".repeat(2_000) } } },
+    output_parameters: { properties: { data: { properties: { messages: { type: "array", description: "x".repeat(2_000), items: { properties: { subject: { type: "string" }, messageId: { type: "string" } } } }, nextPageToken: { type: "string" } } }, error: { type: "string" } } },
   }));
   const hub = vi.fn(async (input: Request | string) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
@@ -70,7 +70,7 @@ describe("mcp.list_tools on a provider catalogue", () => {
 
   it("answers a search with the matches' parameters and nothing else", async () => {
     const found = await listTools({ server: "gmail", search: "fetch emails" }, ctx) as { tools: unknown[] };
-    expect(found.tools[0]).toEqual({ name: "GMAIL_FETCH_EMAILS", description: "Lists messages.", required: ["query"],
+    expect(found.tools[0]).toEqual({ name: "GMAIL_FETCH_EMAILS", description: "Lists messages.", required: ["query"], returns: "result{messages[{subject,messageId}],nextPageToken}",
       params: { query: "string: Search text.", max_results: "integer" } });
     expect(JSON.stringify(found).length).toBeLessThan(2_500);
   });
