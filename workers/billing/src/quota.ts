@@ -137,6 +137,14 @@ export async function quotaScope(db: D1Database, orgId: string, originatorUserId
   return found?.mine === 0 ? { others: true } : undefined;
 }
 
+/** Whether a request may run past its limit. With credit limits on, the organisation's `allow_quota_overage`
+ *  covers its own use only: a signed-up person goes over only if listed in `overagePeople` (comma-separated ids),
+ *  otherwise one flag on the product's organisation would lift the limit for everyone who signs up. */
+export function overageFor(orgOverage: boolean, scope: QuotaScope | undefined, creditLimits: boolean, overagePeople = ""): boolean {
+  if (!creditLimits || !scope || !("person" in scope)) return orgOverage;
+  return overagePeople.split(",").map(id => id.trim()).includes(scope.person);
+}
+
 /** The extra condition a scope puts on usage and holds, and the value it binds. */
 function scopeFilter(orgId: string, scope: QuotaScope | undefined): { sql: string; bindings: string[] } {
   if (!scope) return { sql: "", bindings: [] };
