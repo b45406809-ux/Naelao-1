@@ -9841,6 +9841,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (boardNotice) memoryContext = memoryContext ? `${memoryContext}\n\n${boardNotice}` : boardNotice;
       const goalResume = rehearsalRecorder ? undefined : continuation?.goalResume;
       const result: LoopResult = goalResume ? await this.runBudgetResumedGoal(engineEnv, goalResume) : await runScriptLoop(engineEnv, tools, reasoner, config.scripts.prebuilt, {
+        // P30.01: every step is saved as it happens, so a run that stops halfway keeps what it did.
+        firstTraceSeq: this.nextTraceSeq(runId),
+        onTraceStep: (step) => this.writeTraceRows(runId, [forRecord(this.env, step)], userId),
         goal: body.goal + attachmentContext + (sessionId && !isLeaf ? (await drainSessionNotes(this.ctx.storage, sessionId)).map((note) => `\n\n${note}`).join("") : ""),
         startupObserve: config.scripts.startup_observe,
         ...(conversation ? { conversation } : {}),
@@ -12573,24 +12576,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * has, so a slow/failed AE write never delays or fails the caller's run). SQLite persistence
    * is unconditional (it's what the builder trace endpoint reads); AE is purely supplementary.
    */
-  private persistRunTrace(runId: string, tenantId: string, runSteps: TraceStep[], userId?: string): void {
-    if (runSteps.length === 0) return;
-    const trace = forRecord(this.env, runSteps);
-    // One log line per persisted batch so Workers observability shows where a run's time went
-    // (each step's phase, tool name, duration, outcome and offset from the first step). No
-    // params, output, narration or thinking: those can hold user content.
+  private nextTraceSeq(runId: string): number {
     try {
-      const t0 = trace[0]!.ts;
-      console.log(JSON.stringify({ event: "run_trace_steps", runId, trace_id: currentTrace()?.traceId, steps: trace.map(step => ({
-        seq: step.seq, phase: step.phase, ...(step.name ? { name: step.name } : {}),
-        ...(step.duration_ms !== undefined ? { ms: step.duration_ms } : {}),
-        at_ms: step.ts - t0, ...(step.ok !== undefined ? { ok: step.ok } : {}),
-        ...(step.ok === false && step.detail ? { detail: String(step.detail).slice(0, 600) } : {}),
-        ...(step.tokens ? { tokens: step.tokens } : {}),
-        // Argument NAMES only (never values) on a failed call: enough to see a malformed call.
-        ...(step.ok === false && step.params && typeof step.params === "object" ? { arg_keys: Object.keys(step.params).slice(0, 12) } : {}),
-      })) }));
-    } catch { /* logging never affects the run */ }
+      const row = this.ctx.storage.sql.exec(`SELECT MAX(seq) AS seq FROM run_traces WHERE run_id = ?`, runId).toArray()[0] as { seq: number | null } | undefined;
+      return typeof row?.seq === "number" ? row.seq + 1 : 0;
+    } catch { return 0; }
+  }
+
+  /** Saves steps that have already had their secrets hidden (see forRecord). */
+  private writeTraceRows(runId: string, trace: TraceStep[], userId?: string): void {
     try {
       for (const step of trace) {
         this.ctx.storage.sql.exec(
@@ -12621,6 +12615,27 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     } catch {
       /* trace persistence is observability, never fails the run */
     }
+  }
+
+  private persistRunTrace(runId: string, tenantId: string, runSteps: TraceStep[], userId?: string): void {
+    if (runSteps.length === 0) return;
+    const trace = forRecord(this.env, runSteps);
+    // One log line per persisted batch so Workers observability shows where a run's time went
+    // (each step's phase, tool name, duration, outcome and offset from the first step). No
+    // params, output, narration or thinking: those can hold user content.
+    try {
+      const t0 = trace[0]!.ts;
+      console.log(JSON.stringify({ event: "run_trace_steps", runId, trace_id: currentTrace()?.traceId, steps: trace.map(step => ({
+        seq: step.seq, phase: step.phase, ...(step.name ? { name: step.name } : {}),
+        ...(step.duration_ms !== undefined ? { ms: step.duration_ms } : {}),
+        at_ms: step.ts - t0, ...(step.ok !== undefined ? { ok: step.ok } : {}),
+        ...(step.ok === false && step.detail ? { detail: String(step.detail).slice(0, 600) } : {}),
+        ...(step.tokens ? { tokens: step.tokens } : {}),
+        // Argument NAMES only (never values) on a failed call: enough to see a malformed call.
+        ...(step.ok === false && step.params && typeof step.params === "object" ? { arg_keys: Object.keys(step.params).slice(0, 12) } : {}),
+      })) }));
+    } catch { /* logging never affects the run */ }
+    this.writeTraceRows(runId, trace, userId);
 
     if (!this.env.ANALYTICS) return;
     try {

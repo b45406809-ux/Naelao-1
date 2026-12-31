@@ -748,6 +748,10 @@ const DEFAULT_ASSUMED_CONTEXT_WINDOW = 24_000;
 const MAX_OVERFLOW_RETRIES = 2;
 
 export interface RunLoopOptions {
+  /** P30.01: the number the next saved step takes, so a resumed run adds to its record. */
+  firstTraceSeq?: number;
+  /** P30.01: each finished step, as it happens, for the saved record. */
+  onTraceStep?: (step: TraceStep) => void;
   pipeline?: StepPipeline;
   goal: string;
   startupObserve: string;
@@ -1269,9 +1273,11 @@ export async function runScriptLoop(
   // attaches the accumulated `trace` array to whichever LoopResultCore a return site produces —
   // every return in this function goes through it so no exit path is untraced.
   const trace: TraceStep[] = [];
-  let traceSeq = 0;
+  let traceSeq = opts.firstTraceSeq ?? 0;
   const pushTrace: PushTrace = (step) => {
-    trace.push({ seq: traceSeq++, ts: Date.now(), ...step });
+    const saved = { seq: traceSeq++, ts: Date.now(), ...step };
+    trace.push(saved);
+    try { opts.onTraceStep?.(saved); } catch { /* saving the record never fails the run */ }
     // Fire-and-forget: this is what gives a live activity feed the COMPLETED half of every
     // phase (ok/tokens/duration_ms filled in) with zero extra call sites — see onProgress's doc.
     if (opts.onProgress) void reportProgress(opts, step);
