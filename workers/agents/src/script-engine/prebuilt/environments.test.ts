@@ -227,6 +227,16 @@ describe("environment tool host integration", () => {
     expect(ctx.env.reserveExternalEnvironment).not.toHaveBeenCalled();
     expect(ctx.env.codeRunner!.run).toHaveBeenCalledWith(expect.objectContaining({ projectRuntimeInstallationId: "runtime", runId: "run", projectId: "project" }));
   });
+  it("says on a computer's card that its screen may be used, only when a grant allows it", async () => {
+    const { ctx, machine } = fixture();
+    const listed = async () => (await environments.operations["environment.list"]!({}, ctx) as { environments: Array<{ id: string; capabilities: string[] }> }).environments
+      .find(card => card.id === "gpu")!.capabilities;
+    expect(await listed()).toEqual(["cuda", "bash"]);
+    Object.assign(machine.grants[0]!, { screen: "view" });
+    expect(await listed()).toEqual(["cuda", "bash", "screen:view"]);
+    Object.assign(machine.grants[0]!, { screen: "control" });
+    expect(await listed()).toEqual(["cuda", "bash", "screen:view", "screen:control"]);
+  });
   it("hides direct specialist installations from Project environment selection", async () => {
     const { ctx } = fixture();
     ctx.env.containerRuntimeInventory = vi.fn(async () => ({
