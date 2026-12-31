@@ -12120,7 +12120,8 @@ caller and the voice. Accept: a no-tool turn makes no text planner request.
 realtime socket. The key never reaches the browser, and it stays with the credentials worker as today.
 Accept: no key in the page, its traffic or the call Durable Object.
 
-**P31.03 — A small tool set (proposed).**
+**P31.03 — A small tool set (proposed).** The voice instructions and these tool descriptions stay at about
+800 tokens in total, for speed and cost; workers hold the long instructions and the other tools.
 
 | Tool | Does | Waits? |
 |---|---|---|
@@ -12192,23 +12193,18 @@ tasks. A task stops only when the caller asks. Accept: interrupting during a tas
 Each lists function calling on its OpenRouter page or realtime guide. None was tested live here: this
 environment has no OpenRouter key.
 
-Estimates use 15-second turns, the caller and the voice each talking half the time, 3,000 tokens of
-instructions and tools re-read every turn, and the last 5 minutes of audio kept. Qwen and Gemini audio
-is assumed to be 25 tokens a second, and GPT 10 in and 20 out. Actual counts may differ by half or
-double. Worker and tool costs are extra.
+Costs are estimates with a short voice prompt and history replaced by a summary (P31.14). Worker and
+tool costs are extra. A 10-minute call on GPT Mini is about 33 credits, and an hour about 205.
 
-| Model | 10 min | 60 min | 60 min, all history kept | Note |
-|---|---|---|---|---|
-| `openai/gpt-realtime-2.1-mini` | $0.26 | $1.64 | $3.27 | Cached audio is cheap ($0.30 per million) |
-| `qwen/qwen-audio-3.1-realtime-flash` | $0.34 | $2.40 | $10.80 | 14 languages; keeps at most 50 turns or 300 s of audio |
-| `qwen/qwen3.8-omni-flash-realtime` | $0.34 | $2.40 | $10.80 | Same prices as Flash; more languages claimed |
-| `google/gemini-3.8-live`, `gemini-4-live` | $0.87 | $6.38 | $33 | Lists Zulu and Swahili |
-| `fish-audio/realtime-1-mini` | $0.20 | $1.20 | $1.20 | Flat hourly price |
-| `qwen/qwen-audio-3.1-realtime-plus` | $2.41 | $17 | $75 | |
-| `x-ai/grok-voice` | $0.80 | $4.80 | $4.80 | Flat $0.08 a minute |
-
-A 10-minute call on GPT Mini is about 34 credits, and an hour about 213. The table above keeps a
-rolling window; P31.14 is cheaper.
+| Model | 10 min | 60 min | Note |
+|---|---|---|---|
+| `openai/gpt-realtime-2.1-mini` | $0.26 | $1.58 | Cached audio is cheap ($0.30 per million) |
+| `qwen/qwen-audio-3.1-realtime-flash` | $0.18 | $1.20 | 14 languages; keeps at most 50 turns or 300 s of audio |
+| `qwen/qwen3.8-omni-flash-realtime` | $0.18 | $1.20 | Same prices as Flash; more languages claimed |
+| `google/gemini-live-1`, `gemini-3.8-live`, `gemini-4-live` | $0.38 | $2.40 | Lists Zulu and Swahili |
+| `fish-audio/realtime-1-mini` | $0.20 | $1.20 | Flat hourly price |
+| `qwen/qwen-audio-3.1-realtime-plus` | $1.28 | $8.69 | |
+| `x-ai/grok-voice` | $0.80 | $4.80 | Flat $0.08 a minute |
 
 **P31.14 — Replace old audio with a short summary (proposed).** Every 3 minutes, at a pause, keep the last
 minute of audio and replace the rest with a text summary of about 500 tokens. The full transcript stays
@@ -12222,31 +12218,31 @@ names, decisions and open task IDs, and the reported input tokens fall.
 | Qwen3.8 Omni Flash | Same protocol as Qwen Flash; delete is not confirmed by Alibaba for this model |
 | Gemini Live 1 | Delete is not supported. Open a new session with the summary (kept audio is lost) |
 
-Estimates below: audio tokens a second are GPT 10 in and 20 out ([OpenAI](https://developers.openai.com/api/docs/guides/realtime-costs)),
+Estimates: audio tokens a second are GPT 10 in and 20 out ([OpenAI](https://developers.openai.com/api/docs/guides/realtime-costs)),
 Gemini 25 (Google's guidance) and Qwen 25 (**assumed, unpublished**). 4 replies a minute (15-second turns,
-half each), tool follow-ups included; 3,000 tokens of instructions; GPT history is cached except right after
-a compaction; summaries and transcripts are included.
+half each), tool follow-ups included; 800 tokens of instructions and tools; history holds both voices and
+runs from 1 to 4 minutes between compactions; GPT history is cached except right after one; summaries and
+transcripts are included.
 
 | Model | 10 min | 60 min | 60 min, no summaries | 60 min with summaries at 6 replies a minute |
 |---|---|---|---|---|
-| `openai/gpt-realtime-2.1-mini` | $0.27 | $1.63 | $3.23 | $1.75 |
-| `qwen/qwen-audio-3.1-realtime-flash` | $0.26 | $1.69 | $2.40 (keeps 20 turns) | $2.49 |
-| `qwen/qwen3.8-omni-flash-realtime` | $0.26 | $1.69 | $3.86 (keeps 600 s) | $2.49 |
-| `google/gemini-live-1`, no cache | $0.44 | $2.80 | $33 | $3.92 |
-| `google/gemini-live-1`, if cache applies | $0.16 | $0.96 | $2.44 | $1.02 |
+| `openai/gpt-realtime-2.1-mini` | $0.26 | $1.58 | $3.20 | $1.68 |
+| `qwen/qwen-audio-3.1-realtime-flash` | $0.18 | $1.20 | $1.91 (keeps 20 turns) | $1.75 |
+| `qwen/qwen3.8-omni-flash-realtime` | $0.18 | $1.20 | $3.37 (keeps 600 s) | $1.75 |
+| `google/gemini-live-1`, no cache | $0.38 | $2.40 | $33 | $3.32 |
+| `google/gemini-live-1`, if cache applies | $0.15 | $0.91 | $2.42 | $0.96 |
 
-At 50 tokens a second Qwen would be $2.59 an hour. Gemini Live 1 lists a cached-audio price; whether a live
-session gets it is unverified, so test it beside GPT Mini. The start model does not change.
+Where an hour goes at 4 replies a minute:
 
-**Start with (proposed):** `openai/gpt-realtime-2.1-mini`, with `fish-audio/realtime-1-mini` (cheapest, but
-new and its tool use is untested), Gemini Live 1 and Qwen Flash compared on the same test calls. The planner must call
-tools correctly first; price comes second. The model is a setting, not code.
+| Model | New audio in | History | Instructions and tools | Speech out | Summaries, transcripts | Total |
+|---|---|---|---|---|---|---|
+| GPT Mini | $0.18 | $0.65 | $0.02 | $0.72 | $0.01 | $1.58 |
+| Qwen Flash | $0.04 | $0.88 | $0.18 | $0.08 | $0.01 | $1.20 |
 
-**Languages.** No realtime model here is confirmed for Shona or Ndebele. Qwen Audio 3.1 lists no Shona,
-Zulu or Swahili. [Gemini Live](https://ai.google.dev/gemini-api/docs/live-api/capabilities) lists Zulu and
-Swahili, not Shona. Shona on GPT, Fish or Qwen Omni is unverified. Whisper lists Shona for the fallback,
-with quality untested, and a Shona voice for the reply is also unverified. Test with real speech before
-claiming any of these.
+With 3,000 tokens of instructions and tools, Qwen's hour is $1.69 and GPT's $1.63, so the voice prompt stays
+short (P31.03). At 50 tokens a second Qwen would be $2.10 an hour. Gemini Live 1 lists a cached-audio
+price; whether a live session gets it is unverified, so test it beside GPT Mini. The first test measures
+Qwen's real token rate: if it is near 25 and its tool calls are as good, Qwen Flash is the cheaper start.
 
 ### 31.5 Voice recordings
 
