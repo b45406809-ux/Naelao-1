@@ -31,6 +31,7 @@ import { isReadOnlyAppCall } from "../app-reads.js";
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { machinePrefix, workspacePrefix, type ExecutionTier } from "../types.js";
 import { canRunVirtually, executeVirtualPosix } from "../virtual-posix.js";
+import { shortCall } from "./mcp-short-answer.js";
 import { executeJustBash, justBashEnabled, type JustBashExtensionCommands } from "../just-bash-shell.js";
 import { createSqlite3Command, type Sqlite3Backend } from "../shell-extras/sqlite3.js";
 import { buildJsShellHarness, buildPythonShellHarness, createRuntimeCommands, type RuntimeRunResult } from "../shell-extras/runtime-commands.js";
@@ -406,6 +407,7 @@ function shellExtensions(ctx: PrebuiltOpContext, writeFile: (path: string, conte
 
 const APP_LOOP_SECONDS = 300;
 const ADVISE_AFTER = 8;
+const LOOPS = /(^|[;&|\n]|\bdo\b)\s*(for|while|until)\s|\bxargs\b/;
 
 async function runBash(
   args: Record<string, unknown>,
@@ -528,8 +530,12 @@ async function runBash(
           if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("--params requires a JSON object");
           parameters = parsed as Record<string, unknown>;
         }
-        if (operation === "mcp.call" && !(dispatch?.params ?? parameters)["params_list"]) singleAppCalls++;
-        const value = await ctx.run(operation, dispatch?.params ?? parameters);
+        const asked = dispatch?.params ?? parameters;
+        const single = operation === "mcp.call" && !asked["params_list"];
+        if (single) singleAppCalls++;
+        let value = await ctx.run(operation, asked);
+        // In a loop, or from the third call of a command, the lookup is a repeated one.
+        if (single && asked["full"] !== true && (LOOPS.test(command) || singleAppCalls > 2)) value = shortCall(value);
         return { exit_code: 0, stdout: typeof value === "string" ? value : JSON.stringify(value),
           ...(operation === "delegate_to_space_worker" || operation === "thread.delegate" ? { events: [{ type: "worker" as const, name: operation, data: value }] } : {}),
         };

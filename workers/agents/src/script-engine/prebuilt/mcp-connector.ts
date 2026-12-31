@@ -26,6 +26,7 @@ import { getConnector } from "../../connectors/catalogue.js";
 import { botAppDecision, botAppRefusal, connectorActionKind, isAppOfferedToBot } from "../../connectors/bot-app-grants.js";
 import { mintInternalToken, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { rankToolsByMeaning } from "../tool-ranking.js";
+import { shortAnswers } from "./mcp-short-answer.js";
 import { isReadOnlyAppCall } from "../app-reads.js";
 import { appTool, showListing, SHOW_ALL_UP_TO, type AppTool } from "./mcp-tool-listing.js";
 import { traced } from "@naelao/tracing";
@@ -206,7 +207,7 @@ const AT_ONCE = 4;
 const RETRY_AFTER_MS = 2_000;
 const RATE_LIMITED = /\b429\b|rate.?limit|too many requests|quota/i;
 
-async function lookUpEach(list: Record<string, unknown>[], send: (params: Record<string, unknown>) => Promise<unknown>) {
+async function lookUpEach(list: Record<string, unknown>[], send: (params: Record<string, unknown>) => Promise<unknown>, full: boolean) {
   // A lookup is safe to send again, so one turned away for going too fast waits and tries once more.
   const one = async (params: Record<string, unknown>) => {
     try {
@@ -232,7 +233,10 @@ async function lookUpEach(list: Record<string, unknown>[], send: (params: Record
   }));
   const failures = results.flatMap((entry, index) => entry.ok ? [] : [{ index, error: entry.error }]);
   // The counts come first, so they are still there when a long answer is cut.
-  return { total: list.length, succeeded: list.length - failures.length, failed: failures.length, failures: failures.slice(0, 5), results };
+  const cut = full ? undefined : shortAnswers(results.map((entry) => entry.ok ? entry.result : undefined));
+  return { total: list.length, succeeded: list.length - failures.length, failed: failures.length, failures: failures.slice(0, 5),
+    ...(cut?.shortened ? { shortened: cut.shortened } : {}),
+    results: cut?.shortened ? results.map((entry, index) => entry.ok ? { ok: true as const, result: cut.answers[index] } : entry) : results };
 }
 
 export const mcpConnector: PrebuiltScript = {
@@ -256,6 +260,7 @@ Verify the result after an external write. If a request times out or returns an 
     "mcp.call": { type: "object", required: ["server", "tool"], additionalProperties: false, properties: {
       server: { type: "string" }, tool: { type: "string" }, params: { type: "object", additionalProperties: true },
       params_list: { type: "array", maxItems: MANY_LOOKUPS, items: { type: "object", additionalProperties: true }, description: "Lookups only: run the tool once for each entry, instead of params." },
+      full: { type: "boolean", description: "A repeated lookup answers short; true gives the whole answer." },
     } },
   },
   operations: {
@@ -344,7 +349,7 @@ Verify the result after an external write. If a request times out or returns an 
       if (!Array.isArray(many) || !many.length || many.length > MANY_LOOKUPS) throw new Error(`params_list takes 1 to ${MANY_LOOKUPS} entries`);
       // One approval must never cover many changes.
       if (decision === "approval" || (kind !== "read" && !await isReadOnlyAppCall(ctx.env, { server: ref, tool }))) throw new Error(`params_list is for lookups only; call '${tool}' once with params`);
-      return await lookUpEach(many as Record<string, unknown>[], send);
+      return await lookUpEach(many as Record<string, unknown>[], send, args["full"] === true);
     },
   },
 };

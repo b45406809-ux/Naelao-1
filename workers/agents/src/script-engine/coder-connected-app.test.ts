@@ -43,7 +43,7 @@ describe("a scripted search of a connected app", () => {
     const line = findRosterWorker("coder")!.tips!.match(/`(naelao op mcp\.call [^`]+)`/)![1]!.replace("APP", "gmail").replace("TOOL", "GMAIL_FETCH_EMAILS");
     // The counts alone are short; the whole answer would be put away, which this test has no store for.
     const counted = await tools.run("Bash", { commands: `${line} | jq -c 'del(.results)'` });
-    expect(counted).toMatchObject({ ok: true, output: { stdout: '{"total":100,"succeeded":100,"failed":0,"failures":[]}\n' } });
+    expect(counted).toMatchObject({ ok: true, output: { stdout: expect.stringContaining('"total":100,"succeeded":100,"failed":0') } });
     expect(sent).toHaveLength(100);
     expect(sent.at(-1)!.input.query).toMatch(/^newer_than:/);
     expect(new Set(sent.map((body) => body.input.query)).size).toBe(100);
@@ -68,5 +68,27 @@ describe("a scripted search of a connected app", () => {
     expect(paths.filter((path) => path === "/mcp-servers")).toHaveLength(1);
     expect(paths.filter((path) => path === "/connector-aliases")).toHaveLength(1);
     expect(paths.filter((path) => path.endsWith("/tools/call"))).toHaveLength(10);
+  });
+
+  it("hands a loop short answers that say how to get the rest, and whole ones when asked", async () => {
+    const fetch = vi.fn(async (input: Request | string) => {
+      const request = input as Request;
+      const path = new URL(request.url).pathname.replace(/^\/v1\/spaces\/[^/]+/, "");
+      if (path === "/mcp-servers") return Response.json({ data: [{ id: "srv1", name: "gmail" }] });
+      if (path === "/connector-aliases") return Response.json({ data: [] });
+      return Response.json({ result: { messages: [{ messageId: "m", messageText: "x".repeat(900), payload: { headers: [] } }] } });
+    });
+    const env = { spaceId: "space", agentId: "agent", tenantId: "tenant", platformSecret: "secret", mcpHubWorker: { fetch }, justBashEnabled: true,
+      scriptsBucket: { get: async () => null, head: async () => null, list: async () => ({ objects: [], truncated: false }), put: async () => null, delete: async () => undefined },
+      withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation() } as unknown as ScriptEngineEnv;
+    const tools = new ScriptToolSurface(env, findRosterWorker("coder")!.prebuilts);
+    const call = (extra: string) => `naelao op mcp.call --params '{"server":"gmail","tool":"GMAIL_FETCH_EMAILS","params":{}${extra}}'`;
+    const stdout = async (commands: string) => ((await tools.run("Bash", { commands })).output as { stdout: string }).stdout;
+    const looped = await stdout(`for i in 1 2; do ${call("")}; echo; done`);
+    expect(looped).toContain('\\"full\\": true');
+    expect(looped.length).toBeLessThan(700);
+    // One call on its own answers whole.
+    expect(JSON.stringify((await tools.run("Bash", { commands: call("") })).output)).toContain("x".repeat(900));
+    expect(await stdout(`for i in 1; do ${call(',"full":true')}; done`)).toContain("x".repeat(900));
   });
 });
