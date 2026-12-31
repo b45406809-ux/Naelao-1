@@ -64,7 +64,8 @@ describe("bot app grant enforcement in the MCP hub", () => {
     const outbound = provider();
     const res = await call(fakeDb([grant("other-bot", "no_access")]), { "x-naelao-project-id": "bot-a" });
     expect(res.status).toBe(200);
-    expect(outbound).toHaveBeenCalledTimes(1);
+    // The account lookup and then the call itself, which is sent once.
+    expect(outbound.mock.calls.filter((c) => String((c as unknown[])[0]).includes("/tools/execute/"))).toHaveLength(1);
   });
 
   it("refuses every call and tool listing for a no_access bot before reaching the provider", async () => {
