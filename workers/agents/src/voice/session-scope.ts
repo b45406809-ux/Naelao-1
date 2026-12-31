@@ -71,4 +71,11 @@ export async function verifyVoiceSession(
   }
   if (project !== (scope.projectId ?? null))
     throw new Error("voice_session_project_mismatch");
+  if (!project) return;
+  // A bot made for a member answers its owner only, on a call as in chat.
+  const closed = await traced(worker).fetch(new Request(
+    `http://spaces/internal/spaces/${encodeURIComponent(scope.spaceId)}/projects/${encodeURIComponent(project)}/closed?user_id=${encodeURIComponent(scope.userId)}`,
+    { headers: { "x-naelao-platform-secret": secret, "x-naelao-tenant-id": scope.tenantId } }));
+  if (!closed.ok || (await readBoundedResponseJson<{ closed?: boolean }>(closed, 1024)).closed !== false)
+    throw new Error("voice_bot_closed");
 }
