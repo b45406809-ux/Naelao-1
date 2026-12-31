@@ -18,6 +18,10 @@ name = "OWNER_VOICE_AGENT"
 class_name = "OwnerVoiceAgent"
 
 [[durable_objects.bindings]]
+name = "REALTIME_VOICE_CALL"
+class_name = "RealtimeVoiceCall"
+
+[[durable_objects.bindings]]
 name = "HITL_APPROVAL_DO"
 class_name = "HITLApprovalDO"
 
@@ -154,6 +158,11 @@ new_sqlite_classes = ["AuditBudgetDO"]
 [[migrations]]
 tag = "v20-shell-sqlite"
 new_sqlite_classes = ["ShellSqliteDO"]
+
+# Part 31: speech-to-speech calls (off unless VOICE_REALTIME="on").
+[[migrations]]
+tag = "v21-realtime-voice"
+new_sqlite_classes = ["RealtimeVoiceCall"]
 
 # The only container: DynamicSandboxDO, one per Project (owner decision 2026-11-29). The base image is
 # Dockerfile.sandbox (node, python, ffmpeg, poppler); pinned profiles are generated below.
@@ -621,6 +630,10 @@ class_name = "NaelaoAgentDO"
 name = "OWNER_VOICE_AGENT"
 class_name = "OwnerVoiceAgent"
 
+[[env.staging.durable_objects.bindings]]
+name = "REALTIME_VOICE_CALL"
+class_name = "RealtimeVoiceCall"
+
 
 
 [[env.staging.durable_objects.bindings]]
@@ -899,6 +912,10 @@ class_name = "NaelaoAgentDO"
 [[env.production.durable_objects.bindings]]
 name = "OWNER_VOICE_AGENT"
 class_name = "OwnerVoiceAgent"
+
+[[env.production.durable_objects.bindings]]
+name = "REALTIME_VOICE_CALL"
+class_name = "RealtimeVoiceCall"
 
 
 

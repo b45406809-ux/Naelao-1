@@ -121,6 +121,7 @@ import { airGappedOnlyFromConfig, validateModelForSpacePolicy } from "./model-po
 import { resolveRunModel } from "./shared/run-model.js";
 import { authorizeEgressUrl, readSpaceEgressPolicy, checkRequestBodyByteLimit, writeAudit, recordAudit } from "@naelao/security";
 import { OwnerVoiceAgent } from "./voice/owner-voice-agent.js";
+import type { RealtimeVoiceCall } from "./voice/realtime/agent.js";
 import { mintOwnerVoiceTicket, verifyOwnerVoiceTicket } from "./voice/voice-ticket.js";
 export { validateModelForSpacePolicy } from "./model-policy.js";
 import {
@@ -417,6 +418,7 @@ export { WorkflowRunDO } from "./do/WorkflowRunDO.js";
 export { WorkflowControl } from "./workflows/workflow-control.js";
 export { DynamicWorkflowBinding } from "@cloudflare/dynamic-workflows";
 export { OwnerVoiceAgent } from "./voice/owner-voice-agent.js";
+export { RealtimeVoiceCall } from "./voice/realtime/agent.js";
 export { ScheduledReminderWorkflow } from "./workflows/outbound-reminder-workflow.js";
 export { GenericSubagentWorkflow } from "./workflows/generic-subagent-workflow.js";
 export { CompanyAutomationWorkflow } from "./workflows/company-automation-workflow.js";
@@ -480,6 +482,9 @@ export interface AgentsEnv extends Cloudflare.Env {
   WORKSPACE_ERASURE_BACKUP_EU_R2?: R2Bucket;
   NAELAO_AGENT_DO: DurableObjectNamespace<NaelaoAgentDO>;
   OWNER_VOICE_AGENT: DurableObjectNamespace<OwnerVoiceAgent>;
+  REALTIME_VOICE_CALL?: DurableObjectNamespace<RealtimeVoiceCall>;
+  /** Part 31: "on" makes app calls use the speech-to-speech planner. Absent everywhere until checked on staging. */
+  VOICE_REALTIME?: string;
   HITL_APPROVAL_DO: DurableObjectNamespace<HITLApprovalDO>;
   TASK_DO: DurableObjectNamespace<TaskDO>;
   DYNAMIC_SANDBOX?: DurableObjectNamespace<DynamicSandboxDO>;
@@ -2174,6 +2179,14 @@ app.all("/agents/*", async (c, next) => {
   return response ?? next();
 });
 
+// Part 31 calls. The same owner ticket, bound to the one call object it names.
+app.get("/voice-realtime/:name", async (c) => {
+  const name = c.req.param("name");
+  if (c.env.VOICE_REALTIME !== "on" || !c.env.REALTIME_VOICE_CALL || !/^voice-[a-f0-9]{64}$/.test(name)) return c.json({ error_code: "not_found" }, 404);
+  if (!await verifyOwnerVoiceTicket(c.req.query("ticket") ?? "", c.env.PLATFORM_SECRET, name)) return c.json({ error_code: "voice_ticket_invalid" }, 401);
+  return traced(c.env.REALTIME_VOICE_CALL.get(c.env.REALTIME_VOICE_CALL.idFromName(name))).fetch(c.req.raw);
+});
+
 // Extract caller identity from request headers (set by router after JWT validation)
 function getCallerIdentity(c: {
   req: { header: (h: string) => string | undefined; raw: Request };
@@ -2231,7 +2244,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/voice-ticket", async (c) => {
     tenantId, spaceId, sessionId, userId, role, callerRole, agentName, expiresAt, nonce: crypto.randomUUID(),
     ...(body.project_id ? { projectId: body.project_id } : {}),
   }, c.env.PLATFORM_SECRET);
-  return c.json({ agent: "OWNER_VOICE_AGENT", name: agentName, ticket, expires_at: expiresAt, session_id: sessionId });
+  const realtime = c.env.VOICE_REALTIME === "on" && !!c.env.REALTIME_VOICE_CALL;
+  return c.json({ agent: "OWNER_VOICE_AGENT", name: agentName, ticket, expires_at: expiresAt, session_id: sessionId, ...(realtime ? { mode: "realtime" } : {}) });
 });
 
 // Go-live audit F1: this worker has NO workers_dev=false backstop (the channel gateway needs
