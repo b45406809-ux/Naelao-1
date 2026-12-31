@@ -263,6 +263,36 @@ export function identityDigest(agentPrompt: string): string {
 const MAX_AGENT_PROMPT_CHARS = 10_000;
 const STATIC_RUN_CONTEXT_FIELDS = ["who_you_are", "space_context", "preferred_language", "preferred_language_rule", "goal", "conversation", "memory_context", "memory_context_rule"] as const;
 
+/** Payload fields that rarely change between turns. An append-only transcript already holds the last copy sent, so
+ * a field goes again only when its value differs. */
+const REPEATED_RUN_CONTEXT_FIELDS = ["observation", "candidate_scripts", "available_operations", "repair_target", "plan_rule", "space_coordination_context", "space_coordination_context_rule", "worker_completion_rule", "context_rule"] as const;
+const NEW_STEPS_NOTE = "steps_so_far lists only what ran since your last turn; earlier steps are in the messages above. A field left out has not changed.";
+
+/**
+ * Drop from this turn's payload what the append-only transcript already shows: unchanged fields and steps sent before.
+ * Every step used to carry the whole operation list and every earlier result again, so a run's prompt grew with the
+ * square of its length.
+ */
+function withoutAlreadySent(payload: Record<string, unknown>, sent: SentContext): void {
+  for (const key of REPEATED_RUN_CONTEXT_FIELDS) {
+    if (key in payload && JSON.stringify(payload[key]) === sent.fields.get(key)) delete payload[key];
+  }
+  const recent = payload["steps_so_far"];
+  if (!Array.isArray(recent)) return;
+  // The history is a window that slides forward: the end of what was sent is the start of what is shown now.
+  const shown = recent.map(step => JSON.stringify(step));
+  let overlap = Math.min(shown.length, sent.steps.length);
+  while (overlap > 0 && !sent.steps.slice(-overlap).every((step, index) => step === shown[index])) overlap--;
+  if (overlap === 0) return;
+  payload["steps_so_far"] = recent.slice(overlap);
+  delete payload["earlier_steps"];
+  delete payload["steps_notice"];
+  payload["steps_note"] = NEW_STEPS_NOTE;
+}
+
+/** What the current transcript holds: the last value sent of each repeated field, and the last step history. */
+type SentContext = { fields: Map<string, string>; steps: string[] };
+
 /**
  * The business, written as prose for the system message rather than as a JSON field.
  *
@@ -1062,6 +1092,8 @@ export class GatewayReasoner implements Reasoner {
   /** Size of the last request (an estimate, never billing) against the ceiling that triggers a clearing. */
   contextUsage: ContextUsage | undefined;
   private staticContextMessage: { role: string; content: string } | undefined;
+  /** What the append-only transcript already holds, so the next turn does not send it again. */
+  private sentContext: SentContext = { fields: new Map(), steps: [] };
   private requestMessagesForRun: Array<{ role: string; content: any; [key: string]: unknown }> = [];
   private readonly fallbackSessionId = crypto.randomUUID();
   /** The live STATUS for the action this turn chose — the declared `doing` parameter
@@ -1367,6 +1399,7 @@ export class GatewayReasoner implements Reasoner {
           }
         : {}),
     });
+    const shownSteps = ((JSON.parse(userContent) as { steps_so_far?: unknown[] }).steps_so_far ?? []).map(step => JSON.stringify(step));
     // Kept whole so a mid-run transcript compaction can start again from a fresh first-step payload.
     const fullUserContent = userContent;
     // D06.8.11: `digest` never splits static context out and never replays provider turns.
@@ -1379,6 +1412,7 @@ export class GatewayReasoner implements Reasoner {
     if (appendOnly && this.staticContextCaptured) {
       const payload = JSON.parse(userContent) as Record<string, unknown>;
       for (const key of STATIC_RUN_CONTEXT_FIELDS) delete payload[key];
+      if (this.requestMessagesForRun.length) withoutAlreadySent(payload, this.sentContext);
       userContent = JSON.stringify(payload);
     }
 
@@ -1418,6 +1452,7 @@ export class GatewayReasoner implements Reasoner {
       if (!appendOnly || !(error instanceof Error) || !error.message.startsWith("reasoner_fixed_prompt_exceeds_context_budget")
         || this.requestMessagesForRun.length === 0) throw error;
       this.requestMessagesForRun = [];
+      this.sentContext = { fields: new Map(), steps: [] };
       this.staticContextCaptured = false;
       this.staticContextMessage = undefined;
       priorProviderReplay = undefined;
@@ -1486,6 +1521,13 @@ export class GatewayReasoner implements Reasoner {
       if (query.model.startsWith("openrouter/") && supported && (supported.includes("response_format") || supported.includes("structured_outputs"))) {
         responseFormat = { type: "json_object" };
       }
+    }
+    if (appendOnly) {
+      for (const key of REPEATED_RUN_CONTEXT_FIELDS) {
+        if (key in boundedPayload) this.sentContext.fields.set(key, JSON.stringify(boundedPayload[key]));
+      }
+      // A history cut to fit is not all sent, so it goes again next turn.
+      if (!boundedContext.trimmedFields.includes("steps_so_far")) this.sentContext.steps = shownSteps;
     }
     // Only the append-only layout keeps a transcript to replay; `digest` keeps none.
     this.requestMessagesForRun = appendOnly ? query.messages.map(message => ({ ...message })) : [];
