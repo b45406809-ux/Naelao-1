@@ -119,7 +119,7 @@ class NaelaoChat extends HTMLElement {
   private botCheck(url: string): Promise<string> {
     const frame = document.createElement("iframe");
     frame.title = "Security check";
-    frame.style.cssText = "border:0;width:100%;height:80px;flex-shrink:0";
+    frame.style.cssText = "border:0;width:100%;height:96px;flex-shrink:0";
     frame.src = url;
     this.panel.insertBefore(frame, this.msgList);
     return new Promise((resolve, reject) => {
