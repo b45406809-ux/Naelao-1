@@ -9,6 +9,7 @@ import { decodeMicroAppArchiveValue, encodeMicroAppArchiveValue, isMicroAppArchi
   MAX_MICRO_APP_ARCHIVE_SNAPSHOT_BYTES, MAX_MICRO_APP_ARCHIVE_TABLE_ROWS, type MicroAppArchiveSnapshot } from "./microapp-archive.js";
 import { publicPageArtifactSha256, validatePublicPageDraft, type PublicPageDraft } from "../dynamic-page-review.js";
 import { scanPublicPagePreflight } from "./public-page-preflight.js";
+import { traceClass } from "@naelao/tracing";
 
 export interface MicroAppDOEnv { PLATFORM_SECRET: string }
 
@@ -1494,3 +1495,4 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
     return Response.json({ deleted: true, key });
   }
 }
+traceClass(MicroAppDO);

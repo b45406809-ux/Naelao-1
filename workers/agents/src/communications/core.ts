@@ -15,6 +15,7 @@ import { isSpaceNetworkEgressDenied } from "@naelao/security";
 import { ledgerEntryForKey, ledgerEntryForMessage, openSendLedger, settleSendLedger } from "./send-ledger.js";
 import type { AgentsEnv } from "../index.js";
 import type { AssistantChannelPreferences, AssistantEmailProvisioning } from "@naelao/agent-sdk";
+import { traced } from "@naelao/tracing";
 export interface CommunicationScope {
   tenantId: string;
   spaceId: string;
@@ -43,7 +44,7 @@ export async function ensureAgentPortAssistantIdentity(env: AgentsEnv, scope: Co
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", material));
   const hex = [...digest].map(byte => byte.toString(16).padStart(2, "0")).join("");
   const agentId = `naelao_${hex}`;
-  const response = await env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request("https://agentport.internal/internal/agentport/agents", {
+  const response = await traced(env.AGENTPORT_WORKER).fetch(await upgradeInternalRequest(new Request("https://agentport.internal/internal/agentport/agents", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -100,7 +101,7 @@ export async function scopeAccess(
   )
     return false;
   if (scope.projectId) {
-    const r = await env.SPACES_WORKER.fetch(
+    const r = await traced(env.SPACES_WORKER).fetch(
       await signInternalRequest(new Request(
         `http://spaces/spaces/${encodeURIComponent(scope.spaceId)}/projects/${encodeURIComponent(scope.projectId)}/assistant-access?user_id=${encodeURIComponent(scope.userId)}`,
         {
@@ -130,7 +131,7 @@ export async function channelPreferences(
     actor_id: scope.userId,
     ...(scope.projectId ? { project_id: scope.projectId } : {}),
   });
-  const r = await env.SPACES_WORKER.fetch(
+  const r = await traced(env.SPACES_WORKER).fetch(
     await signInternalRequest(new Request(
       `http://spaces/internal/spaces/${encodeURIComponent(scope.spaceId)}/assistant-channels?${q}`,
       {
@@ -150,7 +151,7 @@ export async function channelPreferences(
 }
 export async function assistantEmailProvisioning(env:AgentsEnv,scope:CommunicationScope):Promise<AssistantEmailProvisioning>{
   const q=new URLSearchParams({actor_id:scope.userId,...(scope.projectId?{project_id:scope.projectId}:{})});
-  const response=await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(`http://spaces/internal/spaces/${encodeURIComponent(scope.spaceId)}/assistant-channels?${q}`,{headers:{"x-naelao-tenant-id":scope.tenantId,"x-naelao-internal-token":await mintInternalToken(env.PLATFORM_SECRET,scope.tenantId)}}), env.PLATFORM_SECRET));
+  const response=await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(`http://spaces/internal/spaces/${encodeURIComponent(scope.spaceId)}/assistant-channels?${q}`,{headers:{"x-naelao-tenant-id":scope.tenantId,"x-naelao-internal-token":await mintInternalToken(env.PLATFORM_SECRET,scope.tenantId)}}), env.PLATFORM_SECRET));
   if(!response.ok)throw new Error("assistant_channel_settings_unavailable");
   const payload=await response.json<{emailProvisioning?:AssistantEmailProvisioning}>();
   return payload.emailProvisioning??{provider:"agentmail",defaultMode:"none",provisionOnCreate:false};
@@ -178,7 +179,7 @@ export async function ensureIdentity(
     .bind(scope.tenantId, scope.spaceId, scopeKey)
     .first<CommunicationIdentity>();
   if (!existing && scope.projectId) {
-    const response = await env.SPACES_WORKER.fetch(
+    const response = await traced(env.SPACES_WORKER).fetch(
       await signInternalRequest(new Request(
         `http://spaces/spaces/${encodeURIComponent(scope.spaceId)}/projects/${encodeURIComponent(scope.projectId)}/assistant-access?user_id=${encodeURIComponent(scope.userId)}`,
         {
@@ -385,6 +386,16 @@ export function validateAutonomy(value: unknown): CommunicationAutonomy {
     dailySendLimit: v.dailySendLimit,
   };
 }
+/** How much of a message id the reply address carries: its time and the first part of its random id. */
+export const REPLY_TOKEN_LENGTH = 22;
+/** The address a reply comes back to. A mail address allows 64 characters before the @, so it carries only the start
+ *  of the message id, and is left out when even that does not fit (In-Reply-To still finds the thread). */
+export function replyAddress(address: string, messageId: string): { replyTo?: string } {
+  const at = address.lastIndexOf("@");
+  const local = `${address.slice(0, at)}+t-${messageId.slice(0, REPLY_TOKEN_LENGTH)}`;
+  return at > 0 && local.length <= 64 ? { replyTo: local + address.slice(at) } : {};
+}
+
 export async function sendDraft(
   env: AgentsEnv,
   scope: CommunicationScope,
@@ -479,7 +490,7 @@ export async function sendDraft(
         "X-Naelao-Message-ID": id,
         ...(inReplyTo ? { "In-Reply-To": inReplyTo, References: inReplyTo } : {}),
       },
-      replyTo: identity.email_address.replace("@", `+thread-${id}@`),
+      ...replyAddress(identity.email_address, id),
     });
     await env.PLATFORM_DB.batch([
       env.PLATFORM_DB.prepare(

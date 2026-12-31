@@ -4,6 +4,7 @@ import { getDOName } from "@naelao/crypto";
 import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError, verifyInternalRequest, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { gadgetActorId } from "../do/MicroAppDO.js";
 import { extensionRuntimeWork, releaseRuntimeWorkAfterResponse } from "./gadget-mcp.js";
+import { traced } from "@naelao/tracing";
 
 /** Internal-only bridge used by an already-authorized project workflow role. */
 export function registerExtensionGadgetRoutes(app: Hono<{ Bindings: Env }>): void {
@@ -26,7 +27,7 @@ export function registerExtensionGadgetRoutes(app: Hono<{ Bindings: Env }>): voi
     if (!spaceRow) return c.json({ error_code: "space_not_found" }, 404);
     const name = await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET);
     const stub = c.env.SPACE_DO.get(c.env.SPACE_DO.idFromName(name));
-    const installed = await stub.fetch(await upgradeInternalRequest(new Request("http://space-do/workflow-installation?" + new URLSearchParams({ instance_id: installationId, tenant_id: tenantId, space_id: spaceId })), c.env.PLATFORM_SECRET));
+    const installed = await traced(stub).fetch(await upgradeInternalRequest(new Request("http://space-do/workflow-installation?" + new URLSearchParams({ instance_id: installationId, tenant_id: tenantId, space_id: spaceId })), c.env.PLATFORM_SECRET));
     if (!installed.ok) return c.json({ error_code: "extension_installation_unavailable" }, installed.status === 404 ? 404 : 503);
     const value = await installed.json<{ instance?: { instance_id?: string; tenant_id?: string; space_id?: string; project_id?: string | null; instance_key?: string | null; status?: string; scope?: string }; manifest?: { id?: string; bundle?: { id?: string; version?: string; primitives?: Array<{ id?: string; kind?: string; entry?: string; toolNames?: string[] }>; workerRoles?: Array<{ principal?: string; execution?: string; invocation?: string; entry?: string; primitiveIds?: string[]; gadgetActions?: Array<{ gadgetId: string; operations: string[]; tables: string[] }> }> } }; release?: { signatureValid?: boolean; dependenciesResolved?: boolean; publisher?: { keyId?: string; revoked?: boolean } } | null }>();
     const instance = value.instance, bundle = value.manifest?.bundle;
@@ -78,7 +79,7 @@ export function registerExtensionGadgetRoutes(app: Hono<{ Bindings: Env }>): voi
     const release = () => extensionRuntimeWork(c.env, { action: "release", tenantId, spaceId, projectId, installationId, workId, workKind: "gadget" });
     if (resourceGrant) {
       const requirementId = String(resourceGrant.requirement_id), resourceOperationId = String(resourceGrant.operation_id), resourceGadgetId = String(resourceGrant.gadget_id);
-      const claim = await stub.fetch(await signInternalRequest(new Request("http://space-do/extension-resource-operation", { method: "POST",
+      const claim = await traced(stub).fetch(await signInternalRequest(new Request("http://space-do/extension-resource-operation", { method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
           "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
         body: JSON.stringify({ tenantId, spaceId, projectId, instanceId: installationId, requirementId,
@@ -98,13 +99,13 @@ export function registerExtensionGadgetRoutes(app: Hono<{ Bindings: Env }>): voi
     }
     const releaseAll = async () => {
       await release();
-      if (resourceLeaseId) await stub.fetch(await signInternalRequest(new Request("http://space-do/extension-resource-operation/release", { method: "POST",
+      if (resourceLeaseId) await traced(stub).fetch(await signInternalRequest(new Request("http://space-do/extension-resource-operation/release", { method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
           "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
         body: JSON.stringify({ tenantId, spaceId, projectId, instanceId: installationId, leaseId: resourceLeaseId }) }), c.env.PLATFORM_SECRET)).catch(() => undefined);
     };
     try {
-      const response = await c.env.MICRO_APP_DO.get(actor).fetch(await upgradeInternalRequest(new Request("http://micro-app/mcp", {
+      const response = await traced(c.env.MICRO_APP_DO.get(actor)).fetch(await upgradeInternalRequest(new Request("http://micro-app/mcp", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-user-id": `workflow:${workflowId}` },
         body: JSON.stringify({ jsonrpc: "2.0", id: crypto.randomUUID(), method: "tools/call", params: { name: `app_${appId}_${operation}`, arguments: args } }),
       }), c.env.PLATFORM_SECRET));

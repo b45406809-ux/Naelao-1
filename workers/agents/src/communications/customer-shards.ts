@@ -3,6 +3,7 @@
 // customer chats begun before the split). This stands in front of the bot's object: a customer's message goes to
 // their part, lists are asked of every part and joined, and an action on one chat goes to the part that has it.
 import { getAdapter } from "../launchpad/channels.js";
+import { traced } from "@naelao/tracing";
 
 export const MAX_CUSTOMER_SHARDS = 16;
 
@@ -40,7 +41,7 @@ async function customerSender(channel: string, request: Request): Promise<string
 }
 
 async function every(parts: ShardStub[], request: Request): Promise<Response | Row[]> {
-  const responses = await Promise.all(parts.map((part) => part.fetch(request.clone() as Request)));
+  const responses = await Promise.all(parts.map((part) => traced(part).fetch(request.clone() as Request)));
   const failed = responses.find((response) => !response.ok);
   return failed ?? Promise.all(responses.map((response) => response.json() as Promise<Row>));
 }
@@ -72,7 +73,7 @@ export async function customerChatFetch(request: Request, bot: ShardStub, shards
   const inbound = method === "POST" ? INBOUND.exec(path) : null;
   if (inbound) {
     const sender = await customerSender(inbound[1]!, request);
-    return (sender ? shardOf(sender) : bot).fetch(request);
+    return traced(sender ? shardOf(sender) : bot).fetch(request);
   }
   if (method === "GET" && path === "/channels/website/messages") {
     const bodies = await every([shardOf(url.searchParams.get("visitor") ?? ""), bot], request);
@@ -94,19 +95,19 @@ export async function customerChatFetch(request: Request, bot: ShardStub, shards
     const events = newest.slice(0, limit), last = events.length === limit ? events[events.length - 1] : undefined;
     return Response.json({ events, next_before: last ? Number(last["created_at"]) : null, next_before_id: last ? String(last["event_id"]) : null });
   }
-  if (method === "GET" && path === "/channels/extensions/inbox/sla") return bot.fetch(request); // PUT reaches every part.
+  if (method === "GET" && path === "/channels/extensions/inbox/sla") return traced(bot).fetch(request); // PUT reaches every part.
   if (FIND.test(path)) {
     for (const part of shards) {
-      const response = await part.fetch(request.clone() as Request);
+      const response = await traced(part).fetch(request.clone() as Request);
       if (response.status !== 404) return response;
       await response.body?.cancel();
     }
-    return bot.fetch(request);
+    return traced(bot).fetch(request);
   }
   if (EVERY.test(path)) {
     const bodies = await every(all, request);
     if (bodies instanceof Response) return bodies;
     return Response.json(path === "/channels/extensions/inbox/sla" ? bodies[0] : combine(bodies));
   }
-  return bot.fetch(request);
+  return traced(bot).fetch(request);
 }

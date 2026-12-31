@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { admitBrowserSession, browserSessionsPerSpace, emptyAdmissionState, releaseBrowserSession, type AdmissionState } from "./browser-admission.js";
+import { traceClass } from "../../../packages/tracing/src/index.js";
 
 /** One instance per Space (`idFromName("admission:" + tenant + ":" + space)`); see browser-admission.ts. */
 export class BrowserAdmissionDO extends DurableObject<{ BROWSER_SESSIONS_PER_SPACE?: string }> {
@@ -26,3 +27,4 @@ export class BrowserAdmissionDO extends DurableObject<{ BROWSER_SESSIONS_PER_SPA
     });
   }
 }
+traceClass(BrowserAdmissionDO);

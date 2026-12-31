@@ -2,6 +2,8 @@
 import { Hono } from "hono";
 import { errorResponse, parseBoundedInteger, requestId } from "@naelao/http";
 import { incidents } from "./incidents";
+import { recordAudit } from "../../../packages/security/src/audit.js";
+import { traceHandlers, entryTrace, runWithTrace } from "../../../packages/tracing/src/index.js";
 
 interface Env {
   ENVIRONMENT: string;
@@ -23,7 +25,7 @@ export async function queue(
   batch: MessageBatch<DlqMessage>,
   env: Env
 ): Promise<void> {
-  for (const message of batch.messages) {
+  for (const message of batch.messages) await runWithTrace(entryTrace(message.body), async () => {
     const body = message.body;
     const messageType = body.type ?? body.message_type ?? "unknown";
     const now = new Date().toISOString();
@@ -53,7 +55,7 @@ export async function queue(
       console.error("[admin/dlq] Failed to write platform_failure record:", err);
       message.retry();
     }
-  }
+  });
 }
 
 function validateEnv(env: Env): void {
@@ -70,6 +72,16 @@ function requireAdmin(c: { req: { header: (h: string) => string | undefined }; e
 }
 
 const app = new Hono<{ Bindings: Env }>();
+
+/** D19.8.8: admin oversight actions. The admin secret is shared, so the user id header is the only actor. */
+async function recordAdminAuditEvent(
+  c: { req: { header: (h: string) => string | undefined }; env: Env },
+  tenantId: string, resourceType: string, resourceId: string, action: string, metadata: Record<string, unknown> = {},
+): Promise<void> {
+  await recordAudit(c.env.PLATFORM_DB, { tenantId, eventType: `admin.${resourceType}`,
+    actorId: c.req.header("x-naelao-user-id") || "platform_admin", actorRole: "platform_admin",
+    resourceType, resourceId, action, metadata });
+}
 app.use("*", requestId);
 app.use("*", async (c, next) => { validateEnv(c.env); await next(); });
 
@@ -142,6 +154,8 @@ app.patch("/admin/tenants/:tenantId", async (c) => {
     ).bind(body.status, body.status, now, tenantId).run();
   }
 
+  await recordAdminAuditEvent(c, tenantId, "tenant", tenantId, "update",
+    { plan_tier: body.plan_tier ?? null, status: body.status ?? null });
   return c.json({ id: tenantId, updated_at: now });
 });
 
@@ -200,6 +214,8 @@ app.post("/admin/feature-flags", async (c) => {
     now,
   ).run();
 
+  await recordAdminAuditEvent(c, "platform", "feature_flag", body.name, "set",
+    { enabled: body.enabled ?? false, rollout_pct: body.rollout_pct ?? 0, override_count: Object.keys(body.overrides ?? {}).length });
   return c.json({
     name: body.name,
     enabled: body.enabled ?? false,
@@ -274,6 +290,7 @@ app.patch("/admin/failures/:id/reviewed", async (c) => {
   ).bind(c.req.param("id")).run();
 
   if (result.meta.changes === 0) return c.json({ error_code: "not_found", message: "Failure not found" }, 404);
+  await recordAdminAuditEvent(c, "platform", "platform_failure", c.req.param("id"), "reviewed");
   return c.json({ reviewed: true });
 });
 
@@ -347,7 +364,7 @@ app.post("/admin/products/:spaceId/suspend", async (c) => {
   const spaceId = c.req.param("spaceId");
   const { reason } = await c.req.json<{ reason: string }>();
   if (!reason?.trim()) return c.json({ error_code: "bad_request", message: "reason is required for audit trail" }, 400);
-  const product = await c.env.PLATFORM_DB.prepare("SELECT id, status, suspension_reason FROM products WHERE id = ?").bind(spaceId).first<{ id: string; status: string; suspension_reason: string | null }>();
+  const product = await c.env.PLATFORM_DB.prepare("SELECT id, tenant_id, status, suspension_reason FROM products WHERE id = ?").bind(spaceId).first<{ id: string; tenant_id: string; status: string; suspension_reason: string | null }>();
   if (!product) return c.json({ error_code: "not_found", message: "Product not found" }, 404);
   if (product.status === "suspended") {
     if (product.suspension_reason !== "admin_product") {
@@ -363,15 +380,16 @@ app.post("/admin/products/:spaceId/suspend", async (c) => {
     "INSERT INTO platform_failures (id, message_type, payload_json, failure_reason, failed_at, retry_count, reviewed) VALUES (?, ?, ?, ?, datetime('now'), 0, 0)"
   ).bind(crypto.randomUUID(), "admin_product_suspend", JSON.stringify({ space_id: spaceId }), `Admin suspend: ${reason}`).run().catch(() => {});
   console.warn(`[admin] PRODUCT SUSPENDED space=${spaceId} reason=${reason}`);
+  await recordAdminAuditEvent(c, product.tenant_id, "space", spaceId, "suspend");
   return c.json({ ok: true, suspended: true });
 });
 
 app.post("/admin/products/:spaceId/restore", async (c) => {
   const spaceId = c.req.param("spaceId");
   const space = await c.env.PLATFORM_DB.prepare(
-    `SELECT p.id, p.status, p.suspension_reason, o.status AS org_status
+    `SELECT p.id, p.tenant_id, p.status, p.suspension_reason, o.status AS org_status
      FROM products p JOIN orgs o ON o.id = p.tenant_id WHERE p.id = ?`
-  ).bind(spaceId).first<{ id: string; status: string; suspension_reason: string | null; org_status: string }>();
+  ).bind(spaceId).first<{ id: string; tenant_id: string; status: string; suspension_reason: string | null; org_status: string }>();
   if (!space) return c.json({ error_code: "not_found", message: "Space not found" }, 404);
   if (space.org_status !== "active") {
     return c.json({ error_code: "tenant_suspended", message: "A space cannot be restored while its tenant is suspended" }, 409);
@@ -394,11 +412,12 @@ app.post("/admin/products/:spaceId/restore", async (c) => {
     "INSERT INTO platform_failures (id, message_type, payload_json, failure_reason, failed_at, retry_count, reviewed) VALUES (?, ?, ?, ?, datetime('now'), 0, 0)"
   ).bind(crypto.randomUUID(), "admin_product_restore", JSON.stringify({ space_id: spaceId }), "Admin restore").run().catch(() => {});
   console.warn(`[admin] PRODUCT RESTORED space=${spaceId}`);
+  await recordAdminAuditEvent(c, space.tenant_id, "space", spaceId, "restore");
   return c.json({ ok: true, restored: true });
 });
 
 app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));
-export default {
+export default traceHandlers({
   fetch: app.fetch,
   queue: queue as ExportedHandlerQueueHandler<Env>,
-} satisfies ExportedHandler<Env>;
+}) satisfies ExportedHandler<Env>;

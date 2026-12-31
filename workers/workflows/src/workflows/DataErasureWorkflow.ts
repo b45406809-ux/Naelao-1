@@ -40,6 +40,7 @@ import {
   eraseTenantExportKeys,
   validateBlueprintExportKey,
 } from "./erasure-cleanup.js";
+import { traced, traceClass, tracedQueue } from "../../../../packages/tracing/src/index.js";
 
 export interface ErasureParams {
   orgId: string;
@@ -241,7 +242,7 @@ export class DataErasureWorkflow extends WorkflowEntrypoint<Env, ErasureParams> 
 
         // Remove every tenant-owned searchable/session record, including parent summaries
         // that are not covered by the session table's cascade.
-        const productUserErasure = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
+        const productUserErasure = await traced(this.env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
           `https://spaces.internal/internal/tenant/${encodeURIComponent(params.orgId)}/spaces/${encodeURIComponent(spaceId)}/product-users/erase`,
           { method: "DELETE", headers: {
             "x-naelao-tenant-id": params.orgId,
@@ -249,7 +250,7 @@ export class DataErasureWorkflow extends WorkflowEntrypoint<Env, ErasureParams> 
           } },
         ), this.env.PLATFORM_SECRET));
         if (!productUserErasure.ok) throw new Error(`Product-user erasure failed with status ${productUserErasure.status}`);
-        const businessServiceErasure = await this.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
+        const businessServiceErasure = await traced(this.env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
           `https://spaces.internal/internal/tenant/${encodeURIComponent(params.orgId)}/spaces/${encodeURIComponent(spaceId)}/domains/erase`,
           { method: "DELETE", headers: {
             "x-naelao-tenant-id": params.orgId,
@@ -348,12 +349,12 @@ export class DataErasureWorkflow extends WorkflowEntrypoint<Env, ErasureParams> 
         requestedBy: params.requestedBy,
         timestamp: completedAt,
       };
-      await this.env.EVENTS_QUEUE.send(erasedEvent);
+      await tracedQueue(this.env.EVENTS_QUEUE).send(erasedEvent);
 
       // G-AZ34: Analytics Engine is append-only — cannot delete rows.
       // Emit an analytics.user_erased correction record so the analytics worker
       // can write a null_user_id anonymization marker into Analytics Engine.
-      await this.env.ANALYTICS_QUEUE.send({
+      await tracedQueue(this.env.ANALYTICS_QUEUE).send({
         eventType: "user_erased",
         tenantId: params.orgId,
         metadata: { erasedAt: completedAt, reason: params.reason.slice(0, 500) },
@@ -364,3 +365,4 @@ export class DataErasureWorkflow extends WorkflowEntrypoint<Env, ErasureParams> 
     });
   }
 }
+traceClass(DataErasureWorkflow);

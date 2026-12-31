@@ -1,3 +1,4 @@
+import { traced } from "@naelao/tracing";
 export type SpaceMemberInvitationEmailPayload = { token: string; recipient: string; invite_url: string; product_name: string; role: string };
 type Payload = SpaceMemberInvitationEmailPayload;
 type Db = Pick<D1Database, "prepare">;
@@ -102,7 +103,7 @@ async function dispatchOne(db: Db, env: SpaceMemberInvitationEmailEnv, operation
     if (!env.NOTIFICATIONS_WORKER) throw new Error(errorCode);
     const payload = await decryptSpaceMemberInvitationEmailPayload(env.PLATFORM_SECRET, row.encrypted_payload);
     if (await sha256Hex(payload.recipient.trim().toLowerCase()) !== row.recipient_hash) throw new Error("recipient_integrity_failed");
-    const response = await env.NOTIFICATIONS_WORKER.fetch(new Request("http://notifications-worker/internal/notify", {
+    const response = await traced(env.NOTIFICATIONS_WORKER).fetch(new Request("http://notifications-worker/internal/notify", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": row.tenant_id },
       body: JSON.stringify({

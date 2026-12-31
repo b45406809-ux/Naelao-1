@@ -1,4 +1,5 @@
 /** Typed service-binding adapter for the Artifact worker's Git-for-agents API. */
+import { traceHeaders } from "./trace-headers.js";
 const MAX_ARTIFACT_RESPONSE_BYTES = 16 * 1024 * 1024;
 const MAX_ARTIFACT_ERROR_BYTES = 8 * 1024;
 const MAX_ARTIFACT_REQUEST_BYTES = 2 * 1024 * 1024;
@@ -137,6 +138,7 @@ export class ArtifactRepositoryClient {
       throw new Error("repository_request_body_invalid");
     }
     if (init.body) headers.set("content-type", "application/json");
+    for (const [name, value] of Object.entries(traceHeaders())) headers.set(name, value);
     const response = await this.binding.fetch(new Request(`${this.base}/${operation}${query ? `?${query}` : ""}`, { ...init, headers }));
     if (!response.ok) {
       let detail = "";

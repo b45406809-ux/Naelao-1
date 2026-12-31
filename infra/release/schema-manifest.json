@@ -1487,6 +1487,10 @@
     {
       "filename": "0371_assistant_email_send_ledger.sql",
       "sha256": "da8f7f789a859ffa626531876c997703c581fab5aeccc1119518bd4753557f20"
+      },
+      {
+      "filename": "0372_provisioner_cleanup_outbox.sql",
+      "sha256": "a50e650f4bc56b0f650b8ec8226ae084eb5055262075615ecf39d56d851436c7"
     },
     {
       "filename": "0373_bot_models.sql",

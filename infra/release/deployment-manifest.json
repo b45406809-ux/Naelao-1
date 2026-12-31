@@ -140,7 +140,7 @@
         "postWorker": "Before dependent frontend publication, retry HTTPS health probes for the router, all eleven router-bound services via /health/dependencies, and the separately routed AgentPort /health endpoint; validate the release environment identity and response shape."
       },
       "healthProbes": {
-        "apiBaseUrl": "https://api.staging.naelao.com",
+        "apiBaseUrl": "https://naelao-router-staging.crzzphillip.workers.dev",
         "agentPortBaseUrl": "https://agentport-staging.naelao.com",
         "routerPaths": [
           "/health",

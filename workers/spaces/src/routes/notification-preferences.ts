@@ -12,7 +12,7 @@ import {
   type NotificationPreferences,
   type NotificationPreferencesRow,
 } from "@naelao/types";
-import { traceparentFor, withTrace } from "@naelao/tracing";
+import { traced } from "@naelao/tracing";
 import type { Context, Hono } from "hono";
 import { requireSpaceMembership } from "../space-auth.js";
 
@@ -137,7 +137,7 @@ export function registerNotificationKindRoutes<T extends NotificationPreferenceR
       const owner = encodeURIComponent(scope === "user" ? userId : spaceId);
       const url = `http://notifications-worker/internal/preferences/${scope}/${owner}${kind ? `/${encodeURIComponent(kind)}` : ""}`;
       try {
-        const res = await withTrace(c.env.NOTIFICATIONS_WORKER, traceparentFor(c.req.raw.headers)).fetch(await signInternalRequest(new Request(url, {
+        const res = await traced(c.env.NOTIFICATIONS_WORKER).fetch(await signInternalRequest(new Request(url, {
           method, headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId }, ...(body === undefined ? {} : { body }),
         }), c.env.PLATFORM_SECRET));
         return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });

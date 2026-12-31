@@ -14,6 +14,7 @@ import { mintInternalToken, requireInternalHmac, signInternalRequest } from "@na
 import { getDOName } from "@naelao/crypto";
 import type { Env } from "./index.js";
 import { resolveEndUserSpaceRole } from "./space-auth.js";
+import { traced } from "@naelao/tracing";
 
 export const CHAT_RETENTION_DAYS = [30, 90, 365] as const;
 export type ChatRetentionDays = (typeof CHAT_RETENTION_DAYS)[number];
@@ -115,7 +116,7 @@ export async function sweepChatRetention(env: SweepEnv, now = new Date()): Promi
       .bind(nowIso, row.space_id, row.tenant_id).run();
     try {
       const stub = env.SPACE_DO.get(env.SPACE_DO.idFromName(await getDOName("space", row.space_id, row.tenant_id, env.PLATFORM_SECRET)));
-      const response = await stub.fetch(await signInternalRequest(new Request("http://space/internal/chat-retention-sweep", {
+      const response = await traced(stub).fetch(await signInternalRequest(new Request("http://space/internal/chat-retention-sweep", {
         method: "POST",
         headers: {
           "content-type": "application/json",

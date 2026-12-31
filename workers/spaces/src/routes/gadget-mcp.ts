@@ -4,6 +4,7 @@ import { gadgetActorId } from "../do/MicroAppDO.js";
 import { resolveEndUserSpaceRole } from "../space-auth.js";
 import { getDOName } from "@naelao/crypto";
 import { mintInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, requireInternalHmac, resignForwardedRequest, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
+import { traced } from "@naelao/tracing";
 
 const MAX_GADGET_REQUEST_BYTES = 1024 * 1024;
 const MAX_CANVAS_GADGET_RESPONSE_BYTES = 512 * 1024;
@@ -16,7 +17,7 @@ export async function sharedExtensionRuntimeError(env: Env, tenantId: string, sp
   try {
     const actor = env.SPACE_DO.idFromName(await getDOName("space", spaceId, tenantId, env.PLATFORM_SECRET));
     const query = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, app_id: appId });
-    const response = await env.SPACE_DO.get(actor).fetch(new Request(`http://space-do/space-shared-extension-runtime?${query}`));
+    const response = await traced(env.SPACE_DO.get(actor)).fetch(new Request(`http://space-do/space-shared-extension-runtime?${query}`));
     if (!response.ok) return { error: "space_extension_runtime_unavailable", managed: true };
     const runtime = await readBoundedResponseJson<{ managed?: unknown; active?: unknown; releaseValid?: unknown; dependenciesResolved?: unknown;
       publisherId?: unknown; publisherKeyId?: unknown; installationId?: unknown; extensionId?: unknown; releaseVersion?: unknown;
@@ -49,7 +50,7 @@ export async function extensionRuntimeWork(env: Env, input: { action: "acquire" 
   if (!env.SPACE_DO) return { errorCode: "extension_runtime_work_unavailable" };
   try {
     const id = env.SPACE_DO.idFromName(await getDOName("space", input.spaceId, input.tenantId, env.PLATFORM_SECRET));
-    const response = await env.SPACE_DO.get(id).fetch(await signInternalRequest(new Request("http://space-do/extension-runtime-work", {
+    const response = await traced(env.SPACE_DO.get(id)).fetch(await signInternalRequest(new Request("http://space-do/extension-runtime-work", {
       method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId) },
       body: JSON.stringify({ ...input, instanceId: input.installationId }),
     }), env.PLATFORM_SECRET));
@@ -174,7 +175,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     const release = () => workId && runtime.installationId
       ? extensionRuntimeWork(c.env, { action: "release", tenantId, spaceId, projectId: null,
         installationId: runtime.installationId, workId, workKind: "gadget" }) : Promise.resolve();
-    try { return await releaseRuntimeWorkAfterResponse(await c.env.MICRO_APP_DO.get(id).fetch(await resignForwardedRequest(request, c.env.PLATFORM_SECRET)), release); }
+    try { return await releaseRuntimeWorkAfterResponse(await traced(c.env.MICRO_APP_DO.get(id)).fetch(await resignForwardedRequest(request, c.env.PLATFORM_SECRET)), release); }
     catch (error) { await release(); throw error; }
   };
   const forwardSettings = async (c: Context<{ Bindings: Env }>) => {
@@ -206,7 +207,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
       headers: c.req.raw.headers,
       ...(body ? { body } : {}),
     });
-    return c.env.SPACE_DO.get(id).fetch(await resignForwardedRequest(request, c.env.PLATFORM_SECRET));
+    return traced(c.env.SPACE_DO.get(id)).fetch(await resignForwardedRequest(request, c.env.PLATFORM_SECRET));
   };
   const forwardAssistantVoice = async (c: Context<{ Bindings: Env }>) => {
     const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
@@ -232,7 +233,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     }
     const id = c.env.SPACE_DO.idFromName(await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET));
     const query = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, app_id: appId });
-    return c.env.SPACE_DO.get(id).fetch(await resignForwardedRequest(new Request(`http://space-do/extension-assistant-voice?${query}`, {
+    return traced(c.env.SPACE_DO.get(id)).fetch(await resignForwardedRequest(new Request(`http://space-do/extension-assistant-voice?${query}`, {
       method: c.req.method, headers: c.req.raw.headers, ...(body ? { body } : {}),
     }), c.env.PLATFORM_SECRET));
   };
@@ -267,7 +268,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     if (!c.env.SPACE_DO || !c.env.AGENTS_WORKER) return c.json({ error_code: "phone_dashboard_unavailable" }, 503);
 
     try {
-      const phoneStatus = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(
+      const phoneStatus = await traced(c.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request(
         `http://agents/spaces/${encodeURIComponent(spaceId)}/assistant-communications?action=phone-status`,
         { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-role": role,
           "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }
@@ -326,7 +327,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
         const call = recentTwilioCalls.find(item => item.call_sid === requestedCallSid
           && item.installation_id === runtime.installationId && item.binding_id && item.handler_sha256);
         if (!call || call.call_sid === null || typeof call.handler_sha256 !== "string") return c.json({ error_code: "phone_call_not_found" }, 404);
-        const costResponse = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(
+        const costResponse = await traced(c.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request(
           `http://agents/spaces/${encodeURIComponent(spaceId)}/assistant-communications?action=phone-twilio-cost`,
           { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
               "x-naelao-user-id": userId, "x-naelao-role": role,
@@ -392,7 +393,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     try {
       const actor = c.env.SPACE_DO.idFromName(await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET));
       const query = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, app_id: appId });
-      const runtimeResponse = await c.env.SPACE_DO.get(actor).fetch(await upgradeInternalRequest(new Request(`http://space-do/space-shared-extension-runtime?${query}`), c.env.PLATFORM_SECRET));
+      const runtimeResponse = await traced(c.env.SPACE_DO.get(actor)).fetch(await upgradeInternalRequest(new Request(`http://space-do/space-shared-extension-runtime?${query}`), c.env.PLATFORM_SECRET));
       if (!runtimeResponse.ok) return c.json({ error_code: "phone_simulation_unavailable" }, 503);
       const runtime = await readBoundedResponseJson<{ managed?: unknown; active?: unknown; releaseValid?: unknown;
         installationId?: unknown; phoneChannel?: unknown; phoneDashboardAllowed?: unknown; phoneSimulationAllowed?: unknown }>(runtimeResponse, 16 * 1024);
@@ -401,7 +402,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
         || typeof runtime.installationId !== "string") return c.json({ error_code: "phone_simulation_not_declared" }, 404);
       const headers = { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-role": role,
         "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) };
-      const phoneStatus = await c.env.AGENTS_WORKER.fetch(await upgradeInternalRequest(new Request(
+      const phoneStatus = await traced(c.env.AGENTS_WORKER).fetch(await upgradeInternalRequest(new Request(
         `http://agents/spaces/${encodeURIComponent(spaceId)}/assistant-communications?action=phone-status`, { headers }), c.env.PLATFORM_SECRET));
       if (!phoneStatus.ok) return c.json({ error_code: phoneStatus.status === 403 ? "phone_simulation_forbidden" : "phone_simulation_data_unavailable" }, phoneStatus.status === 403 ? 403 : 503);
       const status = await readBoundedResponseJson<{ extension_lines?: Array<{ id?: unknown; provider?: unknown; installation_id?: unknown; status?: unknown; handler_status?: unknown; speech_input_allowed?: unknown }> }>(phoneStatus, 512 * 1024);
@@ -415,7 +416,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
       const selectedLine = selectedLines[0]!;
       if (body.event_type === "call.speech" && selectedLine.provider !== "twilio") return c.json({ error_code: "phone_simulation_speech_unsupported_for_provider" }, 409);
       if (body.event_type === "call.speech" && selectedLine.speech_input_allowed !== true) return c.json({ error_code: "phone_simulation_speech_disabled" }, 409);
-      const simulation = await c.env.AGENTS_WORKER.fetch(await upgradeInternalRequest(new Request(
+      const simulation = await traced(c.env.AGENTS_WORKER).fetch(await upgradeInternalRequest(new Request(
         `http://agents/spaces/${encodeURIComponent(spaceId)}/assistant-communications?action=phone-handler-test`,
         { method: "POST", headers: { ...headers, "content-type": "application/json" },
           body: JSON.stringify({ action: "phone-handler-test", binding_id: selectedLine.id, event_type: body.event_type,
@@ -461,7 +462,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     }
     const id = c.env.SPACE_DO.idFromName(await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET));
     const query = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, app_id: appId, blueprint_id: blueprintId, project_id: projectId });
-    return c.env.SPACE_DO.get(id).fetch(await resignForwardedRequest(new Request(`http://space-do/extension-template-setup?${query}`, {
+    return traced(c.env.SPACE_DO.get(id)).fetch(await resignForwardedRequest(new Request(`http://space-do/extension-template-setup?${query}`, {
       method: c.req.method, headers: c.req.raw.headers, ...(body ? { body } : {}),
     }), c.env.PLATFORM_SECRET));
   };
@@ -516,7 +517,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     if (!owned) return c.json({ error_code: "not_found" }, 404);
     const id = c.env.SPACE_DO.idFromName(await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET));
     const viewer = ["owner", "admin"].includes(role) ? "space_manager=1" : `viewer_id=${encodeURIComponent(userId)}`;
-    const project = await c.env.SPACE_DO.get(id).fetch(new Request(`http://space-do/projects/${encodeURIComponent(projectId)}?${viewer}`));
+    const project = await traced(c.env.SPACE_DO.get(id)).fetch(new Request(`http://space-do/projects/${encodeURIComponent(projectId)}?${viewer}`));
     if (!project.ok) return c.json({ error_code: project.status === 404 ? "not_found" : "forbidden" }, project.status === 404 ? 404 : 403);
     return null;
   };
@@ -528,7 +529,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     const { spaceId = "", projectId = "", appId = "" } = c.req.param();
     if (!appId || !/^[a-z][a-z0-9_-]{1,63}$/.test(appId)) return c.json({ error_code: "bad_request" }, 400);
     const spaceDoId = c.env.SPACE_DO.idFromName(await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET));
-    const runtime = await c.env.SPACE_DO.get(spaceDoId).fetch(await upgradeInternalRequest(new Request(`http://space-do/project-extension-runtime?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, project_id: projectId, app_id: appId })}`), c.env.PLATFORM_SECRET));
+    const runtime = await traced(c.env.SPACE_DO.get(spaceDoId)).fetch(await upgradeInternalRequest(new Request(`http://space-do/project-extension-runtime?${new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, project_id: projectId, app_id: appId })}`), c.env.PLATFORM_SECRET));
     if (!runtime.ok) return c.json({ error_code: "extension_runtime_status_unavailable" }, 503);
     const runtimeState = await runtime.json<{ managed?: boolean; active?: boolean; releaseValid?: boolean; publisherKeyId?: string; installationId?: string; releaseVersion?: string }>()
       .catch((): { managed?: boolean; active?: boolean; releaseValid?: boolean; publisherKeyId?: string; installationId?: string; releaseVersion?: string } => ({}));
@@ -570,7 +571,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     const release = () => workId && runtimeState.installationId
       ? extensionRuntimeWork(c.env, { action: "release", tenantId, spaceId, projectId,
         installationId: runtimeState.installationId, workId, workKind: "gadget" }) : Promise.resolve();
-    try { return await releaseRuntimeWorkAfterResponse(await c.env.MICRO_APP_DO.get(id).fetch(await resignForwardedRequest(request, c.env.PLATFORM_SECRET)), release); }
+    try { return await releaseRuntimeWorkAfterResponse(await traced(c.env.MICRO_APP_DO.get(id)).fetch(await resignForwardedRequest(request, c.env.PLATFORM_SECRET)), release); }
     catch (error) { await release(); throw error; }
   };
   app.post("/spaces/:spaceId/projects/:projectId/apps/:appId/initialize", async c => {
@@ -632,7 +633,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     const spaceDo = c.env.SPACE_DO.get(spaceDoId);
     const installationUrl = new URL("http://space-do/workflow-installation");
     installationUrl.search = new URLSearchParams({ instance_id: installationId, tenant_id: tenantId, space_id: spaceId }).toString();
-    const installedResponse = await spaceDo.fetch(await signInternalRequest(new Request(installationUrl, { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }), c.env.PLATFORM_SECRET));
+    const installedResponse = await traced(spaceDo).fetch(await signInternalRequest(new Request(installationUrl, { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }), c.env.PLATFORM_SECRET));
     if (!installedResponse.ok) return c.json({ error_code: "extension_installation_unavailable" }, installedResponse.status === 404 ? 404 : 503);
     const installed = await installedResponse.json<{
       instance?: { instance_id?: string; tenant_id?: string; space_id?: string; project_id?: string | null; instance_key?: string | null; scope?: string; status?: string };
@@ -652,7 +653,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     if (!/^[a-z][a-z0-9_-]{1,63}$/.test(appId)) return c.json({ error_code: "extension_gadget_identity_invalid" }, 400);
     const runtimeUrl = new URL("http://space-do/project-extension-runtime");
     runtimeUrl.search = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, project_id: projectId, app_id: appId }).toString();
-    const runtimeResponse = await spaceDo.fetch(new Request(runtimeUrl));
+    const runtimeResponse = await traced(spaceDo).fetch(new Request(runtimeUrl));
     if (!runtimeResponse.ok) return c.json({ error_code: "extension_runtime_status_unavailable" }, 503);
     const runtime = await runtimeResponse.json<{ active?: boolean; releaseValid?: boolean; dependenciesResolved?: boolean; publisherKeyId?: string }>();
     if (!runtime.releaseValid) return c.json({ error_code: "project_extension_release_invalid" }, 503);
@@ -676,7 +677,7 @@ export function registerGadgetMcpRoutes(app: Hono<{ Bindings: Env }>): void {
     }
     const actor = gadgetActorId(c.env.MICRO_APP_DO, { scope: "PROJECT_BOUND", spaceId, projectId, appId });
     try {
-      const response = await c.env.MICRO_APP_DO.get(actor).fetch(await upgradeInternalRequest(new Request("http://micro-app/mcp", {
+      const response = await traced(c.env.MICRO_APP_DO.get(actor)).fetch(await upgradeInternalRequest(new Request("http://micro-app/mcp", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-user-id": c.req.header("x-naelao-user-id") ?? "canvas" },
         body: JSON.stringify({ jsonrpc: "2.0", id: crypto.randomUUID(), method: "tools/call", params: { name: `app_${appId}_${operation}`, arguments: args } }),
       }), c.env.PLATFORM_SECRET));

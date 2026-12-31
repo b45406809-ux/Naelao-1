@@ -1,4 +1,5 @@
 import type { Env } from "./env.js";
+import { traceHandlers } from "../../../packages/tracing/src/index.js";
 
 export { SpaceProvisioningWorkflow } from "./workflows/SpaceProvisioningWorkflow.js";
 export { DataErasureWorkflow } from "./workflows/DataErasureWorkflow.js";
@@ -11,7 +12,7 @@ export { queue } from "./queue-consumer.js";
 // this provisioning worker. Shared contracts are re-exported without creating a second host.
 export { validateDurableWorkflowIdentity, validateWorkflowPointer, serializeWorkflowCheckpoint, isTerminalWorkflow } from "@naelao/agent-sdk";
 
-export default {
+export default traceHandlers({
   queue: (await import("./queue-consumer.js")).queue as ExportedHandlerQueueHandler<Env>,
   scheduled: async (controller: ScheduledController, env: Env, ctx: ExecutionContext) => {
     // G-BE03: Trigger QueueHealthWorkflow on cron schedule (every 30min)
@@ -23,4 +24,4 @@ export default {
       );
     }
   },
-} satisfies ExportedHandler<Env>;
+}) satisfies ExportedHandler<Env>;

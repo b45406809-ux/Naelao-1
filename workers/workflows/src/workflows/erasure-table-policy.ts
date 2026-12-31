@@ -77,6 +77,7 @@ export const ERASURE_TABLE_POLICY: Readonly<Record<string, ErasureTablePolicy>> 
   modal_sandbox_operations: "provider_fence",
   project_main_private_state_backups: "provider_fence",
   project_main_runtime_registry: "provider_fence",
+  provisioner_cleanup_outbox: "provider_fence",
   sandbox_agentport_operations: "provider_fence",
   sandbox_agentport_shares: "provider_fence",
   sandbox_artifact_transfers: "provider_fence",

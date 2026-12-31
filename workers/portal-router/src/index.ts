@@ -2,6 +2,7 @@
 import { Hono, type Context } from "hono";
 import { errorResponse, requestId, readBoundedRequestText, RequestBodyTooLargeError, requireInternalHmac } from "@naelao/http";
 import { portalContentSecurityPolicy } from "./csp.js";
+import { traceHandlers } from "../../../packages/tracing/src/index.js";
 
 interface Env {
   ENVIRONMENT: string;
@@ -262,4 +263,4 @@ app.all("*", async (c) => {
 
 app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));
 
-export default { fetch: app.fetch } satisfies ExportedHandler<Env>;
+export default traceHandlers({ fetch: app.fetch }) satisfies ExportedHandler<Env>;

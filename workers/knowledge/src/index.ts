@@ -11,7 +11,7 @@ import { DEFAULT_EMBED_MODEL, chunkTextWithOffsets, chunkSourceCoordinates, chun
 import { htmlToMarkdown } from "./html-to-markdown.js";
 import { qaSeedKnowledgeDocuments, qaUnseedKnowledgeDocuments } from "./qa-seed-documents.js";
 import type { EmbedClient } from "@naelao/rag";
-import { buildRetrievalPredicate, checkSsrf, isRetrievalRecordAllowed, isSpaceNetworkEgressDenied, KNOWLEDGE_ROLE_MASK, type KnowledgeRole } from "@naelao/security";
+import { recordAudit, buildRetrievalPredicate, checkSsrf, isRetrievalRecordAllowed, isSpaceNetworkEgressDenied, KNOWLEDGE_ROLE_MASK, type KnowledgeRole } from "@naelao/security";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
 import { moderateInput } from "@naelao/llm-gateway";
 import { createParseV5Request } from "./parse-v5.js";
@@ -34,6 +34,7 @@ import { runScheduledWebsiteRefreshes } from "./website-refresh-scheduler.js";
 import { searchCloudflareWeb, webSearchSourceUrl, type CloudflareWebSearchConfig } from "./cloudflare-web-search.js";
 import { buildPrivacySafeRetrievalTelemetry, recordCitationMetric, recordKnowledgeFilePreviewParseMetric, recordProjectAccessMetric,
   recordPublishedCollectionSearchMetric, recordWebsitePreviewFailureMetric, recordWebsiteRefreshRecoveryMetric } from "./retrieval-telemetry.js";
+import { traceHandlers, tracedQueue } from "../../../packages/tracing/src/index.js";
 
 // ── Environment ───────────────────────────────────────────────────────────────
 
@@ -1331,6 +1332,9 @@ app.post("/spaces/:spaceId/kb/projects/:projectId/sources/website/:docId/schedul
       updated_by_user_id=?,updated_at=? WHERE document_id=? AND tenant_id=? AND space_id=? AND project_id=?`)
       .bind(access.userId, now.toISOString(), docId, tenantId, spaceId, projectId).run();
   }
+  await recordAudit(c.env.PLATFORM_DB, { tenantId, eventType: "kb_source_refresh_schedule", actorId: access.userId,
+    resourceType: "kb_document", resourceId: docId, action: body.enabled ? "enable" : "pause",
+    metadata: { space_id: spaceId, project_id: projectId, interval_hours: body.interval_hours } });
   const schedule = await c.env.PLATFORM_DB.prepare(`SELECT enabled,interval_hours,next_run_at,last_run_at,last_result,last_error_code
     FROM kb_source_refresh_schedules WHERE document_id=? AND tenant_id=? AND space_id=? AND project_id=?`)
     .bind(docId, tenantId, spaceId, projectId).first<Record<string, unknown>>();
@@ -2492,7 +2496,7 @@ app.post("/spaces/:spaceId/kb/documents", async (c) => {
           .bind(tenantId, spaceId, existing.project_id, idempotencyKeyHash, existing.id, existing.id, existing.id).run();
         if (!dispatching.meta.changes) throw new HttpError(410, "document_deletion_in_progress", "Document is no longer available for ingestion");
         queueSubmissionAttempted = true;
-        await c.env.EVENTS_QUEUE.send({ type: "kb.ingest", docId: existing.id, spaceId, tenantId,
+        await tracedQueue(c.env.EVENTS_QUEUE).send({ type: "kb.ingest", docId: existing.id, spaceId, tenantId,
           projectId: existing.project_id, r2Key, title: existing.title, contentType: existing.content_type,
           requiredRoleRank, allowedUserIds });
       } catch (error) {
@@ -2590,7 +2594,7 @@ app.post("/spaces/:spaceId/kb/documents", async (c) => {
         .bind(tenantId, spaceId, projectId ?? "", idempotencyKeyHash, docId, docId, docId).run();
       if (!dispatching.meta.changes) throw new HttpError(410, "document_deletion_in_progress", "Document deletion has started");
       queueSubmissionAttempted = true;
-      await c.env.EVENTS_QUEUE.send({
+      await tracedQueue(c.env.EVENTS_QUEUE).send({
         type: "kb.ingest", docId, spaceId, tenantId, projectId, r2Key,
         title: body.title.trim(), contentType, requiredRoleRank, allowedUserIds,
       });
@@ -4323,7 +4327,7 @@ app.notFound((c) =>
   c.json({ error_code: "not_found", message: "Route not found" }, 404)
 );
 
-export default {
+export default traceHandlers({
   fetch: app.fetch,
   scheduled(_controller: ScheduledController, env: KnowledgeEnv, ctx: ExecutionContext) {
     ctx.waitUntil(Promise.allSettled([
@@ -4334,4 +4338,4 @@ export default {
         await app.fetch(request, scheduleEnv as KnowledgeEnv, executionCtx), ctx),
     ]));
   },
-} satisfies ExportedHandler<KnowledgeEnv>;
+}) satisfies ExportedHandler<KnowledgeEnv>;

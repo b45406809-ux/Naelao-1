@@ -29,6 +29,7 @@ import { telnyxCallControlIdHash } from "./telnyx-voice-cost.js";
 import { getProviderApiCostObservation } from "./managed-service-cost-observations.js";
 import { extensionAudioMaxCost } from "./telnyx-extension-voice-runtime.js";
 import { approvedAssistantVoice } from "@naelao/agent-sdk";
+import { traced } from "@naelao/tracing";
 
 type ExtensionCallCostSummary = {
   status: "reported" | "unavailable" | "not_linked";
@@ -192,7 +193,7 @@ async function listPhoneHandlerCandidates(env: AgentsEnv, scope: CommunicationSc
     const query = new URLSearchParams(scope.projectId ? { project_id: scope.projectId } : {});
     const queryString = query.toString();
     const route = `http://spaces-worker/spaces/${encodeURIComponent(scope.spaceId)}/internal/channel-installations${queryString ? `?${queryString}` : ""}`;
-    const listed = await env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request(route, { headers }), env.PLATFORM_SECRET));
+    const listed = await traced(env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request(route, { headers }), env.PLATFORM_SECRET));
     if (!listed.ok) return [];
     const result = await readBoundedResponseJson<{ installations?: Array<{
       instance_id?: string; extension_id?: string; name?: string; status?: string; scope?: string;
@@ -203,7 +204,7 @@ async function listPhoneHandlerCandidates(env: AgentsEnv, scope: CommunicationSc
       && item.channels?.some(channel => channel.provider === "phone")).slice(0, 20);
     const output: PhoneHandlerCandidate[] = [];
     for (const candidate of candidates) {
-      const detailResponse = await env.SPACES_WORKER.fetch(await upgradeInternalRequest(new Request(
+      const detailResponse = await traced(env.SPACES_WORKER).fetch(await upgradeInternalRequest(new Request(
         `http://spaces-worker/spaces/${encodeURIComponent(scope.spaceId)}/workflow-installations/${encodeURIComponent(candidate.instance_id!)}`,
         { headers },
       ), env.PLATFORM_SECRET));
@@ -1232,7 +1233,7 @@ export async function handlePhoneAction(
     if (!credentials) throw new Error("invalid_twilio_credentials");
     // Verify credentials against a bounded harmless account resource before storing.
     await phoneProvider(credentials, "IncomingPhoneNumbers.json");
-    const r = await env.CREDENTIALS_WORKER.fetch(
+    const r = await traced(env.CREDENTIALS_WORKER).fetch(
       await signInternalRequest(new Request(
         `http://credentials/spaces/${encodeURIComponent(scope.spaceId)}/credentials`,
         {
@@ -1718,7 +1719,7 @@ export async function handlePhoneAction(
       .bind(binding.id, installation, digest)
       .run();
     try {
-      const r = await env.AGENTS_WORKER.fetch(
+      const r = await traced(env.AGENTS_WORKER).fetch(
         await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
           method: "POST",
           headers: {
@@ -1797,7 +1798,7 @@ export async function handlePhoneAction(
       || eventType === "call.digits" && body.input !== undefined
       || (eventType === "call.speech" || eventType === "transcript.final") && body.digits !== undefined)
       throw new Error("phone_simulation_input_invalid");
-    const r = await env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-test", {
+    const r = await traced(env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-test", {
       method: "POST",
       headers: {
         "content-type": "application/json",

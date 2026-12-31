@@ -8,6 +8,7 @@ import { AUDIT_VIEW_CATEGORIES, buildUnifiedAuditQuery, canViewUnifiedAudit, typ
 import { authorizePublicApiKey, canCreatePublicApiKey, generatePublicApiKey, normalizeScopes, type StoredPublicApiKey } from "./public-api-keys.js";
 import { isLiveSpaceOwner, PUBLIC_API_KEY_DEFAULT_DAILY_LIMIT, registerSpaceApiKeyRoutes } from "./public-api-key-space-routes.js";
 import { STAGING_SEED_HEADER, cleanupStagingBuilderPersonas, isValidRunId, seedStagingBuilderPersonas, stagingSeedAllowed } from "./staging-seed.js";
+import { traced, traceHandlers } from "../../../packages/tracing/src/index.js";
 
 export interface AuthEnv {
   ENVIRONMENT: string;
@@ -465,7 +466,7 @@ app.post("/register", async (c) => {
   // may later link an independently owned AgentPort organization through OAuth.
   if (c.env.AGENTPORT_WORKER) {
     try {
-      const response = await c.env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request("https://agentport.internal/internal/agentport/principals", {
+      const response = await traced(c.env.AGENTPORT_WORKER).fetch(await upgradeInternalRequest(new Request("https://agentport.internal/internal/agentport/principals", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -830,7 +831,7 @@ app.get("/audit", async (c) => {
 // ── Error handler ─────────────────────────────────────────────────────────────
 app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));
 
-export default {
+export default traceHandlers({
   fetch: app.fetch,
   async scheduled(_controller: ScheduledController, env: AuthEnv): Promise<void> {
     try {
@@ -841,4 +842,4 @@ export default {
       console.error("[builder-password-reset-outbox] dispatch pass failed");
     }
   },
-} satisfies ExportedHandler<AuthEnv>;
+}) satisfies ExportedHandler<AuthEnv>;

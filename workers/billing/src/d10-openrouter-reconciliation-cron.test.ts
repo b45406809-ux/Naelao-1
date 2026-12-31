@@ -14,7 +14,7 @@ const DAILY = Date.parse("2026-12-16T00:00:00.000Z");
 
 function freshDb(): FakeD1 {
   return createFakeD1([
-    "CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT,event_type TEXT,quantity INTEGER DEFAULT 0,recorded_at TEXT NOT NULL,provider TEXT,payer_kind TEXT,provider_cost_micros INTEGER)",
+    "CREATE TABLE usage_events(trace_id TEXT,id TEXT PRIMARY KEY,org_id TEXT,event_type TEXT,quantity INTEGER DEFAULT 0,recorded_at TEXT NOT NULL,provider TEXT,payer_kind TEXT,provider_cost_micros INTEGER)",
     migration("0339_openrouter_generation_receipts.sql"),
     migration("0344_openrouter_reconciliation_reports.sql"),
   ]);

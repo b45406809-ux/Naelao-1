@@ -1,6 +1,6 @@
 // A run refused by a plan limit, or one that broke part way, leaves a reply in the chat, so the message does not look ignored.
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
-import { traceparentFor, withTrace } from "@naelao/tracing";
+import { traced } from "@naelao/tracing";
 
 const USAGE_LIMIT_CODES: ReadonlySet<string> = new Set([
   "quota_exceeded", "infra_quota_exceeded", "insufficient_credits", "subscription_inactive", "daily_user_budget_exhausted", "spend_capped",
@@ -22,7 +22,7 @@ export async function saveUsageLimitReply(
   if (!limit && !((input.status ?? 0) >= 500) || !env.SPACES_WORKER || !input.tenantId || !input.sessionId
     || input.sessionId.startsWith("subagent-")) return false;
   try {
-    const response = await withTrace(env.SPACES_WORKER, traceparentFor(new Headers())).fetch(await signInternalRequest(new Request(
+    const response = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
       `http://spaces-worker/spaces/${encodeURIComponent(input.spaceId)}/sessions/${encodeURIComponent(input.sessionId)}/messages`,
       {
         method: "POST",

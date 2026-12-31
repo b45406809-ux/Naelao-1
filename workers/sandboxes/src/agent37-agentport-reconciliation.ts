@@ -1,5 +1,6 @@
 import { mintInternalToken, readBoundedResponseJson, upgradeInternalRequest } from "@naelao/http";
 import type { Agent37AgentPortEnv } from "./agent37-agentport.js";
+import { traced } from "../../../packages/tracing/src/index.js";
 
 type DueRow = {
   id: string;
@@ -19,7 +20,7 @@ function retryDelaySeconds(attempt: number) {
 
 async function revokeAccount(env: Agent37AgentPortEnv, tenantId: string, accountId: string) {
   if (!env.AGENTPORT_WORKER) throw new Error("agentport_worker_unavailable");
-  const response = await env.AGENTPORT_WORKER.fetch(await upgradeInternalRequest(new Request(
+  const response = await traced(env.AGENTPORT_WORKER).fetch(await upgradeInternalRequest(new Request(
     `https://agentport.internal/internal/agentport/accounts/${encodeURIComponent(accountId)}/revoke`, {
       method: "POST",
       headers: {

@@ -15,6 +15,7 @@ import { signUnsubscribeToken, unsubscribeHeaders } from "./unsubscribe.js";
 import { checkPushPreferences } from "./push-preferences.js";
 import { pushTargetPath } from "./push-target.js";
 import { decryptSubscription, deliverWebPush, encryptSubscription, hashEndpoint, validatePushSubscription, type BrowserPushSubscription } from "./web-push.js";
+import { traced, traceHandlers, tracedQueue, entryTrace, runWithTrace } from "../../../packages/tracing/src/index.js";
 
 // ── Env ───────────────────────────────────────────────────────────────────────
 
@@ -179,7 +180,7 @@ async function resolveChannelCredential(
   if (!env.CREDENTIALS_WORKER || !env.PLATFORM_SECRET || !spaceId) return null;
   try {
     const token = await generateCredentialToken(env.PLATFORM_SECRET, tenantId, spaceId);
-    const resp = await env.CREDENTIALS_WORKER.fetch(await upgradeInternalRequest(new Request(
+    const resp = await traced(env.CREDENTIALS_WORKER).fetch(await upgradeInternalRequest(new Request(
       `http://credentials-worker/v1/internal/spaces/${spaceId}/credentials/${encodeURIComponent(name)}/plaintext`,
       {
         method: "POST",
@@ -870,7 +871,7 @@ async function persistProductUserInboxNotification(
       || message.data?.body !== "A payment for your product subscription failed. Sign in to review your current plan status and payment options.")
     throw new Error("product_user_inbox_message_invalid");
   const token = await mintInternalToken(env.PLATFORM_SECRET, message.tenantId);
-  const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request("http://spaces-worker/internal/product-user-inbox-notifications", {
+  const response = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request("http://spaces-worker/internal/product-user-inbox-notifications", {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": message.tenantId, "x-naelao-internal-token": token },
     body: JSON.stringify({
@@ -1059,7 +1060,7 @@ async function deferNotification(env: NotificationsEnv, tenantId: string, reques
   if (!env.NOTIFICATIONS_QUEUE || JSON.stringify(request).length > MAX_DEFERRED_BYTES) return false;
   const seconds = Math.ceil((Date.parse(deliverAfter) - Date.now()) / 1000);
   try {
-    await env.NOTIFICATIONS_QUEUE.send({ type: "deferred_notify", tenantId, deliverAfter, request } satisfies DeferredNotification,
+    await tracedQueue(env.NOTIFICATIONS_QUEUE).send({ type: "deferred_notify", tenantId, deliverAfter, request } satisfies DeferredNotification,
       { delaySeconds: Math.min(Math.max(seconds, 0), MAX_QUEUE_DELAY_SECONDS) });
     return true;
   } catch {
@@ -1113,7 +1114,7 @@ async function handleEventDelivery(message: Message<WebhookQueueMessage>, env: N
     const outcome = await deliverWebhook(body, env.NOTIFICATIONS_QUEUE as unknown as WebhookQueue, env.PLATFORM_DB,
       webhookSubscriptionLoader(env.PLATFORM_DB, (sealed, tenantId) => openSubscriptionSecret(env.PLATFORM_SECRET ?? "", tenantId, sealed)));
     if (outcome === "disabled" && subscription.created_by_user_id) {
-      await env.NOTIFICATIONS_QUEUE!.send({ type: "in_app", tenantId: body.tenant_id, userId: subscription.created_by_user_id,
+      await tracedQueue(env.NOTIFICATIONS_QUEUE!).send({ type: "in_app", tenantId: body.tenant_id, userId: subscription.created_by_user_id,
         spaceId: subscription.space_id, notificationId: `webhook-disabled:${body.subscription_id}:${new Date().toISOString().slice(0, 10)}`,
         title: "A webhook was switched off", body: `Deliveries to ${subscription.url} failed for three days, so it was switched off.` });
     }
@@ -1129,14 +1130,14 @@ export async function queue(
   env: NotificationsEnv
 ): Promise<void> {
   const deadLetterBatch = typeof batch.queue === "string" && /-dlq(?:-|$)/i.test(batch.queue);
-  for (const message of batch.messages) {
+  for (const message of batch.messages) await runWithTrace(entryTrace(message.body), async () => {
     if ((message.body as { type?: string }).type === "webhook_delivery") {
       await handleEventDelivery(message as unknown as Message<WebhookQueueMessage>, env, deadLetterBatch);
-      continue;
+      return;
     }
     if ((message.body as { type?: string }).type === "deferred_notify") {
       await handleDeferredNotification(message as unknown as Message<DeferredNotification>, env, deadLetterBatch);
-      continue;
+      return;
     }
     const msg = message.body;
     const notificationId = msg.notificationId && /^[A-Za-z0-9._:-]{1,200}$/.test(msg.notificationId)
@@ -1147,7 +1148,7 @@ export async function queue(
         failureCode: "queue_dead_lettered",
       });
       message.ack();
-      continue;
+      return;
     }
     try {
       const tenant = msg.tenantId
@@ -1159,22 +1160,22 @@ export async function queue(
           failureCode: tenant ? "tenant_inactive" : "tenant_unavailable",
         });
         message.ack();
-        continue;
+        return;
       }
       if (msg.subscriptionScope === "product_user_subscription" && msg.type === "email" && !(await isCurrentProductDunningEmail(env, msg))) {
         console.info(`[notifications/queue] skipped stale Product subscription notice ${notificationId}`);
         message.ack();
-        continue;
+        return;
       }
       if (msg.subscriptionScope === "product_user_subscription" && msg.type === "in_app" && !(await isCurrentProductDunningInbox(env, msg))) {
         console.info(`[notifications/queue] skipped stale Product inbox notice ${notificationId}`);
         message.ack();
-        continue;
+        return;
       }
       if (msg.subscriptionScope === "platform_subscription" && !(await isCurrentPlatformDunningEmail(env, msg))) {
         console.info(`[notifications/queue] skipped stale platform subscription notice ${notificationId}`);
         message.ack();
-        continue;
+        return;
       }
       if (msg.type !== "in_app" && msg.spaceId && await isSpaceNetworkEgressDenied(env.PLATFORM_DB, msg.spaceId)) {
         console.warn(`[notifications/queue] blocked ${msg.type} egress for air-gapped space ${msg.spaceId}`);
@@ -1182,7 +1183,7 @@ export async function queue(
           failureCode: "space_egress_blocked",
         });
         message.ack();
-        continue;
+        return;
       }
       if (msg.type === "webhook" && !msg.spaceId) {
         console.warn("[notifications/queue] scoped webhook missing spaceId; denying egress");
@@ -1190,7 +1191,7 @@ export async function queue(
           failureCode: "webhook_space_required",
         });
         message.ack();
-        continue;
+        return;
       }
       if (msg.type === "web_push" && !msg.spaceId) {
         console.warn("[notifications/queue] browser push missing spaceId; denying egress");
@@ -1198,7 +1199,7 @@ export async function queue(
           failureCode: "web_push_space_required",
         });
         message.ack();
-        continue;
+        return;
       }
       switch (msg.type) {
         case "email": {
@@ -1434,7 +1435,7 @@ export async function queue(
       console.error(`[notifications/queue] error processing message (${safeErrorName(err)})`);
       message.retry();
     }
-  }
+  });
 }
 
 // ── Hono app ──────────────────────────────────────────────────────────────────
@@ -1960,8 +1961,8 @@ export async function runDeliveryReconcileSweep(env: NotificationsEnv): Promise<
   return report;
 }
 
-export default {
+export default traceHandlers({
   fetch: app.fetch,
   queue: queue as ExportedHandlerQueueHandler<NotificationsEnv>,
   scheduled: (_controller, env, ctx) => { ctx.waitUntil(runDeliveryReconcileSweep(env)); },
-} satisfies ExportedHandler<NotificationsEnv>;
+}) satisfies ExportedHandler<NotificationsEnv>;

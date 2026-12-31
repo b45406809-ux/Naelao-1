@@ -1,4 +1,5 @@
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
+import { traced } from "@naelao/tracing";
 export async function verifyHeartbeatSession(
   worker: Fetcher,
   secret: string,
@@ -12,7 +13,7 @@ export async function verifyHeartbeatSession(
 ): Promise<{ serviceIdentity?: { id: string; authorizationRevision: string } }> {
   let session: { id: string; metadata?: string | Record<string, unknown> };
   try {
-    const response = await worker.fetch(
+    const response = await traced(worker).fetch(
       await signInternalRequest(new Request(
         `http://spaces/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}`,
         { headers: {

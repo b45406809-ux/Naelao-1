@@ -8,6 +8,7 @@ import { createVaultProxy } from "../script-engine/vault-proxy.js";
 import type { ClaimedExtensionStreamSession } from "./telnyx-extension-stream-session.js";
 import { advanceTelnyxExtensionTranscriptSequence, isTelnyxExtensionStreamSessionCurrent } from "./telnyx-extension-stream-session.js";
 import { encodePcm16kToTelnyxPcmu, encodeTelnyxPcmuBase64, TELNYX_PCMU_PACKET_BYTES } from "./telnyx-extension-audio.js";
+import { traced } from "@naelao/tracing";
 
 const MAX_TRANSCRIPT_BYTES = 2_000;
 const MAX_OUTBOUND_BUFFER_BYTES = 64 * 1024;
@@ -93,7 +94,7 @@ export async function dispatchTelnyxExtensionStreamEvent(env: AgentsEnv, session
   const abort = () => controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
   try {
-  const response = await env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
+  const response = await traced(env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents/internal/phone-extension-dispatch", {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": session.tenantId,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, session.tenantId) }, signal: controller.signal,
     body: JSON.stringify({ spaceId: session.spaceId, bindingId: session.bindingId,

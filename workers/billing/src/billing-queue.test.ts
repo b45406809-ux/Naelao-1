@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite.js";
 import billing from "./index.js";
 
-const usageTable = `CREATE TABLE usage_events(
+const usageTable = `CREATE TABLE usage_events(trace_id TEXT,
   id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL,
   recorded_at TEXT NOT NULL,event_hash TEXT,schema_version INTEGER,unit TEXT,rate_card_version TEXT,cost_credits INTEGER,
   run_id TEXT,provider TEXT,model_id TEXT,project_id TEXT,payer_kind TEXT,decision TEXT

@@ -1,6 +1,6 @@
 // D19.8.4 (T0-1): one trace id per request. withTrace(target, trace) stamps every service-binding
-// fetch with a traceparent that keeps the trace id and mints a child span. The lint below is a
-// ratchet: service-binding fetch sites that do not go through withTrace may not increase.
+// fetch with a traceparent that keeps the trace id and mints a child span. traced(target) does the
+// same with the trace of the current request or run.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -76,10 +76,19 @@ describe("trace propagation helper (D19.8.4, T0-1)", () => {
   });
 });
 
-// ── Lint ratchet ───────────────────────────────────────────────────────────────
-// A service-binding call looks like `this.env.SPACES_WORKER.fetch(` or `ctx.env.spacesWorker.fetch(`.
-// Calls wrapped as `withTrace(...).fetch(` or held in a traced variable do not match.
-const BINDING_FETCH = /\b[A-Za-z_]*(?:WORKER|Worker|MCP_HUB)\??\.fetch\(/g;
+// ── Lint ───────────────────────────────────────────────────────────────────────
+// Every `.fetch(` in Worker source must be on traced(target) or withTrace(target, trace). The exempt
+// receivers are not service bindings or Durable Object stubs.
+const EXEMPT_RECEIVERS = new Set([
+  "globalThis", // third-party HTTP
+  "this", // the same object
+  "super",
+  "app", // in-process Hono routing
+  "agentPortRoutes",
+  "port", // container TCP port
+  "getTcpPort()",
+  "STATE", // generated conformance guest source, inside a template string
+]);
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -91,134 +100,48 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-function untracedBindingCalls(): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const file of sourceFiles(WORKERS)) {
-    const hits = readFileSync(file, "utf8").match(BINDING_FETCH)?.length ?? 0;
-    if (hits > 0) counts.set(relative(join(__dirname, "../.."), file), hits);
+/** The receiver of the `.fetch(` whose dot is at `dot`: "name", or "name()" for a call result. */
+function receiverBefore(text: string, dot: number): string {
+  let end = dot;
+  while (end > 0 && /[\s!?]/.test(text[end - 1]!)) end--;
+  let call = "";
+  if (text[end - 1] === ")") {
+    for (let depth = 0; end > 0; ) {
+      const char = text[--end];
+      if (char === ")") depth++;
+      else if (char === "(" && --depth === 0) break;
+    }
+    call = "()";
   }
-  return counts;
+  let start = end;
+  while (start > 0 && /[A-Za-z0-9_$]/.test(text[start - 1]!)) start--;
+  return text.slice(start, end) + call;
 }
 
-// Baseline measured when the helper landed (D19.8.4). Callers are migrated to withTrace in worker
-// files owned by other lanes; each migration lowers its row. Raising a row needs a Ruling.
-const BASELINE: Record<string, number> = {
-  "workers/agents/src/communications/agentmail.ts": 1,
-  "workers/agents/src/communications/agentport-share-reconciliation.ts": 1,
-  "workers/agents/src/communications/approval-decisions.ts": 1,
-  "workers/agents/src/communications/conversations.ts": 2,
-  "workers/agents/src/communications/core.ts": 5,
-  "workers/agents/src/communications/delivery-policy.ts": 2,
-  "workers/agents/src/communications/erasure.ts": 1,
-  "workers/agents/src/communications/execution-pipeline.ts": 1,
-  "workers/agents/src/communications/higgsfield-agentport.ts": 1,
-  "workers/agents/src/communications/managed-carrier-billing.ts": 1,
-  "workers/agents/src/communications/managed-resource-grants.ts": 1,
-  "workers/agents/src/communications/managed-resource-registration.ts": 1,
-  "workers/agents/src/communications/managed-service-billing.ts": 2,
-  "workers/agents/src/communications/managed-service-cost-budgets.ts": 4,
-  "workers/agents/src/communications/phone-provider.ts": 1,
-  "workers/agents/src/communications/phone-webhooks.ts": 3,
-  "workers/agents/src/communications/phones.ts": 5,
-  "workers/agents/src/communications/routes.ts": 3,
-  "workers/agents/src/communications/telnyx-account.ts": 4,
-  "workers/agents/src/communications/telnyx-agentport.ts": 1,
-  "workers/agents/src/communications/telnyx-extension-voice-runtime.ts": 1,
-  "workers/agents/src/communications/telnyx-live-calls.ts": 2,
-  "workers/agents/src/communications/telnyx-webhook.ts": 1,
-  "workers/agents/src/communications/userport-agentport-sync.ts": 2,
-  "workers/agents/src/connectors/calendar-connector.ts": 3,
-  "workers/agents/src/do/LocalTunnelDO.ts": 1,
-  "workers/agents/src/do/NaelaoAgentDO.ts": 135,
-  "workers/agents/src/do/WorkflowRunDO.ts": 2,
-  "workers/agents/src/index.ts": 119,
-  "workers/agents/src/script-engine/loop.ts": 1,
-  "workers/agents/src/script-engine/prebuilt/approvals.ts": 1,
-  "workers/agents/src/script-engine/prebuilt/assistant-mail.ts": 1,
-  "workers/agents/src/script-engine/prebuilt/attachments.ts": 1,
-  "workers/agents/src/script-engine/prebuilt/code-exec.ts": 2,
-  "workers/agents/src/script-engine/prebuilt/conversation.ts": 2,
-  "workers/agents/src/script-engine/prebuilt/knowledge-base.ts": 1,
-  "workers/agents/src/script-engine/prebuilt/notifications.ts": 3,
-  "workers/agents/src/script-engine/prebuilt/project-coordination.ts": 2,
-  "workers/agents/src/script-engine/prebuilt/schedule.ts": 1,
-  "workers/agents/src/script-engine/prebuilt/skill-manager.ts": 1,
-  "workers/agents/src/script-engine/prebuilt/space-blackboard.ts": 1,
-  "workers/agents/src/script-engine/prebuilt/space-coordination.ts": 1,
-  "workers/agents/src/script-engine/prebuilt/tasks.ts": 1,
-  "workers/agents/src/script-engine/prebuilt/web-search.ts": 1,
-  "workers/agents/src/script-engine/prebuilt/workspace-admin.ts": 1,
-  "workers/agents/src/script-engine/project-memory-client.ts": 1,
-  "workers/agents/src/script-engine/vault-proxy.ts": 1,
-  "workers/agents/src/telemetry/customer-telemetry.ts": 1,
-  "workers/agents/src/tunnels/host.ts": 2,
-  "workers/agents/src/user-daily-digest.ts": 2,
-  "workers/agents/src/voice/audio-usage-admission.ts": 1,
-  "workers/agents/src/voice/dictation-stt.ts": 1,
-  "workers/agents/src/voice/durable-turn.ts": 1,
-  "workers/agents/src/voice/owner-voice-agent.ts": 1,
-  "workers/agents/src/voice/planner-turn.ts": 1,
-  "workers/agents/src/workflows/AgentTaskWorkflow.ts": 2,
-  "workers/agents/src/workflows/company-automation-workflow.ts": 2,
-  "workers/agents/src/workflows/generic-subagent-workflow.ts": 1,
-  "workers/agents/src/workflows/outbound-reminder-workflow.ts": 2,
-  "workers/agents/src/workflows/report-infra-usage.ts": 4,
-  "workers/agents/src/workflows/workflow-host.ts": 4,
-  "workers/agents/src/workflows/workflow-orchestration.ts": 3,
-  "workers/agents/src/workspace/workspace-project-cleanup.ts": 2,
-  "workers/auth/src/builder-password-reset-outbox.ts": 1,
-  "workers/auth/src/index.ts": 1,
-  "workers/billing/src/index.ts": 1,
-  "workers/billing/src/usage-summary.ts": 1,
-  "workers/browser/src/BrowserSessionDO.ts": 3,
-  "workers/credentials/src/index.ts": 2,
-  "workers/eval/src/index.ts": 2,
-  "workers/knowledge/src/storage-usage.ts": 1,
-  "workers/knowledge/src/website-refresh-usage.ts": 1,
-  "workers/marketplace/src/index.ts": 1,
-  "workers/mcp-hub/src/agentport-connector-gate.ts": 1,
-  "workers/mcp-hub/src/index.ts": 3,
-  "workers/mcp-hub/src/userport-revocation.ts": 1,
-  "workers/notifications/src/index.ts": 2,
-  "workers/provisioner/src/index.ts": 12,
-  "workers/router/src/index.ts": 24,
-  "workers/sandboxes/src/agent37-agentport-reconciliation.ts": 1,
-  "workers/sandboxes/src/agent37-agentport.ts": 1,
-  "workers/sandboxes/src/index.ts": 3,
-  "workers/spaces/src/assistant-communication-erasure.ts": 1,
-  "workers/spaces/src/do/SpaceDO.ts": 12,
-  "workers/spaces/src/extension-storage-usage.ts": 1,
-  "workers/spaces/src/index.ts": 35,
-  "workers/spaces/src/product-auth-email-outbox.ts": 1,
-  "workers/spaces/src/routes/gadget-mcp.ts": 4,
-  "workers/spaces/src/routes/mcp.ts": 2,
-  "workers/spaces/src/routes/website-connections.ts": 2,
-  "workers/spaces/src/space-member-invitation-email-outbox.ts": 1,
-  "workers/spaces/src/template-resource-requirements.ts": 2,
-  "workers/spaces/src/template-runtime-profile.ts": 2,
-  "workers/spaces/src/website-connection-erasure.ts": 1,
-  "workers/spaces/src/workspace-compat.ts": 1,
-  "workers/workflows/src/workflows/DataErasureWorkflow.ts": 2,
-  "workers/workflows/src/workflows/erasure-cleanup.ts": 5,
-  "workers/workflows/src/workflows/KbIngestionWorkflow.ts": 5,
-  "workers/workflows/src/workflows/SpaceProvisioningWorkflow.ts": 1,
-  "workers/ws-gateway/src/index.ts": 2,
-};
+/** `(env.X && traced(env.X))?.fetch(`: the optional form for a binding that may be absent. */
+function guardedByTraced(text: string, dot: number): boolean {
+  return /&& traced\([\w.]+\)\)$/.test(text.slice(Math.max(0, dot - 120), dot));
+}
 
-describe("service-binding fetches carry the trace (D19.8.4, T0-1 lint)", () => {
-  it("no file gains untraced service-binding fetch sites beyond its baseline", () => {
-    const current = untracedBindingCalls();
-    const grew: string[] = [];
-    for (const [file, count] of current) {
-      if (count > (BASELINE[file] ?? 0)) grew.push(`${file}: ${count} > ${BASELINE[file] ?? 0}`);
-    }
-    expect(grew).toEqual([]);
-  });
+/** Code with comments and string contents blanked, so generated guest source is not scanned. */
+function codeOnly(source: string): string {
+  return source.replace(
+    /\/\*[\s\S]*?\*\/|(?<![:\\])\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g,
+    (match) => match.replace(/[^\n]/g, " "),
+  );
+}
 
-  it("the ratchet baseline is not stale (every row still exists and is still needed)", () => {
-    const current = untracedBindingCalls();
-    for (const [file, allowed] of Object.entries(BASELINE)) {
-      expect(current.get(file) ?? 0, `${file} baseline ${allowed} is stale`).toBeLessThanOrEqual(allowed);
+describe("service-binding and Durable Object fetches carry the trace (D19.8.4, T0-1 lint)", () => {
+  it("no Worker source file has an untraced internal fetch", () => {
+    const untraced: string[] = [];
+    for (const file of sourceFiles(WORKERS)) {
+      const code = codeOnly(readFileSync(file, "utf8"));
+      for (const hit of code.matchAll(/\??\.fetch\(/g)) {
+        const receiver = receiverBefore(code, hit.index);
+        if (receiver === "traced()" || receiver === "withTrace()" || guardedByTraced(code, hit.index) || EXEMPT_RECEIVERS.has(receiver)) continue;
+        untraced.push(`${relative(join(__dirname, "../.."), file)}:${code.slice(0, hit.index).split("\n").length} ${receiver}`);
+      }
     }
+    expect(untraced).toEqual([]);
   });
 });

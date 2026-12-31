@@ -1,4 +1,5 @@
 import { OUTBOX_LEASE_SECONDS as LEASE_SECONDS, OUTBOX_MAX_ATTEMPTS as MAX_ATTEMPTS, outboxCipher, outboxRetryDelaySeconds, sha256Hex } from "@naelao/auth";
+import { traced } from "../../../packages/tracing/src/index.js";
 
 type ResetEmailPayload = { token: string; recipient: string };
 type Db = Pick<D1Database, "prepare" | "batch">;
@@ -204,7 +205,7 @@ async function dispatchOne(
     : "";
   const notificationId = row.active_notification_id;
   try {
-    const response = await env.NOTIFICATIONS_WORKER.fetch(
+    const response = await traced(env.NOTIFICATIONS_WORKER).fetch(
       new Request("http://notifications-worker/internal/notify", {
         method: "POST",
         headers: {

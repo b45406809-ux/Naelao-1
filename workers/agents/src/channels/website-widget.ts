@@ -72,7 +72,7 @@ async function passedBotCheck(secret: string, response: unknown, ip: string | un
 /** The bot check runs on Naelao's own address (Turnstile is limited to listed hostnames, and customers' sites are
  *  not among them), framed by the widget, and hands its answer to the framing page only. A first failure is not
  *  reported: Turnstile retries by itself, and the widget drops the frame on any error it hears. Some in-app browsers
- *  never pass, so a failure also shows where to go instead; the line has to fit under the box in the widget's 80px. */
+ *  never pass, so a failure also shows where to go instead; the line has to fit under the box in the widget's 96px. */
 function challengePage(siteKey: string, origin: string, nonce: string): string {
   const literal = (value: string) => JSON.stringify(value).replace(/</g, "\\u003c");
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Checking</title>

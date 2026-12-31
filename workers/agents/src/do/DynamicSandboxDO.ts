@@ -9,6 +9,7 @@ import { recordRuntimeSnapshotRetention, updateRuntimeSnapshotRetention, type Ru
 import { createPrivateStateBackup, privateStateBackupConfig, readPrivateStateBackup, readPrivateStateSelection,
   type PrivateStateBackupBindings } from "../workspace/private-state-backup.js";
 import { validateWorkspaceScope, type WorkspaceScope } from "../workspace/workspace-contract.js";
+import { traced, traceClass } from "@naelao/tracing";
 
 interface DynamicBindings {
   PLATFORM_SECRET: string;
@@ -481,7 +482,7 @@ export class DynamicSandboxDO extends SandboxRuntimeBase {
     const env = this.bindings;
     if (!env.CONCURRENCY_DO || !env.PLATFORM_SECRET) throw new Error("container_capacity_service_unavailable");
     const stub = env.CONCURRENCY_DO.get(env.CONCURRENCY_DO.idFromName("dynamic-container-capacity"));
-    const response = await stub.fetch(await signInternalRequest(new Request("http://concurrency/compute-admission/" + action, { method: "POST", headers: {
+    const response = await traced(stub).fetch(await signInternalRequest(new Request("http://concurrency/compute-admission/" + action, { method: "POST", headers: {
       "content-type": "application/json", "x-naelao-tenant-id": capacity.tenant, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, capacity.tenant),
     }, body: JSON.stringify({ tenant_id: capacity.tenant, holder_id: capacity.holder,
       ...(action === "request" ? { global_limit: globalLimit, tenant_limit: tenantLimit, ttl_ms: Math.max(1000, capacity.expiresAt - Date.now()),
@@ -705,4 +706,5 @@ export class DynamicSandboxDO extends SandboxRuntimeBase {
     await this.ctx.storage.delete("dynamic_snapshot_registry_pending");
   }
 }
+traceClass(DynamicSandboxDO);
 function dynamicProfileOrder(profile: DynamicProfile): number { return Object.keys(DYNAMIC_PROFILES).indexOf(profile); }

@@ -45,7 +45,7 @@ import type {
   TriggerRule,
 } from "@naelao/events";
 import { broadcastSpaceEvent, mintInternalToken, parseBoundedInteger, verifyInternalToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError, verifyInternalRequest, signInternalRequest } from "@naelao/http";
-import { generateTraceId, withTrace } from "@naelao/tracing";
+import { traced, traceClass } from "@naelao/tracing";
 import { verifyHmac } from "@naelao/crypto";
 import type { MessageRole } from "@naelao/types";
 import { DOGFOOD_EXTENSION_CATALOG, DOGFOOD_EXTENSIONS, decodeExtensionObjectBase64, digestExtensionManifest, EXTENSION_OBJECT_MAX_BYTES,
@@ -5721,7 +5721,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         }
         let knowledgeResponse: Response;
         try {
-          knowledgeResponse = await this.env.KNOWLEDGE_WORKER.fetch(await signInternalRequest(new Request(
+          knowledgeResponse = await traced(this.env.KNOWLEDGE_WORKER).fetch(await signInternalRequest(new Request(
             `http://knowledge-worker/internal/spaces/${encodeURIComponent(spaceId)}/kb/archive/export`, {
               method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
                 "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) }, body: "{}",
@@ -5758,7 +5758,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           if (!this.env.AGENTS_WORKER) return Response.json({ error_code: "archive_workspace_coordinator_unavailable", project_id: project.id }, { status: 503 });
           let response: Response;
           try {
-            response = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/archive/export", {
+            response = await traced(this.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/archive/export", {
               method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
               body: JSON.stringify({ scope: { tenantId, spaceId, projectId: project.id, jurisdiction } }),
             }), this.env.PLATFORM_SECRET));
@@ -5794,7 +5794,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
           let settingsResponse: Response;
           try {
-            settingsResponse = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/archive/project-settings/export", {
+            settingsResponse = await traced(this.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/archive/project-settings/export", {
               method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
               body: JSON.stringify({ scope: { tenantId, spaceId, projectId: project.id } }),
             }), this.env.PLATFORM_SECRET));
@@ -5871,7 +5871,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
               const actor = gadgetActorId(this.env.MICRO_APP_DO, actorScope === "SPACE_SHARED"
                 ? { scope: actorScope, spaceId, appId }
                 : { scope: actorScope, spaceId, projectId: installation.project_id!, appId });
-              response = await this.env.MICRO_APP_DO.get(actor).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/export", {
+              response = await traced(this.env.MICRO_APP_DO.get(actor)).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/export", {
                 method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
                   "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) }, body: JSON.stringify({ scope }),
               }), this.env.PLATFORM_SECRET));
@@ -6349,7 +6349,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         knowledgeRestoreId = await sha256Hex(`space-archive-knowledge-restore-v1\u0000${tenantId}\u0000${spaceId}\u0000${archiveId}`);
         let response: Response;
         try {
-          response = await this.env.KNOWLEDGE_WORKER.fetch(await signInternalRequest(new Request(
+          response = await traced(this.env.KNOWLEDGE_WORKER).fetch(await signInternalRequest(new Request(
             `http://knowledge-worker/internal/spaces/${encodeURIComponent(spaceId)}/kb/archive/preview`, {
               method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
                 "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
@@ -6417,7 +6417,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         for (const snapshot of projectRuntimeSettings) {
           let response: Response;
           try {
-            response = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/archive/project-settings/restore", {
+            response = await traced(this.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/archive/project-settings/restore", {
               method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
               body: JSON.stringify({ mode: "preview", scope: snapshot.scope, snapshot, actorId }),
             }), this.env.PLATFORM_SECRET));
@@ -6485,7 +6485,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           const actor = gadgetActorId(this.env.MICRO_APP_DO, scope.gadgetScope === "SPACE_SHARED"
             ? { scope: scope.gadgetScope, spaceId, appId: scope.appId }
             : { scope: scope.gadgetScope, spaceId, projectId: scope.projectId!, appId: scope.appId });
-          response = await this.env.MICRO_APP_DO.get(actor).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/preview", {
+          response = await traced(this.env.MICRO_APP_DO.get(actor)).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/preview", {
             method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
               "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) }, body: JSON.stringify({ snapshot }),
           }), this.env.PLATFORM_SECRET));
@@ -6744,7 +6744,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         }
         let response: Response;
         try {
-          response = await this.env.KNOWLEDGE_WORKER.fetch(await signInternalRequest(new Request(
+          response = await traced(this.env.KNOWLEDGE_WORKER).fetch(await signInternalRequest(new Request(
             `http://knowledge-worker/internal/spaces/${encodeURIComponent(spaceId)}/kb/archive/restore`, {
               method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
                 "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
@@ -6784,7 +6784,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         const restoreId = await sha256Hex(`space-archive-workspace-restore-v1\u0000${archiveId}\u0000${workspaceSnapshot.projectId}`);
         let response: Response;
         try {
-          response = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/archive/restore", {
+          response = await traced(this.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/archive/restore", {
             method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
             body: JSON.stringify({ spaceId, projectId: workspaceSnapshot.projectId, jurisdiction: workspaceSnapshot.jurisdiction,
               snapshot: workspaceSnapshot, restoreId }),
@@ -6821,7 +6821,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         }
         let response: Response;
         try {
-          response = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/archive/project-settings/restore", {
+          response = await traced(this.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/archive/project-settings/restore", {
             method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
             body: JSON.stringify({ mode: "restore", scope: snapshot.scope, snapshot, actorId }),
           }), this.env.PLATFORM_SECRET));
@@ -6868,7 +6868,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           const actor = gadgetActorId(this.env.MICRO_APP_DO, scope.gadgetScope === "SPACE_SHARED"
             ? { scope: scope.gadgetScope, spaceId, appId: scope.appId }
             : { scope: scope.gadgetScope, spaceId, projectId: scope.projectId!, appId: scope.appId });
-          response = await this.env.MICRO_APP_DO.get(actor).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/restore", {
+          response = await traced(this.env.MICRO_APP_DO.get(actor)).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/restore", {
             method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
               "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
             body: JSON.stringify({ snapshot, restoreId, restoredBy: actorId }),
@@ -9207,7 +9207,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
             entries.push({ path: file.path, sha256: file.contentHash, size: file.sizeBytes, executable: false, objectKey, contentType: file.contentType });
           }
           initializationAttemptedScopes.push(scope);
-          const response = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/initialize", {
+          const response = await traced(this.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/initialize", {
             method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
             body: JSON.stringify({ scope, entries }),
           }), this.env.PLATFORM_SECRET));
@@ -9287,7 +9287,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         if (this.env.SCRIPTS_R2 && stagedKeys.length) await Promise.allSettled(stagedKeys.map((key) => this.env.SCRIPTS_R2!.delete(key)));
         if (initializationAttemptedScopes.length && this.env.AGENTS_WORKER) {
           const rollbackPrefixes = initializationAttemptedScopes.map((scope) => `workspace-v1/${scope.tenantId}/${scope.spaceId}/${scope.projectId}/${scope.jurisdiction}/`);
-          const rollbackResults = await Promise.allSettled(initializationAttemptedScopes.map(async (scope) => this.env.AGENTS_WORKER!.fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/erase", {
+          const rollbackResults = await Promise.allSettled(initializationAttemptedScopes.map(async (scope) => traced(this.env.AGENTS_WORKER!).fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/erase", {
             method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId },
             body: JSON.stringify({ scope }),
           }), this.env.PLATFORM_SECRET))));
@@ -10880,7 +10880,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           body: JSON.stringify({ role: "user", content: due.text, client_message_id: `schedule:${due.id}:${due.due_at}` }),
         }));
         if (!posted.ok) { settleSchedule(sql, due.id, "message_not_posted"); continue; }
-        const reply = await withTrace(this.env.AGENTS_WORKER, { traceId: generateTraceId() }).fetch(await signInternalRequest(new Request(
+        const reply = await traced(this.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request(
           `http://agents-worker/internal/spaces/${encodeURIComponent(due.space_id)}/shared-projects/${encodeURIComponent(due.project_id)}/scheduled-reply`, {
             method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": due.tenant_id },
             body: JSON.stringify({ user_id: due.created_by, caller_role: due.caller_role, thread_id: due.thread_id, bot_id: due.bot_id, text: due.text }),
@@ -13932,7 +13932,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       try {
         const scope = { tenantId: due.erase_tenant_id, spaceId: due.erase_space_id, projectId: due.project_id,
           jurisdiction: this.env.DATA_JURISDICTION === "eu" ? "eu" as const : "global" as const };
-        const response = await withTrace(this.env.AGENTS_WORKER, { traceId: generateTraceId() }).fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/delete-project", {
+        const response = await traced(this.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents-worker/internal/workspaces/delete-project", {
           method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": due.erase_tenant_id },
           body: JSON.stringify({ scope, confirm: true, ...(due.erase_cursor ? { cursor: due.erase_cursor } : {}) }),
         }), this.env.PLATFORM_SECRET));
@@ -17677,7 +17677,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const body = await request.json<{ operation?: string }>().catch(() => ({} as { operation?: string }));
     const operation = body.operation;
     if (!operation || !["claim", "renew", "release", "status"].includes(operation)) return Response.json({ error_code: "bad_request", message: "A supported lease operation is required" }, { status: 400 });
-    const response = await this.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request(`http://agents-worker/internal/document-node-lease/${operation}`, {
+    const response = await traced(this.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request(`http://agents-worker/internal/document-node-lease/${operation}`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
       body: JSON.stringify({ tenant_id: tenantId, space_id: project.space_id, project_id: projectId, node_id: nodeId, holder_id: viewerId, holder_type: "HUMAN" }),
@@ -18192,7 +18192,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           this.env.PLATFORM_SECRET,
           tenantId
         );
-        await this.env.AGENTS_WORKER.fetch(
+        await traced(this.env.AGENTS_WORKER).fetch(
           await signInternalRequest(new Request("http://agents-worker/internal/triggers/fire", {
             method: "POST",
             headers: {
@@ -19842,7 +19842,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     try {
       const actorId = gadgetActorId(this.env.MICRO_APP_DO, { scope: uninstall.gadget_scope as "USER_PRIVATE" | "SPACE_USER",
         spaceId, appId, userId });
-      eraseResponse = await this.env.MICRO_APP_DO.get(actorId).fetch(await signInternalRequest(new Request("http://micro-app/internal/erase-user", {
+      eraseResponse = await traced(this.env.MICRO_APP_DO.get(actorId)).fetch(await signInternalRequest(new Request("http://micro-app/internal/erase-user", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
           "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
         body: JSON.stringify({ tenantId, spaceId, userId, appId, gadgetScope: uninstall.gadget_scope }),
@@ -20026,7 +20026,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         const actorId = actorScope === "PROJECT_USER"
           ? gadgetActorId(this.env.MICRO_APP_DO!, { scope: actorScope, spaceId, projectId: actor.project_id, appId: actor.app_id, userId })
           : gadgetActorId(this.env.MICRO_APP_DO!, { scope: actorScope, spaceId, appId: actor.app_id, userId });
-        response = await this.env.MICRO_APP_DO!.get(actorId).fetch(await signInternalRequest(new Request("http://micro-app/internal/erase-user", {
+        response = await traced(this.env.MICRO_APP_DO!.get(actorId)).fetch(await signInternalRequest(new Request("http://micro-app/internal/erase-user", {
           method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
             "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
           body: JSON.stringify({ tenantId, spaceId, userId, appId: actor.app_id, gadgetScope: actorScope,
@@ -20165,7 +20165,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           const actor = gadgetScope === "PROJECT_USER"
             ? gadgetActorId(this.env.MICRO_APP_DO, { scope: gadgetScope, spaceId, projectId: projectId!, appId, userId })
             : gadgetActorId(this.env.MICRO_APP_DO, { scope: gadgetScope, spaceId, appId, userId });
-          response = await this.env.MICRO_APP_DO.get(actor).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/export", {
+          response = await traced(this.env.MICRO_APP_DO.get(actor)).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/export", {
             method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
               "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
             body: JSON.stringify({ scope }),
@@ -20381,7 +20381,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const resolved = await this.resolveProductUserMicroAppArchiveActor(snapshot, identity);
       if (resolved instanceof Response) return resolved;
       let response: Response;
-      try { response = await this.env.MICRO_APP_DO!.get(resolved.actor).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/preview", {
+      try { response = await traced(this.env.MICRO_APP_DO!.get(resolved.actor)).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/preview", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
           "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, identity.tenantId) },
         body: JSON.stringify({ snapshot }),
@@ -20437,7 +20437,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const restoreId = await sha256Hex(JSON.stringify(["product-user-micro-app-restore-v1", previewId, snapshotHash,
         snapshot.scope.installationId, snapshot.scope.projectId, snapshot.scope.appId]));
       let response: Response;
-      try { response = await this.env.MICRO_APP_DO!.get(resolved.actor).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/restore", {
+      try { response = await traced(this.env.MICRO_APP_DO!.get(resolved.actor)).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/restore", {
         method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": identity.tenantId,
           "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, identity.tenantId) },
         body: JSON.stringify({ snapshot, restoreId, restoredBy: identity.userId }),
@@ -24033,3 +24033,4 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   }
 
 }
+traceClass(SpaceDO);

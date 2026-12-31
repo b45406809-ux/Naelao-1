@@ -1,3 +1,4 @@
+import { traceHeaders } from "./trace-headers.js";
 import type {
   ActorAddressInput,
   CreateRuntimeContextOptions,
@@ -255,6 +256,7 @@ export function createProjectMcpClient(options: ProjectMcpClientOptions): Runtim
       {
         method: "POST",
         headers: {
+          ...traceHeaders(),
           "content-type": "application/json",
           accept: "application/json, text/event-stream",
           "x-naelao-tenant-id": options.tenantId,

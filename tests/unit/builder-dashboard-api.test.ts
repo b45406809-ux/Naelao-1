@@ -198,6 +198,7 @@ describe("Organization erasure lifecycle API", () => {
     expect(request).toMatchObject({ status: "pending", cooling_off_hours: 24 });
     expect(env._events).toEqual([{
       type: "data.erasure", orgId: "tenant-erase", requestedBy: "owner-1", reason: "Close the account", requestId: request.request_id,
+      trace_id: expect.stringMatching(/^[0-9a-f]{32}$/),
     }]);
 
     const duplicate = await spacesWorker.fetch(

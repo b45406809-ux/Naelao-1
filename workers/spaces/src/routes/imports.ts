@@ -3,6 +3,7 @@
 import { readBoundedRequestText, requireInternalHmac, RequestBodyTooLargeError } from "@naelao/http";
 import type { Context, Hono } from "hono";
 import { requireSpaceMembership } from "../space-auth.js";
+import { traced } from "@naelao/tracing";
 
 const MAX_IMPORT_BYTES = 1024 * 1024;
 
@@ -42,7 +43,7 @@ export function registerImportRoutes<E extends { PLATFORM_SECRET: string; PLATFO
       }
     }
     const stub = await spaceStub(c.env, spaceId, tenantId);
-    const send = (target: string, verb: string, payload?: unknown) => stub.fetch(new Request(`http://space-do${target}`, {
+    const send = (target: string, verb: string, payload?: unknown) => traced(stub).fetch(new Request(`http://space-do${target}`, {
       method: verb, headers: { "content-type": "application/json", "x-naelao-user-id": userId },
       ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
     }));

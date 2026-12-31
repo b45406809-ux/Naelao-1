@@ -1,6 +1,7 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
 import { lintArtifact, parseArtifactLinters } from "@naelao/agent-sdk";
+import { traced, traceClass } from "@naelao/tracing";
 
 interface Environment { CONFORMANCE_SANDBOX_DO: DurableObjectNamespace }
 export interface FixtureSeed { schema: string[]; statements: Array<{ sql: string; args?: Array<string | number | null> }>; files: Record<string, string>; artifactLinters?: unknown }
@@ -104,6 +105,7 @@ export class ConformanceSandboxDO extends DurableObject<Environment> {
     } finally { sql.exec("UPDATE __oracle_budget SET rows_written=rows_written+? WHERE id=1", rowsWritten); }
   }
 }
+traceClass(ConformanceSandboxDO);
 
 /** The guest receives only this narrow capability, not a raw DO namespace or host environment. */
 export class ConformanceState extends WorkerEntrypoint<Environment, { sandboxId: string }> {
@@ -112,10 +114,11 @@ export class ConformanceState extends WorkerEntrypoint<Environment, { sandboxId:
     if (request.method !== "POST" || !['/sql','/files/read','/files/write','/files/validate'].includes(path)) return Response.json({ error: "capability_denied" }, { status: 403 });
     try {
       const body = await readBoundedRequestBytes(request, MAX_BODY);
-      return this.env.CONFORMANCE_SANDBOX_DO.get(this.env.CONFORMANCE_SANDBOX_DO.idFromString(this.ctx.props.sandboxId)).fetch(new Request(`http://sandbox${path}`, { method: "POST", headers: { "content-type": "application/json" }, body }));
+      return traced(this.env.CONFORMANCE_SANDBOX_DO.get(this.env.CONFORMANCE_SANDBOX_DO.idFromString(this.ctx.props.sandboxId))).fetch(new Request(`http://sandbox${path}`, { method: "POST", headers: { "content-type": "application/json" }, body }));
     } catch (error) {
       if (error instanceof RequestBodyTooLargeError) return Response.json({ error: "fixture_size_limit" }, { status: 413 });
       return Response.json({ error: "invalid_fixture_body" }, { status: 400 });
     }
   }
 }
+traceClass(ConformanceState);

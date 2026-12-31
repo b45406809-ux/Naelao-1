@@ -1,5 +1,6 @@
 import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import type { PrebuiltOpContext, PrebuiltScript } from "./index.js";
+import { traced } from "@naelao/tracing";
 
 async function lookup(args: Record<string, unknown>, ctx: PrebuiltOpContext): Promise<unknown> {
   const terms = args["terms"];
@@ -8,7 +9,7 @@ async function lookup(args: Record<string, unknown>, ctx: PrebuiltOpContext): Pr
   }
   const worker = ctx.env.spacesWorker;
   if (!worker || !ctx.env.tenantId || !ctx.env.spaceId || !ctx.env.platformSecret) return { matches: [], available: false };
-  const response = await worker.fetch(await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/domain-glossary/lookup`, {
+  const response = await traced(worker).fetch(await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/domain-glossary/lookup`, {
     method: "POST",
     headers: {
       "content-type": "application/json",

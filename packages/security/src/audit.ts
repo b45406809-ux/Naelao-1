@@ -52,6 +52,18 @@ export async function writeAudit(
     .run();
 }
 
+/**
+ * Best-effort `writeAudit` for route handlers: the change has already been committed, so an audit
+ * outage is logged and never turns the response into a failure. Never put secrets or message text in metadata.
+ */
+export async function recordAudit(db: D1Database, entry: AuditEntry): Promise<void> {
+  try {
+    await writeAudit(db, entry);
+  } catch (error) {
+    console.error("[audit] write failed:", entry.eventType, error instanceof Error ? error.message : String(error));
+  }
+}
+
 export async function readAuditLog(
   db: D1Database,
   resourceType: string,

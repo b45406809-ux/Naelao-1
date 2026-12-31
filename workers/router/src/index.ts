@@ -1,4 +1,4 @@
-import { traceparentFor, withTrace } from "@naelao/tracing";
+import { traced, traceHandlers } from "@naelao/tracing";
 import { Hono, type Context } from "hono";
 import { requestId, jwtAuth, errorResponse, unauthorized, mintInternalToken, readDeskSession, readBoundedResponseJson, signInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import { isInactiveBillingRouteAllowed } from "./inactive-billing-access.js";
@@ -148,7 +148,7 @@ app.get("/v1/realtime", async (c) => {
   const headers = new Headers(c.req.raw.headers);
   for (const name of [...headers.keys()]) if (name.startsWith("x-naelao-")) headers.delete(name);
   headers.set("x-naelao-ws-receive-only", "1");
-  return c.env.WS_GATEWAY.fetch(new Request(`http://ws-gateway/ws${new URL(c.req.url).search}`, { headers }));
+  return traced(c.env.WS_GATEWAY).fetch(new Request(`http://ws-gateway/ws${new URL(c.req.url).search}`, { headers }));
 });
 
 // D13: the browser's voice call socket. The app dials the router; without this route every call got 404. The
@@ -158,7 +158,7 @@ app.get("/agents/owner-voice-agent/:name", async (c) => {
   if (c.req.header("upgrade")?.toLowerCase() !== "websocket") return c.json({ error_code: "upgrade_required" }, 426);
   const headers = new Headers(c.req.raw.headers);
   stripNaelaoRequestHeaders(headers);
-  return withTrace(c.env.AGENTS_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request(c.req.url, { headers }));
+  return traced(c.env.AGENTS_WORKER).fetch(new Request(c.req.url, { headers }));
 });
 
 // D16: the three routes a connected computer calls (@naelao/bridge). It has no user sign-in: a one-use enrollment
@@ -167,7 +167,7 @@ app.get("/agents/owner-voice-agent/:name", async (c) => {
 const forwardConnectedComputer = async (c: Context<{ Bindings: Env }>) => {
   const headers = new Headers(c.req.raw.headers);
   stripNaelaoRequestHeaders(headers);
-  return withTrace(c.env.AGENTS_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request(c.req.url, { method: c.req.method, headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
+  return traced(c.env.AGENTS_WORKER).fetch(new Request(c.req.url, { method: c.req.method, headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
 };
 app.post("/tunnel/enroll", forwardConnectedComputer);
 app.post("/tunnel/authenticate", forwardConnectedComputer);
@@ -235,7 +235,7 @@ async function isDynamicOriginAllowed(env: Env, origin: string): Promise<boolean
 app.all("/v1/widget/:publicId/*", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  return withTrace(c.env.AGENTS_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
+  return traced(c.env.AGENTS_WORKER).fetch(new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
 });
 
 // F11: cors(["*"]) allowed any origin to drive cross-origin requests carrying a Bearer JWT.
@@ -325,7 +325,7 @@ export function withRequestId<T extends object>(env: T, id: string): T {
             return (input: RequestInfo | URL, init?: RequestInit) => {
               const request = new Request(input as RequestInfo, init);
               request.headers.set("x-request-id", id);
-              return inner.fetch(request);
+              return traced(inner).fetch(request);
             };
           }
           const member = Reflect.get(inner, innerKey, inner) as unknown;
@@ -361,7 +361,7 @@ async function checkDependencies(env: Env): Promise<DependencyResult[]> {
     if (!worker) return { service, status: 0, latency_ms: 0, ok: false, reason: "missing_binding" };
     const startedAt = Date.now();
     try {
-      const response = await worker.fetch(new Request("http://internal/health", {
+      const response = await traced(worker).fetch(new Request("http://internal/health", {
         method: "GET",
         signal: AbortSignal.timeout(2_500),
       }));
@@ -393,7 +393,7 @@ app.get("/v1/status", async (c) => {
 });
 for (const path of ["/v1/marketplace", "/v1/marketplace/:id", "/v1/marketplace/:id/reviews"]) app.get(path, async c => {
   if (!c.env.MARKETPLACE_WORKER) return c.json({ error_code: "marketplace_unavailable" }, 503);
-  return c.env.MARKETPLACE_WORKER.fetch(new Request(c.req.url, { method: "GET" }));
+  return traced(c.env.MARKETPLACE_WORKER).fetch(new Request(c.req.url, { method: "GET" }));
 });
 // Public ticket redemption authenticates itself; internal issuance is never proxied here.
 app.all("/v1/desk-drop/:action", async c => {
@@ -417,7 +417,7 @@ app.all("/v1/desk-drop/:action", async c => {
     try { body = await readBoundedRequestBytes(c.req.raw, 64 * 1024); }
     catch { return c.json({ error_code: "payload_too_large" }, 413); }
   }
-  return c.env.SPACES_WORKER.fetch(new Request(url, { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, ...(body ? { body } : {}) }));
+  return traced(c.env.SPACES_WORKER).fetch(new Request(url, { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, ...(body ? { body } : {}) }));
 });
 
 // Launch-readiness audit follow-up: /v1/auth/* had ZERO pre-auth rate limiting at all — login
@@ -435,12 +435,18 @@ const AUTH_ROUTE_LIMITS: Record<string, [routeKey: string, limit: number]> = {
   "2fa": ["builder-2fa", 10],
 };
 
-async function accountLoginEmail(request: Request): Promise<string | null> {
+/** A login body is read once here, so the account named in it is always known to the limiter: an
+ *  oversized body is refused (null) rather than forwarded unthrottled. No clone: cancelling one side of a
+ *  teed stream never settles. */
+async function readLoginRequest(request: Request): Promise<{ body: Uint8Array | null; email: string | null } | null> {
+  let bytes: Uint8Array;
+  try { bytes = await readBoundedRequestBytes(request, 16 * 1024); } catch { return null; }
+  let email: string | null = null;
   try {
-    const bytes = await readBoundedRequestBytes(request.clone(), 16 * 1024);
-    const body = JSON.parse(new TextDecoder().decode(bytes)) as { email?: unknown };
-    return typeof body.email === "string" && body.email.trim() ? body.email.trim().normalize("NFC").toLowerCase() : null;
-  } catch { return null; }
+    const value = (JSON.parse(new TextDecoder().decode(bytes)) as { email?: unknown }).email;
+    if (typeof value === "string" && value.trim()) email = value.trim().normalize("NFC").toLowerCase();
+  } catch { /* the downstream worker answers a malformed body */ }
+  return { body: request.body ? bytes : null, email };
 }
 
 async function accountLoginThrottle(env: Env, scope: string, email: string) {
@@ -450,7 +456,7 @@ async function accountLoginThrottle(env: Env, scope: string, email: string) {
 
 async function accountLoginThrottleStatus(stub: DurableObjectStub): Promise<{ blocked: boolean } | null> {
   try {
-    const response = await stub.fetch(new Request("https://rate-limit/login/status", { method: "POST" }));
+    const response = await traced(stub).fetch(new Request("https://rate-limit/login/status", { method: "POST" }));
     if (!response.ok) return null;
     const body = await response.json() as { blocked?: unknown };
     return typeof body.blocked === "boolean" ? { blocked: body.blocked } : null;
@@ -459,7 +465,7 @@ async function accountLoginThrottleStatus(stub: DurableObjectStub): Promise<{ bl
 
 async function updateAccountLoginThrottle(stub: DurableObjectStub, operation: "failure" | "success"): Promise<boolean> {
   try {
-    const response = await stub.fetch(new Request(`https://rate-limit/login/${operation}`, { method: "POST" }));
+    const response = await traced(stub).fetch(new Request(`https://rate-limit/login/${operation}`, { method: "POST" }));
     return response.ok;
   } catch { return false; }
 }
@@ -473,7 +479,8 @@ function genericLoginFailure(c: Context, population: "builder" | "product" = "bu
 // ── Auth routes (forwarded to auth worker) ───────────────────────────────────
 app.all("/v1/auth/*", async (c) => {
   const url = new URL(c.req.url);
-  const suffix = Object.keys(AUTH_ROUTE_LIMITS).find((s) => url.pathname.endsWith(`/${s}`));
+  // Match on the decoded path the auth worker will route: "/%6Cogin" is its "/login" too.
+  const suffix = Object.keys(AUTH_ROUTE_LIMITS).find((s) => c.req.path.endsWith(`/${s}`));
   const authLimits = suffix ? AUTH_ROUTE_LIMITS[suffix] : undefined;
   if (authLimits) {
     const [routeKey, limit] = authLimits;
@@ -482,8 +489,9 @@ app.all("/v1/auth/*", async (c) => {
       return c.json({ error_code: "rate_limited", message: "Too many requests", retry_after_ms: rl.retryAfterMs }, 429);
     }
   }
-  const loginEmail = suffix === "login" ? await accountLoginEmail(c.req.raw) : null;
-  const loginThrottle = loginEmail ? await accountLoginThrottle(c.env, "builder", loginEmail) : null;
+  const login = suffix === "login" ? await readLoginRequest(c.req.raw) : undefined;
+  if (login === null) return c.json({ error_code: "payload_too_large" }, 413);
+  const loginThrottle = login?.email ? await accountLoginThrottle(c.env, "builder", login.email) : null;
   if (loginThrottle) {
     const status = await accountLoginThrottleStatus(loginThrottle);
     if (!status) return c.json({ error_code: "auth_rate_limit_unavailable" }, 503);
@@ -491,14 +499,14 @@ app.all("/v1/auth/*", async (c) => {
   }
   const downstream = new URL(url.pathname.replace("/v1/auth", ""), "http://auth");
   downstream.search = url.search;
-  const response = await c.env.AUTH_WORKER.fetch(
+  const response = await traced(c.env.AUTH_WORKER).fetch(
     new Request(downstream.toString(), {
       method: c.req.method,
       // duplex: "half" is required by spec-compliant fetch implementations (Node's undici, used
       // by this repo's own tests) whenever a streaming body is attached — same fix already
       // applied to the session proxy and the end-users proxy.
       headers: c.req.raw.headers,
-      body: c.req.raw.body,
+      body: login ? login.body : c.req.raw.body,
       duplex: "half",
     } as RequestInit)
   );
@@ -520,7 +528,7 @@ app.post("/v1/__staging/:action{seed|cleanup}", async (c) => {
   const action = c.req.param("action");
   const text = await c.req.raw.text();
   if (text.length > 4096) return c.json({ error_code: "payload_too_large" }, 413);
-  const run = (worker: Fetcher, host: string) => withTrace(worker, traceparentFor(c.req.raw.headers)).fetch(new Request(`http://${host}/internal/staging/${action}`, {
+  const run = (worker: Fetcher, host: string) => traced(worker).fetch(new Request(`http://${host}/internal/staging/${action}`, {
     method: "POST", headers: c.req.raw.headers, body: text,
   }));
   const builders = await run(c.env.AUTH_WORKER, "auth");
@@ -540,7 +548,7 @@ app.post("/v1/__staging/:action{seed|cleanup}", async (c) => {
 app.all("/v1/connectors/:platform/webhook/:spaceId", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  return c.env.AGENTS_WORKER.fetch(
+  return traced(c.env.AGENTS_WORKER).fetch(
     new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
   );
 });
@@ -553,7 +561,7 @@ app.all("/v1/connectors/:platform/webhook/:spaceId", async (c) => {
 app.on("ALL", ["/v1/connectors/:platform/oauth/callback", "/v1/connectors/custom-oauth/:connectorId/oauth/callback"], async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  return c.env.AGENTS_WORKER.fetch(
+  return traced(c.env.AGENTS_WORKER).fetch(
     new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
   );
 });
@@ -562,7 +570,7 @@ app.on("ALL", ["/v1/connectors/:platform/oauth/callback", "/v1/connectors/custom
 app.all("/v1/extensions/oauth/slack/callback", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  return c.env.AGENTS_WORKER.fetch(new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
+  return traced(c.env.AGENTS_WORKER).fetch(new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
 });
 
 // ── Public Composio "click Install" connect callback (unauthenticated; the single-use `ticket`
@@ -571,7 +579,7 @@ app.all("/v1/extensions/oauth/slack/callback", async (c) => {
 app.all("/v1/connectors/:platform/provider-connect/callback", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  return c.env.AGENTS_WORKER.fetch(
+  return traced(c.env.AGENTS_WORKER).fetch(
     new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
   );
 });
@@ -583,7 +591,7 @@ app.all("/v1/connectors/:platform/provider-connect/callback", async (c) => {
 app.all("/v1/channels/:channel/inbound/:spaceId", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  return c.env.AGENTS_WORKER.fetch(
+  return traced(c.env.AGENTS_WORKER).fetch(
     new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
   );
 });
@@ -594,7 +602,7 @@ app.all("/v1/channels/:channel/inbound/:spaceId", async (c) => {
 app.on("ALL", ["/v1/channels/telegram/extensions/:spaceId/:installationId/:connectionId", "/v1/channels/telegram/bots/:spaceId/:botId"], async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  return c.env.AGENTS_WORKER.fetch(new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
+  return traced(c.env.AGENTS_WORKER).fetch(new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
 });
 
 // Meta sends WhatsApp Cloud API webhooks to one app-level callback, which is authenticated by
@@ -602,7 +610,7 @@ app.on("ALL", ["/v1/channels/telegram/extensions/:spaceId/:installationId/:conne
 app.all("/v1/channels/whatsapp/extensions", async c => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  return c.env.AGENTS_WORKER.fetch(new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
+  return traced(c.env.AGENTS_WORKER).fetch(new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit));
 });
 
 // Scan-to-connect (launchpad/channel-pairing.ts): the same public posture, for Naelao's OWN app on
@@ -613,7 +621,7 @@ app.all("/v1/channels/whatsapp/extensions", async c => {
 app.all("/v1/channels/platform-inbound/:channel", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  return c.env.AGENTS_WORKER.fetch(
+  return traced(c.env.AGENTS_WORKER).fetch(
     new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
   );
 });
@@ -621,12 +629,12 @@ app.all("/v1/channels/platform-inbound/:channel", async (c) => {
 app.on(["GET", "POST"], "/v1/unsubscribe", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = "/public/unsubscribe";
-  return withTrace(c.env.SPACES_WORKER, traceparentFor(c.req.raw.headers)).fetch(new Request(u.toString(), { redirect: "manual", method: c.req.method }));
+  return traced(c.env.SPACES_WORKER).fetch(new Request(u.toString(), { redirect: "manual", method: c.req.method }));
 });
 app.all("/v1/channels/pair-callback/:channel", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  return c.env.AGENTS_WORKER.fetch(
+  return traced(c.env.AGENTS_WORKER).fetch(
     new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body })
   );
 });
@@ -642,7 +650,7 @@ app.all("/v1/webhooks/lemon-squeezy", async (c) => {
   if (!c.env.BILLING_WORKER) return c.json({ error_code: "billing_unavailable", message: "Billing worker not configured" }, 503);
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  return c.env.BILLING_WORKER.fetch(
+  return traced(c.env.BILLING_WORKER).fetch(
     new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit)
   );
 });
@@ -655,7 +663,7 @@ app.all("/v1/webhooks/whop-platform-plan", async (c) => {
   if (!c.env.BILLING_WORKER) return c.json({ error_code: "billing_unavailable", message: "Billing worker not configured" }, 503);
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  return c.env.BILLING_WORKER.fetch(
+  return traced(c.env.BILLING_WORKER).fetch(
     new Request(u.toString(), { redirect: "manual", method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit)
   );
 });
@@ -685,7 +693,7 @@ export async function checkPreAuthRateLimit(
   const doId = c.env.RATE_LIMIT_DO.idFromName(bucketKey);
   const stub = c.env.RATE_LIMIT_DO.get(doId);
   try {
-    const rl = await stub.fetch("http://do/check", {
+    const rl = await traced(stub).fetch("http://do/check", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ key: bucketKey, limit }),
@@ -724,10 +732,10 @@ const END_USER_ROUTE_LIMITS: Record<string, [routeKey: string, limit: number]> =
 app.all("/v1/spaces/:spaceId/end-users/*", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  const suffix = Object.keys(END_USER_ROUTE_LIMITS).find((s) => u.pathname.endsWith(`/${s}`));
+  const suffix = Object.keys(END_USER_ROUTE_LIMITS).find((s) => c.req.path.endsWith(`/${s}`));
   const endUserLimits = suffix ? END_USER_ROUTE_LIMITS[suffix] : undefined;
   // A logout through this isolate stops its short-lived session cache from honoring the token at once.
-  if (u.pathname.endsWith("/end-users/logout")) {
+  if (c.req.path.endsWith("/end-users/logout")) {
     const bearer = /^Bearer\s+(nps_\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
     if (bearer) await evictProductSessionToken(bearer);
   }
@@ -738,8 +746,9 @@ app.all("/v1/spaces/:spaceId/end-users/*", async (c) => {
       return c.json({ error_code: "rate_limited", message: "Too many requests", retry_after_ms: rl.retryAfterMs }, 429);
     }
   }
-  const loginEmail = suffix === "end-users/login" ? await accountLoginEmail(c.req.raw) : null;
-  const loginThrottle = loginEmail ? await accountLoginThrottle(c.env, `product:${c.req.param("spaceId")}`, loginEmail) : null;
+  const login = suffix === "end-users/login" ? await readLoginRequest(c.req.raw) : undefined;
+  if (login === null) return c.json({ error_code: "payload_too_large" }, 413);
+  const loginThrottle = login?.email ? await accountLoginThrottle(c.env, `product:${c.req.param("spaceId")}`, login.email) : null;
   if (loginThrottle) {
     const status = await accountLoginThrottleStatus(loginThrottle);
     if (!status) return c.json({ error_code: "auth_rate_limit_unavailable" }, 503);
@@ -749,8 +758,8 @@ app.all("/v1/spaces/:spaceId/end-users/*", async (c) => {
   // this repo's own tests) whenever a streaming body is attached — same fix already applied to
   // the session proxy and forwardToSpaceDO for the same reason (§A1.17 Phase 6).
   const headers = new Headers(c.req.raw.headers);
-  const response = await c.env.SPACES_WORKER.fetch(
-    new Request(u.toString(), { redirect: "manual", method: c.req.method, headers, body: c.req.raw.body, duplex: "half" } as RequestInit)
+  const response = await traced(c.env.SPACES_WORKER).fetch(
+    new Request(u.toString(), { redirect: "manual", method: c.req.method, headers, body: login ? login.body : c.req.raw.body, duplex: "half" } as RequestInit)
   );
   if (loginThrottle && response.status === 401) {
     if (!await updateAccountLoginThrottle(loginThrottle, "failure")) return c.json({ error_code: "auth_rate_limit_unavailable" }, 503);
@@ -773,7 +782,7 @@ app.get("/v1/products/by-slug/:slug", async (c) => {
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
   const headers = new Headers(c.req.raw.headers);
   stripNaelaoRequestHeaders(headers);
-  return c.env.SPACES_WORKER.fetch(
+  return traced(c.env.SPACES_WORKER).fetch(
     new Request(u.toString(), { redirect: "manual",
       method: c.req.method,
       headers,
@@ -814,7 +823,7 @@ app.get("/v1/spaces/:spaceId/shell/manifest", async (c) => {
   }
   if (access === "unavailable") return c.json({ error_code: "space_membership_unavailable" }, 503);
   if (access === "denied") return c.json({ error_code: "not_found", message: "Space not found" }, 404);
-  return c.env.SPACES_WORKER.fetch(
+  return traced(c.env.SPACES_WORKER).fetch(
     new Request(u.toString(), { redirect: "manual",
       method: c.req.method,
       headers,
@@ -1245,7 +1254,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
 /** Resolve productId from the path if it matches an end-user-reachable route pattern. Strips the
  *  /v1 mount prefix first — c.req.path inside the `api` sub-app still carries it (same reason
  *  proxyTo strips it before forwarding downstream; see its comment above). */
-function matchProductEndUserPath(path: string): string | null {
+export function matchProductEndUserPath(path: string): string | null {
   const stripped = path.replace(/^\/v1(?=\/|$)/, "") || "/";
   for (const pattern of PRODUCT_END_USER_PATH_PATTERNS) {
     const m = pattern.exec(stripped);
@@ -1324,7 +1333,7 @@ async function admitProductEndUserSession(
     if (!sessionProductId) return { status: "invalid" };
     const erasure = productEndUserErasureStarted(env, sessionProductId, endUserId);
     erasure.catch(() => undefined);
-    const res = await env.SPACES_WORKER.fetch(
+    const res = await traced(env.SPACES_WORKER).fetch(
       new Request("http://spaces/internal/product-sessions/verify", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-platform-secret": env.PLATFORM_SECRET },
@@ -1353,7 +1362,7 @@ async function admitProductEndUserSession(
 // the credentials surface alone.
 const AGENT_KEY_BLOCKED_PATH_PREFIXES = ["/credentials"];
 
-function matchAgentSpacePath(path: string): string | null {
+export function matchAgentSpacePath(path: string): string | null {
   const stripped = path.replace(/^\/v1(?=\/|$)/, "") || "/";
   const m = /^\/spaces\/([^/]+)(\/|$)/.exec(stripped);
   if (!m) return null;
@@ -1376,7 +1385,7 @@ async function resolveAgentApiKeyClaims(
   spaceId: string,
   apiKey: string
 ): Promise<{ claims: NaelaoJwtClaims; approval: { mode: "always_ask" | "yolo"; autoApproved: string[] } } | null> {
-  const res = await env.SPACES_WORKER.fetch(
+  const res = await traced(env.SPACES_WORKER).fetch(
     new Request("http://spaces/internal/agent-keys/verify", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-platform-secret": env.PLATFORM_SECRET },
@@ -1401,7 +1410,7 @@ async function resolveAgentApiKeyClaims(
 }
 
 async function resolveBuilderApiKeyClaims(env: Env, apiKey: string): Promise<NaelaoJwtClaims | null> {
-  const response = await env.SPACES_WORKER.fetch(new Request("http://spaces/internal/builder-api-keys/verify", {
+  const response = await traced(env.SPACES_WORKER).fetch(new Request("http://spaces/internal/builder-api-keys/verify", {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-platform-secret": env.PLATFORM_SECRET },
     body: JSON.stringify({ key: apiKey }),
   }));
@@ -1481,7 +1490,7 @@ api.use("*", async (c, next) => {
       const statusPromise = resolveProductEndUserProductId(c.env, productId).catch(() => null)
         .then(async (resolvedId) => ({ resolvedId, erasure: resolvedId ? await productEndUserErasureStarted(c.env, resolvedId, queryEndUserId) : null }));
       statusPromise.catch(() => undefined);
-      const ticketRes = await c.env.SPACES_WORKER.fetch(new Request("http://spaces/internal/stream-tickets/consume", {
+      const ticketRes = await traced(c.env.SPACES_WORKER).fetch(new Request("http://spaces/internal/stream-tickets/consume", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-platform-secret": c.env.PLATFORM_SECRET },
         body: JSON.stringify({ productId, endUserId: queryEndUserId, ticket: queryStreamTicket }),
@@ -1573,7 +1582,7 @@ api.use("*", async (c, next) => {
   if (tenantId) {
     // An org owner must be able to inspect or cancel an erasure during its cooling-off period.
     // The Spaces route rechecks tenant, owner, request ID, and pending status before restoring.
-    const erasureLifecycleRoute = isErasureLifecycleAccess(c.req.method, c.req.path);
+    const erasureLifecycleRoute = isErasureLifecycleAccess(c.req.method, c.req.path.replace(/^\/v1(?=\/|$)/, ""));
     if (!c.env.PLATFORM_DB) return c.json({ error_code: "tenant_status_unavailable" }, 503);
     if (!(await isTenantActive(c.env.PLATFORM_DB, tenantId)) && !erasureLifecycleRoute) {
       return c.json({ error_code: "tenant_suspended", message: "This tenant is suspended" }, 403);
@@ -1630,7 +1639,7 @@ api.use("*", async (c, next) => {
   const internalToken = await mintInternalToken(c.env.PLATFORM_SECRET, claims.tid);
   const approvalIdHeader = c.req.header("x-naelao-approval-id");
   if (approvalIdHeader) {
-    const consumeRes = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/agent-approvals/consume", {
+    const consumeRes = await traced(c.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents-worker/internal/agent-approvals/consume", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": claims.tid, "x-naelao-internal-token": internalToken },
       body: JSON.stringify({ spaceId, approvalId: approvalIdHeader, agentId: claims.sub, actionKey }),
@@ -1642,7 +1651,7 @@ api.use("*", async (c, next) => {
     return c.json({ error_code: "approval_not_ready", message: "Approval is not approved (or already used) for this exact action" }, 409);
   }
 
-  const createRes = await c.env.AGENTS_WORKER.fetch(await signInternalRequest(new Request("http://agents-worker/internal/agent-approvals", {
+  const createRes = await traced(c.env.AGENTS_WORKER).fetch(await signInternalRequest(new Request("http://agents-worker/internal/agent-approvals", {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": claims.tid, "x-naelao-internal-token": internalToken },
     body: JSON.stringify({
@@ -1684,7 +1693,7 @@ api.use("*", async (c, next) => {
   const doId = c.env.RATE_LIMIT_DO.idFromName(bucketKey);
   const stub = c.env.RATE_LIMIT_DO.get(doId);
   try {
-    const rl = await stub.fetch("http://do/check", {
+    const rl = await traced(stub).fetch("http://do/check", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ key: bucketKey, limit: DEFAULT_RATE_LIMIT }),
@@ -1800,12 +1809,12 @@ async function proxyTo(
     body: req.body,
     duplex: "half",
   } as RequestInit);
-  if (!claims) return worker.fetch(forwarded);
+  if (!claims) return traced(worker).fetch(forwarded);
   // D14-07: a signed body is buffered. Large or unsized uploads leave the body unsigned instead (owner
   // ruling 2026-12-23); the token still binds tenant, user, role, method and path.
   const length = req.body ? Number(req.headers.get("content-length") ?? NaN) : 0;
   const unsignedBody = !(Number.isFinite(length) && length <= V2_SIGNED_BODY_LIMIT);
-  return worker.fetch(await signInternalRequest(forwarded, platformSecret, "x-naelao-internal-token", { unsignedBody }));
+  return traced(worker).fetch(await signInternalRequest(forwarded, platformSecret, "x-naelao-internal-token", { unsignedBody }));
 }
 
 for (const path of ["/marketplace", "/marketplace/*"]) api.all(path, async c => {
@@ -1858,7 +1867,7 @@ api.all("/spaces/:spaceId/kb/*", async (c) => {
     const spaceId = c.req.param("spaceId");
     const endUserId = claims.sub;
     const token = await mintInternalToken(c.env.PLATFORM_SECRET, claims.tid);
-    const res = await c.env.SPACES_WORKER.fetch(
+    const res = await traced(c.env.SPACES_WORKER).fetch(
       await upgradeInternalRequest(new Request(`http://spaces/internal/space-role?spaceId=${encodeURIComponent(spaceId)}&endUserId=${encodeURIComponent(endUserId)}`, {
         method: "GET",
         headers: { "x-naelao-tenant-id": claims.tid, "x-naelao-internal-token": token },
@@ -2035,6 +2044,7 @@ for (const path of [
 api.get("/models/catalog", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.get("/spaces/:spaceId/models/catalog", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.post("/spaces/:spaceId/tunnels/:machineId/screen", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
+api.post("/spaces/:spaceId/tunnels/:machineId/echo-bench", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.post("/spaces/:spaceId/voice/transcribe", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.get("/spaces/:spaceId/voice/stt-models", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 // AgentPort registry, account grants and event delivery use the same authenticated Space and
@@ -2408,6 +2418,6 @@ app.notFound((c) => {
   );
 });
 
-export default {
+export default traceHandlers({
   fetch: app.fetch,
-} satisfies ExportedHandler<Env>;
+}) satisfies ExportedHandler<Env>;

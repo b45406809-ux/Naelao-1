@@ -37,6 +37,7 @@ import { distillSkillFromTrace } from "../distill.js";
 import { distillSkillFromVideo } from "../video-distill.js";
 import { workspacePrefix } from "../types.js";
 import { publishWorkspaceBytesCas, readBytesWithHash } from "../r2-cas.js";
+import { traced } from "@naelao/tracing";
 
 function library(ctx: PrebuiltOpContext): SkillLibrary {
   return new SkillLibrary(ctx.env.scriptsBucket, ctx.env.spaceId);
@@ -196,7 +197,7 @@ async function promote(a: Record<string, unknown>, ctx: PrebuiltOpContext): Prom
     };
   }
 
-  const resp = await ctx.env.agentsWorker.fetch(
+  const resp = await traced(ctx.env.agentsWorker).fetch(
     await signInternalRequest(new Request("http://agents-worker/skills/promote", {
       method: "POST",
       headers: {

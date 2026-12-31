@@ -20,6 +20,7 @@ import { mintInternalToken, upgradeInternalRequest } from "@naelao/http";
 import { parseApprovedContainerImages } from "./container-policy.js";
 import type { ExtensionManifest } from "@naelao/agent-sdk";
 import type { ProjectRuntimeCapability } from "./container-policy.js";
+import { traced } from "@naelao/tracing";
 
 export interface ContainerImageManifest {
   id: string;
@@ -181,7 +182,7 @@ export async function deployedDynamicImages(namespace: { idFromName(name: string
   if (!namespace || !secret) return [];
   try {
     const stub = namespace.get(namespace.idFromName("deployment-images"));
-    const response = await stub.fetch(await upgradeInternalRequest(new Request("http://sandbox/_internal/images", { headers: {
+    const response = await traced(stub).fetch(await upgradeInternalRequest(new Request("http://sandbox/_internal/images", { headers: {
       "x-naelao-internal-token": await mintInternalToken(secret, "naelao-container-catalogue"),
     }, signal: AbortSignal.timeout(5000) }), secret));
     if (!response.ok) return [];

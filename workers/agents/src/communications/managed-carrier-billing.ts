@@ -7,6 +7,7 @@ import type { LiveCall } from "./live-calls.js";
 import { resolveTelnyxAccount } from "./telnyx-account.js";
 import { TelnyxTelephony } from "../voice/telnyx-telephony.js";
 import { recordProviderApiCostObservation } from "./managed-service-cost-observations.js";
+import { traced } from "@naelao/tracing";
 
 export interface ManagedTelnyxRateSchedule {
   priceVersion: string;
@@ -84,7 +85,7 @@ export function managedTelnyxCallCharge(binding: AssistantPhoneBinding) {
 }
 async function postBudget(env: AgentsEnv, scope: CommunicationScope, path: "reserve" | "settle" | "release", body: Record<string, unknown>) {
   if (!env.BILLING_WORKER) throw new Error("managed_carrier_billing_unavailable");
-  const response = await env.BILLING_WORKER.fetch(await signInternalRequest(new Request(`http://billing-worker/internal/workflows/budget/${path}`, {
+  const response = await traced(env.BILLING_WORKER).fetch(await signInternalRequest(new Request(`http://billing-worker/internal/workflows/budget/${path}`, {
     method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": scope.tenantId,
       "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, scope.tenantId) }, body: JSON.stringify(body),
   }), env.PLATFORM_SECRET));

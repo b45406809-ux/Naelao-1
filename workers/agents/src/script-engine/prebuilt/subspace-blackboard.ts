@@ -1,5 +1,6 @@
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
 import type { PrebuiltOpContext, PrebuiltScript } from "./index.js";
+import { traced } from "@naelao/tracing";
 
 function selectedSubspace(ctx: PrebuiltOpContext, args: Record<string, unknown>): string {
   const subspaceId = typeof args.subspace_id === "string" ? args.subspace_id : "";
@@ -12,7 +13,7 @@ function selectedSubspace(ctx: PrebuiltOpContext, args: Record<string, unknown>)
 async function call(ctx: PrebuiltOpContext, subspaceId: string, method: "GET" | "POST", routeId: string, body?: Record<string, unknown>) {
   if (!/^[A-Za-z0-9._:-]{1,160}$/.test(routeId)) throw new Error("subspace_blackboard_route_id_invalid");
   const path = `http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/sub-spaces/${encodeURIComponent(subspaceId)}/blackboard`;
-  const response = await ctx.env.spacesWorker!.fetch(await signInternalRequest(new Request(`${path}?route_id=${encodeURIComponent(routeId)}`, {
+  const response = await traced(ctx.env.spacesWorker!).fetch(await signInternalRequest(new Request(`${path}?route_id=${encodeURIComponent(routeId)}`, {
     method,
     headers: {
       ...(body ? { "content-type": "application/json" } : {}),
@@ -48,7 +49,7 @@ async function broadcast(ctx: PrebuiltOpContext, subspaceId: string, args: Recor
       || new Set(routeIds).size !== routeIds.length || !["finding", "artifact", "question", "blocker", "risk", "completion", "verification"].includes(kind)
       || !text.trim() || text.length > 4000) throw new Error("subspace_blackboard_broadcast_invalid");
   const resourceRef = resourceRefArg(args, kind);
-  const response = await ctx.env.spacesWorker!.fetch(await signInternalRequest(new Request(
+  const response = await traced(ctx.env.spacesWorker!).fetch(await signInternalRequest(new Request(
     `http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/sub-spaces/${encodeURIComponent(subspaceId)}/blackboard/broadcast`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": ctx.env.tenantId,

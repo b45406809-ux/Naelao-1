@@ -22,6 +22,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
 import { checkSsrf } from "@naelao/security";
+import { traceClass } from "@naelao/tracing";
 
 const TASK_TTL_MS = 24 * 60 * 60 * 1000;
 const LONG_POLL_MAX_MS = 30_000;
@@ -533,3 +534,4 @@ export class TaskDO extends DurableObject {
     }
   }
 }
+traceClass(TaskDO);

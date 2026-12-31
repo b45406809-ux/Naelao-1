@@ -8,6 +8,7 @@ import { checkWebhookUrl, resolveDestination } from "./ssrf.js";
 import { dispatchDue } from "./dispatch.js";
 import { eraseNemailForOrg } from "./erasure.js";
 import { WEBHOOK_EVENT_TYPES, encryptSecret, generateWebhookSecret, isWebhookEventType, webhookAad, webhookKeyUsable } from "./webhooks.js";
+import { traceHandlers } from "../../../packages/tracing/src/index.js";
 
 export interface Env {
   PLATFORM_DB: D1Database;
@@ -516,7 +517,7 @@ app.post("/internal/v1/tenants/sending", async c => {
   return c.json({ data: { tenant_id: tenantId, sending_paused: t!.sending_paused === 1, sending_paused_reason: t!.sending_paused_reason, daily_send_limit_override: t!.daily_send_limit_override } });
 });
 
-export default {
+export default traceHandlers({
   fetch: app.fetch,
   email: (message: ForwardableEmailMessage, env: Env) => handleInbound(message, env, emailEnabled(env)),
   // Every minute. Flag off: no-op. Work per run is bounded (see dispatch.ts).
@@ -524,4 +525,4 @@ export default {
     if (!emailEnabled(env)) return;
     ctx.waitUntil(dispatchDue(env).then(() => undefined));
   },
-};
+});

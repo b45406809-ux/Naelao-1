@@ -7,6 +7,7 @@ import {
   validateWorkspacePath,
   validateWorkspaceScope,
 } from "./workspace-contract.js";
+import { traced, traceClass } from "@naelao/tracing";
 
 interface Env {
   PLATFORM_SECRET: string;
@@ -262,7 +263,7 @@ export class LiveRuntimeControlDO extends DurableObject<Env> {
     if (path === "/internal/v1/checkpoint/ack") return { type: "ok", value: { acknowledged: true } };
     if (!this.env.LIVE_RUNTIME_AGENT) return { type: "unavailable" };
     try {
-      const response = await this.env.LIVE_RUNTIME_AGENT.fetch(await upgradeInternalRequest(new Request(`https://runtime-agent${path}`, {
+      const response = await traced(this.env.LIVE_RUNTIME_AGENT).fetch(await upgradeInternalRequest(new Request(`https://runtime-agent${path}`, {
         method: "POST",
         headers: {
           "content-type": "application/json", "x-naelao-tenant-id": tenantId,
@@ -306,7 +307,7 @@ export class LiveRuntimeControlDO extends DurableObject<Env> {
     if (!this.env.LIVE_RUNTIME_AGENT) return json({ error_code: "runtime_operation_outcome_unknown", operationId: record.operationId }, 503);
     // This endpoint must only read the adapter's durable journal. No operation is replayed here.
     try {
-      const response = await this.env.LIVE_RUNTIME_AGENT.fetch(await upgradeInternalRequest(new Request(
+      const response = await traced(this.env.LIVE_RUNTIME_AGENT).fetch(await upgradeInternalRequest(new Request(
         `https://runtime-agent/internal/v1/operations/${encodeURIComponent(record.operationId)}`,
         { headers: { "x-naelao-tenant-id": record.tenantId, "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, record.tenantId) } },
       ), this.env.PLATFORM_SECRET));
@@ -341,3 +342,4 @@ export class LiveRuntimeControlDO extends DurableObject<Env> {
     if (status === "unknown") console.warn("workspace_live_runtime_operation_unknown", { kind });
   }
 }
+traceClass(LiveRuntimeControlDO);

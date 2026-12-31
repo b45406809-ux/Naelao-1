@@ -23,6 +23,7 @@
 import { summarizeApprovalDecisions, type ApprovalStatRow } from "../approval-decision-stats.js";
 import { DurableObject } from "cloudflare:workers";
 import { readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
+import { traceClass } from "@naelao/tracing";
 
 const AUTO_REJECT_MS = 30_000;
 const MAX_APPROVAL_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -491,3 +492,4 @@ export class HITLApprovalDO extends DurableObject {
     }
   }
 }
+traceClass(HITLApprovalDO);

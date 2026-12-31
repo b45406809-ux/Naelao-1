@@ -39,7 +39,7 @@ describe("getUsageSummary", () => {
 
   it("counts only plan-paid LLM events, while retaining legacy schema-v1 events", async () => {
     const db = createFakeD1([[
-      "CREATE TABLE usage_events (",
+      "CREATE TABLE usage_events (trace_id TEXT,",
       "  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, event_type TEXT NOT NULL,",
       "  quantity INTEGER NOT NULL, recorded_at TEXT NOT NULL,",
       "  schema_version INTEGER NOT NULL DEFAULT 1, payer_kind TEXT",

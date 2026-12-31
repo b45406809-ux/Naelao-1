@@ -19,6 +19,7 @@ export const MAX_DICTATION_SECONDS = 300;
 /** Highest plausible bitrate of a browser recording (192 kbps) used to bound the duration estimate from the size. */
 const MAX_PLAUSIBLE_BYTES_PER_SECOND = 24_000;
 import { auditModeEnabled, auditPayloadHash, withAuditGate } from "../shared/audit-gate.js";
+import { traced } from "@naelao/tracing";
 const OPENROUTER_STT_URL = "https://openrouter.ai/api/v1/audio/transcriptions";
 
 export interface DictationConfig { useOwnOpenRouterKey: boolean; sttModel: string | null; projectSttModels: Record<string, string> }
@@ -99,7 +100,7 @@ export async function transcribeDictation(env: DictationEnv, input: DictationInp
   const apiKey = payer.payer === "platform" ? env.OPENROUTER_API_KEY! : byokKey!;
   const billing = async (path: string, body: Record<string, unknown>) => {
     if (!env.BILLING_WORKER) throw new Error("billing_unavailable");
-    return env.BILLING_WORKER.fetch(await signInternalRequest(new Request(`http://billing-worker/internal/usage/stt/${path}`, {
+    return traced(env.BILLING_WORKER).fetch(await signInternalRequest(new Request(`http://billing-worker/internal/usage/stt/${path}`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": input.tenantId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, input.tenantId) },
       body: JSON.stringify(body),

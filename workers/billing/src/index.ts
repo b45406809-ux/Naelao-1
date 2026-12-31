@@ -30,6 +30,7 @@ import { appendCreditLedgerEntry, getCreditLedgerBalance, releaseCreditLedgerRes
   grantPlanCycleAllowance, settleCreditLedgerReservation, expireGroupCreditPools, type CreditEntryType, type CreditPayerKind } from "./credit-ledger-dao.js";
 import { runCreditWalletDayCloseSchedule } from "./credit-wallet-day-close.js";
 import { journalFinalPlanQuotaUsageEvent } from "./credit-wallet-usage-dao.js";
+import { traced, traceHandlers, tracedQueue, entryTrace, runWithTrace, currentTrace } from "../../../packages/tracing/src/index.js";
 export { settleTemplateSubscriptionPayment } from "./settlement.js";
 
 export interface BillingEnv {
@@ -107,7 +108,7 @@ export async function dispatchManagedServiceMeterOutbox(env: BillingEnv, now = n
     try {
       payload = JSON.parse(row.payload_json) as BillingQueueMessage;
       if (payload.type !== "meter" || payload.event_id !== row.event_id || payload.org_id !== row.org_id) throw new Error("outbox_payload_invalid");
-      await env.BILLING_EVENTS.send(payload);
+      await tracedQueue(env.BILLING_EVENTS).send(payload);
       await env.PLATFORM_DB.prepare(`UPDATE managed_service_meter_outbox SET status='sent',lease_until=NULL,sent_at=?,
         last_error=NULL,updated_at=? WHERE event_id=? AND org_id=? AND status='leased' AND lease_until=?`)
         .bind(at,at,row.event_id,row.org_id,leaseUntil).run();
@@ -154,7 +155,7 @@ async function recordPlanCreditWindowShadow(
   requestedMicros: number,
 ): Promise<void> {
   if (!env.SPACES_WORKER || !Number.isSafeInteger(requestedMicros) || requestedMicros < 0) return;
-  const response = await env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
+  const response = await traced(env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
     `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/plan`,
     { headers: { "x-naelao-tenant-id": orgId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, orgId) } },
   ), env.PLATFORM_SECRET));
@@ -921,7 +922,7 @@ app.post("/billing/usage", async (c) => {
   // `not_billable` rows (for example Space BYOK OpenRouter tokens, which the customer's own key pays
   // for) are ledger-only: they must never reach subscription metering.
   if ((schemaVersion === 1 || body.payer_kind === "plan_quota" || body.payer_kind === "platform" || body.payer_kind === "unknown")
-    && body.decision !== "not_billable") await c.env.BILLING_EVENTS.send({
+    && body.decision !== "not_billable") await tracedQueue(c.env.BILLING_EVENTS).send({
     type: "meter",
     org_id: orgId,
     space_id: body.space_id,
@@ -1133,7 +1134,7 @@ app.post("/internal/decisions/reservations/settle", async (c) => {
   const now = new Date().toISOString();
   const result = await c.env.PLATFORM_DB.batch([
     c.env.PLATFORM_DB.prepare("UPDATE decision_call_reservations SET status='settled',actual_tokens=?,cost_credits=?,rate_card_version=?,provider_generation_id=?,provider_cost_usd=?,usage_evidence_source=?,charge_micros=?,provider_cost_micros=?,updated_at=? WHERE id=? AND org_id=? AND status IN ('held','uncertain') AND (provider_generation_id IS NULL OR provider_generation_id=?)").bind(tokens, costCredits, rateCardVersion, generationId, receipt.cost_usd, receipt.evidence_source, chargeMicros, providerCostMicros, now, body.reservation_id, orgId, generationId),
-    c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,project_id,run_id,provider,model_id,payer_kind,decision,charge_micros,provider_cost_micros,price_status,payer_id,originator_user_id) VALUES(?,?,?,'decision_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota','charged',?,?,'priced',?,?)`).bind(`decision:${orgId}:${body.reservation_id}`, orgId, prior.space_id, tokens, now, eventHash, rateCardVersion, prior.project_id, prior.run_id, "openrouter", prior.model_id, chargeMicros, providerCostMicros, payerId, originatorUserId),
+    c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,project_id,run_id,provider,model_id,payer_kind,decision,charge_micros,provider_cost_micros,price_status,payer_id,originator_user_id,trace_id) VALUES(?,?,?,'decision_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota','charged',?,?,'priced',?,?,?)`).bind(`decision:${orgId}:${body.reservation_id}`, orgId, prior.space_id, tokens, now, eventHash, rateCardVersion, prior.project_id, prior.run_id, "openrouter", prior.model_id, chargeMicros, providerCostMicros, payerId, originatorUserId, currentTrace()?.traceId ?? null),
   ]);
   if (!result[0]?.meta.changes && prior.status !== "settled") return c.json({ error_code: "decision_settlement_race" }, 409);
   await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `decision:${orgId}:${body.reservation_id}`);
@@ -1384,11 +1385,11 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
     c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='settled',updated_at=? WHERE org_id=? AND run_id=? AND status IN ('held','released','expired')").bind(now, orgId, body.run_id),
     c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO llm_token_run_settlements(org_id,run_id,actual_tokens,settled_at) VALUES(?,?,?,?)").bind(orgId, body.run_id, body.actual_tokens, now),
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-      (id,org_id,space_id,project_id,chat_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id,chain_id${extraColumns.map(c => `,${c}`).join("")})
-      SELECT ?,?,?,?,?,'llm_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota',?,?,?,?,?,?,?,?,?${extraColumns.map(() => ",?").join("")} WHERE ? > 0`)
+      (id,org_id,space_id,project_id,chat_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id,chain_id,trace_id${extraColumns.map(c => `,${c}`).join("")})
+      SELECT ?,?,?,?,?,'llm_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota',?,?,?,?,?,?,?,?,?,?${extraColumns.map(() => ",?").join("")} WHERE ? > 0`)
       .bind(eventId, orgId, held.space_id, held.project_id, held.chat_id, body.actual_tokens, now, eventHash,
         rateCardVersion, chargeMicros === undefined && body.price_missing !== true ? body.cost_credits ?? null : null, body.model_id ? provider : null, body.model_id ?? null,
-        body.run_id, settlementDecision, held.service_identity_id, held.service_authorization_revision, held.payer_user_id, held.bot_owner_id, held.group_id, held.payer_id, held.originator_user_id, held.chain_id,
+        body.run_id, settlementDecision, held.service_identity_id, held.service_authorization_revision, held.payer_user_id, held.bot_owner_id, held.group_id, held.payer_id, held.originator_user_id, held.chain_id, currentTrace()?.traceId ?? null,
         ...extraValues, body.actual_tokens),
   ]);
   if ((batch[2]?.meta.changes ?? 0) > 0 && (body.actual_tokens ?? 0) > 0) {
@@ -1398,7 +1399,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
         .bind(eventId, generationId, body.model_id, now)));
     }
     await recordUsageEvent(c.env.QUOTA_CACHE, orgId, "llm_tokens");
-    await c.env.BILLING_EVENTS.send({
+    await tracedQueue(c.env.BILLING_EVENTS).send({
       type: "meter", org_id: orgId, space_id: held.space_id, event_type: "llm_tokens", quantity: body.actual_tokens!,
       ...(held.project_id ? { project_id: held.project_id } : {}), ...(held.chat_id ? { chat_id: held.chat_id } : {}), payer_id: held.payer_id,
       ...(held.originator_user_id ? { originator_user_id: held.originator_user_id } : {}),
@@ -1542,13 +1543,13 @@ app.post("/internal/usage/stt/settle", async (c) => {
     c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='settled',updated_at=? WHERE org_id=? AND run_id=? AND status='held'").bind(now, orgId, body.run_id),
     c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO llm_token_run_settlements(org_id,run_id,actual_tokens,settled_at) VALUES(?,?,?,?)").bind(orgId, body.run_id, seconds, now),
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-      (id,org_id,space_id,project_id,chat_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,metadata_json,provider_cost_micros,charge_micros,price_status,payer_id,originator_user_id,service_identity_id,service_authorization_revision)
-      VALUES(?,?,?,?,?,'stt_seconds',?,?,?,2,'seconds',?,?,?,?,?,'plan_quota','charged',?,?,?,?,?,?,?,?)`)
+      (id,org_id,space_id,project_id,chat_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,metadata_json,provider_cost_micros,charge_micros,price_status,payer_id,originator_user_id,service_identity_id,service_authorization_revision,trace_id)
+      VALUES(?,?,?,?,?,'stt_seconds',?,?,?,2,'seconds',?,?,?,?,?,'plan_quota','charged',?,?,?,?,?,?,?,?,?)`)
       .bind(`stt-run:${body.run_id}`, orgId, held.space_id, held.project_id, held.chat_id, seconds, now, eventHash, rateCardVersion, null,
         body.model_id.split("/")[0] ?? "unknown", body.model_id, body.run_id,
         JSON.stringify({ cost_usd: typeof body.cost_usd === "number" ? body.cost_usd : null, price_source: body.cost_usd === undefined ? "legacy_credits" : body.price_source ?? "unspecified_usd", generation_id: body.generation_id ?? null, billed_seconds: body.seconds }),
         providerCostMicros ?? null, chargeMicros ?? null, body.cost_usd === undefined ? "priced" : body.price_source === "model_estimate" ? "estimated" : "priced",
-        held.payer_id ?? orgId, held.originator_user_id, held.service_identity_id, held.service_authorization_revision),
+        held.payer_id ?? orgId, held.originator_user_id, held.service_identity_id, held.service_authorization_revision, currentTrace()?.traceId ?? null),
   ]);
   if (seconds > 0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `stt-run:${body.run_id}`);
   return c.json({ settled: true, seconds, ...(providerCostMicros !== undefined ? { provider_cost_micros: providerCostMicros } : {}), charge_micros: chargeMicros, deduplicated: (batch[2]?.meta.changes ?? 0) === 0 });
@@ -1695,15 +1696,15 @@ app.post("/internal/workflows/budget/settle", async (c) => {
   const batch = await c.env.PLATFORM_DB.batch([
     c.env.PLATFORM_DB.prepare("UPDATE workflow_budget_reservations SET status = 'settled', updated_at = ? WHERE id = ? AND org_id = ? AND status = 'held'").bind(now, body.reservation_id, orgId),
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,installation_id,run_id,runtime_tier,payer_kind,decision,charge_micros,price_status,payer_id,originator_user_id)
-      SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged',?,'priced',?,?
+      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,installation_id,run_id,runtime_tier,payer_kind,decision,charge_micros,price_status,payer_id,originator_user_id,trace_id)
+      SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged',?,'priced',?,?,?
       WHERE EXISTS (SELECT 1 FROM workflow_budget_reservations WHERE id=? AND org_id=? AND status='settled')`)
       .bind(`workflow-run:${orgId}:${body.reservation_id}`, orgId, reservation.space_id, charged, now, eventHash,
-        BILLING_CORE_RATE_CARD_VERSION, null, reservation.project_id, reservation.installation_id, reservation.workflow_id, reservation.runtime_tier, chargeMicros, orgId, reservation.originator_user_id, body.reservation_id, orgId),
+        BILLING_CORE_RATE_CARD_VERSION, null, reservation.project_id, reservation.installation_id, reservation.workflow_id, reservation.runtime_tier, chargeMicros, orgId, reservation.originator_user_id, currentTrace()?.traceId ?? null, body.reservation_id, orgId),
   ]);
   if (charged > 0 && (batch[1]?.meta.changes ?? 0) > 0) {
     await recordUsageEvent(c.env.QUOTA_CACHE, orgId, "infra_credits");
-    await c.env.BILLING_EVENTS.send({
+    await tracedQueue(c.env.BILLING_EVENTS).send({
       type: "meter", org_id: orgId, space_id: reservation.space_id, event_type: "infra_credits", quantity: charged,
       event_id: `workflow-run:${orgId}:${body.reservation_id}`, payer_id: orgId, event_hash: eventHash, recorded_at: now, schema_version: 2, unit: "credits",
       rate_card_version: BILLING_CORE_RATE_CARD_VERSION, charge_micros: chargeMicros, price_status: "priced", run_id: reservation.workflow_id,
@@ -2306,10 +2307,10 @@ app.post("/internal/managed-services/credits/settle", async (c) => {
     WHERE id=? AND org_id=? AND status IN ('held','uncertain') AND credits>=?`).bind(body.credits,now,now,body.reservation_id,orgId,body.credits)];
   if (body.credits!>0) {
     statements.push(c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-    (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,run_id,provider,model_id,payer_kind,decision,charge_micros,price_status,payer_id,originator_user_id)
-    SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged',?,'priced',?,?
+    (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,run_id,provider,model_id,payer_kind,decision,charge_micros,price_status,payer_id,originator_user_id,trace_id)
+    SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged',?,'priced',?,?,?
     WHERE EXISTS(SELECT 1 FROM managed_service_credit_reservations WHERE id=? AND org_id=? AND status='settled' AND settled_credits=?)`)
-    .bind(eventId,orgId,reservation.space_id,body.credits,now,eventHash,reservation.price_version,null,reservation.project_id,reservation.operation_id,reservation.provider,reservation.model_id,body.credits!*10_000,reservation.payer_id,reservation.originator_user_id,body.reservation_id,orgId,body.credits));
+    .bind(eventId,orgId,reservation.space_id,body.credits,now,eventHash,reservation.price_version,null,reservation.project_id,reservation.operation_id,reservation.provider,reservation.model_id,body.credits!*10_000,reservation.payer_id,reservation.originator_user_id,currentTrace()?.traceId ?? null,body.reservation_id,orgId,body.credits));
     statements.push(c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO managed_service_meter_outbox(event_id,org_id,payload_json,status,next_attempt_at,created_at,updated_at)
       SELECT id,org_id,json_object('type','meter','org_id',org_id,'space_id',space_id,'event_type',event_type,'quantity',quantity,
         'event_id',id,'event_hash',event_hash,'recorded_at',recorded_at,'schema_version',schema_version,'unit',unit,
@@ -2601,7 +2602,7 @@ async function handleQueue(
   batch: MessageBatch<BillingQueueMessage>,
   _env: BillingEnv
 ): Promise<void> {
-  for (const message of batch.messages) {
+  for (const message of batch.messages) await runWithTrace(entryTrace(message.body), async () => {
     const msg = message.body;
 
     try {
@@ -2610,7 +2611,7 @@ async function handleQueue(
           if (!isDunningEventMessage(msg)) {
             throw new Error("billing_dunning_message_invalid");
           }
-          await _env.DUNNING_EVENTS.send(msg);
+          await tracedQueue(_env.DUNNING_EVENTS).send(msg);
           message.ack();
           break;
         }
@@ -2660,10 +2661,10 @@ async function handleQueue(
       // Retry on error by NOT calling ack — CF Queues will retry up to max_retries
       message.retry();
     }
-  }
+  });
 }
 
-export default {
+export default traceHandlers({
   async fetch(request: Request, env: BillingEnv, ctx: ExecutionContext): Promise<Response> {
     if (!request.body || request.method === "GET" || request.method === "HEAD") return app.fetch(request, env, ctx);
     try {
@@ -2700,4 +2701,4 @@ export default {
     ]));
   },
   queue: handleQueue as unknown as ExportedHandlerQueueHandler<BillingEnv>,
-} satisfies ExportedHandler<BillingEnv>;
+}) satisfies ExportedHandler<BillingEnv>;

@@ -1,4 +1,5 @@
 import { getDOName } from "@naelao/crypto";
+import { traced } from "@naelao/tracing";
 
 type Db = Pick<D1Database, "prepare">;
 type ProductUserNamespace = Pick<DurableObjectNamespace, "idFromName" | "get">;
@@ -41,7 +42,7 @@ async function dispatchOne(db: Db, env: ProductAccountSecurityDispatcherEnv, ope
   try {
     const doName = await getDOName("produser", `${row.product_space_id}:${row.end_user_id}`, row.tenant_id, env.PLATFORM_SECRET);
     const id = env.PRODUCT_USER_DO.idFromName(doName);
-    const response = await env.PRODUCT_USER_DO.get(id).fetch(new Request("http://do/sessions/revoke", {
+    const response = await traced(env.PRODUCT_USER_DO.get(id)).fetch(new Request("http://do/sessions/revoke", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({}),

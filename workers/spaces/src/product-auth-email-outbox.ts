@@ -2,6 +2,7 @@ type ProductAuthEmailPayload = { token: string; recipient: string; verify_url?: 
 type Db = Pick<D1Database, "prepare">;
 
 import { OUTBOX_LEASE_SECONDS as LEASE_SECONDS, OUTBOX_MAX_ATTEMPTS, outboxCipher, outboxRetryDelaySeconds, sha256Hex } from "@naelao/auth";
+import { traced } from "@naelao/tracing";
 
 const cipher = outboxCipher("naelao-product-auth-email-v1");
 export const MAX_ATTEMPTS = OUTBOX_MAX_ATTEMPTS;
@@ -85,7 +86,7 @@ async function dispatchOne(db: Db, env: ProductAuthEmailDispatcherEnv, operation
     const body = row.message_kind === "password_reset"
       ? `${payload.reset_url ? `Reset your password: ${payload.reset_url}` : `Reset token: ${payload.token}`}\n\nThis link expires in 1 hour. If you did not request this, ignore this email.`
       : `Verification token: ${payload.token}${payload.verify_url ? `\n\nVerify your email: ${payload.verify_url}` : ""}\n\nThis token expires in 24 hours. Verifying helps secure your account and confirm email ownership.`;
-    const response = await env.NOTIFICATIONS_WORKER.fetch(new Request("http://notifications-worker/internal/notify", {
+    const response = await traced(env.NOTIFICATIONS_WORKER).fetch(new Request("http://notifications-worker/internal/notify", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": row.tenant_id },
       body: JSON.stringify({

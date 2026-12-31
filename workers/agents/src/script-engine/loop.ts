@@ -56,6 +56,7 @@ import { evaluateLoopAfterTool } from "./loop-evaluator.js";
 import { beginConsultation, restoreDeliberationState } from "./deliberation-state.js";
 import { botAppDecision, hasAsksFirstGrant } from "../connectors/bot-app-grants.js";
 import { resolveServer } from "./prebuilt/mcp-connector.js";
+import { traced } from "@naelao/tracing";
 
 /** Approval subject for a shell script that reaches Naelao platform or registered commands other
  *  than a single recognized one. It is not default-trusted, so it asks unless the owner trusts it. */
@@ -670,6 +671,22 @@ export interface Reasoner {
    *  permanently rather than replaced. See GatewayReasoner.lastMessage for why this is captured
    *  separately from lastNarration. Optional — set only on the turns that warrant one. */
   lastMessage?: string | undefined;
+  /** The model, upstream provider and time to first streamed token of the most recent decide()
+   *  call, for the run timeline. Optional; absent when unknown. */
+  lastModel?: string | undefined;
+  lastProvider?: string | undefined;
+  lastTtftMs?: number | undefined;
+}
+
+/** What the run timeline records about the model call just made. */
+function modelCallOf(reasoner: Reasoner): Pick<TraceStep, "model" | "provider" | "cost_usd" | "ttft_ms"> {
+  const cost = usageOf(reasoner).cost;
+  return {
+    ...(reasoner.lastModel ? { model: reasoner.lastModel } : {}),
+    ...(reasoner.lastProvider ? { provider: reasoner.lastProvider } : {}),
+    ...(cost !== undefined ? { cost_usd: cost } : {}),
+    ...(reasoner.lastTtftMs !== undefined ? { ttft_ms: reasoner.lastTtftMs } : {}),
+  };
 }
 
 async function freshSpaceCoordinationContext(env: ScriptEngineEnv): Promise<string | undefined> {
@@ -1092,7 +1109,7 @@ export async function runScriptLoop(
       if (!["blackboard.request", "blackboard.respond"].includes(name) || alwaysGatedActions.has(name) || isGated(name,gatedActions,approvalMode)
         || !env.spacesWorker || !env.platformSecret || !env.userId || !env.projectId) return false;
       try {
-        const response = await env.spacesWorker.fetch(await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(env.spaceId)}/blackboard/authorize`, {
+        const response = await traced(env.spacesWorker).fetch(await signInternalRequest(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(env.spaceId)}/blackboard/authorize`, {
           method:"POST",headers:{"content-type":"application/json","x-naelao-tenant-id":env.tenantId,"x-naelao-user-id":env.userId,"x-naelao-role":"product_end_user","x-naelao-internal-token":await mintInternalToken(env.platformSecret,env.tenantId)},
           body:JSON.stringify({project_id:env.projectId,action:name,params}),
         }), env.platformSecret));
@@ -1425,6 +1442,7 @@ export async function runScriptLoop(
         tokens: usage.input + usage.output,
         ...(validProviderUsage(reasoner.lastUsage) ? { input_tokens: usage.input, output_tokens: usage.output, cached_input_tokens: usage.cachedInput, usage_source: "provider" as const } : {}),
         duration_ms: Date.now() - reasonStart,
+        ...modelCallOf(reasoner),
         ...(thinkingOf(reasoner) ? { thinking: thinkingOf(reasoner) } : {}),
         ...(narrationOf(reasoner) ? { narration: narrationOf(reasoner) } : {}),
         ...(messageOf(reasoner) ? { message: messageOf(reasoner) } : {}),
@@ -1781,6 +1799,7 @@ export async function runScriptLoop(
           tokens: stepUsage.input + stepUsage.output,
           ...(validProviderUsage(reasoner.lastUsage) ? { input_tokens: stepUsage.input, output_tokens: stepUsage.output, cached_input_tokens: stepUsage.cachedInput, usage_source: "provider" as const } : {}),
           duration_ms: Date.now() - reasonStart,
+          ...modelCallOf(reasoner),
           ...(thinkingOf(reasoner) ? { thinking: thinkingOf(reasoner) } : {}),
           ...(narrationOf(reasoner) ? { narration: narrationOf(reasoner) } : {}),
         ...(messageOf(reasoner) ? { message: messageOf(reasoner) } : {}),

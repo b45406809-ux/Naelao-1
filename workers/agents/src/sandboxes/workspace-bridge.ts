@@ -6,6 +6,7 @@ import { restoreWorkspaceErasureTombstone } from "../workspace/phase6-erasure.js
 import { validateWorkspaceContentType, type WorkspaceEntry, type WorkspaceHead, type WorkspaceScope } from "../workspace/workspace-contract.js";
 import type { Env as AgentsEnv } from "../env.js";
 import type { WorkspaceCoordinatorDO } from "../workspace/WorkspaceCoordinatorDO.js";
+import { traced } from "@naelao/tracing";
 
 // Stay below the Workers per-invocation R2 subrequest budget (head/get + staged put per file).
 const MAX_FILES = 200;
@@ -428,7 +429,7 @@ async function publish(request: Request, env: BridgeEnv, actor: { tenantId: stri
     const lockKey = `lock:${fs.space_id}:${fs.project_id ?? "_"}:workspace-file:${key}`;
     const holderId = `sandbox-publication:${id}`;
     const stub = concurrency.get(concurrency.idFromName(lockKey));
-    const acquired = await stub.fetch(new Request("http://concurrency-do/lock/acquire", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: lockKey, holderId, ttlMs: 30_000 }) }));
+    const acquired = await traced(stub).fetch(new Request("http://concurrency-do/lock/acquire", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: lockKey, holderId, ttlMs: 30_000 }) }));
     const lease = await parseJson(acquired, {} as { acquired?: boolean; fencingToken?: number });
     if (!acquired.ok || !lease.acquired || !lease.fencingToken) return fail("workspace_lock_unavailable", 503);
     try {
@@ -449,7 +450,7 @@ async function publish(request: Request, env: BridgeEnv, actor: { tenantId: stri
       }
       const current = await readBytesWithHash(env.SCRIPTS_R2!, key, MAX_FILE_BYTES);
       if ((current?.hash ?? null) === newHash) { applied.push(path); continue; }
-      const result = await stub.fetch(new Request("http://concurrency-do/workspace/publish", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: lockKey, holderId, fencingToken: lease.fencingToken, path: key, operation: change.blobId ? "write" : "delete", expectedHash: change.expectedHash, ...(contentBase64 ? { contentBase64 } : {}), metadata: { source: "sandbox-workspace-bridge", workspaceBranch: fs.branch, ...(change.blobId ? { executable: String(change.executable === true) } : {}) } }) }));
+      const result = await traced(stub).fetch(new Request("http://concurrency-do/workspace/publish", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: lockKey, holderId, fencingToken: lease.fencingToken, path: key, operation: change.blobId ? "write" : "delete", expectedHash: change.expectedHash, ...(contentBase64 ? { contentBase64 } : {}), metadata: { source: "sandbox-workspace-bridge", workspaceBranch: fs.branch, ...(change.blobId ? { executable: String(change.executable === true) } : {}) } }) }));
       if (result.status === 409) {
         const actual = await readBytesWithHash(env.SCRIPTS_R2!, key, MAX_FILE_BYTES);
         conflicts.push({ path, expectedHash: change.expectedHash, actualHash: actual?.hash ?? null });
@@ -458,7 +459,7 @@ async function publish(request: Request, env: BridgeEnv, actor: { tenantId: stri
       if (!result.ok) return fail("workspace_publication_recovery_required", 503);
       applied.push(path);
     } finally {
-      await stub.fetch(new Request("http://concurrency-do/lock/release", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: lockKey, holderId, fencingToken: lease.fencingToken }) })).catch(() => undefined);
+      await traced(stub).fetch(new Request("http://concurrency-do/lock/release", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: lockKey, holderId, fencingToken: lease.fencingToken }) })).catch(() => undefined);
     }
   }
   const status = conflicts.length ? "conflicted" : "published";
@@ -471,7 +472,7 @@ async function publish(request: Request, env: BridgeEnv, actor: { tenantId: stri
   const gateKey = `lock:${fs.space_id}:${fs.project_id}:workspace-migration-barrier`;
   const gate = concurrency.get(concurrency.idFromName(gateKey));
   const holderId = `sandbox-bridge:${id}:${crypto.randomUUID()}`.slice(0, 128);
-  const acquired = await gate.fetch(new Request("http://concurrency-do/locks/acquire", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: gateKey, holderId, ttlMs: 10 * 60_000 }) }));
+  const acquired = await traced(gate).fetch(new Request("http://concurrency-do/locks/acquire", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: gateKey, holderId, ttlMs: 10 * 60_000 }) }));
   const lease = await parseJson(acquired, {} as { acquired?: boolean; fencingToken?: number });
   if (!acquired.ok || !lease.acquired || !lease.fencingToken) return fail("workspace_migration_barrier_busy", 423);
   try {
@@ -482,7 +483,7 @@ async function publish(request: Request, env: BridgeEnv, actor: { tenantId: stri
     if (statusBody.migration) return fail("workspace_legacy_migration_barrier_active", 423);
     return await publishLegacy();
   } finally {
-    await gate.fetch(new Request("http://concurrency-do/locks/release", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: gateKey, holderId, fencingToken: lease.fencingToken }) })).catch(() => undefined);
+    await traced(gate).fetch(new Request("http://concurrency-do/locks/release", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: gateKey, holderId, fencingToken: lease.fencingToken }) })).catch(() => undefined);
   }
 }
 

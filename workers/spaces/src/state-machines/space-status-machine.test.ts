@@ -82,7 +82,8 @@ describe("Space status machine (data)", () => {
 
 describe("Space status machine vs source (drift guard)", () => {
   const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
-  const provisioner = read("../../../provisioner/src/index.ts");
+  // The rollback's error flip lives in the D21-06 cleanup steps.
+  const provisioner = read("../../../provisioner/src/index.ts") + read("../../../provisioner/src/cleanup-outbox.ts");
   const spacesIndex = read("../index.ts");
   const retry = read("../space-reconciler.ts");
 

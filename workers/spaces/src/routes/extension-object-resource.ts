@@ -4,6 +4,7 @@ import { getDOName } from "@naelao/crypto";
 import { mintInternalToken, readBoundedRequestBytes, readBoundedResponseText, RequestBodyTooLargeError, verifyInternalRequest, upgradeInternalRequest } from "@naelao/http";
 import type { Env } from "../index.js";
 import { extensionRuntimeWork } from "./gadget-mcp.js";
+import { traced } from "@naelao/tracing";
 
 type ObjectGrantProof = { manifest_sha256?: unknown; resource_sha256?: unknown; installation_generation?: unknown; grant_revision?: unknown };
 
@@ -36,7 +37,7 @@ export function registerExtensionObjectResourceRoutes(app: Hono<{ Bindings: Env 
     if (!spaceRow) return c.json({ error_code: "space_not_found" }, 404);
     const name = await getDOName("space", spaceId, tenantId, c.env.PLATFORM_SECRET);
     const stub = c.env.SPACE_DO.get(c.env.SPACE_DO.idFromName(name));
-    const installed = await stub.fetch(await upgradeInternalRequest(new Request("http://space-do/workflow-installation?" + new URLSearchParams({
+    const installed = await traced(stub).fetch(await upgradeInternalRequest(new Request("http://space-do/workflow-installation?" + new URLSearchParams({
       instance_id: installationId, tenant_id: tenantId, space_id: spaceId,
     })), c.env.PLATFORM_SECRET));
     if (!installed.ok) return c.json({ error_code: "extension_installation_unavailable" }, installed.status === 404 ? 404 : 503);
@@ -82,12 +83,12 @@ export function registerExtensionObjectResourceRoutes(app: Hono<{ Bindings: Env 
     const internalHeaders = { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) };
     const releaseAll = async () => {
-      if (leaseId) await stub.fetch(await upgradeInternalRequest(new Request("http://space-do/extension-resource-operation/release", { method: "POST", headers: internalHeaders,
+      if (leaseId) await traced(stub).fetch(await upgradeInternalRequest(new Request("http://space-do/extension-resource-operation/release", { method: "POST", headers: internalHeaders,
         body: JSON.stringify({ tenantId, spaceId, projectId, instanceId: installationId, leaseId }) }), c.env.PLATFORM_SECRET)).catch(() => undefined);
       await extensionRuntimeWork(c.env, { action: "release", tenantId, spaceId, projectId, installationId, workId, workKind: "gadget" });
     };
     try {
-      const claim = await stub.fetch(await upgradeInternalRequest(new Request("http://space-do/extension-resource-operation", { method: "POST", headers: internalHeaders,
+      const claim = await traced(stub).fetch(await upgradeInternalRequest(new Request("http://space-do/extension-resource-operation", { method: "POST", headers: internalHeaders,
         body: JSON.stringify({ tenantId, spaceId, projectId, instanceId: installationId, requirementId, operationId, resourceKind: "objects",
           gadgetId: "objects", table: "objects", manifestSha256, resourceSha256: exactResourceSha256,
           installationGeneration: instance.generation, grantRevision: proof.grant_revision }) }), c.env.PLATFORM_SECRET));
@@ -98,7 +99,7 @@ export function registerExtensionObjectResourceRoutes(app: Hono<{ Bindings: Env 
       const claimed = await claim.json<{ lease_id?: unknown }>().catch(() => null);
       if (typeof claimed?.lease_id !== "string") return c.json({ error_code: "extension_object_operation_claim_invalid" }, 503);
       leaseId = claimed.lease_id;
-      const response = await stub.fetch(await upgradeInternalRequest(new Request("http://space-do/extension-object-operation", { method: "POST", headers: internalHeaders,
+      const response = await traced(stub).fetch(await upgradeInternalRequest(new Request("http://space-do/extension-object-operation", { method: "POST", headers: internalHeaders,
         body: JSON.stringify({ tenantId, spaceId, projectId, instanceId: installationId, requirementId, operationId, leaseId,
           manifestSha256, resourceSha256: exactResourceSha256, installationGeneration: instance.generation,
           grantRevision: proof.grant_revision, input: resolved.value }) }), c.env.PLATFORM_SECRET));

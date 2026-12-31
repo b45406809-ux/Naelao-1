@@ -1,6 +1,6 @@
 // D19.8.3 (T0-8, T0-9): error_code is read before any free-text pattern. A producer's code
 // decides the kind; regex classification (packages/events classifyFailure) is only the fallback.
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FAILURE_KINDS, classifyFailure } from "@naelao/events";
@@ -8,6 +8,7 @@ import {
   FAILURE_ERROR_CODE_KINDS,
   FAILURE_KIND_NAMES,
   classifyFailureCodeFirst,
+  errorCodeKind,
 } from "../../packages/analytics-schema/src/index.js";
 
 const ROOT = join(__dirname, "../..");
@@ -80,5 +81,41 @@ describe("failure classification — code first, text never overrides a code (D1
   it("a mapped plan quota code is classified without reading the text", () => {
     const result = classifyFailureCodeFirst({ errorCode: "plan_token_quota_reached", text: "", fallback });
     expect(result).toEqual({ kind: "plan_quota_exhausted", source: "error_code" });
+  });
+});
+
+/** Every non-test source file that can write an error_code. */
+function sources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    if (e.name === "node_modules" || e.name === "dist" || e.name.startsWith(".")) return [];
+    const path = join(dir, e.name);
+    if (e.isDirectory()) return sources(path);
+    return /\.tsx?$/.test(e.name) && !/\.(test|spec)\.tsx?$/.test(e.name) ? [path] : [];
+  });
+}
+
+describe("failure classification — every error_code in the repo has a kind (D19.8.3, T0-8)", () => {
+  it("maps each error_code literal written anywhere in workers, packages and apps", () => {
+    const codes = new Set<string>();
+    for (const root of ["workers", "packages", "apps/shell/src"]) {
+      for (const file of sources(join(ROOT, root))) {
+        for (const m of readFileSync(file, "utf8").matchAll(/(?:error_code|errorCode)["']?\s*[:=]\s*["']([A-Za-z0-9_.-]+)["']/g)) codes.add(m[1]!);
+      }
+    }
+    expect(codes.size).toBeGreaterThan(1000);
+    expect([...codes].filter((code) => errorCodeKind(code) === null)).toEqual([]);
+  });
+
+  it("a refused-request code decides before the text; an outage-shaped code lets the text speak", () => {
+    expect(classifyFailureCodeFirst({ errorCode: "invalid_rate_limit", text: "rate limit must be a number", fallback }))
+      .toEqual({ kind: "tool_error", source: "error_code" });
+    expect(classifyFailureCodeFirst({ errorCode: "provider_request_failed", text: "429 too many requests", fallback }))
+      .toEqual({ kind: "rate_limited", source: "fallback" });
+  });
+
+  it("the text classifier agrees with the code table on the plan allowance codes", () => {
+    for (const code of ["quota_exceeded", "infra_quota_exceeded", "plan_token_quota_reached"]) {
+      expect(classifyFailure(code).kind).toBe(FAILURE_ERROR_CODE_KINDS[code as keyof typeof FAILURE_ERROR_CODE_KINDS]);
+    }
   });
 });
