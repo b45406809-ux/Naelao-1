@@ -45,6 +45,12 @@ made up much of the 10 minutes. A shell command that calls apps now gets 300 s, 
 briefly, and after 8 single calls the shell's output names `params_list`. 20 searches before deploying: one run 127 s
 and 81,230 tokens, one not finished at 3 minutes.
 
+**Token use, 2026-12-31 (4a5c989, 20 searches, 3-minute stop).** Before: one run 127 s and 81,230 tokens, one not done.
+After: neither done (two runs), and a third to read the steps was also not done, so the 100 searches were not run. The
+app calls and shell commands themselves are fast (1 to 20 s); the time goes into many model turns: the bot prints raw
+Gmail answers, gets a preview, reads and greps the saved file, and makes `jq` mistakes. Open: give a repeated lookup a
+short answer by default, so there is nothing to dig through.
+
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 **Canvas refresh, 2026-12-31** (owner: canvas tabs only updated after a page reload). Every `useLoad` under a canvas
