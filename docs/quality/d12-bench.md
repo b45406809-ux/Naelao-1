@@ -94,4 +94,6 @@ They are not product scores. `PRODUCT=1` now answers with `GatewayReasoner.answe
   Fixed: the limit leaves room for thinking, and a reply that still runs out goes to a person.
 - The 50 marked questions, after the fix: judge 88%, Claude's marks 80% (target 60%), none cut off, $0.016.
   Rows: `d12-b8-product-check.md`. One reply promised to pass the request on; the prompt now forbids that (not re-run).
-- Not yet run: the full 500 the target is defined on (about $0.17), which waits for the owner.
+- **The full 500 (owner's yes, $0.172): 80.2% resolved, 15.2% handed to a person, none cut off, 500 graded.** Target 60%: met.
+  Judge's figure. On the 50 marked questions (an earlier run of the same tickets, before the no-promise line) Claude's marks
+  were 8 points under the judge's; scaled the same way this is about 73%. No person spot-checked these replies.
