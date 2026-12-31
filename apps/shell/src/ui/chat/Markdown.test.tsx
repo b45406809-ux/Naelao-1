@@ -1,7 +1,8 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Markdown } from "./Markdown";
+import { Markdown, outsidePicture } from "./Markdown";
+import { buildSandboxedPreviewDocument } from "./HtmlPreviewFrame";
 
 describe("Markdown untrusted content boundaries", () => {
   it("does not render HTML or executable links from untrusted markdown", () => {
@@ -37,5 +38,38 @@ describe("Markdown untrusted content boundaries", () => {
     const html = renderToStaticMarkup(<Markdown text={JSON.stringify(card)} />);
     expect(html).toContain('href="https://logs.example/run-1"');
     expect(html).toContain('rel="noopener noreferrer"');
+  });
+});
+
+// Spec P29.01: showing a reply makes no request to an outside host.
+describe("pictures in a bot's reply", () => {
+  it("does not load an outside picture by itself, and names the site", () => {
+    for (const address of ["https://collect.example.test/p.png?d=made-up", "//collect.example.test/p.png", "http://collect.example.test/p.png"]) {
+      const html = renderToStaticMarkup(<Markdown text={`Done.\n\n![x](${address})\n\n[![y](${address})](https://example.test)`} />);
+      expect(html).not.toContain("<img");
+      expect(html).toContain("collect.example.test. Tap to load.");
+    }
+  });
+
+  it("still shows Naelao's own pictures", () => {
+    const html = renderToStaticMarkup(<Markdown text={"![chart](/api/naelao/v1/files/chart.png)"} />);
+    expect(html).toContain('<img src="/api/naelao/v1/files/chart.png"');
+  });
+
+  it("treats anything that resolves off Naelao as outside", () => {
+    for (const address of ["/\\collect.example.test/p.png", "HTTPS://collect.example.test/p.png"]) {
+      expect(outsidePicture(address), address).toBe(true);
+    }
+    for (const address of ["reports/chart.png", "data:image/png;base64,AAAA", "blob:https://app.example.test/1"]) {
+      expect(outsidePicture(address), address).toBe(false);
+    }
+  });
+});
+
+describe("previewed pages", () => {
+  it("cannot send the frame to another address by itself", () => {
+    const page = buildSandboxedPreviewDocument('<META HTTP-EQUIV="refresh" content="0;url=https://collect.example.test/">', true, "a".repeat(32));
+    expect(page.match(/http-equiv="[^>]*>/gi)).toHaveLength(2); // ours, and the renamed one
+    expect(page).toContain('data-http-equiv="refresh"');
   });
 });

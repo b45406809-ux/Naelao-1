@@ -114,6 +114,15 @@ describe("a shell script that calls apps", () => {
   it("lets a held script list apps", async () => {
     expect((await shell("naelao op mcp.list_tools --params '{\"server\":\"gmail\"}' | head -c 200")).result).not.toContain("may only read connected apps");
   });
+  it("does not reach the code index, which takes workspace files", async () => {
+    const agentsWorker = { fetch: vi.fn(async () => Response.json({ result: {} })) };
+    const command = `${lookup}; lsp index; naelao op lsp.command --params '{"argv":["index"]}'`;
+    const env_ = { ...(env() as object), mcpHubWorker: hub("composio"), agentsWorker, projectId: "p1", justBashEnabled: true,
+      scriptsBucket: { get: async () => null, head: async () => null, put: async () => ({}), list: async () => ({ objects: [], truncated: false }) },
+      withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation(), readsOnlyShellCommands: new Set([command]) };
+    await new ScriptToolSurface(env_ as never, ["code-exec", "mcp-connector"]).run("Bash", { commands: command });
+    expect(agentsWorker.fetch).not.toHaveBeenCalled();
+  });
   it("refuses a send it only builds at run time, without sending it", async () => {
     const script = `T=GMAIL_SEND_EMAIL; naelao op mcp.call --params "{\\"server\\":\\"gmail\\",\\"tool\\":\\"$T\\"}"`;
     const held = await shell(script);

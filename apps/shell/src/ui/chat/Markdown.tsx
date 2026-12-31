@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "../kit";
 import * as React from "react";
 import { t } from "@/lib/i18n/screens/chat";
 import ReactMarkdown from "react-markdown";
@@ -57,7 +58,29 @@ function parseReceipt(text: string): WorkflowReceipt | null {
  * where the href is routinely chosen by a model rather than by us.
  */
 
+/** True when a picture would be fetched from somewhere other than Naelao itself. Its address can carry private
+ *  text, so loading it unasked would send that text to whoever runs the site (spec P29.01). */
+export function outsidePicture(src: string): boolean {
+  try {
+    const url = new URL(src, "https://naelao.invalid/");
+    return url.protocol !== "data:" && url.protocol !== "blob:" && url.origin !== "https://naelao.invalid";
+  } catch { return true; }
+}
+
+/** A picture in a bot's text. An outside one waits for a tap, and says which site it comes from. */
+function Picture({ src, alt }: { src?: string | undefined; alt?: string | undefined }): React.ReactElement | null {
+  const [shown, setShown] = React.useState<string>();
+  if (!src) return null;
+  if (shown === src || !outsidePicture(src)) return <img src={src} alt={alt ?? ""} referrerPolicy="no-referrer" style={{ maxWidth: "100%" }} />;
+  let site = "";
+  try { site = new URL(src, "https://naelao.invalid/").hostname; } catch { /* no name to show */ }
+  return <Button tone="line" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setShown(src); }}>
+    {t("chat.ui.outsidePicture", { site })}
+  </Button>;
+}
+
 const COMPONENTS = {
+  img: Picture,
   a: ({
     href,
     children,

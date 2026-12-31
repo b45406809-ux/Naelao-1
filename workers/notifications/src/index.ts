@@ -1,4 +1,5 @@
 // G-N01: Notifications worker — email + in-app notification consumer
+import { safeEmailBody } from "./safe-email-body.js";
 import { telegramText } from "./telegram-text.js";
 import { localizeServerText, recipientLanguage } from "./server-text.js";
 import { isNotificationKind, type NotificationKind } from "./catalogue.js";
@@ -331,7 +332,7 @@ async function sendChatMessageOnce(
       resp = await chatFetch(`https://api.telegram.org/bot${cred}/sendMessage`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chat_id: own ? own[2] : to, ...telegramText(message), ...(opts.messageThreadId ? { message_thread_id: opts.messageThreadId } : {}), ...(opts.replyToMessageId ? { reply_parameters: { message_id: opts.replyToMessageId, allow_sending_without_reply: true } } : {}), ...(actions.length ? { reply_markup: { inline_keyboard: [actions.map(action => ({ text: action.label, callback_data: action.id }))] } } : {}) }),
+        body: JSON.stringify({ chat_id: own ? own[2] : to, ...telegramText(message), link_preview_options: { is_disabled: true }, ...(opts.messageThreadId ? { message_thread_id: opts.messageThreadId } : {}), ...(opts.replyToMessageId ? { reply_parameters: { message_id: opts.replyToMessageId, allow_sending_without_reply: true } } : {}), ...(actions.length ? { reply_markup: { inline_keyboard: [actions.map(action => ({ text: action.label, callback_data: action.id }))] } } : {}) }),
         redirect: "manual",
         signal: AbortSignal.timeout(CHANNEL_SEND_TIMEOUT_MS),
       });
@@ -339,10 +340,11 @@ async function sendChatMessageOnce(
         await markExtensionConnectionError(env, { tenantId: opts.tenantId, spaceId: opts.spaceId, installationId: opts.installationId, connectionId: opts.providerConnectionId });
       }
     } else if (channel === "slack") {
+      // No link previews: fetching an address by itself can carry private text out (spec P29.01).
       resp = await chatFetch("https://slack.com/api/chat.postMessage", {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${cred}` },
-        body: JSON.stringify({ channel: to, text: message, ...(opts.threadTs ? { thread_ts: opts.threadTs } : {}) }),
+        body: JSON.stringify({ channel: to, text: message, unfurl_links: false, unfurl_media: false, ...(opts.threadTs ? { thread_ts: opts.threadTs } : {}) }),
         redirect: "manual",
         signal: AbortSignal.timeout(CHANNEL_SEND_TIMEOUT_MS),
       });
@@ -360,7 +362,8 @@ async function sendChatMessageOnce(
       resp = await chatFetch(`https://discord.com/api/v10/channels/${encodeURIComponent(to)}/messages`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bot ${cred}` },
-        body: JSON.stringify({ content: message }),
+        // 4 is SUPPRESS_EMBEDS: Discord would otherwise fetch every address in the message (spec P29.01).
+        body: JSON.stringify({ content: message, flags: 4 }),
         redirect: "manual",
         signal: AbortSignal.timeout(CHANNEL_SEND_TIMEOUT_MS),
       });
@@ -1711,7 +1714,7 @@ app.post("/internal/notify", async (c) => {
         tenantId,
         email: body.to,
         subject: body.subject ?? "(no subject)",
-        html: `${body.html ?? body.body ?? ""}${stopLine ? `\n\n${stopLine}` : ""}`,
+        html: `${body.html ?? safeEmailBody(String(body.body ?? ""))}${stopLine ? `\n\n${stopLine}` : ""}`,
         ...(unsubscribeUrl ? { headers: unsubscribeHeaders(unsubscribeUrl) } : {}),
         ...(body.reply_to ? { replyTo: body.reply_to } : {}),
       }, notificationId);
