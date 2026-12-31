@@ -11844,13 +11844,19 @@ picture or link preview is fetched from an outside address without a person's ta
 names the site. Pictures from Naelao's own storage, uploads and generated images load as before.
 Accept: showing such a reply makes no request to the outside host on any of those surfaces.
 
-**P29.02 — Addresses a Bot made up.** Once a run has read outside text, a web address the Bot put
+**P29.02 — Addresses a Bot made up.** Once a run holds private data and has read outside text, a web address the Bot put
 together itself asks before it is opened, by browser, page fetch or shell alike. An address a person
 typed, or one that came back unchanged from a search or a page, stays free unless it carries private
 data. A site's front page with nothing else in the address stays free. With nobody watching, the
-address is refused and the Bot says so. Helpers inherit the rule, and a parent's own text does not
+address is refused and the Bot says so. A page number up to 999 added to an address on a site the
+person typed stays free. A web address handed to a connected app, alone or in a batch, falls under
+the same rule. Helpers inherit the rule, and a parent's own text does not
 make an address trusted. Accept: each of the three routes asks in a watched run and refuses in an
 unwatched one; 20 searches of a connected mailbox and an ordinary web research task ask nothing.
+
+**P29.02a — Typing into a page.** Under the same condition as P29.02, typing or choosing a value in a
+page on a site no person named, with no saved login and no Space allowance, asks, or is refused with
+nobody watching. Accept: a page reached from a link in an email asks before typing.
 
 **P29.03 — "Never ask" is not for strangers.** A run started by a stranger's email or message, or by
 a connected app's event, and any helper it starts, waits for a person before sending, paying, changing
@@ -11874,9 +11880,9 @@ To be closed or accepted by the owner, one by one:
 
 1. Commands that run in a container, on a rented computer or on a person's own computer have their own
    network and are not covered by P29.02.
-2. Browser actions on a page already open (typing, clicking, submitting) can send what the Bot types.
+2. Clicking on a page already open can send what that page holds. Typing is covered by P29.02a.
 3. Workflow steps, extension code and voice calls that reach out on their own.
-4. Connected-app actions marked read-only that take a web address or free text.
+4. Connected-app actions that send free text to an outside service, such as a web search or scraper.
 5. Outside text saved earlier in memory, files or chat history is not remembered as outside later.
 6. Apps a Bot builds and shows in a live preview can make their own requests.
 7. A choice between ready-made links can still signal a little.
@@ -12253,6 +12259,10 @@ transcripts are included.
 | `qwen/qwen3.8-omni-flash-realtime` | $0.18 | $1.20 | $3.37 (keeps 600 s) | $1.75 |
 | `google/gemini-live-1`, no cache | $0.38 | $2.40 | $33 | $3.32 |
 | `google/gemini-live-1`, if cache applies | $0.15 | $0.91 | $2.42 | $0.96 |
+
+The first build writes down what the caller said with `gpt-transcribe`, the only transcriber OpenRouter
+prices for GPT Mini, not Whisper. That adds about $0.14 an hour to GPT Mini: about $0.28 for 10 minutes
+and $1.71 an hour.
 
 Where an hour goes at 4 replies a minute:
 

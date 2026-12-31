@@ -210,6 +210,8 @@ export interface RunPendingApproval {
   approval_id: string;
   action_name: string;
   params?: Record<string, unknown>;
+  /** Why a rule is asking, when it is not simply the person's approval settings. */
+  description?: string;
   expires_at?: number;
   kind?: "approval" | "question";
   question_id?: string;

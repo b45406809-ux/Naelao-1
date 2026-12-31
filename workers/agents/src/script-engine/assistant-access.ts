@@ -230,6 +230,20 @@ export function resolveAssistantApprovalPlan(
   };
 }
 
+/** Default-trusted actions that send something or change something outside the run's own sandbox. */
+const STRANGER_ASKS: ReadonlySet<string> = new Set(["browser.click", "browser.type", "browser.select", "browser.press",
+  "project_journal.tell_session", "project_journal.say_in_project"]);
+
+/** Spec P29.03: "never ask" and earlier auto-approvals do not cover a run a stranger's email or message started. */
+export function askFirstPolicy<T extends { approval_mode: "always_ask" | "yolo"; auto_approved_actions: string[] } | null>(policy: T): T {
+  return (policy ? { ...policy, approval_mode: "always_ask", auto_approved_actions: [] } : policy) as T;
+}
+
+export function restrictStrangerApprovalPlan(plan: AssistantApprovalPlan, stranger: boolean): AssistantApprovalPlan {
+  if (!stranger || plan.approvalMode !== "gate_unless_listed") return plan;
+  return { ...plan, requiresApprovalFor: plan.requiresApprovalFor.filter((action) => !STRANGER_ASKS.has(action)) };
+}
+
 /** Actions already granted to a run: dropped from a gated list, added to a trusted one. */
 export function withGranted(plan: ReturnType<typeof resolveAssistantApprovalPlan>, granted: readonly string[]): ReturnType<typeof resolveAssistantApprovalPlan> {
   if (granted.length === 0) return plan;

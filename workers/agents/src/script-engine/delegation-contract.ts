@@ -15,6 +15,8 @@ export interface DelegationContract {
   runtimeCapability?: string;
   modelRequirements?: WorkerModelRequirements;
   model: string; role: string; callerRole?: string; workspaceBranch?: string;
+  /** The work began with a stranger's email or message (spec P29.03); a resumed helper keeps that. */
+  strangerOrigin?: boolean;
   /** Exact project files a task worker may access through the host VFS. [] means none. */
   filePaths?: string[];
   /** Host-selected subset of the worker agent's configured tools and learned skills. */

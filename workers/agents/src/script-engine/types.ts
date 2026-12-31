@@ -1038,6 +1038,10 @@ export interface ScriptEngineEnv {
   loadEgressPolicy?: () => Promise<import("@naelao/security").SpaceEgressPolicy>;
   /** Hosts covered by the `Bash.network` answer for the invocation that is about to run; cleared at every gate. */
   approvedEgressHosts?: string[];
+  /** Who started this run, for the made-up-address rule (spec P29.02). Set by the host. */
+  runOrigin?: import("./web-addresses.js").RunOrigin;
+  /** Where this run stands: what it has read and which addresses it saw. Created by the loop. */
+  webAddresses?: import("./web-addresses.js").AddressState;
   /** Shell commands the loop let run unasked because they only read connected apps. The shell holds each to
    *  that: no other platform command, no network, no container. */
   readsOnlyShellCommands?: Set<string>;
