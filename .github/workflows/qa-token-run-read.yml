@@ -1,7 +1,6 @@
 name: QA token run read (staging, read only, one-off)
 
-# The repository is public, so this prints only step kinds, tool names, statuses, error codes, timings and token
-# counts. No ids beyond an 8-character run prefix, no arguments, no output, no messages.
+# Measures the public Gmail action catalogue as a bot sees it. No account data is read.
 on:
   push:
     branches: [claude/project-thread-c6vss3]
@@ -17,60 +16,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Steps of the runs since 14:40 UTC
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter='./packages/*'
+      - name: Measure
+        working-directory: workers/agents
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
-        run: |
-          set -uo pipefail
-          q() { npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --config workers/agents/wrangler.toml --env staging --remote --command "$1"; }
-          q "SELECT substr(run_id,1,8) AS run, step_index AS i, substr(started_at,12,8) AS t, kind, name, status, error_code, tokens_in, tokens_out, duration_ms AS ms FROM run_timeline_steps WHERE substr(space_id,1,8)='441d7326' AND julianday(started_at) > julianday('2026-12-31T14:40:00Z') ORDER BY started_at LIMIT 400"
-          cat > /tmp/read.py <<'PY'
-          import json, os, time, collections, urllib.request
-          url = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/workers/observability/telemetry/query"
-          start = 1798728000000  # 2026-12-31T14:40:00Z
-          def query(needle):
-              body = {"queryId": "token-run", "timeframe": {"from": start, "to": int(time.time() * 1000)}, "view": "events", "limit": 2000, "dry": True,
-                      "parameters": {"datasets": ["cloudflare-workers"], "filters": [], "needle": {"value": needle, "isRegex": False}}}
-              request = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"], "content-type": "application/json"})
-              result = json.load(urllib.request.urlopen(request, timeout=60))["result"]
-              found = (result.get("events") or {}).get("events") or []
-              print("query", needle, "result keys", sorted(result), "count", (result.get("events") or {}).get("count"), len(found), "stats", result.get("statistics"))
-              if found: print("event keys", sorted(found[0]), "source keys", sorted(found[0].get("source", {}))[:20] if isinstance(found[0].get("source"), dict) else type(found[0].get("source")).__name__)
-              return found
-          def body(event):
-              source = event.get("source")
-              if isinstance(source, str):
-                  try: source = json.loads(source)
-                  except ValueError: return {}
-              return source if isinstance(source, dict) else {}
-          events = query("run_trace_steps")
-          print("run_trace_steps events", len(events))
-          import re
-          def safe(detail):
-              # Only fixed codes: a leading snake_case code, or a loop verdict. Never free text.
-              found = re.match(r"(system_one:[a-z_]+|[a-z]+(?:_[a-z]+)+)", str(detail or ""))
-              return found.group(1) if found else ("(text %d chars)" % len(str(detail)) if detail else "")
-          seen = set()
-          for event in events:
-              data = body(event)
-              steps = data.get("steps")
-              if not steps: continue
-              run = str(data.get("runId", ""))[:8]
-              key = (run, steps[0].get("seq"), steps[-1].get("seq"), len(steps))
-              if key in seen: continue
-              seen.add(key)
-              print("== run", run, "steps", len(steps), "first", steps[0].get("seq"), "last", steps[-1].get("seq"))
-              for step in steps:
-                  keys = step.get("arg_keys") or []
-                  print(run, step.get("seq"), step.get("phase"), step.get("name", ""), step.get("ok", ""), step.get("tokens", ""), step.get("ms", ""), ",".join(k for k in keys if re.fullmatch(r"[A-Za-z_]{1,30}", str(k))), safe(step.get("detail")))
-          names = collections.Counter()
-          for event in query('"event"'):
-              data = body(event)
-              if data.get("event"): names[(data["event"], str(data.get("error_code") or data.get("code") or ""))[:2]] += 1
-          print("events seen", names.most_common(60))
-          PY
-          python3 -I /tmp/read.py
+          COMPOSIO_API_KEY: ${{ secrets.COMPOSIO_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: npx vitest run src/script-engine/qa-gmail-catalogue.test.ts --disableConsoleIntercept
