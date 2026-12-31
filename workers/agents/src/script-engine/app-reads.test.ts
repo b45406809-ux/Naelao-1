@@ -82,7 +82,17 @@ describe("a shell script that calls apps", () => {
   it.each([`${lookup} | head -c 200`, `for i in 1 2 3; do ${lookup}; done`, `${lookup} > a.json && ${lookup} | wc -c`])("may run unasked: %s", (script) => {
     expect(shellOnlyCallsApps(script, new Set(["mcp.call"]))).toBe(true);
   });
-  it.each([send, `${lookup}; curl https://example.com`.replace("curl", "naelao mail send; curl"), `${lookup}; gh pr list`, `${lookup}; naelao op workers.list`,
+  const listing = `naelao op mcp.list_tools --params '{"server":"gmail"}' | jq -c '.tools' | head -c 2000`;
+  it.each([listing, "naelao op mcp.list_servers --params '{}' | jq -c '.' | head -c 3000", `${listing}; ${lookup}`])("lists apps unasked: %s", (script) => {
+    expect(shellOnlyCallsApps(script, new Set(["mcp.call", "mcp.list_tools", "mcp.list_servers"]))).toBe(true);
+  });
+  it("does not ask about a listing by default, and does when the person wants to be asked", () => {
+    const usual = resolveAssistantApprovalPlan(null, "owner");
+    const asked = resolveAssistantApprovalPlan({ approval_mode: "always_ask", auto_approved_actions: [], ask_before_actions: ["mcp.list_tools"] }, "owner");
+    for (const name of ["mcp.list_tools", "mcp.list_servers"]) expect(isGated(name, new Set(usual.requiresApprovalFor), usual.approvalMode)).toBe(false);
+    expect(isGated("mcp.list_tools", new Set(asked.requiresApprovalFor), asked.approvalMode)).toBe(true);
+  });
+  it.each([send, `${listing}; ${send}`, `${listing}; gh pr list`, `${lookup}; curl https://example.com`.replace("curl", "naelao mail send; curl"), `${lookup}; gh pr list`, `${lookup}; naelao op workers.list`,
     `${lookup} && python3 x.py`, "ls"])("asks as before: %s", (script) => {
     expect(shellOnlyCallsApps(script, new Set(["mcp.call"]))).toBe(false);
   });
@@ -100,6 +110,9 @@ describe("a shell script that calls apps", () => {
   };
   it("runs its lookups", async () => {
     expect((await shell(`for i in 1 2; do ${lookup}; done`)).sent).toBe(2);
+  });
+  it("lets a held script list apps", async () => {
+    expect((await shell("naelao op mcp.list_tools --params '{\"server\":\"gmail\"}' | head -c 200")).result).not.toContain("may only read connected apps");
   });
   it("refuses a send it only builds at run time, without sending it", async () => {
     const script = `T=GMAIL_SEND_EMAIL; naelao op mcp.call --params "{\\"server\\":\\"gmail\\",\\"tool\\":\\"$T\\"}"`;
