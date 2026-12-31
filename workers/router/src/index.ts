@@ -425,12 +425,18 @@ const AUTH_ROUTE_LIMITS: Record<string, [routeKey: string, limit: number]> = {
   "2fa": ["builder-2fa", 10],
 };
 
-async function accountLoginEmail(request: Request): Promise<string | null> {
+/** A login body is read once here, so the account named in it is always known to the limiter: an
+ *  oversized body is refused (null) rather than forwarded unthrottled. No clone: cancelling one side of a
+ *  teed stream never settles. */
+async function readLoginRequest(request: Request): Promise<{ body: Uint8Array | null; email: string | null } | null> {
+  let bytes: Uint8Array;
+  try { bytes = await readBoundedRequestBytes(request, 16 * 1024); } catch { return null; }
+  let email: string | null = null;
   try {
-    const bytes = await readBoundedRequestBytes(request.clone(), 16 * 1024);
-    const body = JSON.parse(new TextDecoder().decode(bytes)) as { email?: unknown };
-    return typeof body.email === "string" && body.email.trim() ? body.email.trim().normalize("NFC").toLowerCase() : null;
-  } catch { return null; }
+    const value = (JSON.parse(new TextDecoder().decode(bytes)) as { email?: unknown }).email;
+    if (typeof value === "string" && value.trim()) email = value.trim().normalize("NFC").toLowerCase();
+  } catch { /* the downstream worker answers a malformed body */ }
+  return { body: request.body ? bytes : null, email };
 }
 
 async function accountLoginThrottle(env: Env, scope: string, email: string) {
@@ -463,7 +469,8 @@ function genericLoginFailure(c: Context, population: "builder" | "product" = "bu
 // ── Auth routes (forwarded to auth worker) ───────────────────────────────────
 app.all("/v1/auth/*", async (c) => {
   const url = new URL(c.req.url);
-  const suffix = Object.keys(AUTH_ROUTE_LIMITS).find((s) => url.pathname.endsWith(`/${s}`));
+  // Match on the decoded path the auth worker will route: "/%6Cogin" is its "/login" too.
+  const suffix = Object.keys(AUTH_ROUTE_LIMITS).find((s) => c.req.path.endsWith(`/${s}`));
   const authLimits = suffix ? AUTH_ROUTE_LIMITS[suffix] : undefined;
   if (authLimits) {
     const [routeKey, limit] = authLimits;
@@ -472,8 +479,9 @@ app.all("/v1/auth/*", async (c) => {
       return c.json({ error_code: "rate_limited", message: "Too many requests", retry_after_ms: rl.retryAfterMs }, 429);
     }
   }
-  const loginEmail = suffix === "login" ? await accountLoginEmail(c.req.raw) : null;
-  const loginThrottle = loginEmail ? await accountLoginThrottle(c.env, "builder", loginEmail) : null;
+  const login = suffix === "login" ? await readLoginRequest(c.req.raw) : undefined;
+  if (login === null) return c.json({ error_code: "payload_too_large" }, 413);
+  const loginThrottle = login?.email ? await accountLoginThrottle(c.env, "builder", login.email) : null;
   if (loginThrottle) {
     const status = await accountLoginThrottleStatus(loginThrottle);
     if (!status) return c.json({ error_code: "auth_rate_limit_unavailable" }, 503);
@@ -488,7 +496,7 @@ app.all("/v1/auth/*", async (c) => {
       // by this repo's own tests) whenever a streaming body is attached — same fix already
       // applied to the session proxy and the end-users proxy.
       headers: c.req.raw.headers,
-      body: c.req.raw.body,
+      body: login ? login.body : c.req.raw.body,
       duplex: "half",
     } as RequestInit)
   );
@@ -714,10 +722,10 @@ const END_USER_ROUTE_LIMITS: Record<string, [routeKey: string, limit: number]> =
 app.all("/v1/spaces/:spaceId/end-users/*", async (c) => {
   const u = new URL(c.req.url);
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
-  const suffix = Object.keys(END_USER_ROUTE_LIMITS).find((s) => u.pathname.endsWith(`/${s}`));
+  const suffix = Object.keys(END_USER_ROUTE_LIMITS).find((s) => c.req.path.endsWith(`/${s}`));
   const endUserLimits = suffix ? END_USER_ROUTE_LIMITS[suffix] : undefined;
   // A logout through this isolate stops its short-lived session cache from honoring the token at once.
-  if (u.pathname.endsWith("/end-users/logout")) {
+  if (c.req.path.endsWith("/end-users/logout")) {
     const bearer = /^Bearer\s+(nps_\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
     if (bearer) await evictProductSessionToken(bearer);
   }
@@ -728,8 +736,9 @@ app.all("/v1/spaces/:spaceId/end-users/*", async (c) => {
       return c.json({ error_code: "rate_limited", message: "Too many requests", retry_after_ms: rl.retryAfterMs }, 429);
     }
   }
-  const loginEmail = suffix === "end-users/login" ? await accountLoginEmail(c.req.raw) : null;
-  const loginThrottle = loginEmail ? await accountLoginThrottle(c.env, `product:${c.req.param("spaceId")}`, loginEmail) : null;
+  const login = suffix === "end-users/login" ? await readLoginRequest(c.req.raw) : undefined;
+  if (login === null) return c.json({ error_code: "payload_too_large" }, 413);
+  const loginThrottle = login?.email ? await accountLoginThrottle(c.env, `product:${c.req.param("spaceId")}`, login.email) : null;
   if (loginThrottle) {
     const status = await accountLoginThrottleStatus(loginThrottle);
     if (!status) return c.json({ error_code: "auth_rate_limit_unavailable" }, 503);
@@ -740,7 +749,7 @@ app.all("/v1/spaces/:spaceId/end-users/*", async (c) => {
   // the session proxy and forwardToSpaceDO for the same reason (§A1.17 Phase 6).
   const headers = new Headers(c.req.raw.headers);
   const response = await c.env.SPACES_WORKER.fetch(
-    new Request(u.toString(), { redirect: "manual", method: c.req.method, headers, body: c.req.raw.body, duplex: "half" } as RequestInit)
+    new Request(u.toString(), { redirect: "manual", method: c.req.method, headers, body: login ? login.body : c.req.raw.body, duplex: "half" } as RequestInit)
   );
   if (loginThrottle && response.status === 401) {
     if (!await updateAccountLoginThrottle(loginThrottle, "failure")) return c.json({ error_code: "auth_rate_limit_unavailable" }, 503);
@@ -1226,7 +1235,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
 /** Resolve productId from the path if it matches an end-user-reachable route pattern. Strips the
  *  /v1 mount prefix first — c.req.path inside the `api` sub-app still carries it (same reason
  *  proxyTo strips it before forwarding downstream; see its comment above). */
-function matchProductEndUserPath(path: string): string | null {
+export function matchProductEndUserPath(path: string): string | null {
   const stripped = path.replace(/^\/v1(?=\/|$)/, "") || "/";
   for (const pattern of PRODUCT_END_USER_PATH_PATTERNS) {
     const m = pattern.exec(stripped);
@@ -1334,7 +1343,7 @@ async function admitProductEndUserSession(
 // the credentials surface alone.
 const AGENT_KEY_BLOCKED_PATH_PREFIXES = ["/credentials"];
 
-function matchAgentSpacePath(path: string): string | null {
+export function matchAgentSpacePath(path: string): string | null {
   const stripped = path.replace(/^\/v1(?=\/|$)/, "") || "/";
   const m = /^\/spaces\/([^/]+)(\/|$)/.exec(stripped);
   if (!m) return null;
@@ -1554,7 +1563,7 @@ api.use("*", async (c, next) => {
   if (tenantId) {
     // An org owner must be able to inspect or cancel an erasure during its cooling-off period.
     // The Spaces route rechecks tenant, owner, request ID, and pending status before restoring.
-    const erasureLifecycleRoute = isErasureLifecycleAccess(c.req.method, c.req.path);
+    const erasureLifecycleRoute = isErasureLifecycleAccess(c.req.method, c.req.path.replace(/^\/v1(?=\/|$)/, ""));
     if (!c.env.PLATFORM_DB) return c.json({ error_code: "tenant_status_unavailable" }, 503);
     if (!(await isTenantActive(c.env.PLATFORM_DB, tenantId)) && !erasureLifecycleRoute) {
       return c.json({ error_code: "tenant_suspended", message: "This tenant is suspended" }, 403);
