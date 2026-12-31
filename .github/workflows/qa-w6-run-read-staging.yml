@@ -1,0 +1,36 @@
+name: QA W6 run read (staging, read only, one-off)
+
+on:
+  push:
+    branches: [claude/project-thread-hlxwv3]
+    paths: [.github/workflows/qa-w6-run-read-staging.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Gmail connection state of the owner's space (status only, no ids, no mail)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          COMPOSIO_API_KEY: ${{ secrets.COMPOSIO_API_KEY }}
+        run: |
+          set -euo pipefail
+          q() { npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --config workers/agents/wrangler.toml --env staging --remote --command "$1" "${@:2}"; }
+          where="substr(space_id,1,8)='441d7326' AND connector_provider='composio'"
+          q "SELECT name, enabled, auth_type, created_at, updated_at, last_connected_at, provider_connection_id IS NOT NULL AS has_connection FROM mcp_servers WHERE $where"
+          id=$(q "SELECT provider_connection_id AS c FROM mcp_servers WHERE $where AND lower(name) LIKE '%gmail%'" --json | jq -r '.[0].results[0].c // empty')
+          [ -n "$id" ] || { echo "no connection id"; exit 0; }
+          echo "::add-mask::$id"
+          acct=$(curl -sS -w '\n%{http_code}' -H "x-api-key: $COMPOSIO_API_KEY" "https://backend.composio.dev/api/v3/connected_accounts/$id")
+          echo "account http=$(tail -n1 <<<"$acct")"
+          sed '$d' <<<"$acct" | jq -c '{status, status_reason, toolkit: .toolkit.slug, disabled: .is_disabled, created_at, updated_at}'
+          curl -sS -H "x-api-key: $COMPOSIO_API_KEY" "https://backend.composio.dev/api/v3/tools?toolkit_slug=gmail&limit=100" | jq -c '{tools: (.items|length), search_like: [.items[].slug|select(test("FETCH|SEARCH|LIST_THREADS"))]}'
