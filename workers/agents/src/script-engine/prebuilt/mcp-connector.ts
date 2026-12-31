@@ -182,9 +182,22 @@ async function resolveConnectorAlias(ctx: PrebuiltOpContext, ref: string): Promi
 /** One `mcp.call` may repeat a lookup this often. A shell loop over 100 searches ran past the command's time,
  *  so the bot split it into chunks and paid for a model call and an approval on each. */
 const MANY_LOOKUPS = 100;
-const AT_ONCE = 8;
+/** Few enough at once to stay inside an app's rate limit (Gmail allows one person about 50 searches a second). */
+const AT_ONCE = 4;
+const RETRY_AFTER_MS = 2_000;
+const RATE_LIMITED = /\b429\b|rate.?limit|too many requests|quota/i;
 
-async function lookUpEach(list: Record<string, unknown>[], one: (params: Record<string, unknown>) => Promise<unknown>) {
+async function lookUpEach(list: Record<string, unknown>[], send: (params: Record<string, unknown>) => Promise<unknown>) {
+  // A lookup is safe to send again, so one turned away for going too fast waits and tries once more.
+  const one = async (params: Record<string, unknown>) => {
+    try {
+      return await send(params);
+    } catch (error) {
+      if (!RATE_LIMITED.test(String((error as Error).message))) throw error;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS));
+      return await send(params);
+    }
+  };
   const results: Array<{ ok: true; result: unknown } | { ok: false; error: string }> = new Array(list.length);
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(AT_ONCE, list.length) }, async () => {

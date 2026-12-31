@@ -105,4 +105,11 @@ describe("mcp.call with params_list", () => {
     await expect(call({ server: "gmail", tool: "GMAIL_SEND_EMAIL", params_list: [{ query: "a" }] }, context(calls))).rejects.toThrow("lookups only");
     expect(calls).toHaveLength(0);
   });
+
+  // Every entry is the input of the one tool that was checked; nothing in it can name another action.
+  it("sends every entry to the checked tool, whatever the entry says", async () => {
+    const calls: { tool_name?: string }[] = [];
+    await call({ server: "gmail", tool: "GMAIL_FETCH_EMAILS", params_list: [{ query: "a", tool: "GMAIL_SEND_EMAIL", tool_name: "GMAIL_SEND_EMAIL" }] }, context(calls));
+    expect(calls.map((body) => body.tool_name)).toEqual(["GMAIL_FETCH_EMAILS"]);
+  });
 });
