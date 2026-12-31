@@ -1,5 +1,9 @@
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
+**Canvas refresh, 2026-12-31** (owner: canvas tabs only updated after a page reload). Every `useLoad` under a canvas
+now reads again during a reply, when it ends, every 30 s and on return to the page (`apps/shell/src/ui/live.ts`).
+Passed: shell tests and `tsc`, a phone-sized browser run against a fake server. Next: owner check on staging.
+
 **Token use, 2026-12-31** (owner: the OpenRouter key drains too fast). Cause, measured on the real request builder:
 the `append_only` transcript repeated the whole operation list and every earlier result on every step, and planner
 runs sent their protocol twice. Both fixed. Six-step run: worker 250k to 140k characters, planner 403k to 209k.
@@ -4760,3 +4764,5 @@ Ruling: screen strings load with their screens (one table per area, `screen()` i
 Ruling: the server words its HTML in the request's language through a render-time variable set by `Messages` — client pages are server-rendered without a `document` — cost if wrong: two requests streaming at once could mix languages in the first paint; the browser then corrects it.
 
 Not done: D22.W10 (help articles and shared-helper words stay English), D22.W2. From the staging run: J1.3 steps need updating to the new screens; J3.5 upload refusals are wrong (a `.exe` is accepted; a too-large file gets a generic message). Passwords: after repeated wrong tries the right one is refused with "Incorrect email or password" (deliberate generic text).
+
+Owner, 2026-12-31: approves the privacy and terms wording; D23-06 done (W7 20 of 27). No production until everything is done on staging.

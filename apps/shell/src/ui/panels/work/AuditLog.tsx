@@ -4,6 +4,7 @@
 
 import { t } from "@/lib/i18n/screens/people";
 import * as React from "react";
+import { withOlder } from "../../live";
 import type { SessionCredentials } from "@/lib/api";
 import { auditSentence, listAuditLog, type AuditCategory, type AuditEvent } from "@/lib/api/audit";
 import { dateLocale } from "@/lib/i18n/translator";
@@ -17,6 +18,7 @@ import { Blank, IconFace } from "./parts";
 const KINDS = [["all", "people.audit.everything"], ["membership", "people.audit.people"], ["permissions", "people.audit.permissions"], ["approvals", "people.audit.approvals"], ["jobs", "people.audit.schedules"], ["billing", "people.audit.billing"]] as const;
 const ICON: Record<AuditCategory, IconName> = { membership: "people", permissions: "shield", approvals: "check", jobs: "clock", billing: "chart" };
 
+type Paged = { paged?: boolean };
 export function AuditLog({ spaceId, session }: { spaceId: string; session: SessionCredentials }) {
   const { botById } = useShell();
   const { say } = useFeedback();
@@ -24,13 +26,13 @@ export function AuditLog({ spaceId, session }: { spaceId: string; session: Sessi
   const [kind, setKind] = React.useState<AuditCategory | "all">("all");
   const [busy, setBusy] = React.useState(false);
   const category = kind === "all" ? undefined : kind;
-  const { data, error, reload, setData } = useLoad(() => listAuditLog(spaceId, session, { category }), [spaceId, kind]);
+  const { data, error, reload, setData } = useLoad(() => listAuditLog(spaceId, session, { category }), [spaceId, kind], { merge: (shown, fresh) => (shown as Paged).paged ? { ...shown, events: withOlder(fresh.events, shown.events, (event) => event.id) } : fresh });
 
   const older = async (cursor: string) => {
     setBusy(true);
     try {
       const page = await listAuditLog(spaceId, session, { category, cursor });
-      setData((now) => now && now.next_cursor === cursor ? { ...page, events: [...now.events, ...page.events] } : now);
+      setData((now) => now && now.next_cursor === cursor ? { ...page, events: [...now.events, ...page.events], paged: true } as typeof now : now);
     } catch { say(t("people.audit.olderFailed")); }
     setBusy(false);
   };

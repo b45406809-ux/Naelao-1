@@ -7,6 +7,7 @@ import { useBotCanvasPrefs } from "@/lib/bot-canvas-prefs";
 import { t } from "@/lib/i18n/screens/shell";
 import { Icon } from "../icons";
 import { Button, IconButton, Loading, Note, useDismiss, useIsPhone } from "../kit";
+import { LiveTick, LiveWork } from "../live";
 import { PANELS, PANEL_SECTIONS, isPanelId, panelComponent, panelsFor, type PanelId, type PanelProps } from "../panels/registry";
 
 export const ACCENTS = ["none", "orange", "teal", "blue", "green", "purple"] as const;
@@ -92,7 +93,7 @@ const PanelBody = React.memo(function PanelBody({ id, ...props }: PanelProps & {
   return <PanelGuard name={PANELS[id].label}><React.Suspense fallback={<Loading />}><Panel {...props} /></React.Suspense></PanelGuard>;
 });
 
-export function Canvas({ canvas, chat, panelProps, view }: { canvas: CanvasState; chat: React.ReactNode; panelProps: Omit<PanelProps, "small">; view: "chat" | "canvas" }) {
+export function Canvas({ canvas, chat, panelProps, view, live, worked }: { canvas: CanvasState; chat: React.ReactNode; panelProps: Omit<PanelProps, "small">; view: "chat" | "canvas"; live: number; worked: number }) {
   const phone = useIsPhone();
   const root = React.useRef<HTMLDivElement>(null);
   const [held, setHeld] = React.useState<string | null>(null);
@@ -130,7 +131,7 @@ export function Canvas({ canvas, chat, panelProps, view }: { canvas: CanvasState
   const panel = (id: PanelId, small: boolean) => (
     <section key={id} className={`n-panel ${small ? "small" : ""}`} data-slot={id} data-panel={id} aria-label={PANELS[id].label} style={mark(id)}>{handle(id, PANELS[id].label)}<div className="n-panel-body"><PanelBody id={id} {...panelProps} small={small && !phone} /></div></section>);
   const chatSlot = <section key="chat" className="n-panel chat" data-slot="chat" aria-label={t("shell.chat")} style={mark("chat")}>{handle("chat", t("shell.chat"))}{chat}</section>;
-  const board = <div key="board" className="n-col" style={{ gridTemplateRows: under.length ? "minmax(0,1.35fr) minmax(0,1fr)" : "minmax(0,1fr)" }}>{main && panel(main, false)}{under.length > 0 && <div className="n-under">{under.map((id) => panel(id, true))}</div>}</div>;
+  const board = <LiveTick.Provider key="board" value={live}><LiveWork.Provider value={worked}><div className="n-col" style={{ gridTemplateRows: under.length ? "minmax(0,1.35fr) minmax(0,1fr)" : "minmax(0,1fr)" }}>{main && panel(main, false)}{under.length > 0 && <div className="n-under">{under.map((id) => panel(id, true))}</div>}</div></LiveWork.Provider></LiveTick.Provider>;
   const left = canvas.side === "left";
   const split = <div key="split" className="n-split" role="separator" aria-orientation="vertical" aria-label={t("shell.canvas.chatWidth")} aria-valuemin={CHAT_WIDTH.min} aria-valuemax={CHAT_WIDTH.max} aria-valuenow={width} tabIndex={0}
     onKeyDown={(event) => { const step = event.key === "ArrowLeft" ? 24 : event.key === "ArrowRight" ? -24 : 0; if (step) { event.preventDefault(); canvas.set({ width: width + (left ? -step : step) }); } }}

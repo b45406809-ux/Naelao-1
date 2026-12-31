@@ -1,5 +1,6 @@
 import { t } from "@/lib/i18n/screens/bots";
 import * as React from "react";
+import { LiveTick, sameData } from "../../../live";
 import { assistantMailApi, listChannelExtensionInbox, listChannelExtensionInstallations, type AssistantMailMessage, type SessionCredentials } from "@/lib/api";
 import { errorText } from "../common";
 import { fromClient, fromMail, merge, type Item } from "./items";
@@ -28,8 +29,8 @@ export function useInbox(spaceId: string, session: SessionCredentials, source: S
   const wanted = React.useRef(source);
   wanted.current = source;
 
-  const load = React.useCallback(async () => {
-    const mine = ++turn.current, { bots } = wanted.current;
+  const load = React.useCallback(async (quiet = false) => {
+    const mine = quiet ? turn.current : ++turn.current, { bots } = wanted.current;
     const mail = async (botId: string | undefined, cursor?: string): Promise<Page> => {
       const page = await assistantMailApi<{ data: AssistantMailMessage[]; next_cursor: string | null }>(spaceId, session, { action: "messages", ...(botId ? { projectId: botId } : {}), query, ...(cursor ? { cursor } : {}) });
       return { items: page.data.map((one) => fromMail(one, botId)), next: page.next_cursor ? () => mail(botId, page.next_cursor!) : null };
@@ -46,6 +47,12 @@ export function useInbox(spaceId: string, session: SessionCredentials, source: S
     const pages = await each(jobs, (job) => job());
     if (mine !== turn.current) return;
     const good = pages.flatMap((page) => page.status === "fulfilled" ? [page.value] : []), bad = [...pages, ...lists].find((page) => page.status === "rejected");
+    // A quiet read adds what is new and keeps the older pages already asked for.
+    if (quiet) {
+      const fresh = good.reduce<Item[]>((all, page) => merge(all, page.items), []).filter((item) => !only || item.channel === only);
+      setItems((now) => { const next = merge(now ?? [], fresh); return sameData(now, next) ? now : next; });
+      return;
+    }
     setAddons(found);
     setPartly(Boolean(bad) && good.length > 0);
     setError(bad && good.length === 0 ? errorText((bad as PromiseRejectedResult).reason, t("bots.loadMsgs")) : null);
@@ -54,6 +61,15 @@ export function useInbox(spaceId: string, session: SessionCredentials, source: S
   }, [spaceId, session, only, query]);
 
   React.useEffect(() => { void load(); return () => { turn.current++; }; }, [load, key]);
+  const tick = React.useContext(LiveTick);
+  const seen = React.useRef(tick), reading = React.useRef(false);
+  React.useEffect(() => {
+    if (seen.current === tick) return;
+    seen.current = tick;
+    if (reading.current) return;
+    reading.current = true;
+    void load(true).catch(() => {}).finally(() => { reading.current = false; });
+  }, [tick, load]);
   const more = async () => {
     const mine = turn.current;
     setBusy(true);

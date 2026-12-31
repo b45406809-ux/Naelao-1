@@ -2,6 +2,7 @@
 
 import { t } from "@/lib/i18n/screens/panels-b";
 import * as React from "react";
+import { LiveWork } from "../live";
 import { listContainerInstallations, type Project } from "@/lib/api";
 import { Icon } from "../icons";
 import { Button, Dialog, Empty, IconButton, Loading, Note, PanelHead, Select, useLoad } from "../kit";
@@ -29,6 +30,8 @@ function Preview({ spaceId, session, bot, small }: Pick<PanelProps, "spaceId" | 
   const { send } = useBotWire(spaceId, session, bot);
   const [picked, setPicked] = React.useState("");
   const [turn, setTurn] = React.useState(0);
+  // The page is opened again after a reply that did some work.
+  const worked = React.useContext(LiveWork);
   const [settings, setSettings] = React.useState(false);
   const { data, error, reload } = useLoad(async () => {
     const own: AppChoice[] = [];
@@ -57,7 +60,7 @@ function Preview({ spaceId, session, bot, small }: Pick<PanelProps, "spaceId" | 
         <IconButton icon="refresh" label={t("panelsB.web.reload")} onClick={() => setTurn((now) => now + 1)} />
         <a className="n-icon" aria-label={t("panelsB.web.newTab")} title={t("panelsB.web.newTab")} href={appAddress(spaceId, bot.id, app)} target="_blank" rel="noreferrer"><Icon name="external" /></a>
       </span>}
-      <AppFrame key={`${app.appId}:${turn}`} spaceId={spaceId} botId={bot.id} session={session} app={app} send={send} {...(small ? { height: 220 } : {})} />
+      <AppFrame key={`${app.appId}:${turn}:${worked}`} spaceId={spaceId} botId={bot.id} session={session} app={app} send={send} {...(small ? { height: 220 } : {})} />
       {settings && app.settings && app.install && <Dialog wide title={t("panelsB.web.appSettings")} onClose={() => setSettings(false)}><AppSettings spaceId={spaceId} botId={bot.id} installId={app.install.id} schema={app.settings} mayChange={app.capabilities?.includes("extension.settings.configure") ?? false} session={session} /></Dialog>}
     </>
   );

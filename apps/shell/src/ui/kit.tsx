@@ -3,6 +3,7 @@
 // The pieces every panel is made of. Panels compose these; they do not invent their own buttons, rows or dialogs.
 
 import * as React from "react";
+import { LiveTick, sameData } from "./live";
 import { createPortal } from "react-dom";
 import { t } from "@/lib/i18n/translator";
 import { t as st } from "@/lib/i18n/screens/shell";
@@ -136,19 +137,28 @@ export function More({ title, children, open }: { title: React.ReactNode; childr
 }
 
 /** Loads something for a panel: value, a plain error, and reload. A newer load wins over an older one. */
-export function useLoad<T>(load: () => Promise<T>, deps: React.DependencyList): { data: T | null; error: string | null; loading: boolean; reload: () => Promise<void>; setData: React.Dispatch<React.SetStateAction<T | null>> } {
-  const [data, setData] = React.useState<T | null>(null);
+export function useLoad<T>(load: () => Promise<T>, deps: React.DependencyList, options: {
+  /** false for a load that must only happen when asked: it costs money, calls another company or resets what is typed. */
+  live?: boolean;
+  /** For a list with "older" pages: how a fresh first page joins what is shown. */
+  merge?: (shown: T, fresh: T) => T;
+} = {}): { data: T | null; error: string | null; loading: boolean; reload: () => Promise<void>; setData: React.Dispatch<React.SetStateAction<T | null>> } {
+  const [data, put] = React.useState<T | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
   const turn = React.useRef(0);
+  const writes = React.useRef(0);
   const loadRef = React.useRef(load);
   loadRef.current = load;
+  const optionsRef = React.useRef(options);
+  optionsRef.current = options;
+  const setData = React.useCallback((next: React.SetStateAction<T | null>) => { writes.current++; put(next); }, []);
   const reload = React.useCallback(async () => {
     const mine = ++turn.current;
     setLoading(true);
     try {
       const next = await loadRef.current();
-      if (mine === turn.current) { setData(next); setError(null); }
+      if (mine === turn.current) { put(next); setError(null); }
     } catch (cause) {
       if (mine === turn.current) setError(plainError(cause));
     } finally {
@@ -156,7 +166,27 @@ export function useLoad<T>(load: () => Promise<T>, deps: React.DependencyList): 
     }
   }, []);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller names what the load depends on.
-  React.useEffect(() => { setData(null); setError(null); void reload(); return () => { turn.current++; }; }, deps);
+  React.useEffect(() => { put(null); setError(null); void reload(); return () => { turn.current++; }; }, deps);
+  // On a canvas, read again without a spinner. A failure or a change made here in the meantime leaves what is shown.
+  const tick = React.useContext(LiveTick);
+  const seen = React.useRef(tick);
+  const reading = React.useRef(false);
+  React.useEffect(() => {
+    if (seen.current === tick) return;
+    seen.current = tick;
+    if (optionsRef.current.live === false || reading.current) return;
+    const mine = turn.current, wrote = writes.current;
+    reading.current = true;
+    loadRef.current().then((fresh) => {
+      if (mine !== turn.current || wrote !== writes.current) return;
+      setError(null);
+      put((shown) => {
+        const merge = optionsRef.current.merge;
+        const next = shown !== null && merge ? merge(shown, fresh) : fresh;
+        return sameData(shown, next) ? shown : next;
+      });
+    }).catch(() => {}).finally(() => { reading.current = false; });
+  }, [tick]);
   return { data, error, loading, reload, setData };
 }
 export function plainError(cause: unknown, fallback = t("chat.error.generic")): string {

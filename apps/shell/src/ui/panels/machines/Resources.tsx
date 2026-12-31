@@ -58,7 +58,7 @@ export function Resources({ spaceId, session }: Scope) {
 const options = (call: Call, type: string, mode: "managed" | "byok") => call<unknown>("resource-options", { resource_type: type, access_mode: mode }).then(parseResourceOptions);
 
 function AddResource({ call, onClose, onAdded }: { call: Call; onClose: () => void; onAdded: () => void }) {
-  const types = useLoad(() => call<unknown>("resource-types").then(parseResourceTypes), [call]);
+  const types = useLoad(() => call<unknown>("resource-types").then(parseResourceTypes), [call], { live: false });
   const [picked, setPicked] = React.useState("");
   const [mode, setMode] = React.useState<"managed" | "byok">("managed");
   const [from, setFrom] = React.useState("automatic");
@@ -66,7 +66,7 @@ function AddResource({ call, onClose, onAdded }: { call: Call; onClose: () => vo
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const type = picked || types.data?.[0]?.value || "";
-  const offers = useLoad(async (): Promise<ResourceOptionsView | null> => type ? await options(call, type, mode) : null, [call, type, mode]);
+  const offers = useLoad(async (): Promise<ResourceOptionsView | null> => type ? await options(call, type, mode) : null, [call, type, mode], { live: false });
   const chosen = offers.data?.options.find((item) => item.offeringId === (from === "automatic" ? offers.data?.selectedOfferingId : from));
   const fresh = () => { setFrom("automatic"); setQuote(null); setError(""); };
   const run = async (work: () => Promise<void>) => { setBusy(true); setError(""); try { await work(); } catch (cause) { setError(errorText(cause)); } finally { setBusy(false); } };
@@ -101,7 +101,7 @@ function Decide({ proposal, call, spaceId, session, resources, onClose, onDone }
   const { bots: all } = useShell();
   const bots = all.flatMap((bot) => bot.default_agent_id ? [{ id: bot.default_agent_id, name: bot.name, key: bot.id }] : []);
   const have = resources.filter((item) => item.resourceType === proposal.resourceType && item.status === "active");
-  const offers = useLoad(() => options(call, proposal.resourceType, "managed"), [call, proposal.resourceType]);
+  const offers = useLoad(() => options(call, proposal.resourceType, "managed"), [call, proposal.resourceType], { live: false });
   const [pick, setPick] = React.useState<"reuse" | "create" | "skip">(have.length ? "reuse" : "create");
   const [resource, setResource] = React.useState(have[0]?.id ?? "");
   const [offered, setOffered] = React.useState("");

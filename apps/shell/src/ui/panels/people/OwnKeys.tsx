@@ -49,7 +49,7 @@ export function OwnKeys({ spaceId, session, edit }: Scope & { edit: boolean }) {
 function KeyModels({ spaceId, session, edit }: Scope & { edit: boolean }) {
   const { say, confirm } = useFeedback();
   const [find, setFind] = React.useState("");
-  const { data, error, reload } = useLoad(() => getOpenRouterModels(spaceId, session), [spaceId]);
+  const { data, error, reload } = useLoad(() => getOpenRouterModels(spaceId, session), [spaceId], { live: false });
   if (error) return <Failed onRetry={() => void reload()}>{st("people.keys.modelsFailed")}</Failed>;
   if (!data) return <Loading rows={1} />;
   const models = data.models.filter((item) => offered(item.model) && offered(item.id)), found = models.filter((item) => `${item.name} ${item.id}`.toLowerCase().includes(find.trim().toLowerCase())).slice(0, 30);

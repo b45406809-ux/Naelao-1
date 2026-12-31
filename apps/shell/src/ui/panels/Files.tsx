@@ -2,6 +2,7 @@
 
 import { t } from "@/lib/i18n/translator";
 import * as React from "react";
+import { withOlder } from "../live";
 import {
   deleteArtifact, getArtifact, getAttachmentOcrSettings, getVideoFrameAnalysisSettings, listArtifactsPage, listAssistantFiles, listWorkspaceFiles, readAssistantFile, readWorkspaceFile,
   updateAttachmentOcrSettings, updateVideoFrameAnalysisSettings, type Project,
@@ -17,7 +18,7 @@ import { FileView, type FileEntry } from "./content/FileView";
 import { fileKind, fileName, fileSize, inFolder, type FileFilter } from "./content/files";
 import { t as st } from "@/lib/i18n/screens/panels-a";
 
-interface Listing { files: FileEntry[]; missing: string[]; next?: string | undefined }
+interface Listing { files: FileEntry[]; missing: string[]; next?: string | undefined; paged?: boolean }
 const FILTERS = [{ value: "all", label: "panelsA.all" }, { value: "doc", label: "panelsA.files.docs" }, { value: "sheet", label: "panelsA.files.sheets" }, { value: "page", label: "panelsA.files.pages" }, { value: "image", label: "panelsA.files.images" }] as const;
 
 export default function Files({ spaceId, session, bot, project, small }: PanelProps) {
@@ -61,7 +62,7 @@ export default function Files({ spaceId, session, bot, project, small }: PanelPr
       next: good.find((item) => item.next)?.next,
       missing: [...new Set(results.flatMap((result, index) => result.status === "rejected" ? [sources[index]!.name] : []))],
     };
-  }, [spaceId, project?.id, bots.map((item) => item.id).join()]);
+  }, [spaceId, project?.id, bots.map((item) => item.id).join()], { merge: (shown, fresh) => shown.paged ? { ...fresh, files: withOlder(fresh.files, shown.files, (file) => file.key), next: shown.next, paged: true } : fresh });
 
   const [openKey, setOpenKey] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState("");
@@ -88,7 +89,7 @@ export default function Files({ spaceId, session, bot, project, small }: PanelPr
   const owners = [...new Set((data?.files ?? []).map((file) => file.owner))];
   const loadMore = async () => {
     if (!data?.next) return;
-    try { const page = await made(data.next); setData((now) => now && { ...now, files: [...now.files, ...page.files], next: page.next }); }
+    try { const page = await made(data.next); setData((now) => now && { ...now, files: [...now.files, ...page.files], next: page.next, paged: true }); }
     catch { say(t("t.restNotLoaded")); }
   };
   return (

@@ -2,6 +2,7 @@
 
 import { t as st } from "@/lib/i18n/screens/panels-b";
 import * as React from "react";
+import { withOlder } from "../live";
 import { LANGUAGE_NAMES, SUPPORTED_LOCALES } from "@/lib/i18n/catalog";
 import { t, dateLocale } from "@/lib/i18n/translator";
 import { LOCALE_COOKIE, localeCookie } from "@/lib/user-locale";
@@ -113,8 +114,8 @@ function Payments({ session }: Pick<Scope, "session">) {
   const { busy, error, act } = useAct();
   const { data, setData } = useLoad(async () => {
     const [billing, inbox] = await Promise.all([getProductUserBillingStatus(rootId, session).catch(() => null), listMyProductInbox(rootId, session).catch(() => null)]);
-    return { billing, notices: inbox?.data ?? [], next: inbox?.next_cursor ?? null };
-  }, [rootId]);
+    return { billing, notices: inbox?.data ?? [], next: inbox?.next_cursor ?? null, paged: false };
+  }, [rootId], { merge: (shown, fresh) => shown.paged ? { ...fresh, notices: withOlder(fresh.notices, shown.notices, (item) => item.id), next: shown.next, paged: true } : fresh });
   const plan = data?.billing?.subscription;
   if (!data || (!plan && !data.notices.length)) return null;
   const sent = data.billing?.notifications ?? [], queued = data.billing?.dispatches.filter((item) => item.status !== "sent").length ?? 0;
@@ -122,7 +123,7 @@ function Payments({ session }: Pick<Scope, "session">) {
     <Rows label={st("panelsB.set.ownPayments")}>
       {plan ? <Row title={plan.plan_tier ? plainName(plan.plan_tier) : st("panelsB.set.yourSub")} sub={[PAID[plan.status]?.() ?? plainName(plan.status), plan.current_period_end ? st("panelsB.set.periodEnds", { date: shortDate(plan.current_period_end) }) : ""].filter(Boolean).join(", ")} /> : null}
       {data.notices.map((item) => <Row key={item.id} title={item.title} sub={`${item.body} ${shortDate(item.created_at)}`}>{item.status === "unread" ? <Button size="small" busy={busy === item.id} onClick={() => void act(item.id, async () => { await markMyProductInboxNotificationRead(rootId, session, item.id); setData((now) => now && { ...now, notices: now.notices.map((one) => one.id === item.id ? { ...one, status: "read" } : one) }); })}>{st("panelsB.set.markRead")}</Button> : null}</Row>)}
-      {data.next ? <div style={{ padding: "8px 0" }}><Button size="small" busy={busy === "older"} onClick={() => void act("older", async () => { const page = await listMyProductInbox(rootId, session, { cursor: data.next! }); setData((now) => now && { ...now, notices: [...now.notices, ...page.data], next: page.next_cursor ?? null }); })}>{st("panelsB.set.older")}</Button></div> : null}
+      {data.next ? <div style={{ padding: "8px 0" }}><Button size="small" busy={busy === "older"} onClick={() => void act("older", async () => { const page = await listMyProductInbox(rootId, session, { cursor: data.next! }); setData((now) => now && { ...now, notices: [...now.notices, ...page.data], next: page.next_cursor ?? null, paged: true }); })}>{st("panelsB.set.older")}</Button></div> : null}
       {sent.length || queued ? <p className="n-grey n-small" style={{ padding: "8px 0" }}>{[sent.length ? sent[0]!.provider_outcome === "provider_accepted" ? st("panelsB.set.emailed", { date: shortDate(sent[0]!.last_attempt_at) }) : st("panelsB.set.emailMaybe") : "", queued ? st("panelsB.set.onTheWay", { count: queued }) : ""].filter(Boolean).join(". ")}.</p> : null}
       <Problem>{error}</Problem>
     </Rows>
