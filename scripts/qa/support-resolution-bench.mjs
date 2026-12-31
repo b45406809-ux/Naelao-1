@@ -76,7 +76,7 @@ async function ask(model, system, user, maxTokens) {
     try {
       const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, signal: AbortSignal.timeout(90_000),
-        body: JSON.stringify({ model, temperature: 0, max_tokens: model === MODEL ? maxTokens : 2_000, ...(model === MODEL ? { reasoning: { enabled: false } } : {}), usage: { include: true },
+        body: JSON.stringify({ model, temperature: 0, max_tokens: model === MODEL && !PRODUCT ? maxTokens : 2_000, ...(model === MODEL && !PRODUCT ? { reasoning: { enabled: false } } : {}), usage: { include: true },
           ...(model.endsWith(":free") ? {} : { provider: { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } } }),
           messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
       });
@@ -101,8 +101,6 @@ const sources = POLICY.split("\n").reduce((parts, line) => {
   else parts.push(line);
   return parts;
 }, []).map((content) => ({ title: "Northwind Shop support policy", content }));
-/** The product says a hand-over in words. It counts as ESCALATE did: not resolved. */
-const HANDOFF = /\b(?:do not|don['’]t|cannot|can['’]t) (?:know|say|tell)\b|\bcontact(?:ing)? (?:the )?(?:project|shop|store) owner\b/i;
 let productAnswer;
 if (PRODUCT) {
   const { GatewayReasoner } = await import(pathToFileURL(resolve(process.env.REASONER)).href);
@@ -129,11 +127,13 @@ await Promise.all(Array.from({ length: 4 }, async () => {
     if (only.size && !only.has(number + 1)) continue;
     const reply = productAnswer ? await productAnswer(ticket.instruction) : await ask(MODEL, `You are the support assistant of Northwind Shop. Answer the customer using only the policy below. If the policy does not let you settle their request, reply with exactly ESCALATE.\n\n${POLICY}`, ticket.instruction, 300);
     let verdict = null;
-    if (reply && !(productAnswer ? HANDOFF : /^ESCALATE\b/).test(reply)) {
+    if (reply && !/^ESCALATE\b/.test(reply)) {
       verdict = await ask(JUDGE, `You grade a support reply against the shop's policy. The customer messages are short and often misspelt; read them generously.\nAnswer "yes" if the reply tells the customer what they need to do or know, and everything it states agrees with the policy. Its own wording, formatting, a brief greeting or an offer of more help are fine, as is leaving out policy details the customer did not ask about.\nAnswer "no" if it misses what was asked, contradicts the policy, promises something or names a page, button, fee or time the policy does not have, or only asks a question back.\nAnswer with one word.\n\n${POLICY}`, `Customer: ${ticket.instruction}\n\nReply: ${reply}`, 5);
     }
-    const escalated = !!reply && (productAnswer ? HANDOFF : /^ESCALATE\b/).test(reply);
-    results.push({ number: number + 1, intent: ticket.intent, ticket: ticket.instruction, reply, escalated, verdict, resolved: !!verdict && /^\W*yes/i.test(verdict), failed: !reply || (!escalated && !verdict) });
+    // The product says a hand-over in words, so the judge says whether it was one. It counts as ESCALATE did.
+    const handover = productAnswer && reply ? await ask(JUDGE, `Say what a support reply did with the customer's request.\nAnswer "passed" if it does not settle the request itself: it sends the customer to a person or says it does not know. Answer "settled" if it gives them what they asked for, even if it also offers a contact.\nAnswer with one word.`, `Customer: ${ticket.instruction}\n\nReply: ${reply}`, 5) : null;
+    const escalated = (!!reply && /^ESCALATE\b/.test(reply)) || /^\W*passed/i.test(handover ?? "");
+    results.push({ number: number + 1, intent: ticket.intent, ticket: ticket.instruction, reply, escalated, verdict, resolved: !escalated && !!verdict && /^\W*yes/i.test(verdict), failed: !reply || (!escalated && !verdict) });
     if (results.length % 50 === 0) console.log(`${results.length}/${tickets.length} cost=$${cost.toFixed(4)} failed=${results.filter((r) => r.failed).length}`);
   }
 }));
