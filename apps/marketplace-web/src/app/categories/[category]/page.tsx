@@ -57,7 +57,7 @@ export default function CategoryPage() {
 
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-gray-900">{label}</h1>
-        <select value={sort} onChange={(e) => { setSort(e.target.value as SortBy); setPage(1); }}
+        <select aria-label="Sort by" value={sort} onChange={(e) => { setSort(e.target.value as SortBy); setPage(1); }}
           className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 bg-white">
           <option value="installs">Most installed</option>
           <option value="rating">Top rated</option>
