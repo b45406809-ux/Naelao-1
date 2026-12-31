@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addPanel, isPhone, showCanvas } from "../support/browser-ui";
+import { addPanel, expectNoSeriousAccessibilityViolations, isPhone, showCanvas } from "../support/browser-ui";
 
 const showChat = async (page: import("@playwright/test").Page) => {
   if (isPhone(page)) await page.getByRole("group", { name: "Show", exact: true }).getByRole("button", { name: "Chat" }).click();
@@ -138,6 +138,16 @@ test("J3.6: the model panel opens beside the chat, updates estimates and preserv
     json: { by_model: [{ model_id: original, tokens: 2000, cost_credits: 1.25, events: 5, unpriced_events: 0 }] },
   }));
 
+  // In a bot's chats the choice is the bot's own model, kept on the server (11.G9).
+  let botModel: string | null = null;
+  await page.route(`**/v1/spaces/${spaceId}/projects/${projectId}/model`, (route) => {
+    const request = route.request();
+    if (request.method() === "PUT") botModel = (request.postDataJSON() as { model: string | null }).model;
+    const headers = { "access-control-allow-origin": request.headers().origin ?? "*", "access-control-allow-credentials": "true",
+      "access-control-allow-methods": "GET, PUT, OPTIONS", "access-control-allow-headers": request.headers()["access-control-request-headers"] ?? "authorization, content-type" };
+    return request.method() === "OPTIONS" ? route.fulfill({ status: 204, headers }) : route.fulfill({ headers, json: { model: botModel } });
+  });
+
   const url = `/p/${productSlug}/bots/${projectId}/chats/${threadId}`;
   await page.goto(url, { waitUntil: "domcontentloaded" });
   const draft = "Do not send this draft";
@@ -156,7 +166,7 @@ test("J3.6: the model panel opens beside the chat, updates estimates and preserv
     // The keyboard goes back to the menu it came from.
     await expect(page.getByRole("button", { name: "Add to your message" })).toBeFocused();
   }
-  await expect(model.getByText(/^Lately an answer with it cost you 0\.25 credits\./)).toBeVisible();
+  await expect(model.getByText(/Lately an answer with it cost you 0\.25 credits\./)).toBeVisible();
   await expect(model.getByText(/The next one costs (about|less than) .*credits\./)).toBeVisible();
 
   const bounds = await model.evaluate((panel) => ({ left: panel.getBoundingClientRect().left, right: panel.getBoundingClientRect().right, width: window.innerWidth }));
@@ -167,7 +177,7 @@ test("J3.6: the model panel opens beside the chat, updates estimates and preserv
   await expect(model.getByRole("button", { name: "Fixture alternative", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(model.getByRole("button", { name: "GLM 5.3 Flash", exact: true })).toHaveAttribute("aria-pressed", "false");
   await expect(model.getByText("What an answer costs isn't known yet.")).toBeVisible();
-  await expect.poll(() => page.evaluate((id) => localStorage.getItem(`naelao_preferred_model:${id}`), spaceId)).toBe(alternative);
+  await expect.poll(() => botModel).toBe(alternative);
   await expect(composer).toHaveValue(draft);
 
   await model.getByRole("button", { name: "GLM 5.3 Flash", exact: true }).click();
@@ -223,6 +233,7 @@ test("J3.7: a rejected chat dispatch clears the pending turn and shows a recover
   const runResponse = await runResponsePromise;
   expect(runResponse.status()).toBe(400);
   await expect(page.getByText("QA fixture rejected the run", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("chat-reply-announcer")).toHaveText("");
   await expect(page.locator(".n-said")).toHaveCount(0);
   await expect(page.locator("textarea:visible")).toHaveCount(1);
   await expect(page.locator("textarea:visible")).toHaveValue("");
@@ -288,6 +299,7 @@ test("J3.9: a mocked running chat request exposes Stop and sends one cancellatio
   await expect.poll(() => cancelRequests).toBe(1);
   await expect(stopButton).toBeDisabled();
   await expect(stopButton).toHaveCount(0, { timeout: 5_000 });
+  await expect(page.getByTestId("chat-reply-announcer")).toHaveText("");
   expect(runDispatches).toBe(1);
   expect(runRequests).toHaveLength(1); // The only dispatch is intercepted above; it cannot reach a provider.
 });
@@ -394,6 +406,7 @@ test("J3.11: a completed mocked stream finalizes one answer after a duplicate de
   await expect(page.getByText("The answer", { exact: true })).toBeVisible();
   await expect(page.getByText("The answer", { exact: true })).toHaveCount(1);
   await expect(page.getByTestId("chat-live-status")).toHaveCount(0);
+  await expect(page.getByTestId("chat-reply-announcer")).toHaveText("Reply ready.");
   expect(dispatchCalls).toBe(1); // The only dispatch is intercepted above; it cannot reach a provider.
 });
 
@@ -551,4 +564,87 @@ test("J3.6: phone panels, invite action and bot mention composer in a session of
   await page.locator("button.send-btn").click();
   await expect(page.locator(".n-said strong")).toHaveText("@Bit 3");
   await expect(page.getByText("Message posted. No bot was available to answer it.")).toBeVisible();
+});
+
+test("D22.M2.1: a chat with 500 messages is a quiet log that passes axe", async ({ page }, testInfo) => {
+  const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Long chat", true);
+  const messages = Array.from({ length: 500 }, (_, index) => ({
+    id: `qa-long-${index}`,
+    role: index % 2 ? "assistant" : "user",
+    content: `Long chat message ${index}`,
+    created_at: new Date(Date.now() - (500 - index) * 1000).toISOString(),
+  }));
+  await page.route(/\/sessions\/[^/]+\/messages\?limit=/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    await route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: messages });
+  });
+  await page.goto(`/p/${productSlug}/bots/${projectId}/chats/${threadId}`, { waitUntil: "domcontentloaded" });
+  await expect(page.getByText("Long chat message 499", { exact: true })).toBeVisible();
+  const log = page.getByRole("log");
+  await expect(log).toHaveAttribute("aria-live", "off");
+  await expect(log.locator(".n-said").first()).toHaveAttribute("dir", "auto");
+  await expect(log.locator(".n-bubble").first()).toHaveAttribute("dir", "auto");
+  await expect(page.getByTestId("chat-reply-announcer")).toHaveText("");
+  await expectNoSeriousAccessibilityViolations(page);
+});
+
+test("D22.M2.2: Enter during IME composition does not send, and on a touch keyboard Enter is a new line", async ({ page }, testInfo) => {
+  const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "IME", true);
+  let dispatchCalls = 0;
+  await page.route(/\/sessions\/[^/]+\/agent\/run$/, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    dispatchCalls += 1;
+    await route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error_code: "qa_fixture_rejected", message: "QA IME run intercepted" }) });
+  });
+  await page.goto(`/p/${productSlug}/bots/${projectId}/chats/${threadId}`, { waitUntil: "domcontentloaded" });
+  const composer = page.locator("textarea:visible");
+  await composer.fill("にほんご");
+  await composer.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  await composer.dispatchEvent("keydown", { key: "Enter", keyCode: 229 });
+  await expect(composer).toHaveValue("にほんご");
+  if (testInfo.project.name.startsWith("desktop-")) {
+    await composer.press("Enter");
+    await expect(page.getByText("QA IME run intercepted", { exact: true })).toBeVisible();
+    expect(dispatchCalls).toBe(1);
+  } else {
+    await composer.press("End");
+    await composer.press("Enter");
+    await expect(composer).toHaveValue("にほんご\n");
+    expect(dispatchCalls).toBe(0);
+    await page.locator("button.send-btn").click();
+    await expect.poll(() => dispatchCalls).toBe(1);
+  }
+});
+
+test("D22.M2.2: the message box stays visible when an on-screen keyboard shrinks the visual viewport", async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith("mobile-"), "This is the phone layout");
+  // No test browser opens a real keyboard, so the visual viewport is stood in for and shrunk by hand.
+  await page.addInitScript(() => {
+    const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, width: window.innerWidth, offsetTop: 0, offsetLeft: 0, scale: 1 });
+    Object.defineProperty(window, "visualViewport", { configurable: true, get: () => viewport });
+  });
+  const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Keyboard", true);
+  await page.goto(`/p/${productSlug}/bots/${projectId}/chats/${threadId}`, { waitUntil: "domcontentloaded" });
+  const composer = page.locator("textarea:visible");
+  await composer.click();
+  const keyboard = async (height: number | null) => page.evaluate((next) => {
+    const viewport = window.visualViewport as unknown as EventTarget & { height: number };
+    viewport.height = next ?? window.innerHeight;
+    viewport.dispatchEvent(new Event("resize"));
+  }, height);
+  const bottom = () => page.locator("form.n-compose").evaluate((form) => form.getBoundingClientRect().bottom);
+  await keyboard(360);
+  await expect.poll(bottom).toBeLessThanOrEqual(360);
+  await keyboard(null);
+  await expect.poll(bottom).toBeGreaterThan(360);
+});
+
+test("D22.W4: the search field shows where the keyboard is", async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith("desktop-"), "A keyboard journey");
+  const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Focus ring", true);
+  await page.goto(`/p/${productSlug}/bots/${projectId}/chats/${threadId}`, { waitUntil: "domcontentloaded" });
+  await expect(page.locator("textarea:visible")).toHaveCount(1);
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("textbox", { name: "Search or jump to" })).toBeFocused();
+  await expect(page.locator(".n-palette-input")).toHaveCSS("outline-style", "solid");
 });

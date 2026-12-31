@@ -10,12 +10,14 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (path: string) => readFileSync(join(ROOT, "apps/shell/src/ui", path), "utf8");
 
 describe("D22.W6 composer IME safety", () => {
-  it.each(["chat/ChatPanel.tsx", "shell/NewSession.tsx"])("%s ignores Enter during IME composition", (file) => {
-    const source = read(file);
-    const enter = source.match(/event\.key === "Enter" && !event\.shiftKey/g) ?? [];
-    const guarded = source.match(/event\.key === "Enter" && !event\.shiftKey && !event\.nativeEvent\.isComposing/g) ?? [];
-    expect(enter.length).toBeGreaterThan(0);
-    expect(guarded.length).toBe(enter.length);
+  it("composing means isComposing or Safari's keyCode 229", () => {
+    expect(read("chat/cards.tsx")).toContain("event.nativeEvent.isComposing || event.keyCode === 229");
+  });
+
+  it.each(["chat/ChatPanel.tsx", "chat/cards.tsx", "shell/NewSession.tsx", "shell/Palette.tsx"])("every Enter handler of %s ignores IME composition", (file) => {
+    const lines = read(file).split("\n").filter((line) => line.includes('event.key === "Enter"'));
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line).toContain("composing(event)");
   });
 
   it("the message box leaves its key handler before looking at Enter while composing", () => {

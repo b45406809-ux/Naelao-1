@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 493,
+    "rows": 495,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -477,7 +477,9 @@
     {"worker":"synthetics","scope":"production","kind":"var","name":"PLATFORM_API_URL","class":"url","value":"https://api.naelao.com"},
     {"worker":"synthetics","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
     {"worker":"synthetics","scope":"staging","kind":"var","name":"PLATFORM_API_URL","class":"url","value":"https://naelao-router-staging.crzzphillip.workers.dev"},
+    {"worker":"synthetics","scope":"staging","kind":"var","name":"SCHEDULER_PROBE","class":"public","flag":true,"value":"true"},
     {"worker":"synthetics","scope":"staging","kind":"var","name":"SHELL_URL","class":"url","value":"https://naelao-shell-staging.pages.dev"},
+    {"worker":"synthetics","scope":"staging","kind":"var","name":"SIGN_IN_PROBE","class":"public","flag":true,"value":"true"},
     {"worker":"synthetics","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
     {"worker":"synthetics","scope":"top-level","kind":"var","name":"PLATFORM_API_URL","class":"url","value":"https://api.naelao.com"},
     {"worker":"workflows","scope":"any","kind":"secret_candidate","name":"CF_API_TOKEN","optional":false,"source":"Env interface (heuristic): workers/workflows/src/env.ts:13"},
@@ -505,7 +507,7 @@
     {"app":"dashboard","name":"NEXT_PUBLIC_SHELL_URL","first_seen":"apps/dashboard/src/lib/product-url.ts"},
     {"app":"marketplace-web","name":"NEXT_PUBLIC_API_URL","first_seen":"apps/marketplace-web/src/app/login/page.tsx"},
     {"app":"marketplace-web","name":"NEXT_PUBLIC_DASHBOARD_URL","first_seen":"apps/marketplace-web/src/app/layout.tsx"},
-    {"app":"portal","name":"NEXT_PUBLIC_API_URL","first_seen":"apps/portal/src/lib/account.ts"},
+    {"app":"portal","name":"NEXT_PUBLIC_API_URL","first_seen":"apps/portal/next.config.mjs"},
     {"app":"portal","name":"NEXT_PUBLIC_PRODUCT_SHELL_URL","first_seen":"apps/portal/src/app/catalog/page.tsx"},
     {"app":"shell","name":"NEXT_PUBLIC_API_URL","first_seen":"apps/shell/src/app/api/naelao/[...naelaoRoute]/route.ts"},
     {"app":"shell","name":"NEXT_PUBLIC_COOKIE_SESSIONS","first_seen":"apps/shell/src/lib/productAccount.ts"},

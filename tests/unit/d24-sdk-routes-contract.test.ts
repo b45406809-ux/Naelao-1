@@ -54,6 +54,9 @@ describe("client SDK routes contract (D24-02)", () => {
     await client.bots.update("s", "b", { name: "x" });
     await client.chats.list("s", "b");
     await client.chats.get("s", "b", "c");
+    await client.chats.create("s", "b");
+    await client.chats.messages("s", "b", "chat-1");
+    await client.chats.send("s", "b", "chat-1", "hi");
     await client.group.read("s", "b", "chat-1");
     await client.group.post("s", "b", "chat-1", "hi");
     await client.group.members("s", "c");

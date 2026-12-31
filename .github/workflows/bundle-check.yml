@@ -1,9 +1,13 @@
 name: Bundle size check
 
+# D22.W13: runs on pushes to the default branch (this repository uses no pull requests).
 on:
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
+  push:
+    branches: [Mcbt5s-Backup-2]
     paths:
+      - ".github/workflows/bundle-check.yml"
+      - "apps/shell/**"
       - "workers/**"
       - "apps/widget/**"
       - "packages/**"
@@ -24,6 +28,33 @@ env:
   WIDGET_LIMIT_KB: 10
 
 jobs:
+  shell-budgets:
+    name: Shell route budgets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build workspace packages
+        run: pnpm turbo run build --filter='./packages/*'
+
+      - name: Build shell
+        run: pnpm --filter @naelao/shell build
+        env:
+          NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG: naelao
+
+      - name: Check first-load JS per route (D22.M6.2)
+        run: node apps/shell/scripts/check-budgets.mjs --require-build
+
   bundle-check:
     name: Check bundle sizes
     runs-on: ubuntu-latest
@@ -39,6 +70,10 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # Workers and the shell resolve workspace packages through their built dist/.
+      - name: Build workspace packages
+        run: pnpm turbo run build --filter='./packages/*'
 
       - name: Build widget
         run: pnpm --filter @naelao/widget build
@@ -62,7 +97,7 @@ jobs:
             worker=$(basename "$worker_dir")
             out_dir=$(mktemp -d)
             echo "Building $worker from $config..."
-            if ! ./node_modules/.bin/wrangler deploy --dry-run --env=production \
+            if ! ./node_modules/.bin/wrangler deploy --dry-run --containers-rollout=none --env=production \
               --outdir "$out_dir" --config "$config" >"$out_dir/build.log" 2>&1; then
               tail -30 "$out_dir/build.log"
               echo "  ❌ $worker build failed"

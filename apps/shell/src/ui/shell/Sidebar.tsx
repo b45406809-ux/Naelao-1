@@ -11,7 +11,7 @@ import { botAccent, BotTile, LetterAvatar, LogoTile, ProjectTile, type Presence 
 import { Icon } from "../icons";
 import { Bar, IconButton, Ring, useDismiss, useLoad } from "../kit";
 import { parseRoute } from "../sessions";
-import { TODAY, sessionName, threadPath } from "./Session";
+import { TODAY, sessionName, threadPath } from "./session-common";
 import { useShell, useThreadStates, type ThreadState } from "./ShellData";
 
 type Entry = { kind: "bot"; id: string; at: string; bot: Project } | { kind: "project"; id: string; at: string; project: SharedProject };

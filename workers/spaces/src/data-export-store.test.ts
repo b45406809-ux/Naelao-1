@@ -40,3 +40,15 @@ describe("data export store", () => {
     expect(storage.sql.exec("SELECT path FROM workspace_files").toArray()).toEqual([{ path: "s.txt" }]);
   });
 });
+
+describe("chats the person deleted or can no longer read", () => {
+  it("are still listed, so what agent sessions remember about them is found", async () => {
+    const storage = seededStorage();
+    const who = { tenant_id: "t1", space_id: "s1", user_id: "alex", scope: "user" };
+    storage.sql.exec("UPDATE threads SET status = 'archived' WHERE session_id = 'alex-private'");
+    storage.sql.exec("DELETE FROM messages WHERE session_id = 'shared'");
+    storage.sql.exec("UPDATE shared_project_memberships SET status = 'revoked' WHERE principal_id = 'alex'");
+    const { json } = await callStore(storage, "index", who);
+    expect(json.sessions.map((s: { id: string; whole: boolean }) => [s.id, s.whole])).toEqual([["alex-private", true], ["shared", false]]);
+  });
+});

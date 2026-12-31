@@ -8,6 +8,8 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      // D22.W3: gray-400 and gray-500 text failed WCAG AA contrast (4.5:1) on this app's light surfaces.
+      textColor: { gray: { 400: "#646b78", 500: "#4b5563" } },
       colors: {
         space: {
           primary: "#6366f1",

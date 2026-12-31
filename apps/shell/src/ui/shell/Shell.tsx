@@ -9,19 +9,29 @@ import { useProductAuth, useSessionCredentials } from "@/lib/auth-provider";
 import { PresentationProfileProvider } from "@/lib/presentation-profile";
 import { useProduct } from "@/lib/product-context";
 import { LogoTile } from "../avatar";
-import { Button, FeedbackProvider } from "../kit";
+import { Button, FeedbackProvider, Loading } from "../kit";
 import { parseRoute } from "../sessions";
 import { useThemeMode } from "../theme";
 import { IncidentBanner } from "./IncidentBanner";
-import { NewSession } from "./NewSession";
 import { NoSpace } from "./NoSpace";
-import { Palette } from "./Palette";
-import { BotSession, ProjectSession, SessionSkeleton, Shut, ThreadByAddress, threadPath } from "./Session";
+import { SessionSkeleton, Shut, threadPath } from "./session-common";
 import { ShellDataProvider, useShell } from "./ShellData";
 import { Sidebar } from "./Sidebar";
 
+// The chat and its pages are the bulk of the code, so they load beside the sidebar instead of before it. They are asked
+// for as soon as this file runs, so they are normally here by the time the Spaces have loaded.
+const loadSession = () => import("./Session");
+const loadNewSession = () => import("./NewSession");
+if (typeof window !== "undefined") { void loadSession().catch(() => {}); void loadNewSession().catch(() => {}); }
+const BotSession = React.lazy(() => loadSession().then((m) => ({ default: m.BotSession })));
+const ProjectSession = React.lazy(() => loadSession().then((m) => ({ default: m.ProjectSession })));
+const ThreadByAddress = React.lazy(() => loadSession().then((m) => ({ default: m.ThreadByAddress })));
+const NewSession = React.lazy(() => loadNewSession().then((m) => ({ default: m.NewSession })));
+const Palette = React.lazy(() => import("./Palette").then((m) => ({ default: m.Palette })));
+
 export function Shell() {
   useThemeMode();
+  useVisibleHeight();
   const product = useProduct();
   const { isHydrated } = useProductAuth();
   const session = useSessionCredentials();
@@ -31,6 +41,27 @@ export function Shell() {
         ? <div className="n-page"><div className="n-page-card"><LogoTile size={40} /><h1>{t("gate.spacesFailed")}</h1><p className="n-lead">{gate.detail}</p>{gate.reference && <small className="n-grey">{t("notice.ref", { ref: gate.reference })}</small>}<Button tone="dark" size="big" onClick={gate.retry}>{t("common.tryAgain")}</Button></div></div>
         : <div className="n-page" role="status" aria-label={t("common.loading")}><span style={{ animation: "n-pulse 1.4s ease-in-out infinite" }}><LogoTile size={52} /></span></div>}</ShellDataProvider>
     </PresentationProfileProvider></ActiveSpaceProvider></FeedbackProvider>);
+}
+
+/** D22.W6: iOS lays the keyboard over the page, so while one is open the app is sized to what is still visible. */
+function useVisibleHeight() {
+  React.useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const root = document.documentElement;
+    const fit = () => {
+      // Zooming in also shrinks the visual viewport; only a keyboard shrinks it at normal scale.
+      if (viewport.scale > 1.01) return;
+      const open = window.innerHeight - viewport.height > 120;
+      root.classList.toggle("n-keyboard", open);
+      if (open) { root.style.setProperty("--n-vvh", `${viewport.height}px`); root.style.setProperty("--n-vvt", `${viewport.offsetTop}px`); }
+      else { root.style.removeProperty("--n-vvh"); root.style.removeProperty("--n-vvt"); }
+    };
+    viewport.addEventListener("resize", fit);
+    viewport.addEventListener("scroll", fit);
+    fit();
+    return () => { viewport.removeEventListener("resize", fit); viewport.removeEventListener("scroll", fit); root.classList.remove("n-keyboard"); root.style.removeProperty("--n-vvh"); root.style.removeProperty("--n-vvt"); };
+  }, []);
 }
 
 function App() {
@@ -50,8 +81,8 @@ function App() {
   return (
     <div className={`n-app ${view.kind === "home" ? "n-on-home" : "n-on-session"}`} id="app">
       <Sidebar collapsed={collapsed} onCollapse={(next) => { setCollapsed(next); try { window.localStorage.setItem(foldKey, String(next)); } catch { /* this page only */ } }} onSearch={() => setSearching(true)} />
-      <main className="n-main" id="main"><Cookies /><Screen /></main>
-      {searching && <Palette onClose={() => setSearching(false)} />}
+      <main className="n-main" id="main"><Cookies /><React.Suspense fallback={view.kind === "home" || view.kind === "new" ? <div className="n-page"><Loading rows={4} /></div> : <SessionSkeleton />}><Screen /></React.Suspense></main>
+      {searching && <React.Suspense fallback={null}><Palette onClose={() => setSearching(false)} /></React.Suspense>}
       <IncidentBanner />
     </div>);
 }

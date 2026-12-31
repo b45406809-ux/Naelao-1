@@ -44,7 +44,7 @@ describe("typed fast decisions", () => {
     expect(() => deterministicScore(Number.NaN, "bad")).toThrow("fast_decision_score_must_be_finite");
   });
 
-  it("calls OpenRouter Decisions with Clef Flash by default and validates a bounded choice", async () => {
+  it("calls OpenRouter Decisions with Jev by default and validates a bounded choice", async () => {
     const onDecision = vi.fn();
     const fetcher = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       expect(JSON.parse(String(init?.body))).toMatchObject({ model: DECISION_MODEL, questions: { decision: { type: "choice", criteria: { isolate: expect.anything(), container: expect.anything() } } } });
@@ -109,7 +109,7 @@ describe("typed fast decisions", () => {
       .rejects.toThrow("system_one_timeout");
   });
 
-  it("maps legacy and Clef aliases to Clef Flash and permits only full Decider as overflow", () => {
+  it("maps legacy and Clef aliases to Jev and permits only full Decider as overflow", () => {
     expect(resolveDecisionModel(undefined, "jev")).toBe(DECISION_MODEL);
     expect(resolveDecisionModel("jev-latest")).toBe(DECISION_MODEL);
     expect(resolveDecisionModel(undefined, "laya")).toBe(DECISION_MODEL);
@@ -120,7 +120,7 @@ describe("typed fast decisions", () => {
     expect(() => resolveDecisionModel("openai/gpt-6-luna-decisions")).toThrow("system_one_unsupported_openrouter_model");
   });
 
-  it("routes ordinary Clef Flash decisions through the same OpenRouter Decisions API", async () => {
+  it("routes ordinary Jev decisions through the same OpenRouter Decisions API", async () => {
     const fetcher = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       expect(JSON.parse(String(init?.body))).toMatchObject({ model: DECISION_MODEL, state: { text: "checkout is down", image: "base64-image" } });
       return Response.json({ model: DECISION_MODEL, answers: { decision: { type: "choice", choice: "escalate", probabilities: { retry: 0.08, escalate: 0.92 }, confidence: 0.92 } }, usage: { input_tokens: 30, output_tokens: 0 } });
@@ -135,7 +135,7 @@ describe("typed fast decisions", () => {
     expect(fetcher).toHaveBeenCalledWith("https://openrouter.ai/api/alpha/decisions", expect.anything());
   });
 
-  it("uses full Decider only when the decision payload exceeds Clef Flash budget", async () => {
+  it("uses full Decider only when the decision payload exceeds the Jev budget", async () => {
     const fetcher = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as { model: string };
       expect(body.model).toBe(DECIDER_MODEL);

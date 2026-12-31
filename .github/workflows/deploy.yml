@@ -172,6 +172,9 @@ jobs:
           DISCORD_PUBLIC_KEY: ${{ secrets.DISCORD_PUBLIC_KEY || vars.DISCORD_PUBLIC_KEY }}
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           DISCORD_INTERACTIONS_URL: https://naelao-router-staging.crzzphillip.workers.dev/v1/channels/platform-inbound/discord
+          WEB_PUSH_VAPID_PUBLIC_KEY: ${{ secrets.WEB_PUSH_VAPID_PUBLIC_KEY || vars.WEB_PUSH_VAPID_PUBLIC_KEY }}
+          WEB_PUSH_VAPID_PRIVATE_KEY: ${{ secrets.WEB_PUSH_VAPID_PRIVATE_KEY }}
+          WEB_PUSH_VAPID_SUBJECT: ${{ secrets.WEB_PUSH_VAPID_SUBJECT || vars.WEB_PUSH_VAPID_SUBJECT }}
         run: |
           put() { # put <secret name> <value env var> <worker script>...
             local name="$1" var="$2"; shift 2
@@ -185,6 +188,9 @@ jobs:
           put CF_API_TOKEN CF_API_TOKEN_VALUE naelao-workflows-staging
           put CF_ANALYTICS_API_TOKEN CF_ANALYTICS_API_TOKEN_VALUE naelao-analytics-staging
           put RESEND_API_KEY RESEND_API_KEY naelao-notifications-staging
+          put WEB_PUSH_VAPID_PUBLIC_KEY WEB_PUSH_VAPID_PUBLIC_KEY naelao-notifications-staging
+          put WEB_PUSH_VAPID_PRIVATE_KEY WEB_PUSH_VAPID_PRIVATE_KEY naelao-notifications-staging
+          put WEB_PUSH_VAPID_SUBJECT WEB_PUSH_VAPID_SUBJECT naelao-notifications-staging
           # D12.M8: the website chat's bot check for new visitors (on only when both are set).
           put TURNSTILE_SITE_KEY TURNSTILE_SITE_KEY naelao-agents-staging
           put TURNSTILE_SECRET_KEY TURNSTILE_SECRET_KEY naelao-agents-staging

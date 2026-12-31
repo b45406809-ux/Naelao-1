@@ -139,17 +139,22 @@ jobs:
         env:
           ROUTER_COVERAGE: "1"
 
-      - name: Run Shell runtime profile recovery test
+      - name: Run Shell tests
         if: always()
-        run: pnpm --dir apps/shell exec vitest run --config vitest.config.ts src/lib/template-runtime-recovery.test.ts
+        run: pnpm --dir apps/shell exec vitest run --config vitest.config.ts
 
       - name: Run native Node test projects
         if: always()
-        run: node --test infra/scripts/*.test.mjs scripts/qa/*.test.mjs scripts/qa/seed/*.test.mjs tests/unit/local-agent-client.node.test.mjs packages/bridge/test/*.test.mjs
+        run: node --test infra/scripts/*.test.mjs scripts/qa/*.test.mjs scripts/qa/seed/*.test.mjs scripts/qa/browser/*.test.mjs tests/unit/local-agent-client.node.test.mjs packages/bridge/test/*.test.mjs
 
       - name: Validate quality registers
         if: always()
         run: node infra/scripts/quality-validate.mjs
+
+      # D22.M3.1: every apps/*/src/app page is listed in docs/quality/inventory/ui-routes.json with a smoke test.
+      - name: Check every page has a smoke test
+        if: always()
+        run: node infra/scripts/d22-ui-routes.mjs
 
       - name: Run conformance checks
         if: always()

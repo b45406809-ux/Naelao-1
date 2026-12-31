@@ -2,10 +2,11 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { composing } from "../chat/cards";
 import { BotTile, ProjectTile } from "../avatar";
 import { Icon } from "../icons";
 import { HASH_SESSIONS } from "../sessions";
-import { opening, sessionName, threadPath } from "./Session";
+import { opening, sessionName, threadPath } from "./session-common";
 import { useShell } from "./ShellData";
 
 interface Item { key: string; lead: React.ReactNode; title: string; sub?: string; end?: React.ReactNode; run: () => void }
@@ -42,8 +43,9 @@ export function Palette({ onClose }: { onClose: () => void }) {
   React.useEffect(() => setAt(0), [query]);
   React.useEffect(() => { box.current?.querySelector('[data-on="true"]')?.scrollIntoView({ block: "nearest" }); }, [at]);
   const key = (event: React.KeyboardEvent) => {
+    if (composing(event)) return;
     if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
-    if (event.key === "Enter") { event.preventDefault(); flat[at]?.(); return; }
+    if (event.key === "Enter" && !composing(event)) { event.preventDefault(); flat[at]?.(); return; }
     const inGrid = at < hashes.length;
     const step = event.key === "ArrowDown" ? (inGrid ? 4 : 1) : event.key === "ArrowUp" ? (inGrid && at >= 4 ? -4 : -1) : inGrid && !query && event.key === "ArrowRight" ? 1 : inGrid && !query && event.key === "ArrowLeft" ? -1 : 0;
     if (!step || flat.length === 0) return;

@@ -1,0 +1,14 @@
+{
+  "ci": {
+    "collect": {
+      "numberOfRuns": 3,
+      "url": [
+        "https://naelao-shell-staging.pages.dev/login",
+        "https://naelao-shell-staging.pages.dev/signup",
+        "https://naelao-shell-staging.pages.dev/forgot-password"
+      ]
+    },
+    "assert": { "budgetsFile": "apps/shell/perf/lighthouse-budget.json" },
+    "upload": { "target": "filesystem", "outputDir": "lighthouse-results" }
+  }
+}
