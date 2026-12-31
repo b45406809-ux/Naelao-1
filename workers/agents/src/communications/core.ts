@@ -12,6 +12,7 @@ import {
   normalizeIngressDomain,
 } from "../channels/cloudflare-email.js";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
+import { ledgerEntryForKey, ledgerEntryForMessage, openSendLedger, settleSendLedger } from "./send-ledger.js";
 import type { AgentsEnv } from "../index.js";
 import type { AssistantChannelPreferences, AssistantEmailProvisioning } from "@naelao/agent-sdk";
 export interface CommunicationScope {
@@ -388,8 +389,9 @@ export async function sendDraft(
   env: AgentsEnv,
   scope: CommunicationScope,
   identity: CommunicationIdentity,
-  id: string
-): Promise<unknown> {
+  id: string,
+  idempotencyKey: string = id
+): Promise<{ sent: true; id: string; provider_message_id?: string | null }> {
   const row = await env.PLATFORM_DB.prepare(
     "SELECT id,recipient,subject,status,body_key,provider_result_id FROM assistant_communication_messages WHERE id=? AND identity_id=? AND direction='outbound' AND channel='email'"
   )
@@ -403,8 +405,24 @@ export async function sendDraft(
       provider_result_id: string | null;
     }>();
   if (!row) throw new Error("draft_not_found");
+  if (!idempotencyKey || idempotencyKey.length > 128)
+    throw new Error("invalid_idempotency_key");
+  const keyed = await ledgerEntryForKey(env.PLATFORM_DB, identity.id, idempotencyKey);
+  if (keyed && keyed.message_id !== id)
+    throw new Error("idempotency_key_conflict");
   if (row.status === "sent")
     return { sent: true, id, provider_message_id: row.provider_result_id };
+  const entry = await ledgerEntryForMessage(env.PLATFORM_DB, identity.id, id);
+  if (entry?.status === "sent") {
+    await env.PLATFORM_DB.prepare(
+      "UPDATE assistant_communication_messages SET status='sent',provider_result_id=? WHERE id=? AND identity_id=?"
+    )
+      .bind(entry.provider_message_id, id, identity.id)
+      .run();
+    return { sent: true, id, provider_message_id: entry.provider_message_id };
+  }
+  if (entry && entry.status !== "rejected")
+    throw new Error("send_reconciliation_required");
   const policy = validateAutonomy(JSON.parse(identity.autonomy_json));
   const approved =
     row.status === "approved" ||
@@ -428,6 +446,19 @@ export async function sendDraft(
     .run();
   if (!claim.meta.changes) throw new Error("send_busy_or_daily_limit");
   try {
+    await openSendLedger(env.PLATFORM_DB, identity.id, id, idempotencyKey);
+  } catch (error) {
+    // Nothing was dispatched: give the claim back.
+    await env.PLATFORM_DB.prepare(
+      "UPDATE assistant_communication_messages SET status=? WHERE id=? AND identity_id=? AND status='sending'"
+    )
+      .bind(row.status, id, identity.id)
+      .run();
+    throw error;
+  }
+  const inReplyTo = typeof body.in_reply_to === "string" && /^<[^<>\s]{1,996}>$/.test(body.in_reply_to)
+    ? body.in_reply_to : null;
+  try {
     const result = await (
       env.EMAIL as unknown as {
         send(input: {
@@ -444,14 +475,18 @@ export async function sendDraft(
       to: row.recipient,
       subject: row.subject,
       text: String(body.text ?? ""),
-      headers: { "X-Naelao-Message-ID": id },
+      headers: {
+        "X-Naelao-Message-ID": id,
+        ...(inReplyTo ? { "In-Reply-To": inReplyTo, References: inReplyTo } : {}),
+      },
       replyTo: identity.email_address.replace("@", `+thread-${id}@`),
     });
-    await env.PLATFORM_DB.prepare(
-      "UPDATE assistant_communication_messages SET status='sent',provider_result_id=? WHERE id=? AND identity_id=? AND status='sending'"
-    )
-      .bind(result?.messageId ?? id, id, identity.id)
-      .run();
+    await env.PLATFORM_DB.batch([
+      env.PLATFORM_DB.prepare(
+        "UPDATE assistant_communication_messages SET status='sent',provider_result_id=? WHERE id=? AND identity_id=? AND status='sending'"
+      ).bind(result?.messageId ?? id, id, identity.id),
+      settleSendLedger(env.PLATFORM_DB, identity.id, id, "sent", result?.messageId ?? id),
+    ]);
     return { sent: true, id };
   } catch (error) {
     const code = (error as { code?: unknown })?.code;
@@ -473,18 +508,20 @@ export async function sendDraft(
         "E_HEADER_USE_API_FIELD",
       ].includes(code)
     ) {
-      await env.PLATFORM_DB.prepare(
-        "UPDATE assistant_communication_messages SET status='failed',error_code=? WHERE id=? AND identity_id=? AND status='sending'"
-      )
-        .bind(code, id, identity.id)
-        .run();
+      await env.PLATFORM_DB.batch([
+        env.PLATFORM_DB.prepare(
+          "UPDATE assistant_communication_messages SET status='failed',error_code=? WHERE id=? AND identity_id=? AND status='sending'"
+        ).bind(code, id, identity.id),
+        settleSendLedger(env.PLATFORM_DB, identity.id, id, "rejected", null, code),
+      ]);
       throw new Error("email_send_rejected:" + code);
     }
-    await env.PLATFORM_DB.prepare(
-      "UPDATE assistant_communication_messages SET status='indeterminate',error_code='provider_send_uncertain' WHERE id=? AND identity_id=? AND status='sending'"
-    )
-      .bind(id, identity.id)
-      .run();
+    await env.PLATFORM_DB.batch([
+      env.PLATFORM_DB.prepare(
+        "UPDATE assistant_communication_messages SET status='indeterminate',error_code='provider_send_uncertain' WHERE id=? AND identity_id=? AND status='sending'"
+      ).bind(id, identity.id),
+      settleSendLedger(env.PLATFORM_DB, identity.id, id, "unknown", null, "provider_send_uncertain"),
+    ]);
     throw new Error("send_reconciliation_required");
   }
 }

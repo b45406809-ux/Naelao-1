@@ -1,4 +1,4 @@
 {
-  "lastMigration": "0371_provisioner_cleanup_outbox.sql",
-  "schemaFingerprint": "7197a467815f3cadd9be1fb56dbab5d4c080827e7c703f1697718a95d630ed0b"
+  "lastMigration": "0372_provisioner_cleanup_outbox.sql",
+  "schemaFingerprint": "f0877cffe4f30b87fd9dd01af598d724027a7ebb7f4a60376b81ad4d704fb1de"
 }

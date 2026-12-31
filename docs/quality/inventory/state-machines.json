@@ -2,9 +2,9 @@
   "_meta": {
     "source": "infra/migrations/*.sql CREATE TABLE / ALTER TABLE ADD COLUMN",
     "counts": {
-      "tables_with_state_columns": 202,
+      "tables_with_state_columns": 203,
       "outbox_tables": 10,
-      "with_check_values": 163
+      "with_check_values": 164
     },
     "limitations": ["allowed_values is null when no inline CHECK(col IN (...)) exists (enforced in code only)","later table rebuilds may change CHECK lists; the first definition seen in migration order is overwritten by later ones","transitions, triggers and reconcilers are not derived (NQA09)"]
   },
@@ -57,6 +57,7 @@
     {"table":"assistant_communication_identities","outbox":false,"state_columns":[{"column":"email_status","allowed_values":null,"default":"pending","defined_in":"0130_assistant_communications.sql"},{"column":"status","allowed_values":null,"default":"active","defined_in":"0130_assistant_communications.sql"}],"migrations":["0130_assistant_communications.sql"]},
     {"table":"assistant_communication_messages","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":null,"defined_in":"0130_assistant_communications.sql"}],"migrations":["0130_assistant_communications.sql"]},
     {"table":"assistant_delivery_receipts","outbox":false,"state_columns":[{"column":"status","allowed_values":["sending","delivered","held","deferred"],"default":null,"defined_in":"0135_assistant_coordination.sql"}],"migrations":["0135_assistant_coordination.sql"]},
+    {"table":"assistant_email_send_ledger","outbox":false,"state_columns":[{"column":"status","allowed_values":["dispatching","sent","rejected","unknown"],"default":null,"defined_in":"0371_assistant_email_send_ledger.sql"}],"migrations":["0371_assistant_email_send_ledger.sql"]},
     {"table":"assistant_higgsfield_accounts","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","revoked"],"default":null,"defined_in":"0196_higgsfield_customer_owned_media.sql"}],"migrations":["0196_higgsfield_customer_owned_media.sql"]},
     {"table":"assistant_higgsfield_requests","outbox":false,"state_columns":[{"column":"provider_status","allowed_values":["submitting","unknown","queued","in_progress","completed","failed","nsfw","canceled","deleted"],"default":null,"defined_in":"0196_higgsfield_customer_owned_media.sql"}],"migrations":["0196_higgsfield_customer_owned_media.sql"]},
     {"table":"assistant_live_calls","outbox":false,"state_columns":[{"column":"managed_reservation_status","allowed_values":null,"default":"none","defined_in":"0223_managed_telnyx_call_reservation_lifecycle.sql"},{"column":"status","allowed_values":["armed","connected","ended","revoked"],"default":null,"defined_in":"0134_assistant_live_calls.sql"}],"migrations":["0134_assistant_live_calls.sql","0223_managed_telnyx_call_reservation_lifecycle.sql"]},
@@ -160,7 +161,7 @@
     {"table":"project_agent_email_addresses","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","revoked"],"default":"active","defined_in":"0124_project_scoped_agent_email_addresses.sql"}],"migrations":["0124_project_scoped_agent_email_addresses.sql"]},
     {"table":"project_main_private_state_backups","outbox":false,"state_columns":[{"column":"state","allowed_values":["available","expired","erasure_notified","delete_pending","deleted"],"default":null,"defined_in":"0255_project_main_private_state_recovery.sql"}],"migrations":["0255_project_main_private_state_recovery.sql"]},
     {"table":"project_main_runtime_registry","outbox":false,"state_columns":[{"column":"state","allowed_values":["registered","active","sleeping","recovery_required","erased"],"default":"registered","defined_in":"0189_project_main_runtime_registry.sql"}],"migrations":["0189_project_main_runtime_registry.sql"]},
-    {"table":"provisioner_cleanup_outbox","outbox":true,"state_columns":[],"migrations":["0371_provisioner_cleanup_outbox.sql"]},
+    {"table":"provisioner_cleanup_outbox","outbox":true,"state_columns":[],"migrations":["0372_provisioner_cleanup_outbox.sql"]},
     {"table":"public_api_keys","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","revoked"],"default":"active","defined_in":"0356_public_api_keys.sql"}],"migrations":["0356_public_api_keys.sql"]},
     {"table":"queue_events_log","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":"processed","defined_in":"0008_events_queue_log.sql"}],"migrations":["0008_events_queue_log.sql"]},
     {"table":"queue_health_checks","outbox":false,"state_columns":[{"column":"status","allowed_values":["unknown","incomplete","degraded"],"default":null,"defined_in":"0230_queue_health_observations.sql"}],"migrations":["0230_queue_health_observations.sql"]},

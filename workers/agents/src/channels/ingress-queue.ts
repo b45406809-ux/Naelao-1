@@ -16,7 +16,8 @@ export interface ChannelIngressQueueMessage {
 }
 
 export const INGRESS_MARKER_HEADER = "x-naelao-ingress-replay";
-export type Stored = { headers: Record<string, string>; rawBody: string };
+/** `path` is set when the webhook did not arrive on the generic channel route. */
+export type Stored = { headers: Record<string, string>; rawBody: string; path?: string };
 
 const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -37,14 +38,14 @@ export async function isIngressReplay(secret: string, channel: string, spaceId: 
 /** False means the caller should handle the webhook itself: nothing is acknowledged that was not stored. */
 export async function enqueueIngress(
   env: { SCRIPTS_R2?: R2Bucket | undefined; CHANNEL_SESSIONS?: { send(message: ChannelIngressQueueMessage): Promise<unknown> } | undefined },
-  input: { channel: string; spaceId: string; headers: Record<string, string>; rawBody: string; requestId?: string | undefined },
+  input: { channel: string; spaceId: string; headers: Record<string, string>; rawBody: string; path?: string; requestId?: string | undefined },
 ): Promise<boolean> {
   if (!env.SCRIPTS_R2 || !env.CHANNEL_SESSIONS) return false;
   const digest = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input.rawBody)));
   // Under the Space's prefix, so erasing the Space erases it.
   const objectKey = `spaces/${input.spaceId}/channel-ingress/${input.channel}/${digest}.json`;
   try {
-    await env.SCRIPTS_R2.put(objectKey, JSON.stringify({ headers: input.headers, rawBody: input.rawBody } satisfies Stored));
+    await env.SCRIPTS_R2.put(objectKey, JSON.stringify({ headers: input.headers, rawBody: input.rawBody, ...(input.path ? { path: input.path } : {}) } satisfies Stored));
     await env.CHANNEL_SESSIONS.send({ type: "channel_ingress", channel: input.channel, spaceId: input.spaceId, objectKey, ...(input.requestId ? { request_id: input.requestId } : {}) });
     return true;
   } catch (error) {
@@ -83,7 +84,7 @@ export async function replayIngress(
     const object = await env.SCRIPTS_R2.get(message.objectKey);
     if (!object) return; // Already handled.
     stored = JSON.parse(await object.text()) as Stored;
-    path = `/channels/${encodeURIComponent(message.channel)}/inbound/${encodeURIComponent(message.spaceId)}`;
+    path = stored.path ?? `/channels/${encodeURIComponent(message.channel)}/inbound/${encodeURIComponent(message.spaceId)}`;
   }
   const response = await deliver(new Request(`http://agents-worker${path}`, {
     method: "POST",

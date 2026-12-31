@@ -82,10 +82,11 @@ export function createNaelaoEmailProvider(options: NaelaoProviderOptions): Email
   return {
     backend: "naelao_email",
 
-    async listMessages({ inboxId, limit, cursor }) {
+    async listMessages({ inboxId, limit, cursor, query: search }) {
       const query = new URLSearchParams();
       if (limit !== undefined) query.set("limit", String(limit));
       if (cursor) query.set("cursor", cursor);
+      if (search) query.set("q", search);
       const qs = query.toString();
       const suffix = qs ? `?${qs}` : "";
       const response = await call("GET", `/v1/inboxes/${encodeURIComponent(inboxId)}/messages${suffix}`);

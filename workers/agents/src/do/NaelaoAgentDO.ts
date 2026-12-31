@@ -1852,7 +1852,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const text=await readBoundedRequestText(request.clone() as Request,8192);
         return this.ctx.storage.transaction(tx=>receiveSteering(new Request(request.url,{method:"POST",headers:request.headers,body:text}),this.env.PLATFORM_SECRET,tx));
       }
-      if(method==='POST'&&url.pathname==='/phone-extension')return this.handlePhoneExtension(request);
+      if(method==='POST'&&url.pathname==='/phone-extension')return this.phoneExtensionInTurn(request);
       if(method==='POST'&&url.pathname==='/channel-extension-simulation')return this.handleChannelExtensionSimulation(request);
       if(method==='POST'&&url.pathname==='/channel-extension-replay')return this.handleChannelExtensionReplay(request);
       // POST /warm — pre-warm DO (creates tables, returns status)
@@ -14425,6 +14425,19 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       crypto.randomUUID(), sessionId, text, Date.now()
     );
     this.ctx.storage.sql.exec(`UPDATE channel_messages SET answered = 1 WHERE id = ?`, messageId);
+  }
+
+  /** D12.M3.2: one SMS turn at a time per sender and line. Voice events are answered as they come. */
+  private async phoneExtensionInTurn(request: Request): Promise<Response> {
+    const body = await request.clone().json().catch(() => null) as
+      { bindingId?: string; event?: { id?: string; type?: string; payload?: { caller?: unknown } } } | null;
+    if (body?.event?.type !== "message.received") return this.handlePhoneExtension(request);
+    return new Promise((resolve, reject) => {
+      void this.channelTurns.submit(`sms:${body.bindingId}:${String(body.event!.payload?.caller)}`, {
+        id: String(body.event!.id), text: "",
+        run: () => this.handlePhoneExtension(request).then(resolve, reject),
+      });
+    });
   }
 
   private async handlePhoneExtension(request: Request): Promise<Response> {
