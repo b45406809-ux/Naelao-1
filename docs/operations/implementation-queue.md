@@ -4753,3 +4753,5 @@ Ruling: screen strings load with their screens (one table per area, `screen()` i
 Ruling: the server words its HTML in the request's language through a render-time variable set by `Messages` — client pages are server-rendered without a `document` — cost if wrong: two requests streaming at once could mix languages in the first paint; the browser then corrects it.
 
 Not done: D22.W10 (help articles and shared-helper words stay English), D22.W2. From the staging run: J1.3 steps need updating to the new screens; J3.5 upload refusals are wrong (a `.exe` is accepted; a too-large file gets a generic message). Passwords: after repeated wrong tries the right one is refused with "Incorrect email or password" (deliberate generic text).
+
+Owner, 2026-12-31: approves the privacy and terms wording; D23-06 done (W7 20 of 27). No production until everything is done on staging.

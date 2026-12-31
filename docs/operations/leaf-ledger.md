@@ -14,10 +14,10 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
 | W6 | 54 | 33 | 20 | 0 | 0 | 1 | 61% |
-| W7 | 27 | 19 | 6 | 2 | 0 | 0 | 70% |
+| W7 | 27 | 20 | 6 | 1 | 0 | 0 | 74% |
 | W8 | 19 | 16 | 2 | 1 | 0 | 0 | 84% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 176 | 73 | 8 | 0 | 61 | 55% |
+| **All** | 318 | 177 | 73 | 7 | 0 | 61 | 56% |
 
 ## W1
 
@@ -328,7 +328,7 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | D23-03 | D23 | 6181 | Link checker plus banned-phrase lint in CI. |  | closed |  |
 | D23-04 | D23 | 6182 | Capability mapping attributes plus a register check. |  | closed | Capability status test. |
 | D23-05 | D23 | 6183 | Contact form → dogfood bot with Turnstile (depends on D12 widget) | D12 | blocked | owner Turnstile keys |
-| D23-06 | D23 | 6184 | Privacy and terms pages (Blocked |  | blocked | owner legal text |
+| D23-06 | D23 | 6184 | Privacy and terms pages (Blocked |  | done | `sites/naelao-com/privacy.html` and `terms.html` are linked from the site and pass the site lint and head tests; the owner approved the wording 2026-12-31. Not reviewed by a lawyer, and the pages say so. Not on production. |
 | D24-01 | D24 | 6285 | client-sdk request core (encoding, timeout, retries, errors) plus tests. |  | closed | client-sdk core 10/10 |
 | D24-02 | D24 | 6286 | SDK↔routes.json contract test. |  | closed | routes gate |
 | D24-03 | D24 | 6287 | Bot/chat naming with deprecated aliases. |  | closed | chats create/messages/send; sessions and messages deprecated; types checked. Ruling: spaces keeps its name. |
