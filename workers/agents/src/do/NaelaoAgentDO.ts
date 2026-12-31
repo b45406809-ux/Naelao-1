@@ -2231,7 +2231,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // GET /runs/:runId/trace — §A1 Phase HX1, the builder trace view's DO-local read side.
       const traceMatch = url.pathname.match(/^\/runs\/([^/]+)\/trace$/);
       if (method === "GET" && traceMatch?.[1]) {
-        return Response.json({ run_id: traceMatch[1], trace: this.readRunTrace(traceMatch[1]) });
+        const helpers = await this.readHelperTraces(traceMatch[1]);
+        return Response.json({ run_id: traceMatch[1], trace: this.readRunTrace(traceMatch[1]), ...(helpers.length ? { helpers } : {}) });
       }
 
       // GET /runs/:runId/timeline (D19.M1.2): the same run_traces rows as /trace, as a paged document.
@@ -12702,6 +12703,29 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   /**
    * §A1 Phase HX1 — read back a script-native run's persisted trace, ordered by step.
    */
+  /** P30.01: the saved steps of the helpers this run started, each of which keeps its own in its own object. */
+  private async readHelperTraces(runId: string): Promise<Array<{ id: string; goal: string; trace: TraceStep[] }>> {
+    const rows = this.ctx.storage.sql.exec(
+      `SELECT id, goal, attempt, configuration_json FROM sub_agents WHERE parent_run_id = ? ORDER BY created_at, id LIMIT 20`, runId,
+    ).toArray() as unknown as Array<{ id: string; goal: string; attempt: number; configuration_json: string | null }>;
+    return Promise.all(rows.map(async (row) => {
+      let spaceId: unknown;
+      try { spaceId = (JSON.parse(row.configuration_json ?? "{}") as { spaceId?: unknown }).spaceId; } catch { /* no steps to find */ }
+      const trace: TraceStep[] = [];
+      if (typeof spaceId === "string" && this.env.NAELAO_AGENT_DO) {
+        const stub = this.env.NAELAO_AGENT_DO.get(this.env.NAELAO_AGENT_DO.idFromName(`sub:${spaceId}:${row.id}`));
+        for (let attempt = 1; attempt <= Math.min(row.attempt, 5); attempt += 1) {
+          const childRun = attempt === 1 ? row.id : `${row.id}:attempt:${attempt}`;
+          try {
+            const response = await traced(stub).fetch(new Request(`http://agent-do/runs/${childRun}/trace`));
+            if (response.ok) trace.push(...((await response.json<{ trace?: TraceStep[] }>()).trace ?? []));
+          } catch { /* a helper that cannot be read is listed with no steps */ }
+        }
+      }
+      return { id: row.id, goal: forRecord(this.env, row.goal), trace };
+    }));
+  }
+
   private readRunTrace(runId: string): TraceStep[] {
     const rows = this.ctx.storage.sql
       .exec(
