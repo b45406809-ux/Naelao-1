@@ -9029,11 +9029,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     engineEnv.connectorAccountMode = await this.fetchConnectorAccountMode(spaceId, sessionId, tenantId, userId);
     // Group chats (Grok Bot-style shared chats) use the project's shared business accounts only:
     // a person's own connected accounts are for their private chat, where the answer is theirs alone.
-    engineEnv.sharedChat = await this.isSharedChatSession(spaceId, sessionId, tenantId, userId);
+    engineEnv.sharedChat = Boolean(sharedRun || verifiedGroupExecution || verifiedGroupMemberInvocation)
+      || await this.isSharedChatSession(spaceId, sessionId, tenantId, userId);
     // A person's own app accounts answer only to them: their private chat, or their own schedule.
     engineEnv.privateConnectionUser = body.context?.["trigger"] === "scheduled_job"
       ? await scheduleCreator(this.env, { tenantId, spaceId, serviceIdentityId: body.context["service_identity_id"] })
-      : userId && callerRole && !sharedRun && !verifiedGroupExecution && !verifiedGroupMemberInvocation
+      : userId && callerRole && !engineEnv.sharedChat
         && await isPrivateChatOf(this.env, { tenantId, spaceId, sessionId, userId }) ? userId : "";
     // Per-bot app permissions (Connected apps → Who can touch what): this bot's grants, business
     // rows plus the acting member's own personal rows. Best-effort here; mcp-hub re-checks live.
