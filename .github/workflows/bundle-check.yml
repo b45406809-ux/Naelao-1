@@ -104,7 +104,10 @@ jobs:
               FAILED=1
               continue
             fi
-            if grep -q "Processing workers/.*wrangler.toml configuration:" "$out_dir/build.log"; then
+            # agents leaves VOICE_CALLS unbound in env.production on purpose (no calls worker yet, see its wrangler.toml).
+            warned=$(grep -c 'but not on "env.production"' "$out_dir/build.log" || true)
+            known=$(grep -c 'binding with name "VOICE_CALLS"' "$out_dir/build.log" || true)
+            if grep -q "Processing workers/.*wrangler.toml configuration:" "$out_dir/build.log" && { [ "$warned" -eq 0 ] || [ "$warned" -ne "$known" ]; }; then
               tail -30 "$out_dir/build.log"
               echo "  ❌ $worker has Wrangler configuration warnings"
               FAILED=1
