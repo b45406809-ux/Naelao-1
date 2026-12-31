@@ -85,6 +85,9 @@ jobs:
         run: pnpm --filter @naelao/tests exec playwright install --with-deps chromium webkit
       - name: Run the page smoke tests and axe sweep (D22.M3.1, D22.W3)
         run: pnpm --filter @naelao/tests exec playwright test --config playwright.plan.config.ts --project='${{ matrix.project }}' 15-page-smoke 16-axe-sweep
+      - name: Run the chat keyboard, focus and live-region tests (D22.W4-W6)
+        if: always()
+        run: pnpm --filter @naelao/tests exec playwright test --config playwright.plan.config.ts --project='${{ matrix.project }}' 07-conversation --grep 'D22\.'
       - name: Upload browser traces on failure
         if: failure()
         uses: actions/upload-artifact@v4
