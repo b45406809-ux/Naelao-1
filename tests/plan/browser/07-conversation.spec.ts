@@ -138,6 +138,16 @@ test("J3.6: the model panel opens beside the chat, updates estimates and preserv
     json: { by_model: [{ model_id: original, tokens: 2000, cost_credits: 1.25, events: 5, unpriced_events: 0 }] },
   }));
 
+  // In a bot's chats the choice is the bot's own model, kept on the server (11.G9).
+  let botModel: string | null = null;
+  await page.route(`**/v1/spaces/${spaceId}/projects/${projectId}/model`, (route) => {
+    const request = route.request();
+    if (request.method() === "PUT") botModel = (request.postDataJSON() as { model: string | null }).model;
+    const headers = { "access-control-allow-origin": request.headers().origin ?? "*", "access-control-allow-credentials": "true",
+      "access-control-allow-methods": "GET, PUT, OPTIONS", "access-control-allow-headers": request.headers()["access-control-request-headers"] ?? "authorization, content-type" };
+    return request.method() === "OPTIONS" ? route.fulfill({ status: 204, headers }) : route.fulfill({ headers, json: { model: botModel } });
+  });
+
   const url = `/p/${productSlug}/bots/${projectId}/chats/${threadId}`;
   await page.goto(url, { waitUntil: "domcontentloaded" });
   const draft = "Do not send this draft";
@@ -156,7 +166,7 @@ test("J3.6: the model panel opens beside the chat, updates estimates and preserv
     // The keyboard goes back to the menu it came from.
     await expect(page.getByRole("button", { name: "Add to your message" })).toBeFocused();
   }
-  await expect(model.getByText(/^Lately an answer with it cost you 0\.25 credits\./)).toBeVisible();
+  await expect(model.getByText(/Lately an answer with it cost you 0\.25 credits\./)).toBeVisible();
   await expect(model.getByText(/The next one costs (about|less than) .*credits\./)).toBeVisible();
 
   const bounds = await model.evaluate((panel) => ({ left: panel.getBoundingClientRect().left, right: panel.getBoundingClientRect().right, width: window.innerWidth }));
@@ -167,7 +177,7 @@ test("J3.6: the model panel opens beside the chat, updates estimates and preserv
   await expect(model.getByRole("button", { name: "Fixture alternative", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(model.getByRole("button", { name: "GLM 5.3 Flash", exact: true })).toHaveAttribute("aria-pressed", "false");
   await expect(model.getByText("What an answer costs isn't known yet.")).toBeVisible();
-  await expect.poll(() => page.evaluate((id) => localStorage.getItem(`naelao_preferred_model:${id}`), spaceId)).toBe(alternative);
+  await expect.poll(() => botModel).toBe(alternative);
   await expect(composer).toHaveValue(draft);
 
   await model.getByRole("button", { name: "GLM 5.3 Flash", exact: true }).click();
