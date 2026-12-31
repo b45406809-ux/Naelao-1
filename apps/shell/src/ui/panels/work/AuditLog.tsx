@@ -6,10 +6,11 @@ import { t } from "@/lib/i18n/screens/people";
 import * as React from "react";
 import { withOlder } from "../../live";
 import type { SessionCredentials } from "@/lib/api";
-import { auditSentence, listAuditLog, type AuditCategory, type AuditEvent } from "@/lib/api/audit";
+import { auditSentence, exportAuditLog, listAuditLog, type AuditCategory, type AuditEvent } from "@/lib/api/audit";
+import { saveFile } from "../reach/common";
 import { dateLocale } from "@/lib/i18n/translator";
 import type { IconName } from "../../icons";
-import { Button, Failed, Loading, Note, Row, Rows, Select, useFeedback, useLoad } from "../../kit";
+import { Button, Failed, Field, Input, Loading, Note, Row, Rows, SearchField, Select, useFeedback, useLoad } from "../../kit";
 import { useShell } from "../../shell/ShellData";
 import { useNames } from "../people/parts";
 import { useSessionIfAny } from "../../shell/SessionContext";
@@ -35,12 +36,27 @@ export function AuditLog({ spaceId, session }: { spaceId: string; session: Sessi
   const [kind, setKind] = React.useState<AuditCategory | "all">("all");
   const [busy, setBusy] = React.useState(false);
   const category = kind === "all" ? undefined : kind;
-  const { data, error, reload, setData } = useLoad(() => listAuditLog(spaceId, session, { category }), [spaceId, kind], { merge: (shown, fresh) => (shown as Paged).paged ? { ...shown, events: withOlder(fresh.events, shown.events, (event) => event.id) } : fresh });
+  const [typed, setTyped] = React.useState("");
+  const [q, setQ] = React.useState("");
+  React.useEffect(() => { const timer = window.setTimeout(() => setQ(typed.trim()), 300); return () => window.clearTimeout(timer); }, [typed]);
+  const [fromDay, setFromDay] = React.useState("");
+  const [toDay, setToDay] = React.useState("");
+  // Whole days in the reader's own time zone.
+  const filter = { category, q: q || undefined, from: fromDay ? new Date(`${fromDay}T00:00:00`).toISOString() : undefined,
+    to: toDay ? new Date(`${toDay}T23:59:59.999`).toISOString() : undefined };
+  const download = async (format: "csv" | "json") => {
+    try {
+      const file = await exportAuditLog(spaceId, session, format, filter);
+      saveFile(new Blob([file.content], { type: format === "csv" ? "text/csv" : "application/json" }), `activity-log.${format}`);
+      if (file.truncated) say(t("people.audit.cut", { count: file.count }));
+    } catch { say(t("people.audit.exportFailed")); }
+  };
+  const { data, error, reload, setData } = useLoad(() => listAuditLog(spaceId, session, filter), [spaceId, kind, q, fromDay, toDay], { merge: (shown, fresh) => (shown as Paged).paged ? { ...shown, events: withOlder(fresh.events, shown.events, (event) => event.id) } : fresh });
 
   const older = async (cursor: string) => {
     setBusy(true);
     try {
-      const page = await listAuditLog(spaceId, session, { category, cursor });
+      const page = await listAuditLog(spaceId, session, { ...filter, cursor });
       setData((now) => now && now.next_cursor === cursor ? { ...page, events: [...now.events, ...page.events], paged: true } as typeof now : now);
     } catch { say(t("people.audit.olderFailed")); }
     setBusy(false);
@@ -55,6 +71,15 @@ export function AuditLog({ spaceId, session }: { spaceId: string; session: Sessi
       <Select aria-label={t("people.audit.kind")} value={kind} onChange={(event) => setKind(event.target.value as AuditCategory | "all")}>
         {KINDS.map(([value, key]) => <option key={value} value={value}>{t(key)}</option>)}
       </Select>
+      <div className="n-stack" style={{ gap: 8, marginTop: 8 }}>
+        <SearchField value={typed} onChange={setTyped} placeholder={t("people.audit.search")} />
+        <div className="n-line" style={{ flexWrap: "wrap", gap: 8 }}>
+          <Field label={t("people.audit.from")}><Input type="date" value={fromDay} onChange={(event) => setFromDay(event.target.value)} /></Field>
+          <Field label={t("people.audit.to")}><Input type="date" value={toDay} onChange={(event) => setToDay(event.target.value)} /></Field>
+          <Button size="small" tone="line" onClick={() => void download("csv")}>{t("people.audit.csv")}</Button>
+          <Button size="small" tone="line" onClick={() => void download("json")}>{t("people.audit.json")}</Button>
+        </div>
+      </div>
       {error ? <div style={{ marginTop: 14 }}><Failed onRetry={() => void reload()}>{t("people.audit.failed")} {error}</Failed></div>
         : !data ? <div style={{ marginTop: 14 }}><Loading /></div>
           : <>

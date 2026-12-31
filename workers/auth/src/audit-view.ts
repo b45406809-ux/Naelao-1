@@ -12,7 +12,7 @@ const CATEGORY_TERMS: Record<AuditViewCategory, readonly string[]> = {
   approvals: ["approval", "approve"],
   jobs: ["job", "schedul"],
   billing: ["billing", "invoice", "subscription", "payment", "credit", "charge", "refund"],
-  actions: ["bot_action"],
+  actions: ["bot_action", "audit_log_exported"],
 };
 
 // Checked in this order, so an event that names two categories lands in the first one.
@@ -48,7 +48,8 @@ export interface UnifiedAuditQuery {
   params: unknown[];
 }
 
-const MAX_PAGE = 500;
+// An export reads up to this many; the routes bound what a screen may ask for.
+const MAX_PAGE = 5001;
 
 export function buildUnifiedAuditQuery(input: UnifiedAuditQueryInput): UnifiedAuditQuery {
   if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > MAX_PAGE) {

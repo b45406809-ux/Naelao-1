@@ -84,7 +84,7 @@ describe("11.G12 unified query", () => {
 
   it("rejects out-of-range page sizes and unknown categories", () => {
     expect(() => buildUnifiedAuditQuery({ tenantId: "tenant-a", limit: 0 })).toThrow(RangeError);
-    expect(() => buildUnifiedAuditQuery({ tenantId: "tenant-a", limit: 501 })).toThrow(RangeError);
+    expect(() => buildUnifiedAuditQuery({ tenantId: "tenant-a", limit: 5002 })).toThrow(RangeError);
     expect(() => buildUnifiedAuditQuery({ tenantId: "tenant-a", limit: 10, categories: ["secrets" as never] })).toThrow(RangeError);
   });
 

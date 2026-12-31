@@ -10,13 +10,21 @@ export interface AuditEvent {
   at: string;
   detail: Record<string, string | number>;
 }
-export interface AuditPage { events: AuditEvent[]; next_cursor: string | null; unavailable: AuditCategory[] }
+export interface AuditPage { events: AuditEvent[]; next_cursor: string | null; unavailable: AuditCategory[]; truncated?: boolean }
+export interface AuditFilter { category?: AuditCategory | undefined; q?: string | undefined; from?: string | undefined; to?: string | undefined }
 
-export function listAuditLog(spaceId: string, session: SessionCredentials, options: { category?: AuditCategory | undefined; cursor?: string | undefined } = {}): Promise<AuditPage> {
-  const query = new URLSearchParams({ limit: "50" });
-  if (options.category) query.set("category", options.category);
-  if (options.cursor) query.set("cursor", options.cursor);
-  return apiFetch<AuditPage>(`/v1/spaces/${encodeURIComponent(spaceId)}/audit-log?${query}`, { session, cache: "no-store" });
+function auditPath(spaceId: string, filter: AuditFilter, extra: Record<string, string | undefined>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries({ limit: "50", ...filter, ...extra })) if (value) query.set(key, value);
+  return `/v1/spaces/${encodeURIComponent(spaceId)}/audit-log?${query}`;
+}
+
+export function listAuditLog(spaceId: string, session: SessionCredentials, options: AuditFilter & { cursor?: string | undefined } = {}): Promise<AuditPage> {
+  return apiFetch<AuditPage>(auditPath(spaceId, {}, options as Record<string, string | undefined>), { session, cache: "no-store" });
+}
+
+export function exportAuditLog(spaceId: string, session: SessionCredentials, format: "csv" | "json", filter: AuditFilter): Promise<{ content: string; count: number; truncated: boolean }> {
+  return apiFetch(auditPath(spaceId, filter, { export: format }), { session, cache: "no-store" });
 }
 
 function botActionSentence(d: AuditEvent["detail"]): string {

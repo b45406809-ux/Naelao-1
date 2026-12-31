@@ -3,6 +3,7 @@
 // already live: D1 audit_log, invitations, permission audits, scheduled jobs, and the SpaceDO activity log
 // (approvals). Metadata only (D14.7): no tool inputs, error text, email addresses or personal connections.
 import { requireInternalHmac } from "@naelao/http";
+import { writeAudit } from "@naelao/security";
 import type { Context, Hono } from "hono";
 import {
   AUDIT_VIEW_CATEGORIES, auditCategoryFor, buildUnifiedAuditQuery, type AuditViewCategory,
@@ -15,6 +16,31 @@ export interface SpaceAuditEnv {
 }
 
 export const SPACE_AUDIT_PATH = "/spaces/:spaceId/audit-log";
+
+/** P30.05: the most entries one search or export reads from each source. */
+const SEARCH_LIMIT = 5000;
+const FILTERS = ["q", "person", "project", "chat", "outcome", "from", "to"] as const;
+type Filters = Partial<Record<(typeof FILTERS)[number], string>>;
+
+function matches(event: SpaceAuditEvent, filters: Filters): boolean {
+  const { q, person, project, chat, outcome, from, to } = filters;
+  return (!q || `${event.event_type} ${Object.values(event.detail).join(" ")}`.toLowerCase().includes(q.toLowerCase()))
+    && (!person || event.actor_id === person) && (!project || event.detail.project_id === project)
+    && (!chat || event.detail.chat_id === chat) && (!outcome || event.detail.outcome === outcome)
+    && (!from || Date.parse(event.at) >= Date.parse(from)) && (!to || Date.parse(event.at) <= Date.parse(to));
+}
+
+const CSV_COLUMNS = ["at", "category", "event", "person", "action", "target", "outcome", "project", "chat"] as const;
+function csvOf(events: SpaceAuditEvent[]): string {
+  // A leading =, +, - or @ would be run as a formula by a spreadsheet.
+  const cell = (value: unknown) => {
+    const text = String(value ?? "");
+    return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`;
+  };
+  const rows = events.map((event) => [event.at, event.category, event.event_type, event.actor_id, event.detail.action ?? "",
+    event.detail.target ?? event.detail.app ?? "", event.detail.outcome ?? "", event.detail.project_id ?? "", event.detail.chat_id ?? ""].map(cell).join(","));
+  return [CSV_COLUMNS.join(","), ...rows].join("\r\n");
+}
 
 type ApprovalEvent = "approval_requested" | "approval_resolved";
 /** Reads the SpaceDO's `GET /agent-activity?event_type=…&limit=200`. */
@@ -171,9 +197,21 @@ export function registerSpaceAuditRoutes<T extends SpaceAuditEnv>(app: Hono<{ Bi
       cursor = { createdAt, id: rest.join("|") };
     }
 
+    const filters: Filters = {};
+    for (const key of FILTERS) {
+      const value = c.req.query(key)?.trim();
+      if (!value) continue;
+      if (value.length > 200 || ((key === "from" || key === "to") && !Number.isFinite(Date.parse(value)))) return c.json({ error_code: "invalid_filter", field: key }, 400);
+      filters[key] = value;
+    }
+    const format = c.req.query("export");
+    if (format && format !== "csv" && format !== "json") return c.json({ error_code: "invalid_export" }, 400);
+    const searching = Boolean(format) || Object.keys(filters).length > 0;
+
     try {
-      // One more than a page from every source tells whether an older page exists.
-      const take = limit + 1;
+      // One more than a page from every source tells whether an older page exists. A search has to read
+      // further, since it keeps only what matches.
+      const take = searching ? SEARCH_LIMIT + 1 : limit + 1;
       const main = buildUnifiedAuditQuery({ tenantId, spaceId, categories, limit: take, cursor, viewerId: c.req.header("x-naelao-user-id") ?? "" });
       const mainRows = db.prepare(main.sql).bind(...main.params)
         .all<{ id: string; actor_id: string | null; event_type: string; event_data: string; created_at: string }>()
@@ -202,11 +240,22 @@ export function registerSpaceAuditRoutes<T extends SpaceAuditEnv>(app: Hono<{ Bi
           .then((events) => cursor ? events.filter((event) => before(event, cursor)) : events)
           .catch(() => { unavailable.push("approvals"); return [] as SpaceAuditEvent[]; })
         : Promise.resolve([] as SpaceAuditEvent[]);
-      const all = (await Promise.all([mainRows, approvals, ...otherRows])).flat().sort(newestFirst);
+      const lists = await Promise.all([mainRows, approvals, ...otherRows]);
+      const truncated = searching && lists.some((list) => list.length > SEARCH_LIMIT);
+      const all = lists.flat().filter((event) => matches(event, filters)).sort(newestFirst);
+      if (format) {
+        const exported = all.slice(0, SEARCH_LIMIT);
+        // The export is itself an entry; if it cannot be written, nothing is handed out.
+        await writeAudit(db, { tenantId, eventType: "audit_log_exported", actorId: c.req.header("x-naelao-user-id") ?? "",
+          resourceType: "space", resourceId: spaceId, action: "export", metadata: { space_id: spaceId, format, outcome: "done", count: exported.length } });
+        c.header("cache-control", "private, no-store");
+        return c.json({ format, content: format === "csv" ? csvOf(exported) : JSON.stringify(exported, null, 2),
+          count: exported.length, truncated: truncated || all.length > exported.length, unavailable });
+      }
       const events = all.slice(0, limit);
       const last = events[events.length - 1];
       c.header("cache-control", "private, no-store");
-      return c.json({ events, next_cursor: all.length > limit && last ? `${last.at}|${last.id}` : null, unavailable });
+      return c.json({ events, next_cursor: all.length > limit && last ? `${last.at}|${last.id}` : null, unavailable, ...(truncated ? { truncated } : {}) });
     } catch {
       return c.json({ error_code: "audit_log_unavailable" }, 503);
     }
