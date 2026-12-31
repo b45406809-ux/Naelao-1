@@ -64,10 +64,11 @@ export function showListing(listed: unknown, search: string, ranked?: AppTool[])
   if (!answer || !Array.isArray(answer["tools"])) return listed;
   const tools = answer["tools"].map(appTool).filter((tool): tool is AppTool => !!tool);
   const catalogue = tools.some(fromCatalogue);
+  // A server's own listing is data a script may read whole: only a ranking by meaning changes it.
+  if (!catalogue && !ranked) return listed;
   // A search the hub already answered (ten matches and the other names) is kept as it is.
   if (answer["disclosure"] === "search") return { ...answer, tools: tools.map(shownTool) };
-  if (!catalogue && tools.length <= SHOW_ALL_UP_TO) return listed;
-  if (!search) return { total: tools.length, names: tools.map((tool) => tool.name), parameters_shown_by: "search" };
+  if (catalogue && !search) return { total: tools.length, names: tools.map((tool) => tool.name), parameters_shown_by: "search" };
   const ordered = ranked ?? byWords(tools, search);
   if (catalogue) return matches(ordered, tools.length);
   return { disclosure: "search", total: tools.length, tools: ordered.slice(0, MATCHES).map(shownTool),
