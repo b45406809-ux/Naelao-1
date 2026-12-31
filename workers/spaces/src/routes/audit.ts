@@ -34,7 +34,7 @@ export interface SpaceAuditEvent {
 interface Cursor { createdAt: string; id: string }
 
 const DETAIL_KEYS = ["end_user_id", "to_end_user_id", "from_end_user_id", "lead_end_user_id", "role", "from", "to",
-  "retention_days", "app", "job", "project_id", "plan"] as const;
+  "retention_days", "app", "job", "project_id", "plan", "action", "target", "outcome", "for_user"] as const;
 
 function detailOf(value: unknown): Record<string, string | number> {
   let data = value;
@@ -174,14 +174,16 @@ export function registerSpaceAuditRoutes<T extends SpaceAuditEnv>(app: Hono<{ Bi
     try {
       // One more than a page from every source tells whether an older page exists.
       const take = limit + 1;
-      const main = buildUnifiedAuditQuery({ tenantId, spaceId, categories, limit: take, cursor });
+      const main = buildUnifiedAuditQuery({ tenantId, spaceId, categories, limit: take, cursor, viewerId: c.req.header("x-naelao-user-id") ?? "" });
       const mainRows = db.prepare(main.sql).bind(...main.params)
         .all<{ id: string; actor_id: string | null; event_type: string; event_data: string; created_at: string }>()
         .then(({ results }) => (results ?? []).flatMap((row): SpaceAuditEvent[] => {
           const category = auditCategoryFor(row.event_type);
-          return category && categories.includes(category)
-            ? [{ id: row.id, category, event_type: row.event_type, actor_id: row.actor_id, at: row.created_at, detail: detailOf(row.event_data) }]
-            : [];
+          if (!category || !categories.includes(category)) return [];
+          const detail = detailOf(row.event_data);
+          // For a bot's own action, the person named is the one it acted for.
+          const actor = category === "actions" ? typeof detail.for_user === "string" ? detail.for_user : null : row.actor_id;
+          return [{ id: row.id, category, event_type: row.event_type, actor_id: actor, at: row.created_at, detail }];
         }))
         .then((events) => nameApprovalSteps(db, tenantId, events));
       const sources = c.req.header("x-naelao-role") === "product_end_user" ? SOURCES : [...SOURCES, ORG_BILLING];

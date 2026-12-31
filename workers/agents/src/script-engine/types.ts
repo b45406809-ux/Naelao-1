@@ -1400,6 +1400,10 @@ export interface ScriptEngineEnv {
   /** The run answers in a group chat: connectors use the shared business account only, never the
    *  asker's own personal account (that stays for their private chat). */
   sharedChat?: boolean;
+  /** P30.04: writes one audit entry about an action. Throws if it could not be written. */
+  auditAction?: (entry: import("./action-audit.js").ActionAuditEntry, from: ScriptEngineEnv) => Promise<unknown>;
+  /** P30.04: connected accounts this run has already been logged as using. */
+  auditedAccounts?: Set<string>;
   /** The person this run acts for in private; their own app accounts answer only then. */
   privateConnectionUser?: string;
   /** Tools the person's app declared for this run (AG-UI client or canvas micro-app). Shown to the

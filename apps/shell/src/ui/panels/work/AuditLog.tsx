@@ -15,8 +15,8 @@ import { useNames } from "../people/parts";
 import { clock, dayOf, shortDate } from "./format";
 import { Blank, IconFace } from "./parts";
 
-const KINDS = [["all", "people.audit.everything"], ["membership", "people.audit.people"], ["permissions", "people.audit.permissions"], ["approvals", "people.audit.approvals"], ["jobs", "people.audit.schedules"], ["billing", "people.audit.billing"]] as const;
-const ICON: Record<AuditCategory, IconName> = { membership: "people", permissions: "shield", approvals: "check", jobs: "clock", billing: "chart" };
+const KINDS = [["all", "people.audit.everything"], ["membership", "people.audit.people"], ["permissions", "people.audit.permissions"], ["approvals", "people.audit.approvals"], ["jobs", "people.audit.schedules"], ["billing", "people.audit.billing"], ["actions", "people.audit.actions"]] as const;
+const ICON: Record<AuditCategory, IconName> = { membership: "people", permissions: "shield", approvals: "check", jobs: "clock", billing: "chart", actions: "bot" };
 
 type Paged = { paged?: boolean };
 export function AuditLog({ spaceId, session }: { spaceId: string; session: SessionCredentials }) {

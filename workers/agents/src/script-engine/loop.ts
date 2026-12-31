@@ -2,6 +2,7 @@ import { commandCarriesPrivateText, literalHosts } from "./egress-gate.js";
 import { classifyToolResult, withoutFlaggedPassages, QUARANTINED_RESULT } from "./tool-result-classifier.js";
 import { astCommandWords } from "./shell-ast-words.js";
 import {isReadSafeOperation} from "./assistant-access.js";
+import { auditGate } from "./action-audit.js";
 import { unquotedShellText } from "./shell-quote.js";
 import { validProviderUsage } from "@naelao/agent-sdk";
 import { mintInternalToken, readBoundedResponseJson, signInternalRequest } from "@naelao/http";
@@ -1075,6 +1076,11 @@ export async function runScriptLoop(
   };
 
   const gateCurrentPolicy = async (name: string, params: Record<string, unknown>): Promise<GateOutcome> => {
+    const outcome = await judgeByCurrentPolicy(name, params);
+    if (!rehearsal && outcome.verdict !== "proceed") await auditGate(env, name, params, outcome.verdict);
+    return outcome;
+  };
+  const judgeByCurrentPolicy = async (name: string, params: Record<string, unknown>): Promise<GateOutcome> => {
     // A grant is scoped to one approved invocation and cannot survive the next gate.
     delete env.authorizeBlackboardPublication;
     delete env.authorizeBlackboardAction;

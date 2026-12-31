@@ -34,6 +34,7 @@ import { markdownSection, markdownTableOfContents, parseSkillReadOptions, skillL
 import { classifyExecutionRouteWithSentry, EXECUTION_ENGINES, runStoredScript } from "./execution-ladder.js";
 import { buildOperationMap, type PrebuiltOp, type PrebuiltScript } from "./prebuilt/index.js";
 import { isReadSafeOperation } from "./assistant-access.js";
+import { auditedRun } from "./action-audit.js";
 import { enforceWriteGuardWithSentry } from "@naelao/agent-sdk";
 import { directGoalPlanCommand, interceptPlatformCli } from "./virtual-cli.js";
 import { isLegacyShellSyntaxError } from "./shell-parser.js";
@@ -1187,10 +1188,19 @@ export class ScriptToolSurface {
     return { name, params };
   }
 
-  async run(
+  /** Every operation a run performs, from any caller, passes here (P30.04). */
+  run(
     name: string,
     params: Record<string, unknown> = {},
     invocation: { delegatedByCabinet?: boolean; codeResult?: boolean; plannerInternal?: boolean } = {},
+  ): Promise<ScriptRunResult> {
+    return auditedRun(this.env, name, params, () => this.dispatch(name, params, invocation));
+  }
+
+  private async dispatch(
+    name: string,
+    params: Record<string, unknown>,
+    invocation: { delegatedByCabinet?: boolean; codeResult?: boolean; plannerInternal?: boolean },
   ): Promise<ScriptRunResult> {
     const started = Date.now();
 

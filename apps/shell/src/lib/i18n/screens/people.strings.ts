@@ -635,6 +635,7 @@ export const SYSTEM = {
 "people.audit.approvals": ["Approvals","الموافقات","Aprobaciones","Approbations","Aprovações","Одобрения","审批","मंज़ूरियाँ","অনুমোদন","منظوریاں"],
 "people.audit.schedules": ["Schedules","الجداول","Programaciones","Planifications","Agendamentos","Расписания","计划","शेड्यूल","সময়সূচি","شیڈولز"],
 "people.audit.billing": ["Billing","الفوترة","Facturación","Facturation","Cobrança","Оплата","账单","बिलिंग","বিলিং","بلنگ"],
+"people.audit.actions": ["Bot actions","إجراءات البوتات","Acciones de bots","Actions des bots","Ações dos bots","Действия ботов","机器人操作","बॉट की कार्रवाइयाँ","বটের কাজ","بوٹ کی کارروائیاں"],
 "people.audit.olderFailed": ["Older entries did not load. Try again.","لم يتم تحميل الإدخالات الأقدم. حاول مجددًا.","No se cargaron las entradas anteriores. Inténtalo de nuevo.","Les entrées plus anciennes n’ont pas pu être chargées. Réessayez.","As entradas antigas não carregaram. Tente de novo.","Старые записи не загрузились. Повторите.","较早记录未能加载。请重试。","पुरानी प्रविष्टियाँ लोड नहीं हुईं। फिर कोशिश करें।","পুরোনো এন্ট্রি লোড হয়নি। আবার চেষ্টা করুন।","پرانی اندراجات لوڈ نہیں ہوئیں۔ دوبارہ کوشش کریں۔"],
 "people.audit.by": ["by {name}","بواسطة {name}","por {name}","par {name}","por {name}","автор: {name}","由 {name}","{name} द्वारा","{name}-এর মাধ্যমে","{name} کے ذریعے"],
 "people.audit.kind": ["Kind of entry","نوع الإدخال","Tipo de entrada","Type d’entrée","Tipo de entrada","Тип записи","记录类型","प्रविष्टि का प्रकार","এন্ট্রির ধরন","اندراج کی قسم"],

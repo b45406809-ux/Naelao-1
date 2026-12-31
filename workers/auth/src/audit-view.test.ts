@@ -49,7 +49,7 @@ describe("11.G12 categories and viewer role", () => {
     expect(auditCategoryFor("invoice_paid")).toBe("billing");
     expect(auditCategoryFor("subscription_changed")).toBe("billing");
     expect(auditCategoryFor("message_received")).toBeNull();
-    expect([...AUDIT_VIEW_CATEGORIES].sort()).toEqual(["approvals", "billing", "jobs", "membership", "permissions"]);
+    expect([...AUDIT_VIEW_CATEGORIES].sort()).toEqual(["actions", "approvals", "billing", "jobs", "membership", "permissions"]);
   });
 
   it("lets owners and admins view the unified audit, not members", () => {
@@ -95,5 +95,30 @@ describe("11.G12 unified query", () => {
     expect(query.params[0]).toBe(hostile);
     const db = fixture();
     expect(run(db, query)).toEqual([]);
+  });
+});
+
+describe("P30.04 bot actions in the view", () => {
+  function withActions() {
+    const db = fixture();
+    const insert = db.prepare("INSERT INTO audit_log (id, tenant_id, actor_id, actor_type, event_type, resource_type, resource_id, event_data, created_at) VALUES (?,'tenant-a','bot-1','bot','bot_action','bot_action',?,?,?)");
+    const add = (id: string, attempt: string, data: object) => insert.run(id, attempt, JSON.stringify(data), "2026-12-16 11:00:00");
+    add("c1", "try-1", { outcome: "started" });
+    add("c2", "try-1", { outcome: "done" });
+    add("c3", "try-2", { outcome: "started" });
+    add("c4", "try-3", { outcome: "done", private_to: "ann" });
+    return db;
+  }
+  const ids = (viewerId?: string) => run(withActions(), buildUnifiedAuditQuery({ tenantId: "tenant-a", categories: ["actions"], limit: 50, ...(viewerId ? { viewerId } : {}) })).map(r => r.id).sort();
+
+  it("lists one entry per attempt, keeping one that never got a result", () => {
+    expect(ids("ben")).toEqual(["c2", "c3"]);
+    expect(ids()).toEqual(["c2", "c3"]);
+  });
+
+  it("returns a private action to its own person only", () => {
+    expect(ids("ann")).toEqual(["c2", "c3", "c4"]);
+    const scoped = run(withActions(), buildUnifiedAuditQuery({ tenantId: "tenant-a", spaceId: "s1", viewerId: "ann", limit: 50 }));
+    expect(scoped).toEqual([]);
   });
 });

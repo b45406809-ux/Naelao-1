@@ -216,6 +216,7 @@ import {
 import { createTracer, currentTraceId, traced, traceClass, currentTrace } from "@naelao/tracing";
 import { emitWorkflowReceiptCard, resolveOperatingMode, SystemOneDecisionClient, decisionTokenBound, verifyCapabilityGrant, validateExtensionManifest, validateWidgetHostEvent, validateExtensionWidgetView, type WidgetHostEvent, type ExtensionWidgetView } from "@naelao/agent-sdk";
 import { scrubSecrets, secretValuesOf } from "@naelao/security";
+import { actionAuditWriter } from "../script-engine/action-audit.js";
 import { applyDurableObjectJurisdiction, issueDelegationClaim, verifyDelegationClaim, readSpaceEgressPolicy } from "@naelao/security";
 import { routeMentionsWithSentry } from "../script-engine/mention-router.js";
 import { GatewayReasoner, OpenRouterEmbedder } from "../script-engine/reasoner.js";
@@ -2369,6 +2370,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // immutable workspace content. Tool arguments can reduce a reservation, never raise these
     // limits; retries in this run consume the same remaining allowance.
     env.consumePlannerExcerptBudget = createPlannerExcerptBudget();
+    // P30.04: what the Bot sends, pays, changes or deletes goes into the audit log.
+    if (this.env.PLATFORM_DB) env.auditAction = actionAuditWriter(this.env.PLATFORM_DB);
     if (userId && callerRole && !airGappedOnly) {
       env.spaceCoordinationContext = async () => {
         try {
