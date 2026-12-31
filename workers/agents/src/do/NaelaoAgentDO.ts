@@ -154,10 +154,21 @@ import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswer
 import { channelConnectorCallUsageEvent, chargeMicrosFromCredits, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage.js";
 import { enqueueUsageEvent, flushUsageEventOutbox, initUsageEventOutbox, type UsageEventOutboxSql } from "./usage-event-outbox.js";
 import { classifyFailure } from "@naelao/events";
-import { classifyFailureCodeFirst } from "@naelao/analytics-schema";
+import { buildRunTimeline, classifyFailureCodeFirst, traceToTimelineStep, MAX_TIMELINE_PAGE, type TimelineOutcome } from "@naelao/analytics-schema";
 // D19.8.3: a run's own error_code decides its failure kind; text classification is the fallback.
 const failureKindOf = (text: string, errorCode: string | null | undefined, origin?: "model" | "infrastructure") =>
   classifyFailureCodeFirst({ errorCode: errorCode ?? null, text, fallback: (t) => classifyFailure(t, undefined, origin).kind }).kind;
+/** The error_code a thrown error carries: a property, or the `{"error_code":…}` JSON some throws use as their message. */
+function errorCodeOf(error: unknown): string | null {
+  const carried = (error as { error_code?: unknown } | null | undefined)?.error_code;
+  if (typeof carried === "string") return carried;
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  if (!message.startsWith("{")) return null;
+  try {
+    const code = (JSON.parse(message) as { error_code?: unknown }).error_code;
+    return typeof code === "string" ? code : null;
+  } catch { return null; }
+}
 import type { ReasoningRequest, GatewayOpts } from "../shared/ai-client.js";
 import { createMediaClient, type MediaClient } from "../shared/openrouter-media.js";
 import { DEFAULT_KNOWLEDGE_EMBEDDING_MODEL } from "@naelao/billing-core";
@@ -1309,7 +1320,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // in different places and have different lifetimes; see TraceStep's own doc.
     try { this.ctx.storage.sql.exec(`ALTER TABLE run_traces ADD COLUMN message TEXT`); } catch { /* exists */ }
     try { this.ctx.storage.sql.exec(`ALTER TABLE run_traces ADD COLUMN commit_oid TEXT`); } catch { /* exists */ }
-    for (const [name, type] of [["input_tokens", "INTEGER"], ["output_tokens", "INTEGER"], ["usage_source", "TEXT"]]) {
+    // D19.8.5: the run timeline reads these same rows. run_status is the run's outcome, kept here
+    // because run_state is pruned after hours.
+    for (const [name, type] of [["input_tokens", "INTEGER"], ["output_tokens", "INTEGER"], ["usage_source", "TEXT"],
+      ["model", "TEXT"], ["provider", "TEXT"], ["cost_usd", "REAL"], ["ttft_ms", "INTEGER"], ["error_code", "TEXT"], ["run_status", "TEXT"]]) {
       try { this.ctx.storage.sql.exec(`ALTER TABLE run_traces ADD COLUMN ${name} ${type}`); } catch { /* exists */ }
     }
 
@@ -1476,6 +1490,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     try { this.ctx.storage.sql.exec(`ALTER TABLE suspended_runs ADD COLUMN channel_json TEXT`); } catch { /* exists */ }
     try { this.ctx.storage.sql.exec(`ALTER TABLE interrupted_runs ADD COLUMN payer_evidence_json TEXT`); } catch { /* exists */ }
     try { this.ctx.storage.sql.exec(`ALTER TABLE interrupted_runs ADD COLUMN deliberation_round INTEGER NOT NULL DEFAULT 0`); } catch { /* exists */ }
+    // D19.8.3: what failed, and whether the reason is the model's own words, so the read can classify by code.
+    try { this.ctx.storage.sql.exec(`ALTER TABLE interrupted_runs ADD COLUMN error_code TEXT`); } catch { /* exists */ }
+    try { this.ctx.storage.sql.exec(`ALTER TABLE interrupted_runs ADD COLUMN failure_origin TEXT`); } catch { /* exists */ }
 
     // Background fibers
     this.ctx.storage.sql.exec(`
@@ -2188,6 +2205,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const traceMatch = url.pathname.match(/^\/runs\/([^/]+)\/trace$/);
       if (method === "GET" && traceMatch?.[1]) {
         return Response.json({ run_id: traceMatch[1], trace: this.readRunTrace(traceMatch[1]) });
+      }
+
+      // GET /runs/:runId/timeline (D19.M1.2): the same run_traces rows as /trace, as a paged document.
+      const timelineMatch = url.pathname.match(/^\/runs\/([^/]+)\/timeline$/);
+      if (method === "GET" && timelineMatch?.[1]) {
+        return this.handleRunTimeline(timelineMatch[1], url.searchParams, request.headers.get("x-naelao-tenant-id") ?? "");
       }
 
       return Response.json(
@@ -7827,6 +7850,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // skipped, and losing the end of the answer is the most visible way this could fail.
       this.lastDurableWrite.delete(runId);
       this.persistLiveRun(runId, false);
+      const outcome: TimelineOutcome = terminal.status === "completed" ? "completed"
+        : terminal.status !== "failed" ? "running"
+          : failureKindOf(terminal.error ?? "", terminal.error_code) === "user_cancelled" ? "cancelled" : "failed";
+      this.ctx.storage.sql.exec(`UPDATE run_traces SET run_status = ? WHERE run_id = ?`, outcome, runId);
       this.ctx.storage.sql.exec(
         `UPDATE run_state SET status = ?, terminal_json = ?, updated_at = ? WHERE run_id = ?`,
         terminal.status, JSON.stringify(terminal), Date.now(), runId
@@ -10095,6 +10122,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           reason: result.result.error ?? "the run did not finish",
           steps: result.steps_completed ?? [],
           payerEvidence: body.openRouterCapabilityEvidence,
+          errorCode: result.result.error_code, failureOrigin: result.result.failure_origin,
         });
       }
 
@@ -10382,10 +10410,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return Response.json(result);
     } catch (err) {
       const errMessage = err instanceof Error ? err.message : String(err);
+      const errCode = errorCodeOf(err);
       // Exceptions can terminate a run before runScriptLoop has a chance to return its ordinary
       // `{ ok:false }` result. Preserve the same continuation offer in that path, including only
       // actions recorded as having executed; the current in-flight action is never guessed done.
-      if (!continuation?.rehearsal && sessionId && body.goal && failureKindOf(errMessage, null) !== "user_cancelled") {
+      if (!continuation?.rehearsal && sessionId && body.goal && failureKindOf(errMessage, errCode) !== "user_cancelled") {
         const steps = (this.liveRuns.get(runId)?.steps ?? [])
           .filter(step => step.phase === "run" && typeof step.name === "string" && typeof step.ok === "boolean"
             && !!step.params && typeof step.params === "object" && !Array.isArray(step.params))
@@ -10400,6 +10429,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           ...(continuation?.deliberationRound !== undefined ? { deliberationRound: continuation.deliberationRound } : {}),
           steps,
           payerEvidence: body.openRouterCapabilityEvidence,
+          errorCode: errCode,
         });
       }
       void this.logAgentActivity(spaceId, tenantId, agentId, "run_failed", {
@@ -10409,7 +10439,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         assistantScope: isSubAgent ? "worker" : projectScoped ? "project_assistant" : "space_assistant",
         rootRunId: delegation?.rootRunId ?? (typeof body.context?.["root_run_id"] === "string" ? body.context["root_run_id"] : runId),
         ...(delegation ? { parentRunId: delegation.parentRunId, workerId: delegation.workerId } : {}),
-        failureKind: failureKindOf(errMessage, null),
+        failureKind: failureKindOf(errMessage, errCode),
         triggerSource: typeof body.context?.["trigger"] === "string" ? String(body.context["trigger"]) : "chat",
       });
       this.finishLiveRun(runId, { status: "failed", error: errMessage });
@@ -11876,6 +11906,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     model?: string | undefined; goal: string; deliberationRound?: number | undefined; reason: string;
     steps: Array<{ name: string; params: Record<string, unknown>; ok: boolean; output?: unknown; error?: string }>;
     payerEvidence?: OpenRouterModelCandidate | undefined;
+    errorCode?: string | null | undefined; failureOrigin?: "model" | "infrastructure" | undefined;
   }): void {
     try {
       this.ctx.storage.sql.exec(
@@ -11885,12 +11916,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       this.ctx.storage.sql.exec(
         `INSERT OR REPLACE INTO interrupted_runs
            (run_id, space_id, tenant_id, agent_id, session_id, project_id, user_id, caller_role,
-            model, goal, reason, steps_json, deliberation_round, status, created_at, payer_evidence_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
+            model, goal, reason, steps_json, deliberation_round, status, created_at, payer_evidence_json, error_code, failure_origin)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)`,
         ctx.runId, ctx.spaceId, ctx.tenantId, ctx.agentId, ctx.sessionId,
         ctx.projectId ?? null, ctx.userId ?? null, ctx.callerRole ?? null, ctx.model ?? null,
         ctx.goal, ctx.reason.slice(0, 2000), JSON.stringify(ctx.steps), ctx.deliberationRound ?? 0, Date.now(),
-        payerEvidenceJson(ctx.payerEvidence, ctx.model)
+        payerEvidenceJson(ctx.payerEvidence, ctx.model), ctx.errorCode ?? null, ctx.failureOrigin ?? null
       );
     } catch {
       /* the failure is already reported to the caller; losing the checkpoint must not add to it */
@@ -11902,7 +11933,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     try {
       const rows = this.ctx.storage.sql
         .exec(
-          `SELECT run_id, goal, reason, steps_json, deliberation_round, created_at FROM interrupted_runs
+          `SELECT run_id, goal, reason, steps_json, deliberation_round, created_at, error_code, failure_origin FROM interrupted_runs
             WHERE session_id = ? AND status = 'open' ORDER BY created_at DESC LIMIT 1`,
           sessionId
         )
@@ -11916,7 +11947,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // Classified on read rather than stored: the reason text is already here, classifyFailure is
       // deterministic, and this way an interrupted run written before the classifier existed still
       // gets a useful answer instead of a null column.
-      const classification = classifyFailure(String(row["reason"] ?? ""));
+      const origin = row["failure_origin"] === "model" || row["failure_origin"] === "infrastructure" ? row["failure_origin"] : undefined;
+      // The kind name round-trips through classifyFailure to get its summary and clears_on_its_own.
+      const classification = classifyFailure(failureKindOf(String(row["reason"] ?? ""), row["error_code"] as string | null, origin));
       return Response.json({
         interrupted: {
           run_id: row["run_id"],
@@ -12506,8 +12539,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     try {
       for (const step of trace) {
         this.ctx.storage.sql.exec(
-          `INSERT OR REPLACE INTO run_traces (run_id, seq, phase, name, tier, duration_ms, tokens, ok, detail, ts, narration, thinking, params, output, message, commit_oid, input_tokens, output_tokens, usage_source)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR REPLACE INTO run_traces (run_id, seq, phase, name, tier, duration_ms, tokens, ok, detail, ts, narration, thinking, params, output, message, commit_oid, input_tokens, output_tokens, usage_source, model, provider, cost_usd, ttft_ms, error_code)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           runId,
           step.seq,
           step.phase,
@@ -12523,7 +12556,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           step.params === undefined ? null : (() => { try { return JSON.stringify(step.params); } catch { return null; } })(),
           step.output ?? null,
           step.message ?? null,
-          step.commit_oid ?? null, step.input_tokens ?? null, step.output_tokens ?? null, step.usage_source ?? null
+          step.commit_oid ?? null, step.input_tokens ?? null, step.output_tokens ?? null, step.usage_source ?? null,
+          step.model ?? null, step.provider ?? null, step.cost_usd ?? null, step.ttft_ms ?? null,
+          step.error_code ?? (step.ok === false ? errorCodeOf(step.detail) ?? /^([a-z0-9]+(?:_[a-z0-9]+)+):/.exec(step.detail ?? "")?.[1] ?? null : null)
         );
       }
     } catch {
@@ -12554,13 +12589,31 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
   }
 
+  private handleRunTimeline(runId: string, query: URLSearchParams, tenantId: string): Response {
+    const trace = this.readRunTrace(runId);
+    const stored = (this.ctx.storage.sql.exec(`SELECT run_status FROM run_traces WHERE run_id = ? AND run_status IS NOT NULL LIMIT 1`, runId)
+      .toArray() as unknown as Array<{ run_status: TimelineOutcome }>)[0]?.run_status;
+    const outcome = stored ?? "running";
+    const first = trace[0];
+    const last = trace[trace.length - 1];
+    const number = (name: string, fallback: number) => {
+      const value = Number(query.get(name) ?? fallback);
+      return Number.isFinite(value) ? value : fallback;
+    };
+    return Response.json(buildRunTimeline({
+      runId, tenantId, spaceId: query.get("space_id") ?? "", status: outcome,
+      startedAt: new Date(first ? first.ts - (first.duration_ms ?? 0) : 0).toISOString(),
+      completedAt: last && outcome !== "running" ? new Date(last.ts).toISOString() : null,
+    }, trace.map(traceToTimelineStep), { offset: number("offset", 0), limit: number("limit", MAX_TIMELINE_PAGE) }));
+  }
+
   /**
    * §A1 Phase HX1 — read back a script-native run's persisted trace, ordered by step.
    */
   private readRunTrace(runId: string): TraceStep[] {
     const rows = this.ctx.storage.sql
       .exec(
-        `SELECT seq, phase, name, tier, duration_ms, tokens, ok, detail, ts, narration, thinking, params, output, message, commit_oid, input_tokens, output_tokens, usage_source FROM run_traces WHERE run_id = ? ORDER BY seq ASC`,
+        `SELECT seq, phase, name, tier, duration_ms, tokens, ok, detail, ts, narration, thinking, params, output, message, commit_oid, input_tokens, output_tokens, usage_source, model, provider, cost_usd, ttft_ms, error_code FROM run_traces WHERE run_id = ? ORDER BY seq ASC`,
         runId
       )
       .toArray() as Array<{
@@ -12580,6 +12633,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       message: string | null;
       commit_oid: string | null;
       input_tokens: number | null; output_tokens: number | null; usage_source: "provider" | null;
+      model: string | null; provider: string | null; cost_usd: number | null; ttft_ms: number | null; error_code: string | null;
     }>;
     return rows.map((r) => ({
       seq: r.seq,
@@ -12598,6 +12652,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       message: r.message ?? undefined,
       commit_oid: r.commit_oid ?? undefined,
       input_tokens: r.input_tokens ?? undefined, output_tokens: r.output_tokens ?? undefined, usage_source: r.usage_source ?? undefined,
+      model: r.model ?? undefined, provider: r.provider ?? undefined, cost_usd: r.cost_usd ?? undefined,
+      ttft_ms: r.ttft_ms ?? undefined, error_code: r.error_code ?? undefined,
     }));
   }
 

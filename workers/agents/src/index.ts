@@ -3670,6 +3670,13 @@ async function buildWakeUpBrief(env: AgentsEnv, spaceId: string, tenantId: strin
   }
 }
 
+function errorCodeInBody(body: string): string | null {
+  try {
+    const code = (JSON.parse(body) as { error_code?: unknown } | null)?.error_code;
+    return typeof code === "string" ? code : null;
+  } catch { return null; }
+}
+
 /**
  * Record a background wake-up that never got off the ground.
  *
@@ -4824,6 +4831,60 @@ app.get(
       }
     }
     return c.json(doBody, doResponse.status as 200 | 404 | 500);
+  }
+);
+
+// ── GET /spaces/:spaceId/sessions/:sessionId/agent/runs/:runId/timeline ───────
+// D19.M1.2: the run's steps, model calls and tool calls with cost and latency, paged
+// (?offset=&limit=). Same caller checks and same Durable Object lookup order as /trace above.
+app.get(
+  "/spaces/:spaceId/sessions/:sessionId/agent/runs/:runId/timeline",
+  async (c) => {
+    const tenantId = await requireVerifiedTenant(c);
+    const spaceId = c.req.param("spaceId");
+    if (getCallerIdentity(c).role === "product_end_user") {
+      if (!(await requireEndUserSpaceMembership(c, spaceId))) {
+        throw forbidden("Not a member of this Space");
+      }
+    }
+
+    const sessionId = c.req.param("sessionId");
+    const runId = c.req.param("runId");
+
+    const space = await c.env.PLATFORM_DB.prepare(
+      "SELECT id FROM spaces WHERE id = ? AND tenant_id = ?"
+    )
+      .bind(spaceId, tenantId)
+      .first<{ id: string }>();
+    if (!space) throw notFound("Space");
+
+    const query = new URLSearchParams({ space_id: spaceId });
+    for (const name of ["offset", "limit"]) {
+      const value = c.req.query(name);
+      if (value !== undefined) query.set(name, value);
+    }
+    const read = () => new Request(`http://agent-do/runs/${encodeURIComponent(runId)}/timeline?${query}`,
+      { headers: { "x-naelao-tenant-id": tenantId } });
+    // The session's own DO, then voice control, then the Space Assistant (where wake runs are written).
+    const stubs = [
+      () => getAgentDO(c.env, tenantId, sessionId, c.get("requestId")),
+      () => getAgentDO(c.env, tenantId, `${sessionId}:voice-control`, c.get("requestId")),
+      () => getAgentDOForSpace(c.env, tenantId, spaceId, "naelao-agent", c.get("requestId")),
+    ];
+    let empty: unknown;
+    for (const stub of stubs) {
+      try {
+        const response = await (await stub()).fetch(read());
+        if (!response.ok) continue;
+        const timeline = await response.json<{ page: { total: number } }>();
+        if (timeline.page.total > 0) return c.json(timeline, 200);
+        empty ??= timeline;
+      } catch {
+        // A fallback that cannot be read must not turn an empty timeline into an error.
+      }
+    }
+    if (empty) return c.json(empty, 200);
+    return c.json({ error_code: "run_timeline_unavailable" }, 503);
   }
 );
 
@@ -13660,12 +13721,14 @@ async function sweepScheduledJobsNow(env: AgentsEnv, now: number): Promise<void>
 }
 
 async function recordScheduledJobFailure(env: AgentsEnv, row: ScheduledJobRow, now: number, error: string): Promise<void> {
+  // D19.8.3: a refused dispatch passes the response body as the error; keep the code it carries.
+  const errorCode = errorCodeInBody(error);
   // Also mirror it where the assistant can actually see it. consecutive_failures lives in D1 and
   // is only ever read by this same sweep — so a cron that has been failing all week was visible to
   // nobody, including the assistant whose job is to notice exactly that. Awaited for the same
   // reason as the heartbeat's own call: a dangling promise in a Worker may never run, and this
   // never throws.
-  await recordWakeFailure(env, row.space_id, row.tenant_id, "scheduled_job", error);
+  await recordWakeFailure(env, row.space_id, row.tenant_id, "scheduled_job", error, undefined, errorCode);
   try {
     const failures = row.consecutive_failures + 1;
     const disable = failures >= SCHEDULED_JOB_MAX_CONSECUTIVE_FAILURES;
@@ -14101,7 +14164,7 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
       // conversations. Messages without an override continue to use the Space model.
       for (const link of links.results ?? []) {
         if (link.model_override !== null && !isAllowedModel(link.model_override)) {
-          await recordWakeFailure(env, msg.spaceId, msg.tenantId, "heartbeat", `Invalid model override for ${link.channel}`);
+          await recordWakeFailure(env, msg.spaceId, msg.tenantId, "heartbeat", `Invalid model override for ${link.channel}`, undefined, "model_unavailable");
           continue;
         }
         const model = link.model_override ?? wakePolicy.model;
@@ -14115,7 +14178,7 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
         }), env.PLATFORM_SECRET));
         if (!beat.ok) {
           const detail = await beat.text().catch(() => `HTTP ${beat.status}`);
-          const errorCode = (() => { try { const v = (JSON.parse(detail) as { error_code?: unknown }).error_code; return typeof v === "string" ? v : null; } catch { return null; } })();
+          const errorCode = errorCodeInBody(detail);
           await recordWakeFailure(env, msg.spaceId, msg.tenantId, "heartbeat", `${link.channel}: ${detail}`, beat.status, errorCode);
         }
       }
