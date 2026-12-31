@@ -89,11 +89,11 @@ describe("deferred OpenRouter pricing", () => {
       .toEqual({ state: "settle", chargeMicros: 20, priceStatus: "estimated", capped: false });
   });
 
-  it("applies the 1.15 platform margin once to reported usage.cost and never leaves platform usage at zero", () => {
+  it("applies the 1.3 platform margin once to reported usage.cost and never leaves platform usage at zero", () => {
     // OpenRouter usage.cost already reports the final routed provider charge, including its fee.
     expect(resolveDeferredOpenRouterPrice({ usageCostUsd: 0.005, inputTokens: 100, outputTokens: 10,
       missingSince, now: missingSince + 1000, maxChargeMicros }))
-      .toEqual({ state: "settle", chargeMicros: 5_750, providerCostMicros: 5_000, priceStatus: "priced", capped: false });
+      .toEqual({ state: "settle", chargeMicros: 6_500, providerCostMicros: 5_000, priceStatus: "priced", capped: false });
     expect(resolveDeferredOpenRouterPrice({ usageCostUsd: 0, inputTokens: 1, outputTokens: 0,
       missingSince, now: missingSince, maxChargeMicros })).toMatchObject({ state: "settle", chargeMicros: 0, priceStatus: "priced" });
   });

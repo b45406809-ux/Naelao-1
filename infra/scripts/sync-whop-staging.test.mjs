@@ -21,3 +21,34 @@ test("loads nothing without a key, and skips a plan it cannot resolve", async ()
   assert.equal(secrets.WHOP_GROWTH_PLAN_ID, undefined);
   assert.equal(secrets.WHOP_BUSINESS_PLAN_ID, "plan_B1");
 });
+
+function sandbox(variants) {
+  const posts = [];
+  const fetcher = async (url, init) => {
+    const path = new URL(url).pathname.replace("/api/v1", "");
+    if (init?.method === "POST") {
+      const body = JSON.parse(init.body);
+      posts.push([path, body]);
+      return new Response(JSON.stringify({ id: path === "/products" ? "prod_c" : `plan_new${body.initial_price}` }));
+    }
+    return new Response(JSON.stringify({ data: path === "/accounts" ? [{ id: "biz_1" }] : path === "/variants" ? variants : [] }));
+  };
+  return { fetcher, posts };
+}
+
+test("creates the missing top-up packs once and reports a wrong plan price", async () => {
+  const { fetcher, posts } = sandbox([{ id: "plan_G1", renewal_price: 49, account: { id: "biz_1" } }, { id: "plan_B1", renewal_price: 99 },
+    { id: "plan_T1", billing_type: "one_time", initial_price: 12, metadata: { naelao_topup: "1000" } }]);
+  const { secrets, notes } = await resolveWhop({ ...env, WHOP_GROWTH_PLAN_ID: "plan_G1" }, fetcher);
+  assert.deepEqual([secrets.WHOP_TOPUP_1000_PLAN_ID, secrets.WHOP_TOPUP_5000_PLAN_ID, secrets.WHOP_TOPUP_20000_PLAN_ID], ["plan_T1", "plan_new55", "plan_new200"]);
+  assert.deepEqual(posts.map(([path]) => path), ["/products", "/variants", "/variants"]);
+  assert.ok(notes.some((note) => note.startsWith("growth: WRONG PRICE")));
+  assert.ok(notes.includes("business: priced at $99"));
+});
+
+test("creates nothing when the account cannot be read", async () => {
+  let posted = 0;
+  const { secrets } = await resolveWhop(env, async (_url, init) => { if (init?.method === "POST") posted++; return new Response("{}", { status: 403 }); });
+  assert.equal(posted, 0);
+  assert.equal(secrets.WHOP_TOPUP_1000_PLAN_ID, undefined);
+});
