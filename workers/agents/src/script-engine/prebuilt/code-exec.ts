@@ -27,7 +27,7 @@
  * failure's stderr trimmed to its last 15 lines (Node's raw exec error can otherwise be enormous).
  */
 
-import { isReadOnlyAppCall } from "../app-reads.js";
+import { APP_LISTINGS, isReadOnlyAppCall } from "../app-reads.js";
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { machinePrefix, workspacePrefix, type ExecutionTier } from "../types.js";
 import { canRunVirtually, executeVirtualPosix } from "../virtual-posix.js";
@@ -516,7 +516,8 @@ async function runBash(
         const dispatch = interceptPlatformWords(words);
         if (dispatch?.operation === "lsp.command") return await runLspCommand(dispatch.params.argv as string[], ctx);
         const registered = ctx.commands?.get(words[0] ?? "");
-        if (readsOnly && !(dispatch?.operation === "mcp.call" && await isReadOnlyAppCall(ctx.env, dispatch.params))) throw refused();
+        if (readsOnly && !APP_LISTINGS.includes(dispatch?.operation ?? "")
+          && !(dispatch?.operation === "mcp.call" && await isReadOnlyAppCall(ctx.env, dispatch.params))) throw refused();
         if (!dispatch && !registered) return null;
         if (registered && words.includes("--help")) return { exit_code: 0, stdout: registered.usage };
         const operation = dispatch?.operation ?? registered!.operation;
