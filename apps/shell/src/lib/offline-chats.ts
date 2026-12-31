@@ -1,5 +1,5 @@
 // D22.M6.3: a small copy of the last opened chats, so public/offline.js can show them read-only with no network.
-// It holds one person's chats only; call clearOfflineChats when they sign out.
+// It holds one person's chats only: lib/productAccount clears it when the sign-in is dropped or another account signs in.
 import { readStored, writeStored } from "./local-store";
 
 export const OFFLINE_CHATS_KEY = "naelao_offline_chats";
@@ -24,6 +24,16 @@ export function rememberOfflineChat(owner: string, chat: { id: string; title: st
   if (!messages.length) return;
   const chats = [{ id: chat.id, title: chat.title.slice(0, 120), messages }, ...read(owner).filter((other) => other.id !== chat.id)].slice(0, MAX_CHATS);
   writeStored(OFFLINE_CHATS_KEY, JSON.stringify({ owner, chats }));
+}
+
+/** Removes another person's chats. The owner is "<space>:<end user>". */
+export function keepOfflineChatsFor(endUserId: string): void {
+  try {
+    const saved = JSON.parse(readStored(OFFLINE_CHATS_KEY) ?? "null") as { owner?: string } | null;
+    if (saved && !saved.owner?.endsWith(`:${endUserId}`)) clearOfflineChats();
+  } catch {
+    clearOfflineChats();
+  }
 }
 
 export function clearOfflineChats(): void {

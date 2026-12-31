@@ -1,5 +1,6 @@
 // What a paused action asks for, in words and lines a person can check.
 
+import { t as st } from "@/lib/i18n/screens/people";
 import { t } from "@/lib/i18n/translator";
 import type { PendingApproval, PendingApprovalWithSpace, ScheduledJob } from "@/lib/api";
 import { toRunPendingQuestion } from "@/lib/approval-question";
@@ -14,8 +15,8 @@ const words = (name: string) => cap(name.replace(/[._-]+/g, " ").replace(/([a-z]
 
 function plain(value: unknown): string {
   if (typeof value === "string") return value;
-  if (value === null || value === undefined) return "None";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (value === null || value === undefined) return st("people.req.none");
+  if (typeof value === "boolean") return st(value ? "people.yes" : "people.no");
   if (Array.isArray(value)) return value.every((item) => typeof item !== "object") ? value.join(", ") : value.map(plain).join("\n");
   if (typeof value === "object") return Object.entries(value).map(([key, item]) => `${words(key)}: ${plain(item)}`).join("\n");
   return String(value);
@@ -27,7 +28,7 @@ export function details(raw: string): Array<{ key: string; label: string; value:
     const parsed: unknown = JSON.parse(raw);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return Object.entries(parsed).map(([key, value]) => ({ key, label: words(key), value: plain(value) }));
   } catch { /* Not JSON: show it as it is. */ }
-  return raw ? [{ key: "input", label: "Details", value: raw }] : [];
+  return raw ? [{ key: "input", label: st("people.req.details"), value: raw }] : [];
 }
 
 const MONEY = ["total", "amount", "amount_usd", "price", "cost", "sum", "value_usd"];
@@ -88,6 +89,6 @@ export function outcomeOf(item: Ask): { label: string; tone: "green" | "red" | u
 export function changeText(job: ScheduledJob): string {
   const next = job.pending_change;
   if (!next) return "";
-  const parts = [next.cron_expression && next.cron_expression !== job.cron_expression ? `run ${describeCron(next.cron_expression).toLowerCase()}` : "", next.goal && next.goal !== job.goal ? `do this: ${next.goal}` : ""].filter(Boolean);
-  return parts.length ? `Wants to ${parts.join(", and ")}` : "Wants to change this schedule";
+  const parts = [next.cron_expression && next.cron_expression !== job.cron_expression ? st("people.req.run", { schedule: describeCron(next.cron_expression).toLowerCase() }) : "", next.goal && next.goal !== job.goal ? st("people.req.doThis", { goal: next.goal }) : ""].filter(Boolean);
+  return parts.length ? st("people.req.wantsTo", { changes: parts.join(st("people.req.andSep")) }) : st("people.req.wantsChange");
 }

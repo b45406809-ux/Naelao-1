@@ -2,7 +2,8 @@
 
 import { AuthPage } from "@/ui/auth/AuthPage";
 import { Button } from "@/ui/kit";
+import { t } from "@/lib/i18n/screens/shell";
 
 export default function ProductLoadError({ reset }: { error: Error; reset: () => void }) {
-  return <AuthPage title="Naelao didn't load" lead="The server isn't answering right now. Your work is safe."><Button tone="dark" size="big" onClick={reset}>Try again</Button></AuthPage>;
+  return <AuthPage title={t("shell.page.loadFailed")} lead={t("shell.page.loadFailedBody")}><Button tone="dark" size="big" onClick={reset}>{t("shell.tryAgain")}</Button></AuthPage>;
 }

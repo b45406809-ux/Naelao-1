@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/screens/panels-b";
 import { dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { getAgentRunTrace } from "@/lib/api";
@@ -40,13 +41,13 @@ export default function Terminal({ spaceId, session, bot, small }: PanelProps) {
   const retry = () => { failed.forEach((id) => asked.current.delete(id)); setSaved((now) => Object.fromEntries(Object.entries(now).filter(([, value]) => value !== "failed"))); };
   return (
     <div className="n-stack">
-      <PanelHead title="Terminal">{!small && <Segment label="Show" value={tab} onChange={setTab} options={[{ value: "commands", label: "Commands" }, { value: "numbers", label: "This session" }]} />}</PanelHead>
+      <PanelHead title={t("panelsB.term.title")}>{!small && <Segment label={t("panelsB.term.show")} value={tab} onChange={setTab} options={[{ value: "commands", label: t("panelsB.term.commands") }, { value: "numbers", label: t("panelsB.term.thisSession") }]} />}</PanelHead>
       {tab === "numbers" && !small ? <Numbers /> : <>
-        {failed.length > 0 && <Note tone="warn"><span className="n-line">Some earlier commands did not load.<Button size="small" tone="line" onClick={retry}>Try again</Button></span></Note>}
+        {failed.length > 0 && <Note tone="warn"><span className="n-line">{t("panelsB.term.earlierFail")}<Button size="small" tone="line" onClick={retry}>{t("panelsB.term.tryAgain")}</Button></span></Note>}
         {lines.length > 0 && <TerminalBlock output={lines.join("\n")} active />}
-        {list.length === 0 && lines.length === 0 && (wanted ? <Loading /> : <Empty title="No commands yet"><span>When a bot runs something on its computer in this session, you see it here.</span>{!small && <Button tone="line" onClick={() => draft("Run ")}>Ask for one</Button>}</Empty>)}
+        {list.length === 0 && lines.length === 0 && (wanted ? <Loading /> : <Empty title={t("panelsB.term.none")}><span>{t("panelsB.term.noneText")}</span>{!small && <Button tone="line" onClick={() => draft("Run ")}>{t("panelsB.term.ask")}</Button>}</Empty>)}
         {(small ? list.slice(0, 3) : list).map((item) => <TerminalBlock key={item.key} command={item.command} output={item.output} failed={item.failed} active={item.active} />)}
-        {!small && all.length > ids.length && <span><Button tone="line" onClick={() => setRuns((now) => now + RUNS)}>Show earlier</Button></span>}
+        {!small && all.length > ids.length && <span><Button tone="line" onClick={() => setRuns((now) => now + RUNS)}>{t("panelsB.term.earlier")}</Button></span>}
       </>}
     </div>
   );
@@ -59,12 +60,12 @@ function Numbers() {
   const number = (value: React.ReactNode) => <span>{value}</span>;
   return (
     <Rows>
-      <Row title="Messages">{number(engine.messages.length.toLocaleString(dateLocale()))}</Row>
-      <Row title="Last answer">{number(engine.isLoading ? "Working on it" : engine.lastRun?.status ? words(engine.lastRun.status) : engine.latestPersistedRunId ? "Done" : "None yet")}</Row>
-      {writing > 0 && <Row title="Being written now" sub="An estimate">{number(`${writing.toLocaleString(dateLocale())} tokens`)}</Row>}
-      <Row title="Read by the model" sub="As the model's provider counted it">{number(used ? `${used.input.toLocaleString(dateLocale())} tokens` : "Not reported")}</Row>
-      <Row title="Written by the model">{number(used ? `${used.output.toLocaleString(dateLocale())} tokens` : "Not reported")}</Row>
-      {engine.chatSessionId && <Row title="Session number" sub="Support may ask for it"><code className="n-small">{engine.chatSessionId.slice(0, 8)}</code></Row>}
+      <Row title={t("panelsB.term.messages")}>{number(engine.messages.length.toLocaleString(dateLocale()))}</Row>
+      <Row title={t("panelsB.term.lastAnswer")}>{number(engine.isLoading ? t("panelsB.term.working") : engine.lastRun?.status ? words(engine.lastRun.status) : engine.latestPersistedRunId ? t("panelsB.term.done") : t("panelsB.term.none_yet"))}</Row>
+      {writing > 0 && <Row title={t("panelsB.term.writing")} sub={t("panelsB.term.estimate")}>{number(t("panelsB.term.tokens", { count: writing.toLocaleString(dateLocale()) }))}</Row>}
+      <Row title={t("panelsB.term.read")} sub={t("panelsB.term.readSub")}>{number(used ? t("panelsB.term.tokens", { count: used.input.toLocaleString(dateLocale()) }) : t("panelsB.term.notReported"))}</Row>
+      <Row title={t("panelsB.term.written")}>{number(used ? t("panelsB.term.tokens", { count: used.output.toLocaleString(dateLocale()) }) : t("panelsB.term.notReported"))}</Row>
+      {engine.chatSessionId && <Row title={t("panelsB.term.sessionNo")} sub={t("panelsB.term.support")}><code className="n-small">{engine.chatSessionId.slice(0, 8)}</code></Row>}
     </Rows>
   );
 }

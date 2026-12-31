@@ -5,6 +5,7 @@ import type { BlueprintSetupField } from "@naelao/agent-sdk";
 import type { SharedFilesystemGrant } from "@/lib/api";
 import { localizedExtensionFieldHelp, localizedExtensionFieldLabel, localizedExtensionOptionLabel } from "@/lib/extension-settings-locale";
 import { Field, Input, Row, Rows, Select, Switch } from "../../kit";
+import { t } from "@/lib/i18n/screens/content";
 
 export type Answer = string | number | boolean;
 const language = () => typeof navigator === "undefined" ? "en" : navigator.language || "en";
@@ -17,7 +18,7 @@ export function Question({ field, value, disabled, onChange }: { field: Blueprin
   const shared = { disabled, required: field.required };
   return <Field label={label} hint={hint}>{field.type === "select"
     ? <Select {...shared} value={typeof value === "string" ? value : field.defaultValue ?? ""} onChange={(event) => onChange(event.target.value || undefined)}>
-        {!field.required && <option value="">Choose later</option>}
+        {!field.required && <option value="">{t("content.question.later")}</option>}
         {field.options.map((option) => <option key={option.value} value={option.value}>{localizedExtensionOptionLabel(field, option.value, language(), option.label)}</option>)}
       </Select>
     : field.type === "number"
@@ -27,11 +28,11 @@ export function Question({ field, value, disabled, onChange }: { field: Blueprin
 
 /** Which shared folders something may use. Never more than it asked for. */
 export function FolderPicker({ asked, chosen, disabled, onChange }: { asked: readonly SharedFilesystemGrant[]; chosen: readonly SharedFilesystemGrant[]; disabled?: boolean; onChange: (next: SharedFilesystemGrant[]) => void }) {
-  return <Rows label="Shared folders">{asked.map(({ path, access }) => (
-    <Row key={path} title={path} sub={access === "READ" ? "Wants to read it" : "Wants to read and change it"}>
-      <Select aria-label={`Access to ${path}`} style={{ width: "auto" }} disabled={disabled} value={chosen.find((grant) => grant.path === path)?.access ?? ""} onChange={(event) => {
+  return <Rows label={t("content.folders.label")}>{asked.map(({ path, access }) => (
+    <Row key={path} title={path} sub={access === "READ" ? t("content.folders.wantsRead") : t("content.folders.wantsBoth")}>
+      <Select aria-label={t("content.folders.access", { path })} style={{ width: "auto" }} disabled={disabled} value={chosen.find((grant) => grant.path === path)?.access ?? ""} onChange={(event) => {
         const next = event.target.value as SharedFilesystemGrant["access"] | "";
         onChange([...chosen.filter((grant) => grant.path !== path), ...next ? [{ path, access: next }] : []]);
-      }}><option value="">No access</option><option value="READ">Read</option>{access === "READ_WRITE" && <option value="READ_WRITE">Read and change</option>}</Select>
+      }}><option value="">{t("content.folders.none")}</option><option value="READ">{t("content.folders.read")}</option>{access === "READ_WRITE" && <option value="READ_WRITE">{t("content.folders.readChange")}</option>}</Select>
     </Row>))}</Rows>;
 }

@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n/screens/bots";
 import type { ChannelLink } from "@/lib/api";
 
 export type ChannelId = "telegram" | "whatsapp" | "phone" | "email" | "voice" | "slack" | "discord" | "website";
@@ -8,14 +9,14 @@ export interface Channel {
 }
 
 export const CHANNELS: readonly Channel[] = [
-  { id: "telegram", name: "Telegram", about: "Free and quick to set up", own: { label: "Webhook secret token", where: "You choose this token yourself. Use the same one as secret_token when you call setWebhook in Telegram." } },
-  { id: "whatsapp", name: "WhatsApp", about: "Where most clients already are", own: { label: "App secret", where: "In Meta for Developers, open your app, then Settings, then Basic." } },
-  { id: "phone", name: "Phone", about: "Calls and text messages" },
-  { id: "email", name: "Email", about: "An address of its own" },
-  { id: "voice", name: "Voice", about: "How it sounds on calls" },
-  { id: "slack", name: "Slack", about: "For a team that works in Slack", own: { label: "Signing secret", where: "In Slack, open your app, then Basic Information, then App Credentials." } },
-  { id: "discord", name: "Discord", about: "For a community server", own: { label: "Public key", where: "In the Discord Developer Portal, open your app, then General Information." } },
-  { id: "website", name: "Website chat", about: "A chat button on your website" },
+  { id: "telegram", name: "Telegram", get about() { return t("bots.ch.telegram"); }, own: { get label() { return t("bots.ch.telegram.l"); }, get where() { return t("bots.ch.telegram.w"); } } },
+  { id: "whatsapp", name: "WhatsApp", get about() { return t("bots.ch.whatsapp"); }, own: { get label() { return t("bots.ch.whatsapp.l"); }, get where() { return t("bots.ch.whatsapp.w"); } } },
+  { id: "phone", get name() { return t("bots.ch.phone.n"); }, get about() { return t("bots.ch.phone"); } },
+  { id: "email", get name() { return t("bots.ch.email.n"); }, get about() { return t("bots.ch.email"); } },
+  { id: "voice", get name() { return t("bots.ch.voice.n"); }, get about() { return t("bots.ch.voice"); } },
+  { id: "slack", name: "Slack", get about() { return t("bots.ch.slack"); }, own: { get label() { return t("bots.ch.slack.l"); }, get where() { return t("bots.ch.slack.w"); } } },
+  { id: "discord", name: "Discord", get about() { return t("bots.ch.discord"); }, own: { get label() { return t("bots.ch.discord.l"); }, get where() { return t("bots.ch.discord.w"); } } },
+  { id: "website", get name() { return t("bots.ch.website.n"); }, get about() { return t("bots.ch.website"); } },
 ];
 export const channel = (id: string | undefined): Channel | undefined => CHANNELS.find((item) => item.id === id);
 export const channelName = (id: string): string => channel(id)?.name ?? id.charAt(0).toUpperCase() + id.slice(1);
@@ -26,33 +27,33 @@ export interface Facts { links: ChannelLink[]; botId?: string | undefined; email
 export const ownLink = (links: ChannelLink[], id: string, botId?: string): ChannelLink | undefined => links.find((link) => link.channel === id && (link.project_id ?? undefined) === botId);
 
 export function statusOf(id: ChannelId, facts: Facts): { on: boolean; text: string } {
-  if (id === "email") return facts.email && facts.emailOn !== false ? { on: true, text: "On" } : { on: false, text: facts.email ? "Off" : "Not set up" };
+  if (id === "email") return facts.email && facts.emailOn !== false ? { on: true, text: t("bots.on") } : { on: false, text: facts.email ? t("bots.off") : t("bots.notSetUp") };
   if (id === "phone") {
     const phone = facts.phone;
-    if (!phone || ["released", "detached"].includes(phone.status)) return { on: false, text: "Not connected" };
-    return phone.status === "active" ? { on: true, text: "On" } : { on: false, text: "Needs a look" };
+    if (!phone || ["released", "detached"].includes(phone.status)) return { on: false, text: t("bots.notConnected") };
+    return phone.status === "active" ? { on: true, text: t("bots.on") } : { on: false, text: t("bots.needsLook") };
   }
-  if (id === "voice") return facts.voiceOn ? { on: true, text: "On" } : { on: false, text: "Off" };
+  if (id === "voice") return facts.voiceOn ? { on: true, text: t("bots.on") } : { on: false, text: t("bots.off") };
   const link = ownLink(facts.links, id, facts.botId);
-  if (link) return link.enabled ? { on: true, text: "On" } : { on: false, text: "Turned off" };
+  if (link) return link.enabled ? { on: true, text: t("bots.on") } : { on: false, text: t("bots.turnedOff") };
   const other = facts.botId ? undefined : facts.links.find((item) => item.channel === id && item.enabled && item.project_id);
-  if (other) return { on: true, text: `On for ${facts.botName(other.project_id!) ?? "a bot"}` };
-  return { on: false, text: "Not connected" };
+  if (other) return { on: true, text: t("bots.onFor", { name: facts.botName(other.project_id!) ?? t("bots.aBot.lc") }) };
+  return { on: false, text: t("bots.notConnected") };
 }
 
 const TELEGRAM: Record<string, string> = {
-  telegram_bot_token_invalid: "That doesn't look like a token from BotFather. Copy the whole line it gave you.",
-  telegram_bot_token_rejected: "Telegram didn't accept that token. Copy it again from BotFather.",
-  platform_bot_token_not_allowed: "Use a Telegram bot of your own, not Naelao's.",
-  telegram_already_connected: "This bot already has a Telegram bot.",
-  telegram_bot_already_connected: "Another bot already uses that Telegram bot.",
-  telegram_webhook_already_configured: "Another service already uses that Telegram bot. Make a new one with BotFather.",
-  air_gap_egress_denied: "This Space blocks outside connections. An owner can change that in Settings.",
+  get telegram_bot_token_invalid() { return t("bots.tg.e1"); },
+  get telegram_bot_token_rejected() { return t("bots.tg.e2"); },
+  get platform_bot_token_not_allowed() { return t("bots.tg.e3"); },
+  get telegram_already_connected() { return t("bots.tg.e4"); },
+  get telegram_bot_already_connected() { return t("bots.tg.e5"); },
+  get telegram_webhook_already_configured() { return t("bots.tg.e6"); },
+  get air_gap_egress_denied() { return t("bots.tg.e7"); },
 };
 export const telegramReason = (cause: unknown): string => {
   const text = cause instanceof Error ? cause.message : String(cause);
   const code = Object.keys(TELEGRAM).find((key) => text.includes(key));
-  return code ? TELEGRAM[code]! : "That didn't work. Try again in a minute.";
+  return code ? TELEGRAM[code]! : t("bots.tg.e0");
 };
 
 /** Website addresses from a text box, one per line, with https:// added where it is missing. */

@@ -5,6 +5,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { t } from "@/lib/i18n/translator";
+import { t as st } from "@/lib/i18n/screens/shell";
 import { Icon, type IconName } from "./icons";
 
 type Tone = "dark" | "line" | "soft" | "red" | "card" | "quiet";
@@ -268,7 +269,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
   return (
     <Feedback.Provider value={value}>
       {children}
-      {toast && <div className="n-toast" role="status">{toast.text}{toast.undo ? <button type="button" onClick={() => { toast.undo?.(); setToast(null); }}>Undo</button> : <span style={{ width: 8 }} />}</div>}
+      {toast && <div className="n-toast" role="status">{toast.text}{toast.undo ? <button type="button" onClick={() => { toast.undo?.(); setToast(null); }}>{st("shell.undo")}</button> : <span style={{ width: 8 }} />}</div>}
       {ask && <ConfirmDialog key={ask.title} ask={ask} onClose={() => setAsk(null)} />}
     </Feedback.Provider>
   );

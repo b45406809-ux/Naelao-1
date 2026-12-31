@@ -15,6 +15,8 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: "line",
   use: {
+    // The shell registers a service worker, and WebKit sends its requests past page.route, which these tests rely on.
+    serviceWorkers: "block",
     baseURL: process.env.NAELAO_SHELL_URL ?? "http://127.0.0.1:3100",
     trace: "retain-on-failure",
     launchOptions: {

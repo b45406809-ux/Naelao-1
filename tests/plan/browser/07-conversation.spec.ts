@@ -465,6 +465,103 @@ test("J3.12: a dropped mocked stream falls back to polling and finalizes one ans
   expect(pollCalls).toBeGreaterThanOrEqual(1);
 });
 
+test("J3.1: new session, send, stream, regenerate, stop, then edit and send again", async ({ page }, testInfo) => {
+  // No chat session yet: the first send makes it. Messages are saved for real; only the runs are mocked.
+  const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Whole conversation");
+  const goals: string[] = [];
+  const cancelled: string[] = [];
+  await page.route(/\/sessions\/[^/]+\/agent\/run$/, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    goals.push((route.request().postDataJSON() as { goal: string }).goal);
+    await route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ run_id: `qa-j31-${goals.length}` }) });
+  });
+  await page.route(/\/sessions\/stream-ticket$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ticket: "qa-mocked-ticket" }) }));
+  // Runs 1 and 2 finish over the stream. Run 3 streams a few words and keeps running until it is stopped.
+  await page.route(/\/agent\/runs\/qa-j31-\d\/stream(?:\?.*)?$/, async (route) => {
+    const run = Number(/qa-j31-(\d)/.exec(route.request().url())![1]);
+    const frames: object[] = [{ type: "delta", content: "Tokens so far", offset: 0 }];
+    if (run < 3) frames.push({ type: "done", status: "completed", run_id: `qa-j31-${run}`, final_answer: `Answer number ${run}` });
+    await route.fulfill({ status: 200, contentType: "text/event-stream", body: frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join("") });
+  });
+  await page.route(/\/agent\/runs\/qa-j31-\d$/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const id = route.request().url().split("/").pop()!;
+    const stopped = cancelled.includes(id);
+    await route.fulfill({ json: { id, status: stopped ? "cancelled" : "running", partial_answer: "Tokens so far", ...(stopped ? { error: "Stopped by you" } : {}) } });
+  });
+  await page.route(/\/agent\/runs\/qa-j31-\d\/cancel$/, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    cancelled.push(route.request().url().split("/").at(-2)!);
+    await route.fulfill({ json: { ok: true } });
+  });
+
+  await page.goto(`/p/${productSlug}/bots/${projectId}/chats/${threadId}`, { waitUntil: "domcontentloaded" });
+  await page.locator("textarea:visible").fill("First question");
+  await page.locator("button.send-btn").click();
+  await expect(page.getByText("Answer number 1", { exact: true })).toBeVisible();
+
+  await page.getByText("Answer number 1", { exact: true }).click();
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await page.getByRole("dialog", { name: "Try again?" }).getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(page.getByText("Answer number 2", { exact: true })).toBeVisible();
+  await expect(page.getByText("Answer number 1", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".n-said")).toHaveText(["First question"]);
+
+  await page.locator("textarea:visible").fill("Second question");
+  await page.locator("button.send-btn").click();
+  const stop = page.locator("form.n-compose").getByRole("button", { name: "Stop", exact: true });
+  await expect(page.getByText("Tokens so far", { exact: true })).toBeVisible();
+  await stop.click();
+  await expect(stop).toHaveCount(0, { timeout: 10_000 });
+  expect(cancelled).toEqual(["qa-j31-3"]);
+
+  await page.locator(".n-said").last().click();
+  await page.getByRole("button", { name: "Edit and send again", exact: true }).click();
+  await page.getByRole("textbox", { name: "Edit your message" }).fill("Second question, fixed");
+  await page.locator(".n-msgs").getByRole("button", { name: "Send", exact: true }).click();
+  await expect.poll(() => goals.length).toBe(4);
+  expect(goals).toEqual(["First question", "First question", "Second question", "Second question, fixed"]);
+  await expect(page.locator(".n-said")).toHaveText(["First question", "Second question, fixed"]);
+  // The replaced messages are gone from the saved chat too.
+  await page.reload();
+  await expect(page.locator(".n-said")).toHaveText(["First question", "Second question, fixed"]);
+});
+
+test("J3.2: the network drops mid-stream, then the run resumes into one reply", async ({ page }, testInfo) => {
+  const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Network drop", true);
+  let dispatchCalls = 0;
+  let online = false;
+  let failedPolls = 0;
+  await page.route(/\/sessions\/[^/]+\/agent\/run$/, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    dispatchCalls += 1;
+    await route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ run_id: "qa-j32" }) });
+  });
+  await page.route(/\/sessions\/stream-ticket$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ticket: "qa-mocked-ticket" }) }));
+  // The stream ends after a few words, as a lost connection does.
+  await page.route(/\/agent\/runs\/qa-j32\/stream(?:\?.*)?$/, (route) => route.fulfill({
+    status: 200, contentType: "text/event-stream", body: `data: ${JSON.stringify({ type: "delta", content: "Half of ", offset: 0 })}\n\n`,
+  }));
+  await page.route(/\/agent\/runs\/qa-j32$/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    if (!online) { failedPolls += 1; return route.abort("internetdisconnected"); }
+    await route.fulfill({ json: { id: "qa-j32", status: "completed", partial_answer: "Half of ", final_answer: "Half of it, then the rest" } });
+  });
+
+  await page.goto(`/p/${productSlug}/bots/${projectId}/chats/${threadId}`, { waitUntil: "domcontentloaded" });
+  await page.locator("textarea:visible").fill("Lose the network during this");
+  await page.locator("button.send-btn").click();
+  await expect(page.getByText("Half of", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect.poll(() => failedPolls, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
+  await expect(page.getByText("Half of", { exact: true })).toBeVisible();
+  online = true;
+  await expect(page.getByText("Half of it, then the rest", { exact: true })).toBeVisible({ timeout: 30_000 });
+  // One question and one reply: neither the partial words nor a second copy stays behind.
+  await expect(page.locator(".n-msgs .n-bubble")).toHaveCount(1);
+  await expect(page.getByTestId("chat-live-status")).toHaveCount(0);
+  expect(dispatchCalls).toBe(1);
+});
+
 test("J3.8: context meter exposes manual compaction without dispatching a model run", async ({ page }, testInfo) => {
   const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Context meter", true);
   const contextUsageCalls: string[] = [];

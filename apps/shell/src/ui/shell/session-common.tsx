@@ -2,6 +2,7 @@
 
 // What the sidebar and the shell need of a session without loading the chat: names, addresses and placeholders.
 
+import { t } from "@/lib/i18n/screens/shell";
 import type { ThreadSummary } from "@/lib/api";
 import { Button, Empty, Loading } from "../kit";
 import { hashSession } from "../sessions";
@@ -10,7 +11,8 @@ import { useShell } from "./ShellData";
 /** The everyday chat with the Space bot, kept as one session. */
 export const TODAY = "Today";
 export const isHash = (thread: ThreadSummary) => /^#[a-z]+$/.test(thread.title ?? "");
-export const sessionName = (thread: ThreadSummary) => thread.title?.trim() || "New session";
+/** The name to show. The stored title stays as it is: code compares it. */
+export const sessionName = (thread: ThreadSummary) => thread.title === TODAY ? t("shell.today") : thread.title?.trim() || t("shell.newSession");
 export const threadPath = (thread: ThreadSummary, spaceBotId?: string | null) => {
   if (thread.project_id && thread.project_id === spaceBotId) {
     const hash = isHash(thread) ? hashSession(thread.title!.slice(1)) : undefined;
@@ -27,5 +29,5 @@ export function SessionSkeleton() {
 }
 export function Shut({ title, children }: { title: string; children?: React.ReactNode }) {
   const { go } = useShell();
-  return <div className="n-page" style={{ minHeight: "100%" }}><div className="n-page-card"><Empty title={title}>{children}<Button tone="dark" onClick={() => go("")}>Go home</Button></Empty></div></div>;
+  return <div className="n-page" style={{ minHeight: "100%" }}><div className="n-page-card"><Empty title={title}>{children}<Button tone="dark" onClick={() => go("")}>{t("shell.goHome")}</Button></Empty></div></div>;
 }

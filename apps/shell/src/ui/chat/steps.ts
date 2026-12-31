@@ -1,28 +1,29 @@
 // How a run's recorded steps become rows: labels, start and finish merged, tool calls grouped under the message that introduced them.
 
 import type { LiveRunStep } from "@/lib/api";
+import { t } from "@/lib/i18n/screens/chat";
 
 export function stepLabel(step: LiveRunStep, active: boolean): string {
   switch (step.phase) {
     case "run":
-      return step.name ? `${active ? "Running" : "Ran"} ${step.name}` : active ? "Running a tool" : "Ran a tool";
+      return step.name ? t(active ? "chat.step.running" : "chat.step.ran", { name: step.name }) : t(active ? "chat.step.runningTool" : "chat.step.ranTool");
     case "reason":
-      if (active) return "Thinking";
-      if (step.detail === "run") return "Decided to use a tool";
-      if (step.detail === "answer") return "Wrote a reply";
-      if (step.detail === "distill") return "Wrote a new reusable script";
-      if (step.detail === "patch") return "Repaired a script";
-      return "Thinking";
+      if (active) return t("chat.step.thinking");
+      if (step.detail === "run") return t("chat.step.decidedTool");
+      if (step.detail === "answer") return t("chat.step.wroteReply");
+      if (step.detail === "distill") return t("chat.step.newScript");
+      if (step.detail === "patch") return t("chat.step.repaired");
+      return t("chat.step.thinking");
     case "observe":
-      return "Checked the situation";
+      return t("chat.step.checked");
     case "find":
-      return "Looked for a tool or skill";
+      return t("chat.step.looked");
     case "gate":
-      return "Picked how to do it";
+      return t("chat.step.picked");
     case "answer":
-      return "Wrote the final answer";
+      return t("chat.step.finalAnswer");
     case "give_up":
-      return step.detail ? `Gave up: ${step.detail}` : "Gave up";
+      return step.detail ? t("chat.step.gaveUpWhy", { detail: step.detail }) : t("chat.step.gaveUp");
     default:
       return step.detail ?? step.phase;
   }
@@ -195,33 +196,32 @@ export function groupSteps(merged: { step: LiveRunStep; active: boolean }[]): Gr
 }
 
 export function segmentHeader(seg: Extract<Grouped, { kind: "segment" }>): string {
-  const runRows = seg.tools.filter((t) => t.step.phase !== "gate");
-  const gateRows = seg.tools.filter((t) => t.step.phase === "gate");
-  const activeTools = runRows.filter((t) => t.active).length;
+  const runRows = seg.tools.filter((row) => row.step.phase !== "gate");
+  const gateRows = seg.tools.filter((row) => row.step.phase === "gate");
+  const activeTools = runRows.filter((row) => row.active).length;
   const doneTools = runRows.length - activeTools;
   const totalTools = runRows.length;
   let toolPart: string | null = null;
   if (activeTools > 0 && doneTools === 0) {
-    toolPart = `${activeTools} tool${activeTools === 1 ? "" : "s"} running`;
+    toolPart = t("chat.steps.toolsRunning", { count: activeTools });
   } else if (totalTools > 0) {
-    toolPart = `${totalTools} tool${totalTools === 1 ? "" : "s"}`;
+    toolPart = t("chat.steps.tools", { count: totalTools });
   }
-  const thoughtPart = seg.thoughts.length > 0 ? `${seg.thoughts.length} thought${seg.thoughts.length === 1 ? "" : "s"}` : null;
+  const thoughtPart = seg.thoughts.length > 0 ? t("chat.steps.thoughts", { count: seg.thoughts.length }) : null;
   // Parked/skipped actions (see groupSteps) count separately — nothing actually ran for them,
   // so folding them into "N tools" would overstate what happened.
-  const gatePart = gateRows.length > 0 ? `${gateRows.length} waiting` : null;
-  return [toolPart, thoughtPart, gatePart].filter(Boolean).join(" · ") || (seg.anyActive ? "Thinking" : "Working");
+  const gatePart = gateRows.length > 0 ? t("chat.steps.waiting", { count: gateRows.length }) : null;
+  return [toolPart, thoughtPart, gatePart].filter(Boolean).join(" · ") || t(seg.anyActive ? "chat.step.thinking" : "chat.steps.working");
 }
 
 export function pendingRowLabel(detail: string | undefined): string {
   switch (detail) {
     case "deferred_pending_approval":
     case "awaiting_approval":
-      return "waiting for approval";
+      return t("chat.steps.approval");
     case "skipped_final_step":
-      return "skipped — ran out of time";
+      return t("chat.steps.outOfTime");
     default:
-      return "paused";
+      return t("chat.steps.paused");
   }
 }
-

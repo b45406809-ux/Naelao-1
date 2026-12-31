@@ -4,6 +4,7 @@
 // The Space bot lives in a Space, so nothing of the usual frame can work here.
 
 import { t } from "@/lib/i18n/translator";
+import { t as st } from "@/lib/i18n/screens/shell";
 import * as React from "react";
 import { useProductAuth } from "@/lib/auth-provider";
 import { LogoTile } from "../avatar";
@@ -19,14 +20,14 @@ export function NoSpace() {
   const { signOut } = useProductAuth();
   const { say } = useFeedback();
   const view = parseRoute(route), Spaces = panelComponent("spaces");
-  React.useEffect(() => { document.title = "Spaces"; }, []);
+  React.useEffect(() => { document.title = st("shell.spaces"); }, []);
   return (
     <main className="n-page" id="main">
       <div className="n-page-card" style={{ width: "min(600px, 100%)" }}>
-        <span className="n-line"><span className="n-brand"><LogoTile size={32} />naelao</span><Button size="small" icon="signOut" onClick={() => signOut().then(() => window.location.assign("/")).catch((cause) => say(plainError(cause)))}>Sign out</Button></span>
+        <span className="n-line"><span className="n-brand"><LogoTile size={32} />naelao</span><Button size="small" icon="signOut" onClick={() => signOut().then(() => window.location.assign("/")).catch((cause) => say(plainError(cause)))}>{st("shell.signOut")}</Button></span>
         <ConfirmEmail />
         {!spaces.length && <>
-          <p className="n-grey">Start with a bot that already knows its job, or make an empty Space below.</p>
+          <p className="n-grey">{st("shell.noSpace.start")}</p>
           {/* The form below reads the template from the address when it starts. */}
           <StarterPicker picked={starter} onPick={({ id }) => { window.history.replaceState(null, "", `?template=${id}${window.location.hash}`); setStarter(id); }} />
         </>}

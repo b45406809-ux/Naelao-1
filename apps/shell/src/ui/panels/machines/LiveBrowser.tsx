@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { t } from "@/lib/i18n/screens/machines";
 import { liveBrowserAction, listLiveBrowsers, type LiveBrowserLink, type LiveBrowserSession, type SessionCredentials } from "@/lib/api";
 import { ApiError } from "@/lib/request";
 import { Button, Note, Segment } from "../../kit";
@@ -51,22 +52,22 @@ export function LiveBrowsers({ spaceId, session, live, big }: { spaceId: string;
   const name = current.title || hostOf(current.url);
   return (
     <div className="n-stack" style={{ gap: 10 }}>
-      {open.length > 1 && <Segment label="Open browsers" value={current.id} onChange={setPicked} options={open.map((item) => ({ value: item.id, label: hostOf(item.url) }))} />}
-      <section aria-label={`Browser on ${name}`} style={{ border: "1px solid var(--line)", borderRadius: 22, overflow: "hidden" }}>
+      {open.length > 1 && <Segment label={t("machines.openBrowsers")} value={current.id} onChange={setPicked} options={open.map((item) => ({ value: item.id, label: hostOf(item.url) }))} />}
+      <section aria-label={t("machines.browserOn", { name })} style={{ border: "1px solid var(--line)", borderRadius: 22, overflow: "hidden" }}>
         <div className="n-line" style={{ padding: "10px 14px", background: "var(--soft)" }}>
           <i aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: yours ? "var(--ring-run)" : "var(--ring-done)" }} />
-          <span className="n-row-text"><strong style={{ overflowWrap: "anywhere" }}>{yours ? `You have ${name}` : `A bot is on ${name}`}</strong><span className="n-row-sub">{yours ? "The bot waits until you hand it back" : hostOf(current.url)}</span></span>
+          <span className="n-row-text"><strong style={{ overflowWrap: "anywhere" }}>{yours ? t("machines.youHave", { name }) : t("machines.botIsOn", { name })}</strong><span className="n-row-sub">{yours ? t("machines.botWaitsBack") : hostOf(current.url)}</span></span>
           <span className="n-actions">
-            {yours ? <><Button tone="dark" busy={busy === "handback"} disabled={busy !== null} onClick={() => void act("handback")}>Hand back</Button>{!link && <Button tone="line" busy={busy === "control"} disabled={busy !== null} onClick={() => void act("control")}>Open again</Button>}</>
-              : <><Button tone={link ? "quiet" : "line"} busy={busy === "watch"} disabled={busy !== null} onClick={() => void act("watch")}>{link ? "Refresh" : "Watch"}</Button><Button tone="line" busy={busy === "control"} disabled={busy !== null} onClick={() => void act("control")}>Take control</Button></>}
+            {yours ? <><Button tone="dark" busy={busy === "handback"} disabled={busy !== null} onClick={() => void act("handback")}>{t("machines.handBack")}</Button>{!link && <Button tone="line" busy={busy === "control"} disabled={busy !== null} onClick={() => void act("control")}>{t("machines.openAgain")}</Button>}</>
+              : <><Button tone={link ? "quiet" : "line"} busy={busy === "watch"} disabled={busy !== null} onClick={() => void act("watch")}>{link ? t("machines.refresh") : t("machines.watch")}</Button><Button tone="line" busy={busy === "control"} disabled={busy !== null} onClick={() => void act("control")}>{t("machines.takeControl")}</Button></>}
           </span>
         </div>
-        {link && <iframe title={`Live view of ${name}`} src={link.url} referrerPolicy="no-referrer" allow="clipboard-read; clipboard-write" style={{ display: "block", width: "100%", height: big ? "min(68vh, 640px)" : 320, border: 0, background: "var(--card)" }} />}
+        {link && <iframe title={t("machines.liveViewOf", { name })} src={link.url} referrerPolicy="no-referrer" allow="clipboard-read; clipboard-write" style={{ display: "block", width: "100%", height: big ? "min(68vh, 640px)" : 320, border: 0, background: "var(--card)" }} />}
       </section>
       {error && <Note tone="bad">{error}</Note>}
-      {!link && !yours && current.engine === "kitesurf" && <span className="n-small n-grey">The bot reads this page without a picture. Watching opens it in a full browser.</span>}
-      {link && !yours && !link.readonly && <span className="n-small n-grey">Clicks here reach the page.</span>}
-      {link && <a className="n-link" style={{ alignSelf: "flex-start" }} href={link.url} target="_blank" rel="noreferrer noopener">Open in a new tab</a>}
+      {!link && !yours && current.engine === "kitesurf" && <span className="n-small n-grey">{t("machines.noPicture")}</span>}
+      {link && !yours && !link.readonly && <span className="n-small n-grey">{t("machines.clicksReach")}</span>}
+      {link && <a className="n-link" style={{ alignSelf: "flex-start" }} href={link.url} target="_blank" rel="noreferrer noopener">{t("machines.openNewTab")}</a>}
     </div>
   );
 }

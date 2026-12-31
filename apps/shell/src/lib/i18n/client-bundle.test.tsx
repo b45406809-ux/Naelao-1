@@ -12,7 +12,7 @@ import RootLayout from "../../app/layout";
 import { MESSAGES } from "./catalog";
 import { Messages } from "./Messages";
 import { SYSTEM, SYSTEM_LOCALES } from "./system";
-import { createTranslator } from "./translator";
+import { createTranslator, t } from "./translator";
 
 const chosen = vi.hoisted(() => ({ locale: "en" }));
 vi.mock("next/headers", () => ({ cookies: () => ({ get: () => ({ value: chosen.locale }) }), headers: () => new Headers() }));
@@ -44,6 +44,12 @@ describe("client bundle", () => {
     const Child = () => <>{createTranslator("fr").t("a11y.title")}</>;
     expect(renderToStaticMarkup(<Messages locale="fr" strings={{ ...before, "a11y.title": "registered" }}><Child /></Messages>)).toBe("registered");
     MESSAGES.fr = before;
+  });
+
+  it("words the server's HTML in the request's language", () => {
+    const Child = () => <>{t("a11y.title")}</>;
+    expect(renderToStaticMarkup(<Messages locale="fr" strings={null}><Child /></Messages>)).toBe(MESSAGES.fr["a11y.title"]);
+    renderToStaticMarkup(<Messages locale="en" strings={null} />);
   });
 
   it("is handed only the active language by the root layout", () => {

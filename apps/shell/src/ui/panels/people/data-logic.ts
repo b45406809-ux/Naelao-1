@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n/screens/people";
 import type { ProductUserMicroAppArchiveSnapshot } from "@/lib/api";
 
 export const total = (counts: Record<string, number> | null | undefined) => Object.values(counts ?? {}).reduce((sum, value) => sum + value, 0);
@@ -8,8 +9,8 @@ export function readMyFile(text: string, userId: string, spaceId: string): { app
   try { value = JSON.parse(text); } catch { value = null; }
   const file = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
   const profile = file.profile as { end_user_id?: unknown } | null | undefined;
-  if (file.export_version !== "3" || !Array.isArray(file.micro_app_archives)) throw new Error("This is not a Naelao data file. Pick the one you downloaded here.");
-  if (profile?.end_user_id !== userId) throw new Error("This file belongs to another account. Pick one you downloaded with this account.");
+  if (file.export_version !== "3" || !Array.isArray(file.micro_app_archives)) throw new Error(t("people.data.notNaelao"));
+  if (profile?.end_user_id !== userId) throw new Error(t("people.data.otherAccount"));
   const all: unknown[] = file.micro_app_archives;
   const apps = all.filter((item): item is ProductUserMicroAppArchiveSnapshot => {
     const scope = (item as { scope?: { userId?: unknown; spaceId?: unknown } } | null)?.scope;

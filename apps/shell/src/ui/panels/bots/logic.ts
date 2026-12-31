@@ -1,5 +1,6 @@
 // What the bot panels decide without drawing anything.
 
+import { t } from "@/lib/i18n/screens/bots";
 import { dateLocale } from "@/lib/i18n/translator";
 import type { AgentPolicy, BotGroupAccessPreset, DurableAgentTask, MemoryFact, Message, ProjectStewardReview, RunPendingApproval, ThreadSummary, WorkspaceFile } from "@/lib/api";
 
@@ -25,17 +26,16 @@ export function presetChoices(asked: BotGroupAccessPreset): BotGroupAccessPreset
   if (asked === "edit_named_target") return ["read_only", "edit_named_target"];
   return ["read_only"];
 }
-export const PRESET_LABEL: Record<BotGroupAccessPreset, string> = { read_only: "Read only", shared_files: "Shared files", edit_named_target: "Edit one file", full: "Everything in the project" };
+export const PRESET_LABEL: Record<BotGroupAccessPreset, string> = { get read_only() { return t("bots.pr.read_only"); }, get shared_files() { return t("bots.pr.shared_files"); }, get edit_named_target() { return t("bots.pr.edit_named_target"); }, get full() { return t("bots.pr.full"); } };
 
-const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 export function reviewText(review: ProjectStewardReview): string {
   const find = (kind: ProjectStewardReview["evidence"][number]["kind"]) => review.evidence.find((item) => item.kind === kind);
   const failures = find("routine_failures")?.count ?? 0, stuck = find("blocked_tasks")?.count ?? 0, days = find("inactivity")?.days ?? 0;
   switch (review.recommendation) {
-    case "inspect_routine": return failures ? `A scheduled run failed ${plural(failures, "time")}` : "A scheduled run keeps failing";
-    case "review_blocked_work": return stuck ? `${plural(stuck, "task")} stuck` : "Some work is stuck";
-    case "inspect_extension_health": return "One of its apps stopped working";
-    default: return days ? `Nothing to do for ${plural(days, "day")}` : "It has been quiet for a while";
+    case "inspect_routine": return failures ? t("bots.rv.failed", { count: failures, n: failures }) : t("bots.rv.keeps");
+    case "review_blocked_work": return stuck ? t("bots.rv.stuck", { count: stuck, n: stuck }) : t("bots.rv.stuckSome");
+    case "inspect_extension_health": return t("bots.rv.app");
+    default: return days ? t("bots.rv.idle", { count: days, n: days }) : t("bots.rv.quiet");
   }
 }
 
@@ -46,7 +46,7 @@ export const sessionsThisWeek = (threads: ThreadSummary[], botId: string, now = 
 export function byDay<T extends { updated_at: string }>(items: T[], now = new Date()): Array<{ label: string; items: T[] }> {
   const start = new Date(now); start.setHours(0, 0, 0, 0);
   const yesterday = new Date(start); yesterday.setDate(yesterday.getDate() - 1);
-  const out: Array<{ label: string; items: T[] }> = [{ label: "Today", items: [] }, { label: "Yesterday", items: [] }, { label: "Earlier", items: [] }];
+  const out: Array<{ label: string; items: T[] }> = [{ label: t("bots.today"), items: [] }, { label: t("bots.yesterday"), items: [] }, { label: t("bots.earlier"), items: [] }];
   for (const item of items) {
     const at = new Date(item.updated_at);
     out[at >= start ? 0 : at >= yesterday ? 1 : 2]!.items.push(item);
@@ -87,14 +87,17 @@ export function decodeText(file: { content?: string; encoding?: string }): strin
 
 // Helpers and tasks
 export type RingState = "running" | "done" | "failed" | "waiting";
-const STATES: Record<string, [RingState, string]> = {
-  queued: ["waiting", "Next"], pending: ["waiting", "Next"], processing: ["running", "Working"], running: ["running", "Working"], verifying: ["running", "Checking"], cancelling: ["running", "Stopping"],
-  awaiting_approval: ["waiting", "Needs you"], awaiting_human_input: ["waiting", "Needs you"], awaiting_planner_input: ["waiting", "Waiting"], interrupted: ["waiting", "Interrupted"], blocked: ["waiting", "Waiting for another step"],
-  needs_review: ["waiting", "Needs a check"], complete: ["done", "Done"], completed: ["done", "Done"], failed: ["failed", "Failed"], cancelled: ["failed", "Stopped"], stopped: ["failed", "Stopped"],
-};
+const STATES: Record<string, [RingState, () => string]> = (() => {
+  const next = () => t("bots.st.next"), working = () => t("bots.st.working"), needsYou = () => t("bots.st.needsYou"), done = () => t("bots.st.done"), stopped = () => t("bots.st.stopped");
+  return {
+    queued: ["waiting", next], pending: ["waiting", next], processing: ["running", working], running: ["running", working], verifying: ["running", () => t("bots.st.checking")], cancelling: ["running", () => t("bots.st.stopping")],
+    awaiting_approval: ["waiting", needsYou], awaiting_human_input: ["waiting", needsYou], awaiting_planner_input: ["waiting", () => t("bots.st.waiting")], interrupted: ["waiting", () => t("bots.st.interrupted")], blocked: ["waiting", () => t("bots.st.blocked")],
+    needs_review: ["waiting", () => t("bots.st.check")], complete: ["done", done], completed: ["done", done], failed: ["failed", () => t("bots.st.failed")], cancelled: ["failed", stopped], stopped: ["failed", stopped],
+  };
+})();
 export function workState(status: string): { ring: RingState; label: string } {
-  const [ring, label] = STATES[status] ?? ["waiting", status.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase())];
-  return { ring, label };
+  const known = STATES[status];
+  return known ? { ring: known[0], label: known[1]() } : { ring: "waiting", label: status.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase()) };
 }
 export const canStop = (status: string) => ["running", "awaiting_planner_input", "awaiting_human_input", "interrupted"].includes(status);
 
@@ -160,7 +163,7 @@ export const helperReady = (draft: HelperDraft) => Boolean(draft.name.trim()) &&
 
 // Settings
 /** What the bot may run on, from least to most. Each step includes the ones before it. */
-export const TOOL_LEVELS = ["Files only", "Small scripts", "Longer jobs", "Read websites", "Click and fill in websites", "A computer of its own"] as const;
+export const TOOL_LEVELS: readonly string[] = Object.defineProperties(new Array<string>(6), Object.fromEntries((["files", "scripts", "jobs", "read", "click", "computer"] as const).map((key, at) => [at, { enumerable: true, get: () => t(`bots.tl.${key}`) }])));
 export const sameTopic = <T extends { topicKey: string }>(items: T[], one: { topicKey: string }): T[] => items.filter((item) => item.topicKey === one.topicKey);
 /** The server files a fact under a dotted key; people only write the fact. */
 export function factKey(label: string): string {
@@ -168,9 +171,9 @@ export function factKey(label: string): string {
   const words = label.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "");
   return (/^[a-z]/.test(words) ? words : `fact.${words}`).slice(0, 96).replace(/\.+$/, "");
 }
-const USAGE_LABEL: Record<string, string> = { llm: "Thinking", llm_tokens: "Thinking", model_tokens: "Thinking" };
+const USAGE_LABEL: Record<string, string> = { get llm() { return t("bots.u.thinking"); }, get llm_tokens() { return t("bots.u.thinking"); }, get model_tokens() { return t("bots.u.thinking"); } };
 export const usageLabel = (kind: string) => USAGE_LABEL[kind] ?? kind.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
-const PAYER: Record<string, string> = { plan_quota: "from the plan", platform: "paid by Naelao" };
+const PAYER: Record<string, string> = { get plan_quota() { return t("bots.pay.plan"); }, get platform() { return t("bots.pay.naelao"); } };
 export const payerLabel = (payer: string) => PAYER[payer] ?? "";
 
 /** Sessions with more than one bot. The old kind disappears once the Space turned old sharing off. */
@@ -180,7 +183,7 @@ export const sharedSessions = (threads: ThreadSummary[], oldRetired: boolean) =>
 /** A helper's answer in words, whatever shape it was saved in. */
 export function resultText(result: string | null | undefined): string {
   if (!result) return "";
-  try { const parsed: unknown = JSON.parse(result); return isRecord(parsed) ? taskOutcome({ error: null, status: "complete", result: parsed }) || "Finished. The bot has the details." : String(parsed); } catch { return result.slice(0, 8000); }
+  try { const parsed: unknown = JSON.parse(result); return isRecord(parsed) ? taskOutcome({ error: null, status: "complete", result: parsed }) || t("bots.finished") : String(parsed); } catch { return result.slice(0, 8000); }
 }
 
 /** Every bot in a session, the leading one first. */
@@ -212,7 +215,7 @@ export function teamwork(task: Pick<DurableAgentTask, "coordination_summary">): 
   const sum = task.coordination_summary;
   if (!sum || sum.task_count === 0) return "";
   const stuck = sum.escalation_count + (sum.verification_review_count ?? 0);
-  return `Split into ${sum.task_count} ${sum.task_count === 1 ? "part" : "parts"}: ${[`${sum.statuses.completed} done`, sum.statuses.running && `${sum.statuses.running} running`, sum.statuses.failed && `${sum.statuses.failed} failed`, stuck && `${stuck} to check`].filter(Boolean).join(", ")}`;
+  return t("bots.split", { count: sum.task_count, n: sum.task_count, details: [t("bots.tw.done", { count: sum.statuses.completed }), sum.statuses.running && t("bots.tw.running", { count: sum.statuses.running }), sum.statuses.failed && t("bots.tw.failed", { count: sum.statuses.failed }), stuck && t("bots.tw.check", { count: stuck })].filter(Boolean).join(", ") });
 }
 /** The part of a model's address a person would recognise. */
 export const modelName = (id: string) => (id.split("/").pop() ?? id).replaceAll("-", " ").replace(/^./, (first) => first.toUpperCase());
