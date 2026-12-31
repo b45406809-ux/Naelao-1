@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 495,
+    "rows": 494,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -474,7 +474,6 @@
     {"worker":"sweeper","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
     {"worker":"sweeper","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
     {"worker":"sweeper","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
-    {"worker":"synthetics","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":false,"source":"Env interface (heuristic): workers/synthetics/src/index.ts:3"},
     {"worker":"synthetics","scope":"production","kind":"var","name":"ENVIRONMENT","class":"public","value":"production"},
     {"worker":"synthetics","scope":"production","kind":"var","name":"PLATFORM_API_URL","class":"url","value":"https://api.naelao.com"},
     {"worker":"synthetics","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},

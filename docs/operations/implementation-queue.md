@@ -4720,8 +4720,9 @@ Ruling: product personas are written directly to D1, including one `staging-pers
 
 ## W8 rulings (2026-12-31, D21-08 and D21-09)
 
-- Ruling: keep `naelao-admin` deployed as the dead-letter consumer; its HTTP API stays unrouted until R-D21-2 (staff auth, MFA, audit tests) is met — it is the only consumer of `naelao-dlq` — an unreviewed admin surface is one route away. Its consumer now retries 5 times, so a failed D1 write no longer drops a dead letter.
-- Ruling: keep `naelao-sweeper` deployed with its staging cron off until someone has looked at what it would delete — it deletes user data — nothing is swept until then.
+- Ruling: keep `naelao-admin` as the dead-letter consumer; its HTTP API stays unrouted until R-D21-2 (staff auth, MFA, audit tests) is met — it is the only consumer of `naelao-dlq` — an unreviewed admin surface is one route away. Its consumer now retries 5 times, so a failed D1 write no longer drops a dead letter.
+- Ruling: do not add `naelao-sweeper` to the deploy yet; keep its staging cron off until someone has looked at what it would delete — it deletes user data — nothing is swept until then.
+- Finding: the active pipeline (`deploy.yml` with `deploy-all-workers.sh`) does not deploy `admin`, `sweeper`, `assistant` or the connector shims; `deploy-staging.yml` lists them but only runs on `main`. So unless one was deployed by hand, `naelao-dlq` has no consumer. Resume: deploy `admin` once R-D21-2 is met, or move the consumer into a deployed worker.
 - Ruling: deploy `naelao-synthetics` (D19.8.6).
 - Ruling: keep `modal-host` undeployed with its gates off — no cost receipt or acceptance work yet.
 - Ruling: keep the `connector-gumroad` shim; do not count the connector as working until its catalogue route (`mcp.naelao.com/connectors/gumroad`) is routed and checked.
