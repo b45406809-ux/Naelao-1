@@ -34,7 +34,7 @@ describe("a scripted search of a connected app", () => {
       if (path.endsWith("/tools")) return Response.json({ tools: [{ slug: "GMAIL_FETCH_EMAILS", tags: ["readOnlyHint"] }] });
       if (path === "/connector-aliases") return Response.json({ data: [] });
       sent.push(await request.json() as { input: { query: string } });
-      return Response.json({ result: { messages: [] } });
+      return Response.json({ result: { messages: [{ messageId: "m", messageText: "x".repeat(900) }] } });
     });
     const env = { spaceId: "space", agentId: "agent", tenantId: "tenant", platformSecret: "secret", mcpHubWorker: { fetch }, justBashEnabled: true,
       scriptsBucket: { get: async () => null, head: async () => null, list: async () => ({ objects: [], truncated: false }), put: async () => null, delete: async () => undefined },

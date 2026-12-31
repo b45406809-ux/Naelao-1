@@ -25,6 +25,13 @@ long answer was cut in the bot's view, so it ran the 100 twice; the coder's tips
 (tested locally, not measured on staging). Left: each shell command with an app call still asks approval; the
 repeated-click fix and one table-task rerun.
 
+**Token use, 2026-12-31 (why 100 searches took 8 minutes; r8 on 2b2ab93).** 276,364 tokens, 515 s, 14 approved
+commands, 100 of 100. Cause, reproduced in a test: inside a shell command, `naelao op` handed a long answer back as a
+1,500-token preview, so `jq` or a script found nothing and the bot ran the searches again, in pieces, with a model call
+and an approval each. A shell command now gets the whole answer; what it prints is still cut before the model sees it.
+On the session branch with the repeated-click fix, not on staging. Next: deploy after the wave 6 slot, rerun the 100
+searches and the table task once.
+
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
 **Canvas refresh, 2026-12-31** (owner: canvas tabs only updated after a page reload). Every `useLoad` under a canvas
