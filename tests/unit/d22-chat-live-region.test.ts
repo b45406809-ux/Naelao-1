@@ -10,7 +10,6 @@ import { readFileSync } from "node:fs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CHAT = readFileSync(join(ROOT, "apps/shell/src/ui/chat/ChatPanel.tsx"), "utf8");
-const ENGINE = readFileSync(join(ROOT, "apps/shell/src/ui/chat/useChatEngine.ts"), "utf8");
 
 describe("D22.W5 chat live region", () => {
   it("the message list is role=log with streaming live updates turned off", () => {
@@ -20,9 +19,10 @@ describe("D22.W5 chat live region", () => {
     expect(list![0]).toMatch(/aria-live="off"/);
   });
 
-  it("a polite status region announces a completed reply", () => {
-    expect(CHAT).toMatch(/role="status"\s+aria-live="polite"[^>]*data-testid="chat-reply-announcer"/);
-    expect(ENGINE).toMatch(/wasLoadingRef\.current && !isLoading\) setReplyAnnouncement\("Reply ready\."\)/);
+  it("a polite status region announces a reply only when it completed", () => {
+    expect(CHAT).toMatch(/role="status"\s+aria-live="polite"[^>]*data-testid="chat-reply-announcer">\{announcement\}</);
+    // Stopped, failed and interrupted turns stay silent; the browser behaviour is in 07-conversation.spec.ts.
+    expect(CHAT).toMatch(/!run\.stopped && !engine\.error && !engine\.interrupted/);
   });
 
   it("what people and bots wrote sets its own direction", () => {

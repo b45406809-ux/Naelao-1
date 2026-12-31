@@ -13,8 +13,13 @@ export const UNREVIEWED_LOCALES: ReadonlySet<Locale> = new Set(SUPPORTED_LOCALES
 /** Accented, bracketed English, for finding text that does not come from the catalog. */
 export const PSEUDO_LOCALE = "en-XA";
 
+// In the browser the rows carry English only (scripts/english-only-loader.cjs); another language is registered by Messages.tsx.
 export const MESSAGES = Object.fromEntries(SUPPORTED_LOCALES.map((locale, column) =>
-  [locale, Object.fromEntries(Object.entries(SYSTEM).map(([key, row]) => [key, row[column]!]))])) as Record<Locale, Record<MessageKey, string>>;
+  [locale, Object.fromEntries(Object.entries(SYSTEM).flatMap(([key, row]) => row[column] === undefined ? [] : [[key, row[column]]]))])) as Record<Locale, Record<MessageKey, string>>;
+
+export function registerMessages(locale: Locale, messages: Record<MessageKey, string>): void {
+  MESSAGES[locale] = messages;
+}
 
 export const LANGUAGE_NAMES: Record<Locale, string> = { en: "English", ar: "العربية", es: "Español", fr: "Français", pt: "Português", ru: "Русский", zh: "中文", hi: "हिन्दी", bn: "বাংলা", ur: "اردو" };
 

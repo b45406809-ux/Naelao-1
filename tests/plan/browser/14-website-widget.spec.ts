@@ -40,3 +40,39 @@ test("D12.M8: the website chat opens, answers over a stream, fits the screen and
   await box.press("Escape");
   await expect(page.getByRole("button", { name: "Open chat" })).toBeFocused();
 });
+
+// D22.M5.1 test 3: a 200-message conversation, then a reply streaming at 50 tokens a second, never blocks the page for
+// 50 ms. The widget's stream sends whole replies today, so the token stream is fed to the element's own render path.
+test("D12.M8 D22.M5.1: a 200-message conversation streaming at 50 tokens a second has no long task", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "long task timing is a Chromium API");
+  const bundle = readFileSync(resolve(__dirname, "../../../apps/widget/dist/naelao-chat.js"), "utf8");
+  await page.route("https://shop.example.test/**", (route) => route.fulfill({ contentType: "text/html",
+    body: `<!doctype html><html lang="en"><head><title>Shop</title></head><body><script>${bundle}</script><naelao-chat></naelao-chat></body></html>` }));
+  await page.goto("https://shop.example.test/");
+  await page.getByRole("button", { name: "Open chat" }).click();
+
+  const result = await page.evaluate(async () => {
+    const chat = document.querySelector("naelao-chat") as unknown as {
+      apply(update: { added: Array<{ id: string; role: string; content: string }>; replied: boolean; held: boolean }): boolean;
+      renderMessages(): void; runStatus: string; streamingText: string; shadowRoot: ShadowRoot;
+    };
+    const long: number[] = [];
+    const seen = new PerformanceObserver((list) => long.push(...list.getEntries().map((e) => e.duration)));
+    seen.observe({ type: "longtask" });
+    const tick = () => new Promise((done) => setTimeout(done, 20));
+    const line = (i: number) => ({ id: `m${i}`, role: i % 2 ? "assistant" : "user", content: `Message ${i}: **opening hours** are nine to six, Monday to Saturday.` });
+    // Half arrive one at a time, as replies do; the rest at once, as history does.
+    for (let i = 0; i < 100; i++) { chat.apply({ added: [line(i)], replied: true, held: false }); await tick(); }
+    chat.apply({ added: Array.from({ length: 100 }, (_, i) => line(100 + i)), replied: true, held: false });
+    chat.runStatus = "streaming";
+    for (let i = 0; i < 250; i++) { chat.streamingText += "word "; chat.renderMessages(); await tick(); }
+    long.push(...seen.takeRecords().map((e) => e.duration));
+    seen.disconnect();
+    const log = chat.shadowRoot.querySelector(".messages")!;
+    return { long, rows: log.querySelectorAll(":scope > .msg-user, :scope > .msg-bot").length, tail: log.querySelector(".bot-bubble.streaming")?.textContent?.length };
+  });
+
+  expect(result.rows).toBe(200);
+  expect(result.tail).toBe(1250);
+  expect(result.long.filter((ms) => ms >= 50)).toEqual([]);
+});
