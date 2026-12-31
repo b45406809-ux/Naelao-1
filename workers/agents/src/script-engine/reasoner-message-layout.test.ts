@@ -109,7 +109,7 @@ describe("D06.8.11 REASONER_MESSAGE_LAYOUT gate", () => {
     const fetcher = fakeProvider(bodies);
     const reasoner = reasonerFor(fetcher, "append_only");
     const steps: Array<{ name: string; params: Record<string, unknown>; ok: boolean; output?: unknown }> = [];
-    for (let step = 0; step < 60; step++) {
+    for (let step = 0; step < 140; step++) {
       const decision = await reasoner.decide({
         goal: "Read every file and report", level: "L3", snapshot: {}, candidates: [],
         availableOperations: ["files.read"], priorSteps: steps.slice(-3),
