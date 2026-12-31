@@ -102,3 +102,13 @@ checkbox 1/2, table 1/2, scroll 1/2). This does not replace the 33 of 50 baselin
 only the harder tasks. One of the three failures (a scroll try) ran while staging was redeploying. Two further tries
 were cut off by the check's own time limit and rerun; they are not counted. Two failures ended with the browser helper
 asking the person for consent before touching the screen.
+
+### After the helper fix (2026-12-31, staging `cfa9449`, $0.51)
+
+Five tries of each task that still failed in the last retry: **checkbox 5/5, table 0/5, scroll 0/5.** No deploy ran
+during it. Not comparable with the 33 of 50 baseline (three tasks only), which stands.
+
+In 7 of the 10 table and scroll failures the bot reached the right button and clicked it 2 to 8 times: the page shows
+no change after a click, so the bot tries again, and the check asks for exactly one click. The other three never
+clicked. These pages give no feedback (the click task's check, unlike these, accepts repeats), so the two tasks
+measure "does not repeat a click that seems to do nothing" as much as screen control. The check is unchanged.
