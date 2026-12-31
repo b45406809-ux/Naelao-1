@@ -133,6 +133,22 @@ export async function hubFetch(
   return json;
 }
 
+/** A shell loop resolves the same app before every call, three lists each time. They are kept for a few seconds
+ *  of one run; the hub still checks every call itself. */
+const LIST_KEPT_MS = 15_000;
+const kept = new WeakMap<object, Map<string, { at: number; answer: Promise<unknown> }>>();
+
+export function hubList(ctx: PrebuiltOpContext, path: "/connector-aliases" | "/mcp-servers"): Promise<unknown> {
+  const lists = kept.get(ctx.env) ?? new Map<string, { at: number; answer: Promise<unknown> }>();
+  kept.set(ctx.env, lists);
+  const found = lists.get(path);
+  if (found && Date.now() - found.at < LIST_KEPT_MS) return found.answer;
+  const answer = hubFetch(ctx, path, { method: "GET" });
+  lists.set(path, { at: Date.now(), answer });
+  answer.catch(() => lists.delete(path));
+  return answer;
+}
+
 /**
  * Resolve a server reference (name OR id) to its registry id.
  *
@@ -151,9 +167,9 @@ export async function resolveServerId(ctx: PrebuiltOpContext, ref: string): Prom
 /** Resolve a server reference (alias, id or name) to its registry id and connection name. The
  *  name is the key per-bot app permissions are stored under. */
 export async function resolveServer(ctx: PrebuiltOpContext, ref: string): Promise<{ id: string; name: string }> {
-  const aliasList = (await hubFetch(ctx, "/connector-aliases", { method: "GET" })) as { data?: HubAlias[] };
+  const aliasList = (await hubList(ctx, "/connector-aliases")) as { data?: HubAlias[] };
   const alias = aliasList.data?.find((entry) => entry.alias === ref);
-  const listed = (await hubFetch(ctx, "/mcp-servers", { method: "GET" })) as { data?: HubServer[] };
+  const listed = (await hubList(ctx, "/mcp-servers")) as { data?: HubServer[] };
   const servers = listed.data ?? [];
   if (alias) return { id: alias.server_id, name: servers.find((s) => s.id === alias.server_id)?.name ?? alias.server_id };
   const match = servers.find((s) => s.id === ref) ?? servers.find((s) => s.name === ref);
@@ -178,7 +194,7 @@ export async function resolveServer(ctx: PrebuiltOpContext, ref: string): Promis
 }
 
 async function resolveConnectorAlias(ctx: PrebuiltOpContext, ref: string): Promise<HubAlias | null> {
-  const listed = (await hubFetch(ctx, "/connector-aliases", { method: "GET" })) as { data?: HubAlias[] };
+  const listed = (await hubList(ctx, "/connector-aliases")) as { data?: HubAlias[] };
   return listed.data?.find((entry) => entry.alias === ref) ?? null;
 }
 
@@ -261,6 +277,7 @@ Verify the result after an external write. If a request times out or returns an 
           ...(credentialName ? { auth_secret_name: credentialName } : {}),
         },
       })) as HubServer;
+      kept.delete(ctx.env);
       return { id: result.id, name: result.name, url: result.url, auth_type: result.auth_type };
     },
 

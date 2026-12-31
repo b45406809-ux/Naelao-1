@@ -77,8 +77,7 @@ export async function composioToolCall(
 ): Promise<ComposioToolCallResult> {
   // The connection's own user id, as Composio holds it: never a value from the request. Some projects refuse
   // a call without it. Looked up before the call, so a tool is only ever sent once.
-  const held = (await composioAccount(connectionId, apiKey))?.user_id;
-  const userId = typeof held === "string" ? held : "";
+  const userId = await holderOf(connectionId, apiKey);
   const resp = await fetch(`${API_BASE}/tools/execute/${encodeURIComponent(toolName)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-api-key": apiKey },
@@ -100,6 +99,22 @@ export async function composioToolCall(
   // A 200 whose `successful` is false is still a failure: the upstream app rejected the action.
   if (data.successful === false) return { error: "Composio reported the tool call as unsuccessful" };
   return { result: data.data };
+}
+
+/** Who holds a connection does not change, and asking before every call added a round trip to each of 100 searches.
+ *  Only an answer is kept; a failed lookup is asked again next time. */
+const holders = new Map<string, { userId: string; until: number }>();
+const HOLDER_KEPT_MS = 5 * 60_000, MOST_HOLDERS = 500;
+
+async function holderOf(connectionId: string, apiKey: string): Promise<string> {
+  const key = `${apiKey}\n${connectionId}`;
+  const kept = holders.get(key);
+  if (kept && kept.until > Date.now()) return kept.userId;
+  const held = (await composioAccount(connectionId, apiKey))?.user_id;
+  if (typeof held !== "string" || !held) return "";
+  if (holders.size >= MOST_HOLDERS) holders.delete(holders.keys().next().value!);
+  holders.set(key, { userId: held, until: Date.now() + HOLDER_KEPT_MS });
+  return held;
 }
 
 /** A connected account as Composio holds it, or null when it cannot be read. */

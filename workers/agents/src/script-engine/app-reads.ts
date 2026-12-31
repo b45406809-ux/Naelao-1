@@ -2,7 +2,7 @@
  * Which connected-app calls only read. These run without asking (owner, 2026-12-31: looking things up is
  * not sensitive). Anything that cannot be told apart is treated as a write and asks.
  */
-import { hubFetch, resolveServer } from "./prebuilt/mcp-connector.js";
+import { hubFetch, hubList, resolveServer } from "./prebuilt/mcp-connector.js";
 import type { ScriptEngineEnv } from "./types.js";
 
 /** The stand-in name the approval plan trusts for read-only `mcp.call`. Asking first about `mcp.call` removes it. */
@@ -36,7 +36,7 @@ export async function isReadOnlyAppCall(env: ScriptEngineEnv, params: Record<str
   try {
     const ctx = { env, run: async () => { throw new Error("unavailable"); } };
     const server = await resolveServer(ctx, ref);
-    const listed = (await hubFetch(ctx, "/mcp-servers", { method: "GET" })) as { data?: Array<{ id: string; connector_provider?: string }> };
+    const listed = (await hubList(ctx, "/mcp-servers")) as { data?: Array<{ id: string; connector_provider?: string }> };
     // Only Composio's marking is believed. A custom server can call a delete read-only.
     if (listed.data?.find((item) => item.id === server.id)?.connector_provider !== "composio") return false;
     const known = listings.get(env) ?? new Map<string, ComposioTool[]>();
