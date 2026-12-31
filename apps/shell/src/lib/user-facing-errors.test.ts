@@ -8,8 +8,11 @@ describe("userFacingErrorMessage", () => {
     expect(message).not.toMatch(/model service/i);
   });
 
-  it("keeps the model outage message for other 503 failures", () => {
-    expect(userFacingErrorMessage(new Error("Agent run failed (503): upstream"))).toMatch(/model service is temporarily unavailable/);
+  it("blames the model only when the failure names it", () => {
+    expect(userFacingErrorMessage(new Error("reasoner gateway error 503"))).toMatch(/model service is temporarily unavailable/);
+    expect(userFacingErrorMessage(new Error("Composio returned 502"))).toMatch(/connected app did not respond/);
+    expect(userFacingErrorMessage(new Error("Request failed (502)"))).toMatch(/Naelao could not finish/);
+    expect(userFacingErrorMessage(new Error("Agent run failed (503): upstream"))).not.toMatch(/model service/);
   });
 
   it("says an expired approval expired and nothing ran, not that the run is gone", () => {

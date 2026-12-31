@@ -64,6 +64,8 @@ export async function executeComposioAction(env: ComposioEnv, input: {
 export interface ComposioToolCallResult {
   result?: unknown;
   error?: string;
+  /** Composio's status and error slug. Fixed identifiers only, so it is safe to log. */
+  code?: string;
 }
 
 /** Runs one tool on a connected account. Never throws: failures come back as `error`. */
@@ -73,15 +75,22 @@ export async function composioToolCall(
   input: Record<string, unknown>,
   apiKey: string,
 ): Promise<ComposioToolCallResult> {
-  const resp = await fetch(`${API_BASE}/tools/execute/${encodeURIComponent(toolName)}`, {
+  const execute = (userId?: string) => fetch(`${API_BASE}/tools/execute/${encodeURIComponent(toolName)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-api-key": apiKey },
-    body: JSON.stringify({ connected_account_id: connectionId, arguments: input }),
+    body: JSON.stringify({ connected_account_id: connectionId, arguments: input, ...(userId ? { user_id: userId } : {}) }),
     signal: AbortSignal.timeout(30_000),
   });
+  let resp = await execute();
+  // A request refused at the door ran nothing. Some projects require the account's own user id with it.
+  if ([400, 401, 403, 422].includes(resp.status)) {
+    const userId = await composioAccountUserId(connectionId, apiKey);
+    if (userId) { await resp.body?.cancel(); resp = await execute(userId); }
+  }
   if (!resp.ok) {
     const text = await readBoundedResponseText(resp, 8 * 1024).catch(() => "");
-    return { error: `Composio returned ${resp.status}: ${text.slice(0, 200)}` };
+    const slug = /"(?:slug|error_code)"\s*:\s*"([A-Za-z][A-Za-z0-9_]{2,80})"/.exec(text)?.[1];
+    return { error: `Composio returned ${resp.status}: ${text.slice(0, 200)}`, code: `${resp.status}${slug ? ` ${slug}` : ""}` };
   }
   let data: { data?: unknown; error?: string | null; successful?: boolean };
   try {
@@ -93,6 +102,19 @@ export async function composioToolCall(
   // A 200 whose `successful` is false is still a failure: the upstream app rejected the action.
   if (data.successful === false) return { error: "Composio reported the tool call as unsuccessful" };
   return { result: data.data };
+}
+
+async function composioAccountUserId(connectionId: string, apiKey: string): Promise<string | null> {
+  try {
+    const resp = await fetch(`${API_BASE}/connected_accounts/${encodeURIComponent(connectionId)}`, {
+      headers: { "x-api-key": apiKey }, signal: AbortSignal.timeout(15_000),
+    });
+    if (!resp.ok) return null;
+    const account = await readBoundedResponseJson<{ user_id?: unknown }>(resp, MAX_PROVIDER_JSON_BYTES);
+    return typeof account.user_id === "string" && account.user_id ? account.user_id : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Lists the tools of a connected account's toolkit. v3 lists by toolkit, so the account is resolved first. */
