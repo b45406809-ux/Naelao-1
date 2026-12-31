@@ -112,3 +112,7 @@ In 7 of the 10 table and scroll failures the bot reached the right button and cl
 no change after a click, so the bot tries again, and the check asks for exactly one click. The other three never
 clicked. These pages give no feedback (the click task's check, unlike these, accepts repeats), so the two tasks
 measure "does not repeat a click that seems to do nothing" as much as screen control. The check is unchanged.
+
+2026-12-31 08:40 UTC, staging b46ce3035 (after the repeated-click fix 28c5abe): one try each, **table pass** (176,641
+tokens, $0.0197 charged) and **scroll pass** (228,821 tokens, $0.0229 charged). One try each shows the fix can work,
+not a rate; no full benchmark was run.
