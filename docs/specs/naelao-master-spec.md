@@ -260,8 +260,9 @@ a Next.js shell app. All model calls go to OpenRouter; GLM 5.3 Flash is the defa
    tightening applies at once, loosening needs owner confirmation; only the job's owner changes it.
 7. **For everyone**: sensible defaults everywhere, changeable by Space admins and template builders.
 8. **Reliability first**: a feature that fails one time in twenty is worse than a missing feature.
-9. **Shared plans and credits** (owner, 2026-12-31): every template uses the same Free, Growth and Business
-   plans; template sales are separate purchases. See D10.M11.
+9. **Shared plans** (owner, 2026-12-31): every template uses the same Free, Growth and Business plans. Each plan
+   sets its limits and included usage; credits only buy extra usage. Template sales are separate purchases. See
+   D10.M11.
 
 ### 1.3 Who must be delighted (personas used in every E2E suite)
 
@@ -4587,26 +4588,51 @@ D10.M10 Commerce connectors (Whop, Gumroad)
 - **D10.M1.4 Margin policy** — *Contract*: margin per meter from rate card; owner decision pending (billing spec §12 Q1); default 1.15 until decided. *Tests*: T0-7 margin applied once (not on top of `usage.cost` already including OpenRouter fee — document).
 - **D10.M1.5 Unpriced meters** — *Contract*: `priced:false` meters write `charge_micros = 0`, `price_status='unpriced'`; usage page shows "recorded, not charged". *Code*: `UNPRICED_RECORDED_EVENT_TYPES` (`index.ts:527`). *Tests*: T0-8 each unpriced event type → 0 charge, visible.
 
-**D10.M11 Shared plans, credits and template sales** (owner, 2026-12-31; replaces the plan classes and builder
-markup of 2026-11-30)
+**D10.M11 Shared plans, usage, credits and template sales** (owner, 2026-12-31; replaces the plan classes and builder
+markup of 2026-11-30, and the earlier 2026-12-31 rule that monthly credits are the plan's limit). The owner agreed the
+shape; numbers marked *draft* are a first proposal and may change. **Not built.** Staging still runs the monthly credit
+limit (`CREDIT_LIMITS_ENABLED`) until this is built.
 
-| Plan | US$ a month | Credits a month | Spaces / members |
-|---|---|---|---|
-| Free | 0 | 300 | 3 / 1 |
-| Growth | 29 | 1,500 | 25 / 5 |
-| Business | 99 | 6,000 | 100 / 25 |
+| Plan | US$ a month | Usage per 5 hours (*draft*) | Usage per week (*draft*) | Bots working at once (*draft*) | Active schedules (*draft*) | People in a Space (*draft*) | Connected accounts per app (P28.11) | Run records / audit log (P30.10) |
+|---|---|---|---|---|---|---|---|---|
+| Free | 0 | 15 | 60 | 1 | 2 | 1 | 1 | 30 / 90 days |
+| Growth | 29 | 75 | 300 | 3 | 20 | 5 | 3 | 90 days / 1 year |
+| Business | 99 | 300 | 1,200 | 10 | 100 | 25 | 10 | 1 / 3 years |
+
+Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 30%).
 
 - **D10.M11.1 One set of plans** — every template uses these plans. A template never sets a subscription plan, price
   or markup. Per-template plan classes stay in code behind `TEMPLATE_PLANS_ENABLED` (off).
-- **D10.M11.2 Credits** — 1 credit = US$0.01 of AI use at provider cost plus 30%. With `CREDIT_LIMITS_ENABLED`
-  (staging; production needs the owner) a model or decision call is admitted only while this month's charged use
-  plus open holds plus the request stays within the plan's credits. It replaces the token windows. A token with no
-  price counts as US$1 per million. *Tests*: exact boundary; a large count of cheap tokens is admitted; only this
-  month's plan-paid use counts.
-- **D10.M11.3 Top-ups** — 1,000 for $12, 5,000 for $55, 20,000 for $200, valid 12 months, spent after the plan's
-  credits. Built: `POST /billing/topup`, the grant from Whop's signed payment event, and the draw
-  (`credit-topups.ts`). A pack is offered only when its one-time Whop plan id (`WHOP_TOPUP_<credits>_PLAN_ID`) is
-  set; the staging deploy finds or creates the sandbox ones (`sync-whop-staging.mjs`). A product's signed-up people do not spend them. Refunds do not yet remove credits.
+- **D10.M11.2 Plan limits and included usage** — the plan decides what an account can do; credits never raise a
+  limit in the table. Included usage refills by itself. The screen shows the share used and when it refills
+  ("60% used, refills in 2 hours"), not credits. A model or decision call is admitted only while charged use plus
+  open holds plus the request fits both windows. A window starts with the first use after the last one ended and
+  lasts 5 hours or 7 days (*draft*). There are no visible per-minute, daily or monthly usage limits; a per-minute
+  limit stays hidden against abuse. These windows replace the token windows and the monthly credit limit.
+  *Sizing* (*draft*): the week is a fifth of the old monthly credits (300 / 1,500 / 6,000), because a 31-day month
+  can touch five weekly windows, so a month of included use never costs more than before; a 5-hour window is a
+  quarter of a week. A typical month therefore gives about 89% of the old credits.
+- **D10.M11.3 Credits are extra usage only** — off until the owner turns them on, with a monthly spending limit the
+  owner chooses (no default amount). When a window is used up the person either waits for the refill or goes on with
+  credits; included usage is always spent first. Packs: 1,000 for $12, 5,000 for $55, 20,000 for $200, valid 12
+  months. Built already: `POST /billing/topup`, the grant from Whop's signed payment event, and the draw
+  (`credit-topups.ts`, which today draws after the month's credits and must change to the windows). A pack is offered
+  only when its one-time Whop plan id (`WHOP_TOPUP_<credits>_PLAN_ID`) is set; the staging deploy finds or creates the
+  sandbox ones (`sync-whop-staging.mjs`). A product's signed-up people do not spend them. Refunds do not yet remove
+  credits.
+- **D10.M11.6 Room for scheduled work** (*draft*) — while an account has an active schedule, 20% of each window is
+  kept for scheduled runs, so chats stop at 80%. Scheduled runs may use the whole window. The person is warned at 80%
+  of what is open to them, before anything stops.
+- **D10.M11.7 What the code has today** — usage: the monthly credit limit (staging) and the older token windows.
+  Bots at once: `getExecutionLimits` already allows 1 / 3 / 10 concurrent execution jobs, and a separate cap of 3
+  sub-agent trees per Space; no limit counts Bots. Schedules: no plan limit, only 10 a Bot and 10 a shared Project.
+  People: `seats` 1 / 5 / 25 is defined in `entitlements` and nothing was found enforcing it; the same is true of
+  `spaces` 3 / 25 / 100. Knowledge documents and webhooks are enforced and stay as they are. Accounts per app and run
+  records by plan are not built (P28.11, P30.10). Enterprise is not changed here.
+- *Accept* (when built): a used-up 5-hour or weekly window stops a chat with credits off and names the refill time;
+  with credits on it continues and stops at the spending limit; buying credits changes no limit in the table; a
+  schedule still runs when chats are stopped at 80%; a 31-day month of included use never exceeds 300 / 1,500 / 6,000
+  credits for one account.
 - **D10.M11.4 Template sales** — bought separately from the subscription: free, a one-time license ($49 to $499,
   built) or a monthly add-on (not built). Naelao keeps 10%; the seller's payment fees come out of the seller's
   share. Seller payouts are not built.
