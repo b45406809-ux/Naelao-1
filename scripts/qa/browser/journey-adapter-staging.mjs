@@ -23,6 +23,10 @@
 //   {"do":"await_reply","timeout_ms":120000}                   settled assistant text, not "is thinking"
 //   {"do":"http","method":"GET","path":"/health/dependencies","api":true,"expect_status":200}
 //   {"do":"screenshot","name":"after-login"}
+//   {"do":"offline"} / {"do":"online"}                          cuts and restores the browser's network
+//   {"do":"upload","selector":"input[type=file]","name":"a.pdf","size":1024,"mime":"application/pdf"}
+//
+// Viewport: NAELAO_JOURNEY_VIEWPORT=<id from journeys.json> runs every case at that size (default desktop-chromium).
 import { createRequire } from "node:module";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -62,7 +66,15 @@ export async function ensureSignedIn(page, context, { persona, statePath, secret
 }
 
 const KNOWN = new Set(["persona", "viewport", "goto", "reload", "click", "fill", "press", "wait_hydrated", "expect_text",
-  "expect_no_text", "expect_url", "expect_hidden", "send_message", "await_reply", "http", "screenshot"]);
+  "expect_no_text", "expect_url", "expect_hidden", "send_message", "await_reply", "http", "screenshot", "offline", "online", "upload"]);
+
+const REGISTER = new URL("../../../docs/quality/journeys.json", import.meta.url);
+
+export function registerViewport(id = "desktop-chromium") {
+  const found = JSON.parse(readFileSync(REGISTER, "utf8")).viewports.find((v) => v.id === id);
+  if (!found) throw new Error(`viewport_unknown:${id}`);
+  return { width: found.width, height: found.height };
+}
 
 /** Parse KEY=value lines; values are returned, never printed. */
 export function readEnvFile(path = ".env.qa-accounts") {
@@ -84,6 +96,7 @@ export function validateActions(actions) {
     if (a.do === "fill" && typeof a.value !== "string" && typeof a.secret !== "string") return `action_${i}_fill_value_missing`;
     if (a.do === "goto" && (typeof a.path !== "string" || !a.path.startsWith("/"))) return `action_${i}_goto_path_invalid`;
     if (a.do === "persona" && !["owner_a", "owner_b", "anonymous"].includes(a.name)) return `action_${i}_persona_unknown`;
+    if (a.do === "upload" && (!a.selector || typeof a.name !== "string" || !Number.isInteger(a.size) || a.size < 0)) return `action_${i}_upload_invalid`;
     if (a.nth !== undefined && a.nth !== "last" && !(Number.isInteger(a.nth) && a.nth >= 0)) return `action_${i}_nth_invalid`;
   }
   return null;
@@ -97,7 +110,7 @@ export function isSettledReply(after) {
 
 const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export async function runCase({ journey, case: item }, { now = () => new Date() } = {}) {
+export async function runCase({ journey, case: item }, { now = () => new Date(), origin = SHELL_ORIGIN, viewport: startViewport } = {}) {
   if (!Array.isArray(item.actions)) {
     return { status: "blocked", evidence: "staging-live", assertions: [],
       error: item.requires ? `requires ${item.requires.wave ?? ""}: ${item.requires.reason ?? ""}`.trim() : "no machine-readable actions" };
@@ -113,7 +126,7 @@ export async function runCase({ journey, case: item }, { now = () => new Date() 
   const secrets = readEnvFile();
   const assertions = [];
   const browser = await chromium.launch();
-  let context = null, page = null, viewport = { width: 1440, height: 900 };
+  let context = null, page = null, viewport = startViewport ?? registerViewport(process.env.NAELAO_JOURNEY_VIEWPORT || undefined);
   const consoleErrors = [];
   const open = async (persona) => {
     if (context) await context.close();
@@ -123,7 +136,7 @@ export async function runCase({ journey, case: item }, { now = () => new Date() 
     page = await context.newPage();
     page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text().slice(0, 200)); });
     if (state) {
-      const { refreshed } = await ensureSignedIn(page, context, { persona, statePath: state, secrets });
+      const { refreshed } = await ensureSignedIn(page, context, { persona, statePath: state, secrets, origin });
       log({ persona, session_refreshed: refreshed });
     }
   };
@@ -139,7 +152,7 @@ export async function runCase({ journey, case: item }, { now = () => new Date() 
       switch (a.do) {
         case "persona": await open(a.name); break;
         case "viewport": viewport = { width: a.width, height: a.height }; if (page) await page.setViewportSize(viewport); break;
-        case "goto": await page.goto(SHELL_ORIGIN + a.path, { waitUntil: "domcontentloaded", timeout: 60000 }); break;
+        case "goto": await page.goto(origin + a.path, { waitUntil: "domcontentloaded", timeout: 60000 }); break;
         case "reload": await page.reload({ waitUntil: "domcontentloaded" }); break;
         case "click": await locate(a).click({ timeout: a.timeout_ms ?? 30000 }); break;
         case "fill": {
@@ -209,7 +222,7 @@ export async function runCase({ journey, case: item }, { now = () => new Date() 
           break;
         }
         case "http": {
-          const res = await fetch((a.api ? API_ORIGIN : SHELL_ORIGIN) + a.path, { method: a.method ?? "GET", signal: AbortSignal.timeout(20000) });
+          const res = await fetch((a.api ? API_ORIGIN : origin) + a.path, { method: a.method ?? "GET", signal: AbortSignal.timeout(20000) });
           const body = await res.text();
           const ok = res.status === (a.expect_status ?? 200) && (!a.expect_body || body.includes(a.expect_body));
           assertions.push({ step, name: `${a.method ?? "GET"} ${a.path} → ${a.expect_status ?? 200}`, ok, detail: `${res.status} ${body.slice(0, 160)}` });
@@ -217,6 +230,11 @@ export async function runCase({ journey, case: item }, { now = () => new Date() 
           break;
         }
         case "screenshot": await page.screenshot({ path: join(runDir, `${a.name}.png`) }); break;
+        case "offline": await context.setOffline(true); break;
+        case "online": await context.setOffline(false); break;
+        case "upload":
+          await page.locator(a.selector).first().setInputFiles({ name: a.name, mimeType: a.mime ?? "text/plain", buffer: Buffer.alloc(a.size, "a") }, { timeout: a.timeout_ms ?? 30000 });
+          break;
         default: throw new Error(`action_unknown:${a.do}`);
       }
       log({ case: item.id, step, do: a.do, ok: true });

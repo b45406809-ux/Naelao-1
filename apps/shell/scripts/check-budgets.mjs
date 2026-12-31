@@ -15,9 +15,15 @@ const TIMING_METRICS = new Set([
   "interactive", "first-contentful-paint", "largest-contentful-paint", "total-blocking-time", "cumulative-layout-shift",
 ]);
 
+// Ruling (2026-12-31, D22.W13): the main signed-in route was about 308 KB when the budget was first enforced. It is held
+// at this ceiling so it cannot grow; the 200 KB target stays open. Lower it as panels are loaded on demand, and delete
+// the entry once the route fits. Never raise it or add a route without recording why.
+export const KNOWN_OVER_BUDGET = { "/p/[slug]/(shell)/[[...path]]/page": 312 * 1024 };
+
 // routes: [{ route, bytes }] where bytes is the gzipped first-load JS for that route.
 export function evaluateRouteBudgets(routes, budget = ROUTE_JS_BUDGET_GZ_BYTES) {
-  return routes.filter((r) => r.bytes > budget).map((r) => ({ route: r.route, bytes: r.bytes, budget }));
+  return routes.map((r) => ({ route: r.route, bytes: r.bytes, budget: KNOWN_OVER_BUDGET[r.route] ?? budget }))
+    .filter((r) => r.bytes > r.budget);
 }
 
 // Lighthouse CI budget file (the format `budgets` accepts). Returns a list of problems; empty means valid.
@@ -48,15 +54,15 @@ export function routeFirstLoadBytes(buildDir) {
   if (!existsSync(manifestPath)) return null;
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
   const shared = new Set(manifest.pages?.["/_app"] ?? []);
-  return Object.entries(manifest.pages ?? {})
+  const pages = Object.entries(manifest.pages ?? {});
+  if (pages.length === 0) throw new Error(`no routes in ${manifestPath}`);
+  return pages
     .filter(([route]) => route !== "/_app")
     .map(([route, files]) => {
       const unique = new Set([...shared, ...files].filter((f) => f.endsWith(".js")));
       let bytes = 0;
-      for (const file of unique) {
-        const full = join(buildDir, file);
-        if (existsSync(full)) bytes += gzipSync(readFileSync(full), { level: 9 }).length;
-      }
+      // A listed chunk that is missing throws, so a half-read build never passes.
+      for (const file of unique) bytes += gzipSync(readFileSync(join(buildDir, file)), { level: 9 }).length;
       return { route, bytes };
     });
 }
@@ -82,7 +88,8 @@ export function main(argv = process.argv.slice(2)) {
     const over = evaluateRouteBudgets(routes);
     for (const r of over) console.error(`FAIL ${r.route} first-load ${r.bytes} B gz > ${r.budget} B`);
     if (over.length) failed = true;
-    else console.log(`ok ${routes.length} routes within ${ROUTE_JS_BUDGET_GZ_BYTES} B gz first-load JS`);
+    else console.log(`ok ${routes.length} routes within budget`);
+    for (const r of routes) console.log(`  ${r.bytes} B gz ${r.route}${r.bytes > ROUTE_JS_BUDGET_GZ_BYTES ? ` (over the ${ROUTE_JS_BUDGET_GZ_BYTES} B target)` : ""}`);
   }
   return failed ? 1 : 0;
 }

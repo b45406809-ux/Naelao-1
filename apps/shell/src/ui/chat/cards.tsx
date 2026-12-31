@@ -58,6 +58,11 @@ export function DecisionCard({ spaceId, session, request, who, onDone }: Scope &
   );
 }
 
+/** True while an input method is composing. Safari ends composition before the Enter key, which then reads 229. */
+export const composing = (event: React.KeyboardEvent) => event.nativeEvent.isComposing || event.keyCode === 229;
+/** A touch screen keyboard has no Shift+Enter, so there Enter is a new line and the Send button sends. */
+export const touchKeyboard = () => window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+
 /** The bot is waiting for an answer: one question or a few. */
 export function QuestionCard({ spaceId, session, request, who, onDone }: Scope & { request: RunPendingApproval; who: string; onDone?: (() => void) | undefined }) {
   const items = request.questions?.length ? request.questions.slice(0, 5) : [{ question: request.question ?? "Please provide the missing information.", ...(request.options?.length ? { options: request.options } : {}) }];
@@ -80,7 +85,7 @@ export function QuestionCard({ spaceId, session, request, who, onDone }: Scope &
         <div key={`${item.question}-${index}`} className="n-stack" style={{ gap: 8 }}>
           <strong>{item.question}</strong>
           {item.options?.length ? <span className="n-line">{item.options.map((option) => <button key={option} type="button" className="n-chip" aria-pressed={answers[index] === option} disabled={state === "busy"} onClick={() => { set(index, option); if (items.length === 1) void send([option]); }}>{option}</button>)}</span> : null}
-          <Input value={answers[index] ?? ""} onChange={(event) => set(index, event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && index === items.length - 1) void send(answers); }} placeholder={item.options?.length ? "Or type an answer" : "Type your answer"} aria-label={item.question} disabled={state === "busy"} />
+          <Input value={answers[index] ?? ""} onChange={(event) => set(index, event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !composing(event) && index === items.length - 1) void send(answers); }} placeholder={item.options?.length ? "Or type an answer" : "Type your answer"} aria-label={item.question} disabled={state === "busy"} />
         </div>))}
       <span className="n-card-end"><Button tone="dark" busy={state === "busy"} disabled={!answers.every((answer) => answer.trim())} onClick={() => void send(answers)}>Send answer</Button></span>
       {state === "failed" && <Note tone="bad">I couldn&apos;t send that. Try again.</Note>}

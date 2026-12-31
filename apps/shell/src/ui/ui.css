@@ -206,6 +206,10 @@ h3 { font-size: 17px; font-weight: 700; }
 textarea.n-input { padding: 11px 14px; min-height: 92px; resize: vertical; line-height: 1.5; }
 select.n-input { appearance: none; padding-right: 34px; background-image: linear-gradient(45deg, transparent 50%, var(--grey) 50%), linear-gradient(135deg, var(--grey) 50%, transparent 50%); background-size: 5px 5px; background-position: calc(100% - 19px) 55%, calc(100% - 14px) 55%; background-repeat: no-repeat; }
 .n-input:focus { outline: none; border-color: var(--ink); }
+/* D22.W4: a field that drops its own outline shows the ring on the box around it. */
+.n-search:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+.n-palette-input:focus-within { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: 12px; }
+.n-new-ask:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
 .n-input::placeholder { color: var(--grey); opacity: .85; }
 .n-search { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 12px; border-radius: 12px; background: var(--soft); color: var(--grey); }
 .n-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--ink); }
@@ -272,7 +276,7 @@ button.n-tilebtn:hover, a.n-tilebtn:hover { border-color: var(--rule); backgroun
 .n-toast button { min-height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
 /* Frame: sidebar, session bar, canvas */
-.n-app { height: 100dvh; display: flex; gap: 16px; padding: 24px; overflow: hidden; background: var(--ground); }
+.n-app { position: relative; top: var(--n-vvt, 0px); height: var(--n-vvh, 100dvh); display: flex; gap: 16px; padding: 24px; overflow: hidden; background: var(--ground); }
 .n-side { flex: none; width: 232px; display: flex; flex-direction: column; gap: 2px; padding: 14px; border-radius: 26px; background: var(--card); box-shadow: 0 1px 2px rgba(var(--c-shade), .04), 0 12px 32px rgba(var(--c-shade), .07); overflow: hidden; }
 .n-side-top { display: flex; align-items: center; min-height: 36px; padding: 0 0 0 4px; gap: 4px; }
 .n-brand { display: flex; align-items: center; gap: 8px; margin-right: auto; font: 700 18px "Space Grotesk", sans-serif; }
@@ -423,6 +427,9 @@ button.n-tilebtn:hover, a.n-tilebtn:hover { border-color: var(--rule); backgroun
   .n-side-space { padding: 12px; }
   .n-side-space strong { font-size: 15px; }
   .n-side-space small { font-size: 13px; }
+  /* D22.W6: with the on-screen keyboard open the message box takes the room of the bottom switch. */
+  html.n-keyboard .n-phone-bar { display: none; }
+  html.n-keyboard .n-canvas.show-chat { padding-bottom: 8px; }
   .n-on-home .n-main { display: none; }
   .n-on-session .n-side { display: none; }
   .n-main { margin: 0; gap: 0; position: relative; }

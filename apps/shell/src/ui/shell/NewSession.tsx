@@ -6,6 +6,7 @@ import * as React from "react";
 import { relativeTime } from "@/lib/relativeTime";
 import { botAccent, BotTile, LetterAvatar, LogoTile } from "../avatar";
 import { humanAction } from "../chat/human-action";
+import { composing, touchKeyboard } from "../chat/cards";
 import { useDictation } from "../chat/voice";
 import { Icon } from "../icons";
 import { IconButton, useDismiss, useFeedback, useIsPhone } from "../kit";
@@ -51,7 +52,7 @@ export function NewSession() {
       <p className="n-new-sub">{approvals.length ? `${approvals.length} ${approvals.length === 1 ? "thing needs" : "things need"} you.` : bots.length ? "Nothing needs you right now. What's next?" : "Say what you need. A bot can start on it right away."}</p>
       <form className="n-new-ask home-view" onSubmit={(event) => { event.preventDefault(); start(); }}>
         <textarea autoFocus={!phone} className="msg-input" rows={2} value={text} onChange={(event) => setText(event.target.value)} aria-label="What do you need?" placeholder={dictation.state === "recording" ? "Listening…" : dictation.state === "writing" ? "Writing it down…" : "What do you need?"}
-          onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); start(); } }}
+          onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !composing(event) && !touchKeyboard()) { event.preventDefault(); start(); } }}
           onPaste={(event) => { const pasted = Array.from(event.clipboardData.files); if (pasted.length) { event.preventDefault(); setFiles((now) => [...now, ...pasted].slice(0, 6)); } }} />
         {files.length > 0 && <span className="n-line">{files.map((file, index) => <span key={`${file.name}-${index}`} className="n-chip"><Icon name="file" size={14} />{file.name}<IconButton small icon="close" iconSize={12} label={`Remove ${file.name}`} onClick={() => setFiles((now) => now.filter((_, at) => at !== index))} /></span>)}</span>}
         <div className="n-line">

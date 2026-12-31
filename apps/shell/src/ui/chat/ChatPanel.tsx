@@ -11,7 +11,7 @@ import { useRowWindow } from "@/lib/row-window";
 import { splitErrorRef } from "@/lib/user-facing-errors";
 import { LetterAvatar } from "../avatar";
 import { Bar, Button, IconButton, Note, Ring, TextArea, plainError, useFeedback, useIsPhone, type MenuItem } from "../kit";
-import { AppCard, ConnectCard, FileCard, HandoffCard, LimitDialog, OpenReviews, RequestCard, ReviewCard, Sources, UnfinishedCard, requestOf, useCopy, type AppCardView } from "./cards";
+import { AppCard, ConnectCard, FileCard, HandoffCard, LimitDialog, OpenReviews, RequestCard, ReviewCard, Sources, UnfinishedCard, composing, requestOf, touchKeyboard, useCopy, type AppCardView } from "./cards";
 import { Composer } from "./Composer";
 import { ChatFilesContext, UiImage } from "./GenerativeUi";
 import { highlightMentions, splitMentionText, type MentionTarget } from "./mentions";
@@ -83,11 +83,22 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
     const watch = new MutationObserver(settle);
     watch.observe(box, { childList: true, subtree: true, characterData: true });
     box.addEventListener("scroll", onScroll, { passive: true });
+    // An on-screen keyboard makes the list shorter; the newest message stays in sight.
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(settle);
+    resized?.observe(box);
     settle();
-    return () => { watch.disconnect(); box.removeEventListener("scroll", onScroll); };
+    return () => { watch.disconnect(); resized?.disconnect(); box.removeEventListener("scroll", onScroll); };
   }, []);
   React.useEffect(() => { if (last?.role === "user") { follow.current = true; if (list.current) list.current.scrollTop = list.current.scrollHeight; } }, [last?.id, last?.role]);
   React.useEffect(() => highlightMentions(list.current, mentions), [mentions, messages, engine.streamingContent]);
+
+  const announcement = useReplyAnnouncement(engine, [...messages].reverse().find((message) => message.role !== "user")?.id);
+  // The message box has its own Enter handler. Keys that must not send are stopped before they reach it.
+  const holdEnter = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Enter" || !(event.target instanceof HTMLTextAreaElement)) return;
+    const picking = event.currentTarget.querySelector('[role="listbox"]');
+    if (composing(event) || (touchKeyboard() && !event.shiftKey && !picking)) event.stopPropagation();
+  };
 
   const speaker = (message: Message): Speaker => {
     const found = speakerFor?.(message);
@@ -133,7 +144,7 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
         <MessageRow key={message.id} id={rowId} face={<LetterAvatar name={name} size={30} />} name={name} time={clock(message.created_at)}
           actions={engine.editingId === message.id ? undefined : <><IconButton small icon="copy" label="Copy" onClick={() => copy(message.content)} />{message.id === engine.lastUserMessageId && !engine.isLoading && !shared && <IconButton small icon="edit" label="Edit and send again" onClick={() => { engine.setEditingId(message.id); engine.setEditDraft(message.content); }} />}</>}>
           {engine.editingId === message.id
-            ? <><TextArea autoFocus rows={2} value={engine.editDraft} onChange={(event) => engine.setEditDraft(event.target.value)} aria-label="Edit your message" onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void engine.submitEdit(message.id); } if (event.key === "Escape") engine.setEditingId(null); }} />
+            ? <><TextArea autoFocus rows={2} value={engine.editDraft} onChange={(event) => engine.setEditDraft(event.target.value)} aria-label="Edit your message" onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !composing(event) && !touchKeyboard()) { event.preventDefault(); void engine.submitEdit(message.id); } if (event.key === "Escape") engine.setEditingId(null); }} />
               <span className="n-card-end"><Button size="small" tone="dark" disabled={!engine.editDraft.trim()} onClick={() => void engine.submitEdit(message.id)}>Send</Button><Button size="small" onClick={() => engine.setEditingId(null)}>Cancel</Button></span></>
             : <Said text={message.content} mentions={mentions} />}
         </MessageRow>);
@@ -160,7 +171,7 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
   return (
     <ChatFilesContext.Provider value={files}>
       <div className="n-panel-body n-chat">
-        <div role="status" aria-live="polite" className="n-sr" data-testid="chat-reply-announcer">{engine.replyAnnouncement}</div>
+        <div role="status" aria-live="polite" className="n-sr" data-testid="chat-reply-announcer">{announcement}</div>
         {slot ? createPortal(headItems, slot) : <div className="n-chat-head"><strong>Chat</strong>{headItems}</div>}
         {call.on && <div className="n-card" style={{ marginBottom: 12 }}><span className="n-line"><Ring state="running" /><strong>{call.error ? "The call didn't start" : call.status === "idle" ? "Calling…" : call.status === "speaking" ? `${lead.name} is talking` : call.status === "thinking" ? `${lead.name} is thinking` : "Listening"}</strong><Button size="small" tone="line" className="n-push" onClick={call.end}>End</Button></span>
           {call.error ? <span>{call.error}</span> : call.lines.map((line, index) => <span key={index} className="n-small"><strong>{line.role === "user" ? myName : lead.name}</strong> {line.text}</span>)}</div>}
@@ -178,7 +189,7 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
           {problem && <Note tone={guarded ? "warn" : "bad"}>{guarded ?? problem.text}{problem.ref && !guarded && <small data-testid="error-ref" className="n-grey" style={{ display: "block" }}>Ref: {problem.ref}</small>}{supportContact && /credit|subscri|quota|402/.test(engine.error!) && <> <a className="n-link" href={supportContact}>Contact support</a></>}</Note>}
           {engine.unattachedApprovals.map((item) => <RequestCard key={item.id} spaceId={spaceId} session={session} request={requestOf(item)} who={lead.name} onDone={(resume) => engine.approvalAnswered(item.id, resume)} />)}
         </div>
-        <div className="n-compose-wrap">
+        <div className="n-compose-wrap" onKeyDownCapture={holdEnter}>
           {engine.chatSessionId && <ContextStrip spaceId={spaceId} session={session} sessionId={engine.chatSessionId} model={engine.model.selected} turn={engine.messages.length} />}
           {!shared && !engine.temporary && <Remembered spaceId={spaceId} session={session} running={engine.isLoading} />}
           {engine.queued.length > 0 && <span className="n-status">{engine.queued.length === 1 ? "1 message goes" : `${engine.queued.length} messages go`} out when {lead.name} is done.<button type="button" className="n-link" onClick={() => engine.setQueued([])}>Clear</button></span>}
@@ -191,6 +202,26 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
       </div>
     </ChatFilesContext.Provider>
   );
+}
+
+/** Says "Reply ready." when a reply completes: not for one that was stopped, failed or cut off. */
+function useReplyAnnouncement(engine: ChatEngine, lastReply: string | undefined): string {
+  const [announcement, setAnnouncement] = React.useState("");
+  const turn = React.useRef<{ before: string | undefined; stopped: boolean } | null>(null);
+  const seen = React.useRef(lastReply);
+  React.useEffect(() => {
+    if (engine.isLoading) {
+      // Cleared at the start of a turn, so the same words are read again at its end.
+      if (!turn.current) { turn.current = { before: seen.current, stopped: false }; setAnnouncement(""); }
+      if (engine.stopping) turn.current.stopped = true;
+      return;
+    }
+    const run = turn.current;
+    turn.current = null;
+    seen.current = lastReply;
+    if (run && !run.stopped && !engine.error && !engine.interrupted && lastReply !== run.before) setAnnouncement("Reply ready.");
+  }, [engine.isLoading, engine.stopping, engine.error, engine.interrupted, lastReply]);
+  return announcement;
 }
 
 /** Shown only once a long chat fills up. At 85% it is shortened by itself, once per reply. */

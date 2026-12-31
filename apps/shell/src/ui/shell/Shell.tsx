@@ -20,6 +20,7 @@ import { Sidebar } from "./Sidebar";
 
 export function Shell() {
   useThemeMode();
+  useVisibleHeight();
   const product = useProduct();
   const { isHydrated } = useProductAuth();
   const session = useSessionCredentials();
@@ -29,6 +30,27 @@ export function Shell() {
         ? <div className="n-page"><div className="n-page-card"><LogoTile size={40} /><h1>Your Spaces didn&apos;t load</h1><p className="n-lead">{gate.detail}</p>{gate.reference && <small className="n-grey">Ref: {gate.reference}</small>}<Button tone="dark" size="big" onClick={gate.retry}>Try again</Button></div></div>
         : <div className="n-page" role="status" aria-label="Loading"><span style={{ animation: "n-pulse 1.4s ease-in-out infinite" }}><LogoTile size={52} /></span></div>}</ShellDataProvider>
     </PresentationProfileProvider></ActiveSpaceProvider></FeedbackProvider>);
+}
+
+/** D22.W6: iOS lays the keyboard over the page, so while one is open the app is sized to what is still visible. */
+function useVisibleHeight() {
+  React.useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const root = document.documentElement;
+    const fit = () => {
+      // Zooming in also shrinks the visual viewport; only a keyboard shrinks it at normal scale.
+      if (viewport.scale > 1.01) return;
+      const open = window.innerHeight - viewport.height > 120;
+      root.classList.toggle("n-keyboard", open);
+      if (open) { root.style.setProperty("--n-vvh", `${viewport.height}px`); root.style.setProperty("--n-vvt", `${viewport.offsetTop}px`); }
+      else { root.style.removeProperty("--n-vvh"); root.style.removeProperty("--n-vvt"); }
+    };
+    viewport.addEventListener("resize", fit);
+    viewport.addEventListener("scroll", fit);
+    fit();
+    return () => { viewport.removeEventListener("resize", fit); viewport.removeEventListener("scroll", fit); root.classList.remove("n-keyboard"); root.style.removeProperty("--n-vvh"); root.style.removeProperty("--n-vvt"); };
+  }, []);
 }
 
 function App() {
