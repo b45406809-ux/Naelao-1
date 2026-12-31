@@ -195,6 +195,8 @@ export class LocalTunnelDO extends DurableObject<LocalTunnelEnv> {
       }
       if (url.pathname === "/exec" && request.method === "POST") {
         const machine = await this.authority(identity, { action: "lookup", actorId: body.invocation.actorId }), op = body.op ?? "", params = body.params ?? {};
+        // Never the cached decision: this is the only live permission lookup for a command sent to a machine id.
+        if (machine.status !== "active") throw new Error("tunnel_named_machine_unavailable");
         const grant = this.allowed(machine, body.invocation, op, params);
         if (!grant) throw new Error("tunnel_machine_grant_denied");
         // The computer receives the roots in the matching, current host grant. It intersects them with its own local

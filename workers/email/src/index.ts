@@ -371,9 +371,10 @@ app.get("/v1/inboxes/:id/messages", requireScope("messages:read"), async c => {
   const inboxId = c.req.param("id") as string, tenantId = c.get("auth").tenantId;
   if (!(await ownedInbox(c, inboxId))) return c.json(notFound, 404);
   const cur = page.cursor;
+  const q = (c.req.query("q") ?? "").slice(0, 200).toLowerCase();
   const rows = await c.env.PLATFORM_DB.prepare(
-    `SELECT ${MSG_COLS} FROM nemail_messages WHERE nemail_tenant_id=? AND inbox_id=? ${cur ? "AND (received_at < ? OR (received_at = ? AND id < ?))" : ""} ORDER BY received_at DESC, id DESC LIMIT ?`
-  ).bind(...[tenantId, inboxId, ...(cur ? [cur[0], cur[0], cur[1]] : []), page.limit + 1]).all<MsgRow>();
+    `SELECT ${MSG_COLS} FROM nemail_messages WHERE nemail_tenant_id=? AND inbox_id=? ${q ? "AND (instr(lower(subject), ?) > 0 OR instr(lower(from_address), ?) > 0)" : ""} ${cur ? "AND (received_at < ? OR (received_at = ? AND id < ?))" : ""} ORDER BY received_at DESC, id DESC LIMIT ?`
+  ).bind(...[tenantId, inboxId, ...(q ? [q, q] : []), ...(cur ? [cur[0], cur[0], cur[1]] : []), page.limit + 1]).all<MsgRow>();
   const more = rows.results.length > page.limit;
   const items = rows.results.slice(0, page.limit);
   const last = items[items.length - 1];

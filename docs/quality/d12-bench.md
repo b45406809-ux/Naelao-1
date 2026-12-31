@@ -54,3 +54,19 @@ owner's inbox.
 0%, switch account 6%, check cancellation fee 11%, create and delete account 21%, track refund 28% — mostly cases the
 prompt sends to a person. Limits: a generic company policy, one turn, one judge model. The owner's 10% spot check
 (50 rows) is still to do.
+
+## B8 follow-up (2026-12-31, no model calls, $0)
+
+**No rerun; B8 stays 58.4%.** The session had no OpenRouter key and its network refused `openrouter.ai` and
+`huggingface.co` (the ticket set). The 2026-12-29 rows (`b8.json`) are not in the repo or this container, so the 50-row
+spot check could not be written either. To finish: in a session with both hosts and a key, run the harness; it now
+writes `b8-spot-check.md` (a seeded random 10%; before, every 10th row in completion order) to copy to
+`docs/quality/d12-b8-spot-check.md`.
+
+From reading the harness, not from the rows:
+
+- It tests a model with its own prompt and the sample policy, not the product's customer answering code, so a score
+  change there says nothing about the product.
+- Escalations count as unresolved, including complaints, which the policy says must go to a person (0% by design).
+- To check against the rows before changing anything: the policy reads "switch account" as signing in with another
+  email, which may not be what those tickets ask (6% resolved). Rewriting the policy to fit would be tuning to the set.

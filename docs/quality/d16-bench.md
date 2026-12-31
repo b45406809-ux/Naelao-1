@@ -73,10 +73,17 @@ The cloudflared/ngrok comparison was not run.
 
 ## B19
 
-The benchmark (10 tasks, 5 tries each) is not run. **It can be run now:** this Linux container works as the connected
-computer. 2026-12-30 on staging (`b5093f8d1`), `scripts/staging-screen-check.mjs`, one task (click CONFIRM, then
-look again): passed, button clicked, 3 approvals, 165 s. One try only, not a success rate.
+**No baseline yet: the benchmark (10 tasks, 5 tries each) is written and not run.** 2026-12-31: the cloud session that
+wrote it could not reach the staging hub (its network settings refuse `naelao-router-staging.crzzphillip.workers.dev`),
+so no try reached the bot and nothing was spent. Run it from a session or machine that can reach staging.
 
-Three faults found on the way, fixed: the safety check withheld the screen (our own note in the result and the
-picture's base64 read as an attack); a second look was served the first picture; the browser helper offered itself
-for the screen.
+Harness: `scripts/staging-b19-bench.mjs` (build and run lines are at the top of the file; it needs `xdotool`, `Xvfb` and
+ImageMagick `import`). Tasks: click one of two buttons, type into one of two boxes, drop-down, checkboxes, scroll then
+click, three-step form, read an amount, one table row, switch tab then save, add two numbers. Each is judged from the
+page; the reading task is judged from the reply against a random amount. Local check without the bot: all ten pages
+fail untouched and pass after the right actions.
+
+The only live result so far is one try of one task: 2026-12-30 on staging (`b5093f8d1`),
+`scripts/staging-screen-check.mjs` (click CONFIRM, then look again) passed, button clicked, 3 approvals, 165 s. Three
+faults found on the way, fixed: the safety check withheld the screen (our own note in the result and the picture's
+base64 read as an attack); a second look was served the first picture; the browser helper offered itself for the screen.

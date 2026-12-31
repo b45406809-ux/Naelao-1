@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0370_environment_jobs",
+  "requiredSchemaVersion": "0371_assistant_email_send_ledger",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1483,6 +1483,10 @@
     {
       "filename": "0370_environment_jobs.sql",
       "sha256": "1c65d131fd0a08535e8a36aa8c086187eb6282f43f07481b66c91500eca6426f"
+    },
+    {
+      "filename": "0371_assistant_email_send_ledger.sql",
+      "sha256": "da8f7f789a859ffa626531876c997703c581fab5aeccc1119518bd4753557f20"
     }
   ]
 }

@@ -15,6 +15,7 @@ export function fixture() {
       "utf8"
     ),
   ]);
+  db.db.exec(readFileSync(new URL("../../infra/migrations/0371_assistant_email_send_ledger.sql", import.meta.url), "utf8"));
   db.db.exec(
     readFileSync(
       new URL(
