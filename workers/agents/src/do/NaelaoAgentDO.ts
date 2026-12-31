@@ -1507,6 +1507,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // D19.8.3: what failed, and whether the reason is the model's own words, so the read can classify by code.
     try { this.ctx.storage.sql.exec(`ALTER TABLE interrupted_runs ADD COLUMN error_code TEXT`); } catch { /* exists */ }
     try { this.ctx.storage.sql.exec(`ALTER TABLE interrupted_runs ADD COLUMN failure_origin TEXT`); } catch { /* exists */ }
+    // P30.11: once a paused or interrupted run is finished nothing reads its content again, so it is emptied.
+    // Triggers, so that no way of finishing can miss it, and only rows that finish from now on are touched.
+    this.ctx.storage.sql.exec(`CREATE TRIGGER IF NOT EXISTS suspended_runs_forget AFTER UPDATE OF status ON suspended_runs
+      WHEN new.status IN ('resumed','rejected','stale','budget_exhausted') BEGIN
+      UPDATE suspended_runs SET goal='', action_input_json=NULL, steps_json='[]', delegation_json=NULL, context_json=NULL,
+        app_tools_json=NULL, group_authority_json=NULL, channel_json=NULL WHERE approval_id=new.approval_id; END`);
+    this.ctx.storage.sql.exec(`CREATE TRIGGER IF NOT EXISTS interrupted_runs_forget AFTER UPDATE OF status ON interrupted_runs
+      WHEN new.status IN ('continued','superseded','dismissed') BEGIN
+      UPDATE interrupted_runs SET goal='', reason='', steps_json='[]' WHERE run_id=new.run_id; END`);
 
     // Background fibers
     this.ctx.storage.sql.exec(`
@@ -3270,6 +3279,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             const pollResp = await traced(stub).fetch(new Request(`http://hitl/requests/${approval_id}`));
             const row = await readBoundedResponseJson<{ status: string; reject_reason?: string | null }>(pollResp, 2 * 1024 * 1024);
             if (row.status !== "pending") {
+              this.approvalUsed(spaceId, approval_id);
               return {
                 approvalId: approval_id,
                 approved: row.status === "approved",
@@ -3282,6 +3292,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           const last = await traced(stub).fetch(new Request(`http://hitl/requests/${approval_id}`)).catch(() => null);
           const lastRow = last?.ok ? await readBoundedResponseJson<{ status: string; reject_reason?: string | null }>(last, 2 * 1024 * 1024).catch(() => null) : null;
           if (lastRow && lastRow.status !== "pending") {
+            this.approvalUsed(spaceId, approval_id);
             return { approvalId: approval_id, approved: lastRow.status === "approved", ...(lastRow.reject_reason ? { reason: lastRow.reject_reason } : {}) };
           }
           return {
@@ -3342,6 +3353,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             const pollResp = await traced(stub).fetch(new Request(`http://hitl/requests/${approval_id}`));
             const row = await readBoundedResponseJson<{ status: string; answer?: string | null; reject_reason?: string | null }>(pollResp, 2 * 1024 * 1024);
             if (row.status !== "pending") {
+              this.approvalUsed(spaceId, approval_id);
               return {
                 questionId: approval_id,
                 ...(row.status === "answered" && row.answer ? { answer: row.answer } : {}),
@@ -11899,6 +11911,21 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
   }
 
+  /** P30.12: the run has taken this decision, so the approval store filters what it keeps. Best-effort. */
+  private approvalUsed(spaceId: string, approvalId: string): void {
+    const hitl = this.env.HITL_APPROVAL_DO;
+    if (!hitl) return;
+    const work = (async () => {
+      const response = await traced(hitl.get(hitl.idFromName(`hitl:${spaceId}`))).fetch(new Request(
+        `http://hitl/requests/${encodeURIComponent(approvalId)}/used`, { method: "POST" }));
+      await response.arrayBuffer();
+    })().catch((error: unknown) => {
+      console.error(JSON.stringify({ event: "approval_used_failed", approvalId, error: error instanceof Error ? error.name : "unknown" }));
+    });
+    if (typeof this.ctx.waitUntil === "function") this.ctx.waitUntil(work);
+    else void work;
+  }
+
   /** D07: end a held approval as expired (never answered) when its paused work cannot resume. Best-effort. */
   private expireApprovalForResume(spaceId: string, approvalId: string, reasonCode: string): void {
     const hitl = this.env.HITL_APPROVAL_DO;
@@ -12299,7 +12326,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // Unknown resolution: leave the checkpoint claimable again rather than guessing. Guessing
         // "approved" would execute a gated action nobody confirmed; guessing "rejected" would
         // silently discard approved work.
-        this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status = 'suspended' WHERE approval_id = ?`, approvalId);
+        this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status = 'suspended' WHERE approval_id = ? AND status='resuming'`, approvalId);
         return Response.json({ resumed: false, reason: "could not read approval state" }, { status: 503 });
       }
     }
@@ -12317,7 +12344,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (savedContext?.trigger === "connector_poll") {
         if (typeof savedContext.connector_id !== "string" || typeof savedContext.connector_name !== "string"
           || typeof savedContext.authorization_revision !== "string" || !this.env.PLATFORM_DB) {
-          this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=?`, approvalId);
+          this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=? AND status='resuming'`, approvalId);
           return Response.json({ resumed: false, reason: "connector poll authority is unavailable" }, { status: 503 });
         }
         let current = false;
@@ -12325,7 +12352,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           spaceId: row["space_id"] ?? "", connectorId: savedContext.connector_id, connectorName: savedContext.connector_name,
           authorizationRevision: savedContext.authorization_revision }); }
         catch {
-          this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=?`, approvalId);
+          this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=? AND status='resuming'`, approvalId);
           return Response.json({ resumed: false, reason: "connector poll authority is unavailable" }, { status: 503 });
         }
         if (!current) {
@@ -12350,7 +12377,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }
     } catch (error) {
       if (error instanceof Error && error.message === "heartbeat_session_unavailable") {
-        this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=?`, approvalId);
+        this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=? AND status='resuming'`, approvalId);
         return Response.json({ resumed: false, reason: "could not read scheduled session authority" }, { status: 503 });
       }
       if (serviceResumeContext || row["context_json"]
@@ -12443,7 +12470,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         requestedBy: row["user_id"] ?? undefined,
       });
       if (!allowance.ok) {
-        this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=?`, approvalId);
+        this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=? AND status='resuming'`, approvalId);
         return Response.json({ resumed: false, reason: allowance.errorCode }, { status: allowance.refused ? 402 : 503 });
       }
       resumeAllowance = { runId: resumedRunId, tenantId: row["tenant_id"] ?? "", reservationId: allowance.reservationId, settled: false };
@@ -12513,6 +12540,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return Response.json({ resumed: false, reason: "resume already running", run_id: resumeBody.runId }, { status: 202 });
     }
     this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status = 'resumed' WHERE approval_id = ? AND status='resuming'`, approvalId);
+    this.approvalUsed(row["space_id"] ?? "", approvalId);
     if (channel) await this.sendResumedAnswer(channel, approvalId, row, result);
     if (resumeDelegation) {
       const loopResult = result as Record<string, unknown>;
