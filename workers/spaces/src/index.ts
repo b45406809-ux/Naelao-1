@@ -5941,7 +5941,7 @@ async function visibleAutomationProjectIds(c: any, spaceId: string): Promise<str
   const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
   if (!tenantId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
   const params = new URLSearchParams({ space_id: spaceId });
-  if (identity.userId) params.set("viewer_id", identity.userId);
+  if (identity.userId) { params.set("viewer_id", identity.userId); params.set("openable", "1"); }
   else params.set("space_manager", "1");
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const response = await forwardToSpaceDO(stub, `/projects?${params.toString()}`, "GET");
@@ -7875,6 +7875,14 @@ app.on(["GET", "POST"], "/spaces/:spaceId/space-bot", async (c) => {
     }
   }
   const res = await forwardToSpaceDO(stub, "/projects/space-bot", "POST", JSON.stringify({ space_id: spaceId, tenant_id: tenantId }));
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+
+// The router asks this before passing on a request that names a bot: is it closed to this person?
+app.get("/internal/spaces/:spaceId/projects/:projectId/closed", async (c) => {
+  if (c.req.header("x-naelao-platform-secret") !== c.env.PLATFORM_SECRET) return c.json({ error_code: "forbidden" }, 403);
+  const stub = await spaceDoStub(c.env, c.req.param("spaceId"), c.req.header("x-naelao-tenant-id") ?? "");
+  const res = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(c.req.param("projectId"))}/closed?user_id=${encodeURIComponent(c.req.query("user_id") ?? "")}`, "GET");
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 

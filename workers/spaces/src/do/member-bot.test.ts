@@ -8,7 +8,7 @@ describe("a member's own bot", () => {
     const space = new SpaceDO({ storage, waitUntil: () => undefined } as never, { PLATFORM_SECRET: "member-bot-test" } as never);
     await space.fetch(new Request("http://space/"));
     storage.sql.exec("INSERT INTO spaces(id,name,space_type,depth) VALUES('s','S','business',0)");
-    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s','ana','owner'),('s','ben','member'),('s','bea','member')");
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s','ana','owner'),('s','ben','member'),('s','bea','member'),('s','cy','admin')");
     const post = async (path: string, body: unknown) => (await space.fetch(new Request(`http://space${path}`, { method: "POST", body: JSON.stringify(body) }))).json() as Promise<{ id: string; created?: boolean }>;
     const lead = await post("/projects/space-bot", { space_id: "s" });
     const ben = await post("/projects/member-bot", { space_id: "s", user_id: "ben", label: "Sam" });
@@ -24,5 +24,29 @@ describe("a member's own bot", () => {
     storage.sql.exec("INSERT INTO bot_legacy_share_retirements(space_id,retired_by,retired_at) VALUES('s','ana','now')");
     const listed = async (user: string) => ((await (await space.fetch(new Request(`http://space/projects?space_id=s&viewer_id=${user}`))).json()) as { data: Array<{ name: string }> }).data.map((bot) => bot.name);
     expect(await listed("ben")).toEqual(["Sam's assistant"]);
+  });
+
+  it("is closed to a Space admin, who can still see that it exists", async () => {
+    const storage = createDOStorage();
+    const space = new SpaceDO({ storage, waitUntil: () => undefined } as never, { PLATFORM_SECRET: "member-bot-test" } as never);
+    await space.fetch(new Request("http://space/"));
+    storage.sql.exec("INSERT INTO spaces(id,name,space_type,depth) VALUES('s','S','business',0)");
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s','ana','owner'),('s','ben','member'),('s','cy','admin')");
+    storage.sql.exec("INSERT INTO bot_legacy_share_retirements(space_id,retired_by,retired_at) VALUES('s','ana','now')");
+    const send = (path: string, body?: unknown) => space.fetch(new Request(`http://space${path}`, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }));
+    const bot = ((await (await send("/projects/member-bot", { space_id: "s", user_id: "ben", label: "Ben" })).json()) as { id: string }).id;
+    await send(`/projects/${bot}/memory/facts?user_id=ben`, { entity: "Ben", relation: "likes", attribute: "tea" });
+
+    const seen = await (await send(`/projects/${bot}?viewer_id=cy&space_manager=1`)).json() as Record<string, unknown>;
+    expect(seen["name"]).toBe("Ben's assistant");
+    expect(seen["description"]).toBeUndefined();
+    expect(seen["channel_config"]).toBeUndefined();
+    for (const [user, open] of [["cy", false], ["ana", false], ["ben", true]] as const) {
+      expect(await (await send(`/projects/${bot}/closed?user_id=${user}`)).json(), user).toEqual({ closed: !open });
+      expect((await send(`/projects/${bot}/automation-access?space_id=s&user_id=${user}&space_manager=1`)).status, user).toBe(open ? 200 : 403);
+      expect((await send(`/threads?space_id=s&project_id=${bot}&viewer_id=${user}&space_manager=1`)).status, user).toBe(open ? 200 : 404);
+      const listed = await (await send(`/projects?space_id=s&viewer_id=${user}&openable=1`)).json() as { data: unknown[] };
+      expect(listed.data.length, user).toBe(open ? 1 : 0);
+    }
   });
 });
