@@ -4593,7 +4593,7 @@ markup of 2026-11-30, and the earlier 2026-12-31 rule that monthly credits are t
 shape; numbers marked *draft* are a first proposal and may change. **Not built.** Staging still runs the monthly credit
 limit (`CREDIT_LIMITS_ENABLED`) until this is built.
 
-| Plan | US$ a month | Usage per 5 hours (*draft*) | Usage per week (*draft*) | Bots working at once (*draft*) | Active schedules (*draft*) | People in a Space (*draft*) | Connected accounts per app (P28.11) | Run records / audit log (P30.10) |
+| Plan | US$ a month | Usage per 5 hours (*draft*) | Usage per week (*draft*) | Runs working at once (*draft*) | Active schedules (*draft*) | People in a Space (*draft*) | Connected accounts per app (P28.11) | Run records / audit log (P30.10) |
 |---|---|---|---|---|---|---|---|---|
 | Free | 0 | 15 | 60 | 1 | 2 | 1 | 1 | 30 / 90 days |
 | Growth | 29 | 75 | 300 | 3 | 20 | 5 | 3 | 90 days / 1 year |
@@ -4606,12 +4606,14 @@ Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 
 - **D10.M11.2 Plan limits and included usage** — the plan decides what an account can do; credits never raise a
   limit in the table. Included usage refills by itself. The screen shows the share used and when it refills
   ("60% used, refills in 2 hours"), not credits. A model or decision call is admitted only while charged use plus
-  open holds plus the request fits both windows. A window starts with the first use after the last one ended and
-  lasts 5 hours or 7 days (*draft*). There are no visible per-minute, daily or monthly usage limits; a per-minute
-  limit stays hidden against abuse. These windows replace the token windows and the monthly credit limit.
-  *Sizing* (*draft*): the week is a fifth of the old monthly credits (300 / 1,500 / 6,000), because a 31-day month
-  can touch five weekly windows, so a month of included use never costs more than before; a 5-hour window is a
-  quarter of a week. A typical month therefore gives about 89% of the old credits.
+  open holds plus the request fits both windows. A 5-hour window starts with the first use after the last one ended.
+  Weeks are anchored to the billing date (for Free, the day of the month the account was made): a new week starts on
+  days 1, 8, 15, 22 and 29 of each billing period, and the last one ends with the period (*draft*). A change of plan
+  keeps the dates and what has been used. There are no visible per-minute, daily or monthly usage limits; a
+  per-minute limit stays hidden against abuse. These windows replace the token windows and the monthly credit limit.
+  *Sizing* (*draft*): a week is a fifth of the old monthly credits (300 / 1,500 / 6,000). A billing period holds at
+  most five weeks, so its included use never costs more than before. There is no hidden monthly cap. A 5-hour window
+  is a quarter of a week.
 - **D10.M11.3 Credits are extra usage only** — off until the owner turns them on, with a monthly spending limit the
   owner chooses (no default amount). When a window is used up the person either waits for the refill or goes on with
   credits; included usage is always spent first. Packs: 1,000 for $12, 5,000 for $55, 20,000 for $200, valid 12
@@ -4624,15 +4626,22 @@ Usage is counted in credits (1 credit = US$0.01 of AI use at provider cost plus 
   kept for scheduled runs, so chats stop at 80%. Scheduled runs may use the whole window. The person is warned at 80%
   of what is open to them, before anything stops.
 - **D10.M11.7 What the code has today** — usage: the monthly credit limit (staging) and the older token windows.
-  Bots at once: `getExecutionLimits` already allows 1 / 3 / 10 concurrent execution jobs, and a separate cap of 3
-  sub-agent trees per Space; no limit counts Bots. Schedules: no plan limit, only 10 a Bot and 10 a shared Project.
-  People: `seats` 1 / 5 / 25 is defined in `entitlements` and nothing was found enforcing it; the same is true of
-  `spaces` 3 / 25 / 100. Knowledge documents and webhooks are enforced and stay as they are. Accounts per app and run
-  records by plan are not built (P28.11, P30.10). Enterprise is not changed here.
+  Knowledge documents and webhooks are limited by plan and stay as they are. Enterprise is not changed here.
+- **D10.M11.8 Build work** (gaps found in the code, 2026-12-31):
+  1. Usage windows as in M11.2, the screen showing share used and refill time, and M11.6.
+  2. Credits off by default with a monthly spending limit, drawn only after a window is used up (`credit-topups.ts`).
+  3. People in a Space: `entitlements` defines `seats` 1 / 5 / 25 and nothing was found enforcing it. Enforce the
+     table's numbers.
+  4. Spaces: `spaces` 3 / 25 / 100 is reported by billing and nothing was found enforcing it. Enforce it.
+  5. Active schedules: no plan limit, only 10 a Bot and 10 a shared Project. Add the table's limit.
+  6. Bots working at once: this really limits **runs** at once. `getExecutionLimits` allows 1 / 3 / 10 concurrent
+     execution jobs and there is a separate cap of 3 sub-agent trees per Space; nothing counts Bots or all of an
+     account's runs. Add one account-wide limit on runs at once with the table's numbers.
+  7. Accounts per app (P28.11) and run records by plan (P30.10), both only in the spec.
 - *Accept* (when built): a used-up 5-hour or weekly window stops a chat with credits off and names the refill time;
   with credits on it continues and stops at the spending limit; buying credits changes no limit in the table; a
-  schedule still runs when chats are stopped at 80%; a 31-day month of included use never exceeds 300 / 1,500 / 6,000
-  credits for one account.
+  schedule still runs when chats are stopped at 80%; a 31-day billing period of included use never exceeds 300 / 1,500 /
+  6,000 credits for one account, whatever day it starts.
 - **D10.M11.4 Template sales** — bought separately from the subscription: free, a one-time license ($49 to $499,
   built) or a monthly add-on (not built). Naelao keeps 10%; the seller's payment fees come out of the seller's
   share. Seller payouts are not built.
