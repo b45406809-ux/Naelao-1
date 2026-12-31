@@ -13,6 +13,15 @@ describe("11.G12 activity log wording", () => {
     expect(auditSentence(event("approval_requested"), name)).toBe("A bot asked for approval");
   });
 
+  it("words template payments and approval use", () => {
+    expect(auditSentence(event("billing_template_purchased"), name)).toBe("A paid template was bought");
+    expect(auditSentence(event("billing_template_charged_twice"), name)).toBe("A template was charged twice");
+    expect(auditSentence(event("billing_template_refunded"), name)).toBe("A refund was reported for a template");
+    expect(auditSentence(event("billing_template_payment"), name)).toBe("Payment received for a template subscription");
+    expect(auditSentence(event("billing_template_payment_refunded"), name)).toBe("A refund was reported for a template subscription");
+    expect(auditSentence(event("approval_used"), name)).toBe("A bot used an approval");
+  });
+
   it("falls back to the event type for events it does not know", () => {
     expect(auditSentence(event("space_something_new"), name)).toBe("Something new");
   });

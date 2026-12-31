@@ -89,6 +89,24 @@ const ORG_BILLING = { category: "billing" as const, sql: `SELECT id, ${isoText("
 
 interface SourceRow { id: string; at: string | null; event_type: string; actor_id: string | null; data: string }
 
+// The approval routes log every step as `approval`, with the step in `action` and the person in `actor_id`.
+const APPROVAL_STEPS: Record<string, string> = { approve: "approval_approved", reject: "approval_rejected",
+  answer: "approval_answered", request: "approval_requested", consume: "approval_used" };
+/** `request` and `consume` are a bot's own steps, so no person is named for them. */
+const BOT_STEPS = new Set(["approval_requested", "approval_used"]);
+
+async function nameApprovalSteps(db: D1Database, tenantId: string, events: SpaceAuditEvent[]): Promise<SpaceAuditEvent[]> {
+  const ids = events.filter((event) => event.event_type === "approval").map((event) => event.id);
+  if (!ids.length) return events;
+  const { results } = await db.prepare("SELECT id, action FROM audit_log WHERE tenant_id = ? AND id IN (SELECT value FROM json_each(?))")
+    .bind(tenantId, JSON.stringify(ids)).all<{ id: string; action: string }>();
+  const steps = new Map((results ?? []).map((row) => [row.id, APPROVAL_STEPS[row.action]]));
+  return events.map((event) => {
+    const step = steps.get(event.id);
+    return step ? { ...event, event_type: step, actor_id: BOT_STEPS.has(step) ? null : event.actor_id } : event;
+  });
+}
+
 const newestFirst = (a: SpaceAuditEvent, b: SpaceAuditEvent) =>
   a.at === b.at ? (a.id < b.id ? 1 : a.id > b.id ? -1 : 0) : a.at < b.at ? 1 : -1;
 const before = (event: SpaceAuditEvent, cursor: Cursor) =>
@@ -164,7 +182,8 @@ export function registerSpaceAuditRoutes<T extends SpaceAuditEnv>(app: Hono<{ Bi
           return category && categories.includes(category)
             ? [{ id: row.id, category, event_type: row.event_type, actor_id: row.actor_id, at: row.created_at, detail: detailOf(row.event_data) }]
             : [];
-        }));
+        }))
+        .then((events) => nameApprovalSteps(db, tenantId, events));
       const sources = c.req.header("x-naelao-role") === "product_end_user" ? SOURCES : [...SOURCES, ORG_BILLING];
       const otherRows = sources.filter((source) => categories.includes(source.category)).map(async (source) => {
         const where = cursor ? "WHERE at < ? OR (at = ? AND id < ?)" : "";
