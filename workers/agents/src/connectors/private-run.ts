@@ -30,11 +30,24 @@ export async function isPrivateChatOf(env: PrivateRunEnv, input: { tenantId: str
   }
 }
 
-/** The person who made a schedule, from its service identity (`scheduled_job:<id>`). */
+/** The person a schedule runs for: whoever made it, while its current instruction is still theirs (written or
+ *  confirmed by them). Once someone else rewrites it, it runs for nobody, or they could read the maker's accounts. */
 export async function scheduleCreator(env: PrivateRunEnv, input: { tenantId: string; spaceId: string; serviceIdentityId: unknown }): Promise<string> {
   const id = typeof input.serviceIdentityId === "string" ? /^scheduled_job:([A-Za-z0-9_-]{1,128})$/.exec(input.serviceIdentityId)?.[1] : undefined;
   if (!id || !env.PLATFORM_DB) return "";
-  const row = await env.PLATFORM_DB.prepare("SELECT created_by_user_id FROM scheduled_jobs WHERE id = ? AND tenant_id = ? AND space_id = ?")
-    .bind(id, input.tenantId, input.spaceId).first<{ created_by_user_id: string | null }>().catch(() => null);
-  return row?.created_by_user_id ?? "";
+  try {
+    const job = await env.PLATFORM_DB.prepare("SELECT created_by_user_id, active_revision_id FROM scheduled_jobs WHERE id = ? AND tenant_id = ? AND space_id = ?")
+      .bind(id, input.tenantId, input.spaceId).first<{ created_by_user_id: string | null; active_revision_id: string | null }>();
+    const creator = job?.created_by_user_id;
+    if (!creator) return "";
+    if (!job.active_revision_id) return creator;
+    // The first revision that carried the instruction now in force.
+    const wrote = await env.PLATFORM_DB.prepare(`SELECT r.author_user_id, r.decided_by FROM scheduled_job_revisions r
+        JOIN scheduled_job_revisions current ON current.id = ? AND current.job_id = r.job_id AND r.instruction_text IS current.instruction_text
+        WHERE r.job_id = ? AND r.state IN ('active','superseded') ORDER BY r.revision_no LIMIT 1`)
+      .bind(job.active_revision_id, id).first<{ author_user_id: string | null; decided_by: string | null }>();
+    return wrote && (wrote.author_user_id === creator || wrote.decided_by === creator) ? creator : "";
+  } catch {
+    return "";
+  }
 }

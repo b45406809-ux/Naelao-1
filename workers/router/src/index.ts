@@ -21,6 +21,8 @@ export interface Env {
   ENVIRONMENT: string;
   JWT_SECRET: string;
   PLATFORM_SECRET: string;
+  /** Spaces (comma separated) where members have bots of their own; see the gate on requests naming a bot. */
+  MEMBER_BOT_SPACES?: string;
   CORS_ALLOWLIST?: string;
   /** Apex domain product subdomains hang off, e.g. "naelao.com" → {slug}.naelao.com. Used only
    *  by the dynamic CORS origin resolver (isDynamicOriginAllowed); defaults to "naelao.com". */
@@ -1588,6 +1590,27 @@ api.use("*", async (c, next) => {
   const access = await businessSpaceAccess(c.env, spaceId, claims.sub, claims.tid);
   if (access === "unavailable") return c.json({ error_code: "space_membership_unavailable" }, 503);
   if (access === "denied") return c.json({ error_code: "forbidden", message: "Not a member of this Space" }, 403);
+  return next();
+});
+
+// A bot made for a member is theirs alone. Admins may still see it exists, limit, pause or remove it; anything
+// else that names it is answered as if there were no such bot.
+api.use("*", async (c, next) => {
+  const claims = c.get("claims") as NaelaoJwtClaims | undefined;
+  if (claims?.role !== "product_end_user") return next();
+  const path = c.req.path.replace(/^\/v1(?=\/|$)/, "");
+  const [, spaceId, named, rest = ""] = /^\/spaces\/([^/]+)(?:\/(?:projects|bots)\/([^/]+)(\/.*)?)?/.exec(path) ?? [];
+  if (!spaceId || !(c.env.MEMBER_BOT_SPACES ?? "").split(",").includes(spaceId)) return next();
+  const oversight = (rest === "" && ["GET", "PATCH", "DELETE"].includes(c.req.method)) || rest === "/bot-pause";
+  const bots = [...(named && !oversight ? [decodeURIComponent(named)] : []), c.req.query("project_id"), c.req.query("bot_id")];
+  for (const bot of new Set(bots.filter((id): id is string => Boolean(id)))) {
+    const answer = await traced(c.env.SPACES_WORKER).fetch(new Request(
+      `http://spaces/internal/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(bot)}/closed?user_id=${encodeURIComponent(claims.sub)}`,
+      { headers: { "x-naelao-platform-secret": c.env.PLATFORM_SECRET, "x-naelao-tenant-id": claims.tid } })).catch(() => null);
+    const body = answer?.ok ? await answer.json<{ closed?: boolean }>().catch(() => null) : null;
+    if (!body) return c.json({ error_code: "bot_access_unavailable" }, 503);
+    if (body.closed) return c.json({ error_code: "not_found", message: "Bot not found" }, 404);
+  }
   return next();
 });
 

@@ -288,6 +288,7 @@ import { validateModelForSpacePolicy } from "../model-policy.js";
 import { recheckPlatformModelPlan } from "../shared/run-model.js";
 import type { SpaceModelPolicy } from "@naelao/agent-sdk";
 import { runSpeculativeModelRace, type RacePlan } from "../script-engine/prebuilt/model-race.js";
+import { memoryScopeForPerson } from "../memory-owner.js";
 
 const INGRESS_MEMORY_SCORE = 0.8;
 const INGRESS_MEMORY_MAX_ITEMS = 6;
@@ -2827,7 +2828,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // per-session by design; it is the raw per-thread trail, not shared knowledge.
       // The Space bot has a Project of its own, but what it remembers is the assistant's memory: the
       // memory panel reads that one place.
-      const memoryScope = memoryScopeFor(projectId, Boolean(projectId) && await this.isSpaceBotProject(spaceId, projectId!, tenantId));
+      const spaceBot = Boolean(projectId) && await this.isSpaceBotProject(spaceId, projectId!, tenantId);
+      const record = projectId && !spaceBot ? await this.fetchProjectRecord(spaceId, projectId, tenantId) : null;
+      const memoryScope = await memoryScopeForPerson(this.env.PLATFORM_DB, { spaceId, tenantId, userId, scope: memoryScopeFor(projectId, spaceBot),
+        spaceBot: spaceBot || !projectId, botOwner: record?.owner_user_id ?? record?.created_by });
       env.memoryStore = this.env.SPACES_WORKER
         ? buildHybridMemoryStore(
             localMemoryStore,
@@ -13021,7 +13025,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   /** Short-lived per-DO cache of the project roster/role record read by the run path. */
   private projectRecordCache = new Map<string, { at: number; record: { default_agent_id?: string | null; allowed_agent_ids?: string[] | null; role?: string | null } | null }>();
 
-  private async fetchProjectRecord(spaceId: string, projectId: string, tenantId: string): Promise<{ default_agent_id?: string | null; allowed_agent_ids?: string[] | null; role?: string | null } | null> {
+  private async fetchProjectRecord(spaceId: string, projectId: string, tenantId: string): Promise<{ default_agent_id?: string | null; allowed_agent_ids?: string[] | null; role?: string | null; owner_user_id?: string | null; created_by?: string | null } | null> {
     if (!this.env.SPACES_WORKER || !tenantId) return null;
     const key = `${spaceId}:${projectId}`;
     const cached = this.projectRecordCache.get(key);
@@ -13032,7 +13036,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         { headers: await this.internalHeaders(tenantId) },
       ), this.env.PLATFORM_SECRET));
       if (!response.ok) return null;
-      const record = await readBoundedResponseJson<{ default_agent_id?: string | null; allowed_agent_ids?: string[] | null; role?: string | null }>(response, 2 * 1024 * 1024);
+      const record = await readBoundedResponseJson<{ default_agent_id?: string | null; allowed_agent_ids?: string[] | null; role?: string | null; owner_user_id?: string | null; created_by?: string | null }>(response, 2 * 1024 * 1024);
       this.projectRecordCache.set(key, { at: Date.now(), record });
       return record;
     } catch {
