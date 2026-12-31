@@ -97,7 +97,7 @@ jobs:
             worker=$(basename "$worker_dir")
             out_dir=$(mktemp -d)
             echo "Building $worker from $config..."
-            if ! ./node_modules/.bin/wrangler deploy --dry-run --env=production \
+            if ! ./node_modules/.bin/wrangler deploy --dry-run --containers-rollout=none --env=production \
               --outdir "$out_dir" --config "$config" >"$out_dir/build.log" 2>&1; then
               tail -30 "$out_dir/build.log"
               echo "  ❌ $worker build failed"
