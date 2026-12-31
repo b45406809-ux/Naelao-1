@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mintInternalToken } from "@naelao/http";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite.js";
 import { readFileSync } from "node:fs";
@@ -116,6 +116,10 @@ describe("legacy scheduled-job routes are adapters over revisions (D09.8.6)", ()
   });
 
   it("maintains next_run_at: set on create, moved on a cron change, cleared on pause", async () => {
+    // Fixed mid-month: on a month's last day after 09:00 the daily and monthly crons share a next run.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-06-10T12:00:00Z"));
+    onTestFinished(() => void vi.useRealTimers());
     const h = harness();
     const id = await createLegacyJob(h);
     const created = job(h, id).next_run_at as number;
