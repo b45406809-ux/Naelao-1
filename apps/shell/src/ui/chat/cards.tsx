@@ -246,5 +246,5 @@ export function LimitDialog({ code, message, support, onPlan, onClose }: { code:
 
 export function useCopy() {
   const { say } = useFeedback();
-  return React.useCallback((text: string) => { navigator.clipboard.writeText(text).then(() => say("Copied"), () => say("Couldn't copy that")); }, [say]);
+  return React.useCallback((text: string) => { navigator.clipboard.writeText(text).then(() => say(t("t.copied")), () => say(t("t.copyFailed"))); }, [say]);
 }

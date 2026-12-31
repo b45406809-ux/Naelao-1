@@ -2,6 +2,7 @@
 
 // Encrypted copies of a whole Space, merging one back in, and moving them to a new lock.
 
+import { dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { applySpaceArchiveRestore, exportSpaceArchive, getSpaceDataOps, previewSpaceArchiveRestore, resumeArchiveRewrap, startArchiveRewrap, type ArchiveRewrapJob, type SpaceArchiveRestorePreview } from "@/lib/api";
 import { clearPendingSpaceArchiveExportRequest, getOrCreateSpaceArchiveExportRequest, readPendingSpaceArchiveExportRequest } from "@/lib/archive-export-request";
@@ -10,7 +11,7 @@ import { count, shortDate } from "../work/format";
 import { total } from "./data-logic";
 import { Problem, useAct, type Scope } from "./parts";
 
-const size = (bytes: number) => bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1000)).toLocaleString()} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
+const size = (bytes: number) => bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1000)).toLocaleString(dateLocale())} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
 
 export function SafeCopies({ spaceId, session }: Scope) {
   const { confirm } = useFeedback();
@@ -66,9 +67,9 @@ export function SafeCopies({ spaceId, session }: Scope) {
       {review ? <Dialog title="Put this copy back?" onClose={() => setReview(null)}><div className="n-stack">
         <p>It adds what is missing and never replaces what is here now.</p>
         <Rows>
-          <Row title={`${count(total(review.row_merge.would_insert), "entry", "entries")} to add`} sub={`${total(review.row_merge.would_skip_by_constraints).toLocaleString()} are here already`} />
+          <Row title={`${count(total(review.row_merge.would_insert), "entry", "entries")} to add`} sub={`${total(review.row_merge.would_skip_by_constraints).toLocaleString(dateLocale())} are here already`} />
           <Row title={`${count(review.object_restore_required_count, "file")} to bring back`} sub={`${count(review.object_references_verified, "file")} checked`} />
-          {review.micro_app_data ? <Row title={`${count(review.micro_app_data.would_insert_rows, "app entry", "app entries")} to add`} sub={`${review.micro_app_data.would_preserve_rows.toLocaleString()} are here already`} /> : null}
+          {review.micro_app_data ? <Row title={`${count(review.micro_app_data.would_insert_rows, "app entry", "app entries")} to add`} sub={`${review.micro_app_data.would_preserve_rows.toLocaleString(dateLocale())} are here already`} /> : null}
           {review.knowledge_data ? <Row title={`${count(review.knowledge_data.documents.willRestore, "document")} to bring back`} sub={review.knowledge_data.documents.requiresReindex ? "They must be read again before bots can search them" : null} /> : null}
           {review.project_runtime_settings ? <Row title={`Settings of ${count(review.project_runtime_settings.will_restore.main_runtime_profile, "computer")} to bring back`} /> : null}
         </Rows>

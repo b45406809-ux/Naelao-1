@@ -273,7 +273,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     </Feedback.Provider>
   );
 }
-/** `say("Saved")` or `say("Schedule paused", undo)`; `confirm({...})` for the few things that need a yes. */
+/** `say(t("t.saved"))` or `say("Schedule paused", undo)`; `confirm({...})` for the few things that need a yes. */
 export function useFeedback() {
   const value = React.useContext(Feedback);
   if (!value) throw new Error("useFeedback needs FeedbackProvider");

@@ -1,5 +1,8 @@
 import { isNaelaoAddress, receiveAssistantEmail } from "./communications/inbound.js";
+import { registerSessionMemoryRoutes } from "./session-memory.js";
+import { recordApprovalDecision } from "./approval-audit.js";
 import { explicitRunModel, readBotModel } from "./bot-model.js";
+import { keyedRunId } from "./agent-run-key.js";
 import { normalizeOrigin, websiteWidgetRoutes } from "./channels/website-widget.js";
 import { recordWhatsAppStatuses, twilioStatuses, whatsAppStatuses } from "./communications/whatsapp-statuses.js";
 import { revokeTunnelRoute } from "./tunnels/revoke-route.js";
@@ -620,7 +623,7 @@ export interface AgentsEnv extends Cloudflare.Env {
   SCRIPTS_R2?: R2Bucket;
   AGENT_CACHE: KVNamespace;
   ANALYTICS: AnalyticsEngineDataset;
-  AGENT_TASK_WORKFLOW: { create(opts: { id?: string; params?: unknown }): Promise<void> };
+  AGENT_TASK_WORKFLOW: { create(opts: { id?: string; params?: unknown }): Promise<void>; get?(id: string): Promise<unknown> };
   /** Hourly "agent tick" fan-out (heartbeats, connector polls, scheduled jobs) — see
    *  enqueueAgentTicks/handleAgentTicksQueue below. */
   AGENT_TICKS: Queue<AgentTickMessage>;
@@ -2435,6 +2438,15 @@ async function resolveGroupGuestExecutionAuthority(
   }
 }
 
+function queuedRunBody(spaceId: string, taskId: string) {
+  return { task_id: taskId, run_id: taskId, id: taskId, status: "queued", status_url: `/spaces/${spaceId}/tasks/${taskId}` };
+}
+
+/** True when a Workflow instance with this id exists. `get` throws for an unknown id. */
+async function workflowStarted(env: AgentsEnv, id: string): Promise<boolean> {
+  try { return Boolean(await env.AGENT_TASK_WORKFLOW.get?.(id)); } catch { return false; }
+}
+
 // A message refused by a plan limit still gets a reply in the chat.
 app.use("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c, next) => {
   await next();
@@ -2478,7 +2490,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     } },
   ), c.env.PLATFORM_SECRET)))()) : null;
   const spaceRoleP = early(callerRole === "product_end_user" ? resolveCallerSpaceRole(c, spaceId) : Promise.resolve(undefined));
-  const rawBodyP = early(c.req.json<{ goal?: string; agent_definition_id?: string; project_id?: string; model?: string; reasoning_effort?: string; effort?: string; speed?: string; progressive_tool_disclosure?: boolean; upload_names?: string[]; app_tools?: unknown; app_tool_source?: unknown; memory?: unknown }>());
+  const rawBodyP = early(c.req.json<{ goal?: string; agent_definition_id?: string; project_id?: string; model?: string; reasoning_effort?: string; effort?: string; speed?: string; progressive_tool_disclosure?: boolean; upload_names?: string[]; app_tools?: unknown; app_tool_source?: unknown; memory?: unknown; client_message_id?: unknown }>());
   const resolvedGoalP = early(rawBodyP.then((b) => resolveRunGoal(c.env, tenantId, spaceId, sessionId, b.goal, userId)));
   const spaceRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT * FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<SpaceRow>())());
   const planRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>())().catch(() => null));
@@ -2519,6 +2531,19 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   const rawBody = await rawBodyP;
   if (rawBody.upload_names !== undefined && (!Array.isArray(rawBody.upload_names) || rawBody.upload_names.length > 6 || rawBody.upload_names.some(name => typeof name !== "string" || name.length > 200))) {
     return c.json({ error_code: "chat_attachment_reference_invalid" }, 400);
+  }
+  const clientKey = rawBody.client_message_id;
+  if (clientKey !== undefined && (typeof clientKey !== "string" || !clientKey || clientKey.length > 256)) {
+    return c.json({ error_code: "client_message_id_invalid", message: "client_message_id must be 1 to 256 characters" }, 400);
+  }
+  // 11.G14: a resend of a run that exists gets the first answer before anything is checked or created. A task still
+  // queued with no workflow is an attempt that died half way: it goes on below and finishes starting.
+  const keyedId = clientKey === undefined ? undefined : await keyedRunId({ tenantId, spaceId, sessionId, userId, key: clientKey });
+  if (keyedId && c.env.AGENT_TASK_WORKFLOW && c.env.TASK_DO) {
+    const prior = await loadRoutedTask(c.env, tenantId, spaceId, sessionId, keyedId);
+    if ((prior && prior.status !== "queued") || await workflowStarted(c.env, keyedId)) {
+      return c.json(queuedRunBody(spaceId, keyedId), 202);
+    }
   }
   const resolvedGoal = await resolvedGoalP;
   if (!resolvedGoal) {
@@ -2925,7 +2950,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     }), c.env.PLATFORM_SECRET));
     if (!prepareConfig.ok) return c.json({ error_code: "agent_configuration_unavailable", message: "The assistant configuration could not be prepared for a durable run" }, 503);
 
-    const taskId = crypto.randomUUID();
+    const taskId = keyedId ?? crypto.randomUUID();
     if (rawBody.upload_names?.length) {
       if (!c.env.SCRIPTS_R2) return c.json({ error_code: "workspace_storage_unavailable" }, 503);
       try {
@@ -2956,11 +2981,12 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         agent_do_key: doKey,
       }),
     }, c.env.PLATFORM_SECRET));
-    if (!createResp.ok) {
+    // 409 on a keyed id: a concurrent or half-finished send of this same message made the record.
+    if (!createResp.ok && !(keyedId && createResp.status === 409)) {
       throw new Error("Failed to create async task record");
     }
 
-    // Start workflow for background execution
+    // Start workflow for background execution. Its id is the task's, so only one can ever exist.
     await c.env.AGENT_TASK_WORKFLOW.create({
       id: taskId,
       params: {
@@ -3003,6 +3029,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         progressiveToolDisclosure: effectiveProgressiveToolDisclosure,
         ...appToolFields,
       },
+    }).catch(async (error: unknown) => {
+      if (!keyedId || !await workflowStarted(c.env, keyedId)) throw error;
     });
 
     // run_id is an alias of task_id — every existing poll/stream client (apps/shell,
@@ -3010,17 +3038,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     // .../agent/runs/:runId[/stream], which now transparently falls back to TaskDO when the id
     // isn't one of NaelaoAgentDO's own synchronous agent_runs rows (see the run/stream handlers
     // below) — so neither client needed to change which field they read OR which URL they poll.
-    return c.json(
-      {
-        task_id: taskId,
-        run_id: taskId,
-        id: taskId,
-        status: "queued",
-        ...(speedGate.downgrade ? { speed_downgrade: speedGate.downgrade } : {}),
-        status_url: `/spaces/${spaceId}/tasks/${taskId}`,
-      },
-      202,
-    );
+    return c.json({ ...queuedRunBody(spaceId, taskId), ...(speedGate.downgrade ? { speed_downgrade: speedGate.downgrade } : {}) }, 202);
   }
 
   // §A1.17 Phase T2: an explicit agent_definition_id addresses its OWN DO instance
@@ -3034,7 +3052,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // A-2 cutover: dispatch to the script-native engine (handleScriptRun) instead of the legacy
   // ReAct loop (handleRun) — see normalizeScriptRunResult's doc for why the response is
   // reshaped before returning.
-  const scriptRunId = crypto.randomUUID();
+  // With a key, the Agent DO answers a resend from the run it already has.
+  const scriptRunId = keyedId ?? crypto.randomUUID();
   if (rawBody.upload_names?.length) {
     if (!c.env.SCRIPTS_R2) return c.json({ error_code: "workspace_storage_unavailable" }, 503);
     try {
@@ -4513,12 +4532,14 @@ async function fetchRunOrTaskStatus(
   }
   if (!env.TASK_DO) return { status: doResponse.status, body: { id: runId, status: "failed", error: "run not found" } };
   if (routed) return { status: 200, body: taskToRunBody(routed) };
-  // Not the routed task (or the routed lookup failed): preserve the original plain lookup, which
-  // reports a 404 for an unknown id.
-  const taskStub = getTaskDO(env, spaceId);
-  const taskResponse = await taskStub.fetch(`http://task-do/tasks/${runId}`);
-  if (!taskResponse.ok) return { status: 404, body: { id: runId, status: "failed", error: "run not found" } };
-  return { status: 200, body: taskToRunBody(await taskResponse.json<RoutedTask>()) };
+  // Not the routed task (or the routed lookup failed). The TaskDO holds the whole Space, so only a task of this
+  // conversation is ever answered; an unreachable TaskDO still surfaces as an error rather than "not found".
+  const taskResponse = await getTaskDO(env, spaceId).fetch(`http://task-do/tasks/${encodeURIComponent(runId)}`);
+  const task = taskResponse.ok ? await taskResponse.json<RoutedTask>() : null;
+  if (!task || task.session_id !== sessionId || (task.tenant_id !== undefined && task.tenant_id !== tenantId)) {
+    return { status: 404, body: { id: runId, status: "failed", error: "run not found" } };
+  }
+  return { status: 200, body: taskToRunBody(task) };
 }
 
 // ── Interrupted runs: the standing offer to CONTINUE a run that went wrong ────
@@ -4816,7 +4837,8 @@ app.get(
         if (body.trace?.length) return c.json(body, 200);
       }
     }
-    if (empty) {
+    // The assistant DO's traces belong to no one conversation, so only the Space's operators read them.
+    if (empty && await requireEndUserSpaceMembership(c, spaceId, "admin")) {
       try {
         // "naelao-agent" — the id every dispatcher in this file hardcodes for the Space Assistant.
         const assistantStub = await getAgentDOForSpace(c.env, tenantId, spaceId, "naelao-agent", c.get("requestId"));
@@ -5476,7 +5498,7 @@ app.get("/spaces/:spaceId/tasks", async (c) => {
   // filter is allowed only with an explicitly authorized Project scope; it must never expose
   // every task in a Space.
   if (role === "product_end_user" && !sessionId && !projectId) return c.json({ error_code: "task_session_or_project_scope_required" }, 400);
-  if (sessionId && !await requireSpaceMembershipOrSessionAccess(c, spaceId, sessionId)) return c.json({ error_code: "forbidden" }, 403);
+  if (sessionId && !await ownsSession(c, spaceId, sessionId)) return c.json({ error_code: "forbidden" }, 403);
   if (projectId) {
     try { await requireProjectAccessForManagedProfile(c, spaceId, projectId, false); }
     catch { return c.json({ error_code: "forbidden" }, 403); }
@@ -5524,7 +5546,7 @@ app.get("/spaces/:spaceId/tasks/:taskId", async (c) => {
     try { await requireProjectAccessForManagedProfile(c, spaceId, taskProjectId, false); projectAccess = true; }
     catch { projectAccess = false; }
   } else {
-    sessionAccess = typeof task.session_id === "string" && await requireSpaceMembershipOrSessionAccess(c, spaceId, task.session_id);
+    sessionAccess = typeof task.session_id === "string" && await ownsSession(c, spaceId, task.session_id);
   }
   if (!sessionAccess && !projectAccess) {
     // Do not reveal whether a task in another conversation exists.
@@ -5988,6 +6010,8 @@ async function requireApprovalAuthority(
   return tenantId;
 }
 
+registerSessionMemoryRoutes(app);
+
 app.put("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/approve", async (c) => {
   const { spaceId, sessionId, approvalId } = c.req.param();
   const tenantId = await requireApprovalAuthority(c, spaceId, approvalId);
@@ -5997,6 +6021,7 @@ app.put("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/approve", as
   const refusal = await refuseIfApprovalCannotResume(c.env as AgentsEnv, stub, approvalId, await readApprovalRow(stub, approvalId));
   if (refusal) return refusal;
   const res = await stub.fetch(`http://do/requests/${approvalId}/approve`, { method: "PUT" });
+  if (res.ok) await recordApprovalDecision(c.env.PLATFORM_DB, { tenantId, spaceId, approvalId, actorId: c.req.header("x-naelao-user-id") ?? "", decision: "approved" });
   // Approving is only half the job: if a run suspended waiting on this, it has to actually pick
   // back up. Fire-and-forget so the approver's click returns immediately — the resume can take
   // as long as the rest of the agent's work does, and its own result is reported through the
@@ -6131,15 +6156,17 @@ app.get("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId", async (c) 
 
 app.put("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/reject", async (c) => {
   const { spaceId, sessionId, approvalId } = c.req.param();
-  await requireApprovalAuthority(c, spaceId, approvalId);
+  const tenantId = await requireApprovalAuthority(c, spaceId, approvalId);
   const body = await c.req.json<{ reason?: string }>().catch(() => ({}));
   const stub = getHitlDo(c.env, spaceId);
   if (!await approvalBelongsToSession(stub, approvalId, sessionId)) return c.json({ error_code: "not_found" }, 404);
-  return stub.fetch(`http://do/requests/${approvalId}/reject`, {
+  const res = await stub.fetch(`http://do/requests/${approvalId}/reject`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+  if (res.ok) await recordApprovalDecision(c.env.PLATFORM_DB, { tenantId, spaceId, approvalId, actorId: c.req.header("x-naelao-user-id") ?? "", decision: "rejected" });
+  return res;
 });
 
 // §A1.17 Phase O: naelao-router's agent-key HTTP approval gate. An agent authenticated with its
@@ -7082,6 +7109,7 @@ app.put("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/answer", asy
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+  if (res.ok) await recordApprovalDecision(c.env.PLATFORM_DB, { tenantId, spaceId, approvalId, actorId: c.req.header("x-naelao-user-id") ?? "", decision: "answered" });
   if (res.ok) c.executionCtx.waitUntil(resumeSuspendedRun(c.env, tenantId, spaceId, approvalId));
   return res;
 });
@@ -11444,6 +11472,25 @@ async function requireSpaceMembershipOrSessionAccess(
   } catch {
     return false;
   }
+}
+
+/** Whether the caller may read this one conversation: for a signed-in person, only their own. Space membership is
+ *  not enough (the same rule the /sessions/:sessionId/* middleware applies). */
+async function ownsSession(
+  c: { env: AgentsEnv; req: { header: (h: string) => string | undefined; raw: Request } },
+  spaceId: string,
+  sessionId: string
+): Promise<boolean> {
+  const { tenantId, userId, role } = getCallerIdentity(c);
+  if (role !== "product_end_user") return true;
+  if (!tenantId || !userId || !c.env.SPACES_WORKER) return false;
+  const response = await c.env.SPACES_WORKER.fetch(await signInternalRequest(new Request(
+    `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/compact-scope`,
+    { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-role": role,
+      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } },
+  ), c.env.PLATFORM_SECRET));
+  if (!response.ok) return false;
+  return (await response.json<{ owned_by_caller?: boolean }>().catch(() => null))?.owned_by_caller === true;
 }
 
 // GET /spaces/:spaceId/assistant/memory — the Space Assistant's own Layer 3 facts (+ episodic

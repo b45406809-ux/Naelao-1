@@ -1374,7 +1374,7 @@ export function useChatEngine({
 
   // 11.G14: what did not go out is sent again when the chat opens and when the connection returns, one at
   // a time. A message whose run start went unanswered is looked for on the server first.
-  const [resume, setResume] = React.useState<Array<{ id: string; manual: boolean }>>([]);
+  const [resume, setResume] = React.useState<string[]>([]);
   const sendRef = React.useRef(send);
   sendRef.current = send;
   const busyRef = React.useRef(isLoading);
@@ -1384,7 +1384,7 @@ export function useChatEngine({
   queuedIds.current = new Set(queued.map((entry) => entry.id));
   React.useEffect(() => {
     if (initializing) return;
-    const collect = () => setResume(outbox.all().filter((entry) => autoResends(entry) && !isHeld(entry.id) && !queuedIds.current.has(entry.id)).map((entry) => ({ id: entry.id, manual: false })));
+    const collect = () => setResume(outbox.all().filter((entry) => autoResends(entry) && !isHeld(entry.id) && !queuedIds.current.has(entry.id)).map((entry) => entry.id));
     collect();
     window.addEventListener("online", collect);
     return () => window.removeEventListener("online", collect);
@@ -1400,19 +1400,18 @@ export function useChatEngine({
     return true;
   }, [spaceId, session, sessionKey, attachToRun]);
 
-  const deliver = React.useCallback(async (id: string, manual: boolean) => {
+  const deliver = React.useCallback(async (id: string) => {
     const entry = outbox.get(id);
     if (!entry || isHeld(id)) return;
-    const later = () => setResume((items) => [{ id, manual }, ...items]);
+    const later = () => setResume((items) => [id, ...items]);
     if (entry.sessionId) {
       try {
         const history = entry.runDispatched ? await getMessages(spaceId, entry.sessionId, session) : null;
         const answered = history ? wasAnswered(history, entry.messageId) : false;
         const running = !answered && await followActiveRun(entry.sessionId);
-        const step = resumeStep(entry, { answered, running, manual });
+        const step = resumeStep(entry, { answered, running });
         if (step === "drop") { outbox.remove(id); if (answered) setMessages(history!); return; }
         if (step === "wait") { later(); return; }
-        if (step === "ask") { outbox.patch(id, { error: t("send.savedUnconfirmed") }); return; }
       } catch (err) {
         outbox.patch(id, { error: userFacingErrorMessage(err, undefined, t("send.failed")) });
         return;
@@ -1428,12 +1427,12 @@ export function useChatEngine({
     const [next, ...rest] = resume;
     resumingRef.current = true;
     setResume(rest);
-    void deliver(next!.id, next!.manual).finally(() => { resumingRef.current = false; setResume((items) => [...items]); });
+    void deliver(next!).finally(() => { resumingRef.current = false; setResume((items) => [...items]); });
   }, [initializing, isLoading, queued, resume, deliver]);
 
   const retrySend = React.useCallback((id: string) => {
     setError(null);
-    setResume((items) => [{ id, manual: true }, ...items.filter((item) => item.id !== id)]);
+    setResume((items) => [id, ...items.filter((item) => item !== id)]);
   }, []);
 
   // Home hands its opening line over here rather than duplicating the chat surface on the landing

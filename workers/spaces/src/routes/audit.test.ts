@@ -129,3 +129,29 @@ describe("11.G12 Space activity log", () => {
     expect(body.events).toEqual([expect.objectContaining({ category: "billing", event_type: "space_billing_plan_changed", actor_id: "owner-1", detail: { from: "starter", to: "pro" } })]);
   });
 });
+
+describe("11.G12 billing and approval events", () => {
+  const insert = (db: ReturnType<typeof fixture>["db"]) => db.db.exec(`INSERT INTO audit_log (id,tenant_id,actor_id,actor_type,event_type,resource_type,resource_id,event_data,created_at) VALUES
+    ('dec','tenant-a','admin-1','user','approval_approved','approval','a1','{"space_id":"space-a"}','2026-12-16T11:00:00.000Z'),
+    ('sub','tenant-a',NULL,'system','billing_payment_failed','product_user','owner-1','{"plan":"growth","provider":"whop"}','2026-12-16T11:01:00.000Z'),
+    ('sub-member','tenant-a',NULL,'system','billing_payment_succeeded','product_user','member-1','{}','2026-12-16T11:01:00.000Z'),
+    ('org','tenant-a','platform-owner','user','billing_checkout_started','org','tenant-a','{"plan":"business"}','2026-12-16T11:02:00.000Z'),
+    ('org-z','tenant-z',NULL,'system','billing_payment_failed','org','tenant-z','{}','2026-12-16T11:02:00.000Z')`);
+
+  it("names the approver, and shows the Space owner's subscription events but no member's or the platform's", async () => {
+    const { db, call } = fixture();
+    insert(db);
+    const body = await (await call("admin-1")).json() as Page;
+    expect(body.events.find((event) => event.id === "dec")).toMatchObject({ category: "approvals", actor_id: "admin-1" });
+    const billing = body.events.filter((event) => event.category === "billing");
+    expect(billing.map((event) => event.id)).toEqual(["sub"]);
+    expect(billing[0]!.detail).toEqual({ plan: "growth" });
+  });
+
+  it("shows the organisation's billing events to the platform owner only", async () => {
+    const { db, call } = fixture();
+    insert(db);
+    const body = await (await call("platform-owner", "?category=billing", { role: "owner" })).json() as Page;
+    expect(body.events.map((event) => event.id)).toEqual(["org", "sub"]);
+  });
+});

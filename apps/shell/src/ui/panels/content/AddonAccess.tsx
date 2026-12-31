@@ -1,5 +1,6 @@
 "use client";
 
+import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import {
   approveProjectExtensionResourceGrant, getProjectExtensionResourceGrants, getProjectExtensionResourceUsage, revokeProjectExtensionResourceGrant, setProjectExtensionResourceBudget,
@@ -39,13 +40,13 @@ export function AddonAccess({ spaceId, session, botId, installId, name, requirem
       return <Row key={item.requirement_id} title={wantedTitle(item)} sub={ok ? `Allowed: ${[...grant.operations.map(operationWord), ...grant.tables.map((one) => niceName(one))].join(", ").toLowerCase()}` : `Not allowed yet${targets.length ? `. It asks for ${targets.join(", ")}` : ""}`}>
         {!on && <Button size="small" tone="line" onClick={() => setAsking(item)}>{ok ? "Change" : "Allow"}</Button>}
         {ok && <Button size="small" onClick={() => confirm({ title: `Take this away from ${name}?`, text: `It can no longer: ${wantedTitle(item).toLowerCase()}. What it already kept stays.`, yes: "Take away", red: true,
-          run: async () => { await explain(revokeProjectExtensionResourceGrant(spaceId, botId, installId, session, { requirement_id: item.requirement_id, expected_revision: grant.revision })); await refresh(); say("Taken away"); } })}>Take away</Button>}
+          run: async () => { await explain(revokeProjectExtensionResourceGrant(spaceId, botId, installId, session, { requirement_id: item.requirement_id, expected_revision: grant.revision })); await refresh(); say(t("t.takenAway")); } })}>Take away</Button>}
       </Row>;
     })}</Rows>
     {on && <p className="n-small n-grey">To allow more, pause it first.</p>}
     <Budget {...{ spaceId, session, botId, installId, name }} budget={data.budget} cost={cost} onSaved={refresh} />
     {usage.error ? <Failed onRetry={() => void usage.reload()}>{usage.error}</Failed> : usage.data ? <Spent usage={usage.data} stored={data.object_usage} /> : <Loading rows={1} />}
-    {asking && <Allow {...{ spaceId, session, botId, installId, name }} item={asking} grant={grantOf(asking)} limits={limitLine(requirements, asking.requirement_id)} onClose={() => setAsking(null)} onDone={async () => { setAsking(null); await refresh(); say("Allowed"); }} />}
+    {asking && <Allow {...{ spaceId, session, botId, installId, name }} item={asking} grant={grantOf(asking)} limits={limitLine(requirements, asking.requirement_id)} onClose={() => setAsking(null)} onDone={async () => { setAsking(null); await refresh(); say(t("t.allowed")); }} />}
   </>;
 }
 
@@ -86,8 +87,8 @@ function Budget({ spaceId, session, botId, installId, name, budget, cost, onSave
     const next = readBudget(run, month);
     if ("problem" in next) { setProblem(next.problem); return; }
     setProblem("");
-    confirm({ title: `Let ${name} spend up to ${next.month.toLocaleString()} credits a month?`, text: `That is ${dollars(next.month)}, and at most ${dollars(next.run)} in one run. It stops by itself at the limit.`, yes: "Set the limit",
-      run: async () => { await explain(setProjectExtensionResourceBudget(spaceId, botId, installId, session, { expected_revision: budget?.revision ?? 0, max_run_credits: next.run, monthly_credits: next.month })); await onSaved(); say("Limit set"); } });
+    confirm({ title: `Let ${name} spend up to ${next.month.toLocaleString(dateLocale())} credits a month?`, text: `That is ${dollars(next.month)}, and at most ${dollars(next.run)} in one run. It stops by itself at the limit.`, yes: "Set the limit",
+      run: async () => { await explain(setProjectExtensionResourceBudget(spaceId, botId, installId, session, { expected_revision: budget?.revision ?? 0, max_run_credits: next.run, monthly_credits: next.month })); await onSaved(); say(t("t.limitSet")); } });
   };
   return (
     <form className="n-stack" onSubmit={(event) => { event.preventDefault(); save(); }}>

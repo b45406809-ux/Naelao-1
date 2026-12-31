@@ -1,5 +1,6 @@
 "use client";
 
+import { dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import {
   getMessages, getSubAgentUsage, listConversationGoalActivity, listSubAgents, listSubthreads, steerSubAgent, stopSubAgent, type GoalActivity, type SubAgentSummary, type SubAgentUsageSummary, type ThreadSummary,
@@ -74,7 +75,7 @@ function HelperDialog({ spaceId, session, helper, scope, used, onClose, reload }
   const state = workState(helper.status), result = resultText(helper.result);
   return (
     <Dialog wide title={helper.goal} onClose={onClose}>
-      <span className="n-status"><Ring state={state.ring} />{state.label}{used ? ` · ${used.toLocaleString()} credits` : ""}</span>
+      <span className="n-status"><Ring state={state.ring} />{state.label}{used ? ` · ${used.toLocaleString(dateLocale())} credits` : ""}</span>
       {helper.progress_note && <p className="n-lead">{helper.progress_note}</p>}
       {helper.error && <Note tone="bad">{helper.error}</Note>}
       {result && <Markdown text={result} />}

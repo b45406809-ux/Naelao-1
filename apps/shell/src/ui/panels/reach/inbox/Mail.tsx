@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { assistantMailAttachment, type AssistantMailAttachment, type SessionCredentials } from "@/lib/api";
 import { Button, Dialog, Failed, Field, Input, Loading, Pill, Row, Rows, Select, TextArea, useFeedback, useLoad } from "../../../kit";
@@ -20,7 +21,7 @@ export function MailMessage({ spaceId, session, item, onReply, onChange }: Scope
   const send = () => confirm({ title: `Send this to ${mail.recipient}?`, text: "It goes out right away.", yes: "Send", run: async () => {
     if (mail.status === "draft") await call("approve", { id: mail.id }, true);
     try { await call("send", { id: mail.id }, true); } finally { await onChange(); }
-    say("Sent");
+    say(t("t.sent"));
   } });
   return (
     <>

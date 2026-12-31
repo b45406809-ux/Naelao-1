@@ -2,6 +2,7 @@
 
 // The start page: one box to say what you need, what is waiting on you, and where you left off.
 
+import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { relativeTime } from "@/lib/relativeTime";
 import { botAccent, BotTile, LetterAvatar, LogoTile } from "../avatar";
@@ -45,7 +46,7 @@ export function NewSession() {
   return (
     <div className="n-new">
       <div className="n-new-top">{phone && <IconButton icon="back" label="Back" onClick={() => go("")} style={{ marginInlineEnd: "auto" }} />}
-        {clock && <span className="n-pill plain"><Icon name="clock" size={13} />{clock.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })} · {clock.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>}
+        {clock && <span className="n-pill plain"><Icon name="clock" size={13} />{clock.toLocaleDateString(dateLocale(), { weekday: "short", day: "numeric", month: "short" })} · {clock.toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit" })}</span>}
         <span className="n-pill plain"><i style={{ background: working ? "#3DAE6A" : "var(--faint)" }} />{working === 0 ? "No bots working" : working === 1 ? "1 bot working" : `${working} bots working`}</span></div>
       <ConfirmEmail className="n-new-verify" />
       {bots.length === 0 && <Starters />}
@@ -57,7 +58,7 @@ export function NewSession() {
           onPaste={(event) => { const pasted = Array.from(event.clipboardData.files); if (pasted.length) { event.preventDefault(); setFiles((now) => [...now, ...pasted].slice(0, 6)); } }} />
         {files.length > 0 && <span className="n-line">{files.map((file, index) => <span key={`${file.name}-${index}`} className="n-chip"><Icon name="file" size={14} />{file.name}<IconButton small icon="close" iconSize={12} label={`Remove ${file.name}`} onClick={() => setFiles((now) => now.filter((_, at) => at !== index))} /></span>)}</span>}
         <div className="n-line">
-          <input ref={fileInput} type="file" multiple hidden onChange={(event) => { const next = Array.from(event.target.files ?? []); event.target.value = ""; if (files.length + next.length > 6) say("Up to 6 files fit in one message"); setFiles((now) => [...now, ...next].slice(0, 6)); }} />
+          <input ref={fileInput} type="file" multiple hidden onChange={(event) => { const next = Array.from(event.target.files ?? []); event.target.value = ""; if (files.length + next.length > 6) say(t("t.sixFiles")); setFiles((now) => [...now, ...next].slice(0, 6)); }} />
           <IconButton icon="plus" label="Attach files" style={{ border: "1px solid var(--rule)", width: 40, height: 40 }} onClick={() => fileInput.current?.click()} />
           <span ref={picker} style={{ position: "relative" }}>
             <button type="button" className="n-chip soft" aria-haspopup="listbox" aria-expanded={picking} onClick={() => setPicking((value) => !value)} style={chosen && !isSpace ? { background: `rgba(var(--c-${botAccent(chosen.id, chosen.avatar_key).name}), .1)` } : undefined}>

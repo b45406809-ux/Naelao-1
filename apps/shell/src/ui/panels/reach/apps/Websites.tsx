@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { createWebsiteConnection, disconnectWebsite, listWebsiteConnections, websiteBrowser, type WebsiteConnection } from "@/lib/api";
 import type { BrowserObservation, BrowserScopedAction } from "@naelao/agent-sdk";
@@ -27,8 +28,8 @@ export function Websites({ spaceId, session, projectId, bots, small }: Where & {
         {(small ? sites.slice(0, 4) : sites).map((site) => (
           <Row key={site.id} lead={<Letter name={hostOf(site.start_url)} size={30} />} title={site.name} sub={`${hostOf(site.start_url)}, used by ${site.project_id ? bots.find((bot) => bot.id === site.project_id)?.name ?? "one bot" : "Space bot"}`}>
             <Button tone="line" disabled={Boolean(open)} onClick={() => signIn(site)}>Sign in</Button>
-            {!small && <Menu label={`More for ${site.name}`} items={[{ label: "Copy its ID", icon: "copy", onSelect: () => void navigator.clipboard.writeText(site.id).then(() => say("Copied"), () => say(site.id)) },
-              { label: "Remove", icon: "trash", bad: true, onSelect: () => confirm({ title: `Remove ${site.name}?`, text: "The saved sign-in is deleted. Bots can no longer use this website for you.", yes: "Remove", red: true, run: async () => { await disconnectWebsite(spaceId, session, site.id); await reload(); say(`${site.name} is removed`); } }) }]} />}
+            {!small && <Menu label={`More for ${site.name}`} items={[{ label: "Copy its ID", icon: "copy", onSelect: () => void navigator.clipboard.writeText(site.id).then(() => say(t("t.copied")), () => say(site.id)) },
+              { label: "Remove", icon: "trash", bad: true, onSelect: () => confirm({ title: `Remove ${site.name}?`, text: "The saved sign-in is deleted. Bots can no longer use this website for you.", yes: "Remove", red: true, run: async () => { await disconnectWebsite(spaceId, session, site.id); await reload(); say(t("t.isRemoved", { name: site.name })); } }) }]} />}
           </Row>
         ))}
         <Row title="Add a website" sub="You sign in on a safe screen"><Button tone="line" onClick={() => setAdding(true)}>Add</Button></Row>
@@ -99,11 +100,11 @@ function SafeBrowser({ spaceId, session, site, visit, onClose }: Where & { site:
   const doThis = (type: BrowserScopedAction["type"], extra: Partial<BrowserScopedAction>) => page && void run("act", { actionId: crypto.randomUUID(), observationRevision: page.revision, type, ...extra });
   const kind = picked && actionFor(picked);
   // Closing saves the sign-in, so a failed close keeps the screen open.
-  const done = () => act("close", async () => { await websiteBrowser(spaceId, session, { id: site.id, session_id: visit, operation: "close" }); say(`${site.name}: sign-in saved`); onClose(); });
+  const done = () => act("close", async () => { await websiteBrowser(spaceId, session, { id: site.id, session_id: visit, operation: "close" }); say(t("t.websiteSignIn", { name: site.name })); onClose(); });
   const save = () => act("save", async () => {
     if (!picked) return;
     await call("learning-draft", { name: jobName.trim(), description: `A job shown on ${hostOf(site.start_url)}`, steps: [...steps, { type: "assert", target: { role: picked.role, name: picked.name } }] }, true);
-    setRecording(false); setSteps([]); setJobName(""); say("Saved as a draft skill. Test it under Skills before a bot uses it.");
+    setRecording(false); setSteps([]); setJobName(""); say(t("t.draftSkill"));
   });
   return (
     <section className="n-stack" aria-label={`Signing in to ${site.name}`} style={{ marginBottom: 16 }}>

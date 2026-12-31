@@ -4,6 +4,7 @@ import type { Context, Hono } from "hono";
 import { badRequest, HttpError, unauthorized, verifyInternalRequest } from "@naelao/http";
 import type { AuthEnv } from "./index.js";
 import { generatePublicApiKey, normalizeScopes, rotatePublicApiKey } from "./public-api-keys.js";
+import { publicApiKeyUsage } from "./public-api-usage.js";
 
 export const PUBLIC_API_KEY_DEFAULT_DAILY_LIMIT = 10_000;
 export const PUBLIC_API_KEY_DEFAULT_MINUTE_LIMIT = 60;
@@ -94,8 +95,7 @@ export function registerSpaceApiKeyRoutes(app: Hono<{ Bindings: AuthEnv }>): voi
     const keyId = c.req.param("keyId");
     const key = await c.env.PLATFORM_DB.prepare("SELECT id FROM public_api_keys WHERE id = ?1 AND tenant_id = ?2 AND space_id = ?3").bind(keyId, tenantId, spaceId).first();
     if (!key) return notFound();
-    const days = await c.env.PLATFORM_DB.prepare("SELECT usage_date, request_count FROM public_api_key_usage WHERE key_id = ?1 AND tenant_id = ?2 ORDER BY usage_date DESC LIMIT 30")
-      .bind(keyId, tenantId).all<{ usage_date: string; request_count: number }>();
-    return c.json({ key_id: keyId, days: days.results ?? [] });
+    const days = await publicApiKeyUsage(c.env.PLATFORM_DB, tenantId, keyId);
+    return c.json({ key_id: keyId, days: days.map((d) => ({ usage_date: d.date, request_count: d.requests, credits: d.credits })) });
   });
 }

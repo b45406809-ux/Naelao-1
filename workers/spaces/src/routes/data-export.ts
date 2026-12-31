@@ -2,8 +2,8 @@
 // The person is always the router-verified caller; a job is only ever found by its owner.
 import { requireInternalHmac } from "@naelao/http";
 import type { Context, Hono } from "hono";
-import { DELETION_GRACE_MS } from "../account-deletion.js";
-import { runExportJob, type DataExportDeps, type DataExportEnv, type ExportJob } from "../data-export-job.js";
+import { DELETION_GRACE_MS, soleOwnedSpaces } from "../account-deletion.js";
+import { type DataExportDeps, type DataExportEnv, type ExportJob } from "../data-export-job.js";
 import { resolveEndUserSpaceRole } from "../space-auth.js";
 
 export interface DataExportRouteDeps<E> extends DataExportDeps<E> {
@@ -53,7 +53,7 @@ export function registerDataExportRoutes<E extends DataExportEnv>(app: Hono<{ Bi
       `INSERT OR IGNORE INTO data_export_jobs (id, tenant_id, product_space_id, space_id, end_user_id, scope, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ).bind(id, who.tenantId, who.productId, spaceId, who.userId, scope, new Date().toISOString()).run();
     if (!made.meta.changes) return c.json({ error_code: "export_already_running" }, 409);
-    c.executionCtx.waitUntil(runExportJob(c.env, deps, id));
+    // Built by the cron (sweepDataExports): a large export outlives the time a request may keep running.
     return c.json({ id, status: "queued" }, 202);
   });
 
@@ -100,6 +100,9 @@ export function registerDataExportRoutes<E extends DataExportEnv>(app: Hono<{ Bi
   app.post(`${base}/deletion`, async (c) => {
     const who = await caller(c);
     if (who instanceof Response) return who;
+    const sole = await soleOwnedSpaces(c.env.PLATFORM_DB, who.tenantId, who.userId);
+    if (sole.length) return c.json({ error_code: "sole_space_owner", spaces: sole,
+      message: "You are the only owner of a Space that has other members. Make someone else an owner first." }, 409);
     const now = Date.now();
     // Asking again never moves the date of a deletion that is already waiting.
     await c.env.PLATFORM_DB.prepare(

@@ -1,5 +1,6 @@
 // What the computer panels work out from server data, without any markup.
 
+import { dateLocale } from "@/lib/i18n/translator";
 import { ACCOUNTS_PER_PROFILE, SANDBOX_PROFILE_ORDER, type SandboxProfile } from "@naelao/billing-core";
 import type { ExtensionSettingsSchema } from "@naelao/agent-sdk";
 import { ApiError, type ContainerInstallation, type LiveBrowserSession, type LiveRunStep, type Message, type NamedMachineGrant, type NamedTunnel, type ProjectMainRuntimeProfile, type SidecarArtifactTransferReceipt } from "@/lib/api";
@@ -78,10 +79,10 @@ const RUNTIME: Record<RuntimeState, string> = { registered: "Getting ready", act
 export const runtimeLabel = (state: RuntimeState | undefined) => state ? RUNTIME[state] ?? RUNTIME.unknown : "Not started yet";
 
 export const words = (value: string) => { const text = value.replace(/[_-]+/g, " ").trim(); return text.charAt(0).toUpperCase() + text.slice(1); };
-export const plural = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString()} ${count === 1 ? one : many}`;
+export const plural = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString(dateLocale())} ${count === 1 ? one : many}`;
 export const when = (value: string | number | null | undefined) => {
   const date = value === null || value === undefined ? new Date(NaN) : new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(dateLocale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 };
 
 export interface Command { key: string; command: string | undefined; output: string | undefined; failed: boolean; active: boolean }

@@ -15,7 +15,7 @@ export interface ApiKey {
   used_today: number;
 }
 export interface NewApiKey { id: string; plaintext: string }
-export interface ApiKeyUsage { days: Array<{ usage_date: string; request_count: number }> }
+export interface ApiKeyUsage { days: Array<{ usage_date: string; request_count: number; credits: number }> }
 
 const base = (spaceId: string) => `/v1/spaces/${encodeURIComponent(spaceId)}/api-keys`;
 const one = (spaceId: string, keyId: string) => `${base(spaceId)}/${encodeURIComponent(keyId)}`;

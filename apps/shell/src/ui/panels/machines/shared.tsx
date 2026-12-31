@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import type { Project } from "@/lib/api";
 import { roleAtLeast } from "@/lib/roles";
@@ -27,7 +28,7 @@ export function CopyBox({ text, label }: { text: string; label: string }) {
   return (
     <div className="n-soft" style={{ flexWrap: "wrap" }}>
       <code aria-label={label} style={{ flex: "1 1 220px", minWidth: 0, font: "12px/1.6 ui-monospace, Menlo, monospace", overflowWrap: "anywhere" }}>{text}</code>
-      <Button size="small" tone="line" onClick={() => void navigator.clipboard.writeText(text).then(() => say("Copied"), () => say("Copying is blocked in this browser. Select the text instead."))}>Copy</Button>
+      <Button size="small" tone="line" onClick={() => void navigator.clipboard.writeText(text).then(() => say(t("t.copied")), () => say(t("t.copyBlocked")))}>Copy</Button>
     </div>
   );
 }

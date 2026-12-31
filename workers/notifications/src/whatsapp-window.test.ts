@@ -36,7 +36,7 @@ describe("WhatsApp 24-hour window", () => {
     await send(Math.floor(Date.now() / 1000) - 25 * 3600, writes);
     const notice = writes.find((write) => write.sql.includes("INTO notifications ("))!;
     expect(notice.sql).toContain("INSERT OR IGNORE");
-    expect(notice.args).toEqual([`wa-window:space:15551234567:${new Date().toISOString().slice(0, 10)}`, expect.stringContaining("ending 4567"), "space", "tenant"]);
+    expect(notice.args).toEqual([`wa-window:space:15551234567:${new Date().toISOString().slice(0, 10)}`, "A WhatsApp message was not sent", expect.stringContaining("ending 4567"), "space", "tenant"]);
   });
 
   it("sends inside the window and when nothing was recorded", async () => {

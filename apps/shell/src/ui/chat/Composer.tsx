@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { deleteChatUpload, getConnectorMode, getConnectorStatus, listChatUploads, setConnectorMode, type ChatUpload, type SessionCredentials } from "@/lib/api";
 import { relativeTime } from "@/lib/relativeTime";
@@ -94,7 +95,7 @@ function EarlierFiles({ engine, spaceId, session, sessionId, projectId, onClose 
       await deleteChatUpload(spaceId, sessionId, file.name, session, projectId);
       engine.setPendingUploads((now) => now.filter((item) => item.key !== file.key));
       setData((now) => now?.filter((item) => item.key !== file.key) ?? null);
-      say(`${file.name} is deleted`);
+      say(t("t.fileDeleted", { name: file.name }));
     } catch (cause) { setProblem(plainError(cause, "It was not deleted. Try again.")); } finally { setBusy(false); setAsking(""); }
   };
   return (

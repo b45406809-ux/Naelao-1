@@ -15,6 +15,7 @@ function setup() {
   for (const name of ["0356_public_api_keys.sql", "0376_public_api_key_spaces.sql"]) db.exec(MIG(name));
   db.exec(`CREATE TABLE spaces (id TEXT PRIMARY KEY, tenant_id TEXT, product_id TEXT, status TEXT DEFAULT 'active');
     CREATE TABLE space_members (space_id TEXT, end_user_id TEXT, role TEXT, suspended_at TEXT);
+    CREATE TABLE usage_events (org_id TEXT, run_id TEXT, charge_micros INTEGER, cost_credits INTEGER, decision TEXT, recorded_at TEXT);
     CREATE TABLE product_end_users (product_space_id TEXT, end_user_id TEXT, erasure_started_at TEXT, deleted_at TEXT);
     INSERT INTO spaces (id, tenant_id) VALUES ('space-a','t1'), ('space-b','t1'), ('space-x','t2');
     INSERT INTO space_members VALUES ('space-a','alice','owner',NULL), ('space-a','adam','admin',NULL), ('space-b','bob','owner',NULL), ('space-x','xena','owner',NULL);`);
@@ -89,6 +90,23 @@ describe("11.G7 Space public API keys", () => {
     expect((await s.as("alice", "t1", "DELETE", `/spaces/space-a/api-keys/${key.id}`)).status).toBe(200);
     expect((await s.authorize(rotated.plaintext)).status).toBe(401);
     expect((await s.as("alice", "t1", "POST", `/spaces/space-a/api-keys/${key.id}/rotate`)).status).toBe(404);
+  });
+
+  it("reports the credits this key's runs cost, per day", async () => {
+    const s = setup();
+    const key = await create(s);
+    await s.authorize(key.plaintext);
+    const today = new Date().toISOString();
+    s.db.prepare("INSERT INTO public_api_chats (session_id, key_id, tenant_id, space_id, bot_id) VALUES ('chat-1', ?, 't1', 'space-a', 'bot-1'), ('chat-2', 'pak_other', 't1', 'space-a', 'bot-1')").run(key.id);
+    s.db.exec("INSERT INTO public_api_runs (run_id, session_id, tenant_id) VALUES ('run-1','chat-1','t1'), ('run-2','chat-2','t1')");
+    const spend = s.db.prepare("INSERT INTO usage_events (org_id, run_id, charge_micros, cost_credits, decision, recorded_at) VALUES (?, ?, ?, ?, ?, ?)");
+    spend.run("t1", "run-1", 25_000, null, "charged", today);
+    spend.run("t1", "run-1", null, 2, "allowed", today);
+    spend.run("t1", "run-1", 90_000, null, "not_billable", today); // the Space's own OpenRouter key paid
+    spend.run("t1", "run-2", 70_000, null, "charged", today); // another key's run
+    spend.run("t2", "run-1", 70_000, null, "charged", today); // another tenant
+    const usage = await (await s.as("alice", "t1", "GET", `/spaces/space-a/api-keys/${key.id}/usage`)).json();
+    expect(usage).toEqual({ key_id: key.id, days: [{ usage_date: today.slice(0, 10), request_count: 1, credits: 4.5 }] });
   });
 
   it("enforces the per-minute limit without spending the daily allowance", async () => {

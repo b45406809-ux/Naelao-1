@@ -2,6 +2,7 @@
 
 // What this Space's bots may spend and send, whoever says yes.
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { formFromLimits, limitsFromForm, type LimitsForm } from "@/lib/action-limits-form";
 import { getActionLimits, saveActionLimits, type ActionLimits, type SessionCredentials } from "@/lib/api";
@@ -31,8 +32,8 @@ export function Limits({ spaceId, session, canEdit }: { spaceId: string; session
   const changed = JSON.stringify(form) !== JSON.stringify(formFromLimits(data));
   const save = async (limits: ActionLimits) => {
     setBusy(true);
-    try { setData(await saveActionLimits(spaceId, session, limits, false)); say("Limits saved."); } catch (cause) {
-      if (cause instanceof ApiError && cause.errorCode === "confirmation_required") confirm({ title: "Loosen the limits?", text: "This lets your bots do more than before.", yes: "Loosen them", run: async () => { setData(await saveActionLimits(spaceId, session, limits, true)); say("Limits saved."); } });
+    try { setData(await saveActionLimits(spaceId, session, limits, false)); say(t("t.limitsSaved")); } catch (cause) {
+      if (cause instanceof ApiError && cause.errorCode === "confirmation_required") confirm({ title: "Loosen the limits?", text: "This lets your bots do more than before.", yes: "Loosen them", run: async () => { setData(await saveActionLimits(spaceId, session, limits, true)); say(t("t.limitsSaved")); } });
       else setProblem(refused(cause) ? "Only an owner or admin can change the limits." : plainError(cause));
     } finally { setBusy(false); }
   };

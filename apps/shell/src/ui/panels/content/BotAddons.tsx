@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import {
   callProjectExtensionStorageUsage, getProjectExtensionAgentMaintenance, grantProjectExtensionAgentMaintenance, hasReviewableProjectExtensionResources, installRuntime, listChannelExtensionInstallations, listContainerInstallations, listRuntimeCatalogue,
@@ -57,7 +58,7 @@ function List({ spaceId, session, botId }: Where) {
           <Row title={setupWords(other.instance.status, wants)} sub={version && `version ${version}`}>
             {status === "staging" ? <Button size="small" tone="line" busy={busy === id} onClick={() => void finish(id)}>Finish the update</Button>
               : <Switch label={`${name} is on`} on={status === "active"} disabled={Boolean(busy) || (distrusted && status !== "active")} onChange={(on) => void act(id, async () => { await setProjectExtensionEnabled(spaceId, botId, id, session, on); await reload(); }, on ? `${name} is on` : `${name} is paused`)} />}
-            <Menu label={`More for ${name}`} items={[{ label: "Remove", icon: "trash", bad: true, onSelect: () => confirm({ title: `Remove ${name}?`, text: "This bot can't use it any more, and its accounts are disconnected.", yes: "Remove", red: true, run: async () => { await removeChannelExtension(spaceId, botId, id, session); await reload(); say(`${name} is removed`); } }) }]} />
+            <Menu label={`More for ${name}`} items={[{ label: "Remove", icon: "trash", bad: true, onSelect: () => confirm({ title: `Remove ${name}?`, text: "This bot can't use it any more, and its accounts are disconnected.", yes: "Remove", red: true, run: async () => { await removeChannelExtension(spaceId, botId, id, session); await reload(); say(t("t.isRemoved", { name })); } }) }]} />
           </Row>
           {status === "staging" && <p className="n-small n-grey">Setting it up was interrupted, so the bot can&apos;t use it yet.</p>}
           {distrusted && <Note tone="warn">Its maker is no longer trusted here, so it can&apos;t start new work.</Note>}
@@ -82,7 +83,7 @@ function Computers({ spaceId, session, botId, installed, onAdded }: Where & { in
   const add = (item: RuntimeChoice) => confirm({ title: `Add ${item.name} to this bot?`, text: `The bot can then run programs on it, with ${item.size}. Running it may use credits.`, yes: "Add it", run: async () => {
     const result = await installRuntime(spaceId, session, item.id, { scope: "PROJECT_SHARED", projectId: botId });
     if (result.status === "promotion_confirmation_required") throw new Error("The whole Space already has this one, set up another way. Change it under Computers.");
-    await onAdded(); say(`${item.name} is added`);
+    await onAdded(); say(t("t.isAdded", { name: item.name }));
   } });
   if (!choices.length) return <span className="n-grey">There are none to add here right now.</span>;
   return <>

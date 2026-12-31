@@ -1,7 +1,6 @@
 // 11.G14: messages on their way out. An entry is written before anything is sent and removed once the
 // server has it (and, for a bot, has started on it). Its id is the message's idempotency key, so
-// sending the same entry again never saves the message twice. Starting a run has no such key on the
-// server, so an entry whose run start went unanswered is checked before it is sent again.
+// sending the same entry again never saves the message twice or starts a second run.
 import { ApiError } from "./request";
 import { readStored, writeStored } from "./local-store";
 import type { RunModelOptions } from "./api/chats";
@@ -75,10 +74,9 @@ export function wasAnswered(messages: ReadonlyArray<{ id: string; role: string }
 }
 
 /** What to do with an entry being sent again, given what the server says about it. */
-export function resumeStep(entry: OutboxEntry, found: { answered: boolean; running: boolean; manual: boolean }): "drop" | "wait" | "ask" | "send" {
+export function resumeStep(entry: OutboxEntry, found: { answered: boolean; running: boolean }): "drop" | "wait" | "send" {
   if (entry.runDispatched && (found.answered || found.running)) return "drop";
-  if (found.running) return "wait";
-  return entry.runDispatched && !found.manual ? "ask" : "send";
+  return found.running ? "wait" : "send";
 }
 
 const held = new Set<string>();

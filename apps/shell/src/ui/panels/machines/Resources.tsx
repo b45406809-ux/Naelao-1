@@ -1,5 +1,6 @@
 "use client";
 
+import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { ApiError, apiFetch, type SessionCredentials } from "@/lib/api";
 import {
@@ -40,13 +41,13 @@ export function Resources({ spaceId, session }: Scope) {
           <Row key={item.id} title={name} sub={[
             item.mode === "managed" ? "Through Naelao" : "Your own account", item.region?.toUpperCase(), item.assignedAgents.length ? `for ${item.assignedAgents.map(nameOf).join(", ")}` : "no bot uses it", item.price ? `${credits(item.price.credits)} a month` : "",
             item.renewal ? `${item.renewal.cancelAtPeriodEnd ? "ends" : "renews"} ${day(item.renewal.currentPeriodEnd)}${item.renewal.state !== "active" ? ` (${words(item.renewal.state).toLowerCase()})` : ""}` : "",
-            `used ${item.usage.operations.toLocaleString()} times, ${credits(item.usage.settledCredits)}${item.usage.heldCredits ? `, ${item.usage.heldCredits} set aside` : ""}`].filter(Boolean).join(", ")}>
+            `used ${item.usage.operations.toLocaleString(dateLocale())} times, ${credits(item.usage.settledCredits)}${item.usage.heldCredits ? `, ${item.usage.heldCredits} set aside` : ""}`].filter(Boolean).join(", ")}>
             <Pill tone={item.status === "active" ? "green" : undefined}>{item.status === "active" ? "On" : words(item.status)}</Pill>
-            {resourceLifecycleActions(item).map((action) => <Button key={action} size="small" tone="line" onClick={() => confirm({ title: DO[action].title(name), text: DO[action].text, yes: DO[action].label, run: async () => { try { await call(`resource-${action}`, { resource_id: item.id }, true); } catch (cause) { throw new Error(errorText(cause)); } await reload(); say("Done"); } })}>{DO[action].label}</Button>)}
+            {resourceLifecycleActions(item).map((action) => <Button key={action} size="small" tone="line" onClick={() => confirm({ title: DO[action].title(name), text: DO[action].text, yes: DO[action].label, run: async () => { try { await call(`resource-${action}`, { resource_id: item.id }, true); } catch (cause) { throw new Error(errorText(cause)); } await reload(); say(t("t.done")); } })}>{DO[action].label}</Button>)}
           </Row>); })}
         <Row title={resources.length ? "Rent something else" : "Nothing rented yet"} sub="You see the price first"><Button size="small" tone="line" onClick={() => setAdding(true)}>Add</Button></Row>
       </Rows>}
-      {adding && <AddResource call={call} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); void reload(); say("Added"); }} />}
+      {adding && <AddResource call={call} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); void reload(); say(t("t.added")); }} />}
       {asked && <Decide proposal={asked} call={call} session={session} spaceId={spaceId} resources={resources ?? []} onClose={() => setAsked(null)} onDone={(text) => { setAsked(null); void reload(); say(text); }} />}
     </>
   );

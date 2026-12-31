@@ -2,6 +2,7 @@
 
 // One session: its bar, its canvas and its chat. Everything in the app that has a chat is drawn by this.
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { createThread, listAgentDefinitions, listProjects, listThreads, setBotPaused, getThread, type Message, type Project, type ThreadSummary } from "@/lib/api";
 import { listSharedMembers, type SharedMember, type SharedProject } from "@/lib/api/shared-projects";
@@ -80,7 +81,7 @@ function OpenBotSession({ mountKey, bot, threadId, hash, today, rest }: { mountK
     }
     return next.id;
   }, [spaceId, session, bot.id, fixedTitle, mountKey, href, shell.spaceBot?.id]);
-  if (missing) return <Shut title="This session is gone">It may have been deleted, or it belongs to someone else.</Shut>;
+  if (missing) return <Shut title={t("gone.title")}>{t("gone.body")}</Shut>;
   if ((wanted.current && !thread) || group === "loading") return <SessionSkeleton />;
   return <SessionView bot={bot} thread={thread ?? undefined} createThread={wanted.current ? undefined : made} hash={hash} today={today} rest={rest} group={group} initial={initial} chatKey={wanted.current ?? mountKey} />;
 }
@@ -167,7 +168,7 @@ function SessionView({ bot, thread, createThread: make, hash, today, rest, group
     ...shown.map((item) => ({ key: item.id, label: sessionName(item), path: threadPath(item, shell.spaceBot?.id), on: hash ? item.title === `#${hash}` : item.id === thread?.id && !today })),
   ];
   const paused = !isSpace && Boolean(bot.bot_paused);
-  const unpause = () => setBotPaused(spaceId, bot.id, false, session).then(() => { window.dispatchEvent(new CustomEvent("naelao:session-created", { detail: { spaceId } })); say(`${name} is back at work`); }).catch((cause) => say(plainError(cause)));
+  const unpause = () => setBotPaused(spaceId, bot.id, false, session).then(() => { window.dispatchEvent(new CustomEvent("naelao:session-created", { detail: { spaceId } })); say(t("t.backAtWork", { name })); }).catch((cause) => say(plainError(cause)));
   const waiting = shell.approvals.filter((item) => threads.find((other) => other.session_id === item.session_id)?.project_id === bot.id).length;
   const status = paused ? "Paused" : engine.isLoading ? "Working on it" : isSpace ? (shell.approvals.length ? `${shell.approvals.length} waiting on you` : "Nothing waiting on you") : waiting ? `${waiting} waiting on you` : "Ready";
   return (<>
@@ -187,7 +188,7 @@ export function ProjectSession({ project, rest = [] }: { project: SharedProject;
   const { spaceId, session } = useShell();
   const [members, setMembers] = React.useState<SharedMember[] | null>(null);
   React.useEffect(() => { let stale = false; listSharedMembers(spaceId, session, project.id).then((next) => { if (!stale) setMembers(next.data); }).catch(() => { if (!stale) setMembers([]); }); return () => { stale = true; }; }, [spaceId, session, project.id, project.bot_ids?.length]);
-  if (!project.thread_id) return <Shut title="This project isn't open to you">Ask its owner to add you.</Shut>;
+  if (!project.thread_id) return <Shut title={t("closed.title")}>{t("closed.body")}</Shut>;
   if (!members) return <SessionSkeleton />;
   return <OpenProjectSession project={project} members={members} rest={rest} />;
 }
@@ -273,7 +274,7 @@ export function ThreadByAddress({ threadId, sessionId }: { threadId?: string; se
   const bot = botById(home) ?? spaceBot;
   React.useEffect(() => { if (found && found !== "gone" && !found.viewer_group_bot_ids?.length && found.project_id && spaceBot) go(threadPath(found, spaceBot.id)); }, [found, spaceBot, go]);
   if (!found || !threadsReady || !bot) return <SessionSkeleton />;
-  if (found === "gone") return sessionId ? <LooseSession sessionId={sessionId} bot={bot} /> : <Shut title="This session is gone">It may have been deleted, or it belongs to someone else.</Shut>;
+  if (found === "gone") return sessionId ? <LooseSession sessionId={sessionId} bot={bot} /> : <Shut title={t("gone.title")}>{t("gone.body")}</Shut>;
   return <BotSession bot={bot} threadId={found.id} />;
 }
 /** Work that ran on its own before sessions had threads. */

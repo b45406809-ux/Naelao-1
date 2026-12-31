@@ -42,7 +42,7 @@ export function MyData({ spaceId, session }: { spaceId: string; session: Session
   const make = (scope: DataExport["scope"]) => act(scope, async () => {
     await startDataExport(scope === "space" ? spaceId : rootId, session, scope);
     await reloadExports();
-  }, "We are making your download");
+  }, "We are making your download. It can take a few minutes.");
   const fetchZip = (item: DataExport) => act(item.id, async () =>
     save(await downloadDataExport(rootId, session, item.id), `naelao-export-${item.created_at.slice(0, 10)}.zip`));
   const download = () => act("download", async () => {

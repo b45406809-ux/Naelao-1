@@ -2,6 +2,7 @@
 
 // The pieces of the dashboard. Each is also a small panel of its own.
 
+import { dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { getSpaceAnalytics, listScheduledJobs, type Project, type SessionCredentials } from "@/lib/api";
 import { normalizeSpaceAnalytics } from "@/lib/analytics-normalize";
@@ -17,7 +18,7 @@ type Scope = { spaceId: string; session: SessionCredentials };
 export type Period = "7d" | "14d" | "30d" | "90d";
 export const useAnalytics = ({ spaceId, session }: Scope, period: Period) => useLoad(async () => normalizeSpaceAnalytics(await getSpaceAnalytics(spaceId, session, period)), [spaceId, period]);
 
-const change = (percent: number | null, than: string) => percent === null ? null : percent === 0 ? `Same as ${than}` : `${Math.abs(percent).toLocaleString()}% ${percent > 0 ? "more" : "less"} than ${than}`;
+const change = (percent: number | null, than: string) => percent === null ? null : percent === 0 ? `Same as ${than}` : `${Math.abs(percent).toLocaleString(dateLocale())}% ${percent > 0 ? "more" : "less"} than ${than}`;
 
 export function WeekNumbers({ period = "7d", short, ...scope }: Scope & { period?: Period; short?: boolean }) {
   const { approvals, spaceId, plan, go } = useShell();
@@ -35,9 +36,9 @@ export function WeekNumbers({ period = "7d", short, ...scope }: Scope & { period
     </SoftLines>);
   return (
     <Bigs>
-      <Big value={runs.completed.toLocaleString()} label="Runs finished" onOpen={() => go("analytics")} note={runs.failed ? `${runs.failed} of ${runs.total} failed` : runs.total ? change(runs.vs_prior_period, before) ?? "None failed" : "No runs yet"} />
+      <Big value={runs.completed.toLocaleString(dateLocale())} label="Runs finished" onOpen={() => go("analytics")} note={runs.failed ? `${runs.failed} of ${runs.total} failed` : runs.total ? change(runs.vs_prior_period, before) ?? "None failed" : "No runs yet"} />
       <Big value={waiting.length} label="Waiting on you" tone={waiting.length ? "warn" : undefined} onOpen={() => go("approvals")} note={waiting[0] ? `Oldest: ${ago(waiting[0].created_at)}` : "Nothing to decide"} />
-      <Big value={credits.used.toLocaleString()} label="Credits used" onOpen={() => go("usage")} note={change(credits.vs_prior_period, before) ?? (included ? `Your plan has ${included.toLocaleString()} a month` : null)} />
+      <Big value={credits.used.toLocaleString(dateLocale())} label="Credits used" onOpen={() => go("usage")} note={change(credits.vs_prior_period, before) ?? (included ? `Your plan has ${included.toLocaleString(dateLocale())} a month` : null)} />
       <Big value={runs.success_rate === null ? "–" : `${Math.round(runs.success_rate * 100)}%`} label="Went well" onOpen={() => go("analytics/problems")} note={runs.success_rate === null ? "Not enough runs yet" : "Finished without failing"} />
     </Bigs>);
 }

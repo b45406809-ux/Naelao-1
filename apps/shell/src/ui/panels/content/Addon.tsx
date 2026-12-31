@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import type { ExtensionSettingsSchema } from "@naelao/agent-sdk";
 import {
@@ -30,13 +31,13 @@ export function Addon({ app, onBack, ...scope }: Here & { onBack: () => void }) 
   const turn = (on: boolean) => act("turn", async () => {
     const result = await setSpaceSharedExtensionEnabled(spaceId, app.installation_id, session, on);
     await onChange();
-    say(on ? `${app.name} is on` : result.drained === false ? `${app.name} is paused. It is still finishing ${result.active_work_count ?? 0} things.` : `${app.name} is paused`);
+    say(on ? t("t.isOn", { name: app.name }) : result.drained === false ? t("t.pausedDraining", { name: app.name, count: result.active_work_count ?? 0 }) : t("t.isPaused", { name: app.name }));
   });
   return (
     <div className="n-stack">
       <Back onBack={onBack}>Discover</Back>
       <PanelHead title={app.name} lead={state === "on" ? "On for every bot in this Space" : state === "paused" ? "Paused. Its data is kept." : "Stopped"}>
-        {admin && <Switch label={`${app.name} is on`} on={state === "on"} disabled={Boolean(busy) || state === "blocked"} onChange={(on) => void turn(on)} />}
+        {admin && <Switch label={t("t.isOn", { name: app.name })} on={state === "on"} disabled={Boolean(busy) || state === "blocked"} onChange={(on) => void turn(on)} />}
       </PanelHead>
       {state === "blocked" && <Note tone="warn">The maker&apos;s seal for this version is no longer trusted, so it can&apos;t run. Pick another version below, or remove it.</Note>}
       {error && <Note tone="bad">{error}</Note>}
@@ -57,7 +58,7 @@ export function Addon({ app, onBack, ...scope }: Here & { onBack: () => void }) 
             const left = await listSpaceSharedExtensionApps(spaceId, session).catch(() => null);
             if (!left || left.apps.some((item) => item.installation_id === app.installation_id)) throw new Error(`${app.name} may not be removed yet. Wait a moment and try again.`, { cause });
           }
-          await onChange(); say(`${app.name} is removed`); onBack(); },
+          await onChange(); say(t("t.isRemoved", { name: app.name })); onBack(); },
       })}>Remove</Button></Row></Rows>}
     </div>
   );
@@ -106,9 +107,9 @@ function Versions({ app, spaceId, session, onChange }: Here) {
       if (!fresh.review.apply_supported || !fresh.update_review_token) throw new Error(blockWords(fresh.review.apply_block_reason));
       await applySpaceSharedExtensionUpdate(spaceId, id, session, fresh.update_review_token, fresh.review.authority_expanded, fresh.schema_migrations_retained.length > 0, fresh.dependency_expansion.length > 0);
       setReview(null);
-      say(`${app.name} is now on version ${seen.candidate.version}`);
+      say(t("t.nowVersion", { name: app.name, version: seen.candidate.version }));
     } finally {
-      if (wasOn) await setSpaceSharedExtensionEnabled(spaceId, id, session, true).catch(() => say(`${app.name} is still paused. Turn it on at the top.`));
+      if (wasOn) await setSpaceSharedExtensionEnabled(spaceId, id, session, true).catch(() => say(t("t.stillPaused", { name: app.name })));
       await onChange();
     }
   });

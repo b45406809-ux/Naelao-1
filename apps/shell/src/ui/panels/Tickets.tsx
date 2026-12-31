@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { answerQuestion, cancelRun, decideScheduledJobChange, getActiveRun, listDurableTasks, listProjectStewardReviews, listScheduledJobs, recordProjectStewardDecision, stopProjectTask, type DurableAgentTask, type Project, type ScheduledJob, type ThreadSummary } from "@/lib/api";
 import { Button, IconButton, Loading, PanelHead, Ring, Row, Rows, Segment, plainError, useFeedback, useLoad } from "../kit";
@@ -91,7 +92,7 @@ export default function Tickets({ spaceId, session, small }: PanelProps) {
     const review = reviews.data?.find((item) => reviewIdea(item).id === idea.id);
     close(idea.id, true);
     if (review) void recordProjectStewardDecision(spaceId, session, { projectId: review.project_id, reviewKey: review.review_key, recommendation: review.recommendation, action: "dismiss" }).catch(() => {});
-    say("Closed. I won't suggest it again.", () => close(idea.id, false));
+    say(t("t.closedNoSuggest"), () => close(idea.id, false));
   };
   const doIdea = (idea: (typeof ideas)[number]) => {
     if (idea.step) { go(STEPS[idea.step].go); return; }
@@ -101,9 +102,9 @@ export default function Tickets({ spaceId, session, small }: PanelProps) {
   };
   const stop = (thread: ThreadSummary) => act(thread.id, async () => {
     const run = await getActiveRun(spaceId, thread.session_id!, session);
-    if (!run.active || !run.run_id) { say("It had already finished."); return; }
+    if (!run.active || !run.run_id) { say(t("t.alreadyFinished")); return; }
     await cancelRun(spaceId, thread.session_id!, run.run_id, session);
-    say("Stopping. It ends after the step it is on.");
+    say(t("t.stopping"));
   });
 
   const tabs = <Segment label="Which tickets" value={tab} onChange={setTab} options={[{ value: "you", label: "For you" }, { value: "working", label: working ? `Working ${working}` : "Working" }, { value: "done", label: "Done" }]} />;
@@ -140,7 +141,7 @@ export default function Tickets({ spaceId, session, small }: PanelProps) {
               <Button tone="dark" busy={busy === job.id} onClick={() => void answerChange(job, true)}>Change it</Button><Button disabled={busy === job.id} onClick={() => void answerChange(job, false)}>Keep it</Button>
             </Row>); })}
           {broken.map((thread) => <Row key={thread.id} lead={<Face bot={botById(thread.project_id)} name={thread.title ?? undefined} />} title={thread.title ?? "Untitled session"} sub={`Stopped before it was finished, ${ago(thread.updated_at)}`} onOpen={() => openThread(thread)}>
-            <Button tone="line" onClick={() => openThread(thread)}>See why</Button><IconButton icon="close" label={`Close ${thread.title ?? "this"}`} onClick={() => { const id = `stopped:${thread.id}:${thread.updated_at}`; close(id, true); say("Closed.", () => close(id, false)); }} />
+            <Button tone="line" onClick={() => openThread(thread)}>See why</Button><IconButton icon="close" label={`Close ${thread.title ?? "this"}`} onClick={() => { const id = `stopped:${thread.id}:${thread.updated_at}`; close(id, true); say(t("t.closed"), () => close(id, false)); }} />
           </Row>)}
         </Rows>}
         {elsewhere > 0 && <div style={{ marginTop: needs ? 0 : 14 }}><Row lead={<IconFace icon="spaces" />} title={`${count(elsewhere, "more waits", "more wait")} in your other Spaces`}><Button tone="line" onClick={() => go("approvals")}>See them</Button></Row></div>}
@@ -165,7 +166,7 @@ export default function Tickets({ spaceId, session, small }: PanelProps) {
         {background.map(({ task, bot }) => { const thread = threads.find((entry) => entry.session_id === task.session_id), waits = task.status === "awaiting_approval"; return (
           <Row key={task.task_id} lead={<Ring state={task.status === "processing" ? "running" : "waiting"} size={20} />} title={thread?.title ?? "Background work"} sub={`${nameOf(bot)} · ${waits ? "waiting for your answer" : task.status === "queued" ? "starts soon" : `started ${ago(task.created_at)}`}`} onOpen={thread ? () => openThread(thread) : undefined}>
             {waits ? <Button tone="line" onClick={() => setTab("you")}>Answer</Button> : null}
-            <Button disabled={busy === task.task_id} onClick={() => void act(task.task_id, async () => { const result = await stopProjectTask(spaceId, bot.id, task.task_id, session); await jobs.reload(); reloadApprovals(); say(result.outcome === "stopped" ? "Stopped." : result.outcome === "already_terminal" ? "It had already finished." : "Asked it to stop. Check back in a minute."); })}>Stop</Button></Row>); })}
+            <Button disabled={busy === task.task_id} onClick={() => void act(task.task_id, async () => { const result = await stopProjectTask(spaceId, bot.id, task.task_id, session); await jobs.reload(); reloadApprovals(); say(result.outcome === "stopped" ? t("t.stopped") : result.outcome === "already_terminal" ? t("t.alreadyFinished") : t("t.askedStop")); })}>Stop</Button></Row>); })}
       </Rows> : jobs.loading && !jobs.data ? <div style={{ marginTop: 18 }}><Loading /></div>
         : <Blank title="Nobody is working right now" action={<Button tone="dark" onClick={() => go("new")}>Start something</Button>}>Everything a bot is busy with shows up here, and you can stop it.</Blank>)}
 

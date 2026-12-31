@@ -2,6 +2,7 @@
 
 // The chat side of every session. The engine does the work; this draws it.
 
+import { t, dateLocale } from "@/lib/i18n/translator";
 import { LiveStatus, ProblemNote, SendNotices } from "./SystemNotices";
 import * as React from "react";
 import { createPortal } from "react-dom";
@@ -47,7 +48,7 @@ export interface ChatPanelProps {
   head?: React.ReactNode;
 }
 
-const clock = (at: string) => { const date = new Date(at); return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
+const clock = (at: string) => { const date = new Date(at); return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString(dateLocale(), { hour: "numeric", minute: "2-digit" }); };
 const NO_MENTIONS: MentionTarget[] = [];
 
 function MessageRow({ id, face, name, time, actions, children }: { id?: string | undefined; face: React.ReactNode; name: string; time?: string | undefined; actions?: React.ReactNode; children: React.ReactNode }) {
@@ -121,7 +122,7 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
     if (swallowed.has(message.id)) continue;
     const day = message.created_at ? new Date(message.created_at).toDateString() : "";
     if (day && day !== lastDay) {
-      if (lastDay || day !== today) rows.push(<div key={`day:${day}`} className="n-day">{day === today ? "Today" : new Date(message.created_at).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}</div>);
+      if (lastDay || day !== today) rows.push(<div key={`day:${day}`} className="n-day">{day === today ? "Today" : new Date(message.created_at).toLocaleDateString(dateLocale(), { weekday: "short", day: "numeric", month: "short" })}</div>);
       lastDay = day;
     }
     const rowId = `message-point-${message.id}`;
@@ -211,7 +212,7 @@ function ContextStrip({ spaceId, session, sessionId, model, turn }: { spaceId: s
     return () => { stale = true; };
   }, [read, turn, spaceId, sessionId, session]);
   if (full < 40) return null;
-  return <span className="n-status"><span style={{ width: 60 }}><Bar thin value={full} label="How full this chat is" /></span>This chat is {full}% full<button type="button" className="n-link" disabled={busy} onClick={() => { setBusy(true); compactSession(spaceId, sessionId, session).then(read).then(() => say("Shortened. Your messages stay.")).catch((cause) => say(plainError(cause, "It was not shortened. Try again."))).finally(() => setBusy(false)); }}>{busy ? "Shortening…" : "Shorten it"}</button></span>;
+  return <span className="n-status"><span style={{ width: 60 }}><Bar thin value={full} label="How full this chat is" /></span>This chat is {full}% full<button type="button" className="n-link" disabled={busy} onClick={() => { setBusy(true); compactSession(spaceId, sessionId, session).then(read).then(() => say(t("t.shortened"))).catch((cause) => say(plainError(cause, t("t.notShortened")))).finally(() => setBusy(false)); }}>{busy ? "Shortening…" : "Shorten it"}</button></span>;
 }
 
 /** Facts that were not there before the reply. Only ones the person can take back. */

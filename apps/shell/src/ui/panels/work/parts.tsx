@@ -2,7 +2,7 @@
 
 // Small pieces the work panels share: faces, soft lines, bars and columns.
 
-import { t } from "@/lib/i18n/translator";
+import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { alwaysApproveAction, approveAction, getAssistantPolicy, rejectAction, updateAssistantPolicy, type Project, type ThreadSummary } from "@/lib/api";
 import { ApiError } from "@/lib/request";
@@ -58,7 +58,7 @@ export function Columns({ items, label, height = 170, ends }: { items: Column[];
       <div style={{ display: "flex", alignItems: "flex-end", gap: items.length > 20 ? 3 : "clamp(3px, 1.2%, 10px)", height, borderBottom: "1px solid var(--rule)" }}>
         {items.map((item, index) => (
           <div key={item.key} title={item.title} style={{ flex: 1, minWidth: 0, height: "100%", display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "center", gap: 4 }}>
-            {index === peak && item.value > 0 ? <strong className="n-small" style={{ whiteSpace: "nowrap" }}>{item.value.toLocaleString()}</strong> : null}
+            {index === peak && item.value > 0 ? <strong className="n-small" style={{ whiteSpace: "nowrap" }}>{item.value.toLocaleString(dateLocale())}</strong> : null}
             <div style={{ width: "100%", maxWidth: 84, height: item.value ? `max(4px, ${item.value / top * 86}%)` : 2, borderRadius: "6px 6px 0 0", overflow: "hidden", display: "flex", flexDirection: "column-reverse", gap: 1, background: item.parts?.length ? undefined : item.value === 0 ? "var(--track)" : index === items.length - 1 ? tint("orange") : "var(--bar)" }}>
               {item.parts?.map((part) => <span key={part.id} style={{ flex: `${part.value} 0 0`, minHeight: 1, background: tint(part.color) }} />)}
             </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import type { MessageKey } from "@/lib/i18n/catalog";
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { apiFetch, type PendingApproval } from "@/lib/api";
 import { Button, Failed, Loading, PanelHead, Pill, Row, Rows, SearchField, Segment, useIsPhone, useLoad } from "../kit";
@@ -12,7 +14,8 @@ import { RequestDetail } from "./work/Request";
 import { askHint, askKind, askTitle, newestFirst, oldestFirst, outcomeOf, type Ask } from "./work/requests";
 
 type Tab = "waiting" | "never" | "decided";
-const TABS: ReadonlyArray<{ value: Tab; label: string }> = [{ value: "waiting", label: "Waiting" }, { value: "never", label: "Never ask" }, { value: "decided", label: "Decided" }];
+const DAY = { Today: "appr.today", Yesterday: "appr.yesterday", Earlier: "appr.earlier" } as const;
+const TABS: ReadonlyArray<{ value: Tab; label: MessageKey }> = [{ value: "waiting", label: "appr.tabWaiting" }, { value: "never", label: "appr.tabNever" }, { value: "decided", label: "appr.tabDecided" }];
 
 export default function Approvals({ spaceId, session, small, rest }: PanelProps) {
   const { approvals, spaces, go } = useShell();
@@ -33,10 +36,10 @@ export default function Approvals({ spaceId, session, small, rest }: PanelProps)
   const waiting = (approvals as Ask[]).filter((item) => !decide.gone.has(item.id)).sort((a, b) => Number(b.space_id === spaceId) - Number(a.space_id === spaceId) || oldestFirst(a, b));
 
   if (small) return (
-    <><PanelHead title="Approvals" /><SoftLines>
+    <><PanelHead title={t("appr.title")} /><SoftLines>
       {waiting.slice(0, 4).map((item) => <SoftLine key={item.id} end={asker(item).name} onOpen={() => go(`approvals/${item.id}`)}>{askTitle(item)}</SoftLine>)}
-      {waiting.length > 4 ? <SoftLine onOpen={() => go("approvals")}>{waiting.length - 4} more</SoftLine> : null}
-      {waiting.length ? null : <span className="n-grey">Nothing waits for your yes.</span>}
+      {waiting.length > 4 ? <SoftLine onOpen={() => go("approvals")}>{t("appr.more", { count: waiting.length - 4 })}</SoftLine> : null}
+      {waiting.length ? null : <span className="n-grey">{t("appr.nothingWaits")}</span>}
     </SoftLines></>);
 
   const selected = waiting.find((item) => item.id === picked) ?? (phone ? undefined : waiting[0]);
@@ -47,9 +50,9 @@ export default function Approvals({ spaceId, session, small, rest }: PanelProps)
 
   return (
     <>
-      <PanelHead title="Approvals"><Segment label="Which approvals" value={tab} onChange={(next) => { setTab(next); setPicked(null); }} options={TABS} /></PanelHead>
+      <PanelHead title={t("appr.title")}><Segment label={t("appr.which")} value={tab} onChange={(next) => { setTab(next); setPicked(null); }} options={TABS.map((item) => ({ value: item.value, label: t(item.label) }))} /></PanelHead>
 
-      {tab === "waiting" && (!waiting.length ? <Blank title="Nothing waits for you" action={<Button tone="line" onClick={() => setTab("never")}>What bots may do alone</Button>}>A bot stops here before it pays, sends or publishes something. The rest of its work goes on.</Blank>
+      {tab === "waiting" && (!waiting.length ? <Blank title={t("appr.nothingTitle")} action={<Button tone="line" onClick={() => setTab("never")}>{t("appr.alone")}</Button>}>{t("appr.stopsHere")}</Blank>
         : <div style={{ display: "flex", flexWrap: "wrap", gap: "18px 24px", marginTop: 12, flex: 1 }}>
           <div style={{ flex: "1 1 200px", maxWidth: phone ? undefined : 260, margin: "0 -10px", minWidth: 0 }}>
             {waiting.map((item) => { const who = asker(item), on = item.id === selected?.id; return (
@@ -66,19 +69,19 @@ export default function Approvals({ spaceId, session, small, rest }: PanelProps)
 
       {tab === "never" && <NeverAsk spaceId={spaceId} session={session} />}
 
-      {tab === "decided" && (history.error ? <div style={{ marginTop: 14 }}><Failed onRetry={() => void reload()}>Your past decisions did not load. {history.error}</Failed></div> : !history.data ? <div style={{ marginTop: 18 }}><Loading /></div>
-        : !history.data.items.length ? <Blank title="No decisions yet">What you approve, skip or answer is kept here, with your reason.</Blank>
+      {tab === "decided" && (history.error ? <div style={{ marginTop: 14 }}><Failed onRetry={() => void reload()}>{t("appr.notLoaded", { error: String(history.error) })}</Failed></div> : !history.data ? <div style={{ marginTop: 18 }}><Loading /></div>
+        : !history.data.items.length ? <Blank title={t("appr.noneYet")}>{t("appr.kept")}</Blank>
           : <div className="n-stack" style={{ marginTop: 12 }}>
-            <SearchField value={query} onChange={setQuery} placeholder="Search your decisions" />
-            <span className="n-grey n-small">{count(thisMonth, "decision")} this month{history.data.missed.length ? `. ${history.data.missed.join(", ")} did not load.` : ""}</span>
-            {(["Today", "Yesterday", "Earlier"] as const).map((day) => { const items = decided.slice(0, shown).filter((item) => dayOf(item.resolved_at ?? item.created_at) === day); return items.length ? (
-              <Rows key={day} label={day}>{items.map((item) => { const who = asker(item), result = outcomeOf(item), on = picked === item.id, when = item.resolved_at ?? item.created_at; return (
+            <SearchField value={query} onChange={setQuery} placeholder={t("appr.search")} />
+            <span className="n-grey n-small">{t("appr.thisMonth", { count: thisMonth })}{history.data.missed.length ? `. ${t("appr.didNotLoad", { names: history.data.missed.join(", ") })}` : ""}</span>
+            {(Object.keys(DAY) as Array<keyof typeof DAY>).map((day) => { const items = decided.slice(0, shown).filter((item) => dayOf(item.resolved_at ?? item.created_at) === day); return items.length ? (
+              <Rows key={day} label={t(DAY[day])}>{items.map((item) => { const who = asker(item), result = outcomeOf(item), on = picked === item.id, when = item.resolved_at ?? item.created_at; return (
                 <div key={item.id}>
                   <Row lead={<Face bot={who.bot} name={who.name} />} title={askTitle(item)} sub={[askHint(item), who.name, day === "Earlier" ? shortDate(when) : ago(when)].filter(Boolean).join(" · ")} onOpen={() => setPicked(on ? null : item.id)}><Pill tone={result.tone}>{result.label}</Pill></Row>
                   {on ? <div style={{ padding: "2px 0 16px 40px" }}><RequestDetail plain item={item} decide={decide} /></div> : null}
                 </div>); })}</Rows>) : null; })}
-            {decided.length ? null : <span className="n-grey">Nothing matches “{query.trim()}”.</span>}
-            {decided.length > shown ? <Button tone="line" style={{ alignSelf: "flex-start" }} onClick={() => setShown(shown + 50)}>Show more</Button> : null}
+            {decided.length ? null : <span className="n-grey">{t("appr.noMatch", { query: query.trim() })}</span>}
+            {decided.length > shown ? <Button tone="line" style={{ alignSelf: "flex-start" }} onClick={() => setShown(shown + 50)}>{t("appr.showMore")}</Button> : null}
           </div>)}
     </>
   );

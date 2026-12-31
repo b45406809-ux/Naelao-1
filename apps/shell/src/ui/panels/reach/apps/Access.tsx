@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { getBotAppGrants, setBotAppGrant, type BotAppGrant, type BotAppGrantLevel, type ConnectorInfo, type SessionCredentials } from "@/lib/api";
 import { applyCellChange, canEditCell, cellLevel, withCellLevel } from "@/lib/botAppGrants";
@@ -20,8 +21,8 @@ export function useAccess(spaceId: string, session: SessionCredentials, connecto
     const before = cellLevel(grants, cell);
     const save = (next: BotAppGrantLevel) => setBotAppGrant(spaceId, { ...cell, level: next }, session);
     const result = await applyCellChange({ grants, cell, level, setGrants, save: () => save(level) });
-    say(result.ok ? `${bot.name}: ${LEVELS.find((item) => item.value === level)!.label.toLowerCase()} for ${app.name}` : result.error,
-      result.ok ? () => { setGrants((current) => withCellLevel(current, cell, before)); save(before).catch(() => { setGrants((current) => withCellLevel(current, cell, level)); say("Couldn't undo that. Set it again in the list."); }); } : undefined);
+    say(result.ok ? t("t.accessSet", { bot: bot.name, level: LEVELS.find((item) => item.value === level)!.label.toLowerCase(), app: app.name }) : result.error,
+      result.ok ? () => { setGrants((current) => withCellLevel(current, cell, before)); save(before).catch(() => { setGrants((current) => withCellLevel(current, cell, level)); say(t("t.accessUndoFailed")); }); } : undefined);
   };
   return { apps: React.useMemo(() => grantApps(data, connectors), [data, connectors]), grants, ready: Boolean(data), error, reload, set, mayEdit: (app: GrantApp) => canEditCell(data, app.personal) };
 }

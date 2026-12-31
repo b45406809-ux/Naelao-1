@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { addProjectTask, listProjectTasks, setProjectTaskDone, type ProjectTask } from "@/lib/api/shared-projects";
 import { Button, Empty, Failed, Input, Loading, More, PanelHead, Ring, useFeedback, useLoad } from "../kit";
@@ -21,7 +22,7 @@ export default function ProjectBoard({ spaceId, session, project, small }: Panel
   const mark = async (task: ProjectTask, done: boolean) => {
     const show = (status: string) => setData((now) => now?.map((item) => item.task_id === task.task_id ? { ...item, status } : item) ?? null);
     show(done ? "accepted" : "open");
-    try { await setProjectTaskDone(spaceId, session, id, task.task_id, done); if (done) say("Done", () => void mark(task, false)); } catch (cause) { show(task.status); say(errorText(cause)); }
+    try { await setProjectTaskDone(spaceId, session, id, task.task_id, done); if (done) say(t("t.done"), () => void mark(task, false)); } catch (cause) { show(task.status); say(errorText(cause)); }
   };
   const add = (event: React.FormEvent) => {
     event.preventDefault();

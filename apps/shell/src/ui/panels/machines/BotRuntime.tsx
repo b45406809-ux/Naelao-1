@@ -1,5 +1,6 @@
 "use client";
 
+import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import {
   ApiError, cancelProjectComputeAdmission, captureProjectMainPrivateState, getManagedRuntimeProfile, getModalSandboxOperationStatus, getProjectMainPrivateState, getProjectMainRestartRecipes, getProjectMainRuntimeProfile,
@@ -72,7 +73,7 @@ function Queue({ spaceId, botId, session }: Scope) {
       {data.admissions.length + data.expired.length + rejected.length === 0 ? <span className="n-grey">Nothing is waiting.</span> : <Rows>
         {data.admissions.map((item) => { const waits = item.status === "waiting_for_capacity"; return (
           <Row key={item.execution_id} title={waits ? `Waiting${item.queue_position !== undefined ? `, number ${item.queue_position} in line` : ""}` : "Has a place"} sub={`Asked ${when(item.requested_at)}. Job ${short(item.execution_id)}, for ${short(item.actor_id)}`}>
-            {waits && <Button size="small" tone="line" onClick={() => confirm({ title: "Cancel this job?", text: "It has not started yet.", yes: "Cancel it", no: "Let it wait", red: true, run: async () => { const result = await cancelProjectComputeAdmission(spaceId, botId, item.execution_id, session); await reload(); say(result.already_finished ? "It had already finished" : "Cancelled"); } })}>Cancel</Button>}
+            {waits && <Button size="small" tone="line" onClick={() => confirm({ title: "Cancel this job?", text: "It has not started yet.", yes: "Cancel it", no: "Let it wait", red: true, run: async () => { const result = await cancelProjectComputeAdmission(spaceId, botId, item.execution_id, session); await reload(); say(result.already_finished ? t("t.alreadyFinished") : t("t.cancelled")); } })}>Cancel</Button>}
           </Row>); })}
         {data.expired.map((item) => <Row key={`old:${item.execution_id}`} title="Waited too long" sub={`Gave up ${when(item.expired_at)}. Job ${short(item.execution_id)}, for ${short(item.actor_id)}`} />)}
         {rejected.map((item) => <Row key={`full:${item.execution_id}`} title="The line was full" sub={`${when(item.requested_at)}. Ask the bot to try again. Job ${short(item.execution_id)}, for ${short(item.actor_id)}`} />)}
@@ -115,13 +116,13 @@ function PrivateFiles({ spaceId, botId, session }: Scope) {
         {data.paths.length > 0 && <Button tone="line" disabled={!ready || changed} onClick={() => confirm({ title: "Back up these files?", text: `${plural(data.paths.length, "file")}, locked with a key${backup.enabled ? ` and kept for ${plural(backup.retentionDays, "day")}` : ""}. Together at most 512 KB.`, yes: "Back up", run: async () => {
           const id = request ?? crypto.randomUUID(); setRequest(id);
           await captureProjectMainPrivateState(spaceId, botId, session, { request_id: id, expected_version: data.version });
-          setRequest(null); await reload(); say("Backed up");
+          setRequest(null); await reload(); say(t("t.backedUp"));
         } })}>Back up now</Button>}
       </span>
       <span className="n-small n-grey">{backup.enabled ? `Kept for ${plural(backup.retentionDays, "day")}, up to ${Math.round(backup.quotaBytes / 1_048_576)} MB for this bot.${data.runtimeEnabled ? "" : " Computers are off here for now, so backups wait."}` : "Backups are off on this Naelao for now. Your list is kept."}</span>
       {data.backups.length > 0 && <Rows label="Backups">{data.backups.map((item) => (
         <Row key={item.backupId} title={when(item.createdAt)} sub={`${plural(item.fileCount, "file")}, ${Math.ceil(item.ciphertextBytes / 1024)} KB. Kept until ${when(item.expiresAt)}${item.state !== "available" ? `. ${words(item.state)}` : ""}`}>
-          <Button size="small" tone="line" disabled={item.state !== "available" || !ready} onClick={() => confirm({ title: "Put missing files back?", text: "Only files that are gone come back. Files that are there stay as they are.", yes: "Put back", run: async () => { const result = await restoreProjectMainPrivateState(spaceId, botId, item.backupId, session); await reload(); say(`${plural(result.restoredPaths.length, "file")} back, ${result.preservedPaths.length} left as they were`); } })}>Put back</Button>
+          <Button size="small" tone="line" disabled={item.state !== "available" || !ready} onClick={() => confirm({ title: "Put missing files back?", text: "Only files that are gone come back. Files that are there stay as they are.", yes: "Put back", run: async () => { const result = await restoreProjectMainPrivateState(spaceId, botId, item.backupId, session); await reload(); say(t("t.filesBack", { count: result.restoredPaths.length, kept: result.preservedPaths.length })); } })}>Put back</Button>
         </Row>))}</Rows>}
     </>
   );
@@ -169,7 +170,7 @@ function Retention({ spaceId, botId, session }: Scope) {
   const set = (patch: Partial<typeof now>) => setForm({ ...now, ...patch });
   const save = async () => {
     await saveWorkspaceRetentionPolicy(spaceId, botId, session, { stagingRetentionDays: Number(now.days), legalHold: now.hold, ...(now.hold && now.until ? { legalHoldExpiresAt: new Date(now.until).toISOString() } : {}), reason: now.reason.trim() });
-    setForm(null); await reload(); say("Saved");
+    setForm(null); await reload(); say(t("t.saved"));
   };
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -198,7 +199,7 @@ function Graphics({ spaceId, botId, session }: Scope) {
   const { data, shown } = useSection(async () => (await getModalSandboxOperationStatus(spaceId, botId, session)).operations, [spaceId, botId, session]);
   if (!data) return shown;
   return data.length === 0 ? <span className="n-grey">This bot has not used a graphics computer.</span> : <Rows>{data.map((item) => (
-    <Row key={item.operationId} title={`${when(item.createdAt)}, ${item.region}`} sub={`${plural(item.reservedCredits, "credit")} set aside, ${item.actualCredits === null ? "use not reported" : `${plural(item.actualCredits, "credit")} used`}${item.overrunCredits !== null ? `, ${item.overrunCredits.toLocaleString()} over` : ""}${item.errorCode ? `. ${words(item.errorCode)}` : ""}. Changed ${when(item.updatedAt)}`}><span>{words(item.state)}</span></Row>))}</Rows>;
+    <Row key={item.operationId} title={`${when(item.createdAt)}, ${item.region}`} sub={`${plural(item.reservedCredits, "credit")} set aside, ${item.actualCredits === null ? "use not reported" : `${plural(item.actualCredits, "credit")} used`}${item.overrunCredits !== null ? `, ${item.overrunCredits.toLocaleString(dateLocale())} over` : ""}${item.errorCode ? `. ${words(item.errorCode)}` : ""}. Changed ${when(item.updatedAt)}`}><span>{words(item.state)}</span></Row>))}</Rows>;
 }
 
 function Containers(scope: Scope) {
@@ -234,7 +235,7 @@ function Container({ spaceId, botId, session, item, branch }: Scope & { item: Bo
       <Rows label={`${item.name}, ${item.containerId}`}>
         <Row title="Saved state" sub={state ? `${state.checkpoint_created_at ? `Saved ${when(state.checkpoint_created_at)}` : "Nothing saved"}${state.enabled ? "" : ". Saving is off here"}` : "Not known right now"}>
           {state && <><span>{state.state === "active" ? "On" : state.state === "checkpointed" ? "Saved" : "Empty"}</span>
-            <Button size="small" tone="line" onClick={() => confirm({ title: `Start ${item.name} fresh?`, text: "It stops, and what it saved inside itself is gone. The bot's own files stay.", yes: "Start fresh", red: true, run: async () => { await resetManagedRuntimeProfile(spaceId, botId, item.installId, item.containerId, session, branch); await reload(); say("Started fresh"); } })}>Start fresh</Button></>}
+            <Button size="small" tone="line" onClick={() => confirm({ title: `Start ${item.name} fresh?`, text: "It stops, and what it saved inside itself is gone. The bot's own files stay.", yes: "Start fresh", red: true, run: async () => { await resetManagedRuntimeProfile(spaceId, botId, item.installId, item.containerId, session, branch); await reload(); say(t("t.startedFresh")); } })}>Start fresh</Button></>}
         </Row>
         <Row title="Longest run" sub={limit ? `Up to ${plural(limit.maximumSeconds, "second")}. Counts for new runs` : "Not known right now"}>
           {limit && <Select aria-label="Longest run" disabled={Boolean(busy)} value={limit.maxExecutionSeconds} onChange={(event) => void act("limit", async () => { await saveSidecarRuntimeExecutionProfile(spaceId, botId, item.installId, item.containerId, session, { max_execution_seconds: Number(event.target.value), expected_version: limit.version }); await reload(); }, "Saved")}>{seconds.map((value) => <option key={value} value={value}>{plural(value, "second")}</option>)}</Select>}

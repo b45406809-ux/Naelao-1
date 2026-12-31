@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import { LANGUAGE_NAMES, SUPPORTED_LOCALES } from "@/lib/i18n/catalog";
-import { t } from "@/lib/i18n/translator";
+import { t, dateLocale } from "@/lib/i18n/translator";
 import { LOCALE_COOKIE, localeCookie } from "@/lib/user-locale";
+import { getSpaceDefaultLanguage, setSpaceDefaultLanguage } from "@/lib/space-language";
 import { getChatRetention, getProductUserBillingStatus, listMyProductInbox, markMyProductInboxNotificationRead, setChatRetention, updateMe, type ChatRetentionDays } from "@/lib/api";
 import { useProductAuth } from "@/lib/auth-provider";
 import { CHAT_RETENTION_OPTIONS, chatRetentionLabel } from "@/lib/member-roles";
@@ -25,13 +26,26 @@ import { count, shortDate } from "./work/format";
 import { Limits } from "./work/Limits";
 import { SpaceRules } from "./work/Policy";
 
+/** D22.M6.1: owners and admins pick the language new members start in. Hidden until the server has the route. */
+function SpaceLanguage() {
+  const { spaceId, spaces, session } = useShell();
+  const { say } = useFeedback();
+  const admin = canManageSpaceSettings(Boolean(spaceId), spaces.find((item) => item.id === spaceId)?.role);
+  const saved = useLoad(async () => admin ? getSpaceDefaultLanguage(spaceId, session) : null, [spaceId, admin]);
+  if (!saved.data) return null;
+  return (
+    <Row title={t("lang.spaceDefault")}><Select aria-label={t("lang.spaceDefault")} style={{ width: "auto", maxWidth: 190 }} value={saved.data.default_language ?? ""}
+      onChange={(event) => void setSpaceDefaultLanguage(spaceId, session, event.target.value || null).then((next) => { saved.setData(next); say(t("t.saved")); }, () => say(t("t.unchanged")))}>
+      <option value="">{t("lang.browser")}</option>{SUPPORTED_LOCALES.map((locale) => <option key={locale} value={locale} lang={locale}>{LANGUAGE_NAMES[locale]}</option>)}</Select></Row>);
+}
+
 const TABS = [{ value: "you", label: "You" }, { value: "alerts", label: "Alerts" }, { value: "ai", label: "AI" }, { value: "safety", label: "Safety" }, { value: "data", label: "Data" }] as const;
 type Tab = (typeof TABS)[number]["value"];
 /** Older links name the sections of the former page. */
 const OLD: Record<string, Tab | undefined> = { general: "you", billing: "you", notifications: "alerts", autonomy: "safety", privacy: "data", contract: "data" };
 const asTab = (value: string | null | undefined): Tab | undefined => TABS.find((item) => item.value === value)?.value ?? (value ? OLD[value] : undefined);
 const LANGUAGES = ["en", "ar", "bn", "zh", "cs", "da", "nl", "fi", "fr", "de", "el", "he", "hi", "hu", "id", "it", "ja", "ko", "ms", "nb", "pl", "pt", "pt-BR", "ro", "ru", "es", "sw", "sv", "tl", "th", "tr", "uk", "ur", "vi"];
-const languageName = (tag: string) => { try { return new Intl.DisplayNames(["en"], { type: "language" }).of(tag) ?? tag; } catch { return tag; } };
+const languageName = (tag: string) => { try { return new Intl.DisplayNames([dateLocale()], { type: "language" }).of(tag) ?? tag; } catch { return tag; } };
 
 const Look = () => { const { mode, set } = useThemeMode(); return <Row title="Appearance"><Segment label="Appearance" value={mode} onChange={set} options={[{ value: "system", label: "System" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} /></Row>; };
 
@@ -73,6 +87,7 @@ function You({ session }: Scope) {
         {other !== null ? <form className="n-line" style={{ padding: "10px 0" }} onSubmit={(event) => { event.preventDefault(); void setLanguage(other.trim()); }}><Input autoFocus aria-label="Language code" placeholder="sw-KE" value={other} onChange={(event) => setOther(event.target.value)} style={{ flex: "1 1 120px", width: "auto" }} /><Button type="submit" size="big" tone="dark" disabled={!/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(other.trim())}>Save</Button><Button size="big" onClick={() => setOther(null)}>Cancel</Button></form> : null}
         <Row title={t("lang.label")} sub={t("lang.partial")}><Select aria-label={t("lang.label")} style={{ width: "auto", maxWidth: 190 }} value={uiLanguage} onChange={(event) => { document.cookie = localeCookie(event.target.value, window.location.protocol === "https:"); window.location.reload(); }}>
           <option value="">{t("lang.browser")}</option>{SUPPORTED_LOCALES.map((locale) => <option key={locale} value={locale} lang={locale}>{LANGUAGE_NAMES[locale]}</option>)}</Select></Row>
+        <SpaceLanguage />
         <Look />
       </Rows>
       <Problem>{error}</Problem>
@@ -126,7 +141,7 @@ function Data({ spaceId, session, edit }: Scope & { edit: boolean }) {
   const { say, confirm } = useFeedback();
   const [copies, setCopies] = React.useState(false);
   const keep = useLoad(async () => spaceId ? getChatRetention(spaceId, session).then((next) => next.retention_days, (cause: unknown) => { if ([403, 404].includes(statusOf(cause) ?? 0)) return undefined; throw cause; }) : undefined, [spaceId]);
-  const write = async (next: ChatRetentionDays) => { try { await setChatRetention(spaceId, next, session); } catch (cause) { throw new Error(errorText(cause)); } keep.setData(next); say(next === null ? "Chats are kept" : `Chats are kept for ${chatRetentionLabel(next)}`); };
+  const write = async (next: ChatRetentionDays) => { try { await setChatRetention(spaceId, next, session); } catch (cause) { throw new Error(errorText(cause)); } keep.setData(next); say(next === null ? t("t.chatsKept") : t("t.chatsKeptFor", { period: chatRetentionLabel(next) })); };
   const change = (next: ChatRetentionDays) => {
     const now = keep.data ?? null;
     if (next !== null && (now === null || next < now)) confirm({ title: `Delete chats older than ${chatRetentionLabel(next)}?`, text: "This goes for everyone in this Space, starting with the next nightly clean-up. Deleted chats can't be brought back. Chats on hold are kept.", yes: "Delete old chats", red: true, run: () => write(next) });

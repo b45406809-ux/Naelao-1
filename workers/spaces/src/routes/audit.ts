@@ -34,7 +34,7 @@ export interface SpaceAuditEvent {
 interface Cursor { createdAt: string; id: string }
 
 const DETAIL_KEYS = ["end_user_id", "to_end_user_id", "from_end_user_id", "lead_end_user_id", "role", "from", "to",
-  "retention_days", "app", "job", "project_id"] as const;
+  "retention_days", "app", "job", "project_id", "plan"] as const;
 
 function detailOf(value: unknown): Record<string, string | number> {
   let data = value;
@@ -77,7 +77,15 @@ const SOURCES: ReadonlyArray<{ category: AuditViewCategory; sql: string }> = [
       CASE WHEN r.revision_no = 1 THEN 'job_schedule_created' ELSE 'job_schedule_changed' END AS event_type,
       r.author_user_id AS actor_id, json_object('job', j.name, 'project_id', j.project_id) AS data
       FROM scheduled_job_revisions r JOIN scheduled_jobs j ON j.id = r.job_id WHERE j.tenant_id = ? AND j.space_id = ?` },
+  // Plan events of this Space's owner (billing worker, billing-audit.ts).
+  { category: "billing", sql: `SELECT id, ${isoText("created_at")} AS at, event_type, actor_id, event_data AS data FROM audit_log
+      WHERE tenant_id = ? AND resource_type = 'product_user'
+        AND resource_id IN (SELECT end_user_id FROM space_members WHERE space_id = ? AND role = 'owner')` },
 ];
+
+/** The organisation's own plan events: for the platform's owners and admins, never a product user. */
+const ORG_BILLING = { category: "billing" as const, sql: `SELECT id, ${isoText("created_at")} AS at, event_type, actor_id, event_data AS data FROM audit_log
+    WHERE tenant_id = ? AND ? != '' AND resource_type = 'org' AND resource_id = tenant_id AND event_type LIKE 'billing%'` };
 
 interface SourceRow { id: string; at: string | null; event_type: string; actor_id: string | null; data: string }
 
@@ -157,7 +165,8 @@ export function registerSpaceAuditRoutes<T extends SpaceAuditEnv>(app: Hono<{ Bi
             ? [{ id: row.id, category, event_type: row.event_type, actor_id: row.actor_id, at: row.created_at, detail: detailOf(row.event_data) }]
             : [];
         }));
-      const otherRows = SOURCES.filter((source) => categories.includes(source.category)).map(async (source) => {
+      const sources = c.req.header("x-naelao-role") === "product_end_user" ? SOURCES : [...SOURCES, ORG_BILLING];
+      const otherRows = sources.filter((source) => categories.includes(source.category)).map(async (source) => {
         const where = cursor ? "WHERE at < ? OR (at = ? AND id < ?)" : "";
         const binds = cursor ? [cursor.createdAt, cursor.createdAt, cursor.id] : [];
         const { results } = await db.prepare(`SELECT * FROM (${source.sql}) ${where} ORDER BY at DESC, id DESC LIMIT ?`)

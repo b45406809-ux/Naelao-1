@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { createSpaceMemberInvitation, listSpaceBusinessRoleOptions, listSpaceBusinessRoleReviews, listSpaceMemberInvitations, listSpaceMembers, removeSpaceMember, revokeSpaceMemberInvitation, suspendSpaceMember, updateSpaceMemberRole, type SpaceMember } from "@/lib/api";
 import { memberActionsFor } from "@/lib/member-actions";
@@ -46,7 +47,7 @@ export default function Members({ spaceId, session, small }: PanelProps) {
   const setMemberRole = async (member: SpaceMember, next: SpaceMember["role"], undo = true) => {
     const before = member.role;
     patch(member.end_user_id, { role: next });
-    try { await updateSpaceMemberRole(spaceId, member.end_user_id, next, session); say(`${nameOf(member)} is now ${MEMBER_ROLE_LABEL[next].toLowerCase()}`, undo ? () => void setMemberRole({ ...member, role: next }, before, false) : undefined); }
+    try { await updateSpaceMemberRole(spaceId, member.end_user_id, next, session); say(t("t.roleNow", { name: nameOf(member), role: MEMBER_ROLE_LABEL[next].toLowerCase() }), undo ? () => void setMemberRole({ ...member, role: next }, before, false) : undefined); }
     catch (cause) { patch(member.end_user_id, { role: before }); say(roleText(cause)); }
   };
   const changeRole = (member: SpaceMember, next: SpaceMember["role"]) => next === "owner" || member.role === "owner" || isMe(member)
@@ -58,7 +59,7 @@ export default function Members({ spaceId, session, small }: PanelProps) {
     run: async () => {
       try { await (forGood ? removeSpaceMember : suspendSpaceMember)(spaceId, member.end_user_id, session); } catch (cause) { throw new Error(roleText(cause)); }
       if (forGood) list.setData((now) => now?.filter((item) => item.end_user_id !== member.end_user_id) ?? null); else patch(member.end_user_id, { status: "suspended" });
-      say(`${nameOf(member)} was ${forGood ? "removed" : "suspended"}`);
+      say(t(forGood ? "t.memberRemoved" : "t.memberSuspended", { name: nameOf(member) }));
     },
   });
   const row = (member: SpaceMember) => {
@@ -86,7 +87,7 @@ export default function Members({ spaceId, session, small }: PanelProps) {
       setEmail(""); setJob("");
       await invites.reload();
       if (made.delivery === "failed") throw new Error("The invite was made, but its email could not be sent. Cancel it, check the address and try again.");
-      say(made.delivery === "queued" ? "The invite is on its way" : "Invite sent");
+      say(made.delivery === "queued" ? t("t.inviteQueued") : t("t.inviteSent"));
     });
   };
   return (

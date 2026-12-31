@@ -1,5 +1,6 @@
 "use client";
 
+import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { apiFetch, type SessionCredentials } from "@/lib/api";
 import { isProductPanelAuthUnavailable } from "@/lib/product-panel-auth";
@@ -16,7 +17,7 @@ interface Spent { usage: { from: string; to: string; totalMicros: number; byInte
 interface Credits { credits: number; eventCount: number; days: number; note: string }
 
 const MAY = [["agent37.computer.start", "Start the computer", "Agent37 may charge you for this"], ["agent37.computer.sleep", "Put it to sleep", ""], ["agent37.exec", "Run commands", ""], ["agent37.artifacts.read", "Read files you pick there", ""], ["agent37.artifacts.write", "Copy files you pick to it", ""]] as const;
-const dollars = (micros: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(micros / 1_000_000);
+const dollars = (micros: number) => new Intl.NumberFormat(dateLocale(), { style: "currency", currency: "USD" }).format(micros / 1_000_000);
 const day = (at: number) => new Date(at).toISOString().slice(0, 10);
 
 /** Computers rented for one bot, from Naelao's choice or the person's own Agent37 account. */
@@ -76,12 +77,12 @@ export function Rented({ spaceId, botId, session }: { spaceId: string; botId: st
       </Rows>
       {data.providers.length > 0 && <span className="n-small n-grey">Available now: {data.providers.map((item) => `${words(item.id)} (${words(item.status).toLowerCase()})`).join(", ")}.</span>}
       {failed && <Note tone="bad">{failed}</Note>}
-      {connecting && <Connect onClose={() => setConnecting(false)} onSave={async (credentials, region, key) => { await apiFetch("/v1/connections", { method: "POST", session, headers: { "idempotency-key": key }, body: JSON.stringify({ provider: "agent37", credentials, ...(region ? { region } : {}) }) }); setConnecting(false); await reload(); say("Connected. Check the key next."); }} />}
+      {connecting && <Connect onClose={() => setConnecting(false)} onSave={async (credentials, region, key) => { await apiFetch("/v1/connections", { method: "POST", session, headers: { "idempotency-key": key }, body: JSON.stringify({ provider: "agent37", credentials, ...(region ? { region } : {}) }) }); setConnecting(false); await reload(); say(t("t.connectedCheck")); }} />}
       {adding && <Add accounts={data.accounts.filter((item) => item.ownership === "customer_owned" && item.status !== "revoked")} onClose={() => setAdding(false)} onAdd={async (account) => {
         await send("/v1/computers", { scope: { spaceId, projectId: botId, branch: "main" }, templateId: "node", templateVersion: "1", provider: account ? "agent37" : "auto", ...(account ? { connectionId: account } : {}), resources: { cpu: 2, memoryMiB: 4096, diskGiB: 4 }, filesystemId: `fs_${crypto.randomUUID()}` }, "computer-create");
-        setAdding(false); await reload(); say("Added. It is not running yet.");
+        setAdding(false); await reload(); say(t("t.addedNotRunning"));
       }} />}
-      {sharing && <Share computer={sharing} onClose={() => setSharing(null)} onShare={async (capabilities) => { await send(`${at(sharing)}/agentport-share`, { capabilities }, "agent37-share"); setSharing(null); await reload(); say("Shared with the bot"); }} />}
+      {sharing && <Share computer={sharing} onClose={() => setSharing(null)} onShare={async (capabilities) => { await send(`${at(sharing)}/agentport-share`, { capabilities }, "agent37-share"); setSharing(null); await reload(); say(t("t.sharedWithBot")); }} />}
     </div>
   );
 }

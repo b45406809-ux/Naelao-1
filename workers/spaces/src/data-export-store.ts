@@ -104,7 +104,9 @@ export async function handleDataExport(sql: Sql, request: Request, secret: strin
     return Response.json({ error_code: "bad_request" }, { status: 400 });
   const who: Who = { tenantId, spaceId, userId, scope };
   const action = new URL(request.url).pathname.replace("/data-export/", "");
-  if (action === "index") return Response.json({ projects: projects(sql, who), sessions: sessions(sql, who) });
+  // `agents`: named bots answer in their own session objects, whose memory export and erasure must visit too.
+  if (action === "index") return Response.json({ projects: projects(sql, who), sessions: sessions(sql, who),
+    agents: queryAll<{ id: string }>(sql, "SELECT id FROM agent_definitions WHERE space_id = ? ORDER BY id LIMIT 200", spaceId).map((row) => row.id) });
   if (action === "erase-runtime") return Response.json(eraseRuntime(sql, who));
   if (action === "rows") {
     const data = rows(sql, who, String(body.section), Math.max(0, Number(body.offset) || 0));

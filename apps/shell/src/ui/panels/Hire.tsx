@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { createBotProject, setProjectAvatar, updateProject } from "@/lib/api";
 import { BotTile } from "../avatar";
@@ -33,7 +34,7 @@ export default function Hire({ spaceId, session, small }: PanelProps) {
     // The bot exists now, so a refused extra is a note, not a failure that would invite hiring it twice.
     const [picture, limit] = await Promise.allSettled([avatar ? setProjectAvatar(spaceId, bot.id, avatar, session) : null, cap ? updateProject(spaceId, bot.id, session, { daily_spend_cap_credits: cap }) : null]);
     const missed = [picture.status === "rejected" && "picture", limit.status === "rejected" && "credit limit"].filter(Boolean).join(" and ");
-    say(missed ? `${who} is here. The ${missed} was not saved, so set it in Settings.` : `${who} is here`);
+    say(missed ? t("t.hiredMissed", { who, missed }) : t("t.hired", { who }));
     go(`bots/${bot.id}`);
   });
   if (small) return <><PanelHead title="Hire a bot" /><p style={{ margin: "8px 0 12px" }} className="n-grey">Give it a name and a job. It gets its own chats, files and memory.</p><span><Button tone="line" onClick={() => go("hire")}>Start</Button></span></>;

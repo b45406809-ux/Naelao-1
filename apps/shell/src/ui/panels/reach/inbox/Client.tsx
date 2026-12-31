@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { addChannelExtensionInboxNote, assignChannelExtensionInboxEvent, deleteChannelExtensionConversation, exportChannelExtensionConversation, getChannelExtensionInboxSla, listChannelExtensionInboxNotes, listSpaceMembers, replayChannelExtensionEvent, replyToChannelExtensionEvent, setChannelExtensionInboxSla, takeOverChannelExtensionInboxEvent, type ChannelExtensionInboxSla, type ChannelExtensionReplayResult, type SessionCredentials } from "@/lib/api";
 import { Button, Field, Input, Loading, Menu, More, Note, Pill, Segment, Select, TextArea, useFeedback, useLoad } from "../../../kit";
@@ -26,7 +27,7 @@ export function ClientMessage({ spaceId, session, item, botName, onChange, onGon
   const send = () => confirm({ title: `Send this on ${where}?`, text: text.trim(), yes: "Send", run: async () => {
     const result = await replyToChannelExtensionEvent(spaceId, botId, addon.id, event.event_id, text.trim(), session);
     setText(""); await onChange();
-    say(result.status === "uncertain" ? `Not sure it arrived. Look in ${where} before you send it again.` : "Sent");
+    say(result.status === "uncertain" ? t("t.arrivalUnsure", { where }) : t("t.sent"));
   } });
   return (
     <>
@@ -34,7 +35,7 @@ export function ClientMessage({ spaceId, session, item, botName, onChange, onGon
         <div><h3>A client on {where}</h3><p className="n-small n-grey">{moment(event.created_at)}, for {botName}</p></div>
         <Menu label="More for this message" items={[
           { label: "Download the conversation", icon: "download", onSelect: () => void act("save", async () => saveFile(new Blob([JSON.stringify(await exportChannelExtensionConversation(spaceId, botId, addon.id, event.event_id, session), null, 2)], { type: "application/json" }), `conversation-${new Date().toISOString().slice(0, 10)}.json`), "Downloaded") },
-          !running && { label: "Delete the conversation", icon: "trash", bad: true, onSelect: () => confirm({ title: "Delete this conversation?", text: `It's removed from Naelao for good, with what ${addon.name} remembers of it. Messages in ${where} stay.`, yes: "Delete", red: true, run: async () => { await deleteChannelExtensionConversation(spaceId, botId, addon.id, event.event_id, session); onGone(); await onChange(); say("Conversation deleted"); } }) },
+          !running && { label: "Delete the conversation", icon: "trash", bad: true, onSelect: () => confirm({ title: "Delete this conversation?", text: `It's removed from Naelao for good, with what ${addon.name} remembers of it. Messages in ${where} stay.`, yes: "Delete", red: true, run: async () => { await deleteChannelExtensionConversation(spaceId, botId, addon.id, event.event_id, session); onGone(); await onChange(); say(t("t.conversationGone")); } }) },
         ]} />
       </div>
       <div className="n-line"><Pill {...(item.waiting ? { tone: "orange" as const } : {})}>{clientStatus(event)}</Pill>{due && <Pill {...(due.late ? { tone: "red" as const } : {})}>{due.text}</Pill>}{event.customer_test && <Pill>Your own test</Pill>}</div>
@@ -48,7 +49,7 @@ export function ClientMessage({ spaceId, session, item, botName, onChange, onGon
           <Button tone="dark" type="submit" disabled={!text.trim()} style={{ alignSelf: "flex-start" }}>Send</Button>
         </form>
       ) : <div className="n-stack" style={{ gap: 6 }}>
-        <Button tone="line" busy={busy === "take"} disabled={running} style={{ alignSelf: "flex-start" }} onClick={() => confirm({ title: "Answer this client yourself?", text: `${botName} stops answering in this conversation. You can't hand it back from here.`, yes: "Take over", run: async () => { await takeOverChannelExtensionInboxEvent(spaceId, botId, addon.id, event.event_id, session); await onChange(); say("It's yours now"); } })}>Answer it yourself</Button>
+        <Button tone="line" busy={busy === "take"} disabled={running} style={{ alignSelf: "flex-start" }} onClick={() => confirm({ title: "Answer this client yourself?", text: `${botName} stops answering in this conversation. You can't hand it back from here.`, yes: "Take over", run: async () => { await takeOverChannelExtensionInboxEvent(spaceId, botId, addon.id, event.event_id, session); await onChange(); say(t("t.yoursNow")); } })}>Answer it yourself</Button>
         {running && <p className="n-small n-grey">{botName} is still working on it.</p>}
       </div>}
       {people.length > 0 && <Field label="Given to"><Select value={event.assigned_to ?? ""} disabled={busy !== null} onChange={(change) => { const to = change.target.value || null; void act("give", async () => { await assignChannelExtensionInboxEvent(spaceId, botId, addon.id, event.event_id, to, event.assigned_to ?? null, session); await onChange(); }, "Saved"); }}>

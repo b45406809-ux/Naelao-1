@@ -20,6 +20,7 @@ import { validateDecisionUsageReceipt } from "./decision-usage.js";
 import { registerMarketplaceLicenseRoutes } from "./marketplace-licenses.js";
 import { recordManagedProviderCostReceipts, summarizeManagedProviderCostReceipts, type ManagedProviderCostReceiptInput } from "./managed-service-provider-costs.js";
 import { isDevelopmentCheckoutAllowed } from "./checkout-policy.js";
+import { recordBillingEvent, recordCheckoutStarted } from "./billing-audit.js";
 import { diagnoseBindingLimit, externalLimitAdmission, parseExternalLimits, type BindingLimit, type ExternalLimit } from "./composed-limits.js";
 import { legacyReserveQuoteRules, offeringReserveRules, resolveOfferingReserveRules } from "./managed-reserve-policy.js";
 import { isDunningEventMessage } from "@naelao/types";
@@ -441,6 +442,7 @@ app.post("/billing/checkout", async (c) => {
         // recordPlatformPlanSubscription — same contract the LS path below uses.
         metadata: { kind: "platform_plan", org_id: orgId, plan: body.plan },
       });
+      await recordCheckoutStarted(c.env.PLATFORM_DB, { tenantId: orgId, actorId: userId || null, resourceType: "org", resourceId: orgId, plan: body.plan });
       return c.json({ checkout_url, plan: body.plan, provider: "whop" });
     } catch (err) {
       console.warn(`[billing/checkout] Whop platform-plan checkout failed, falling back to LS: ${(err as Error).message}`);
@@ -477,6 +479,7 @@ app.post("/billing/checkout", async (c) => {
     metadata: { kind: "platform_plan", org_id: orgId, plan: body.plan },
   });
 
+  await recordCheckoutStarted(c.env.PLATFORM_DB, { tenantId: orgId, actorId: userId || null, resourceType: "org", resourceId: orgId, plan: body.plan });
   return c.json({ checkout_url: url, plan: body.plan });
 });
 
@@ -497,10 +500,13 @@ app.post("/internal/product-user-checkout", async (c) => {
   const variantId = plan === "growth" ? c.env.LEMON_SQUEEZY_CUSTOMER_GROWTH_VARIANT_ID : c.env.LEMON_SQUEEZY_CUSTOMER_BUSINESS_VARIANT_ID;
   const custom = { kind: "product_user_plan", product_id: account.id, end_user_id: body.end_user_id, plan };
   const whopPlanId = plan === "growth" ? c.env.WHOP_CUSTOMER_GROWTH_PLAN_ID : c.env.WHOP_CUSTOMER_BUSINESS_PLAN_ID;
+  const started = () => recordCheckoutStarted(c.env.PLATFORM_DB,
+    { tenantId, actorId: body.end_user_id!, resourceType: "product_user", resourceId: body.end_user_id!, plan });
   if (c.env.WHOP_API_KEY && whopPlanId) {
     const { createWhopPlatformPlanCheckout } = await import("@naelao/billing-core");
     const result = await createWhopPlatformPlanCheckout(c.env.WHOP_API_KEY, { planId: whopPlanId,
       ...(account.email ? { customerEmail: account.email } : {}), redirectUrl: body.success_url, metadata: custom });
+    await started();
     return c.json({ checkout_url: result.checkout_url, plan, provider: "whop" });
   }
   if (!c.env.LEMON_SQUEEZY_API_KEY || !c.env.LEMON_SQUEEZY_STORE_ID || !variantId)
@@ -509,6 +515,7 @@ app.post("/internal/product-user-checkout", async (c) => {
   const provider = new LemonSqueezyProvider({ LEMON_SQUEEZY_API_KEY: c.env.LEMON_SQUEEZY_API_KEY, LEMON_SQUEEZY_STORE_ID: c.env.LEMON_SQUEEZY_STORE_ID });
   const result = await provider.createCheckout({ spaceId: account.id, variantOrPriceId: variantId,
     ...(account.email ? { customerEmail: account.email } : {}), successUrl: body.success_url, metadata: custom });
+  await started();
   return c.json({ checkout_url: result.url, plan, provider: "lemon_squeezy" });
 });
 
@@ -2559,11 +2566,13 @@ app.post("/webhooks/whop-platform-plan", async (c) => {
     QUOTA_CACHE: c.env.QUOTA_CACHE,
   };
   const eventKey = `body:${await sha256Hex(rawBody)}`;
-  const run = await withReceipt(webhookReceipt("whop", eventKey, event.type, env.PLATFORM_DB), async () => ({
-    value: event.metadata.kind === "product_user_plan"
+  const run = await withReceipt(webhookReceipt("whop", eventKey, event.type, env.PLATFORM_DB), async () => {
+    const value = event.metadata.kind === "product_user_plan"
       ? await recordProductUserPlanSubscription(event, env)
-      : await recordPlatformPlanSubscription(event, env),
-  }));
+      : await recordPlatformPlanSubscription(event, env);
+    await recordBillingEvent(env.PLATFORM_DB, event);
+    return { value };
+  });
   return c.json(run.duplicate ? { ok: true, duplicate: true } : { ok: true, handled: run.value });
 });
 

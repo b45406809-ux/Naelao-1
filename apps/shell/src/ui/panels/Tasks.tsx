@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { cancelRun, listDurableTasks, stopProjectTask, type DurableAgentTask } from "@/lib/api";
 import { FileCard, RequestCard } from "../chat/cards";
@@ -46,7 +47,7 @@ export default function Tasks({ spaceId, session, bot, project, small }: PanelPr
     if (task.session_id === chat) await cancelRun(spaceId, task.session_id, task.task_id, session);
     else {
       const receipt = await stopProjectTask(spaceId, task.project_id ?? own!.id, task.task_id, session);
-      if (receipt.outcome !== "stopped") say(receipt.outcome === "already_terminal" ? "It had already finished" : "It may still be running. Check again in a moment.");
+      if (receipt.outcome !== "stopped") say(receipt.outcome === "already_terminal" ? t("t.alreadyFinished") : t("t.stillRunning"));
     }
     await reload();
   });

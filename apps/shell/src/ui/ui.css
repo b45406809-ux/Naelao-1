@@ -499,3 +499,12 @@ button.n-tilebtn:hover, a.n-tilebtn:hover { border-color: var(--rule); backgroun
 [dir="rtl"] .n-dir { transform: scaleX(-1); }
 [dir="rtl"] pre, [dir="rtl"] code { direction: ltr; unicode-bidi: isolate; }
 [dir="rtl"] select.n-input { background-position: 14px 55%, 19px 55%; }
+
+/* Right to left: text nobody has translated (and what people write) keeps its own punctuation and word order. */
+:where([dir="rtl"]) :where(p, h1, h2, h3, h4, span, strong, li, dt, dd, input, textarea, textarea::placeholder, input::placeholder) { unicode-bidi: plaintext; }
+:where([dir="rtl"]) :where(p, h1, h2, h3, h4, li, dt, dd, span, strong) { text-align: match-parent; }
+[dir="rtl"] .n-strip > .n-seg { -webkit-mask-image: linear-gradient(270deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(270deg, #000 calc(100% - 28px), transparent); }
+/* A back button beside two pills does not fit one line of a small phone. */
+.n-new-top { flex-wrap: wrap; flex: none; }
+[dir="rtl"] .n-seg > a { unicode-bidi: plaintext; }
+[dir="rtl"] .n-nav-list a.quiet > span { flex: 0 1 auto; }

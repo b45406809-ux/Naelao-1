@@ -1,5 +1,6 @@
 "use client";
 
+import { dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import type { ManagedServiceDashboard, SessionCredentials } from "@/lib/api";
 import { Button, Failed, Field, Input, Loading, More, Note, Pill, Row, Rows, Switch, useLoad } from "../../kit";
@@ -40,10 +41,10 @@ function Details({ spaceId, session }: Scope) {
       </Rows>}
       <More title="Make videos"><Video spaceId={spaceId} session={session} board={data} onChange={reload} /></More>
       <More title="Costs in the last 30 days">
-        {data.usage30d.length > 0 && <Rows label="Credits">{data.usage30d.map((item) => <Row key={`${item.provider}:${item.serviceId}`} title={company(item.provider)} sub={`Used ${item.operations.toLocaleString()} times${item.heldCredits ? `, ${credits(item.heldCredits)} set aside` : ""}`}><span>{credits(item.settledCredits)}</span></Row>)}</Rows>}
+        {data.usage30d.length > 0 && <Rows label="Credits">{data.usage30d.map((item) => <Row key={`${item.provider}:${item.serviceId}`} title={company(item.provider)} sub={`Used ${item.operations.toLocaleString(dateLocale())} times${item.heldCredits ? `, ${credits(item.heldCredits)} set aside` : ""}`}><span>{credits(item.settledCredits)}</span></Row>)}</Rows>}
         {data.providerCosts30d.length + data.decisionModelCosts30d.length > 0 && <Rows label="What the companies charge">
-          {data.providerCosts30d.map((item) => <Row key={`${item.provider}:${item.serviceId}:${item.usageKind}:${item.currency}:${item.provenance}`} title={`${company(item.provider)}, ${words(item.usageKind).toLowerCase()}`} sub={`${words(SOURCE[item.provenance])}, ${item.receiptCount.toLocaleString()} counted`}><span>{money(item.providerCostMicros, item.currency)}</span></Row>)}
-          {data.decisionModelCosts30d.map((item) => <Row key={`${item.modelId}:${item.evidenceSource}`} title="Small decisions" sub={`${company(item.provider)}, ${item.modelId}, ${item.receiptCount.toLocaleString()} counted`}><span>{money(item.providerCostMicros, item.currency)}</span></Row>)}
+          {data.providerCosts30d.map((item) => <Row key={`${item.provider}:${item.serviceId}:${item.usageKind}:${item.currency}:${item.provenance}`} title={`${company(item.provider)}, ${words(item.usageKind).toLowerCase()}`} sub={`${words(SOURCE[item.provenance])}, ${item.receiptCount.toLocaleString(dateLocale())} counted`}><span>{money(item.providerCostMicros, item.currency)}</span></Row>)}
+          {data.decisionModelCosts30d.map((item) => <Row key={`${item.modelId}:${item.evidenceSource}`} title="Small decisions" sub={`${company(item.provider)}, ${item.modelId}, ${item.receiptCount.toLocaleString(dateLocale())} counted`}><span>{money(item.providerCostMicros, item.currency)}</span></Row>)}
         </Rows>}
         {lines.length === 0 && data.usage30d.length === 0 ? <span className="n-grey">Nothing was spent on services.</span> : <span className="n-small n-grey">The bill of a company can differ from this.</span>}
       </More>

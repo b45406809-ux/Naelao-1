@@ -59,12 +59,11 @@ describe("11.G14 send outbox", () => {
     expect(wasAnswered(list, "gone")).toBe(false);
     expect(wasAnswered(list, undefined)).toBe(false);
   });
-  it("never starts a run by itself when the first start may have happened", () => {
+  it("sends again after an unanswered run start, which the server answers with the same run", () => {
     const sent = entry({ runDispatched: true, messageId: "u" });
-    const no = { answered: false, running: false, manual: false };
-    expect(resumeStep(sent, no)).toBe("ask");
-    expect(resumeStep(sent, { ...no, manual: true })).toBe("send");
-    expect(resumeStep(sent, { ...no, answered: true, manual: true })).toBe("drop");
+    const no = { answered: false, running: false };
+    expect(resumeStep(sent, no)).toBe("send");
+    expect(resumeStep(sent, { ...no, answered: true })).toBe("drop");
     expect(resumeStep(sent, { ...no, running: true })).toBe("drop");
     expect(resumeStep(entry(), no)).toBe("send");
     expect(resumeStep(entry(), { ...no, running: true })).toBe("wait");

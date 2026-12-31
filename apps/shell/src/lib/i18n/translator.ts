@@ -29,3 +29,16 @@ export function currentLocale(): AnyLocale {
 export function t(key: MessageKey, values?: MessageValues): string {
   return createTranslator(currentLocale()).t(key, values);
 }
+
+/** The tag for Intl dates and numbers: the page's language, with the browser's region when it is the same language. */
+export function dateLocale(): string {
+  const locale = currentLocale();
+  const base = locale === PSEUDO_LOCALE ? SOURCE_LOCALE : locale;
+  const browser = typeof navigator === "undefined" ? undefined : navigator.language;
+  return browser && browser.split("-")[0]?.toLowerCase() === base ? browser : base;
+}
+
+/** "3 hours ago" in the page's language. */
+export function timeAgo(amount: number, unit: Intl.RelativeTimeFormatUnit, style: Intl.RelativeTimeFormatStyle = "short"): string {
+  return new Intl.RelativeTimeFormat(dateLocale(), { style, numeric: "always" }).format(-amount, unit);
+}

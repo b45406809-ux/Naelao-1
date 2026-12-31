@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import {
   importSpaceSharedExtension, installSpaceSharedExtension, previewSpaceSharedExtensionImport, previewSpaceSharedExtensionInstall,
@@ -42,7 +43,7 @@ export function Install({ spaceId, session, addon, known, onDone, onCancel }: Sc
     if (review?.review_expires_at && review.review_expires_at <= Date.now()) { await load.reload(); throw new Error("That took a while, so we checked it again. Look once more, then add it."); }
     await installSpaceSharedExtension(spaceId, addon.id, session, folders, addon.version, review?.review_token);
     await onDone();
-  }, `${addon.name} is added`);
+  }, t("t.isAdded", { name: addon.name }));
   return (
     <div className="n-stack">
       {asks.length ? <div><p>It wants to:</p><ul style={{ margin: "4px 0 0", paddingInlineStart: 20 }}>{asks.map((ask) => <li key={ask}>{ask}</li>)}</ul></div> : <p>It asks for no special access.</p>}
@@ -69,7 +70,7 @@ export function useInstall({ spaceId, session, known, onDone }: Scope & { known:
   const [open, setOpen] = React.useState<AddonAsk | null>(null);
   const start = (addon: AddonAsk) => {
     if (needsReview({ requested_shared_filesystem: addon.folders, ...(addon.version ? { version: addon.version } : {}) })) return setOpen(addon);
-    void act(addon.id, async () => { await installSpaceSharedExtension(spaceId, addon.id, session); await onDone(); say(`${addon.name} is added`); });
+    void act(addon.id, async () => { await installSpaceSharedExtension(spaceId, addon.id, session); await onDone(); say(t("t.isAdded", { name: addon.name })); });
   };
   return { busy, error, start, dialog: open && <InstallDialog spaceId={spaceId} session={session} addon={open} known={known} onClose={() => setOpen(null)} onDone={onDone} /> };
 }

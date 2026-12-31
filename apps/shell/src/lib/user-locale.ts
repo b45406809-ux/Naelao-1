@@ -29,3 +29,10 @@ export function resolveUserLocale(chosen: string | null | undefined, acceptLangu
 export function localeCookie(locale: string, secure: boolean): string {
   return `${LOCALE_COOKIE}=${locale}; path=/; max-age=${locale ? 31_536_000 : 0}; samesite=lax${secure ? "; secure" : ""}`;
 }
+
+/** A Space's default for its new members: the cookie to set, or null when the person chose or it is not offered. */
+export function defaultLocaleCookie(language: string | null | undefined, cookies: string, secure: boolean): string | null {
+  if (!language || new RegExp(`(?:^|; )${LOCALE_COOKIE}=`).test(cookies)) return null;
+  const found = offered(language);
+  return found ? localeCookie(found, secure) : null;
+}

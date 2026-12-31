@@ -25,6 +25,7 @@ export function auditSentence(event: AuditEvent, person: (id: string) => string)
   const who = (key: string) => typeof d[key] === "string" ? person(d[key] as string) : "A member";
   const job = d.job ? `: ${d.job}` : "";
   const app = d.app ?? "an app";
+  const plan = d.plan ?? "paid";
   const words: Record<string, string> = {
     member_invited: `Invite sent${d.role ? ` (${d.role})` : ""}`,
     member_invitation_accepted: "Invite accepted",
@@ -45,6 +46,19 @@ export function auditSentence(event: AuditEvent, person: (id: string) => string)
     connector_permission_dlp_denied: `A call to ${app} was refused: private data`,
     approval_requested: "A bot asked for approval",
     approval_resolved: "An approval was answered",
+    approval_approved: "A request was approved",
+    approval_rejected: "A request was refused",
+    approval_answered: "A bot's question was answered",
+    billing_checkout_started: `Checkout opened for the ${plan} plan`,
+    billing_payment_success: `Payment received for the ${plan} plan`,
+    billing_payment_failed: `Payment failed for the ${plan} plan`,
+    billing_refund_issued: `Refund for the ${plan} plan`,
+    billing_subscription_created: `${plan} plan subscription started`,
+    billing_subscription_updated: `${plan} plan subscription changed`,
+    billing_subscription_cancelled: `${plan} plan subscription cancelled`,
+    billing_subscription_expired: `${plan} plan subscription ended`,
+    billing_subscription_paused: `${plan} plan subscription paused`,
+    billing_subscription_resumed: `${plan} plan subscription resumed`,
     job_run_completed: `Scheduled run finished${job}`,
     job_run_failed: `Scheduled run failed${job}`,
     job_run_skipped: `Scheduled run skipped, the bot was busy${job}`,

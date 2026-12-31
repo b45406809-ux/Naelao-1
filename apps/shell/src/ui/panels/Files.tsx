@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import {
   deleteArtifact, getArtifact, getAttachmentOcrSettings, getVideoFrameAnalysisSettings, listArtifactsPage, listAssistantFiles, listWorkspaceFiles, readAssistantFile, readWorkspaceFile,
@@ -87,7 +88,7 @@ export default function Files({ spaceId, session, bot, project, small }: PanelPr
   const loadMore = async () => {
     if (!data?.next) return;
     try { const page = await made(data.next); setData((now) => now && { ...now, files: [...now.files, ...page.files], next: page.next }); }
-    catch { say("The rest did not load. Try again."); }
+    catch { say(t("t.restNotLoaded")); }
   };
   return (
     <div className="n-stack">
@@ -138,7 +139,7 @@ function UploadButton() {
         if (!files.length) return;
         await engine.attachFiles(files);
         showChat();
-        say("Added to the chat. Say what to do with it.");
+        say(t("t.addedToChat"));
       }} />
       <Button tone="line" icon="upload" busy={engine.uploading} onClick={() => input.current?.click()}>Upload</Button>
     </>
@@ -170,7 +171,7 @@ function ReadingSettings({ spaceId, session }: Pick<PanelProps, "spaceId" | "ses
     return { text: text.status === "fulfilled" && text.value.enabled, video: video.status === "fulfilled" && video.value.enabled };
   }, [spaceId]);
   if (!data?.text && !data?.video) return null;
-  const off = async (update: typeof updateAttachmentOcrSettings) => { try { await update(spaceId, session, false); say("Turned off"); void reload(); } catch { say("That did not change. Only an owner or admin can turn it off."); } };
+  const off = async (update: typeof updateAttachmentOcrSettings) => { try { await update(spaceId, session, false); say(t("t.turnedOff")); void reload(); } catch { say(t("t.turnOffDenied")); } };
   return (
     <More title="Reading uploads">
       {data.text && <Row title="Read text in pictures" sub="Pictures you upload go to an outside service."><Switch on label="Read text in pictures" onChange={() => void off(updateAttachmentOcrSettings)} /></Row>}

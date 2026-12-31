@@ -1,4 +1,5 @@
 import { connect } from "cloudflare:sockets";
+import { handleSessionMemory } from "../session-memory.js";
 import { pushApproval } from "../approval-push.js";
 import { projectAppRequest } from "../communications/project-app-request.js";
 import { ChannelTurns, readReplyMarks } from "../communications/channel-turns.js";
@@ -1807,6 +1808,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return Response.json({ error_code: "bad_request" }, { status: 400 });
       }
     }
+    if (request.method === "POST" && new URL(request.url).pathname === "/internal/session-memory")
+      return handleSessionMemory(this.ctx.storage.sql as never, this.env as never, request);
     this.ensureInit();
 
     const url = new URL(request.url);

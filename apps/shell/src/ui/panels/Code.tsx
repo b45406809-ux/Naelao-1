@@ -1,5 +1,6 @@
 "use client";
 
+import { dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { listConversationGoalActivity, listPullRequestCards, listSubAgents, listWorkspaceFiles, readWorkspaceFile, type GoalActivity, type Project, type WorkspaceFile } from "@/lib/api";
 import { parseWorkerMergeResult } from "@/lib/worker-merge-result";
@@ -89,7 +90,7 @@ function Files({ spaceId, session, bot }: Scope) {
   return (
     <>
       {list.length > 8 && <SearchField value={query} onChange={setQuery} placeholder="Find a file" />}
-      {shown.length > 0 ? <Rows>{shown.map((file) => <Row key={file.path} title={file.path} sub={when(file.uploaded)} onOpen={() => setOpen(entry(file))}><span>{Math.max(1, Math.ceil(file.size / 1024)).toLocaleString()} KB</span></Row>)}</Rows>
+      {shown.length > 0 ? <Rows>{shown.map((file) => <Row key={file.path} title={file.path} sub={when(file.uploaded)} onOpen={() => setOpen(entry(file))}><span>{Math.max(1, Math.ceil(file.size / 1024)).toLocaleString(dateLocale())} KB</span></Row>)}</Rows>
         : query ? <span className="n-grey">No file with that name.</span> : <Empty title="No code yet"><span>Code {bot.name} writes shows here, with its earlier versions.</span></Empty>}
       {data.length > code.length && <span><Button size="small" onClick={() => setAll((now) => !now)}>{all ? "Only code" : `Show all ${data.length} files`}</Button></span>}
     </>

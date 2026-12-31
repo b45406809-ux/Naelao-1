@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { API_URL } from "@/lib/api/core";
 import { createApiKey, getApiKeyUsage, listApiKeys, revokeApiKey, rotateApiKey, type ApiKey, type ApiKeyScope, type NewApiKey } from "@/lib/api/api-keys";
@@ -76,7 +77,7 @@ function Usage({ spaceId, session, item }: { spaceId: string; session: PanelProp
   return (
     <>
       <p className="n-grey">Limits: {item.per_minute_limit} a minute, {item.daily_request_limit} a day.</p>
-      {usage.data.days.length ? <Rows>{usage.data.days.map((day) => <Row key={day.usage_date} title={day.usage_date} sub={`${day.request_count} requests`} />)}</Rows> : <Empty title="Not used yet" />}
+      {usage.data.days.length ? <Rows>{usage.data.days.map((day) => <Row key={day.usage_date} title={day.usage_date} sub={`${day.request_count} requests · ${day.credits} credits`} />)}</Rows> : <Empty title="Not used yet" />}
     </>
   );
 }
@@ -116,7 +117,7 @@ function Secret({ value, onClose }: { value: string; onClose: () => void }) {
       <div className="n-stack">
         <p>It is shown only this once.</p>
         <code style={{ overflowWrap: "anywhere" }} data-testid="api-key-secret">{value}</code>
-        <div className="n-line"><Button onClick={() => void navigator.clipboard.writeText(value).then(() => say("Copied"))}>Copy</Button><Button tone="line" onClick={onClose}>Done</Button></div>
+        <div className="n-line"><Button onClick={() => void navigator.clipboard.writeText(value).then(() => say(t("t.copied")))}>Copy</Button><Button tone="line" onClick={onClose}>Done</Button></div>
       </div>
     </Dialog>
   );

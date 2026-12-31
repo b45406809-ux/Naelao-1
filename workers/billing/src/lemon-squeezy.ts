@@ -17,6 +17,7 @@ import { withReceipt } from "@naelao/idempotency";
  *     → fire "payment_failed" goal (dunning workflow)
  */
 
+import { recordBillingEvent } from "./billing-audit.js";
 import { LemonSqueezyProvider } from "@naelao/billing-core";
 import type { NormalizedBillingEvent } from "@naelao/billing-core";
 import { readBoundedRequestText } from "@naelao/http";
@@ -589,6 +590,7 @@ export async function handleLemonSqueezyWebhook(
       const run = await withReceipt(webhookReceipt("lemon_squeezy", planEventId, event.type, env.PLATFORM_DB), async () => {
         if (topCustom["kind"] === "platform_plan") await recordPlatformPlanSubscription(event, env);
         else await recordProductUserPlanSubscription(event, env);
+        await recordBillingEvent(env.PLATFORM_DB, event);
         return { value: null };
       });
       if (run.duplicate) {

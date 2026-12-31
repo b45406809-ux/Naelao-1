@@ -1,5 +1,6 @@
 "use client";
 
+import { dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { listSessions, listSpaceMembers } from "@/lib/api";
 import { getSpacePlan } from "@/lib/plan-api";
@@ -20,7 +21,7 @@ const PAYERS: Record<string, [string, string]> = {
   platform: ["Naelao", "Covered by Naelao"], legacy: ["Older use", "From before we kept track of who paid"], user: ["The person who asked", "In a project, whoever asks pays"], byok: ["Your own key", "Not charged. OpenRouter bills you."], guest: ["Guests", "They pay from their own plan"],
 };
 const WINDOWS: Record<UsageWindowKey, string> = { "5h": "Last 5 hours", day: "Today", week: "This week", cycle: "This plan month" };
-const credits = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: value < 10 ? 2 : 0 });
+const credits = (value: number) => value.toLocaleString(dateLocale(), { maximumFractionDigits: value < 10 ? 2 : 0 });
 const byCost = <T extends { cost_credits: number }>(rows: Record<string, T>) => Object.entries(rows).sort((a, b) => b[1].cost_credits - a[1].cost_credits);
 
 export default function Usage({ spaceId, session, small }: PanelProps) {
@@ -79,11 +80,11 @@ export default function Usage({ spaceId, session, small }: PanelProps) {
         {Object.keys(data.by_payer_kind).length ? <Rows label="Who paid">{byCost(data.by_payer_kind).map(([kind, row]) => <Row key={kind} lead={<IconFace icon={kind === "user" ? "people" : "wallet"} />} title={PAYERS[kind]?.[0] ?? kind.replace(/_/g, " ")} sub={PAYERS[kind]?.[1]}><strong style={{ marginInlineEnd: 4 }}>{credits(row.cost_credits)}</strong></Row>)}</Rows> : null}
         <div style={{ marginTop: 16 }}><More title="Details">
           {kinds.length ? <Table head={["What for", "Credits"]} rows={kinds.map((row) => [row.label, credits(row.cost_credits)])} /> : null}
-          {perBot.length ? <Table head={["Bot", "Times", "Credits"]} rows={perBot.slice(0, 50).map(([id, row]) => [usageRowName("Bot", id, names), row.events.toLocaleString(), credits(row.cost_credits)])} /> : null}
+          {perBot.length ? <Table head={["Bot", "Times", "Credits"]} rows={perBot.slice(0, 50).map(([id, row]) => [usageRowName("Bot", id, names), row.events.toLocaleString(dateLocale()), credits(row.cost_credits)])} /> : null}
           {data.by_model.length ? <Table head={["Model", "Tokens", "Credits"]} rows={data.by_model.slice(0, 10).map((row: UsageSummary["by_model"][number] & { byok?: true }) => [modelLabel(row.model_id), formatTokens(row.tokens), row.byok ? "Your own key, not charged" : credits(row.cost_credits)])} /> : null}
-          {Object.keys(data.by_chat).length ? <Table head={["Session", "Times", "Credits"]} rows={byCost(data.by_chat).slice(0, 50).map(([id, row]) => [usageRowName("Chat", id, names).replace(/^Chat /, "Session "), row.events.toLocaleString(), credits(row.cost_credits)])} /> : null}
-          {Object.keys(data.by_payer_id).length ? <Table head={["Paid by", "Times", "Credits"]} rows={byCost(data.by_payer_id).slice(0, 50).map(([id, row]) => [usageRowName("Account", id, names), row.events.toLocaleString(), credits(row.cost_credits)])} /> : null}
-          <div><Fact label="Times something was used" value={data.totals.events.toLocaleString()} />{data.totals.unpriced_events ? <Fact label="Of those, not charged" value={data.totals.unpriced_events.toLocaleString()} /> : null}</div>
+          {Object.keys(data.by_chat).length ? <Table head={["Session", "Times", "Credits"]} rows={byCost(data.by_chat).slice(0, 50).map(([id, row]) => [usageRowName("Chat", id, names).replace(/^Chat /, "Session "), row.events.toLocaleString(dateLocale()), credits(row.cost_credits)])} /> : null}
+          {Object.keys(data.by_payer_id).length ? <Table head={["Paid by", "Times", "Credits"]} rows={byCost(data.by_payer_id).slice(0, 50).map(([id, row]) => [usageRowName("Account", id, names), row.events.toLocaleString(dateLocale()), credits(row.cost_credits)])} /> : null}
+          <div><Fact label="Times something was used" value={data.totals.events.toLocaleString(dateLocale())} />{data.totals.unpriced_events ? <Fact label="Of those, not charged" value={data.totals.unpriced_events.toLocaleString(dateLocale())} /> : null}</div>
           <p className="n-grey n-small">1 credit is $0.01. Each bot can have its own daily limit in its settings.{data.truncated ? " There is more than fits here. Pick a shorter period to see all of it." : ""}</p>
         </More></div>
       </>}

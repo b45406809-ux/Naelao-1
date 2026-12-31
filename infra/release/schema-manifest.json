@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0378_status_page",
+  "requiredSchemaVersion": "0379_space_default_languages",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1511,6 +1511,10 @@
     {
       "filename": "0378_status_page.sql",
       "sha256": "cd4e39cd62c171e6c6d5907aa04167ff794aa9faf65a59376052dd5b27583ab6"
+    },
+    {
+      "filename": "0379_space_default_languages.sql",
+      "sha256": "f9f2ca325f8f1256c65677f331aaa2839389d1b904d778b4bc62bcbbf5d1ba4c"
     }
   ]
 }

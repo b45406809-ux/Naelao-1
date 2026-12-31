@@ -1,5 +1,6 @@
 "use client";
 
+import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { listNotifications, markNotificationRead, type AppNotification } from "@/lib/api";
 import { roleAtLeast } from "@/lib/roles";
@@ -45,7 +46,7 @@ export default function Activity({ spaceId, session, bot, small, rest }: PanelPr
   const readAll = async () => {
     setBusy(true);
     const results = await Promise.allSettled(fresh.map((item) => markNotificationRead(spaceId, item.id, session)));
-    if (results.some((result) => result.status === "rejected")) say("Some items stayed unread. Try again.");
+    if (results.some((result) => result.status === "rejected")) say(t("t.stayedUnread"));
     await reload(); setBusy(false);
   };
   return (
@@ -61,7 +62,7 @@ export default function Activity({ spaceId, session, bot, small, rest }: PanelPr
                 {(["Today", "Yesterday", "Earlier"] as const).map((day) => { const list = shown.filter((item) => dayOf(item.created_at) === day); return list.length ? (
                   <Rows key={day} label={day}>{list.map((item) => { const who = item.project_id ? botById(item.project_id) : undefined, news = newsOf(item), unread = item.status === "unread"; return (
                     <Row key={item.id} lead={who ? <Face bot={who} /> : <IconFace icon={news === "problem" ? "warn" : "bell"} />} title={item.title} sub={[who && !one && !item.title.includes(who.name) ? nameOf(who) : "", item.body].filter(Boolean).join(" · ")} onOpen={newsPath(item, spaceBot?.id) ? () => open(item) : unread ? () => read(item) : undefined}>
-                      {unread ? <i role="img" aria-label="New" style={{ width: 8, height: 8, borderRadius: "50%", background: DOT[news], marginInlineEnd: 8 }} /> : null}<span className="n-grey n-small" style={{ marginInlineEnd: 4 }} title={new Date(item.created_at).toLocaleString()}>{day === "Earlier" ? shortDate(item.created_at) : clock(item.created_at)}</span>
+                      {unread ? <i role="img" aria-label="New" style={{ width: 8, height: 8, borderRadius: "50%", background: DOT[news], marginInlineEnd: 8 }} /> : null}<span className="n-grey n-small" style={{ marginInlineEnd: 4 }} title={new Date(item.created_at).toLocaleString(dateLocale())}>{day === "Earlier" ? shortDate(item.created_at) : clock(item.created_at)}</span>
                     </Row>); })}</Rows>) : null; })}
                 {shown.length ? null : words ? <p className="n-grey" style={{ marginTop: 18 }}>Nothing matches “{query.trim()}”.</p> : <Blank title={EMPTY[view][0]}>{EMPTY[view][1]}</Blank>}
               </div>}

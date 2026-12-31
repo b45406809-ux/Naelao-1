@@ -1,5 +1,6 @@
 "use client";
 
+import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import type { WorkspaceFileContent } from "@/lib/api";
 import { listWorkspaceFileHistory, restoreWorkspaceFile, type SessionCredentials } from "@/lib/api";
@@ -70,7 +71,7 @@ export function FileView({ file, spaceId, session, onBack, onRemoved }: { file: 
           { label: "Ask for a change", icon: "edit", onSelect: () => ask(`Change ${file.path}: `) },
           file.remove && { label: "Delete", icon: "trash", bad: true, onSelect: () => confirm({
             title: `Delete ${name}?`, text: "It cannot be brought back.", yes: "Delete", red: true,
-            run: async () => { await file.remove!(); say("File deleted"); onRemoved(); },
+            run: async () => { await file.remove!(); say(t("t.fileGone")); onRemoved(); },
           }) },
         ]} />
       </div>
@@ -184,10 +185,10 @@ function Versions({ file, botId, spaceId, session, onRestored }: { file: FileEnt
   return (
     <Rows label="Versions">
       {rows.map((row, index) => (
-        <Row key={row.revision} title={index === 0 ? "Current" : new Date(row.updatedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} sub={index === 0 ? [relativeTime(row.updatedAt), row.sizeLabel].filter(Boolean).join(", ") : row.sizeLabel}>
+        <Row key={row.revision} title={index === 0 ? "Current" : new Date(row.updatedAt).toLocaleString(dateLocale(), { dateStyle: "medium", timeStyle: "short" })} sub={index === 0 ? [relativeTime(row.updatedAt), row.sizeLabel].filter(Boolean).join(", ") : row.sizeLabel}>
           {restorable(data, row.revision) && <Button size="small" tone="line" onClick={() => confirm({
-            title: "Bring this version back?", text: `${fileName(file.path)} goes back to how it was on ${new Date(row.updatedAt).toLocaleString()}. What is there now stays in the versions.`, yes: "Bring it back",
-            run: async () => { await restoreWorkspaceFile(spaceId, botId, session, { path: file.path, revision: row.revision, expectedHash: currentHash(data) }); say("Version restored"); void reload(); onRestored(); },
+            title: "Bring this version back?", text: `${fileName(file.path)} goes back to how it was on ${new Date(row.updatedAt).toLocaleString(dateLocale())}. What is there now stays in the versions.`, yes: "Bring it back",
+            run: async () => { await restoreWorkspaceFile(spaceId, botId, session, { path: file.path, revision: row.revision, expectedHash: currentHash(data) }); say(t("t.versionRestored")); void reload(); onRestored(); },
           })}>Restore</Button>}
         </Row>
       ))}

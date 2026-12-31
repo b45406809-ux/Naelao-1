@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import type { AssistantVoicePreferences } from "@naelao/agent-sdk";
 import { getAssistantVoice, getSttSettings, saveAssistantVoice, setSttModel } from "@/lib/api";
@@ -62,7 +63,7 @@ function Dictation({ spaceId, session, canManage }: Where & { canManage: boolean
   const { busy, error: problem, act } = useAct();
   if (error) return <Failed onRetry={() => void reload()}>{error}</Failed>;
   if (!data) return <Loading rows={1} />;
-  const choose = (model: string) => act("model", async () => { await setSttModel(spaceId, session, model === data.default_model ? null : model); await reload(); say("Saved"); });
+  const choose = (model: string) => act("model", async () => { await setSttModel(spaceId, session, model === data.default_model ? null : model); await reload(); say(t("t.saved")); });
   return (
     <>
       <Field label="What turns your speech into text" hint={data.use_own_openrouter_key ? "Your own OpenRouter key pays for it." : "It counts towards your plan's limits."}>

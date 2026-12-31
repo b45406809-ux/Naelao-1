@@ -2,6 +2,7 @@
 
 // What may interrupt this person, when, and the daily summary.
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { getBrowserPushConfig, getNotificationPreferences, removeBrowserPushSubscription, saveBrowserPushSubscription, saveNotificationPreferences, type NotificationAlertKind, type NotificationPreferencesResponse, type NotificationPreferencesUpdate, type SessionCredentials } from "@/lib/api";
 import { registerServiceWorker } from "@/lib/service-worker";
@@ -41,14 +42,14 @@ function usePush({ spaceId, session }: Scope) {
       const worker = await registerServiceWorker();
       if (!worker) { setState("missing"); return; }
       const now = await worker.pushManager.getSubscription();
-      if (now) { await removeBrowserPushSubscription(spaceId, now.endpoint, session); await now.unsubscribe(); setState("off"); say("Alerts are off in this browser."); return; }
-      if (await Notification.requestPermission() !== "granted") { say("Your browser blocks alerts. Allow them for this site, then try again."); return; }
+      if (now) { await removeBrowserPushSubscription(spaceId, now.endpoint, session); await now.unsubscribe(); setState("off"); say(t("t.alertsOff")); return; }
+      if (await Notification.requestPermission() !== "granted") { say(t("t.alertsBlocked")); return; }
       const text = config.publicKey.replace(/-/g, "+").replace(/_/g, "/");
       const key = Uint8Array.from(atob(text + "=".repeat((4 - text.length % 4) % 4)), (letter) => letter.charCodeAt(0));
       const made = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key as BufferSource });
       try { await saveBrowserPushSubscription(spaceId, made.toJSON(), session); } catch (cause) { await made.unsubscribe(); throw cause; }
-      setState("on"); say("Alerts are on in this browser.");
-    } catch (cause) { say(plainError(cause, "Alerts could not be changed. Try again.")); } finally { setBusy(false); }
+      setState("on"); say(t("t.alertsOn"));
+    } catch (cause) { say(plainError(cause, t("t.alertsFailed"))); } finally { setBusy(false); }
   };
   return { state, busy, toggle };
 }

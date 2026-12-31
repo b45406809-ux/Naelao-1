@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { createDepartment, createSpace, forkSpaceTemplate, listDepartmentProjects, listDepartments, listSpaceMembers, listSpaceTemplates, retrySpaceProvisioning, setDepartmentLead, type SpaceSummary, type SpaceTemplateListing } from "@/lib/api";
 import { useActiveSpace } from "@/lib/active-space-context";
@@ -38,7 +39,7 @@ function Map({ spaceId, session }: Pick<PanelProps, "spaceId" | "session">) {
     const before = data.parts.find((item) => item.part.id === id)?.part.lead_end_user_id ?? null;
     const show = (who: string | null) => setData((now) => now && { ...now, parts: now.parts.map((item) => item.part.id === id ? { ...item, part: { ...item.part, lead_end_user_id: who } } : item) });
     show(next);
-    if (await act(id, () => setDepartmentLead(spaceId, id, next, session))) say(next ? "Lead set" : "No lead now", undo ? () => void lead(id, before, false) : undefined); else show(before);
+    if (await act(id, () => setDepartmentLead(spaceId, id, next, session))) say(next ? t("t.leadSet") : t("t.noLead"), undo ? () => void lead(id, before, false) : undefined); else show(before);
   };
   const box: React.CSSProperties = { display: "flex", alignItems: "center", gap: 10, minWidth: 0 };
   return (
@@ -128,7 +129,7 @@ export default function Spaces({ spaceId, session, small, rest }: PanelProps) {
     if (next.active && blueprint) { reloadSpaces(); setSetup({ space: next, blueprint }); }
     // A full load, so that every part of the app starts in the new Space.
     else if (next.active) window.location.assign(href(`spaces/${next.id}`));
-    else { reloadSpaces(); say(`${next.name} is being set up. This takes a minute.`); }
+    else { reloadSpaces(); say(t("t.settingUp", { name: next.name })); }
   };
   return (
     <>

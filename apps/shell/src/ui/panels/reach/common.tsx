@@ -1,5 +1,6 @@
 "use client";
 
+import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { assistantMailApi, type SessionCredentials } from "@/lib/api";
 import { userFacingErrorMessage } from "@/lib/user-facing-errors";
@@ -48,7 +49,7 @@ export function Back({ children, onBack }: { children: React.ReactNode; onBack: 
 /** Text to paste somewhere else, with its copy button. */
 export function CopyText({ text, label, block }: { text: string; label: string; block?: boolean }) {
   const { say } = useFeedback();
-  const copy = () => void navigator.clipboard.writeText(text).then(() => say("Copied"), () => say("Couldn't copy. Select the text and copy it yourself."));
+  const copy = () => void navigator.clipboard.writeText(text).then(() => say(t("t.copied")), () => say(t("t.copyManual")));
   return (
     <div className="n-line" style={{ flexWrap: "nowrap", alignItems: block ? "flex-start" : "center" }}>
       <code className="n-pre" style={{ flex: 1, minWidth: 0 }}>{text}</code>
@@ -82,11 +83,11 @@ const TILES = ["#a8326b", "#1f47c4", "#1f6b3a", "#2f6a96", "#6b3fc4", "#0f7f82",
 export const day = (value: string | number | null | undefined): string => {
   const date = value == null ? null : new Date(value);
   if (!date || Number.isNaN(date.getTime())) return "";
-  return date.toDateString() === new Date().toDateString() ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : date.toLocaleDateString([], { day: "numeric", month: "short", ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+  return date.toDateString() === new Date().toDateString() ? date.toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit" }) : date.toLocaleDateString(dateLocale(), { day: "numeric", month: "short", ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
 };
-export const moment = (value: string | number | null | undefined): string => value == null || Number.isNaN(new Date(value).getTime()) ? "" : new Date(value).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+export const moment = (value: string | number | null | undefined): string => value == null || Number.isNaN(new Date(value).getTime()) ? "" : new Date(value).toLocaleString(dateLocale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 export const words = (code: string): string => { const text = code.replace(/[_-]+/g, " ").trim(); return text.charAt(0).toUpperCase() + text.slice(1); };
-export const credits = (count: number): string => `${count.toLocaleString()} credit${count === 1 ? "" : "s"}`;
+export const credits = (count: number): string => `${count.toLocaleString(dateLocale())} credit${count === 1 ? "" : "s"}`;
 
 /** True when the element is at least this wide. A panel can be narrow on a wide screen, so the window's width won't do. */
 export function useWide(ref: React.RefObject<HTMLElement>, width: number): boolean {

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { actOnSharedMembership, inviteToSharedProject, listSharedMembers, setSharedProjectFunding, type SharedMember, type SharedPreset } from "@/lib/api/shared-projects";
 import { apiFetch } from "@/lib/api/core";
@@ -36,9 +37,9 @@ export default function ProjectPeople({ spaceId, session, project, small }: Pane
   // The list is read again even after a refusal: most refusals mean it was out of date.
   const run = async (member: SharedMember, action: Action, done: string, next?: SharedPreset) => { await act(member.id, async () => { try { await change(member, action, next); } finally { await refresh(); } }, done); };
   const remove = (member: SharedMember) => confirm(isMe(member)
-    ? { title: `Leave ${project.title}?`, text: "You lose its chat, files and tasks until someone invites you again.", yes: "Leave", red: true, run: async () => { try { await change(member, "remove"); } catch (cause) { throw new Error(errorText(cause)); } reloadProjects(); say("You left the project"); go("shared-projects"); } }
-    : { title: `Remove ${nameOf(member)}?`, text: member.principal_type === "bot" ? "It stops answering here. The files it made stay." : "They lose the project's chat, files and tasks.", yes: "Remove", red: true, run: async () => { try { await change(member, "remove"); } catch (cause) { throw new Error(errorText(cause)); } finally { await refresh(); } say(`${nameOf(member)} was removed`); } });
-  const offer = (member: SharedMember) => confirm({ title: `Offer this project to ${nameOf(member)}?`, text: "If they accept, they own it and you become an admin. Nothing changes until then.", yes: "Offer", run: async () => { try { await change(member, "offer-ownership"); } catch (cause) { throw new Error(errorText(cause)); } finally { await refresh(); } say("Offer sent"); } });
+    ? { title: `Leave ${project.title}?`, text: "You lose its chat, files and tasks until someone invites you again.", yes: "Leave", red: true, run: async () => { try { await change(member, "remove"); } catch (cause) { throw new Error(errorText(cause)); } reloadProjects(); say(t("t.leftProject")); go("shared-projects"); } }
+    : { title: `Remove ${nameOf(member)}?`, text: member.principal_type === "bot" ? "It stops answering here. The files it made stay." : "They lose the project's chat, files and tasks.", yes: "Remove", red: true, run: async () => { try { await change(member, "remove"); } catch (cause) { throw new Error(errorText(cause)); } finally { await refresh(); } say(t("t.memberRemoved", { name: nameOf(member) })); } });
+  const offer = (member: SharedMember) => confirm({ title: `Offer this project to ${nameOf(member)}?`, text: "If they accept, they own it and you become an admin. Nothing changes until then.", yes: "Offer", run: async () => { try { await change(member, "offer-ownership"); } catch (cause) { throw new Error(errorText(cause)); } finally { await refresh(); } say(t("t.offerSent")); } });
   const invite = (event: React.FormEvent) => {
     event.preventDefault();
     if (!who) return;

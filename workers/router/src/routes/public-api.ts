@@ -5,6 +5,7 @@
 import { traceparentFor, withTrace } from "@naelao/tracing";
 import { Hono, type Context } from "hono";
 import { signInternalRequest } from "@naelao/http";
+import { publicApiKeyUsage } from "../../../auth/src/public-api-usage";
 import { isTenantActive } from "../tenant-status";
 import { readBoundedRequestBytes } from "./bounded-request-body";
 
@@ -162,7 +163,5 @@ publicApi.get("/bots/:botId/chats/:chatId/messages", async c => {
 
 publicApi.get("/usage", async c => {
   const key = await authorize(c, "usage:read");
-  const days = await c.env.PLATFORM_DB.prepare("SELECT usage_date, request_count FROM public_api_key_usage WHERE key_id = ?1 AND tenant_id = ?2 ORDER BY usage_date DESC LIMIT 30")
-    .bind(key.keyId, key.tenantId).all<{ usage_date: string; request_count: number }>();
-  return c.json({ key_id: key.keyId, days: (days.results ?? []).map(d => ({ date: d.usage_date, requests: d.request_count })) });
+  return c.json({ key_id: key.keyId, days: await publicApiKeyUsage(c.env.PLATFORM_DB, key.tenantId, key.keyId) });
 });

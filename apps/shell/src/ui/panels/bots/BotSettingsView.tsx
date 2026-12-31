@@ -2,6 +2,7 @@
 
 // One bot's settings: its job, how much it does alone, who can reach it, and pausing, copying, giving away or deleting it.
 
+import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import {
   ApiError, createBotProject, deleteBot, getAssistantCapabilities, getBotMentionPolicy, getProject, getProjectUsageSummary, listAgentDefinitions, listBotOwnershipTransfers, listProjects, listSpaceMembers,
@@ -35,7 +36,7 @@ export function BotSettingsView({ spaceId, session, bot: listed, small, onBack }
   const save = (patch: Patch, done = "Saved") => {
     const back = Object.fromEntries(Object.keys(patch).map((key) => [key, now[key as keyof Project] ?? null])) as Patch;
     const send = async (next: Patch) => { await updateProject(spaceId, now.id, session, next); merge(next as Partial<Project>); };
-    return act("save", () => send(patch), done, () => void send(back).catch(() => say("That could not be undone.")));
+    return act("save", () => send(patch), done, () => void send(back).catch(() => say(t("t.undoFailed"))));
   };
   const tabProps: TabProps = { spaceId, session, bot: now, edit: rights.edit, save, merge };
   return (
@@ -49,7 +50,7 @@ export function BotSettingsView({ spaceId, session, bot: listed, small, onBack }
       {Boolean(now.bot_paused) && <Note tone="warn">{now.name} is paused. New chats and scheduled work wait.</Note>}
       {failed && <Note tone="bad">{failed}</Note>}
       {error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !bot ? <Loading /> : small ? <Rows>
-        <Row title="Credits a day" sub={bot.daily_spend_cap_credits ? `Up to ${bot.daily_spend_cap_credits.toLocaleString()}` : "No limit"} />
+        <Row title="Credits a day" sub={bot.daily_spend_cap_credits ? `Up to ${bot.daily_spend_cap_credits.toLocaleString(dateLocale())}` : "No limit"} />
         <Row title="Messages to one person" sub={bot.external_daily_message_cap ? `At most ${bot.external_daily_message_cap} a day` : "No limit"} />
         {bot.viewer_can_pause && <PauseRow {...tabProps} />}
       </Rows> : <>
@@ -108,7 +109,7 @@ function Picture({ spaceId, session, bot, merge }: Pick<TabProps, "spaceId" | "s
     try {
       let saved = "";
       while (wanted.current !== saved) { saved = wanted.current; merge({ avatar_key: (await setProjectAvatar(spaceId, bot.id, saved, session)).avatar_key }); }
-      say("Picture saved");
+      say(t("t.pictureSaved"));
     } catch (cause) { setPicked(null); setError(plainError(cause)); } finally { saving.current = false; }
   };
   return (
@@ -132,7 +133,7 @@ function Limits({ spaceId, session, bot, edit, save }: TabProps) {
     <div className="n-stack">
       {agentId ? <AgentRules spaceId={spaceId} session={session} agentId={agentId} name={bot.name} edit={edit} shared={shared} /> : <Note>{bot.name} asks before every step until you choose who answers, under Job.</Note>}
       <Rows>
-        <NumberRow title="Credits a day" unit="credits" sub={usage && cap ? `Uses about ${Math.round(perDay).toLocaleString()} a day. At the limit it stops and tells you` : "At the limit it stops and tells you"} value={cap} disabled={!edit} onSave={(next) => void save({ daily_spend_cap_credits: next })} />
+        <NumberRow title="Credits a day" unit="credits" sub={usage && cap ? `Uses about ${Math.round(perDay).toLocaleString(dateLocale())} a day. At the limit it stops and tells you` : "At the limit it stops and tells you"} value={cap} disabled={!edit} onSave={(next) => void save({ daily_spend_cap_credits: next })} />
         <NumberRow title="Messages to one person" unit="a day" sub="At most this many a day, outside the Space" value={bot.external_daily_message_cap ?? 0} max={10_000} disabled={!edit} onSave={(next) => void save({ external_daily_message_cap: next })} />
       </Rows>
       {perDay > 0 && cap > 0 && <Bar value={(perDay / cap) * 100} label="Average use of the daily limit" />}
@@ -140,8 +141,8 @@ function Limits({ spaceId, session, bot, edit, save }: TabProps) {
         <More title="What it used">
           <Segment label="Period" value={String(days)} options={[{ value: "1", label: "Day" }, { value: "7", label: "Week" }, { value: "30", label: "30 days" }, { value: "90", label: "90 days" }]} onChange={(next) => setDays(Number(next))} />
           {error ? <p className="n-lead">Only the bot&apos;s admins can see what it used.</p> : !usage ? <Loading rows={2} /> : usage.event_count === 0 ? <p className="n-lead">Nothing used in this time.</p> : <Rows>
-            <Row title="Total"><strong>{usage.cost_credits.toLocaleString()} credits</strong></Row>
-            {usage.breakdown.map((item, index) => <Row key={index} title={usageLabel(item.event_type)} sub={[item.provider ?? item.connector_provider, `${item.quantity.toLocaleString()} ${item.unit}`, payerLabel(item.payer_kind)].filter(Boolean).join(" · ")}><span className="n-small">{item.unpriced_event_count > 0 ? "Not charged" : `${(item.cost_credits ?? 0).toLocaleString()} credits`}</span></Row>)}
+            <Row title="Total"><strong>{usage.cost_credits.toLocaleString(dateLocale())} credits</strong></Row>
+            {usage.breakdown.map((item, index) => <Row key={index} title={usageLabel(item.event_type)} sub={[item.provider ?? item.connector_provider, `${item.quantity.toLocaleString(dateLocale())} ${item.unit}`, payerLabel(item.payer_kind)].filter(Boolean).join(" · ")}><span className="n-small">{item.unpriced_event_count > 0 ? "Not charged" : `${(item.cost_credits ?? 0).toLocaleString(dateLocale())} credits`}</span></Row>)}
           </Rows>}
         </More>
         <More title="More limits"><Rows>
@@ -167,7 +168,7 @@ function Reach({ spaceId, session, bot, mine, save }: TabProps & { mine: boolean
   const { data: policy, error: unread, reload, setData } = useLoad(async () => mine ? await getBotMentionPolicy(spaceId, bot.id, session) : null, [spaceId, bot.id, mine]);
   const { data: can } = useLoad(() => getAssistantCapabilities(spaceId, session, bot.id), [spaceId, bot.id]);
   const joined = projects.filter((project) => project.bot_ids?.includes(bot.id));
-  const setPolicy = (next: BotMentionPolicy) => void act("policy", async () => setData(await setBotMentionPolicy(spaceId, bot.id, next, session)), "Saved", policy ? () => void setBotMentionPolicy(spaceId, bot.id, policy, session).then(setData, () => say("That could not be undone.")) : undefined);
+  const setPolicy = (next: BotMentionPolicy) => void act("policy", async () => setData(await setBotMentionPolicy(spaceId, bot.id, next, session)), "Saved", policy ? () => void setBotMentionPolicy(spaceId, bot.id, policy, session).then(setData, () => say(t("t.undoFailed"))) : undefined);
   return (
     <div className="n-stack">
       <Rows>
@@ -258,7 +259,7 @@ function GiveAway({ spaceId, session, bot }: Scope & { bot: Project }) {
             if (cause instanceof ApiError && `${cause.errorCode} ${cause.message}`.includes("legacy_project_membership")) throw new Error(`${bot.name} still uses the old way of sharing. A Space admin can update it on the Bots page.`);
             throw cause;
           }
-          say("Offer sent"); setTo(""); await reload();
+          say(t("t.offerSent")); setTo(""); await reload();
         },
       })}>Offer</Button>
     </Row>

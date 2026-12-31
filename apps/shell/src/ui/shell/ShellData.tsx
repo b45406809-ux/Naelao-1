@@ -3,6 +3,9 @@
 // What the frame knows: the person, their Spaces, the active Space's bots, projects and sessions,
 // and what is waiting on them. Panels read it with useShell().
 
+import { getSpaceDefaultLanguage } from "@/lib/space-language";
+import { currentLocale, resolveLocale } from "@/lib/i18n/translator";
+import { defaultLocaleCookie } from "@/lib/user-locale";
 import * as React from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -117,6 +120,18 @@ export function ShellDataProvider({ children }: { children: (gate: ShellGate) =>
   }, [spaceHydrated, spaces, failure, space, setActiveSpace, onSpacePicker, router, href]);
 
   const spaceId = space?.id ?? null;
+  // D22.M6.1: someone who has not chosen a language starts in the Space's default.
+  React.useEffect(() => {
+    if (!spaceId || !session) return;
+    let stale = false;
+    getSpaceDefaultLanguage(spaceId, session).then(({ default_language }) => {
+      const cookie = stale ? null : defaultLocaleCookie(default_language, document.cookie, window.location.protocol === "https:");
+      if (!cookie) return;
+      document.cookie = cookie;
+      if (resolveLocale(default_language) !== currentLocale()) window.location.reload();
+    }).catch(() => {});
+    return () => { stale = true; };
+  }, [spaceId, session]);
   const [manifest, setManifest] = React.useState<ShellManifest | null>(null);
   const [plan, setPlan] = React.useState<SpacePlanResponse | null>(null);
   const [allBots, setAllBots] = React.useState<Project[]>([]);

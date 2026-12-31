@@ -23,6 +23,7 @@ function setup(opts: { tenantStatus?: string } = {}) {
   clearTenantStatusCacheForTests();
   const db = new DatabaseSync(":memory:");
   for (const name of ["0356_public_api_keys.sql", "0376_public_api_key_spaces.sql"]) db.exec(MIG(name));
+  db.exec("CREATE TABLE usage_events (org_id TEXT, run_id TEXT, charge_micros INTEGER, cost_credits INTEGER, decision TEXT, recorded_at TEXT);");
   db.exec("INSERT INTO public_api_key_usage VALUES ('pak_a','t1','2026-01-01',7), ('pak_b','t2','2026-01-01',99)");
   const PLATFORM_DB = { prepare(sql: string) {
     if (sql.includes("FROM orgs")) return { bind: () => ({ first: async () => ({ status: opts.tenantStatus ?? "active", reseller_status: "active" }) }) };
@@ -125,7 +126,17 @@ describe("11.G7 public API", () => {
 
   it("reports only this key's usage", async () => {
     const s = setup();
-    expect(await (await s.call(A, "GET", "/usage")).json()).toEqual({ key_id: "pak_a", days: [{ date: "2026-01-01", requests: 7 }] });
+    expect(await (await s.call(A, "GET", "/usage")).json()).toEqual({ key_id: "pak_a", days: [{ date: "2026-01-01", requests: 7, credits: 0 }] });
+  });
+
+  it("reports the credits this key's runs cost, per day", async () => {
+    const s = setup();
+    const today = new Date().toISOString();
+    s.db.exec("INSERT INTO public_api_chats (session_id, key_id, tenant_id, space_id, bot_id) VALUES ('chat-9','pak_a','t1','space-a','bot-1')");
+    s.db.exec("INSERT INTO public_api_runs (run_id, session_id, tenant_id) VALUES ('run-9','chat-9','t1')");
+    s.db.prepare("INSERT INTO usage_events (org_id, run_id, charge_micros, decision, recorded_at) VALUES ('t1','run-9',15000,'charged',?)").run(today);
+    const usage = await (await s.call(A, "GET", "/usage")).json() as { days: unknown[] };
+    expect(usage.days).toEqual([{ date: today.slice(0, 10), requests: 0, credits: 1.5 }, { date: "2026-01-01", requests: 7, credits: 0 }]);
   });
 
   it("refuses missing, unknown, unbound and out-of-scope keys and suspended tenants", async () => {

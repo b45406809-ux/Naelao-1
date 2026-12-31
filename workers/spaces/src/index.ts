@@ -108,8 +108,9 @@ import { registerImportRoutes } from "./routes/imports.js";
 import { handleBotModel } from "./bot-model.js";
 import { refuseTeamMemberModelWrite, requireTeamAdminToWrite } from "./byok-admin-gate.js";
 import { registerDataExportRoutes } from "./routes/data-export.js";
+import { readSpaceDefaultLanguage, writeSpaceDefaultLanguage } from "./space-default-language.js";
 import { sweepDataExports } from "./data-export-job.js";
-import { sweepAccountDeletions } from "./account-deletion.js";
+import { deletionIsDue, sweepAccountDeletions } from "./account-deletion.js";
 import { loadTemplateCostEstimate, selectedTemplateListingId, validateTemplateExpectedUsage } from "./template-cost-estimate.js";
 import { assertExecutionPlanResources, EntitlementsChecker, getExecutionLimits, isPlanTierAtLeast } from "@naelao/entitlements";
 import { findUnsafeProjectExtensionUpgrade } from "./extension-upgrade-guard.js";
@@ -619,6 +620,17 @@ registerDeskDropRoutes(app, {
 });
 registerGraduationRoutes(app);
 registerImportRoutes(app, spaceDoStub);
+const defaultLanguagePath = "/spaces/:spaceId/default-language";
+app.use(defaultLanguagePath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use(defaultLanguagePath, requireSpaceMembership({ GET: "member", PUT: "admin" }));
+app.on(["GET", "PUT"], defaultLanguagePath, async (c) => {
+  const spaceId = c.req.param("spaceId") ?? "", tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
+  if (c.req.method === "GET") return c.json({ default_language: await readSpaceDefaultLanguage(c.env.PLATFORM_DB, tenantId, spaceId) });
+  const body = await c.req.json<{ default_language?: unknown }>().catch(() => ({ default_language: undefined }));
+  const written = await writeSpaceDefaultLanguage(c.env.PLATFORM_DB, tenantId, spaceId, body.default_language);
+  return written.ok ? c.json({ default_language: written.default_language }) : c.json({ error_code: "invalid_language", message: written.message }, 400);
+});
 registerSpaceAuditRoutes(app, async (c, spaceId, tenantId, eventType) =>
   forwardToSpaceDO(await spaceDoStub(c.env, spaceId, tenantId), `/agent-activity?event_type=${eventType}&limit=200`, "GET"));
 registerWebsiteConnectionRoutes(app);
@@ -13201,6 +13213,9 @@ app.delete("/spaces/:spaceId/product-users/me", async (c) => {
     "SELECT deleted_at,erasure_started_at FROM product_end_users WHERE product_space_id = ? AND end_user_id = ?"
   ).bind(root.id, userId).first<{ deleted_at: string | null; erasure_started_at: string | null }>();
   if (!row) return c.json({ error_code: "not_found", message: "End user not found" }, 404);
+  // 11.G2: the account is erased only when its 30-day grace has run out.
+  if (!await deletionIsDue(c.env.PLATFORM_DB, { tenantId, productId: root.id, userId }))
+    return c.json({ error_code: "deletion_needs_grace_period", message: "Ask for deletion first; it runs after 30 days" }, 409);
   await c.env.PLATFORM_DB.prepare(`UPDATE product_end_users SET erasure_started_at=COALESCE(erasure_started_at,datetime('now'))
     WHERE product_space_id=? AND end_user_id=?`).bind(root.id, userId).run();
   const fence = await c.env.PLATFORM_DB.prepare(`SELECT erasure_started_at FROM product_end_users

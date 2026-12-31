@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { createLocalGrant, deleteLocalGrant, listLocalGrants, type LocalGrant, type SessionCredentials } from "@/lib/api";
 import { Icon } from "../../icons";
@@ -22,7 +23,7 @@ export function FolderRules({ spaceId, session, botId, short }: { spaceId: strin
     try {
       await deleteLocalGrant(spaceId, grant.id, session);
       await reload();
-      say("No longer allowed", () => void createLocalGrant(spaceId, session, { grant_type: grant.grant_type, ...(grant.directory ? { directory: grant.directory } : {}), ...(grant.commands.length ? { commands: grant.commands } : {}), ...(grant.project_id ? { project_id: grant.project_id } : {}) }).then(reload, (cause: unknown) => say(plainError(cause))));
+      say(t("t.notAllowedNow"), () => void createLocalGrant(spaceId, session, { grant_type: grant.grant_type, ...(grant.directory ? { directory: grant.directory } : {}), ...(grant.commands.length ? { commands: grant.commands } : {}), ...(grant.project_id ? { project_id: grant.project_id } : {}) }).then(reload, (cause: unknown) => say(plainError(cause))));
     } catch (cause) { say(plainError(cause)); }
   };
   return (
@@ -33,7 +34,7 @@ export function FolderRules({ spaceId, session, botId, short }: { spaceId: strin
             {canManage && !short && <IconButton icon="trash" label={`Stop allowing ${grant.grant_type === "exec" ? grant.commands.join(", ") : grant.directory ?? "this folder"}`} onClick={() => void remove(grant)} />}
           </Row>))}</Rows>}
       {canManage ? <span><Button size="small" tone="line" icon="plus" onClick={() => setAdding(true)}>Allow something</Button></span> : <span className="n-small n-grey">Owners and admins can change this.</span>}
-      {adding && <AddRule spaceId={spaceId} session={session} botId={botId} onClose={() => setAdding(false)} onAdded={async () => { setAdding(false); await reload(); say("Allowed"); }} />}
+      {adding && <AddRule spaceId={spaceId} session={session} botId={botId} onClose={() => setAdding(false)} onAdded={async () => { setAdding(false); await reload(); say(t("t.allowed")); }} />}
     </div>
   );
 }

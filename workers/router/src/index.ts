@@ -852,6 +852,7 @@ app.get("/v1/spaces/:spaceId/shell/manifest", async (c) => {
 export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/model$/,
   /^\/spaces\/([^/]+)\/customer-portal$/,
+  /^\/spaces\/([^/]+)\/default-language$/,
   /^\/spaces\/([^/]+)\/api-keys(?:\/[^/]+(?:\/(?:rotate|usage))?)?$/,
   /^\/spaces\/([^/]+)\/product-users\/me\/(?:deletion|data-exports(?:\/[^/]+\/download)?)$/,
   /^\/spaces\/([^/]+)\/audit-log$/,

@@ -1,3 +1,4 @@
+import { dateLocale } from "@/lib/i18n/translator";
 import type { BotAppGrant, BotAppGrantLevel, BotAppGrantsResponse, ConnectorInfo, DirectoryApp, DirectoryPage } from "@/lib/api";
 import { cellLevel } from "@/lib/botAppGrants";
 
@@ -40,7 +41,7 @@ export function whoUses(app: { key: string; personal: boolean }, bots: ReadonlyA
   if (allowed.length === 0) return "No bots";
   if (allowed.length === bots.length) return "All bots";
   if (allowed.length > 3) return `${allowed.length} bots`;
-  return new Intl.ListFormat("en", { type: "conjunction" }).format(allowed.map((bot) => bot.name));
+  return new Intl.ListFormat(dateLocale(), { type: "conjunction" }).format(allowed.map((bot) => bot.name));
 }
 
 export interface GrantApp { key: string; name: string; logo?: string | undefined; personal: boolean }

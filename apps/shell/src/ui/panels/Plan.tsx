@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { getBillingInvoices, getBillingModelCatalog, getBillingPlans, getBillingUsageAlerts, getProductUserBillingStatus, openBillingPortal, openCustomerPortal, startCustomerCheckout, startPlanCheckout, USAGE_ALERT_THRESHOLDS, type PaidTier, type PurchaseHistory, type UsageAlertMetric } from "@/lib/api";
 import { modelLabel } from "@/lib/model-label";
@@ -87,7 +88,7 @@ function Alerts({ spaceId, session, saved, edit }: Pick<PanelProps, "spaceId" | 
   const [on, setOn] = React.useState(saved), [busy, setBusy] = React.useState(false), [failed, setFailed] = React.useState("");
   const flip = async (value: number, next: boolean) => {
     setBusy(true); setFailed("");
-    try { setOn(await saveAlertThresholds(spaceId, session, next ? [...on, value] : on.filter((item) => item !== value))); say("Saved"); }
+    try { setOn(await saveAlertThresholds(spaceId, session, next ? [...on, value] : on.filter((item) => item !== value))); say(t("t.saved")); }
     catch (cause) { setFailed(plainError(cause, "That did not save. Try again.")); }
     setBusy(false);
   };
@@ -126,7 +127,7 @@ export default function Plan({ spaceId, session, small }: PanelProps) {
       const result = await changePlan(spaceId, session, offer.level);
       if (result.status === "checkout_required") { setChange({ offer, state: "closed" }); return; }
       if (result.status === "downgrade_blocked") { setChange({ offer, state: "failed", text: `You use more than ${offer.name} has. Bring this down first:`, lines: overLines(result.violations) }); return; }
-      setChange(null); say(result.scheduled ? `You move to ${offer.name} when this month ends.` : `You are on ${offer.name} now.`);
+      setChange(null); say(result.scheduled ? t("t.movesLater", { plan: offer.name }) : t("t.onPlan", { plan: offer.name }));
       await plan.reload();
     } catch (cause) { setChange({ offer, state: "failed", text: plainError(cause, "The plan did not change. Try again.") }); }
   };
