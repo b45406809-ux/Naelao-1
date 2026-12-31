@@ -12303,6 +12303,24 @@ Accept: with TinyASR active no audio leaves the device; fallback is billed once.
   unasked action, time to first audio, barge-in, reported cost. A few cents first; report before more.
 - *Metrics:* actions without approval (0), private data to an outside caller (0), unbilled sessions (0).
 
+### 31.9 Testing without the owner
+
+The owner is asked for one short call only when everything below passes.
+
+1. **Logic, free.** A fake voice server drives every P31 Accept and every handover row. Runs in CI.
+2. **Real model calls.** A cheap text-to-speech model speaks a scripted caller into the realtime session.
+   The reply is transcribed with `openai/whisper-large-v3-turbo` and checked for the right tool, arguments
+   and answer. No unasked action is allowed.
+3. **Browser on staging.** A headless browser uses an audio file as its microphone and checks that the call
+   connects, plays sound, stops on interruption and leaves a call card.
+4. **Hard conditions.** The same scripts with added noise, other accents, a slow and lossy connection and
+   interruptions.
+5. **Measured every run:** time to first sound (p50 and p95) and cost per call from reported usage.
+6. **When real calls run:** only after a change to the voice path, prompt, tools or model. A round stays
+   within a few cents and stops if it would not.
+
+Scripted voices do not prove real speech, especially Shona or a phone line; say so in every result.
+
 ### 31.8 Owner choices (confirmed 2026-12-31)
 
 1. Start with GPT Realtime 2.1 Mini and test Fish and Qwen beside it; switch to Qwen if its price holds and
