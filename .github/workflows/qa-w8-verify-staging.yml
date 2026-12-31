@@ -1,0 +1,28 @@
+name: QA W8 verify (staging, read only, one-off)
+
+on:
+  push:
+    branches: [claude/project-thread-dk9mt9]
+    paths: [.github/workflows/qa-w8-verify-staging.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read synthetics results and usage trace ids
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          q() { npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --config workers/agents/wrangler.toml --env staging --remote --command "$1"; }
+          q "SELECT check_name, url, status, success, COUNT(*) AS n, MIN(created_at) AS first, MAX(created_at) AS last, MAX(error) AS error FROM synthetic_results WHERE created_at > strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') GROUP BY check_name, url, status, success"
+          q "SELECT event_type, COUNT(*) AS n, COUNT(trace_id) AS with_trace FROM usage_events WHERE julianday(recorded_at) > julianday('now','-1 hour') GROUP BY event_type"
