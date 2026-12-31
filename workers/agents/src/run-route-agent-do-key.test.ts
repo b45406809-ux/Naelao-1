@@ -200,6 +200,26 @@ describe("a temporary chat on the long-running path", () => {
   });
 });
 
+describe("a voice task on the long-running path", () => {
+  it("tells the agent run that the voice model wrote the task", async () => {
+    const f = await harness();
+    const bodies: string[] = [];
+    const journal = { claimAgentRun: async () => true, fetch: async () => Response.json({ claimed: true }) };
+    const env = { PLATFORM_SECRET: secret, TASK_DO: (f.env as { TASK_DO: unknown }).TASK_DO,
+      WORKFLOW_RUN_DO: { idFromName: (name: string) => name, get: () => journal },
+      AGENTS_WORKER: { fetch: async (input: string | Request, init?: RequestInit) => {
+        bodies.push(await (typeof input === "string" ? new Request(input, init) : input).clone().text());
+        return Response.json({ id: "task-1", status: "completed", final_answer: "ok" });
+      } } };
+    const workflow = new AgentTaskWorkflow({} as never, env as never);
+    const step = { do: async (_name: string, a: unknown, b?: unknown) => (typeof a === "function" ? a : b as () => Promise<unknown>)() };
+    await (workflow as unknown as { runSteps: (e: unknown, s: unknown) => Promise<string> }).runSteps(
+      { instanceId: "task-1", timestamp: new Date(), payload: { taskId: "task-1", spaceId, sessionId, tenantId, goal: "x", model: "m", taskDoName: `tasks:${spaceId}`, voiceBrief: true } }, step)
+      .catch(() => undefined);
+    expect(bodies.some(body => body.includes('"voiceBrief":true'))).toBe(true);
+  });
+});
+
 // Staging, 2026-12-20: an approval's continuation runs under a fresh run id on the DO that
 // suspended the run, and the task it continues is already terminal. The chat was told "run not
 // found" while it kept running, and the next message started a second run instead of queueing.

@@ -5987,6 +5987,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                 parent_run_id: parentRunId,
                 // Spec P29.02/P29.03: a helper keeps a stranger's mark, and only addresses this run could open itself.
                 ...(runtimeEnv?.runOrigin?.stranger ? { stranger_origin: true } : {}),
+                ...(runtimeEnv?.runOrigin?.voiceBrief ? { voice_brief: true } : {}),
                 ...(runtimeEnv?.webAddresses && !runtimeEnv.webAddresses.holdsPrivate ? { private_context: false } : {}),
                 ...(runtimeEnv?.webAddresses ? { vouched_addresses: vouchedAddresses(runtimeEnv.webAddresses, goal) } : {}),
                 ...((runtimeEnv?.approvalSessionId ?? parentThreadId) ? { approval_session_id: runtimeEnv?.approvalSessionId ?? parentThreadId } : {}),
@@ -8801,6 +8802,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ...(typeof context["runtime_capability"] === "string" ? { runtimeCapability: context["runtime_capability"] } : {}),
         model: requestedModel, role: body.functionalRole ?? "DEV_OPERATOR", ...(callerRole ? { callerRole } : {}),
         ...(context["stranger_origin"] === true ? { strangerOrigin: true } : {}),
+        ...(context["voice_brief"] === true ? { voiceBrief: true } : {}),
         maxTier: context["delegation_max_tier"] as number, localOnly: body.airGappedOnly === true,
         ...(context["worker_model_requirements"] !== undefined ? {modelRequirements:context["worker_model_requirements"] as NonNullable<DelegationContract["modelRequirements"]>}:{}),
         ...(context["worker_capabilities"] && typeof context["worker_capabilities"] === "object"
@@ -8989,8 +8991,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const trigger = typeof body.context?.["trigger"] === "string" ? body.context["trigger"] : "";
     const stranger = trigger === "inbound_channel" || trigger === "connector_webhook" || body.context?.["stranger_origin"] === true;
     const vouched = body.context?.["vouched_addresses"];
+    const voiceBrief = body.context?.["voice_brief"] === true;
     engineEnv.runOrigin = {
-      helper: isSubAgent, stranger,
+      helper: isSubAgent, stranger, voiceBrief,
       ...(body.context?.["private_context"] === false ? { parentPrivate: false } : {}),
       unattended: stranger || !callerRole || ["scheduled_job", "connector_poll", "space_trigger", "blackboard_wake"].includes(trigger),
       ...(Array.isArray(vouched) ? { vouched: vouched.filter((item): item is string => typeof item === "string").slice(0, 100) } : {}),
@@ -9236,6 +9239,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       authorization_revision: body.context["authorization_revision"],
     } : undefined;
     const runServiceContext = scheduledServiceContext ?? connectorPollServiceContext;
+    // What a paused run must remember to be resumed under the same rules.
+    const savedContext = runServiceContext ?? (voiceBrief ? { voice_brief: true } : undefined);
     const scheduledReadSafeActions = assembled.manifest.capabilities.enabledPrebuilts.flatMap(name => {
       const script = PREBUILT_SCRIPTS[name];
       return script ? Object.keys(script.operations) : [];
@@ -9245,9 +9250,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const sharedGranted = !sharedRun ? [] : ["memory.remember", "code.execute_python", "project.shell", "project.apps", "project.app_tools", "project.app_call", ...(engineEnv.sharedProjectWorkflows ? ["workflow.run"] : []), ...(sharedRun.preset === "read_only" ? [] : ["Write", "Edit", "project.add_task", "project.finish_task"])];
     const approvalPlanForRun = (plan: ReturnType<typeof resolveAssistantApprovalPlan>) =>
       withGranted(restrictStrangerApprovalPlan(restrictAutonomousServiceApprovalPlan(plan, autonomousServiceRun, scheduledReadSafeActions,
-        scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : []), stranger), sharedGranted);
+        scheduledServiceRun ? scheduledJobGrants?.approvedActions ?? [] : []), askFirst), sharedGranted);
+    // A task from a live call is a model's words too: it asks before acting, whatever the Space is set to.
+    const askFirst = stranger || voiceBrief;
     const planFor = (policy: Parameters<typeof resolveAssistantApprovalPlan>[0]) =>
-      approvalPlanForRun(resolveAssistantApprovalPlan(stranger ? askFirstPolicy(policy) : policy, callerRole, spaceRole));
+      approvalPlanForRun(resolveAssistantApprovalPlan(askFirst ? askFirstPolicy(policy) : policy, callerRole, spaceRole));
 
     // Approval policy. A project-bound Naelao Agent keeps the ordinary allowlist-of-gated
     // actions (spec §11, appendix A1.16.1). The Space Assistant (no projectId) is different:
@@ -9884,7 +9891,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             const policyPlan = planFor(latestPolicy);
             const policyVersion = `${latestPolicy?.updated_at ?? "missing"}:${policyFiles[0]?.etag ?? "missing"}:${policyFiles[0]?.customMetadata?.["updatedAt"] ?? "legacy"}:${policyFiles[1]?.etag ?? "missing"}:${policyFiles[1]?.customMetadata?.["updatedAt"] ?? "legacy"}`;
             if (!latestConfig) {
-              const failClosed = withGranted(restrictStrangerApprovalPlan(resolveAssistantApprovalPlan(null, callerRole, spaceRole), stranger), sharedGranted);
+              const failClosed = withGranted(restrictStrangerApprovalPlan(resolveAssistantApprovalPlan(null, callerRole, spaceRole), askFirst), sharedGranted);
               requiresApprovalFor = failClosed.requiresApprovalFor;
               approvalMode = failClosed.approvalMode;
               alwaysGatedActions = [];
@@ -10041,7 +10048,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           model: body.model, goal: body.goal, deliberationRound: result.deliberation_round, channelUpdates,
           approvalPolicyFingerprint: currentApprovalPolicyFingerprint, payerEvidence: body.openRouterCapabilityEvidence,
           ...(engineEnv.appTools?.length ? { appTools: { tools: engineEnv.appTools, source: engineEnv.appToolSource ?? "ag-ui" } } : {}),
-          ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
+          ...(savedContext ? { serviceContext: savedContext } : {}),
           ...(delegation ? { delegation } : {}),
           ...(verifiedGroupExecution ? { groupExecution: verifiedGroupExecution } : {}),
         });
@@ -10058,7 +10065,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           model: body.model, goal: body.goal, deliberationRound: result.deliberation_round, channelUpdates,
           approvalPolicyFingerprint: currentApprovalPolicyFingerprint, payerEvidence: body.openRouterCapabilityEvidence,
           ...(engineEnv.appTools?.length ? { appTools: { tools: engineEnv.appTools, source: engineEnv.appToolSource ?? "ag-ui" } } : {}),
-          ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
+          ...(savedContext ? { serviceContext: savedContext } : {}),
           ...(delegation ? { delegation } : {}),
           ...(verifiedGroupExecution ? { groupExecution: verifiedGroupExecution } : {}),
         })) {
@@ -10087,7 +10094,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           model: body.model, goal: body.goal, deliberationRound: result.deliberation_round, channelUpdates,
           approvalPolicyFingerprint: currentApprovalPolicyFingerprint, payerEvidence: body.openRouterCapabilityEvidence,
           ...(engineEnv.appTools?.length ? { appTools: { tools: engineEnv.appTools, source: engineEnv.appToolSource ?? "ag-ui" } } : {}),
-          ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
+          ...(savedContext ? { serviceContext: savedContext } : {}),
           ...(delegation ? { delegation } : {}),
           ...(verifiedGroupExecution ? { groupExecution: verifiedGroupExecution } : {}),
         })) {
@@ -12361,8 +12368,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
 
     let serviceResumeContext: Record<string, unknown> | undefined;
+    let voiceBriefRun = false;
     try {
       const savedContext = row["context_json"] ? JSON.parse(row["context_json"]) as Record<string, unknown> : undefined;
+      voiceBriefRun = savedContext?.["voice_brief"] === true;
       if (savedContext?.trigger === "connector_poll") {
         if (typeof savedContext.connector_id !== "string" || typeof savedContext.connector_name !== "string"
           || typeof savedContext.authorization_revision !== "string" || !this.env.PLATFORM_DB) {
@@ -12402,7 +12411,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='suspended' WHERE approval_id=? AND status='resuming'`, approvalId);
         return Response.json({ resumed: false, reason: "could not read scheduled session authority" }, { status: 503 });
       }
-      if (serviceResumeContext || row["context_json"]
+      if (serviceResumeContext || (row["context_json"] && !voiceBriefRun)
         || error instanceof Error && error.message.startsWith("heartbeat_session_service_identity")) {
         this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status='stale' WHERE approval_id=?`, approvalId);
         this.expireApprovalForResume(row["space_id"] ?? "", approvalId, "resume_authority_changed");
@@ -12453,7 +12462,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       resumeDelegation = { ...resumeDelegation, maxTokens: remaining, maxSteps: budgetToMaxSteps(remaining) };
     }
     if (resumeDelegation) resumeDelegation = { ...resumeDelegation, resumeAuthorized: true };
-    let resumeContext: Record<string, unknown> | undefined = serviceResumeContext;
+    let resumeContext: Record<string, unknown> | undefined = voiceBriefRun
+      ? { ...(serviceResumeContext ?? {}), voice_brief: true } : serviceResumeContext;
     if (resumeDelegation) {
       try {
         const token = await issueDelegationContract(resumeDelegation, this.env.PLATFORM_SECRET);
@@ -12465,6 +12475,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           root_run_id: resumeDelegation.rootRunId, delegation_max_tier: resumeDelegation.maxTier,
           parent_run_id: resumeDelegation.parentRunId, parent_do_id: resumeDelegation.parentDoId,
           ...(resumeDelegation.strangerOrigin ? { stranger_origin: true } : {}),
+          ...(resumeDelegation.voiceBrief ? { voice_brief: true } : {}),
           sub_agent_id: resumeDelegation.workerId, max_steps: resumeDelegation.maxSteps, max_tokens: resumeDelegation.maxTokens,
           worker_token_budget: resumeDelegation.maxTokens,
           ...(resumeDelegation.runtimeCapability ? { runtime_capability: resumeDelegation.runtimeCapability } : {}),

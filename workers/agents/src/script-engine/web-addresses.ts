@@ -25,6 +25,8 @@ export function heldReason(held: readonly string[]): string {
 export interface RunOrigin {
   /** A helper's brief is written by a bot, and it starts out having read outside text. */
   helper?: boolean;
+  /** The task was written by the voice model in a live call. Read like a helper's brief. */
+  voiceBrief?: boolean;
   /** Started by a stranger's email or message, or by a connected app's event. */
   stranger?: boolean;
   /** Nobody is there to answer: an address that would ask is refused instead. */
@@ -89,13 +91,13 @@ export function addressesIn(text: string): string[] {
 
 export function createAddressState(origin: RunOrigin, given: { goal: string; personMessages: readonly string[]; memory?: string; earlierChat?: boolean }): AddressState {
   const state: AddressState = {
-    outside: Boolean(origin.helper || origin.stranger),
-    holdsPrivate: Boolean(given.memory || given.earlierChat || (origin.helper && origin.parentPrivate !== false)),
+    outside: Boolean(origin.helper || origin.voiceBrief || origin.stranger),
+    holdsPrivate: Boolean(given.memory || given.earlierChat || origin.voiceBrief || (origin.helper && origin.parentPrivate !== false)),
     unattended: Boolean(origin.unattended || origin.stranger),
     typed: new Set(), found: new Set(), approved: new Set(), private: [], pages: new Map(), savedLogins: new Set(),
   };
   // A stranger's words and a helper's brief are not the person typing.
-  const goal = origin.stranger ? state.found : origin.helper ? undefined : state.typed;
+  const goal = origin.stranger ? state.found : origin.helper || origin.voiceBrief ? undefined : state.typed;
   if (goal) for (const address of addressesIn(given.goal)) goal.add(address);
   for (const address of origin.vouched ?? []) state.found.add(address);
   // In a run a stranger started, the chat's "user" messages are the stranger's.

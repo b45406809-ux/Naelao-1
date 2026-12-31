@@ -18,7 +18,7 @@ export function chatJobs(ticket: OwnerVoiceTicket, worker: Fetcher, secret: stri
     async start(key, task, another) {
       const response = await traced(worker).fetch(await upgradeInternalRequest(new Request(`${base}/run`, {
         method: "POST",
-        headers: { ...await headers(), prefer: "respond-async", "x-naelao-durable-voice": "1", ...(another ? { "x-naelao-voice-followup": "1" } : {}) },
+        headers: { ...await headers(), prefer: "respond-async", "x-naelao-durable-voice": "1", "x-naelao-voice-brief": "1", ...(another ? { "x-naelao-voice-followup": "1" } : {}) },
         body: JSON.stringify({ goal: task, client_message_id: key, ...(ticket.projectId ? { project_id: ticket.projectId } : {}) }),
         signal: AbortSignal.timeout(15_000),
       }), secret));

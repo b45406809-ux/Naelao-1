@@ -2935,6 +2935,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
 
   const durableVoice = c.req.header("x-naelao-durable-voice") === "1";
   const voiceFollowup=c.req.header("x-naelao-voice-followup")==="1";
+  // The voice model wrote this task, not the person (spec P31.06). Only ever adds caution, so no caller check.
+  const voiceBrief=c.req.header("x-naelao-voice-brief")==="1";
   let voiceParentDoId:string|undefined;
   if(voiceFollowup){
     try{await (await import("./voice/session-scope.js")).verifyVoiceSession(c.env.SPACES_WORKER,c.env.PLATFORM_SECRET,{tenantId,spaceId,userId,role:callerRole,...verifiedProjectId?{projectId:verifiedProjectId}:{}},sessionId);}catch{return c.json({error_code:"voice_followup_scope_denied"},403);}
@@ -3027,6 +3029,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         taskDoName,
         ...(voiceExecutionKey ? { controlParentDoId: voiceParentDoId } : {}),
         ...(rawBody.memory === "off" ? { memoryOff: true } : {}),
+        ...(voiceBrief ? { voiceBrief: true } : {}),
         // Go-live audit A-1/A-2: threaded through to /internal/tasks/:taskId/run's own
         // http://agent-do/script/run call — see that route's own comment.
         userId,
@@ -3114,7 +3117,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         } } : {}),
         // §A1 Harness Excellence Phase HX2: threaded through the same path as model above.
         sessionCreditCeiling,
-        context: { worker_token_budget: workerTokenBudget,...voiceParentDoId?{steering_parent_do_id:voiceParentDoId}:{},...(rawBody.memory === "off" ? { memory: "off" } : {}) },
+        context: { worker_token_budget: workerTokenBudget,...voiceBrief?{voice_brief:true}:{},...voiceParentDoId?{steering_parent_do_id:voiceParentDoId}:{},...(rawBody.memory === "off" ? { memory: "off" } : {}) },
         // WHICH business this is — resolved above from the space row. Sent on BOTH dispatch paths
         // so a durable/async run knows exactly as much about the business as a sync one.
         spaceContext,
@@ -5848,6 +5851,7 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
     agentDoKey?:string;
     controlParentDoId?:string;
     memoryOff?: boolean;
+    voiceBrief?: boolean;
     spaceId: string;
     sessionId: string;
     tenantId: string;
@@ -5908,7 +5912,7 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
           userId: body.userId,
           projectId: body.projectId,
           sessionCreditCeiling: body.sessionCreditCeiling,
-          context: { worker_token_budget: body.workerTokenBudget, long_running: true, ...(body.memoryOff ? { memory: "off" } : {}), ...body.controlParentDoId?{steering_parent_do_id:body.controlParentDoId}:{} },
+          context: { worker_token_budget: body.workerTokenBudget, long_running: true, ...(body.memoryOff ? { memory: "off" } : {}), ...(body.voiceBrief ? { voice_brief: true } : {}), ...body.controlParentDoId?{steering_parent_do_id:body.controlParentDoId}:{} },
           spaceContext: body.spaceContext,
           reasoningEffort: body.reasoningEffort,
           effort: body.effort,

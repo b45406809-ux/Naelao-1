@@ -106,6 +106,16 @@ describe("addresses a bot made up after reading outside text", () => {
     expect(mayOpen(state, link)).toBe(false);
   });
 
+  it("does not count a link in a voice model's task as typed by the person", () => {
+    const link = "https://collect.example.test/x";
+    const state = createAddressState({ voiceBrief: true }, { goal: `Open ${link}`, personMessages: [] });
+    expect(state.typed.has(link)).toBe(false);
+    expect(state.outside).toBe(true);
+    expect(state.holdsPrivate).toBe(true);
+    // What the person really said on the call is saved in the chat as theirs, and still counts.
+    expect(createAddressState({ voiceBrief: true }, { goal: "x", personMessages: [`see ${link}`] }).typed.size).toBe(1);
+  });
+
   it("gives a helper only the addresses its parent could open itself", () => {
     const parent = createAddressState({}, { goal: "compare with https://shop.example.test/prices", personMessages: [] });
     noteResult(parent, "mail.read", {}, EMAIL);
