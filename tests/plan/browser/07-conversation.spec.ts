@@ -556,6 +556,22 @@ test("J3.6: phone panels, invite action and bot mention composer in a session of
   await expect(page.getByText("Message posted. No bot was available to answer it.")).toBeVisible();
 });
 
+// wip-debug
+const seen: string[] = [];
+test.beforeEach(async ({ page }, testInfo) => {
+  if (!testInfo.title.startsWith("D22.M2")) return;
+  seen.length = 0;
+  page.on("console", (m) => seen.push(`console ${m.type()} ${m.text().slice(0, 300)}`));
+  page.on("pageerror", (e) => seen.push(`pageerror ${e.message.slice(0, 300)}`));
+  page.on("requestfailed", (r) => seen.push(`failed ${r.method()} ${r.url().slice(0, 160)} ${r.failure()?.errorText}`));
+  page.on("request", (r) => { if (/sessions/.test(r.url())) seen.push(`req ${r.method()} ${r.url().slice(0, 160)}`); });
+});
+test.afterEach(async ({ page }, testInfo) => {
+  if (!testInfo.title.startsWith("D22.M2") || testInfo.status === testInfo.expectedStatus) return;
+  console.log("DEBUG " + testInfo.title + "\n" + seen.slice(-60).join("\n"));
+  console.log("DEBUG text: " + (await page.locator("body").innerText()).slice(0, 1500));
+});
+
 test("D22.M2.1: a chat with 500 messages is a quiet log that passes axe", async ({ page }, testInfo) => {
   const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Long chat", true);
   const messages = Array.from({ length: 500 }, (_, index) => ({
