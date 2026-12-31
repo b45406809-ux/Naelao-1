@@ -36,7 +36,10 @@ function harness(opts: { config?: Record<string, unknown>; manifest?: unknown; e
       } };
     },
     async batch(stmts: Array<{ query: string; args: unknown[] }>) {
-      for (const s of stmts) if (s.query.startsWith("INSERT INTO spaces")) state.inserts.push(s.args);
+      for (const s of stmts) {
+        if (s.query.startsWith("INSERT INTO spaces")) state.inserts.push(s.args);
+        if (s.query.startsWith("UPDATE spaces SET config_json")) { state.config = s.args[0] as string; state.updates.push(s.args); }
+      }
       return stmts.map(() => ({ meta: { changes: 1 } }));
     },
   } as unknown as D1Database;

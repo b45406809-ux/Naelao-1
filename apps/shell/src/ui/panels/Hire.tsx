@@ -7,6 +7,7 @@ import { Button, Field, Input, More, Note, PanelHead, TextArea, useFeedback } fr
 import { useSession } from "../shell/SessionContext";
 import { useShell } from "../shell/ShellData";
 import type { PanelProps } from "./registry";
+import { Starters } from "./work/setup";
 import { AvatarPicker, NumberRow, useAct } from "./bots/parts";
 
 const IDEAS = [
@@ -39,6 +40,7 @@ export default function Hire({ spaceId, session, small }: PanelProps) {
   return (
     <form className="n-stack" onSubmit={(event) => { event.preventDefault(); if (who && !taken) hire(); }}>
       <PanelHead title={who || "Hire a bot"}><span className="n-actions"><Button type="submit" tone="dark" busy={Boolean(busy)} disabled={!who || taken}>{who ? `Hire ${who}` : "Hire"}</Button></span></PanelHead>
+      {!name && !job && <Starters more />}
       <div className="n-line" style={{ gap: 14, flexWrap: "nowrap", alignItems: "flex-end" }}>
         <BotTile id={who || "new-bot"} name={who || "?"} avatarKey={avatar} size={44} />
         <div style={{ flex: 1, minWidth: 0 }}><Field label="Name"><Input value={name} maxLength={120} placeholder="Tess" onChange={(event) => setName(event.target.value)} /></Field></div>

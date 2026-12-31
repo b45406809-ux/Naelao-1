@@ -219,6 +219,15 @@ export interface BlueprintStarterFile {
   content: string;
 }
 
+export interface BlueprintScheduledJob {
+  id: string;
+  name: string;
+  /** Five-field cron, read in `tz` (default UTC). */
+  cron: string;
+  tz?: string;
+  goal: string;
+}
+
 export interface BlueprintProject {
   /** Default dictation (speech-to-text) model for this Project; see template-stt.ts. Applied per plan at activation. */
   stt?: import("./template-stt.js").TemplateStt;
@@ -237,6 +246,8 @@ export interface BlueprintProject {
   starterFiles: BlueprintStarterFile[];
   /** D17 T1.g: what the new bot knows from the start. Saved as its own memory, which the owner can change. */
   seedFacts?: Array<{ entity: string; relation: string; attribute: string }>;
+  /** 11.G10: recurring work the template sets up. Activation always creates these paused; the owner switches them on. */
+  scheduledJobs?: BlueprintScheduledJob[];
   configuration?: Record<string, unknown>;
   /** Optional declarations inspected by the marketplace capability firewall. */
   roles?: string[];

@@ -1,5 +1,13 @@
 ## Wave progress (source: [leaf ledger](leaf-ledger.md), 318 leaves; updated 2026-12-16)
 
+**W6 checkpoint 2026-12-31 00:30 UTC (c4509fc):** mail tools through `EmailProvider` with a send ledger, SMS queue, one
+permission lookup per computer command, widget failure advice. Passed: typecheck, unit and workspace tests except two
+`BrowserSessionDO` admission tests (this session's network blocks the address they resolve), quality checks. Owner: "Why
+not just deploy to staging", so deploys do not wait for their Gmail run. Next: staging deploy, then the live-checks thread
+runs B19, B8 and the sharded-chat check; then re-measure B18 with a temporary route. No PR.
+Ruling: the send ledger is one row per message and idempotency key in `assistant_email_send_ledger` — the spec names no
+shape — cost if wrong: an additive table to rework.
+
 **Handoff, 2026-12-30 18:15 UTC:** the exact next actions for W6 are under *Current task* in `CLAUDE.md`.
 
 
