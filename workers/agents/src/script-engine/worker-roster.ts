@@ -50,6 +50,12 @@ export const WORKER_ROSTER: readonly RosterWorker[] = [
     tips: "Your source material is in this task text (dependency results included); do not search the workspace for it. When the task names an output file, write the complete file with Write before answering, then answer with its path and a short summary." },
 ];
 
+/** The browser helper drives Naelao's own browser and cannot see or touch a person's computer, yet planners still
+ *  hand it "click this on my connected computer" (B19, D16.M12). Such work goes to the helper that can. */
+export function helperForTask(role: string, task: string): string {
+  return role.trim().toLowerCase() === "browser" && /\bconnected computer\b|\bcomputer['’]s screen\b/i.test(task) ? "coder" : role;
+}
+
 export function findRosterWorker(id: string): RosterWorker | undefined {
   return WORKER_ROSTER.find((worker) => worker.id === id.trim().toLowerCase());
 }
