@@ -42,7 +42,9 @@ function setup() {
   const space = { down: false };
   const SPACE_DO = { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => {
     if (space.down) return new Response("unavailable", { status: 503 });
-    if (request.method === "POST" && new URL(request.url).pathname === "/members") joined.push(await request.json());
+    const path = new URL(request.url).pathname;
+    if (request.method === "POST" && path === "/members") joined.push(await request.json());
+    if (path.startsWith("/projects/")) return Response.json({ path });
     return Response.json({});
   } }) };
   const env = { PLATFORM_SECRET: secret, PLATFORM_DB: platformDb, ENVIRONMENT: "test", SPACE_DO, MEMBER_BOT_SPACES: "space-a", PRODUCT_SHELL_URL: "https://app.example.test",
@@ -130,6 +132,16 @@ describe("Space Product-user invitations", () => {
     const redeemed = await inviteRequest(env, "member-a", `/spaces/space-a/member-invitations/${invitation.id}/redeem`, "POST", { token: await invitationToken(db, invitation.id) });
     expect(redeemed.status).toBe(200);
     expect(joined).toEqual([]);
+  });
+
+  it("gives a member their own bot where the owner gets the Space bot", async () => {
+    const { db, env } = setup();
+    db.exec("INSERT INTO space_members(id,space_id,tenant_id,end_user_id,role) VALUES('m','space-a','tenant-a','member-a','member')");
+    const bot = async (user: string) => (await inviteRequest(env, user, "/spaces/space-a/space-bot", "POST", {})).json();
+    expect(await bot("member-a")).toEqual({ path: "/projects/member-bot" });
+    expect(await bot("owner-a")).toEqual({ path: "/projects/space-bot" });
+    (env as { MEMBER_BOT_SPACES?: string }).MEMBER_BOT_SPACES = "";
+    expect(await bot("member-a")).toEqual({ path: "/projects/space-bot" });
   });
 
   it("pins an invited business-role proposal to the exact artifact and keeps stale invitations pending", async () => {

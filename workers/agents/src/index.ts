@@ -69,6 +69,7 @@ import { runOpenRouterEntitlementPreflight } from "./shared/openrouter-entitleme
 import { recommendOpenRouterModels } from "./shared/openrouter-model-recommendations.js";
 import { parseMentions, detectImplicitSignals, classifyFailure, type MentionableAgent } from "@naelao/events";
 import { classifyFailureCodeFirst } from "@naelao/analytics-schema";
+import { memoryScopeForPerson } from "./memory-owner.js";
 import { NaelaoAgentDO, ASSISTANT_MEMORY_SCOPE, citationsFromTrace } from "./do/NaelaoAgentDO.js";
 import type { TraceStep } from "./script-engine/types.js";
 import { HITLApprovalDO } from "./do/HITLApprovalDO.js";
@@ -11640,7 +11641,7 @@ app.get("/spaces/:spaceId/assistant/memory", async (c) => {
   if (c.env.SPACES_WORKER && category !== "episodic") {
     try {
       const resp = await traced(c.env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
-        `http://spaces-worker/spaces/${spaceId}/projects/${ASSISTANT_MEMORY_SCOPE}/memory/facts?q=&limit=${Math.min(Math.max(Number(c.req.query("limit")) || 50, 1), 2_000)}&list=true&mine=true&role_rank=${roleRankFor(effectiveRole)}&user_id=${encodeURIComponent(userId ?? "")}`,
+        `http://spaces-worker/spaces/${spaceId}/projects/${await assistantScopeOf(c.env, spaceId, tenantId, userId)}/memory/facts?q=&limit=${Math.min(Math.max(Number(c.req.query("limit")) || 50, 1), 2_000)}&list=true&mine=true&role_rank=${roleRankFor(effectiveRole)}&user_id=${encodeURIComponent(userId ?? "")}`,
         {
           headers: {
             "x-naelao-tenant-id": tenantId,
@@ -11696,12 +11697,15 @@ app.delete("/spaces/:spaceId/assistant/memory/:category/:id", async (c) => {
   return Response.json({ ok: true, deleted: (await response.json<{ deleted?: boolean }>()).deleted === true });
 });
 
+const assistantScopeOf = (env: AgentsEnv, spaceId: string, tenantId: string, userId: string | undefined): Promise<string> =>
+  memoryScopeForPerson(env.PLATFORM_DB, { spaceId, tenantId, userId, scope: ASSISTANT_MEMORY_SCOPE, spaceBot: true });
+
 /** Forget or correct one of the assistant's remembered facts, held by the Space. */
 async function changeSharedFact(c: Context<{ Bindings: AgentsEnv }>, change: { spaceId: string; tenantId: string; userId: string; role: string; id: string; method: "DELETE" | "PATCH"; attribute?: string }): Promise<Response> {
   const rank = roleRankFor(change.role);
   if (rank < 1) throw forbidden("Viewers cannot change what the assistant remembers");
   const response = await traced(c.env.SPACES_WORKER).fetch(await signInternalRequest(new Request(
-    `http://spaces-worker/spaces/${change.spaceId}/projects/${ASSISTANT_MEMORY_SCOPE}/memory/facts/${encodeURIComponent(change.id)}?role_rank=${rank}&user_id=${encodeURIComponent(change.userId)}`,
+    `http://spaces-worker/spaces/${change.spaceId}/projects/${await assistantScopeOf(c.env, change.spaceId, change.tenantId, change.userId)}/memory/facts/${encodeURIComponent(change.id)}?role_rank=${rank}&user_id=${encodeURIComponent(change.userId)}`,
     { method: change.method,
       headers: { "content-type": "application/json", "x-naelao-tenant-id": change.tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, change.tenantId) },
       ...(change.attribute === undefined ? {} : { body: JSON.stringify({ attribute: change.attribute }) }) },

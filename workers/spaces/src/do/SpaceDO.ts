@@ -7964,6 +7964,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (taskMatch?.[1]) return this.sharedTasks(request, url.searchParams, taskMatch[1], taskMatch[2], taskMatch[3]);
       const sharedMembersMatch = url.pathname.match(/^\/shared-projects\/([^/]+)\/(members|invitations|lead|funding|files-access|run-authority|archive|restore|deletion|apps|app-save|apps\/([^/]+)\/remove|memberships\/([^/]+)\/(accept|decline|remove|preset|offer-ownership|accept-ownership))$/);
       if (sharedMembersMatch?.[1]) return this.sharedMembership(request, url.searchParams, sharedMembersMatch[1], sharedMembersMatch[2]!, sharedMembersMatch[4], sharedMembersMatch[5], sharedMembersMatch[3]);
+      if (method === "POST" && url.pathname === "/projects/member-bot") return this.ensureMemberBot(request);
       // POST /projects — create a project (idempotent on (space_id, name))
       if (method === "POST" && url.pathname === "/projects") {
         return this.createProject(request);
@@ -11118,6 +11119,21 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     }
     if (!existing) return Response.json({ error_code: "space_bot_unavailable" }, { status: 503 });
     return this.getProject(existing.id);
+  }
+
+  /** A person who joins a Space gets a bot of their own, once. A person who already owns one keeps what they have. */
+  private async ensureMemberBot(request: Request): Promise<Response> {
+    const body = await request.json<{ space_id: string; tenant_id: string; user_id: string; label: string }>();
+    const sql = this.ctx.storage.sql as never;
+    const own = queryOne<{ id: string }>(sql, "SELECT id FROM projects WHERE space_id = ? AND entity_type = 'bot' AND created_by = ? AND status != 'archived' ORDER BY created_at LIMIT 1",
+      body.space_id, body.user_id);
+    if (own) return this.getProject(own.id);
+    const label = `${body.label.replace(/\s+/g, " ").trim().slice(0, 40) || "My"}'s assistant`;
+    // Names are unique in a Space, and creating by a taken name would hand back someone else's bot.
+    const taken = queryOne<{ id: string }>(sql, "SELECT id FROM projects WHERE space_id = ? AND subspace_id IS NULL AND name = ?", body.space_id, label);
+    return this.createProject(new Request("http://space-do/projects", { method: "POST", body: JSON.stringify({ space_id: body.space_id, tenant_id: body.tenant_id,
+      name: taken ? `${label} (${body.user_id.slice(-6)})` : label, description: "Your own assistant. Only you can open it.",
+      created_by: body.user_id, assign_default_avatar: true }) }));
   }
 
   private async defaultProjectDailySpendCap(tenantId?: string): Promise<number> {

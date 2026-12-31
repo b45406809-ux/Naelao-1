@@ -7863,6 +7863,17 @@ app.on(["GET", "POST"], "/spaces/:spaceId/space-bot", async (c) => {
   const space = await c.env.PLATFORM_DB.prepare("SELECT 1 AS found FROM spaces WHERE id=? AND tenant_id=? AND status IN ('active','provisioning')").bind(spaceId, tenantId).first();
   if (!space) return c.json({ error_code: "space_not_found" }, 404);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  // A member who isn't the owner or an admin gets their own bot here, not the Space bot and its memory.
+  const userId = c.req.header("x-naelao-user-id") ?? "";
+  if (userId && (c.env.MEMBER_BOT_SPACES ?? "").split(",").includes(spaceId)) {
+    const person = await c.env.PLATFORM_DB.prepare("SELECT role, display_name FROM space_members WHERE space_id=? AND tenant_id=? AND end_user_id=? AND suspended_at IS NULL")
+      .bind(spaceId, tenantId, userId).first<{ role: string; display_name: string | null }>();
+    if (person && person.role !== "owner" && person.role !== "admin") {
+      const own = await forwardToSpaceDO(stub, "/projects/member-bot", "POST",
+        JSON.stringify({ space_id: spaceId, tenant_id: tenantId, user_id: userId, label: person.display_name ?? "" }));
+      return new Response(own.body, { status: own.status, headers: { "content-type": "application/json" } });
+    }
+  }
   const res = await forwardToSpaceDO(stub, "/projects/space-bot", "POST", JSON.stringify({ space_id: spaceId, tenant_id: tenantId }));
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
