@@ -126,6 +126,10 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
       </>);
   };
 
+  // The last reply to the person's own question can be asked for again. Not while something on it waits for them.
+  const asked = messages.find((message) => message.id === engine.lastUserMessageId);
+  const retryable = !shared && !engine.isLoading && last && last.role !== "user" && asked && (!asked.author_id || asked.author_id === session.endUserId)
+    && !last.pendingApproval && !last.pendingQuestion && !last.deferredApprovals?.length ? last.id : undefined;
   const rows: React.ReactNode[] = [];
   let lastDay = "";
   const today = new Date().toDateString();
@@ -154,7 +158,7 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
     }
     const who = speaker(message);
     rows.push(
-      <MessageRow key={message.id} id={rowId} face={who.face} name={who.name} time={clock(message.created_at)} actions={<IconButton small icon="copy" label="Copy" onClick={() => copy(message.content)} />}>
+      <MessageRow key={message.id} id={rowId} face={who.face} name={who.name} time={clock(message.created_at)} actions={<><IconButton small icon="copy" label="Copy" onClick={() => copy(message.content)} />{message.id === retryable && <IconButton small icon="refresh" label="Try again" onClick={() => void engine.regenerate()} />}</>}>
         {message.content ? <div className="n-bubble" dir="auto"><RevealText text={message.content} animate={message.justArrived} revealFrom={message.revealedPrefix} markdown onAction={engine.handleWidgetAction} /></div> : null}
         <SavedSteps steps={message.activity} spaceId={spaceId} sessionId={engine.chatSessionId} runId={message.metadata?.run_id} session={session} />
         {cardsFor(message, who.name)}

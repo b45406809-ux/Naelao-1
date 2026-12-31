@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OFFLINE_CHATS_KEY, clearOfflineChats, rememberOfflineChat } from "./offline-chats";
+import { clearProductSession, logIn } from "./productAccount";
 
 const store = new Map<string, string>();
 beforeEach(() => {
@@ -30,5 +31,24 @@ describe("offline chat cache (D22.M6.3)", () => {
     expect(read()).toMatchObject({ owner: "b", chats: [{ id: "s2" }] });
     clearOfflineChats();
     expect(store.size).toBe(0);
+  });
+
+  const signInAs = async (id: string) => {
+    vi.stubGlobal("fetch", async () => Response.json({ end_user_id: id, session_token: "t", expires_at: "2099-01-01T00:00:00Z" }));
+    await logIn("product", "a@b.test", "pw");
+  };
+
+  it("goes when another account signs in, and stays for the same one", async () => {
+    rememberOfflineChat("space:u1", { id: "s", title: "t", messages: [say("user", "mine")] });
+    await signInAs("u1");
+    expect(store.has(OFFLINE_CHATS_KEY)).toBe(true);
+    await signInAs("u2");
+    expect(store.has(OFFLINE_CHATS_KEY)).toBe(false);
+  });
+
+  it("goes when this browser forgets the sign-in", () => {
+    rememberOfflineChat("space:u1", { id: "s", title: "t", messages: [say("user", "mine")] });
+    clearProductSession("product");
+    expect(store.has(OFFLINE_CHATS_KEY)).toBe(false);
   });
 });
