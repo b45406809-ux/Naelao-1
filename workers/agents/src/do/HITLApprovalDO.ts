@@ -24,6 +24,7 @@ import { summarizeApprovalDecisions, type ApprovalStatRow } from "../approval-de
 import { DurableObject } from "cloudflare:workers";
 import { readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
 import { traceClass } from "@naelao/tracing";
+import { scrubSecrets, secretValuesOf } from "@naelao/security";
 
 const AUTO_REJECT_MS = 30_000;
 const MAX_APPROVAL_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -235,11 +236,12 @@ export class HITLApprovalDO extends DurableObject {
       const closed = this.ctx.storage.sql.exec(
         `UPDATE approvals SET status = 'timeout', reject_reason = ?, resolved_at = ?
           WHERE status = 'pending' AND session_id = ? AND instr(run_id, ':') > 0 AND created_at >= ?
-            AND run_id NOT IN (SELECT value FROM json_each(?))`,
+            AND run_id NOT IN (SELECT value FROM json_each(?)) RETURNING id`,
         "The task that asked this has finished — ask again if it is still needed.",
         new Date().toISOString(), value.session_id, value.since, keepJson,
-      ).rowsWritten;
-      return Response.json({ closed });
+      ).toArray() as unknown as Array<{ id: string }>;
+      this.forget(closed);
+      return Response.json({ closed: closed.length });
     }
 
     // POST /supersede-worker-requests — D07.P14: a newer run started in the same session, so the
@@ -251,11 +253,12 @@ export class HITLApprovalDO extends DurableObject {
         return Response.json({ error: "invalid_request" }, { status: 400 });
       const closed = this.ctx.storage.sql.exec(
         `UPDATE approvals SET status = 'timeout', reject_reason = ?, resolved_at = ?
-          WHERE status = 'pending' AND session_id = ? AND instr(run_id, ':') > 0 AND created_at < ?`,
+          WHERE status = 'pending' AND session_id = ? AND instr(run_id, ':') > 0 AND created_at < ? RETURNING id`,
         "superseded: a newer message started in this chat — ask again if it is still needed.",
         new Date().toISOString(), value.session_id, value.before,
-      ).rowsWritten;
-      return Response.json({ closed });
+      ).toArray() as unknown as Array<{ id: string }>;
+      this.forget(closed);
+      return Response.json({ closed: closed.length });
     }
 
     // GET /requests/:approvalId — poll for approval status
@@ -300,10 +303,10 @@ export class HITLApprovalDO extends DurableObject {
       if (!/^(0|[1-9][0-9]{0,6})$/.test(offsetText))
         return Response.json({ error: "invalid_offset" }, { status: 400 });
       const offset = Number(offsetText);
-      this.ctx.storage.sql.exec(
-        `UPDATE approvals SET status = 'timeout', reject_reason = ?, resolved_at = ? WHERE status = 'pending' AND expires_at <= ?`,
+      this.forget(this.ctx.storage.sql.exec(
+        `UPDATE approvals SET status = 'timeout', reject_reason = ?, resolved_at = ? WHERE status = 'pending' AND expires_at <= ? RETURNING id`,
         "No answer yet — this request expired before anyone approved or declined it.", new Date().toISOString(), Date.now()
-      );
+      ).toArray() as unknown as Array<{ id: string }>);
       const rows = runId
         ? this.ctx.storage.sql
             .exec(`SELECT * FROM approvals WHERE run_id = ? AND (approver_user_id IS NULL OR approver_user_id = ?) ORDER BY created_at DESC LIMIT ? OFFSET ?`, runId, viewerUserId, MAX_APPROVAL_LIST + 1, offset)
@@ -341,6 +344,7 @@ export class HITLApprovalDO extends DurableObject {
         `UPDATE approvals SET status = 'expired', expired_reason_code = ?, reject_reason = ?, resolved_at = ? WHERE id = ?`,
         reasonCode, "The paused work could not resume, so this request expired. Nothing was run.", new Date().toISOString(), row.id
       );
+      this.forget([row]);
       return Response.json({ id: row.id, status: "expired", reason_code: reasonCode });
     }
 
@@ -431,7 +435,15 @@ export class HITLApprovalDO extends DurableObject {
         `UPDATE approvals SET consumed_at = ? WHERE id = ? AND status = 'approved' AND consumed_at IS NULL`,
         new Date().toISOString(), approval.id
       );
+      this.forget([approval]);
       return Response.json({ consumed: true });
+    }
+
+    // POST /requests/:approvalId/used — P30.12: the run that waited has taken the decision.
+    const usedMatch = url.pathname.match(/^\/requests\/([^/]+)\/used$/);
+    if (method === "POST" && usedMatch?.[1]) {
+      this.forget([{ id: usedMatch[1] }]);
+      return Response.json({ ok: true });
     }
 
     return Response.json({ error: "not_found" }, { status: 404 });
@@ -453,6 +465,7 @@ export class HITLApprovalDO extends DurableObject {
       `UPDATE approvals SET status = ?, reject_reason = ?, resolved_at = ? WHERE id = ?`,
       status, reason, new Date().toISOString(), id
     );
+    if (status === "rejected") this.forget([{ id }]);
     return Response.json({ id, status });
   }
 
@@ -468,6 +481,34 @@ export class HITLApprovalDO extends DurableObject {
       "No answer yet — this request expired before anyone approved or declined it.",
       new Date().toISOString(), id
     );
+    this.forget([{ id }]);
+  }
+
+  /**
+   * P30.12: an approval that can no longer run keeps what was asked, by whom it was answered and when, with
+   * any secret removed. One that is waiting, or decided and not yet used, is left exactly as it is.
+   */
+  private forget(rows: ReadonlyArray<{ id: string }>): void {
+    const known = secretValuesOf(this.env as object);
+    const columns = ["tool_input", "action_description", "question", "options_json", "questions_json", "answer", "reject_reason"] as const;
+    for (const { id } of rows) {
+      const row = this.ctx.storage.sql.exec(`SELECT ${columns.join(", ")} FROM approvals WHERE id = ? AND status != 'pending'`, id)
+        .toArray()[0] as unknown as Record<(typeof columns)[number], string | null> | undefined;
+      if (!row) continue;
+      for (const column of columns) {
+        const value = row[column];
+        if (!value) continue;
+        // JSON columns are read as JSON, so that a secret field is found by its name.
+        let parsed: unknown = value;
+        if (column === "tool_input" || column.endsWith("_json") || column === "answer") {
+          try { parsed = JSON.parse(value); } catch { parsed = value; }
+        }
+        const clean = scrubSecrets(parsed, known);
+        if (JSON.stringify(clean) === JSON.stringify(parsed)) continue;
+        this.ctx.storage.sql.exec(`UPDATE approvals SET ${column} = ? WHERE id = ?`,
+          typeof parsed === "string" ? String(clean) : JSON.stringify(clean), id);
+      }
+    }
   }
 
   override async alarm(): Promise<void> {
