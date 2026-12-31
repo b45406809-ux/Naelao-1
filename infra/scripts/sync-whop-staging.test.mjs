@@ -52,3 +52,10 @@ test("creates nothing when the account cannot be read", async () => {
   assert.equal(posted, 0);
   assert.equal(secrets.WHOP_TOPUP_1000_PLAN_ID, undefined);
 });
+
+test("takes the plan at the right price when an older one with the same name is still there", async () => {
+  const { fetcher } = sandbox([{ id: "plan_old", title: "Growth", renewal_price: 10 }, { id: "plan_new", title: "Growth", renewal_price: 29 }]);
+  const { secrets, notes } = await resolveWhop({ ...env, WHOP_GROWTH_PLAN_ID: "https://sandbox.whop.com/x/growth" }, fetcher);
+  assert.equal(secrets.WHOP_GROWTH_PLAN_ID, "plan_new");
+  assert.ok(notes.includes("growth: priced at $29"));
+});
