@@ -4737,7 +4737,8 @@ Ruling: product personas are written directly to D1, including one `staging-pers
 - Ruling: deploy `naelao-synthetics` (D19.8.6).
 - Ruling: keep `modal-host` undeployed with its gates off — no cost receipt or acceptance work yet.
 - Ruling: keep the `connector-gumroad` shim; do not count the connector as working until its catalogue route (`mcp.naelao.com/connectors/gumroad`) is routed and checked.
-- Owner decision wanted: delete `naelao-assistant` (no route or caller found) and `connector-whop` (the catalogue no longer points at it; check saved MCP servers first). Nothing is deleted meanwhile.
+- Owner, 2026-12-31: deleted `workers/assistant` and `workers/connector-whop` (neither was deployed; payments call Whop from billing, not through the connector). D1 tables and the erasure steps for the assistant stay. Restore from git if wanted.
+- Owner, 2026-12-31: no production deploys until staging is done, so `deploy-prod.yml` runs only by hand with a typed confirmation; a version tag starts nothing.
 - Ruling R-D21-9: cost tooling bundles no price table and no budget; the owner supplies both — list prices are not verified in the repo — estimates are off by the price error.
 
 ### 2026-12-31 — W7 checkpoint

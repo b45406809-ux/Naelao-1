@@ -30,6 +30,13 @@ describe("D21-02 production gate in enabled workflows", () => {
     const offenders = workflows().filter((w) => PRODUCTION_CHOICE.test(w.text)).map((w) => w.name);
     expect(offenders).toEqual([]);
   });
+
+  it("no push or tag starts a workflow that uses the production environment (owner, 2026-12-31)", () => {
+    const offenders = workflows()
+      .filter((w) => /^\s*environment:\s*(name:\s*)?production\b/m.test(w.text) && /^\s+(push|schedule):/m.test(w.text))
+      .map((w) => w.name);
+    expect(offenders).toEqual([]);
+  });
 });
 
 describe("D21-03 no one-off reconcile literals in workflows", () => {
