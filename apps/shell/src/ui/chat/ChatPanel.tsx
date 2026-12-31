@@ -70,6 +70,9 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
   const last = messages[messages.length - 1];
   const rowsWindow = useRowWindow(list, last?.id ?? "");
   const copy = useCopy();
+  const { confirm } = useFeedback();
+  // The first run may have sent or changed things, so asking again needs a yes. Not awaited: the reply streams behind.
+  const tryAgain = () => confirm({ title: "Try again?", text: "If the first reply did something, like send or change something, it may happen again.", yes: "Try again", run: () => { void engine.regenerate(); } });
   const call = useVoiceCall({ spaceId, session, projectId, sessionId: engine.chatSessionId });
   const files = React.useMemo(() => ({ spaceId, projectId, session }), [spaceId, projectId, session]);
   const pairs = React.useMemo(() => new Map(engine.delegationItems.flatMap((item) => item.kind === "delegation" ? [[item.request.id, item] as const] : [])), [engine.delegationItems]);
@@ -158,7 +161,7 @@ export function ChatPanel({ engine, spaceId, session, projectId, lead, speakerFo
     }
     const who = speaker(message);
     rows.push(
-      <MessageRow key={message.id} id={rowId} face={who.face} name={who.name} time={clock(message.created_at)} actions={<><IconButton small icon="copy" label="Copy" onClick={() => copy(message.content)} />{message.id === retryable && <IconButton small icon="refresh" label="Try again" onClick={() => void engine.regenerate()} />}</>}>
+      <MessageRow key={message.id} id={rowId} face={who.face} name={who.name} time={clock(message.created_at)} actions={<><IconButton small icon="copy" label="Copy" onClick={() => copy(message.content)} />{message.id === retryable && <IconButton small icon="refresh" label="Try again" onClick={tryAgain} />}</>}>
         {message.content ? <div className="n-bubble" dir="auto"><RevealText text={message.content} animate={message.justArrived} revealFrom={message.revealedPrefix} markdown onAction={engine.handleWidgetAction} /></div> : null}
         <SavedSteps steps={message.activity} spaceId={spaceId} sessionId={engine.chatSessionId} runId={message.metadata?.run_id} session={session} />
         {cardsFor(message, who.name)}
