@@ -1,6 +1,6 @@
 import { offloadToolOutput, toolOutputKey, toolOutputReadBucket } from "./tool-output.js";
 import { unquotedShellText } from "./shell-quote.js";
-import { madeUpAddresses, noteResult, MADE_UP_REFUSAL } from "./web-addresses.js";
+import { heldBack, isTyping, noteResult, MADE_UP_REFUSAL, TYPING_REFUSAL } from "./web-addresses.js";
 export { unquotedShellText };
 import { normalizeAvosPath } from "./workspace-paths.js";
 /**
@@ -1197,9 +1197,9 @@ export class ScriptToolSurface {
 
     // Spec P29.02, for web operations called from inside a script, which the loop's gate does not see one by one.
     const addresses = this.env.webAddresses;
-    if (addresses?.outside && addresses.holdsPrivate && !/^(?:Bash|Naelao)/.test(name) && typeof params["url"] === "string"
-      && madeUpAddresses(addresses, name, params, (await this.env.loadEgressPolicy?.())?.allowedHosts ?? []).length) {
-      return { ok: false, error: MADE_UP_REFUSAL, tier: 1, duration_ms: 0, tokens_used: 0 };
+    if (addresses?.outside && addresses.holdsPrivate && !/^(?:Bash|Naelao)/.test(name) && (typeof params["url"] === "string" || name.startsWith("browser."))) {
+      const held = heldBack(addresses, name, params, (await this.env.loadEgressPolicy?.())?.allowedHosts ?? []);
+      if (held.length) return { ok: false, error: isTyping(held) ? TYPING_REFUSAL : MADE_UP_REFUSAL, tier: 1, duration_ms: 0, tokens_used: 0 };
     }
 
     // A planner tool may read through a read-safe operation on the planner's behalf (Read of a

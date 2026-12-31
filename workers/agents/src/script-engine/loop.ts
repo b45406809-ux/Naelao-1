@@ -1,5 +1,5 @@
 import { commandCarriesPrivateText, literalHosts } from "./egress-gate.js";
-import { addressesOpened, approveAddresses, createAddressState, madeUpAddresses, noteResult, MADE_UP_REASON, MADE_UP_REFUSAL } from "./web-addresses.js";
+import { approveHeld, createAddressState, heldBack, isTyping, noteResult, MADE_UP_REASON, MADE_UP_REFUSAL, TYPING_REASON, TYPING_REFUSAL } from "./web-addresses.js";
 import { classifyToolResult, withoutFlaggedPassages, QUARANTINED_RESULT } from "./tool-result-classifier.js";
 import { astCommandWords } from "./shell-ast-words.js";
 import {isReadSafeOperation} from "./assistant-access.js";
@@ -1029,11 +1029,11 @@ export async function runScriptLoop(
       earlierChat: Boolean(opts.conversation?.summary) || (opts.conversation?.recent ?? []).some((message) => message.content !== opts.goal) });
     for (const step of opts.resumeSteps ?? []) if (step.ok) noteResult(env.webAddresses, step.name, step.params, step.output);
   }
-  /** Addresses this action would open that the rule (spec P29.02) does not let it open by itself. */
-  const madeUp = async (name: string, params: Record<string, unknown>): Promise<string[]> => {
+  /** What the rule (spec P29.02) does not let this action do by itself. */
+  const heldByRule = async (name: string, params: Record<string, unknown>): Promise<string[]> => {
     const state = env.webAddresses;
-    if (!state?.outside || !state.holdsPrivate || !addressesOpened(name, params).length) return [];
-    return madeUpAddresses(state, name, params, (await env.loadEgressPolicy?.())?.allowedHosts ?? []);
+    if (!state?.outside || !state.holdsPrivate) return [];
+    return heldBack(state, name, params, (await env.loadEgressPolicy?.())?.allowedHosts ?? []);
   };
   const sessionId = opts.sessionId ?? "unknown";
   const preApproved = buildPreApprovedMap(opts.preApprovedActions ?? []);
@@ -1166,12 +1166,12 @@ export async function runScriptLoop(
     if (shellRead) (env.readsOnlyShellCommands ??= new Set()).add(script);
     else env.readsOnlyShellCommands?.delete(script);
     // With nobody to ask, the action is refused where it runs (runOnce) instead.
-    const made = await madeUp(name, params);
-    const askAddress = made.length > 0 && !env.webAddresses!.unattended;
-    const outcome: GateOutcome = made.length && !askAddress ? { verdict:"proceed" }
+    const held = await heldByRule(name, params);
+    const askAddress = held.length > 0 && !env.webAddresses!.unattended;
+    const outcome: GateOutcome = held.length && !askAddress ? { verdict:"proceed" }
       : !askAddress && (standingAllowed || appRead || shellRead) ? { verdict:"proceed" }
-      : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason ?? (askAddress ? MADE_UP_REASON : undefined));
-    if (askAddress && outcome.verdict === "proceed") approveAddresses(env.webAddresses!, made);
+      : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason ?? (askAddress ? (isTyping(held) ? TYPING_REASON : MADE_UP_REASON) : undefined));
+    if (askAddress && outcome.verdict === "proceed") approveHeld(env.webAddresses!, held);
     if (overreach && outcome.verdict === "proceed") env.groupGuestApprovedPath = overreach.path;
     // D14-04: the answer to a `Bash.network` request covers the hosts written in that command, this once.
     if (name === BASH_NETWORK_SUBJECT && outcome.verdict === "proceed") {
@@ -1221,9 +1221,10 @@ export async function runScriptLoop(
     return outcome;
   };
   const runOnce = async (name: string, params: Record<string, unknown>): Promise<ScriptRunResult> => {
-    if (env.webAddresses?.unattended && (await madeUp(name, params)).length) {
-      notes.push(`Action ${name} was not run: its web address was made up after reading outside text, and nobody is here to ask`);
-      return { ok: false, error: MADE_UP_REFUSAL, tier: 1, duration_ms: 0, tokens_used: 0 };
+    const refused = env.webAddresses?.unattended ? await heldByRule(name, params) : [];
+    if (refused.length) {
+      notes.push(`Action ${name} was not run: it needs a person after reading outside text, and nobody is here to ask`);
+      return { ok: false, error: isTyping(refused) ? TYPING_REFUSAL : MADE_UP_REFUSAL, tier: 1, duration_ms: 0, tokens_used: 0 };
     }
     const result = await runLedgered(name, params);
     if (result.ok && env.webAddresses && !rehearsal) noteResult(env.webAddresses, name, params, result.output);

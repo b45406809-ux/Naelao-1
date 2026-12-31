@@ -6,6 +6,10 @@
  */
 import { checkExfilTaint, type TaintSource } from "@naelao/security";
 
+const TYPING = "typing:";
+export const TYPING_REASON = "the bot wants to type into a page on a site you did not name, after reading outside text";
+export const TYPING_REFUSAL = "typing_blocked: this page is on a site no person named, and this run holds private data and has "
+  + "read outside text, so nothing was typed into it. Tell the person which page you wanted to fill in and why.";
 export const MADE_UP_REASON = "the bot put this web address together itself after reading outside text";
 export const MADE_UP_REFUSAL = "made_up_address_blocked: this web address was not given by a person or found on a page or "
   + "in a search, and it was built after reading outside text, so it was not opened. Open an address exactly as you "
@@ -34,6 +38,10 @@ export interface AddressState {
   found: Set<string>;
   approved: Set<string>;
   private: TaintSource[];
+  /** The host each open browser page is on, by its session. */
+  pages: Map<string, string>;
+  /** Browser sessions opened with a website login the person saved. */
+  savedLogins: Set<string>;
 }
 
 const WEB_OPERATIONS = new Set(["fetch_page", "extract_content", "download_file", "browser.navigate"]);
@@ -78,7 +86,7 @@ export function createAddressState(origin: RunOrigin, given: { goal: string; per
     outside: Boolean(origin.helper || origin.stranger),
     holdsPrivate: Boolean(given.memory || given.earlierChat || (origin.helper && origin.parentPrivate !== false)),
     unattended: Boolean(origin.unattended || origin.stranger),
-    typed: new Set(), found: new Set(), approved: new Set(), private: [],
+    typed: new Set(), found: new Set(), approved: new Set(), private: [], pages: new Map(), savedLogins: new Set(),
   };
   // A stranger's words and a helper's brief are not the person typing.
   const goal = origin.stranger ? state.found : origin.helper ? undefined : state.typed;
@@ -97,6 +105,7 @@ const asText = (value: unknown): string => typeof value === "string" ? value : J
 
 /** Call after an operation succeeds. */
 export function noteResult(state: AddressState, name: string, params: Record<string, unknown>, output: unknown): void {
+  if (name.startsWith("browser.")) notePage(state, params, output);
   const shell = /^(?:Bash|Naelao)/.test(name) && NETWORK_WORD.test(asText(params["commands"] ?? params["command"] ?? params["cmd"] ?? ""));
   const outside = OUTSIDE_OPERATIONS.test(name);
   if (outside || shell || HELPER_OPERATIONS.test(name)) state.outside = true;
@@ -114,6 +123,32 @@ export function noteResult(state: AddressState, name: string, params: Record<str
   // An answer that repeats what was asked (a search echoing its words) found nothing new.
   const asked = new Set(addressesIn(asText(params)));
   for (const address of addressesIn(text)) if (!asked.has(address)) state.found.add(address);
+}
+
+const hostOf = (address: string): string => address.split(/[/?]/)[0]!;
+
+function notePage(state: AddressState, params: Record<string, unknown>, output: unknown): void {
+  const result = output as { session_id?: unknown; url?: unknown; result?: { session_id?: unknown; url?: unknown } } | null;
+  const session = result?.session_id ?? result?.result?.session_id ?? params["session_id"];
+  if (typeof session !== "string") return;
+  if (params["connection_id"]) state.savedLogins.add(session);
+  const url = result?.url ?? result?.result?.url ?? params["url"];
+  const address = typeof url === "string" ? normalizeAddress(url) : undefined;
+  if (address) state.pages.set(session, hostOf(address));
+}
+
+/**
+ * Typing sends data to whoever runs the page, however the Bot got there: a planted link opens freely because the Bot
+ * did not build it. So typing asks unless a person named the site, saved a login for it, or the Space allows it.
+ */
+function typingTarget(state: AddressState, name: string, params: Record<string, unknown>, allowedHosts: readonly string[]): string | undefined {
+  const reflex = name === "browser.reflex" && /"type":"(?:type|select)"/.test(asText(params["candidates"]));
+  if (name !== "browser.type" && name !== "browser.select" && !reflex) return undefined;
+  const session = String(params["session_id"] ?? "");
+  const host = state.pages.get(session);
+  if (state.savedLogins.has(session)) return undefined;
+  if (host && (allowedHosts.includes(host) || [...state.typed].some((address) => hostOf(address) === host))) return undefined;
+  return `${TYPING}${session}:${host ?? "unknown"}`;
 }
 
 /** A site's front page: nothing in it that the Bot could have filled with data. */
@@ -147,13 +182,19 @@ export function addressesOpened(name: string, params: Record<string, unknown>): 
   return [...command.matchAll(ADDRESS_WORD)].map((match) => (match[1] ?? match[2] ?? match[3])!.replace(/[})\]]+$/, ""));
 }
 
-export function madeUpAddresses(state: AddressState, name: string, params: Record<string, unknown>, allowedHosts: readonly string[] = []): string[] {
+/** What this action may not do by itself: addresses the Bot built, or typing into a page on a site nobody named. */
+export function heldBack(state: AddressState, name: string, params: Record<string, unknown>, allowedHosts: readonly string[] = []): string[] {
+  if (!state.outside || !state.holdsPrivate) return [];
+  const typing = typingTarget(state, name, params, allowedHosts);
+  if (typing) return state.approved.has(typing) ? [] : [typing];
   return addressesOpened(name, params).filter((address) => !mayOpen(state, address, allowedHosts));
 }
 
-export function approveAddresses(state: AddressState, addresses: readonly string[]): void {
-  for (const raw of addresses) {
-    const address = normalizeAddress(raw);
+export const isTyping = (held: readonly string[]): boolean => held.some((item) => item.startsWith(TYPING));
+
+export function approveHeld(state: AddressState, held: readonly string[]): void {
+  for (const item of held) {
+    const address = item.startsWith(TYPING) ? item : normalizeAddress(item);
     if (address) state.approved.add(address);
   }
 }
