@@ -4,6 +4,9 @@ import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
 const API = "https://sandbox-api.whop.com/api/v1";
+// The one-time credit packs (billing-core CREDIT_TOPUP_PACKS) and the shared plans' monthly prices.
+const PACKS = [[1000, 12], [5000, 55], [20000, 200]];
+const PRICES = { growth: 29, business: 99 };
 const PLANS = [["WHOP_GROWTH_PLAN_ID", "WHOP_CUSTOMER_GROWTH_PLAN_ID", "growth"], ["WHOP_BUSINESS_PLAN_ID", "WHOP_CUSTOMER_BUSINESS_PLAN_ID", "business"]];
 
 /** Returns { secrets, notes }. `secrets` holds only what is safe to store; `notes` never holds a value. */
@@ -35,14 +38,16 @@ export async function resolveWhop(env, fetcher = fetch) {
   let listed = null;
   const list = async () => {
     if (listed) return listed;
-    listed = { variants: [], products: [] };
+    const found = { variants: [], products: [], accounts: [] };
     for (const account of await all("/accounts?first=50")) {
+      found.accounts.push(account.id);
       const id = encodeURIComponent(account.id);
-      listed.variants.push(...await all(`/variants?account_id=${id}&first=50`));
+      found.variants.push(...await all(`/variants?account_id=${id}&first=50`));
       // Only needed to match a product page link; a key without that permission can still match by name.
-      listed.products.push(...await all(`/products?account_id=${id}&first=50`).catch(() => []));
+      found.products.push(...await all(`/products?account_id=${id}&first=50`).catch(() => []));
     }
-    return listed;
+    // Kept only when complete, so a half-read list never leads to a duplicate being created.
+    return (listed = found);
   };
   for (const [name, customer, tier] of PLANS) {
     let id = value(name);
@@ -63,11 +68,43 @@ export async function resolveWhop(env, fetcher = fetch) {
     }
     secrets[name] = id; secrets[customer] = id;
   }
-  // Credit top-up packs: plan ids only, no lookup.
-  for (const credits of [1000, 5000, 20000]) {
+  // The shared plans' prices are only checked here, never changed.
+  try {
+    const { variants } = await list();
+    for (const [name, , tier] of PLANS) {
+      const plan = variants.find((item) => item.id === secrets[name]);
+      const price = Number(plan?.renewal_price);
+      if (plan) notes.push(price === PRICES[tier] ? `${tier}: priced at $${PRICES[tier]}` : `${tier}: WRONG PRICE, the sandbox plan renews at $${price}, expected $${PRICES[tier]}`);
+    }
+  } catch (error) { notes.push(`plan prices not checked (${error.message})`); }
+
+  // Credit top-up packs: an id set in GitHub wins; else find the pack in the sandbox account, else create it.
+  const post = async (path, body, once) => {
+    const response = await fetcher(`${API}${path}`, { method: "POST", body: JSON.stringify(body),
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json", "idempotency-key": once } });
+    if (!response.ok) throw new Error(`Whop sandbox answered ${response.status} for ${path}`);
+    return response.json();
+  };
+  let shelf = null;
+  for (const [credits, usd] of PACKS) {
     const name = `WHOP_TOPUP_${credits}_PLAN_ID`;
-    if (/^plan_[A-Za-z0-9]+$/.test(value(name))) secrets[name] = value(name);
-    else if (value(name)) notes.push(`${name}: not a plan_ id`);
+    if (/^plan_[A-Za-z0-9]+$/.test(value(name))) { secrets[name] = value(name); continue; }
+    try {
+      const { variants, products, accounts } = await list();
+      const found = variants.find((plan) => plan.metadata?.naelao_topup === String(credits) && plan.billing_type === "one_time" && Number(plan.initial_price) === usd);
+      if (found) { secrets[name] = found.id; notes.push(`${name}: found the $${usd} pack in the sandbox account`); continue; }
+      // Sell the packs from the account that sells the plans.
+      const account = variants.find((plan) => plan.id === secrets.WHOP_GROWTH_PLAN_ID)?.account?.id ?? accounts[0];
+      if (!account) throw new Error("no sandbox account");
+      shelf ??= products.find((product) => product.title === "Naelao credits")?.id
+        ?? (await post("/products", { account_id: account, title: "Naelao credits" }, "naelao-credits-product")).id;
+      const made = await post("/variants", { account_id: account, product_id: shelf, title: `${credits} credits`, billing_type: "one_time",
+        initial_price: usd, currency: "usd", release_method: "buy_now", visibility: "quick_link", unlimited_stock: true,
+        metadata: { naelao_topup: String(credits) } }, `naelao-topup-${credits}-${usd}`);
+      if (!/^plan_[A-Za-z0-9]+$/.test(made.id ?? "")) throw new Error("Whop sandbox returned no plan id");
+      secrets[name] = made.id;
+      notes.push(`${name}: created the $${usd} pack in the sandbox account`);
+    } catch (error) { notes.push(`${name}: not set up (${error.message})`); }
   }
   return { secrets, notes };
 }
