@@ -9,14 +9,15 @@ export interface PlanConfiguration {
 }
 
 /**
- * Display-only pricing (monthly USD and marketing credits) for the plan page. It does NOT enforce limits:
- * quotas come from @naelao/entitlements (see workers/billing/src/quota.ts PLAN_LIMITS). `monthlyCredits` is
- * not enforced anywhere until the wallet (spec step B6) ships.
+ * The shared plans (owner, 2026-12-31): Free, Growth (STARTER here) and Business (PRO here), the same for every
+ * template. Templates are sold separately. `monthlyCredits` (1 credit = US$0.01 of AI use at provider cost plus
+ * margin) limits AI use when the billing worker has CREDIT_LIMITS_ENABLED; capacity limits come from
+ * @naelao/entitlements.
  */
 export const PLANS: Readonly<Record<PlanTier, PlanConfiguration>> = Object.freeze({
-  FREE: { tier: "FREE", monthlyPriceUsd: 0, monthlyCredits: 0, maxParallelWorkers: 1, byokOnly: true },
-  STARTER: { tier: "STARTER", monthlyPriceUsd: 29, monthlyCredits: 1_200, maxParallelWorkers: 1, byokOnly: false },
-  PRO: { tier: "PRO", monthlyPriceUsd: 99, monthlyCredits: 4_500, maxParallelWorkers: 8, byokOnly: false },
+  FREE: { tier: "FREE", monthlyPriceUsd: 0, monthlyCredits: 300, maxParallelWorkers: 1, byokOnly: false },
+  STARTER: { tier: "STARTER", monthlyPriceUsd: 29, monthlyCredits: 1_500, maxParallelWorkers: 1, byokOnly: false },
+  PRO: { tier: "PRO", monthlyPriceUsd: 99, monthlyCredits: 6_000, maxParallelWorkers: 8, byokOnly: false },
   ENTERPRISE: { tier: "ENTERPRISE", monthlyPriceUsd: 299, monthlyCredits: 15_000, maxParallelWorkers: 32, byokOnly: false },
 });
 
@@ -31,6 +32,11 @@ export function normalizePlanTier(value: string | null | undefined): PlanTier {
 export function clampPlanParallelism(plan: string, requested: number): number {
   const safeRequested = Number.isFinite(requested) ? Math.max(1, Math.floor(requested)) : 1;
   return Math.min(safeRequested, PLANS[normalizePlanTier(plan)].maxParallelWorkers);
+}
+
+/** A plan's monthly AI-use allowance in micro-USD (the unit of `usage_events.charge_micros`). */
+export function planCreditAllowanceMicros(plan: string | null | undefined): number {
+  return PLANS[normalizePlanTier(plan)].monthlyCredits * 10_000;
 }
 
 export const DEFAULT_TASK_ESCROW_CREDITS = 30;

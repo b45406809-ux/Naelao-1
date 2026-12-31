@@ -72,7 +72,7 @@ describe("usage formatting", () => {
       const inputTokens = 100 + ((index * 17) % 901);
       const outputTokens = 700 + ((index * 37) % 601);
       const estimate = estimateRequestCreditsFromCatalog(inputTokens * 4, 0.5, 8)!;
-      const actualMicros = Math.ceil(((inputTokens * 0.5 + outputTokens * 8) / 1_000_000) * 1.15 * 1_000_000 - 1e-9);
+      const actualMicros = Math.ceil(((inputTokens * 0.5 + outputTokens * 8) / 1_000_000) * 1.3 * 1_000_000 - 1e-9);
       const actualCredits = actualMicros / 10_000;
       expect(Math.abs(estimate - actualCredits) / actualCredits).toBeLessThanOrEqual(0.5);
     }

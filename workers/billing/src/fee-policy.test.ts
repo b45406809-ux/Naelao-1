@@ -14,6 +14,6 @@ describe("billing fee basis-point policy", () => {
   );
 
   it("uses the default when both the configured value and fallback are invalid", () => {
-    expect(normalizeFeeBps("-3", "99999")).toBe(500);
+    expect(normalizeFeeBps("-3", "99999")).toBe(1_000);
   });
 });
