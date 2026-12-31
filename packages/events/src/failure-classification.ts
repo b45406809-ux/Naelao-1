@@ -84,6 +84,8 @@ const RULES: Rule[] = [
 
       /spend[_ ]cap/i,
       /inference_budget_cap_reached/i,
+      // A provider key's own total limit does not reset; someone has to raise it.
+      /key limit exceeded \(total limit\)/i,
     ],
   },
   {
@@ -194,7 +196,7 @@ const RULES: Rule[] = [
     // Matched explicitly below rather than by pattern order — a tool error's text is
     // shape-based ("name.op failed"), not keyword-based, and would otherwise swallow more
     // specific matches that happen to name a tool.
-    patterns: [],
+    patterns: [/runs inside a helper/i, /target page, context or browser has been closed/i, /^page\.goto: /i],
   },
   {
     kind: "unknown",

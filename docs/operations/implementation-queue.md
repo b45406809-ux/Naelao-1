@@ -4720,7 +4720,7 @@ Ruling: product personas are written directly to D1, including one `staging-pers
 
 ## W8 rulings (2026-12-31, D21-08 and D21-09)
 
-- Ruling: keep `naelao-admin` as the dead-letter consumer; its HTTP API stays unrouted until R-D21-2 (staff auth, MFA, audit tests) is met — it is the only consumer of `naelao-dlq` — an unreviewed admin surface is one route away. Its consumer now retries 5 times, so a failed D1 write no longer drops a dead letter.
+- Ruling: `naelao-admin` stays undeployed and its HTTP API unrouted until R-D21-2 (staff auth, MFA, audit tests) is met — an unreviewed admin surface is one route away.
 - Ruling: do not add `naelao-sweeper` to the deploy yet; keep its staging cron off until someone has looked at what it would delete — it deletes user data — nothing is swept until then.
 - Finding: the active pipeline (`deploy.yml` with `deploy-all-workers.sh`) does not deploy `admin`, `sweeper`, `assistant` or the connector shims; `deploy-staging.yml` lists them but only runs on `main`. So unless one was deployed by hand, `naelao-dlq` has no consumer. Resume: deploy `admin` once R-D21-2 is met, or move the consumer into a deployed worker.
 - Ruling: deploy `naelao-synthetics` (D19.8.6).
@@ -4737,3 +4737,5 @@ Ruling: the SDK keeps `spaces` (not an alias of `bots`) — cost if wrong: one d
 Ruling: the bundle check accepts the unbound `VOICE_CALLS` service in env.production (intended, see workers/agents/wrangler.toml) — cost if wrong: a missing binding named VOICE_CALLS goes unnoticed.
 Needs the owner: D22.W4 keyboard pass; D22.W5 screen-reader check; D23-02 reviewers on the `sites-production` environment; D23-05 contact form (Turnstile hostname and production bot); D23-06 privacy and terms text.
 Next without the owner: D22.W2 staging actions, W8 J3.2 journey, W10/W12 browser tests, W13 signed-in Lighthouse.
+- Ruling R-D21-9 (updated 2026-12-31): no budget is bundled; the owner supplies it. Cloudflare list prices read from the public pricing pages on 2026-12-31 are in `infra/release/cloudflare-prices.json`, passed with `--prices` — prices change — estimates are off by the price error.
+- Ruling (2026-12-31): on staging `naelao-workflows` drains `naelao-dlq-staging` (the queue had no consumer) — `admin` stays undeployed until R-D21-2 — to undo, remove the consumer block and run `wrangler queues consumer remove naelao-dlq-staging naelao-workflows-staging`. Production is unchanged.

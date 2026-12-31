@@ -1,0 +1,85 @@
+{
+ "note": "REAL error strings met on staging and in staging check scripts, redacted, 2026-12-31. 16 of the 200 the spec asks for; labelled by what a person would say happened. 'unknown' means the text does not say.",
+ "cases": [
+  {
+   "text": "environment.screen runs inside a helper, not as one of your own tools. Delegate the step to the Coder helper (role coder) and name environment.screen in its tas",
+   "error_code": null,
+   "label": "tool_error"
+  },
+  {
+   "text": "HTTP 404",
+   "error_code": null,
+   "label": "unknown"
+  },
+  {
+   "text": "environment.screen_input runs inside a helper, not as one of your own tools. Delegate the step to the Coder helper (role coder) and name environment.screen_inpu",
+   "error_code": null,
+   "label": "tool_error"
+  },
+  {
+   "text": "page.evaluate: Target page, context or browser has been closed",
+   "error_code": null,
+   "label": "tool_error"
+  },
+  {
+   "text": "browser.newContext: Target page, context or browser has been closed",
+   "error_code": null,
+   "label": "tool_error"
+  },
+  {
+   "text": "worker_session_budget_exhausted",
+   "error_code": "worker_session_budget_exhausted",
+   "label": "budget_ceiling"
+  },
+  {
+   "text": "reasoner gateway error 403: Key limit exceeded (total limit). Limit: Per-API key limit.",
+   "error_code": "403",
+   "label": "budget_ceiling"
+  },
+  {
+   "text": "bridge_bubblewrap_unavailable",
+   "error_code": "bridge_bubblewrap_unavailable",
+   "label": "tool_error"
+  },
+  {
+   "text": "worker_skill_not_selected_for_task:environment.list",
+   "error_code": "worker_skill_not_selected_for_task",
+   "label": "tool_error"
+  },
+  {
+   "text": "email_send_rejected:E_VALIDATION_ERROR",
+   "error_code": "E_VALIDATION_ERROR",
+   "label": "tool_error"
+  },
+  {
+   "text": "The assistant configuration could not be prepared for a durable run",
+   "error_code": "agent_configuration_unavailable",
+   "label": "unknown"
+  },
+  {
+   "text": "Malformed JWT",
+   "error_code": "unauthorized",
+   "label": "tool_error"
+  },
+  {
+   "text": "Invalid project or installation id",
+   "error_code": "bad_request",
+   "label": "tool_error"
+  },
+  {
+   "text": "The agent run failed",
+   "error_code": null,
+   "label": "unknown"
+  },
+  {
+   "text": "The server didn't confirm this change. Refresh to check whether it saved before trying again.",
+   "error_code": null,
+   "label": "unknown"
+  },
+  {
+   "text": "page.goto: Timeout 30000ms exceeded.",
+   "error_code": null,
+   "label": "tool_error"
+  }
+ ]
+}

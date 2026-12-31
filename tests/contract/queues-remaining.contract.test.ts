@@ -326,14 +326,15 @@ describe("queue topology: every produced queue has a consumer; dead-letter queue
     expect([...new Set(rows.filter((r) => r.role === "producer" && !consumed.has(r.queue)).map((r) => r.queue))]).toEqual([]);
   });
 
-  it("routes every dead-letter queue to a consumed, environment-scoped admin queue", () => {
+  it("routes every dead-letter queue to a consumed, environment-scoped drain", () => {
     const dlqs = [...new Set(rows.map((r) => r.dead_letter_queue).filter((d): d is string => Boolean(d)))];
     expect(dlqs.filter((d) => !consumed.has(d))).toEqual([]);
-    const adminQueues = rows.filter((r) => r.worker === "admin" && r.role === "consumer").map((r) => r.queue);
-    expect(adminQueues.sort()).toEqual(["naelao-dlq", "naelao-dlq-production", "naelao-dlq-staging"]);
-    // Notifications intentionally consumes its own scoped DLQs; every other producer uses the
-    // generic admin consumer for its Wrangler environment.
-    expect(dlqs.filter((d) => d.startsWith("naelao-dlq-") || d === "naelao-dlq").sort()).toEqual(adminQueues.sort());
+    const generic = (d: string) => d === "naelao-dlq" || d.startsWith("naelao-dlq-");
+    const drains = rows.filter((r) => r.role === "consumer" && generic(r.queue)).map((r) => `${r.queue}:${r.worker}`);
+    // Staging's queue is drained by workflows because admin is not deployed there (D21-08). Notifications
+    // intentionally consumes its own scoped DLQs.
+    expect(drains.sort()).toEqual(["naelao-dlq-production:admin", "naelao-dlq-staging:workflows", "naelao-dlq:admin"]);
+    expect(dlqs.filter(generic).sort()).toEqual(["naelao-dlq", "naelao-dlq-production", "naelao-dlq-staging"]);
   });
 
   it("the production channel-sessions consumer routes to the production admin DLQ", () => {

@@ -15,6 +15,8 @@ import { EntitlementsChecker, assertExecutionPlanResources, getExecutionLimits }
 import { parseScratchpadCiphertext } from "@naelao/agent-sdk";
 import { parseArtifactLinters, lintArtifact } from "@naelao/agent-sdk";
 import { normalizeWorkspacePath } from "../../../agents/src/script-engine/workspace-paths.js";
+import { writeAgentConfig } from "../../../agents/src/script-engine/agent-config.js";
+import { DEFAULT_NAELAO_AGENT } from "../../../agents/src/script-engine/profiles.js";
 import { DurableObject } from "cloudflare:workers";
 import { SESSION_ACTIVITY_MIGRATION_SQL, SESSION_ACTIVITY_ROLE_RANK_MIGRATION_SQL, SESSION_ENDED_STATUSES, boardRoleRank, clearSessionActivityBoard, deleteSessionActivity, deleteSessionActivityEverywhere, deleteSessionActivityForOwner, listVisibleSessionActivity, parseSessionActivity, upsertSessionActivity } from "./session-activity.js";
 import { applyMigrations, execute, queryAll, queryOne, validateMigrationSequence } from "@naelao/db";
@@ -9232,6 +9234,16 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           stagedKeys.push(key);
         }
       }
+      // Chat loads a bot's configuration from R2, so each template bot needs one before it is listed.
+      const agentIds = new Map<string, string>();
+      for (const project of compiled.projects) {
+        if (!project.systemPrompt) continue;
+        const agentId = crypto.randomUUID();
+        agentIds.set(ids.get(project.id ?? project.name)!, agentId);
+        if (!this.env.SCRIPTS_R2) continue;
+        stagedKeys.push(...["agents.md", "system-prompt.md", "scripts.json", "skills.json"].map((name) => `spaces/${targetSpaceId}/agents/${agentId}/${name}`));
+        await writeAgentConfig(this.env.SCRIPTS_R2, targetSpaceId, agentId, { ...DEFAULT_NAELAO_AGENT.config, systemPrompt: project.systemPrompt });
+      }
       let taskCount = 0;
       this.ctx.storage.transactionSync(() => {
         // Every new Space already has a bot, often with the template bot's name; names are unique in a Space.
@@ -9258,7 +9270,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           const ceiling = project.configuration?.executionCeiling;
           if (typeof ceiling === "number" && ceiling >= 1 && ceiling <= 6) execute(this.ctx.storage.sql as never, "UPDATE projects SET execution_ceiling = ? WHERE id = ?", ceiling, projectId);
           if (project.systemPrompt) {
-            const agentId = crypto.randomUUID();
+            const agentId = agentIds.get(projectId)!;
             execute(this.ctx.storage.sql as never, "INSERT INTO agent_definitions (id, space_id, name, config_json) VALUES (?, ?, ?, ?)", agentId, targetSpaceId, `${projectName} Agent`, JSON.stringify({ system_prompt: project.systemPrompt }));
             execute(this.ctx.storage.sql as never, "UPDATE projects SET default_agent_id = ? WHERE id = ?", agentId, projectId);
           }
