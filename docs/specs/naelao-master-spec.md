@@ -12254,6 +12254,10 @@ transcripts are included.
 | `google/gemini-live-1`, no cache | $0.38 | $2.40 | $33 | $3.32 |
 | `google/gemini-live-1`, if cache applies | $0.15 | $0.91 | $2.42 | $0.96 |
 
+The first build writes down what the caller said with `gpt-transcribe`, the only transcriber OpenRouter
+prices for GPT Mini, not Whisper. That adds about $0.14 an hour to GPT Mini: about $0.28 for 10 minutes
+and $1.71 an hour.
+
 Where an hour goes at 4 replies a minute:
 
 | Model | New audio in | History | Instructions and tools | Speech out | Summaries, transcripts | Total |
