@@ -125,3 +125,5 @@ delete-classified table and never deletes a retained one" records the SQL erasur
   charges remain in `usage_events` and `invoices` — cost if wrong: provider meter detail behind a settled charge is not
   available for a dispute raised after erasure.
 - `nemail_tenants` (Naelao Email) had no erasure path (D-064); fixed: the email worker erases it during organization erasure (`owning_worker_erasure`).
+
+- Ruling (2026-12-31): `credit_topups` and `credit_plan_months` are retained at tenant erasure, like `invoices` — they record money paid and the allowance it was spent against — cost if wrong: an organisation id and amounts outlive the account.
