@@ -1,0 +1,37 @@
+name: QA token run read (staging, read only, one-off)
+
+# The public Gmail action catalogue's declared output shape, field names only.
+on:
+  push:
+    branches: [claude/project-thread-c6vss3]
+    paths: [.github/workflows/qa-token-run-read.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 5
+    steps:
+      - name: Shapes
+        env:
+          KEY: ${{ secrets.COMPOSIO_API_KEY }}
+        run: |
+          curl -sS -H "x-api-key: $KEY" "https://backend.composio.dev/api/v3/tools?toolkit_slug=gmail&limit=100" -o /tmp/t.json
+          cat > /tmp/s.py <<'PY'
+          import json
+          def shape(s, depth=0):
+              if not isinstance(s, dict): return "?"
+              if "$ref" in s: return "ref:" + s["$ref"].split("/")[-1]
+              if s.get("properties") and depth < 4: return {k: shape(v, depth + 1) for k, v in s["properties"].items()}
+              if s.get("items"): return [shape(s["items"], depth + 1)]
+              return s.get("type") or "|".join(str(a.get("type")) for a in s.get("anyOf", []))
+          for t in json.load(open("/tmp/t.json"))["items"]:
+              if t["slug"] in ("GMAIL_FETCH_EMAILS", "GMAIL_LIST_THREADS", "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID"):
+                  o = t.get("output_parameters") or {}
+                  print(t["slug"], json.dumps(shape(o)), "defs", list((o.get("$defs") or {}).keys()))
+                  for n, d in (o.get("$defs") or {}).items(): print(" def", n, json.dumps(shape(d)))
+          PY
+          python3 -I /tmp/s.py
