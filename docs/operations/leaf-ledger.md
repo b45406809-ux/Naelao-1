@@ -14,10 +14,10 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 | W4 | 45 | 14 | 8 | 0 | 0 | 23 | 31% |
 | W5 | 32 | 6 | 11 | 0 | 0 | 15 | 19% |
 | W6 | 54 | 33 | 20 | 0 | 0 | 1 | 61% |
-| W7 | 27 | 8 | 8 | 2 | 0 | 9 | 30% |
-| W8 | 19 | 4 | 11 | 1 | 0 | 3 | 21% |
+| W7 | 27 | 19 | 6 | 2 | 0 | 0 | 70% |
+| W8 | 19 | 16 | 2 | 1 | 0 | 0 | 84% |
 | W9 | 15 | 0 | 0 | 0 | 0 | 15 | 0% |
-| **All** | 318 | 165 | 75 | 8 | 0 | 70 | 52% |
+| **All** | 318 | 176 | 73 | 8 | 0 | 61 | 55% |
 
 ## W1
 
@@ -310,33 +310,33 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 
 | Leaf | Domain | Spec line | Title | Depends | Status | Note |
 |---|---|---:|---|---|---|---|
-| D22.W1 | D22 | 1601 | `ui-routes.json` inventory + CI gate (D22.M3.1) |  | partial |  |
-| D22.W2 | D22 | 1603 | Align Playwright projects with `journeys.json` viewports; add staging mode that points API at staging with see |  | open |  |
-| D22.W3 | D22 | 1605 | axe sweep test over all routes × 4 viewports; file each violation as a defect |  | open |  |
-| D22.W4 | D22 | 1607 | Fix focus visibility tokens in `packages/ui/styles.css` (` |  | partial |  |
-| D22.W5 | D22 | 1609 | Chat list `role="log"` + polite live region on completion + `dir="auto"` |  | partial |  |
-| D22.W6 | D22 | 1610 | Composer IME safety + mobile visual viewport |  | partial |  |
-| D22.W7 | D22 | 1611 | Split `lib/api.ts` by domain (`api/auth.ts`, `api/spaces.ts`, `api/chats.ts`…), re-export barrel for one relea |  | open |  |
-| D22.W8 | D22 | 1613 | Split `Chat.tsx` into transport hook, list, composer, panels; add RTL tests for each |  | open |  |
-| D22.W9 | D22 | 1615 | Widget |  | open |  |
-| D22.W10 | D22 | 1617 | i18n framework in shell (ICU catalog, pseudo-locale CI) |  | open |  |
-| D22.W11 | D22 | 1618 | CSP + security headers for shell/dash/portal |  | open |  |
-| D22.W12 | D22 | 1619 | PWA manifest + offline read cache |  | open |  |
-| D22.W13 | D22 | 1620 | Performance budgets in CI (bundle + Lighthouse CI on staging) |  | open |  |
+| D22.W1 | D22 | 1601 | `ui-routes.json` inventory + CI gate (D22.M3.1) |  | closed | ui-routes.json lists every page with a smoke test; CI gate, seen failing first (2026-12-31). |
+| D22.W2 | D22 | 1603 | Align Playwright projects with `journeys.json` viewports; add staging mode that points API at staging with see |  | partial | Viewports match journeys.json. Left: most J1-J3 cases have no staging actions, so they do not run against staging. 2026-12-31 staging run without model calls: J1.6 passed; J1.3 failed because its steps still expect the old screens; J3.5 failed (a .exe is accepted, a 60 MB file gets only a generic refusal). |
+| D22.W3 | D22 | 1605 | axe sweep test over all routes × 4 viewports; file each violation as a defect |  | closed | 16-axe-sweep passes on all four viewports in CI, shell light and dark; violations filed as D-090 to D-095 (D-095 open). |
+| D22.W4 | D22 | 1607 | Fix focus visibility tokens in `packages/ui/styles.css` (` |  | partial | Focus rings added in the shell and packages/ui. Needs the owner: a manual keyboard pass. |
+| D22.W5 | D22 | 1609 | Chat list `role="log"` + polite live region on completion + `dir="auto"` |  | partial | role=log, reply announcement only on completion, 500-message axe test on all viewports. Needs the owner: NVDA or VoiceOver check. |
+| D22.W6 | D22 | 1610 | Composer IME safety + mobile visual viewport |  | closed | IME-safe Enter, visual viewport fit, per-chat drafts (11.G14); unit tests and browser tests on all viewports. |
+| D22.W7 | D22 | 1611 | Split `lib/api.ts` by domain (`api/auth.ts`, `api/spaces.ts`, `api/chats.ts`…), re-export barrel for one relea |  | closed | api.ts is a barrel over lib/api/*. Main route first load now 152 kB gzipped (was 315 kB before lazy loading). |
+| D22.W8 | D22 | 1613 | Split `Chat.tsx` into transport hook, list, composer, panels; add RTL tests for each |  | closed | Chat is split, with RTL tests and J3.1/J3.2 browser tests passing on all four viewports in CI. Added Try again on the last reply. |
+| D22.W9 | D22 | 1615 | Widget |  | closed | Incremental rows, aria-live, size, XSS, axe and 200-message long-task tests. |
+| D22.W10 | D22 | 1617 | i18n framework in shell (ICU catalog, pseudo-locale CI) |  | partial | System messages are translated and the client bundles only English plus the active language; pseudo-locale 360 px and Arabic RTL browser tests pass. 2026-12-31: screens and sign-in pages now come from per-area tables in ten languages (machine-made, unreviewed). Left: help article bodies and words built by shared helpers (model effort and speed labels, plan and usage words, some dates) are still English; no native speaker has checked. |
+| D22.W11 | D22 | 1618 | CSP + security headers for shell/dash/portal |  | closed | Security headers for shell, dashboard and portal with T0 tests; not re-checked from a live page (this session cannot reach staging). |
+| D22.W12 | D22 | 1619 | PWA manifest + offline read cache |  | closed | Installable PWA; offline reload shows the cached chat and a banner (browser test on Chromium; WebKit cannot run it in Playwright). |
+| D22.W13 | D22 | 1620 | Performance budgets in CI (bundle + Lighthouse CI on staging) |  | partial | Budgets enforced on push; Lighthouse runs after deploy on 3 public pages. Left: the top 10 routes (signed-in routes need a test login in CI). |
 | D23-01 | D23 | 6179 | Add `_headers`, favicon, OG tags, canonical, robots, sitemap, 404 |  | closed |  |
-| D23-02 | D23 | 6180 | Add a Pages deploy workflow for `sites/*` (preview on PR, production project deploy only with owner approval |  | partial |  |
+| D23-02 | D23 | 6180 | Add a Pages deploy workflow for `sites/*` (preview on PR, production project deploy only with owner approval |  | partial | Preview deploy runs on push and succeeded. Needs the owner: required reviewers on the sites-production environment before a production run. |
 | D23-03 | D23 | 6181 | Link checker plus banned-phrase lint in CI. |  | closed |  |
-| D23-04 | D23 | 6182 | Capability mapping attributes plus a register check. |  | partial |  |
+| D23-04 | D23 | 6182 | Capability mapping attributes plus a register check. |  | closed | Capability status test. |
 | D23-05 | D23 | 6183 | Contact form → dogfood bot with Turnstile (depends on D12 widget) | D12 | blocked | owner Turnstile keys |
 | D23-06 | D23 | 6184 | Privacy and terms pages (Blocked |  | blocked | owner legal text |
 | D24-01 | D24 | 6285 | client-sdk request core (encoding, timeout, retries, errors) plus tests. |  | closed | client-sdk core 10/10 |
 | D24-02 | D24 | 6286 | SDK↔routes.json contract test. |  | closed | routes gate |
-| D24-03 | D24 | 6287 | Bot/chat naming with deprecated aliases. |  | partial | guard only, no mutation proof |
+| D24-03 | D24 | 6287 | Bot/chat naming with deprecated aliases. |  | closed | chats create/messages/send; sessions and messages deprecated; types checked. Ruling: spaces keeps its name. |
 | D24-04 | D24 | 6288 | Real-SQL D1 test helper; delete `InMemoryD1`. |  | closed | real-SQL D1 helper |
 | D24-05 | D24 | 6289 | Direct tests for crypto, idempotency, logger, tracing, events, entitlements, config, webhooks (one commit per  |  | closed | 8 package suites, 3 real fixes |
 | D24-06 | D24 | 6290 | Merge duplicate SSRF and bounded-body code. |  | closed | one implementation each |
 | D24-07 | D24 | 6291 | API snapshot in CI. |  | closed | API snapshot gate |
-| D24-08 | D24 | 6292 | Fast-decision client OpenRouter-only. |  | partial | owner decision on routing and model |
+| D24-08 | D24 | 6292 | Fast-decision client OpenRouter-only. |  | closed | OpenRouter Decisions only. Ruling: the chat provider-routing field does not apply to a decisions body; Jev per the owner rule, perplexity decider kept for long inputs as the spec says. |
 
 ## W8
 
@@ -344,40 +344,40 @@ Wave mapping follows spec §12.1 (line ~6687). D10 items about caller-pays, pool
 |---|---|---:|---|---|---|---|
 | D19.8.1 | D19 | 4270 |  |  | closed |  |
 | D19.8.2 | D19 | 4270 | Adopt `@naelao/analytics-schema` in analytics ingest (T0-3). |  | closed |  |
-| D19.8.3 | D19 | 4270 | `error_code`-first classification (T0-8, T0-9, FAIL-CLASS). |  | partial | module built; caller wiring pending |
-| D19.8.4 | D19 | 4270 | Trace id propagation helper + lint (T0-1). |  | partial | module built; caller wiring pending |
-| D19.8.5 | D19 | 4270 | Run timeline storage + API. |  | partial | module built; caller wiring pending |
-| D19.8.6 | D19 | 4270 | Synthetics on staging with correct URLs. |  | open |  |
-| D19.8.7 | D19 | 4270 | Eval CI gate. |  | partial | module built; caller wiring pending |
-| D19.8.8 | D19 | 4270 | Audit coverage lint. |  | partial | module built; caller wiring pending |
-| D19.8.9 | D19 | 4270 | Decide |  | open |  |
+| D19.8.3 | D19 | 4270 | `error_code`-first classification (T0-8, T0-9, FAIL-CLASS). |  | partial | 2026-12-31: classification wired at its callers; 200-label set is synthetic and was tuned on itself. 16 real staging strings now pass. Open: the spec's 200; staging has had no more |
+| D19.8.4 | D19 | 4270 | Trace id propagation helper + lint (T0-1). |  | closed | 2026-12-31: every internal fetch carries the trace; lint allows 0. Staging: every usage row of the last hour (352) has a trace id. Not checked: one chat matched across router log and agent run |
+| D19.8.5 | D19 | 4270 | Run timeline storage + API. |  | closed | 2026-12-31: GET .../runs/:runId/timeline over run_traces, deployed to staging. run_timeline_steps (0352) is unused |
+| D19.8.6 | D19 | 4270 | Synthetics on staging with correct URLs. |  | closed | 2026-12-31 staging: router health, dependencies and shell /login probes recorded 200 in synthetic_results. M6 sign-in, chat and scheduled-job probes are not built |
+| D19.8.7 | D19 | 4270 | Eval CI gate. |  | closed | 2026-12-31: CI replays recorded traces through the release gate (planted regression fails it). Traces are synthetic; a nightly live run needs an owner key and budget |
+| D19.8.8 | D19 | 4270 | Audit coverage lint. |  | closed | 2026-12-31: baseline empty; 35 routes write an audit row, 22 exempt with reasons in the test |
+| D19.8.9 | D19 | 4270 | Decide |  | closed | 2026-12-31: ruling R-D19-1 adopt; errorResponse logs through @naelao/logger. 16 older raw console.error calls are held by a ratchet |
 | D21-01 | D21 | 6076 | `deploy-all-workers.sh` |  | closed |  |
 | D21-02 | D21 | 6077 | Remove `production` from `deploy.yml` choices until owner approval (record Ruling R-D21-3); `production` envir |  | closed | production choice removed; reviewers owner-gated |
-| D21-03 | D21 | 6079 | Remove the one-off reconcile step; generic stale-lock reconcile with receipt check. |  | partial | see lane R report |
-| D21-04 | D21 | 6080 | TOML test |  | partial | see lane R report |
-| D21-05 | D21 | 6081 | Router `index.test.ts` |  | partial | see lane R report |
-| D21-06 | D21 | 6082 | Provisioner |  | partial | see lane R report |
-| D21-07 | D21 | 6083 | Migration lint |  | partial | see lane R report |
-| D21-08 | D21 | 6084 | Rulings for each undeployed worker (security-gateway, admin, sweeper, synthetics, threads, assistant, modal-ho |  | open |  |
-| D21-09 | D21 | 6085 | Cost receipts per resource and per bot; alert at owner budget. |  | partial | see lane R report |
+| D21-03 | D21 | 6079 | Remove the one-off reconcile step; generic stale-lock reconcile with receipt check. |  | closed | 2026-12-31: diagnostic step removed; reconcile test runs in CI |
+| D21-04 | D21 | 6080 | TOML test |  | closed | 2026-12-31: TOML rules pass and run in CI; compatibility_date 2026-09-29 deployed to staging |
+| D21-05 | D21 | 6081 | Router `index.test.ts` |  | closed | 2026-12-31: claims matrix and 50k path fuzz; 89% lines with an 85% floor in CI. Fixed an encoded-path login rate-limit bypass |
+| D21-06 | D21 | 6082 | Provisioner |  | closed | 2026-12-31: rollback through an outbox, failure injected at every outbound call, receipt in audit_log. Tests use node:sqlite, not miniflare D1 |
+| D21-07 | D21 | 6083 | Migration lint |  | closed | 2026-12-31: lint and schema hash in CI; later migrations are applied on a staging schema snapshot and compared with a fresh build |
+| D21-08 | D21 | 6084 | Rulings for each undeployed worker (security-gateway, admin, sweeper, synthetics, threads, assistant, modal-ho |  | closed | 2026-12-31: rulings in the implementation queue. Deleting assistant and connector-whop waits for the owner. On staging the workflows worker drains the dead-letter queue; admin stays undeployed |
+| D21-09 | D21 | 6085 | Cost receipts per resource and per bot; alert at owner budget. |  | partial | 2026-12-31: cost receipt script built. Prices dated 2026-12-31 in infra/release/cloudflare-prices.json. Open: owner budget, and a run on a real export |
 | D21-10 | D21 | 6086 | Router custom domain for staging when the owner confirms the zone (Blocked |  | blocked | owner confirms DNS zone |
 
 ## W9
 
 | Leaf | Domain | Spec line | Title | Depends | Status | Note |
 |---|---|---:|---|---|---|---|
-| 11.G1 | P11 | 6427 | Billing self-service: plans page, upgrade/downgrade, payment method, invoices, usage alerts at 50/80 |  | open |  |
-| 11.G2 | P11 | 6428 | Data export (everything a user/Space owns) and account deletion |  | open |  |
-| 11.G3 | P11 | 6429 | Onboarding that reaches a useful bot in < 3 minutes |  | open |  |
-| 11.G4 | P11 | 6430 | Help and docs in-app (searchable), plus "ask the Naelao helper" bot |  | open |  |
-| 11.G5 | P11 | 6431 | Status page and incident banner |  | open |  |
-| 11.G6 | P11 | 6432 | Mobile apps or installable PWA with push notifications |  | open |  |
-| 11.G7 | P11 | 6433 | Public API keys with scopes and per-key usage |  | open |  |
-| 11.G8 | P11 | 6434 | Bring-your-own-key (OpenRouter key) |  | open |  |
-| 11.G9 | P11 | 6435 | Model choice per bot with cost preview |  | open |  |
-| 11.G10 | P11 | 6436 | Templates gallery of complete business bots (receptionist, sales follow-up, support, research, conte |  | open |  |
-| 11.G11 | P11 | 6437 | Sponsored events / public Spaces with credit pools, leaderboard, showcase |  | open |  |
-| 11.G12 | P11 | 6438 | Activity/audit log for owners and admins |  | open |  |
-| 11.G13 | P11 | 6439 | Import from ChatGPT/Claude (chats, memory) |  | open |  |
-| 11.G14 | P11 | 6440 | Offline-safe drafts and retry for sends |  | open |  |
-| 11.G15 | P11 | 6441 | Accessibility statement and localization of all system messages |  | open |  |
+| 11.G1 | P11 | 6427 | Billing self-service: plans page, upgrade/downgrade, payment method, invoices, usage alerts at 50/80 |  | partial | Built: own-key use marked, plan alerts at 50/80/100%, portal and invoices. Cannot move without the owner: live payments, Space plan checkout and credit top-ups need the store, product ids, keys and approval. |
+| 11.G2 | P11 | 6428 | Data export (everything a user/Space owns) and account deletion |  | partial | Built: export and deletion, including agent transcripts, shared app data and attributed shared runs. Left: runs saved before this change and shared goal journals name no person. Not checked on staging. |
+| 11.G3 | P11 | 6429 | Onboarding that reaches a useful bot in < 3 minutes |  | partial | Built: starter bots and onboarding. Left: time the under-3-minutes path on staging. |
+| 11.G4 | P11 | 6430 | Help and docs in-app (searchable), plus "ask the Naelao helper" bot |  | closed | Searchable in-app help, public /docs and the Naelao helper; T0 tests; on staging since cfa9449, not checked there by hand. |
+| 11.G5 | P11 | 6431 | Status page and incident banner |  | partial | Built: /status, incident banner, operator incidents, probes for all six parts. Left: incident subscriptions (D21.7; sending mail to outsiders needs the owner). Not checked on staging. |
+| 11.G6 | P11 | 6432 | Mobile apps or installable PWA with push notifications |  | partial | Built: installable PWA, offline, push; deploy now copies web push keys. Needs the owner: the three WEB_PUSH_VAPID secrets in GitHub, then a check on a phone. |
+| 11.G7 | P11 | 6433 | Public API keys with scopes and per-key usage |  | partial | Built: public API keys with scopes, per-key usage, per-day credits. Left: staging check only. |
+| 11.G8 | P11 | 6434 | Bring-your-own-key (OpenRouter key) |  | partial | Built: own OpenRouter key with usage marking and admin gate. Left: staging check with a real key. |
+| 11.G9 | P11 | 6435 | Model choice per bot with cost preview |  | closed | Per-bot model with price per 1,000 tokens and typical task cost, owner or admin changes it; T0 and browser J3.6; on staging since cfa9449. |
+| 11.G10 | P11 | 6436 | Templates gallery of complete business bots (receptionist, sales follow-up, support, research, conte |  | partial | Built: business bot templates with mocked journey tests. Left: a live journey per template on staging (spends model credit). |
+| 11.G11 | P11 | 6437 | Sponsored events / public Spaces with credit pools, leaderboard, showcase |  | open | Left for later by the owner, 2026-12-31. |
+| 11.G12 | P11 | 6438 | Activity/audit log for owners and admins |  | partial | Built: audit log with approvers and template payments. Left: events from before the change have no approver or payment row and cannot be backfilled truthfully. Not checked on staging. |
+| 11.G13 | P11 | 6439 | Import from ChatGPT/Claude (chats, memory) |  | partial | Built: ChatGPT and Claude import with review queue. Left: a run on a real export file from the owner. |
+| 11.G14 | P11 | 6440 | Offline-safe drafts and retry for sends |  | closed | Drafts and send queue survive reload and offline; server idempotency by client message id; T0 tests; on staging since cfa9449. |
+| 11.G15 | P11 | 6441 | Accessibility statement and localization of all system messages |  | partial | Built: system message catalog in 10 languages, RTL, /accessibility. Needs the owner: native review of translations. Left: most UI text is still English, bot text, accessibility findings (D22). |

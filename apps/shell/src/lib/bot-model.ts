@@ -9,8 +9,8 @@ export const typicalTaskUsd = (price: ListPrice): number =>
   (TYPICAL_TASK_TOKENS.input * price.listInUsdPer1M + TYPICAL_TASK_TOKENS.output * price.listOutUsdPer1M) / 1_000_000;
 
 const usd = (value: number) => `$${Number(value.toFixed(value >= 0.01 ? 3 : 4))}`;
-export const priceLine = (price: ListPrice): string =>
-  `${usd(price.listInUsdPer1M / 1000)} in, ${usd(price.listOutUsdPer1M / 1000)} out per 1,000 tokens. A typical task costs about ${usd(typicalTaskUsd(price))}`;
+export const priceLine = (price: { listInUsdPer1M: number | null; listOutUsdPer1M: number | null }): string =>
+  price.listInUsdPer1M === null || price.listOutUsdPer1M === null ? "Its price is not listed" : `${usd(price.listInUsdPer1M / 1000)} in, ${usd(price.listOutUsdPer1M / 1000)} out per 1,000 tokens. A typical task costs about ${usd(typicalTaskUsd(price as ListPrice))}`;
 
 type Listener = (botId: string, model: string | null) => void;
 const listeners = new Set<Listener>();

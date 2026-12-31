@@ -2,6 +2,7 @@
 
 // Things an owner can do by hand in the add-ons of this Space. Each one is shown back before it runs.
 
+import { t } from "@/lib/i18n/screens/people";
 import * as React from "react";
 import { ApiError, callSpaceSharedExtensionBusinessAction, type SessionCredentials, type SpaceSharedExtensionApp } from "@/lib/api";
 import { Button, Dialog, Failed, Field, Input, Loading, Note, Row, Rows, Switch, useLoad } from "../../kit";
@@ -27,23 +28,23 @@ function RunAction({ spaceId, session, entry: { appId, action }, onClose }: Scop
     catch (cause) {
       if (!reads && isUncertainBusinessActionFailure(cause)) { setState("unsure"); return; }
       setState(""); setReview(null);
-      setError(cause instanceof ApiError && cause.status === 403 ? "Your role can't do this." : cause instanceof ApiError && cause.status === 409 ? "Something changed in the meantime. Check the values and try again." : "The add-on turned this down. Check the values and try again.");
+      setError(cause instanceof ApiError && cause.status === 403 ? t("people.act.role") : cause instanceof ApiError && cause.status === 409 ? t("people.act.conflict") : t("people.act.refused"));
     }
   };
   return (
     <Dialog title={action.name} onClose={onClose}>
       <p className="n-lead">{action.description}</p>
-      {result !== undefined ? <><Note tone="good">Done.</Note><Values value={result} /><div className="n-dialog-end"><Button size="big" tone="dark" onClick={onClose}>Close</Button></div></>
+      {result !== undefined ? <><Note tone="good">{t("people.act.done")}</Note><Values value={result} /><div className="n-dialog-end"><Button size="big" tone="dark" onClick={onClose}>{t("people.close")}</Button></div></>
         : review ? <><Values value={review} />
-          {state === "unsure" ? <Note tone="warn">No answer came back, so it may already be done. Trying again is safe: it won&apos;t happen twice.</Note> : <p className="n-grey">{reads ? "This only reads. Nothing changes." : "This changes your data in the add-on."}</p>}
-          <div className="n-dialog-end">{state === "unsure" ? null : <Button size="big" disabled={state === "busy"} onClick={() => setReview(null)}>Back</Button>}<Button size="big" tone="dark" busy={state === "busy"} onClick={() => void run(review)}>{state === "unsure" ? "Try again" : reads ? "Show it" : "Do it"}</Button></div></>
-          : <form className="n-stack" onSubmit={(event) => { event.preventDefault(); setError(""); try { setReview(buildBusinessActionPayload(action.inputSchema, values)); } catch { setError("Check the values: something is missing or out of range."); } }}>
-            {fields.map(([name, field]) => field.type === "array" ? <Note key={name}>{label(name)} can only be filled in by a bot. Ask one to do this.</Note>
+          {state === "unsure" ? <Note tone="warn">{t("people.act.noAnswer")}</Note> : <p className="n-grey">{reads ? t("people.act.reads") : t("people.act.changes")}</p>}
+          <div className="n-dialog-end">{state === "unsure" ? null : <Button size="big" disabled={state === "busy"} onClick={() => setReview(null)}>{t("people.act.back")}</Button>}<Button size="big" tone="dark" busy={state === "busy"} onClick={() => void run(review)}>{state === "unsure" ? t("people.tryAgain") : reads ? t("people.act.showIt") : t("people.act.doIt")}</Button></div></>
+          : <form className="n-stack" onSubmit={(event) => { event.preventDefault(); setError(""); try { setReview(buildBusinessActionPayload(action.inputSchema, values)); } catch { setError(t("people.act.checkValues")); } }}>
+            {fields.map(([name, field]) => field.type === "array" ? <Note key={name}>{t("people.act.byBot", { name: label(name) })}</Note>
               : field.type === "boolean" ? <Row key={name} title={label(name)} sub={field.description}><Switch label={label(name)} on={values[name] === true} onChange={(on) => change(name, on)} /></Row>
                 : <Field key={name} label={label(name)} hint={field.description}><Input required={action.inputSchema.required.includes(name)} value={String(values[name] ?? "")} onChange={(event) => change(name, event.target.value)}
                   {...(field.type === "integer" ? { type: "number", step: 1, min: field.minimum, max: field.maximum } : { minLength: field.minLength, maxLength: field.maxLength })} /></Field>)}
             {error ? <Note tone="bad">{error}</Note> : null}
-            <div className="n-dialog-end"><Button size="big" onClick={onClose}>Cancel</Button><Button size="big" type="submit" tone="dark">Check it first</Button></div>
+            <div className="n-dialog-end"><Button size="big" onClick={onClose}>{t("people.cancel")}</Button><Button size="big" type="submit" tone="dark">{t("people.act.checkFirst")}</Button></div>
           </form>}
     </Dialog>
   );
@@ -56,8 +57,8 @@ export function AppActions({ apps, ...scope }: Scope & { apps: SpaceSharedExtens
     const lists = await Promise.all([...wanted].map(async ([appId, app]) => parseBusinessActionList(await callSpaceSharedExtensionBusinessAction(scope.spaceId, appId, scope.session, {})).map((action) => ({ appId, app, action }))));
     return lists.flat();
   }, [scope.spaceId, apps]);
-  if (error) return <Failed onRetry={() => void reload()}>The add-on actions did not load.</Failed>;
+  if (error) return <Failed onRetry={() => void reload()}>{t("people.act.loadFailed")}</Failed>;
   if (!data) return <Loading />;
-  return <>{data.length ? <Rows>{data.map((entry) => <Row key={`${entry.appId}:${entry.action.id}`} title={entry.action.name} sub={`${entry.app} · ${entry.action.description}`}><Button tone="line" onClick={() => setOpen(entry)}>Open</Button></Row>)}</Rows> : <p className="n-grey">Nothing here for your role.</p>}
+  return <>{data.length ? <Rows>{data.map((entry) => <Row key={`${entry.appId}:${entry.action.id}`} title={entry.action.name} sub={`${entry.app} · ${entry.action.description}`}><Button tone="line" onClick={() => setOpen(entry)}>{t("people.open")}</Button></Row>)}</Rows> : <p className="n-grey">{t("people.act.nothing")}</p>}
     {open ? <RunAction {...scope} entry={open} onClose={() => setOpen(null)} /> : null}</>;
 }

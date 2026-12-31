@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n/screens/bots";
 import * as React from "react";
 import { assistantMailApi, listChannelExtensionInbox, listChannelExtensionInstallations, type AssistantMailMessage, type SessionCredentials } from "@/lib/api";
 import { errorText } from "../common";
@@ -47,7 +48,7 @@ export function useInbox(spaceId: string, session: SessionCredentials, source: S
     const good = pages.flatMap((page) => page.status === "fulfilled" ? [page.value] : []), bad = [...pages, ...lists].find((page) => page.status === "rejected");
     setAddons(found);
     setPartly(Boolean(bad) && good.length > 0);
-    setError(bad && good.length === 0 ? errorText((bad as PromiseRejectedResult).reason, "Messages couldn't be loaded.") : null);
+    setError(bad && good.length === 0 ? errorText((bad as PromiseRejectedResult).reason, t("bots.loadMsgs")) : null);
     setItems(good.reduce<Item[]>((all, page) => merge(all, page.items), []).filter((item) => !only || item.channel === only));
     setNext(good.flatMap((page) => page.next ? [page.next] : []));
   }, [spaceId, session, only, query]);

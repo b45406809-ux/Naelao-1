@@ -1,11 +1,14 @@
 // What the computer panels work out from server data, without any markup.
 
 import { dateLocale } from "@/lib/i18n/translator";
+import { t } from "@/lib/i18n/screens/machines";
 import { ACCOUNTS_PER_PROFILE, SANDBOX_PROFILE_ORDER, type SandboxProfile } from "@naelao/billing-core";
 import type { ExtensionSettingsSchema } from "@naelao/agent-sdk";
 import { ApiError, type ContainerInstallation, type LiveBrowserSession, type LiveRunStep, type Message, type NamedMachineGrant, type NamedTunnel, type ProjectMainRuntimeProfile, type SidecarArtifactTransferReceipt } from "@/lib/api";
 import type { AppSource } from "./AppFrame";
 import { displayToolParams, mergeSteps } from "../../chat/steps";
+
+type Key = Parameters<typeof t>[0];
 
 /** A computer signs in every 15 s; after 45 s without one it is not connected (the rule the server uses). */
 const ONLINE_MS = 45_000;
@@ -25,10 +28,10 @@ export const forBot = (machine: Pick<NamedTunnel, "grants"> & Partial<Pick<Named
 /** The server's own name rule, reached from whatever the person typed ("Office laptop" becomes office-laptop). */
 export const machineName = (typed: string) => typed.trim().toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^[^a-z]+|-+$/g, "").slice(0, 63).replace(/-+$/, "");
 export function checkMachine(name: string, folder: string): string | null {
-  if (machineName(name).length < 2) return "Give the computer a short name that starts with a letter.";
+  if (machineName(name).length < 2) return t("machines.shortNameRule");
   const path = folder.trim();
-  if (!/^(?:\/|[A-Za-z]:[\\/])/.test(path)) return "Type the full path of the folder, for example /Users/jo/Quotes.";
-  return path === "/" || /^[A-Za-z]:[\\/]?$/.test(path) ? "Pick one folder, not the whole disk." : null;
+  if (!/^(?:\/|[A-Za-z]:[\\/])/.test(path)) return t("machines.fullPathRule");
+  return path === "/" || /^[A-Za-z]:[\\/]?$/.test(path) ? t("machines.oneFolderRule") : null;
 }
 
 const quoted = (value: string) => `"${value.replace(/["\\$`]/g, "\\$&")}"`;
@@ -38,11 +41,11 @@ export function connectCommand(apiUrl: string, ticket: { name: string }, folder:
 }
 
 export function screenProblem(error: string | undefined): string {
-  if (error === "local_machine_offline") return "The computer is not connected. Start the Naelao program on it.";
-  if (error === "tunnel_machine_grant_denied") return "This computer was added without screen access.";
-  if (error?.startsWith("bridge_screen_consent") || error?.startsWith("bridge_control_consent")) return "The program on the computer was started without screen access.";
-  if (error?.startsWith("bridge_screen_tool_missing")) return `The computer is missing a tool it needs: ${error.slice("bridge_screen_tool_missing: ".length)}.`;
-  return "The screen could not be read. It is tried again on its own.";
+  if (error === "local_machine_offline") return t("machines.screenOffline");
+  if (error === "tunnel_machine_grant_denied") return t("machines.screenNoAccess");
+  if (error?.startsWith("bridge_screen_consent") || error?.startsWith("bridge_control_consent")) return t("machines.screenNoConsent");
+  if (error?.startsWith("bridge_screen_tool_missing")) return t("machines.screenToolMissing", { tool: error.slice("bridge_screen_tool_missing: ".length) });
+  return t("machines.screenUnreadable");
 }
 /** Where a click on the shown picture lands on the real screen. */
 export function pointOnScreen(at: { x: number; y: number }, box: { left: number; top: number; width: number; height: number }, picture: { width: number; height: number }) {
@@ -59,10 +62,10 @@ export const browserPollDelay = (outcome: "ok" | "unavailable" | "error") => out
 export function hostOf(url: string): string { try { return new URL(url).host; } catch { return url; } }
 export function browserProblem(error: unknown): string {
   const code = error instanceof ApiError ? error.errorCode ?? "" : "";
-  if (code === "browser_session_closed" || code === "browser_session_not_found") return "This browser has closed.";
-  if (code === "browser_live_view_requires_chromium") return "This bot reads pages without a picture, so there is nothing to watch.";
-  if (code === "browser_grant_revoked") return "You no longer have access to this browser.";
-  return "The live view did not open. Try again in a moment.";
+  if (code === "browser_session_closed" || code === "browser_session_not_found") return t("machines.browserClosed");
+  if (code === "browser_live_view_requires_chromium") return t("machines.browserNoPicture");
+  if (code === "browser_grant_revoked") return t("machines.browserNoAccess");
+  return t("machines.browserNoOpen");
 }
 
 export interface ComputerLimits { maxProfile: SandboxProfile; accounts: number; dedicated: number }
@@ -71,15 +74,17 @@ export const botsAtOnceLimit = (limits: ComputerLimits, profile: SandboxProfile)
 /** Computer sizes the plan allows, smallest first. */
 export const allowedProfiles = (limits: ComputerLimits): SandboxProfile[] => SANDBOX_PROFILE_ORDER.slice(0, SANDBOX_PROFILE_ORDER.indexOf(limits.maxProfile) + 1);
 export const isProfile = (value: string | undefined): value is SandboxProfile => (SANDBOX_PROFILE_ORDER as readonly string[]).includes(value ?? "");
-const SIZE: Record<string, string> = { lite: "Mini", "standard-1": "Small", "standard-2": "Medium", "standard-3": "Large", "standard-4": "Extra large" };
-export const sizeName = (profile: string) => SIZE[profile] ?? profile;
+const SIZE: Record<string, Key> = { lite: "machines.sizeMini", "standard-1": "machines.sizeSmall", "standard-2": "machines.sizeMedium", "standard-3": "machines.sizeLarge", "standard-4": "machines.sizeExtraLarge" };
+export const sizeName = (profile: string) => { const key = SIZE[profile]; return key ? t(key) : profile; };
 
 type RuntimeState = NonNullable<ProjectMainRuntimeProfile["runtimeStatus"]>["state"];
-const RUNTIME: Record<RuntimeState, string> = { registered: "Getting ready", active: "On", sleeping: "Asleep", recovery_required: "Needs a check", erased: "Erased", unknown: "Not known" };
-export const runtimeLabel = (state: RuntimeState | undefined) => state ? RUNTIME[state] ?? RUNTIME.unknown : "Not started yet";
+const RUNTIME: Record<RuntimeState, Key> = { registered: "machines.gettingReady", active: "machines.on", sleeping: "machines.asleep", recovery_required: "machines.needsCheck", erased: "machines.erased", unknown: "machines.stateUnknown" };
+export const runtimeLabel = (state: RuntimeState | undefined) => state ? t(RUNTIME[state] ?? RUNTIME.unknown) : t("machines.notStartedYet");
 
 export const words = (value: string) => { const text = value.replace(/[_-]+/g, " ").trim(); return text.charAt(0).toUpperCase() + text.slice(1); };
 export const plural = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString(dateLocale())} ${count === 1 ? one : many}`;
+/** A translated count; the number is written the way the page's language writes numbers. */
+export const counted = (key: Key, count: number) => t(key, { count, n: count.toLocaleString(dateLocale()) });
 export const when = (value: string | number | null | undefined) => {
   const date = value === null || value === undefined ? new Date(NaN) : new Date(value);
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(dateLocale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -120,7 +125,7 @@ export function containersOf(installed: readonly ContainerInstallation[], botId:
     const installId = instance.instance_id;
     if (instance.status !== "active" || instance.project_id !== botId || !installId) return [];
     const ids = [...(manifest.bundle?.primitives ?? []).filter((part) => part.kind === "container"), ...(manifest.containers ?? [])].flatMap((part) => part.id ? [part.id] : []);
-    return [...new Set(ids)].map((containerId) => ({ installId, containerId, name: manifest.name ?? manifest.id ?? "Add-on" }));
+    return [...new Set(ids)].map((containerId) => ({ installId, containerId, name: manifest.name ?? manifest.id ?? t("machines.addonFallback") }));
   });
 }
 export function transferState(move: Pick<SidecarArtifactTransferReceipt, "status" | "publicationStatus">): "review" | "pending" | "done" | "failed" {
@@ -136,8 +141,8 @@ export function localTime(value: string | undefined): string {
 }
 export function retentionProblem(days: string, reason: string, until: string): string | null {
   const count = Number(days);
-  if (!Number.isSafeInteger(count) || count < 7 || count > 3650) return "Choose a whole number of days from 7 to 3650.";
-  if (reason.trim().length < 10 || reason.trim().length > 500) return "Say why in 10 to 500 letters.";
-  return until && Number.isNaN(new Date(until).getTime()) ? "Choose a valid end date and time." : null;
+  if (!Number.isSafeInteger(count) || count < 7 || count > 3650) return t("machines.daysProblem");
+  if (reason.trim().length < 10 || reason.trim().length > 500) return t("machines.reasonProblem");
+  return until && Number.isNaN(new Date(until).getTime()) ? t("machines.dateProblem") : null;
 }
 export const isCode = (path: string) => /\.(?:[cm]?[jt]sx?|json|html?|s?css|less|py|rb|go|rs|java|kt|swift|c|cc|cpp|h|hpp|cs|php|sh|bash|sql|ya?ml|toml|xml|vue|svelte|astro|lua|r|tf|graphql|proto|ini|cfg|conf)$|(?:^|\/)(?:Dockerfile|Makefile)$/i.test(path);

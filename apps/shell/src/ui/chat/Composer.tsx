@@ -1,6 +1,7 @@
 "use client";
 
 import { t } from "@/lib/i18n/translator";
+import { t as st } from "@/lib/i18n/screens/chat";
 import * as React from "react";
 import { deleteChatUpload, getConnectorMode, getConnectorStatus, listChatUploads, setConnectorMode, type ChatUpload, type SessionCredentials } from "@/lib/api";
 import { relativeTime } from "@/lib/relativeTime";
@@ -43,20 +44,20 @@ export function Composer({ engine, spaceId, session, projectId, placeholder, men
   const chips = pendingUploads.length > 0 || engine.uploading || inspectedElement;
   return (
     <>
-      {offers.length > 0 && <div className="n-menu" role="listbox" aria-label="Mention a bot" style={{ bottom: "calc(100% + 6px)", insetInlineStart: 0 }}>
+      {offers.length > 0 && <div className="n-menu" role="listbox" aria-label={st("chat.compose.mention")} style={{ bottom: "calc(100% + 6px)", insetInlineStart: 0 }}>
         {offers.map((item, index) => <button key={item.name} type="button" role="option" aria-selected={index === pick} style={index === pick ? { background: "var(--soft)" } : undefined} onPointerDown={(event) => event.preventDefault()} onClick={() => insert(item.name)}><LetterAvatar name={item.name} color={item.color.hex} size={22} />{item.name}</button>)}
       </div>}
       {chips && <div className="n-line">
-        {pendingUploads.map((upload) => <span key={upload.key} className="n-chip"><Icon name="file" size={14} />{upload.name}<IconButton small icon="close" iconSize={12} label={`Remove ${upload.name}`} onClick={() => engine.setPendingUploads((now) => now.filter((item) => item.key !== upload.key))} /></span>)}
-        {engine.uploading && <span className="n-chip">Uploading…</span>}
-        {inspectedElement && <span className="n-chip" title={inspectedElement.text || inspectedElement.selector}>Pointing at {inspectedElement.tag}<IconButton small icon="close" iconSize={12} label="Stop pointing" onClick={() => engine.setInspectedElement(null)} /></span>}
+        {pendingUploads.map((upload) => <span key={upload.key} className="n-chip"><Icon name="file" size={14} />{upload.name}<IconButton small icon="close" iconSize={12} label={st("chat.compose.remove", { name: upload.name })} onClick={() => engine.setPendingUploads((now) => now.filter((item) => item.key !== upload.key))} /></span>)}
+        {engine.uploading && <span className="n-chip">{st("chat.compose.uploading")}</span>}
+        {inspectedElement && <span className="n-chip" title={inspectedElement.text || inspectedElement.selector}>{st("chat.compose.pointing", { tag: inspectedElement.tag })}<IconButton small icon="close" iconSize={12} label={st("chat.compose.stopPointing")} onClick={() => engine.setInspectedElement(null)} /></span>}
       </div>}
       <form className="n-compose" onSubmit={(event) => { event.preventDefault(); if (canSend) engine.submit(); }}>
         <input ref={files} type="file" multiple hidden onChange={(event) => { const chosen = Array.from(event.target.files ?? []); event.target.value = ""; if (chosen.length) void engine.attachFiles(chosen); }} />
-        <span className="n-compose-add"><Menu label="Add to your message" icon="plus" align="left" up items={[{ label: "Attach files", icon: "file", onSelect: () => files.current?.click() },
-          Boolean(engine.chatSessionId) && { label: "Files from this chat", icon: "folder", onSelect: () => setOpen("files") }, ...menu,
-          Boolean(engine.chatSessionId) && engine.ownAccounts && { label: "Accounts for this chat", icon: "plug", onSelect: () => setOpen("accounts") }]} /></span>
-        <textarea ref={field} className="msg-input" rows={1} value={input} placeholder={dictation.state === "recording" ? "Listening…" : dictation.state === "writing" ? "Writing it down…" : placeholder} aria-label={placeholder}
+        <span className="n-compose-add"><Menu label={st("chat.compose.add")} icon="plus" align="left" up items={[{ label: st("chat.compose.attach"), icon: "file", onSelect: () => files.current?.click() },
+          Boolean(engine.chatSessionId) && { label: st("chat.files.title"), icon: "folder", onSelect: () => setOpen("files") }, ...menu,
+          Boolean(engine.chatSessionId) && engine.ownAccounts && { label: st("chat.accounts.title"), icon: "plug", onSelect: () => setOpen("accounts") }]} /></span>
+        <textarea ref={field} className="msg-input" rows={1} value={input} placeholder={dictation.state === "recording" ? st("chat.compose.listening") : dictation.state === "writing" ? st("chat.compose.writing") : placeholder} aria-label={placeholder}
           onChange={(event) => { setInput(event.target.value); setCaret(event.target.selectionStart); }} onSelect={(event) => setCaret(event.currentTarget.selectionStart)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
           onPaste={(event) => { const pasted = Array.from(event.clipboardData.files); if (pasted.length) { event.preventDefault(); void engine.attachFiles(pasted); } }}
           onKeyDown={(event) => {
@@ -68,8 +69,8 @@ export function Composer({ engine, spaceId, session, projectId, placeholder, men
             }
             if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (canSend) engine.submit(); }
           }} />
-        <IconButton icon={dictation.state === "recording" ? "stop" : "mic"} label={dictation.state === "recording" ? "Stop and write it down" : "Speak instead"} aria-pressed={dictation.state === "recording"} disabled={dictation.state === "writing"} onClick={dictation.toggle} />
-        {busy && !canSend ? <IconButton dark icon="stop" label="Stop" disabled={stopping} onClick={() => engine.stop()} /> : <button type="submit" className="n-icon dark send-btn" aria-label={busy ? "Send next" : "Send"} title={busy ? "Send next" : "Send"} disabled={!canSend}><Icon name="send" size={17} /></button>}
+        <IconButton icon={dictation.state === "recording" ? "stop" : "mic"} label={dictation.state === "recording" ? st("chat.voice.stopWrite") : st("chat.voice.speak")} aria-pressed={dictation.state === "recording"} disabled={dictation.state === "writing"} onClick={dictation.toggle} />
+        {busy && !canSend ? <IconButton dark icon="stop" label={st("chat.compose.stop")} disabled={stopping} onClick={() => engine.stop()} /> : <button type="submit" className="n-icon dark send-btn" aria-label={busy ? st("chat.compose.sendNext") : st("chat.send")} title={busy ? st("chat.compose.sendNext") : st("chat.send")} disabled={!canSend}><Icon name="send" size={17} /></button>}
       </form>
       {open === "files" && engine.chatSessionId && <EarlierFiles engine={engine} spaceId={spaceId} session={session} sessionId={engine.chatSessionId} projectId={projectId} onClose={() => { setOpen(null); field.current?.focus(); }} />}
       {open === "accounts" && engine.chatSessionId && <Accounts spaceId={spaceId} session={session} sessionId={engine.chatSessionId} onClose={() => setOpen(null)} />}
@@ -96,27 +97,27 @@ function EarlierFiles({ engine, spaceId, session, sessionId, projectId, onClose 
       engine.setPendingUploads((now) => now.filter((item) => item.key !== file.key));
       setData((now) => now?.filter((item) => item.key !== file.key) ?? null);
       say(t("t.fileDeleted", { name: file.name }));
-    } catch (cause) { setProblem(plainError(cause, "It was not deleted. Try again.")); } finally { setBusy(false); setAsking(""); }
+    } catch (cause) { setProblem(plainError(cause, st("chat.files.notDeleted"))); } finally { setBusy(false); setAsking(""); }
   };
   return (
-    <Dialog title="Files from this chat" onClose={onClose}>
+    <Dialog title={st("chat.files.title")} onClose={onClose}>
       {error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading rows={2} />
-        : data.length === 0 ? <Empty title="No files yet">What you attach in this chat shows up here, so you can use it again.</Empty>
+        : data.length === 0 ? <Empty title={st("chat.files.none")}>{st("chat.files.noneText")}</Empty>
           : <Rows>{data.map((file) => asking === file.key
-            ? <Row key={file.key} title={`Delete ${file.name}?`} sub="It can't be brought back."><Button size="small" disabled={busy} onClick={() => setAsking("")}>Keep</Button><Button size="small" tone="red" busy={busy} onClick={() => void remove(file)}>Delete</Button></Row>
+            ? <Row key={file.key} title={st("chat.files.deleteAsk", { name: file.name })} sub={st("chat.files.noUndo")}><Button size="small" disabled={busy} onClick={() => setAsking("")}>{st("chat.files.keep")}</Button><Button size="small" tone="red" busy={busy} onClick={() => void remove(file)}>{st("chat.files.delete")}</Button></Row>
             : <Row key={file.key} title={file.name} sub={[fileSize(file.size), file.uploaded && relativeTime(file.uploaded)].filter(Boolean).join(", ")}>
-              {attached.has(file.key) ? <span className="n-small n-grey">Attached</span> : <Button size="small" tone="line" disabled={full} onClick={() => { engine.setPendingUploads((now) => [...now, file]); onClose(); }}>Attach</Button>}
-              <IconButton small icon="trash" label={`Delete ${file.name}`} onClick={() => setAsking(file.key)} />
+              {attached.has(file.key) ? <span className="n-small n-grey">{st("chat.files.attached")}</span> : <Button size="small" tone="line" disabled={full} onClick={() => { engine.setPendingUploads((now) => [...now, file]); onClose(); }}>{st("chat.files.attach")}</Button>}
+              <IconButton small icon="trash" label={st("chat.files.deleteName", { name: file.name })} onClick={() => setAsking(file.key)} />
             </Row>)}</Rows>}
-      {full && <p className="n-small n-grey">A message takes up to {MOST_FILES} files.</p>}
+      {full && <p className="n-small n-grey">{st("chat.files.max", { count: MOST_FILES })}</p>}
       {problem && <Note tone="bad">{problem}</Note>}
-      <div className="n-dialog-end"><Button size="big" onClick={onClose}>Close</Button></div>
+      <div className="n-dialog-end"><Button size="big" onClick={onClose}>{st("chat.close")}</Button></div>
     </Dialog>
   );
 }
 
 type Mode = "business" | "personal";
-const MODES: ReadonlyArray<{ value: Mode; label: string }> = [{ value: "business", label: "The usual" }, { value: "personal", label: "Only mine" }];
+const modes = (): ReadonlyArray<{ value: Mode; label: string }> => [{ value: "business", label: st("chat.accounts.usual") }, { value: "personal", label: st("chat.accounts.mine") }];
 
 /** Which account the bot uses for each app, in this chat only. */
 function Accounts({ spaceId, session, sessionId, onClose }: InChat) {
@@ -130,17 +131,17 @@ function Accounts({ spaceId, session, sessionId, onClose }: InChat) {
     const before = data?.modes[id] ?? "business";
     if (before === mode) return;
     show(mode); setProblem("");
-    try { await setConnectorMode(spaceId, sessionId, id, mode, session); } catch (cause) { show(before); setProblem(plainError(cause, "That did not change. Try again.")); }
+    try { await setConnectorMode(spaceId, sessionId, id, mode, session); } catch (cause) { show(before); setProblem(plainError(cause, st("chat.accounts.failed"))); }
   };
   return (
-    <Dialog title="Accounts for this chat" onClose={onClose}>
+    <Dialog title={st("chat.accounts.title")} onClose={onClose}>
       {error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading rows={2} />
-        : data.apps.length === 0 ? <Empty title="No apps connected yet">Once an app is connected, you choose here whose account this chat uses.</Empty> : <>
-          <p className="n-lead">With Only mine, the bot uses the account you connected yourself. If there is none, it tells you and does nothing.</p>
-          <Rows>{data.apps.map((app) => <Row key={app.id} title={app.name}><Segment label={`Account for ${app.name}`} value={data.modes[app.id] ?? "business"} options={MODES} onChange={(mode) => void pick(app.id, mode)} /></Row>)}</Rows>
+        : data.apps.length === 0 ? <Empty title={st("chat.accounts.none")}>{st("chat.accounts.noneText")}</Empty> : <>
+          <p className="n-lead">{st("chat.accounts.lead")}</p>
+          <Rows>{data.apps.map((app) => <Row key={app.id} title={app.name}><Segment label={st("chat.accounts.for", { name: app.name })} value={data.modes[app.id] ?? "business"} options={modes()} onChange={(mode) => void pick(app.id, mode)} /></Row>)}</Rows>
         </>}
       {problem && <Note tone="bad">{problem}</Note>}
-      <div className="n-dialog-end"><Button size="big" onClick={onClose}>Close</Button></div>
+      <div className="n-dialog-end"><Button size="big" onClick={onClose}>{st("chat.close")}</Button></div>
     </Dialog>
   );
 }

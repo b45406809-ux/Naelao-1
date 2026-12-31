@@ -1,0 +1,63 @@
+{
+  "_source": {
+    "read_on": "2026-12-31",
+    "note": "Cloudflare Workers Paid overage list prices. Monthly included amounts are NOT subtracted, so an estimate is an upper bound. Analytics Engine was not being billed yet. R2 storage is the new rate; subscriptions that predate it keep 0.015 until 2027-03-15.",
+    "urls": [
+      "https://developers.cloudflare.com/workers/platform/pricing/",
+      "https://developers.cloudflare.com/r2/pricing/",
+      "https://developers.cloudflare.com/analytics/analytics-engine/pricing/"
+    ]
+  },
+  "workers_requests": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.3
+  },
+  "workers_cpu_ms": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.02
+  },
+  "do_requests": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.15
+  },
+  "do_duration_gb_s": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 12.5
+  },
+  "d1_rows_read": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.001
+  },
+  "d1_rows_written": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 1.0
+  },
+  "r2_class_a": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 4.5
+  },
+  "r2_class_b": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.36
+  },
+  "r2_storage_gb_month": {
+    "unit_quantity": 1,
+    "unit_price_usd": 0.0185
+  },
+  "kv_reads": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.5
+  },
+  "kv_writes": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 5.0
+  },
+  "queue_operations": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.4
+  },
+  "analytics_datapoints": {
+    "unit_quantity": 1000000,
+    "unit_price_usd": 0.25
+  }
+}

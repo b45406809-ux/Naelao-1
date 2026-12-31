@@ -6,6 +6,7 @@
 // and can redirect to /login before the real session is ever read. Never repeat that here: no
 // consumer of this context may redirect on isAuthenticated until isHydrated is true.
 
+import { t } from "@/lib/i18n/screens/shell";
 import { clearOfflineChats } from "@/lib/offline-chats";
 import * as React from "react";
 import { clearProductSession, getProductSession, isSignedIn, logOut, upgradeStoredSession, type ProductEndUser } from "./productAccount";
@@ -64,7 +65,7 @@ export function ProductAuthProvider({
     clearOfflineChats();
     await logOut(spaceId);
     const response = await fetch(`${api}/v1/desk-drop/logout`, { method: "POST", credentials: "include" });
-    if (!response.ok) throw new Error(`Could not revoke this browser session (${response.status}). Try signing out again.`);
+    if (!response.ok) throw new Error(t("shell.auth.signOutFailed", { status: response.status }));
     setSessionState(null);
   }, [spaceId]);
 

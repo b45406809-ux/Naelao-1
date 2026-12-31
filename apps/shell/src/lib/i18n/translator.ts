@@ -21,9 +21,15 @@ export function createTranslator(locale: string) {
   };
 }
 
-/** The language of the page being looked at: the root layout puts it on <html>. English outside a browser. */
+let renderLocale: string | null = null;
+/** Server rendering has no document; Messages sets the request's language so the server words match the browser's. */
+export function setRenderLocale(locale: string): void {
+  renderLocale = locale;
+}
+
+/** The language of the page being looked at: the root layout puts it on <html>. */
 export function currentLocale(): AnyLocale {
-  return resolveLocale(typeof document === "undefined" ? null : document.documentElement?.lang);
+  return resolveLocale(typeof document === "undefined" ? renderLocale : document.documentElement?.lang);
 }
 
 export function t(key: MessageKey, values?: MessageValues): string {

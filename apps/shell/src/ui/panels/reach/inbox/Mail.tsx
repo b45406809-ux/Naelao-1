@@ -1,5 +1,6 @@
 "use client";
 
+import { t as st } from "@/lib/i18n/screens/bots";
 import { t } from "@/lib/i18n/translator";
 import * as React from "react";
 import { assistantMailAttachment, type AssistantMailAttachment, type SessionCredentials } from "@/lib/api";
@@ -9,7 +10,7 @@ import { incoming, mailStatus, type MailItem } from "./items";
 
 interface Scope { spaceId: string; session: SessionCredentials }
 const size = (bytes: number | null) => bytes === null ? "" : bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-const Body = ({ children }: { children: string }) => <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{children || "This message has no text."}</p>;
+const Body = ({ children }: { children: string }) => <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{children || st("bots.noText")}</p>;
 
 export function MailMessage({ spaceId, session, item, onReply, onChange }: Scope & { item: MailItem; onReply: (to: string, subject: string) => void; onChange: () => Promise<void> }) {
   const { mail, botId } = item;
@@ -18,21 +19,21 @@ export function MailMessage({ spaceId, session, item, onReply, onChange }: Scope
   const { busy, error, act } = useAct();
   const { data, error: failed, reload } = useLoad(async () => (await call<{ body?: { text?: string; attachments?: AssistantMailAttachment[] } }>("message", { id: mail.id })).body ?? {}, [call, mail.id]);
   const draft = mail.status === "draft" || mail.status === "approved", came = incoming(mail);
-  const send = () => confirm({ title: `Send this to ${mail.recipient}?`, text: "It goes out right away.", yes: "Send", run: async () => {
+  const send = () => confirm({ title: st("bots.sendThisQ", { recipient: mail.recipient }), text: st("bots.goesNow"), yes: st("bots.send"), run: async () => {
     if (mail.status === "draft") await call("approve", { id: mail.id }, true);
     try { await call("send", { id: mail.id }, true); } finally { await onChange(); }
     say(t("t.sent"));
   } });
   return (
     <>
-      <div><h3>{mail.subject || "No subject"}</h3><p className="n-small n-grey" style={{ overflowWrap: "anywhere" }}>{came ? `From ${mail.sender}` : `To ${mail.recipient}`}, {moment(mail.created_at)}</p></div>
+      <div><h3>{mail.subject || st("bots.noSubject")}</h3><p className="n-small n-grey" style={{ overflowWrap: "anywhere" }}>{came ? st("bots.fromX", { sender: mail.sender }) : st("bots.toX", { recipient: mail.recipient })}, {moment(mail.created_at)}</p></div>
       {mailStatus(mail.status) && <div className="n-line"><Pill {...(draft ? { tone: "orange" as const } : {})}>{mailStatus(mail.status)}</Pill></div>}
       {failed ? <Failed onRetry={() => void reload()}>{failed}</Failed> : !data ? <Loading rows={3} /> : <>
         <Body>{data.text ?? ""}</Body>
         <Files where={{ spaceId, session, projectId: botId }} messageId={mail.id} files={data.attachments ?? []} />
       </>}
-      {draft && <div className="n-line"><Button tone="dark" onClick={send}>Send</Button>{mail.status === "draft" && <Button tone="line" busy={busy === "ok"} onClick={() => void act("ok", async () => { await call("approve", { id: mail.id }, true); await onChange(); }, "Approved. It hasn't been sent yet.")}>Approve, send later</Button>}</div>}
-      {came && /@/.test(mail.sender) && <Button tone="line" style={{ alignSelf: "flex-start" }} onClick={() => onReply(mail.sender, /^re:/i.test(mail.subject) ? mail.subject : `Re: ${mail.subject}`)}>Write back</Button>}
+      {draft && <div className="n-line"><Button tone="dark" onClick={send}>{st("bots.send")}</Button>{mail.status === "draft" && <Button tone="line" busy={busy === "ok"} onClick={() => void act("ok", async () => { await call("approve", { id: mail.id }, true); await onChange(); }, st("bots.apNotSent"))}>{st("bots.apLater")}</Button>}</div>}
+      {came && /@/.test(mail.sender) && <Button tone="line" style={{ alignSelf: "flex-start" }} onClick={() => onReply(mail.sender, /^re:/i.test(mail.subject) ? mail.subject : `Re: ${mail.subject}`)}>{st("bots.writeBack")}</Button>}
       <Problem>{error}</Problem>
     </>
   );
@@ -41,7 +42,7 @@ export function MailMessage({ spaceId, session, item, onReply, onChange }: Scope
 function Files({ where, messageId, files }: { where: Where; messageId: string; files: AssistantMailAttachment[] }) {
   const { busy, error, act } = useAct();
   if (files.length === 0) return null;
-  return <><Rows>{files.map((file) => <Row key={file.id} title={file.filename} sub={size(file.sizeBytes)}><Button size="small" tone="line" busy={busy === file.id} onClick={() => void act(file.id, async () => saveFile(await assistantMailAttachment(where.spaceId, where.session, { messageId, attachmentId: file.id, ...(where.projectId ? { projectId: where.projectId } : {}) }), file.filename), "Downloaded")}>Download</Button></Row>)}</Rows><Problem>{error}</Problem></>;
+  return <><Rows>{files.map((file) => <Row key={file.id} title={file.filename} sub={size(file.sizeBytes)}><Button size="small" tone="line" busy={busy === file.id} onClick={() => void act(file.id, async () => saveFile(await assistantMailAttachment(where.spaceId, where.session, { messageId, attachmentId: file.id, ...(where.projectId ? { projectId: where.projectId } : {}) }), file.filename), st("bots.downloaded"))}>{st("bots.download")}</Button></Row>)}</Rows><Problem>{error}</Problem></>;
 }
 
 /** Writes a draft. Sending is a second, separate step. */
@@ -52,14 +53,14 @@ export function NewEmail({ spaceId, session, bots, first, to: startTo = "", subj
   const { busy, error, act } = useAct();
   const set = (patch: Partial<typeof form>) => setForm((now) => ({ ...now, ...patch }));
   return (
-    <Dialog title="New email" onClose={onClose}>
-      <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void act("draft", async () => { await call("draft", form, true); await onDone(); }, "Draft saved. It waits in the inbox until you send it."); }}>
-        {bots.length > 1 && <Field label="From"><Select value={from} onChange={(event) => setFrom(event.target.value)}>{bots.map((bot) => <option key={bot.id ?? ""} value={bot.id ?? ""}>{bot.name}</option>)}</Select></Field>}
-        <Field label="To"><Input type="email" required value={form.to} onChange={(event) => set({ to: event.target.value })} /></Field>
-        <Field label="Subject"><Input value={form.subject} onChange={(event) => set({ subject: event.target.value })} /></Field>
-        <Field label="Message"><TextArea rows={7} required value={form.text} onChange={(event) => set({ text: event.target.value })} /></Field>
+    <Dialog title={st("bots.newEmail")} onClose={onClose}>
+      <form className="n-stack" onSubmit={(event) => { event.preventDefault(); void act("draft", async () => { await call("draft", form, true); await onDone(); }, st("bots.draftInbox")); }}>
+        {bots.length > 1 && <Field label={st("bots.from")}><Select value={from} onChange={(event) => setFrom(event.target.value)}>{bots.map((bot) => <option key={bot.id ?? ""} value={bot.id ?? ""}>{bot.name}</option>)}</Select></Field>}
+        <Field label={st("bots.to")}><Input type="email" required value={form.to} onChange={(event) => set({ to: event.target.value })} /></Field>
+        <Field label={st("bots.subject")}><Input value={form.subject} onChange={(event) => set({ subject: event.target.value })} /></Field>
+        <Field label={st("bots.message")}><TextArea rows={7} required value={form.text} onChange={(event) => set({ text: event.target.value })} /></Field>
         <Problem>{error}</Problem>
-        <div className="n-dialog-end"><Button size="big" onClick={onClose}>Not now</Button><Button size="big" tone="dark" type="submit" busy={busy !== null} disabled={!form.to.trim() || !form.text.trim()}>Save draft</Button></div>
+        <div className="n-dialog-end"><Button size="big" onClick={onClose}>{st("bots.notNow")}</Button><Button size="big" tone="dark" type="submit" busy={busy !== null} disabled={!form.to.trim() || !form.text.trim()}>{st("bots.saveDraft")}</Button></div>
       </form>
     </Dialog>
   );
@@ -72,10 +73,10 @@ export function MailedWork({ onRead, ...where }: Where & { onRead?: () => void }
   const { busy, error, act } = useAct();
   const [open, setOpen] = React.useState<string | null>(null);
   if (!data?.length) return null;
-  return <><Rows label="Work you sent by email">{data.map((one) => <React.Fragment key={one.id}>
-    <Row title="Start this work?" sub="Read it first if you're not sure you sent it">
-      <Button size="small" onClick={() => setOpen(open === one.id ? null : one.id)}>{open === one.id ? "Close" : "Read"}</Button>
-      <Button size="small" tone="line" busy={busy === one.id} onClick={() => void act(one.id, async () => { await call("approve-command", { id: one.id }, true); await reload(); onRead?.(); }, "Started")}>Start</Button>
+  return <><Rows label={st("bots.workMail")}>{data.map((one) => <React.Fragment key={one.id}>
+    <Row title={st("bots.startWorkQ")} sub={st("bots.startWork.b")}>
+      <Button size="small" onClick={() => setOpen(open === one.id ? null : one.id)}>{open === one.id ? st("bots.close") : st("bots.read")}</Button>
+      <Button size="small" tone="line" busy={busy === one.id} onClick={() => void act(one.id, async () => { await call("approve-command", { id: one.id }, true); await reload(); onRead?.(); }, st("bots.started"))}>{st("bots.start")}</Button>
     </Row>
     {open === one.id && <Command where={where} id={one.message_id} />}
   </React.Fragment>)}</Rows><Problem>{error}</Problem></>;

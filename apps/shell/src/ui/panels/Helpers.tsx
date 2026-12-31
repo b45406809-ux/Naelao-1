@@ -12,13 +12,14 @@ import { HelperTeam } from "./bots/HelperTeam";
 import { canStop, resultText, shortTime, workState } from "./bots/logic";
 import { useAct, type Scope } from "./bots/parts";
 import type { PanelProps } from "./registry";
+import { t } from "@/lib/i18n/screens/panels-a";
 
 export default function Helpers({ spaceId, session, bot, thread, small }: PanelProps) {
   const [tab, setTab] = React.useState<"now" | "team">("now");
   const only = bot && bot.role !== "space" ? bot.allowed_agent_ids : null;
   return (
     <div className="n-stack">
-      <PanelHead title="Helpers">{!small && <Segment label="Show" value={tab} options={[{ value: "now", label: "At work" }, { value: "team", label: "Yours" }]} onChange={setTab} />}</PanelHead>
+      <PanelHead title={t("panelsA.helpers.title")}>{!small && <Segment label={t("panelsA.show")} value={tab} options={[{ value: "now", label: t("panelsA.helpers.atWork") }, { value: "team", label: t("panelsA.helpers.yours") }]} onChange={setTab} />}</PanelHead>
       {tab === "team" && !small ? <HelperTeam spaceId={spaceId} session={session} only={only} botId={bot && bot.role !== "space" ? bot.id : undefined} />
         : <AtWork spaceId={spaceId} session={session} projectId={bot?.id} thread={thread} small={small} onTeam={() => setTab("team")} />}
     </div>
@@ -45,13 +46,13 @@ function AtWork({ spaceId, session, projectId, thread, small, onTeam }: Scope & 
   React.useEffect(() => { if (!engine.isLoading) void reload(); }, [engine.isLoading, reload]);
   if (error && !data) return <Failed onRetry={() => void reload()}>{error}</Failed>;
   if (!data) return <Loading />;
-  if (data.helpers.length + data.goals.length + data.talks.length === 0) return <Empty title="Nobody is helping right now"><span>When a job is big, helpers share the work. You see here what each one does.</span>{!small && <Button tone="line" onClick={onTeam}>See your helpers</Button>}</Empty>;
+  if (data.helpers.length + data.goals.length + data.talks.length === 0) return <Empty title={t("panelsA.helpers.noneTitle")}><span>{t("panelsA.helpers.none")}</span>{!small && <Button tone="line" onClick={onTeam}>{t("panelsA.helpers.see")}</Button>}</Empty>;
   const picked = data.helpers.find((one) => one.id === open);
   return (
     <div>
       <Rows>{data.helpers.slice(0, small ? 5 : undefined).map((one) => { const state = workState(one.status); return <Row key={one.id} lead={<Ring state={state.ring} />} title={one.goal} sub={one.error || one.progress_note || state.label} onOpen={() => setOpen(one.id)}><span className="n-small n-grey">{state.label}</span></Row>; })}</Rows>
-      {!small && data.talks.length > 0 && <Rows label="Asked for advice">{data.talks.map((one) => <Row key={one.id} title={one.title ?? "A question to a helper"} sub={shortTime(one.updated_at)} onOpen={() => setTalk(one)} />)}</Rows>}
-      {!small && data.goals.map((goal) => <More key={goal.id} title={`How the work was split (${goal.tasks.length})`}><Goal goal={goal} /></More>)}
+      {!small && data.talks.length > 0 && <Rows label={t("panelsA.helpers.advice")}>{data.talks.map((one) => <Row key={one.id} title={one.title ?? t("panelsA.helpers.question")} sub={shortTime(one.updated_at)} onOpen={() => setTalk(one)} />)}</Rows>}
+      {!small && data.goals.map((goal) => <More key={goal.id} title={t("panelsA.helpers.split", { count: goal.tasks.length })}><Goal goal={goal} /></More>)}
       {picked && <HelperDialog spaceId={spaceId} session={session} helper={picked} scope={{ sessionId, ...(agentId ? { agentId } : {}) }} used={data.usage.find((one) => one.worker_id === picked.id)?.cost_credits} onClose={() => setOpen(null)} reload={reload} />}
       {talk && <TalkDialog spaceId={spaceId} session={session} thread={talk} onClose={() => setTalk(null)} />}
     </div>
@@ -59,12 +60,12 @@ function AtWork({ spaceId, session, projectId, thread, small, onTeam }: Scope & 
 }
 
 function Goal({ goal }: { goal: GoalActivity }) {
-  const title = (id: string) => goal.tasks.find((task) => task.id === id)?.title ?? "another step";
+  const title = (id: string) => goal.tasks.find((task) => task.id === id)?.title ?? t("panelsA.helpers.another");
   return (
     <>
-      <Rows>{goal.tasks.map((task) => { const state = workState(task.status); return <Row key={task.id} lead={<Ring state={state.ring} />} title={task.title} sub={[state.label, task.dependencies.length ? `after ${task.dependencies.map(title).join(", ")}` : "", goal.fixers[task.id] ? "being fixed" : ""].filter(Boolean).join(" · ")} />; })}</Rows>
-      {goal.escalations.length > 0 && <Rows label="Got stuck">{goal.escalations.map((item) => <Row key={item.taskId} title={title(item.taskId)} sub={item.reason} />)}</Rows>}
-      {goal.messages.length > 0 && <Rows label="What they told each other">{goal.messages.slice(-50).map((message) => <Row key={`${message.sender}:${message.id}`} title={message.text} />)}</Rows>}
+      <Rows>{goal.tasks.map((task) => { const state = workState(task.status); return <Row key={task.id} lead={<Ring state={state.ring} />} title={task.title} sub={[state.label, task.dependencies.length ? t("panelsA.helpers.after", { list: task.dependencies.map(title).join(", ") }) : "", goal.fixers[task.id] ? t("panelsA.helpers.fixing") : ""].filter(Boolean).join(" · ")} />; })}</Rows>
+      {goal.escalations.length > 0 && <Rows label={t("panelsA.helpers.stuck")}>{goal.escalations.map((item) => <Row key={item.taskId} title={title(item.taskId)} sub={item.reason} />)}</Rows>}
+      {goal.messages.length > 0 && <Rows label={t("panelsA.helpers.told")}>{goal.messages.slice(-50).map((message) => <Row key={`${message.sender}:${message.id}`} title={message.text} />)}</Rows>}
     </>
   );
 }
@@ -75,15 +76,15 @@ function HelperDialog({ spaceId, session, helper, scope, used, onClose, reload }
   const state = workState(helper.status), result = resultText(helper.result);
   return (
     <Dialog wide title={helper.goal} onClose={onClose}>
-      <span className="n-status"><Ring state={state.ring} />{state.label}{used ? ` · ${used.toLocaleString(dateLocale())} credits` : ""}</span>
+      <span className="n-status"><Ring state={state.ring} />{used ? t("panelsA.helpers.used", { state: state.label, credits: used.toLocaleString(dateLocale()) }) : state.label}</span>
       {helper.progress_note && <p className="n-lead">{helper.progress_note}</p>}
       {helper.error && <Note tone="bad">{helper.error}</Note>}
       {result && <Markdown text={result} />}
-      {helper.status === "running" && <form className="n-line" style={{ flexWrap: "nowrap" }} onSubmit={(event) => { event.preventDefault(); if (text.trim()) void act("tell", async () => { await steerSubAgent(spaceId, session, helper.id, text.trim(), scope); setText(""); }, "Told them"); }}>
-        <Input value={text} maxLength={2000} placeholder="Tell them something" aria-label="Tell them something" onChange={(event) => setText(event.target.value)} /><Button type="submit" tone="line" busy={busy === "tell"} disabled={!text.trim()}>Send</Button>
+      {helper.status === "running" && <form className="n-line" style={{ flexWrap: "nowrap" }} onSubmit={(event) => { event.preventDefault(); if (text.trim()) void act("tell", async () => { await steerSubAgent(spaceId, session, helper.id, text.trim(), scope); setText(""); }, t("panelsA.helpers.toldThem")); }}>
+        <Input value={text} maxLength={2000} placeholder={t("panelsA.helpers.tell")} aria-label={t("panelsA.helpers.tell")} onChange={(event) => setText(event.target.value)} /><Button type="submit" tone="line" busy={busy === "tell"} disabled={!text.trim()}>{t("panelsA.send")}</Button>
       </form>}
       {error && <Note tone="bad">{error}</Note>}
-      <div className="n-dialog-end">{canStop(helper.status) && <Button size="big" tone="line" busy={busy === "stop"} onClick={() => void act("stop", async () => { await stopSubAgent(spaceId, session, helper.id, scope); await reload(); onClose(); }, "Stopped")}>Stop</Button>}<Button size="big" tone="dark" onClick={onClose}>Close</Button></div>
+      <div className="n-dialog-end">{canStop(helper.status) && <Button size="big" tone="line" busy={busy === "stop"} onClick={() => void act("stop", async () => { await stopSubAgent(spaceId, session, helper.id, scope); await reload(); onClose(); }, t("panelsA.helpers.stopped"))}>{t("panelsA.helpers.stop")}</Button>}<Button size="big" tone="dark" onClick={onClose}>{t("panelsA.close")}</Button></div>
     </Dialog>
   );
 }
@@ -91,9 +92,9 @@ function HelperDialog({ spaceId, session, helper, scope, used, onClose, reload }
 function TalkDialog({ spaceId, session, thread, onClose }: Scope & { thread: ThreadSummary; onClose: () => void }) {
   const { data, error, reload } = useLoad(async () => thread.session_id ? await getMessages(spaceId, thread.session_id, session) : [], [spaceId, thread.session_id]);
   return (
-    <Dialog wide title={thread.title ?? "A question to a helper"} onClose={onClose}>
-      {error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading /> : data.length === 0 ? <p className="n-lead">Nothing was said yet.</p>
-        : data.map((message) => <div key={message.id}><strong className="n-small">{message.role === "user" ? "Asked" : "Answered"}</strong><Markdown text={message.content} /></div>)}
+    <Dialog wide title={thread.title ?? t("panelsA.helpers.question")} onClose={onClose}>
+      {error ? <Failed onRetry={() => void reload()}>{error}</Failed> : !data ? <Loading /> : data.length === 0 ? <p className="n-lead">{t("panelsA.helpers.nothingSaid")}</p>
+        : data.map((message) => <div key={message.id}><strong className="n-small">{message.role === "user" ? t("panelsA.helpers.asked") : t("panelsA.helpers.answered")}</strong><Markdown text={message.content} /></div>)}
     </Dialog>
   );
 }

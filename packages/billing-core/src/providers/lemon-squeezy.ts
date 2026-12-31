@@ -157,7 +157,8 @@ export class LemonSqueezyProvider implements BillingProvider {
             eventName === "subscription_payment_refunded" ? event.data?.id ?? "" : "")) || null
         : event.data?.id ?? null,
       ...(providerInvoiceId ? { providerInvoiceId } : {}),
-      variantOrPriceId: String(attrs["variant_id"] ?? attrs["first_order_item"] ?? ""),
+      // Orders carry the variant inside first_order_item.
+      variantOrPriceId: String(attrs["variant_id"] ?? (attrs["first_order_item"] as { variant_id?: unknown } | undefined)?.variant_id ?? ""),
       amountCents,
       ...(Number.isSafeInteger(refundAmountCents) && refundAmountCents > 0 ? { refundAmountCents } : {}),
       ...(refundAmountRaw !== undefined && (!Number.isSafeInteger(refundAmountCents) || refundAmountCents <= 0) ? { refundAmountInvalid: true } : {}),

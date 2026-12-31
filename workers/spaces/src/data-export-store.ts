@@ -3,7 +3,8 @@
 // This file decides what that person may take out, and every read goes through that decision:
 //   - never another member's private chat, private fact, private note or own bot's memory and files;
 //   - `user`: their own chats, their own messages in shared chats, what bots they own know;
-//   - `space`: the same plus the whole of shared chats and shared memory of projects they belong to.
+//   - `space`: the same plus the whole of shared chats, shared memory and shared app data of projects they belong to.
+import { digestExtensionManifest, validateExtensionManifest, type ExtensionManifest } from "@naelao/agent-sdk";
 import { queryAll } from "@naelao/db";
 import { verifyInternalRequest } from "@naelao/http";
 
@@ -32,6 +33,11 @@ function projects(sql: Sql, who: Who) {
     .map((row) => ({ id: row.id, name: row.name, owned: Boolean(row.owned) }));
 }
 
+/** Shared chats this person is or was in, also when none of their messages are left. Params: userId, userId. */
+const EVER_SHARED = `SELECT t.session_id FROM threads t WHERE t.session_id IN (${SHARED}) AND (
+  EXISTS (SELECT 1 FROM shared_project_memberships m WHERE m.project_id = t.project_id AND m.principal_type = 'human' AND m.principal_id = ?)
+  OR EXISTS (SELECT 1 FROM bot_group_memberships g WHERE g.group_thread_id = t.id AND g.bot_owner_user_id = ?))`;
+
 /** Every chat in the export. `whole` = all its messages; otherwise only the ones this person wrote. */
 function sessions(sql: Sql, who: Who) {
   const { userId, spaceId, tenantId } = who;
@@ -42,7 +48,11 @@ function sessions(sql: Sql, who: Who) {
        AND id IN (SELECT session_id FROM messages WHERE author_id = ?)`, tenantId, spaceId, userId);
   const joined = who.scope === "space" ? queryAll<{ id: string }>(sql,
     `SELECT id FROM sessions WHERE tenant_id = ? AND space_id = ? AND id IN (${MINE_SHARED})`, tenantId, spaceId, userId, userId) : [];
+  // Listed so that what agent sessions remember about the person there is exported and erased too.
+  const past = queryAll<{ id: string }>(sql,
+    `SELECT id FROM sessions WHERE tenant_id = ? AND space_id = ? AND id IN (${EVER_SHARED})`, tenantId, spaceId, userId, userId);
   const found = new Map<string, boolean>();
+  for (const row of past) found.set(row.id, false);
   for (const row of own) found.set(row.id, true);
   for (const row of wrote) found.set(row.id, false);
   for (const row of joined) found.set(row.id, true);
@@ -82,6 +92,35 @@ function rows(sql: Sql, who: Who, section: string, offset: number): unknown[] | 
   }
 }
 
+/** The micro apps a Space shares (not anyone's private ones): what each one's object needs to hand out its data. */
+async function sharedApps(sql: Sql, who: Who) {
+  if (who.scope !== "space") return [];
+  const allowed = new Set(projects(sql, who).map((project) => project.id));
+  const installations = queryAll<{ instance_id: string; extension_id: string; project_id: string | null; instance_key: string; scope: string;
+    manifest_json: string; release_version: string; pinned_artifact_sha256: string }>(sql,
+    `SELECT instance_id, extension_id, project_id, instance_key, scope, manifest_json, release_version, pinned_artifact_sha256
+       FROM extension_installation_manifests WHERE tenant_id = ? AND space_id = ? AND status IN ('active', 'disabled')
+        AND scope IN ('SPACE_SHARED', 'PROJECT_BOUND', 'PROJECT_SHARED') AND release_version IS NOT NULL AND pinned_artifact_sha256 IS NOT NULL
+       ORDER BY instance_id`, who.tenantId, who.spaceId);
+  const apps = [];
+  for (const installation of installations) {
+    const shared = installation.scope === "SPACE_SHARED";
+    if (shared ? installation.project_id : !allowed.has(installation.project_id ?? "")) continue;
+    let manifest: ExtensionManifest;
+    try { manifest = validateExtensionManifest(JSON.parse(installation.manifest_json)); } catch { continue; }
+    const gadgetScope = shared ? "SPACE_SHARED" as const : "PROJECT_BOUND" as const;
+    const prefix = installation.instance_key && installation.instance_key !== "default" ? `${installation.instance_key}_` : "";
+    const manifestSha256 = await digestExtensionManifest(manifest);
+    for (const primitive of manifest.bundle?.primitives ?? []) {
+      if (primitive.kind !== "canvas" && !(primitive.kind === "gadget" && primitive.scope === gadgetScope)) continue;
+      apps.push({ tenantId: who.tenantId, spaceId: who.spaceId, projectId: shared ? null : installation.project_id,
+        installationId: installation.instance_id, extensionId: installation.extension_id, releaseVersion: installation.release_version,
+        artifactSha256: installation.pinned_artifact_sha256, manifestSha256, appId: `${prefix}${primitive.id}`, gadgetScope });
+    }
+  }
+  return apps;
+}
+
 /** Legacy runtime data that is this person's alone: files of bots nobody else is in, and their private chats. */
 function eraseRuntime(sql: Sql, who: Who) {
   const bots = queryAll<{ id: string }>(sql,
@@ -107,6 +146,7 @@ export async function handleDataExport(sql: Sql, request: Request, secret: strin
   // `agents`: named bots answer in their own session objects, whose memory export and erasure must visit too.
   if (action === "index") return Response.json({ projects: projects(sql, who), sessions: sessions(sql, who),
     agents: queryAll<{ id: string }>(sql, "SELECT id FROM agent_definitions WHERE space_id = ? ORDER BY id LIMIT 200", spaceId).map((row) => row.id) });
+  if (action === "shared-apps") return Response.json({ apps: await sharedApps(sql, who) });
   if (action === "erase-runtime") return Response.json(eraseRuntime(sql, who));
   if (action === "rows") {
     const data = rows(sql, who, String(body.section), Math.max(0, Number(body.offset) || 0));

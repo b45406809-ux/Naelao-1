@@ -2,6 +2,7 @@
 
 // Small pieces the work panels share: faces, soft lines, bars and columns.
 
+import { t as st } from "@/lib/i18n/screens/people";
 import { t, dateLocale } from "@/lib/i18n/translator";
 import * as React from "react";
 import { alwaysApproveAction, approveAction, getAssistantPolicy, rejectAction, updateAssistantPolicy, type Project, type ThreadSummary } from "@/lib/api";
@@ -13,7 +14,7 @@ import { plainError, useFeedback } from "../../kit";
 import { useShell } from "../../shell/ShellData";
 import type { Ask } from "./requests";
 
-export const nameOf = (bot: Project) => bot.role === "space" ? "Space bot" : bot.name;
+export const nameOf = (bot: Project) => bot.role === "space" ? st("people.work.spaceBot") : bot.name;
 export function Face({ bot, name, size = 28 }: { bot?: Project | undefined; name?: string | undefined; size?: number }) {
   if (bot?.role === "space") return <LogoTile size={size} />;
   return bot ? <LetterAvatar name={bot.name} color={botAccent(bot.id, bot.avatar_key).hex} size={size} /> : <LetterAvatar name={name ?? "Naelao"} size={size} />;
@@ -92,7 +93,7 @@ export function useAsker() {
     const here = item.space_id === spaceId;
     const thread = here ? threads.find((entry) => entry.session_id === item.session_id) : undefined;
     const bot = botById(thread?.project_id);
-    return { here, bot, name: bot ? nameOf(bot) : here ? "A bot" : `A bot in ${item.space_name}`, place: thread?.title ?? (here ? "" : item.space_name) };
+    return { here, bot, name: bot ? nameOf(bot) : here ? st("people.aBot") : st("people.work.aBotIn", { space: item.space_name }), place: thread?.title ?? (here ? "" : item.space_name) };
   }, [threads, botById, spaceId]);
 }
 

@@ -2,6 +2,7 @@
 
 // Small pieces the bot panels share.
 
+import { t } from "@/lib/i18n/screens/bots";
 import * as React from "react";
 import { rehearseBot, type Project, type RehearsalResult, type SessionCredentials } from "@/lib/api";
 import { rehearsalStepReason, rehearsalStepTitle } from "@/lib/rehearsal-format";
@@ -34,7 +35,8 @@ export function useAct() {
 }
 
 const SHAPES = ["fold", "letter", ...RIBBON_ARTS] as const;
-const COLOR_LABEL: Record<string, string> = { sky: "light blue" };
+const COLOR_LABEL: Record<string, string> = Object.defineProperties({}, Object.fromEntries((["orange", "blue", "teal", "green", "purple", "yellow", "pink", "sky"] as const).map((key) => [key, { get: () => t(`bots.c.${key}`) }])));
+const SHAPE_LABEL: Record<string, string> = Object.defineProperties({}, Object.fromEntries((["fold", "letter", "wings", "cheer", "knot", "ring", "wave", "cat", "horns", "hood", "heart", "moustache", "cheeky", "sprout"] as const).map((key) => [key, { get: () => t(`bots.s.${key}`) }])));
 
 /** A bot's picture: a shape in a colour, kept as `ribbon:<shape>:<colour>`. */
 export function AvatarPicker({ id, name, value, onPick, disabled }: { id: string; name: string; value: string | null | undefined; onPick: (key: string) => void; disabled?: boolean | undefined }) {
@@ -44,15 +46,15 @@ export function AvatarPicker({ id, name, value, onPick, disabled }: { id: string
   const pick = { background: "none", border: 0, padding: 2, borderRadius: 13, display: "inline-flex", cursor: "pointer" } as const;
   return (
     <div className="n-stack" style={{ gap: 10 }}>
-      <div className="n-line" role="radiogroup" aria-label="Picture" onKeyDown={radioKeys} style={{ gap: 6 }}>
+      <div className="n-line" role="radiogroup" aria-label={t("bots.picture")} onKeyDown={radioKeys} style={{ gap: 6 }}>
         {SHAPES.map((shape) => (
-          <button key={shape} type="button" role="radio" aria-checked={look.art === shape} tabIndex={look.art === shape ? 0 : -1} aria-label={shape} title={shape} disabled={disabled} onClick={() => onPick(`ribbon:${shape}:${color}`)}
+          <button key={shape} type="button" role="radio" aria-checked={look.art === shape} tabIndex={look.art === shape ? 0 : -1} aria-label={SHAPE_LABEL[shape] ?? shape} title={SHAPE_LABEL[shape] ?? shape} disabled={disabled} onClick={() => onPick(`ribbon:${shape}:${color}`)}
             style={{ ...pick, boxShadow: look.art === shape ? "0 0 0 2px var(--ink)" : "none" }}>
-            <BotTile id={id} name={name || "New"} avatarKey={`ribbon:${shape}:${color}`} size={36} />
+            <BotTile id={id} name={name || t("bots.new")} avatarKey={`ribbon:${shape}:${color}`} size={36} />
           </button>
         ))}
       </div>
-      <div className="n-line" role="radiogroup" aria-label="Colour" onKeyDown={radioKeys} style={{ gap: 8 }}>
+      <div className="n-line" role="radiogroup" aria-label={t("bots.colour")} onKeyDown={radioKeys} style={{ gap: 8 }}>
         {Object.entries(TILE_INK).map(([key, ink]) => (
           <button key={key} type="button" role="radio" aria-checked={color === key} tabIndex={color === key ? 0 : -1} aria-label={COLOR_LABEL[key] ?? key} title={COLOR_LABEL[key] ?? key} disabled={disabled} onClick={() => onPick(`ribbon:${look.art}:${key}`)}
             style={{ ...pick, padding: 3, borderRadius: 99, boxShadow: color === key ? "0 0 0 2px var(--ink)" : "none" }}>
@@ -75,7 +77,7 @@ export function NumberRow({ title, sub, value, max = 1_000_000, unit, disabled, 
   };
   return (
     <Row title={title} sub={sub}>
-      <Input inputMode="numeric" value={draft} disabled={disabled} placeholder="No limit" aria-label={`${title}, ${unit}`} style={{ width: 104, textAlign: "end" }}
+      <Input inputMode="numeric" value={draft} disabled={disabled} placeholder={t("bots.noLimit")} aria-label={`${title}, ${unit}`} style={{ width: 104, textAlign: "end" }}
         onChange={(event) => setDraft(event.target.value.replace(/\D/g, ""))} onBlur={save} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
     </Row>
   );
@@ -88,16 +90,16 @@ export function Rehearse({ spaceId, session, name, projectId, agentId }: Scope &
   const { busy, error, act } = useAct();
   return (
     <form className="n-stack" onSubmit={(event) => { event.preventDefault(); if (prompt.trim()) void act("run", async () => setResult(await rehearseBot(spaceId, session, { prompt: prompt.trim(), bot_name: name, ...(projectId ? { project_id: projectId } : {}), ...(agentId ? { agent_id: agentId } : {}) }))); }}>
-      <Field label={`Something you would ask ${name}`} hint="It plans with its real settings, but nothing is sent or saved. The thinking uses credits like a normal run.">
+      <Field label={t("bots.ask.label", { name })} hint={t("bots.ask.hint")}>
         <Input value={prompt} maxLength={2000} onChange={(event) => setPrompt(event.target.value)} disabled={Boolean(busy)} />
       </Field>
-      <span><Button type="submit" tone="line" icon="play" busy={Boolean(busy)} disabled={!prompt.trim()}>{result ? "Try again" : "Try it"}</Button></span>
+      <span><Button type="submit" tone="line" icon="play" busy={Boolean(busy)} disabled={!prompt.trim()}>{result ? t("bots.again") : t("bots.tryIt")}</Button></span>
       {error && <Note tone="bad">{error}</Note>}
       {result && (
         <div className="n-stack" role="status">
-          {result.steps.length > 0 && <Rows label="What it would do">{result.steps.map((step, index) => <Row key={index} lead={<Ring state={step.mode === "asks_you" ? "waiting" : "done"} />} title={rehearsalStepTitle(step)} sub={step.mode === "asks_you" ? "Would ask you first" : rehearsalStepReason(step)} />)}</Rows>}
+          {result.steps.length > 0 && <Rows label={t("bots.would")}>{result.steps.map((step, index) => <Row key={index} lead={<Ring state={step.mode === "asks_you" ? "waiting" : "done"} />} title={rehearsalStepTitle(step)} sub={step.mode === "asks_you" ? t("bots.wouldAsk") : rehearsalStepReason(step)} />)}</Rows>}
           <p className="n-lead">{result.summary}</p>
-          {result.error && <Note tone="warn">It stopped early: {result.error}</Note>}
+          {result.error && <Note tone="warn">{t("bots.stoppedEarly", { error: result.error })}</Note>}
         </div>
       )}
     </form>

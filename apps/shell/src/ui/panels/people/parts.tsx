@@ -2,6 +2,7 @@
 
 // Small pieces the people, project and settings panels share.
 
+import { t } from "@/lib/i18n/screens/people";
 import * as React from "react";
 import { listBotGroupCandidates, listSpaceMembers, type SessionCredentials } from "@/lib/api";
 import { userFacingErrorMessage } from "@/lib/user-facing-errors";
@@ -12,7 +13,7 @@ import { codeText } from "./words";
 
 export interface Scope { spaceId: string; session: SessionCredentials }
 
-export function errorText(cause: unknown, fallback = "That didn't go through. Try again."): string {
+export function errorText(cause: unknown, fallback = t("people.notThrough")): string {
   const known = codeText(cause);
   if (known) return known;
   const text = userFacingErrorMessage(cause, undefined, fallback).trim();
@@ -45,11 +46,11 @@ export function useNames({ spaceId, session }: Scope) {
   }, [spaceId]);
   const people = lists.data?.people ?? [], bots = lists.data?.bots ?? [];
   const person = (id: string) => {
-    if (id === session.endUserId) return me?.display_name?.trim() || "You";
+    if (id === session.endUserId) return me?.display_name?.trim() || t("people.you");
     const found = people.find((item) => item.end_user_id === id);
-    return found?.display_name?.trim() || found?.email || "A member";
+    return found?.display_name?.trim() || found?.email || t("people.aMember");
   };
-  const bot = (id: string) => bots.find((item) => item.id === id)?.name ?? botById(id)?.name ?? "A bot";
+  const bot = (id: string) => bots.find((item) => item.id === id)?.name ?? botById(id)?.name ?? t("people.aBot");
   const ownsBot = (id: string) => bots.some((item) => item.id === id && item.owned_by_viewer);
   return { people, bots, person, bot, ownsBot, ready: lists.data !== null };
 }

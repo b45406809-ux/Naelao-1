@@ -488,6 +488,7 @@
 /* search bar */
 .search-bar{display:flex;align-items:center;gap:8px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 12px;margin-bottom:16px}
 .search-bar svg{width:14px;height:14px;stroke:var(--text3);flex-shrink:0}
+.search-bar:focus-within{outline:2px solid var(--focus-ring);outline-offset:2px}
 .search-bar input{border:none;background:none;font-family:'DM Sans',sans-serif;font-size:13px;color:var(--text);outline:none;flex:1}
 .search-bar input::placeholder{color:var(--text3)}
 

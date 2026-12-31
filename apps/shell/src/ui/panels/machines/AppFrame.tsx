@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { t } from "@/lib/i18n/screens/machines";
 import { normalizeAppToolResult, parseCanvasMessage, type AppToolResult } from "@naelao/agent-sdk";
 import {
   callProjectExtensionBusinessAction, callProjectExtensionCanvasGadgetRead, callProjectExtensionSettings, callSpaceSharedExtensionApi, callSpaceSharedExtensionBusinessAction, callSpaceSharedExtensionOperation, type SessionCredentials,
@@ -45,7 +46,7 @@ export function AppFrame({ spaceId, botId, session, app, send, height = "min(68v
   }, [post]);
   const runAction = (appId: string, request: { actionId?: string; input?: unknown }) => app.oneBot
     ? callProjectExtensionBusinessAction(spaceId, botId, appId, session, request) : callSpaceSharedExtensionBusinessAction(spaceId, appId, session, request);
-  const name = (id: string) => botById(id)?.name ?? "this bot";
+  const name = (id: string) => botById(id)?.name ?? t("machines.thisBot");
 
   const onAction = async (ask: ActionAsk, allowed: string[]) => {
     if (open.current.has(ask.id)) return;
@@ -98,8 +99,8 @@ export function AppFrame({ spaceId, botId, session, app, send, height = "min(68v
         const run = () => reply(ask.id, callSpaceSharedExtensionOperation(spaceId, session, ask.capability, ask.input), "It did not work");
         if (!ask.confirm) return run();
         const asked = ask.confirm, no = () => post({ type: "naelao.extension.rpc.result", id: ask.id, ok: false, error: "Cancelled" });
-        setWish(asked.kind === "wake" ? { title: `${asked.on ? "Let" : "Stop"} ${name(asked.botId)} ${asked.on ? "start" : "starting"} by itself?`, text: "An app asks for this. It is about work other bots leave for it.", yes: asked.on ? "Let it" : "Stop it", run, no }
-          : { title: `Let ${name(asked.botId)} work with other bots by itself?`, text: `With ${asked.peers.map(name).join(", ") || "nobody"}, up to ${asked.dailyLimit} times a day. They only see its published summary.`, yes: "Let it", run, no });
+        setWish(asked.kind === "wake" ? { title: asked.on ? t("machines.wakeOnTitle", { name: name(asked.botId) }) : t("machines.wakeOffTitle", { name: name(asked.botId) }), text: t("machines.wakeText"), yes: asked.on ? t("machines.letIt") : t("machines.stopIt"), run, no }
+          : { title: t("machines.shareTitle", { name: name(asked.botId) }), text: t("machines.shareText", { peers: asked.peers.map(name).join(", ") || t("machines.nobody"), count: asked.dailyLimit, n: String(asked.dailyLimit) }), yes: t("machines.letIt"), run, no });
         return;
       }
       case "naelao.extension.rpc": {
@@ -158,20 +159,20 @@ export function AppFrame({ spaceId, botId, session, app, send, height = "min(68v
 
   return (
     <>
-      <iframe ref={frame} title="Web preview" src={appAddress(spaceId, botId, app)} sandbox="allow-forms allow-modals allow-popups allow-scripts" style={{ display: "block", width: "100%", height, border: "1px solid var(--line)", borderRadius: 22, background: "var(--card)" }} />
+      <iframe ref={frame} title={t("machines.webPreview")} src={appAddress(spaceId, botId, app)} sandbox="allow-forms allow-modals allow-popups allow-scripts" style={{ display: "block", width: "100%", height, border: "1px solid var(--line)", borderRadius: 22, background: "var(--card)" }} />
       {wish && (
         <Dialog title={wish.title} onClose={() => { wish.no(); setWish(null); }}>
           <p className="n-lead">{wish.text}</p>
-          <div className="n-dialog-end"><Button size="big" onClick={() => { wish.no(); setWish(null); }}>Not now</Button><Button size="big" tone="dark" onClick={() => { wish.run(); setWish(null); }}>{wish.yes}</Button></div>
+          <div className="n-dialog-end"><Button size="big" onClick={() => { wish.no(); setWish(null); }}>{t("machines.notNow")}</Button><Button size="big" tone="dark" onClick={() => { wish.run(); setWish(null); }}>{wish.yes}</Button></div>
         </Dialog>)}
       {review && (
-        <Dialog title={`${review.action.name}?`} onClose={() => { if (!busy) settle(false, unsure ? "business_action_outcome_uncertain" : "business_action_cancelled"); }}>
-          <p className="n-lead">{review.action.description} {review.action.effects === "read_only" ? "This only reads." : "This changes your business data."}</p>
+        <Dialog title={t("machines.question", { name: review.action.name })} onClose={() => { if (!busy) settle(false, unsure ? "business_action_outcome_uncertain" : "business_action_cancelled"); }}>
+          <p className="n-lead">{review.action.description} {review.action.effects === "read_only" ? t("machines.readsOnly") : t("machines.changesData")}</p>
           <pre className="n-pre">{JSON.stringify(review.input, null, 2)}</pre>
-          {unsure && <Note tone="warn">No answer came back, so it may already be done. Sending it again is safe: it is the same request and counts once.</Note>}
+          {unsure && <Note tone="warn">{t("machines.maybeDone")}</Note>}
           <div className="n-dialog-end">
-            <Button size="big" disabled={busy} onClick={() => settle(false, unsure ? "business_action_outcome_uncertain" : "business_action_cancelled")}>{unsure ? "Leave it" : "Not now"}</Button>
-            <Button size="big" tone="dark" busy={busy} onClick={() => void go()}>{unsure ? "Send it again" : "Go ahead"}</Button>
+            <Button size="big" disabled={busy} onClick={() => settle(false, unsure ? "business_action_outcome_uncertain" : "business_action_cancelled")}>{unsure ? t("machines.leaveIt") : t("machines.notNow")}</Button>
+            <Button size="big" tone="dark" busy={busy} onClick={() => void go()}>{unsure ? t("machines.sendAgain") : t("machines.goAhead")}</Button>
           </div>
         </Dialog>)}
     </>

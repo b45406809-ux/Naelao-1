@@ -4,6 +4,7 @@ import { mintInternalToken, signInternalRequest } from "@naelao/http";
 import { withTrace } from "@naelao/tracing";
 import { readWorkspaceCompat } from "./workspace-compat.js";
 import { createZipUpload } from "./zip-writer.js";
+import { gadgetActorId } from "./do/MicroAppDO.js";
 import { resolveEndUserSpaceRole } from "./space-auth.js";
 
 export interface DataExportEnv {
@@ -11,6 +12,7 @@ export interface DataExportEnv {
   PLATFORM_SECRET: string;
   EXPORTS_BUCKET: R2Bucket;
   SCRIPTS_R2?: R2Bucket;
+  MICRO_APP_DO?: DurableObjectNamespace;
   ARTIFACT_R2_BUCKET?: R2Bucket;
   AGENTS_WORKER?: Fetcher;
   BILLING_WORKER?: Fetcher;
@@ -108,6 +110,34 @@ async function microApps<E extends DataExportEnv>(env: E, deps: DataExportDeps<E
   }
 }
 
+interface SharedApp { spaceId: string; projectId: string | null; installationId: string; appId: string; gadgetScope: "SPACE_SHARED" | "PROJECT_BOUND" }
+
+/** A Space export: the data of the micro apps the Space shares, one file each. */
+export async function sharedMicroApps<E extends DataExportEnv>(env: E, deps: DataExportDeps<E>,
+  who: { tenantId: string; spaceId: string; userId: string; scope: "user" | "space" }, root: string,
+  json: (name: string, value: unknown) => Promise<unknown>, omitted: Array<{ item: string; reason: string }>) {
+  const { apps } = await callStore<E, { apps: SharedApp[] }>(env, deps, who, "shared-apps");
+  for (const scope of apps) {
+    const item = `${root}/shared-apps/${safe(scope.installationId)}-${safe(scope.appId)}.json`;
+    let found: { present?: boolean; snapshot?: unknown };
+    try {
+      if (!env.MICRO_APP_DO) throw new Error("micro_app_storage_unavailable");
+      const actor = gadgetActorId(env.MICRO_APP_DO, scope.gadgetScope === "SPACE_SHARED"
+        ? { scope: "SPACE_SHARED", spaceId: scope.spaceId, appId: scope.appId }
+        : { scope: "PROJECT_BOUND", spaceId: scope.spaceId, projectId: scope.projectId!, appId: scope.appId });
+      const response = await traced(env.MICRO_APP_DO.get(actor)).fetch(await signInternalRequest(new Request("http://micro-app/internal/archive/export", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-naelao-tenant-id": who.tenantId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, who.tenantId) },
+        body: JSON.stringify({ scope }),
+      }), env.PLATFORM_SECRET));
+      if (!response.ok) throw new Error(`micro_app_export_${response.status}`);
+      found = await response.json() as typeof found;
+    } catch { omitted.push({ item, reason: "unavailable" }); continue; }
+    // Outside the try: a file that does not fit the archive fails the export.
+    if (found.present) await json(item, found.snapshot);
+  }
+}
+
 /** A name that stays inside the archive when it is unpacked. */
 const safe = (path: string) => path.split(/[\\/]+/).filter((part) => part && part !== "." && part !== "..").join("/").replace(/[\u0000-\u001f]/g, "_");
 
@@ -177,6 +207,8 @@ async function collect<E extends DataExportEnv>(env: E, deps: DataExportDeps<E>,
       await sessionMemory(env, who, "export", own, new Set(own.projects.filter((project) => project.owned).map((project) => project.id)),
         (data, part) => json(`${root}/memory/sessions-${part}.json`, data));
     } catch { omitted.push({ item: `${root}/memory/sessions`, reason: "unavailable" }); }
+
+    if (job.scope === "space") await sharedMicroApps(env, deps, who, root, json, omitted);
 
     for (const project of index.projects) await workspaceFiles(env, who, project.id, `${root}/files/${safe(project.id)}`, addObject, omitted);
     if (job.scope === "space") await workspaceFiles(env, who, `space-assistant-${spaceId}`, `${root}/files/space-assistant`, addObject, omitted);

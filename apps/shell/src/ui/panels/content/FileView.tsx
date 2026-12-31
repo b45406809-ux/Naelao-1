@@ -12,6 +12,7 @@ import { Markdown } from "../../chat/Markdown";
 import { useSession } from "../../shell/SessionContext";
 import { usePartLocks } from "./locks";
 import { cellMessage, clauses, columnName, decisionMessage, extension, fileKind, fileName, fileSize, hasSuggestions, parseTable } from "./files";
+import { t as st } from "@/lib/i18n/screens/content";
 
 export interface FileEntry {
   key: string;
@@ -63,14 +64,14 @@ export function FileView({ file, spaceId, session, onBack, onRemoved }: { file: 
   return (
     <div className="n-stack">
       <div className="n-line" style={{ flexWrap: "nowrap" }}>
-        <IconButton icon="back" label="All files" onClick={onBack} />
+        <IconButton icon="back" label={st("content.file.all")} onClick={onBack} />
         <span className="n-row-text" style={{ flex: "1 1 0" }}><strong style={{ overflowWrap: "anywhere" }}>{name}</strong><span className="n-row-sub">{[file.owner, file.at && relativeTime(file.at), fileSize(file.size)].filter(Boolean).join(", ")}</span></span>
-        {url && <a className="n-btn line" href={url} download={name}>Download</a>}
-        <Menu label={`More for ${name}`} items={[
-          canShare && { label: "Share", icon: "external", onSelect: () => void share() },
-          { label: "Ask for a change", icon: "edit", onSelect: () => ask(`Change ${file.path}: `) },
-          file.remove && { label: "Delete", icon: "trash", bad: true, onSelect: () => confirm({
-            title: `Delete ${name}?`, text: "It cannot be brought back.", yes: "Delete", red: true,
+        {url && <a className="n-btn line" href={url} download={name}>{st("content.file.download")}</a>}
+        <Menu label={st("content.moreFor", { name })} items={[
+          canShare && { label: st("content.file.share"), icon: "external", onSelect: () => void share() },
+          { label: st("content.file.askChange"), icon: "edit", onSelect: () => ask(`Change ${file.path}: `) },
+          file.remove && { label: st("content.delete"), icon: "trash", bad: true, onSelect: () => confirm({
+            title: st("content.deleteNamed", { name }), text: st("content.file.noUndo"), yes: st("content.delete"), red: true,
             run: async () => { await file.remove!(); say(t("t.fileGone")); onRemoved(); },
           }) },
         ]} />
@@ -88,7 +89,7 @@ const PAPER: React.CSSProperties = { maxWidth: 680, margin: "0 auto", padding: "
 interface Owner { spaceId: string; session: SessionCredentials; botId: string | undefined }
 function Preview({ file, url, onAsk, owner }: { file: WorkspaceFileContent; url: string | null; onAsk: (text: string) => void; owner: Owner }) {
   const name = fileName(file.path), end = extension(file.path), kind = fileKind(file.path), text = file.content ?? "";
-  if (file.too_large) return <Note tone="warn">This file is too large to open here. Ask the bot for a shorter version.</Note>;
+  if (file.too_large) return <Note tone="warn">{st("content.file.tooLarge")}</Note>;
   if (kind === "image" && url) {
     const src = file.encoding === "base64" ? `data:${file.content_type ?? IMAGE_TYPES[end] ?? "image/png"};base64,${text}` : `data:${IMAGE_TYPES[end]};charset=utf-8,${encodeURIComponent(text)}`;
     // eslint-disable-next-line @next/next/no-img-element -- the picture is already in memory.
@@ -96,9 +97,9 @@ function Preview({ file, url, onAsk, owner }: { file: WorkspaceFileContent; url:
   }
   if (file.encoding === "base64") {
     return end === "pdf" && url ? <iframe title={name} src={url} style={{ width: "100%", height: "70vh", border: "1px solid var(--line)", borderRadius: 14 }} />
-      : <Empty title="No preview for this kind of file">Download it to open it on your computer.</Empty>;
+      : <Empty title={st("content.file.noPreview")}>{st("content.file.downloadToOpen")}</Empty>;
   }
-  if (!text.trim()) return <Empty title="This file is empty" />;
+  if (!text.trim()) return <Empty title={st("content.file.empty")} />;
   if (kind === "page") return <HtmlPreviewFrame html={text} title={name} height="70vh" />;
   if (hasSuggestions(file.path, text)) return <Suggestions key={text} path={file.path} text={text} onAsk={onAsk} owner={owner} />;
   if (end === "csv" || end === "tsv") return <Sheet key={text} path={file.path} rows={parseTable(text, end === "tsv" ? "\t" : ",")} onAsk={onAsk} />;
@@ -112,10 +113,10 @@ function Suggestions({ path, text, onAsk, owner }: { path: string; text: string;
   const changed = parts.filter((part) => part.changed), decided = Object.keys(choices).length;
   return (
     <div className="n-stack">
-      <div className="n-line"><span className="n-grey n-small">{changed.length} suggested {changed.length === 1 ? "change" : "changes"}</span>
+      <div className="n-line"><span className="n-grey n-small">{st("content.file.suggested", { count: changed.length })}</span>
         <span className="n-push n-line">
-          {decided < changed.length && <Button size="small" onClick={() => { setChoices(Object.fromEntries(changed.map((part) => [part.index, "accept" as const]))); changed.forEach((part) => locks.hold(part.index)); }}>Accept all</Button>}
-          <Button size="small" tone="dark" disabled={!decided} onClick={() => { void locks.release(); onAsk(decisionMessage(path, choices)); }}>Ask the bot to save</Button>
+          {decided < changed.length && <Button size="small" onClick={() => { setChoices(Object.fromEntries(changed.map((part) => [part.index, "accept" as const]))); changed.forEach((part) => locks.hold(part.index)); }}>{st("content.file.acceptAll")}</Button>}
+          <Button size="small" tone="dark" disabled={!decided} onClick={() => { void locks.release(); onAsk(decisionMessage(path, choices)); }}>{st("content.file.askSave")}</Button>
         </span>
       </div>
       {parts.map((part) => {
@@ -123,10 +124,10 @@ function Suggestions({ path, text, onAsk, owner }: { path: string; text: string;
           : piece.kind === "new" ? <ins key={index} style={{ textDecoration: "none", background: "rgba(var(--c-green),.16)", borderRadius: 4, padding: "0 3px" }}>{piece.text}</ins> : piece.text);
         const choice = choices[part.index];
         return part.changed ? (
-          <section key={part.index} className="n-box n-stack" aria-label={`Part ${part.index + 1}`}>
+          <section key={part.index} className="n-box n-stack" aria-label={st("content.file.part", { number: part.index + 1 })}>
             <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.6 }}>{body}</p>
             <div className="n-line">{(["accept", "keep"] as const).map((value) => (
-              <button key={value} type="button" className="n-chip" aria-pressed={choice === value} onClick={() => { locks.hold(part.index); setChoices((now) => ({ ...now, [part.index]: value })); }}>{value === "accept" ? "Accept" : "Keep the old"}</button>
+              <button key={value} type="button" className="n-chip" aria-pressed={choice === value} onClick={() => { locks.hold(part.index); setChoices((now) => ({ ...now, [part.index]: value })); }}>{value === "accept" ? st("content.file.accept") : st("content.file.keepOld")}</button>
             ))}{locks.taken[part.index] && <span className="n-small n-grey" role="status">{locks.taken[part.index]}</span>}</div>
           </section>
         ) : <p key={part.index} style={{ whiteSpace: "pre-wrap", lineHeight: 1.6 }}>{body}</p>;
@@ -149,12 +150,12 @@ function Sheet({ path, rows, onAsk }: { path: string; rows: string[][]; onAsk: (
     <div className="n-stack">
       <div className="n-line" style={{ flexWrap: "nowrap" }}>
         <span className="n-pill" style={{ minWidth: 44, justifyContent: "center" }}>{address}</span>
-        <Input aria-label={`Value of ${address}`} value={edits[address] ?? saved} onChange={(event) => set(event.target.value)} />
-        {count > 0 && <Button tone="dark" onClick={() => onAsk(cellMessage(path, edits))}>Ask to save {count}</Button>}
+        <Input aria-label={st("content.file.valueOf", { cell: address })} value={edits[address] ?? saved} onChange={(event) => set(event.target.value)} />
+        {count > 0 && <Button tone="dark" onClick={() => onAsk(cellMessage(path, edits))}>{st("content.file.askSaveCount", { count })}</Button>}
       </div>
       <div style={{ overflow: "auto", maxHeight: "60vh", border: "1px solid var(--line)", borderRadius: 14 }}>
         <table style={{ borderCollapse: "collapse", fontSize: 13, minWidth: "100%" }}>
-          <thead><tr><th style={HEAD_CELL}><span className="n-sr">Row</span></th>{Array.from({ length: columns }, (_, x) => <th key={x} scope="col" style={HEAD_CELL}>{columnName(x)}</th>)}</tr></thead>
+          <thead><tr><th style={HEAD_CELL}><span className="n-sr">{st("content.file.row")}</span></th>{Array.from({ length: columns }, (_, x) => <th key={x} scope="col" style={HEAD_CELL}>{columnName(x)}</th>)}</tr></thead>
           <tbody>{rows.map((row, y) => (
             <tr key={y}>
               <th scope="row" style={{ ...HEAD_CELL, position: "static" }}>{y + 1}</th>
@@ -162,7 +163,7 @@ function Sheet({ path, rows, onAsk }: { path: string; rows: string[][]; onAsk: (
                 const on = cell[0] === y && cell[1] === x, key = at(y, x);
                 return (
                   <td key={x} style={{ padding: 0, border: "1px solid var(--line)", background: key in edits ? "rgba(var(--c-green),.12)" : undefined, boxShadow: on ? "inset 0 0 0 2px var(--b-blue)" : undefined }}>
-                    <button type="button" aria-label={`${key}: ${edits[key] ?? row[x] ?? "empty"}`} onClick={() => setCell([y, x])} style={{ display: "block", width: "100%", minWidth: 72, minHeight: 32, maxWidth: 320, padding: "6px 10px", border: 0, background: "none", color: "inherit", textAlign: "start", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: y === 0 ? 600 : 400 }}>{edits[key] ?? row[x] ?? ""}</button>
+                    <button type="button" aria-label={`${key}: ${edits[key] ?? row[x] ?? st("content.file.emptyCell")}`} onClick={() => setCell([y, x])} style={{ display: "block", width: "100%", minWidth: 72, minHeight: 32, maxWidth: 320, padding: "6px 10px", border: 0, background: "none", color: "inherit", textAlign: "start", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: y === 0 ? 600 : 400 }}>{edits[key] ?? row[x] ?? ""}</button>
                   </td>
                 );
               })}
@@ -170,7 +171,7 @@ function Sheet({ path, rows, onAsk }: { path: string; rows: string[][]; onAsk: (
           ))}</tbody>
         </table>
       </div>
-      {rows.length > 500 && <p className="n-grey n-small">Showing the first 500 rows. Download the file to see all of it.</p>}
+      {rows.length > 500 && <p className="n-grey n-small">{st("content.file.firstRows")}</p>}
     </div>
   );
 }
@@ -178,21 +179,21 @@ function Sheet({ path, rows, onAsk }: { path: string; rows: string[][]; onAsk: (
 function Versions({ file, botId, spaceId, session, onRestored }: { file: FileEntry; botId: string; spaceId: string; session: SessionCredentials; onRestored: () => void }) {
   const { say, confirm } = useFeedback();
   const { data, error, reload } = useLoad(() => listWorkspaceFileHistory(spaceId, botId, file.path, session, { limit: 50 }), [spaceId, botId, file.path]);
-  if (error) return <Failed onRetry={() => void reload()}>Earlier versions did not load.</Failed>;
+  if (error) return <Failed onRetry={() => void reload()}>{st("content.file.versionsFailed")}</Failed>;
   if (!data) return null;
   const rows = timelineRows(data);
   if (rows.length === 0) return null;
   return (
-    <Rows label="Versions">
+    <Rows label={st("content.file.versions")}>
       {rows.map((row, index) => (
-        <Row key={row.revision} title={index === 0 ? "Current" : new Date(row.updatedAt).toLocaleString(dateLocale(), { dateStyle: "medium", timeStyle: "short" })} sub={index === 0 ? [relativeTime(row.updatedAt), row.sizeLabel].filter(Boolean).join(", ") : row.sizeLabel}>
+        <Row key={row.revision} title={index === 0 ? st("content.file.current") : new Date(row.updatedAt).toLocaleString(dateLocale(), { dateStyle: "medium", timeStyle: "short" })} sub={index === 0 ? [relativeTime(row.updatedAt), row.sizeLabel].filter(Boolean).join(", ") : row.sizeLabel}>
           {restorable(data, row.revision) && <Button size="small" tone="line" onClick={() => confirm({
-            title: "Bring this version back?", text: `${fileName(file.path)} goes back to how it was on ${new Date(row.updatedAt).toLocaleString(dateLocale())}. What is there now stays in the versions.`, yes: "Bring it back",
+            title: st("content.file.bringBackTitle"), text: st("content.file.bringBackText", { name: fileName(file.path), date: new Date(row.updatedAt).toLocaleString(dateLocale()) }), yes: st("content.file.bringBack"),
             run: async () => { await restoreWorkspaceFile(spaceId, botId, session, { path: file.path, revision: row.revision, expectedHash: currentHash(data) }); say(t("t.versionRestored")); void reload(); onRestored(); },
-          })}>Restore</Button>}
+          })}>{st("content.file.restore")}</Button>}
         </Row>
       ))}
-      {historyIsPartial(data) && <p className="n-grey n-small" style={{ padding: "10px 0" }}>Older versions exist but are not listed.</p>}
+      {historyIsPartial(data) && <p className="n-grey n-small" style={{ padding: "10px 0" }}>{st("content.file.olderHidden")}</p>}
     </Rows>
   );
 }

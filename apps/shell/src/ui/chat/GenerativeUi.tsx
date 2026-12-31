@@ -2,6 +2,7 @@
 // Draws a bot's ui.render output (a naelao-ui block in a message) with Naelao's own components. Props were
 // validated against the whitelist in @naelao/agent-sdk before reaching here; nothing is rendered as HTML.
 import * as React from "react";
+import { t } from "@/lib/i18n/screens/chat";
 import { readAssistantFile, readWorkspaceFile, type SessionCredentials, listProjects } from "@/lib/api";
 import type { AudioProps, ImageProps, ChartProps, DiffProps, FileProps, FormProps, MetricsProps, ProgressProps, TableProps, UiRender } from "@naelao/agent-sdk";
 
@@ -16,7 +17,7 @@ function Title({ text }: { text?: string | undefined }) {
 }
 
 function cellText(value: unknown): string {
-  return value === null || value === undefined ? "" : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
+  return value === null || value === undefined ? "" : typeof value === "boolean" ? (value ? t("chat.ui.yes") : t("chat.ui.no")) : String(value);
 }
 
 export function UiTable({ props }: { props: TableProps }) {
@@ -39,7 +40,7 @@ export function UiTable({ props }: { props: TableProps }) {
       </th>)}</tr></thead>
       <tbody>{rows.map((row, r) => <tr key={r}>{row.map((cell, c) => <td key={c} style={typeof cell === "number" ? { textAlign: "end" } : undefined}>{cellText(cell)}</td>)}</tr>)}</tbody>
     </table>
-    {!props.rows.length && <p style={{ opacity: 0.7 }}>No rows.</p>}
+    {!props.rows.length && <p style={{ opacity: 0.7 }}>{t("chat.ui.noRows")}</p>}
   </div>;
 }
 
@@ -49,7 +50,7 @@ export function UiChart({ props }: { props: ChartProps }) {
   const max = Math.max(0, ...values), min = Math.min(0, ...values);
   const span = max - min || 1;
   const y = (v: number) => H - pad - ((v - min) / span) * (H - pad * 2);
-  const label = `${props.title ?? "Chart"}: ${props.kind} chart of ${props.series.map((s) => s.name).join(", ")}`;
+  const label = t(props.kind === "bar" ? "chat.ui.chartBar" : props.kind === "pie" ? "chat.ui.chartPie" : "chat.ui.chartLine", { title: props.title ?? t("chat.ui.chart"), series: props.series.map((s) => s.name).join(", ") });
   let body: React.ReactNode;
   if (props.kind === "pie") {
     const series = props.series[0]!;
@@ -88,7 +89,7 @@ export function UiChart({ props }: { props: ChartProps }) {
     <figcaption style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: 12 }}>
       {legend.map((name, i) => <span key={i}><span aria-hidden style={{ display: "inline-block", width: 10, height: 10, background: PALETTE[i % PALETTE.length], borderRadius: 2, marginInlineEnd: 4 }} />{name}</span>)}
     </figcaption>
-    <details style={{ fontSize: 12 }}><summary>Data</summary>
+    <details style={{ fontSize: 12 }}><summary>{t("chat.ui.data")}</summary>
       <UiTable props={{ columns: ["", ...props.series.map((s) => s.name)], rows: props.labels.map((l, i) => [l, ...props.series.map((s) => s.values[i] ?? null)]) }} />
     </details>
   </figure>;
@@ -126,7 +127,7 @@ export function UiForm({ props, onAction }: { props: FormProps; onAction?: OnAct
             </>}
         </label>;
       })}
-      <div><button type="submit" className="n-btn dark">{sent ? "Sent" : props.submitLabel ?? "Send"}</button></div>
+      <div><button type="submit" className="n-btn dark">{sent ? t("chat.ui.sent") : props.submitLabel ?? t("chat.send")}</button></div>
     </fieldset>
   </form>;
 }
@@ -137,11 +138,11 @@ export function UiProgress({ props }: { props: ProgressProps }) {
   const done = props.items.filter((i) => i.status === "done").length;
   return <div className="n-card gen-ui gen-ui-progress">
     <Title text={props.title} />
-    <progress value={done} max={props.items.length} aria-label={`${done} of ${props.items.length} done`} style={{ width: "100%" }} />
+    <progress value={done} max={props.items.length} aria-label={t("chat.ui.doneOf", { done, total: props.items.length })} style={{ width: "100%" }} />
     <ul style={{ listStyle: "none", padding: 0, margin: "8px 0 0" }}>
       {props.items.map((item, i) => <li key={i} style={{ opacity: item.status === "done" ? 0.75 : 1, textDecoration: item.status === "done" ? "line-through" : undefined }}>
         <span aria-hidden style={{ marginInlineEnd: 6, color: item.status === "failed" ? "var(--ring-fail)" : undefined }}>{STATUS_ICON[item.status]}</span>
-        {item.label}<span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}> ({item.status})</span>
+        {item.label}<span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}> ({t(`chat.ui.status.${item.status}`)})</span>
       </li>)}
     </ul>
   </div>;
@@ -171,7 +172,7 @@ export function UiDiff({ props }: { props: DiffProps }) {
     {props.path && <code style={{ display: "block", marginBottom: 8 }}>{props.path}</code>}
     {lines
       ? <pre style={{ margin: 0, fontSize: 12 }}>{lines.map((line, i) => <div key={i} style={{ background: line.kind === "+" ? "rgba(22,163,127,.15)" : line.kind === "-" ? "rgba(214,69,69,.15)" : undefined }}>{line.kind} {line.text}</div>)}</pre>
-      : <><strong>Before</strong><pre>{props.before}</pre><strong>After</strong><pre>{props.after}</pre></>}
+      : <><strong>{t("chat.ui.before")}</strong><pre>{props.before}</pre><strong>{t("chat.ui.after")}</strong><pre>{props.after}</pre></>}
   </div>;
 }
 
@@ -191,7 +192,7 @@ export function UiFile({ props }: { props: FileProps }) {
       <strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis" }}>{props.name}</strong>
       <span style={{ fontSize: 12, opacity: 0.75 }}>{[props.mime, props.size !== undefined ? formatBytes(props.size) : null, props.path].filter(Boolean).join(" · ")}</span>
     </div>
-    {safeUrl && <a href={safeUrl} target="_blank" rel="noopener noreferrer" className="n-btn small line n-push">Open</a>}
+    {safeUrl && <a href={safeUrl} target="_blank" rel="noopener noreferrer" className="n-btn small line n-push">{t("chat.open")}</a>}
   </div>;
 }
 
@@ -260,7 +261,7 @@ export function UiImage({ props }: { props: ImageProps }) {
     <Title text={props.title} />
     {src
       ? <img src={src} alt={props.alt ?? props.title ?? path} style={{ maxWidth: "100%", height: "auto", borderRadius: 4 }} />
-      : <p style={{ margin: 0, fontSize: 13, opacity: 0.75 }}>{unavailable ? `Picture not available: ${path}` : "Loading picture…"}</p>}
+      : <p style={{ margin: 0, fontSize: 13, opacity: 0.75 }}>{unavailable ? t("chat.ui.pictureMissing", { path }) : t("chat.ui.pictureLoading")}</p>}
   </figure>;
 }
 
@@ -270,7 +271,7 @@ export function UiAudio({ props }: { props: AudioProps }) {
     <Title text={props.title} />
     {src
       ? <audio controls src={src} aria-label={props.title ?? path} style={{ maxWidth: "100%" }} />
-      : <p style={{ margin: 0, fontSize: 13, opacity: 0.75 }}>{unavailable ? `Sound not available: ${path}` : "Loading sound…"}</p>}
+      : <p style={{ margin: 0, fontSize: 13, opacity: 0.75 }}>{unavailable ? t("chat.ui.soundMissing", { path }) : t("chat.ui.soundLoading")}</p>}
   </figure>;
 }
 /** The component registry: one renderer per whitelisted component. */

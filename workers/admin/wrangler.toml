@@ -42,10 +42,7 @@ binding = "ANALYTICS"
 dataset = "naelao_events"
 
 
-[[env.staging.queues.consumers]]
-queue = "naelao-dlq-staging"
-max_batch_size = 10
-max_retries = 5
+# The staging dead-letter queue is drained by naelao-workflows (D21-08); a queue takes one consumer.
 
 
 [[env.production.d1_databases]]

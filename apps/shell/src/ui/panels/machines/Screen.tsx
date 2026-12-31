@@ -1,13 +1,14 @@
 "use client";
 
 import * as React from "react";
+import { t } from "@/lib/i18n/screens/machines";
 import type { SessionCredentials } from "@/lib/api";
 import { computerScreen, type ScreenPicture } from "@/lib/api/businesses";
 import { Button, Input, Loading, Note } from "../../kit";
 import { pointOnScreen, screenProblem } from "./machines";
 
 const REFRESH_MS = 1_200;
-const KEYS = [["Enter", "Return"], ["Tab", "Tab"], ["Esc", "Escape"], ["Delete", "BackSpace"]] as const;
+const KEYS = [["machines.keyEnter", "Return"], ["machines.keyTab", "Tab"], ["machines.keyEsc", "Escape"], ["machines.keyDelete", "BackSpace"]] as const;
 
 /** The screen of a person's own computer, one picture at a time, with mouse and keys. Only while it is open. */
 export function MachineScreen({ spaceId, botId, machineId, name, control, session, onClose }: { spaceId: string; botId: string; machineId: string; name: string; control: boolean; session: SessionCredentials; onClose?: (() => void) | undefined }) {
@@ -38,18 +39,18 @@ export function MachineScreen({ spaceId, botId, machineId, name, control, sessio
     void send({ type, ...pointOnScreen({ x: event.clientX, y: event.clientY }, event.currentTarget.getBoundingClientRect(), picture) });
   };
   return (
-    <section aria-label={`Screen of ${name}`} className="n-stack" style={{ gap: 10 }}>
-      <span className="n-line"><strong>{name}</strong>{!control && <span className="n-grey">You can watch, not click</span>}{onClose && <Button size="small" tone="line" className="n-push" onClick={onClose}>Close screen</Button>}</span>
+    <section aria-label={t("machines.screenOf", { name })} className="n-stack" style={{ gap: 10 }}>
+      <span className="n-line"><strong>{name}</strong>{!control && <span className="n-grey">{t("machines.watchNotClick")}</span>}{onClose && <Button size="small" tone="line" className="n-push" onClick={onClose}>{t("machines.closeScreen")}</Button>}</span>
       {picture
         // eslint-disable-next-line @next/next/no-img-element -- a live picture from the person's own computer
-        ? <img src={`data:${picture.mime};base64,${picture.image}`} alt={`Current screen of ${name}`} draggable={false} onClick={(event) => click(event, "click")} onDoubleClick={(event) => click(event, "double_click")} onContextMenu={(event) => click(event, "right_click")} style={{ width: "100%", height: "auto", borderRadius: 14, border: "1px solid var(--line)", cursor: control ? "crosshair" : "default" }} />
+        ? <img src={`data:${picture.mime};base64,${picture.image}`} alt={t("machines.currentScreenOf", { name })} draggable={false} onClick={(event) => click(event, "click")} onDoubleClick={(event) => click(event, "double_click")} onContextMenu={(event) => click(event, "right_click")} style={{ width: "100%", height: "auto", borderRadius: 14, border: "1px solid var(--line)", cursor: control ? "crosshair" : "default" }} />
         : !problem && <Loading rows={2} />}
       {problem && <Note role="status">{problem}</Note>}
       {control && picture && <form className="n-line" onSubmit={(event) => { event.preventDefault(); if (text) { void send({ type: "type", text }); setText(""); } }}>
-        <span style={{ flex: "1 1 180px" }}><Input aria-label="Text to type on that computer" placeholder="Text to type there" value={text} maxLength={2000} onChange={(event) => setText(event.target.value)} /></span>
-        <Button type="submit" tone="line" disabled={!text}>Type</Button>
-        {KEYS.map(([label, key]) => <Button key={key} size="small" tone="soft" onClick={() => void send({ type: "key", key })}>{label}</Button>)}
-        {(["up", "down"] as const).map((direction) => <Button key={direction} size="small" tone="soft" onClick={() => void send({ type: "scroll", direction })}>Scroll {direction}</Button>)}
+        <span style={{ flex: "1 1 180px" }}><Input aria-label={t("machines.typeAria")} placeholder={t("machines.typePlaceholder")} value={text} maxLength={2000} onChange={(event) => setText(event.target.value)} /></span>
+        <Button type="submit" tone="line" disabled={!text}>{t("machines.type")}</Button>
+        {KEYS.map(([label, key]) => <Button key={key} size="small" tone="soft" onClick={() => void send({ type: "key", key })}>{t(label)}</Button>)}
+        {(["up", "down"] as const).map((direction) => <Button key={direction} size="small" tone="soft" onClick={() => void send({ type: "scroll", direction })}>{direction === "up" ? t("machines.scrollUp") : t("machines.scrollDown")}</Button>)}
       </form>}
     </section>
   );

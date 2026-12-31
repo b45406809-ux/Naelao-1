@@ -4355,8 +4355,8 @@ app.post("/spaces/:spaceId/me/injection", async (c) => {
 // Keep the collection route explicit. Hono's mixed `:param*` route form is
 // unreliable in this worker's large route table and was returning 404 for the
 // shell's collection request even though the SpaceDO handler was healthy.
-app.all("/spaces/:spaceId/agent-definitions", async (c) => {
-  const spaceId = c.req.param("spaceId");
+const handleAgentDefinitions = async (c: Context<{ Bindings: Env }>) => {
+  const spaceId = c.req.param("spaceId") ?? "";
   const tenantId = c.req.header("x-naelao-tenant-id") ?? getCallerIdentity(c).tenantId;
   if (!tenantId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
   const token = c.req.header("x-naelao-internal-token");
@@ -4391,7 +4391,10 @@ app.all("/spaces/:spaceId/agent-definitions", async (c) => {
       ...(c.req.raw.body ? { duplex: "half" as const } : {}),
     }), c.env.PLATFORM_SECRET
   ));
-});
+};
+app.all("/spaces/:spaceId/agent-definitions", handleAgentDefinitions);
+// D21-06: provisioning rollback deletes definitions one by one.
+app.delete("/spaces/:spaceId/agent-definitions/:definitionId", handleAgentDefinitions);
 
 // ── SpaceDO members proxy ────────────────────────────────────────────────────
 // A1.16.10 (layer-3 backstop, bucket A): SpaceDO team members (spec A1.8's "team" population —
@@ -7845,6 +7848,18 @@ app.on(["GET", "POST"], "/spaces/:spaceId/space-bot", async (c) => {
   if (!space) return c.json({ error_code: "space_not_found" }, 404);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const res = await forwardToSpaceDO(stub, "/projects/space-bot", "POST", JSON.stringify({ space_id: spaceId, tenant_id: tenantId }));
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+
+// D21-06: provisioning rollback only. Never a user, never an active Space.
+app.delete("/spaces/:spaceId/space-bot", async (c) => {
+  const spaceId = c.req.param("spaceId");
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (c.req.header("x-naelao-role")) return c.json({ error_code: "forbidden" }, 403);
+  const space = await c.env.PLATFORM_DB.prepare("SELECT 1 AS found FROM spaces WHERE id=? AND tenant_id=? AND status!='active'").bind(spaceId, tenantId).first();
+  if (!space) return c.json({ error_code: "space_not_rollable" }, 409);
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/projects/space-bot?space_id=${encodeURIComponent(spaceId)}`, "DELETE");
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 
@@ -12439,6 +12454,22 @@ app.post("/internal/space-types-record-install/:id", async (c) => {
   const response = await traced(registry).fetch(new Request("http://registry/record-install", {
     method: "POST",
     body: JSON.stringify({ typeId, spaceId: body.spaceId, version: body.version }),
+  }));
+  return new Response(response.body, { status: response.status, headers: { "content-type": "application/json" } });
+});
+
+// D21-06: provisioning rollback removes the install record. Only for a Space that is not active.
+app.delete("/internal/space-types-record-install/:id", async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!(await verifyInternalRequest(c.req.raw, tenantId, c.env.PLATFORM_SECRET))) {
+    return errorResponse(forbidden("Missing or invalid internal token — this endpoint is not directly reachable"), c.get("requestId") ?? "unknown");
+  }
+  const spaceId = c.req.query("space_id") ?? "";
+  const space = await c.env.PLATFORM_DB.prepare("SELECT 1 AS found FROM spaces WHERE id=? AND tenant_id=? AND status!='active'").bind(spaceId, tenantId).first();
+  if (!space) return c.json({ error_code: "space_not_rollable" }, 409);
+  const response = await traced(getRegistryDO(c.env)).fetch(new Request("http://registry/remove-install", {
+    method: "POST",
+    body: JSON.stringify({ typeId: c.req.param("id"), spaceId }),
   }));
   return new Response(response.body, { status: response.status, headers: { "content-type": "application/json" } });
 });

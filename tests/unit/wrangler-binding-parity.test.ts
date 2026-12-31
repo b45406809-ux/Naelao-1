@@ -71,6 +71,9 @@ const INTENTIONALLY_UNBOUND_IN_RELEASE_ENVS: Record<string, string[]> = {
   agents: ["binding:VOICE_CALLS"],
 };
 
+// D21-08: staging's dead-letter queue is drained by naelao-workflows (admin is not deployed; one consumer per queue).
+const UNBOUND_ON_STAGING_ONLY: Record<string, string[]> = { admin: ["queue:naelao-dlq"] };
+
 /** Release environments suffix queue names (`naelao-analytics-staging`); compare the stem. */
 function releaseIdentity(identity: string | null): string | null {
   return identity?.startsWith("queue:") ? identity.replace(/-(staging|production)$/, "") : identity;
@@ -152,7 +155,8 @@ describe("wrangler.toml declares every binding the worker's code actually uses",
         const expected = getTableEntries(toml, table)
           .map((entry) => releaseIdentity(entryIdentity(entry)))
           .filter((identity): identity is string => identity !== null)
-          .filter((identity) => !(INTENTIONALLY_UNBOUND_IN_RELEASE_ENVS[dir] ?? []).includes(identity));
+          .filter((identity) => !(INTENTIONALLY_UNBOUND_IN_RELEASE_ENVS[dir] ?? []).includes(identity))
+          .filter((identity) => !(environment === "staging" && UNBOUND_ON_STAGING_ONLY[dir]?.includes(identity)));
         const configured = new Set(
           getTableEntries(toml, `env.${environment}.${table}`).map((entry) => releaseIdentity(entryIdentity(entry)))
         );

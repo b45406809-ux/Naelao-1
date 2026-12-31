@@ -361,6 +361,7 @@ export default function KbPage() {
                     Content Type
                   </label>
                   <select
+                    aria-label="Content type"
                     value={contentType}
                     onChange={(e) => { createIdempotencyKeyRef.current = null; setPdfPreview(null); setContentType(e.target.value); }}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none transition text-sm bg-white"

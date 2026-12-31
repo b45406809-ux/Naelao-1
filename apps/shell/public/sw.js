@@ -33,7 +33,7 @@ self.addEventListener("notificationclick", (event) => {
 // D22.W12 / D22.M6.3: offline shell. Only the offline page, its script and the icons are precached. Navigations fall back
 // to the offline page when the network is down; it shows the chats the app itself saved on this device. API responses and
 // build assets are never cached here: API data is per-user and per-Space, so a shared cache could leak it across sessions.
-const OFFLINE_CACHE = "naelao-offline-v3";
+const OFFLINE_CACHE = "naelao-offline-v4";
 const OFFLINE_ASSETS = ["/offline.html", "/offline.js", "/icons/icon.svg", "/icons/icon-192.png", "/icons/badge-96.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {

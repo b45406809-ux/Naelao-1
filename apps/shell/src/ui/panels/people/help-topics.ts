@@ -1,13 +1,14 @@
 // Naelao's help pages. The Help panel, the public /docs page and the Naelao helper all read this one list,
 // so every claim here must match what the app does today.
 
+import { t } from "@/lib/i18n/screens/people";
 import { API_URL } from "@/lib/api/core";
 import { normalizeSearchText } from "@/lib/help-index";
 import type { PanelId } from "../registry";
 
 export interface Topic { id: string; title: string; text: string; words: string; panels?: readonly PanelId[]; to?: string; open?: string }
 
-export const TOPICS: readonly Topic[] = [
+const ENGLISH: readonly Topic[] = [
   { id: "first-bot", title: "Get your first bot working", text: "Choose Hire a bot, give it a name and a job in your own words, and set how many credits it may use a day. It starts with no apps and asks before anything risky. Send it a first message, read the answer and tell it what to change. You can also talk it through with the Space bot first.", words: "start new hire create onboarding add make agent", panels: ["hire"], to: "hire", open: "Hire a bot" },
   { id: "layout", title: "Chats, tabs and finding your way", text: "Each page is a session: a chat plus tabs beside it. Use Add to the canvas to add tabs that fit that chat. Sessions lists your conversations, and you can search them.", words: "screen canvas panel tab session conversation history chat navigate where find", panels: ["sessions"], to: "sessions", open: "See sessions" },
   { id: "team", title: "Your bots and their settings", text: "Team lists your bots and what they do. In a bot's settings you change its name, job and limits, pause it, copy it, give it to someone or delete it. A deleted bot can be brought back for 30 days.", words: "bot crew rename job pause delete restore copy settings edit", panels: ["team", "botset"], to: "bots", open: "See your bots" },
@@ -49,6 +50,85 @@ export const TOPICS: readonly Topic[] = [
   { id: "help", title: "Get help", text: "Search these help pages, or ask the Naelao helper: your Space bot answers using them. If something is wrong, write to support where a link is shown.", words: "help support contact person problem docs guide", panels: ["help"], to: "help", open: "Open Help" },
 ];
 
+// Titles and buttons are worded for the reader. The article bodies and search words stay English.
+const TITLES = {
+  "first-bot": "people.help.t.first-bot",
+  "layout": "people.help.t.layout",
+  "team": "people.help.t.team",
+  "dashboard": "people.help.t.dashboard",
+  "analytics": "people.help.t.analytics",
+  "tickets": "people.help.t.tickets",
+  "approvals": "people.help.t.approvals",
+  "rules": "people.help.t.rules",
+  "projects": "people.help.t.projects",
+  "project-people": "people.help.t.project-people",
+  "members": "people.help.t.members",
+  "spaces": "people.help.t.spaces",
+  "discover": "people.help.t.discover",
+  "files": "people.help.t.files",
+  "knowledge": "people.help.t.knowledge",
+  "memory": "people.help.t.memory",
+  "tasks": "people.help.t.tasks",
+  "apps": "people.help.t.apps",
+  "channels": "people.help.t.channels",
+  "messaging": "people.help.t.messaging",
+  "inbox": "people.help.t.inbox",
+  "activity": "people.help.t.activity",
+  "schedules": "people.help.t.schedules",
+  "workflows": "people.help.t.workflows",
+  "helpers": "people.help.t.helpers",
+  "skills": "people.help.t.skills",
+  "computers": "people.help.t.computers",
+  "computer-view": "people.help.t.computer-view",
+  "code": "people.help.t.code",
+  "web": "people.help.t.web",
+  "model": "people.help.t.model",
+  "usage": "people.help.t.usage",
+  "plans": "people.help.t.plans",
+  "settings": "people.help.t.settings",
+  "data": "people.help.t.data",
+  "keyboard": "people.help.t.keyboard",
+  "api-keys": "people.help.t.api-keys",
+  "api-docs": "people.help.t.api-docs",
+  "help": "people.help.t.help",
+} as const;
+const OPENS = {
+  "Hire a bot": "people.help.o.hire",
+  "Open API keys": "people.help.o.apiKeys",
+  "Open Discover": "people.help.o.discover",
+  "Open Help": "people.help.o.help",
+  "Open analytics": "people.help.o.analytics",
+  "Open apps": "people.help.o.apps",
+  "Open channels": "people.help.o.channels",
+  "Open computers": "people.help.o.computers",
+  "Open data settings": "people.help.o.data",
+  "Open files": "people.help.o.files",
+  "Open knowledge": "people.help.o.knowledge",
+  "Open memory": "people.help.o.memory",
+  "Open projects": "people.help.o.projects",
+  "Open safety settings": "people.help.o.safety",
+  "Open schedules": "people.help.o.schedules",
+  "Open settings": "people.help.o.settings",
+  "Open the dashboard": "people.help.o.dashboard",
+  "Open the inbox": "people.help.o.inbox",
+  "Open workflows": "people.help.o.workflows",
+  "See activity": "people.help.o.activity",
+  "See members": "people.help.o.members",
+  "See sessions": "people.help.o.sessions",
+  "See tickets": "people.help.o.tickets",
+  "See usage": "people.help.o.usage",
+  "See what is waiting": "people.help.o.approvals",
+  "See your Spaces": "people.help.o.spaces",
+  "See your bots": "people.help.o.bots",
+  "See your plan": "people.help.o.plan",
+} as const;
+export const TOPICS: readonly Topic[] = ENGLISH.map((topic) => ({
+  ...topic,
+  get title() { return t(TITLES[topic.id as keyof typeof TITLES]); },
+  ...(topic.open ? { get open() { return t(OPENS[topic.open as keyof typeof OPENS]); } } : {}),
+}));
+const englishTitle = (id: string) => ENGLISH.find((topic) => topic.id === id)!.title;
+
 const FILLER = new Set("a an and are at be can could do does for from get how i in is it me my of on or please should the this to use want what when where which who why will with would you your naelao".split(" "));
 const termsOf = (query: string) => normalizeSearchText(query).split(/[^\p{L}\p{N}]+/u).filter((term) => term && !FILLER.has(term));
 
@@ -67,13 +147,13 @@ export function relevantTopics(question: string, limit = 3): Topic[] {
   // A plural matches its singular.
   const terms = [...new Set(termsOf(question).map((term) => term.length > 3 ? term.replace(/s$/, "") : term))];
   const has = (text: string, term: string) => termsOf(text).some((word) => word === term || word === `${term}s` || (term.length > 4 && word.startsWith(term)));
-  return TOPICS.map((topic) => ({ topic, score: terms.reduce((sum, term) => sum + (has(topic.title, term) ? 4 : 0) + (has(topic.words, term) ? 3 : 0) + (has(topic.text, term) ? 1 : 0), 0) }))
+  return TOPICS.map((topic) => ({ topic, score: terms.reduce((sum, term) => sum + (has(englishTitle(topic.id), term) ? 4 : 0) + (has(topic.words, term) ? 3 : 0) + (has(topic.text, term) ? 1 : 0), 0) }))
     .filter((item) => item.score > 1).sort((a, b) => b.score - a.score).slice(0, limit).map((item) => item.topic);
 }
 
 /** What "Ask the Naelao helper" sends: the question and only the notes about it, so it costs few tokens. */
 export function helperQuestion(question: string): string {
-  const notes = relevantTopics(question).map((topic) => `- ${topic.title}: ${topic.text}`);
+  const notes = relevantTopics(question).map((topic) => `- ${englishTitle(topic.id)}: ${topic.text}`);
   return [
     question.trim().slice(0, 300),
     "",

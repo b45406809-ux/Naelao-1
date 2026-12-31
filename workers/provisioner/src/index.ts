@@ -12,12 +12,12 @@
  *   8. Install SpaceType agents (4 R2 config files per agent) + register index in SpaceDO
  *   9. Record install in SpaceTypeRegistryDO + flip space to 'active'
  *
- * On any failure: rollback by calling deprovisionSpace with the partial provisioned list.
+ * On any failure: rollbackSpace undoes the steps in the partial provisioned list. A step is listed before its
+ * first write, so every cleanup treats "already absent" as success.
  */
 
 import { Hono } from "hono";
 import { errorResponse, requestId, mintInternalToken, readBoundedResponseJson, readBoundedResponseText, signInternalRequest, signingFetcher } from "@naelao/http";
-import { checkSsrf } from "@naelao/security";
 import {
   writeAgentConfig,
   DEFAULT_NAELAO_AGENT,
@@ -30,29 +30,14 @@ import { type ProvisionMessage } from "./message-contract.js";
 import { handleProvisionQueueMessage } from "./queue-message-handler.js";
 import { isProvisionableManifest } from "./manifest-contract.js";
 import { mayStartProvisioning } from "./provisioning-state.js";
-import { deleteAgentDefinitions, deletePortalRoute, recordCleanupFailure, retryCleanupOutbox, runCleanupTask, type CleanupStep } from "./cleanup-outbox.js";
+import { callCustomProvisioner, deleteAgentDefinitions, deletePortalRoute, recordCleanupFailure, retryCleanupOutbox, runCleanupTask, type CleanupStep } from "./cleanup-outbox.js";
 import { claimProvisionLease, ProvisionLeaseBusyError, releaseProvisionLease } from "./provisioning-lease.js";
 import { traced, traceHandlers, entryTrace, runWithTrace } from "../../../packages/tracing/src/index.js";
 
+export { callCustomProvisioner };
+
 async function responseErrorDetail(response: Response): Promise<string> {
   return (await readBoundedResponseText(response, 8 * 1024).catch(() => "")).slice(0, 500);
-}
-
-/** The optional third-party lifecycle hook is the only manifest-supplied outbound URL. */
-export async function callCustomProvisioner(
-  url: string,
-  payload: Record<string, unknown>,
-  fetchImpl: typeof fetch = fetch,
-): Promise<Response> {
-  const destination = await checkSsrf(url, { fetchImpl });
-  if (destination.blocked) throw new Error(`Custom provisioner URL blocked: ${destination.reason ?? "SSRF validation failed"}`);
-  return fetchImpl(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(payload),
-    redirect: "manual",
-    signal: AbortSignal.timeout(30_000),
-  });
 }
 
 export interface Env {
@@ -198,10 +183,24 @@ export async function seedOwnerMember(env: Env, spaceId: string, tenantId: strin
 type SpaceProvisionMessage = Extract<ProvisionMessage, { type: "space_provision" }>;
 type SpaceDeprovisionMessage = Extract<ProvisionMessage, { type: "space_deprovision" }>;
 
-export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Promise<void> {
+/** D21.M2.1: what a successful provision did. Also stored as the `space.provisioned` audit row. */
+export interface ProvisionReceipt {
+  spaceId: string;
+  tenantId: string;
+  spaceTypeId: string;
+  manifestVersion: string;
+  steps: string[];
+  provisionedAt: string;
+}
+
+/** Returns a receipt when this call activated the Space, and nothing when there was nothing to do. */
+export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Promise<ProvisionReceipt | undefined> {
   const { spaceId, tenantId, spaceTypeId, spaceName, userId } = msg;
   const now = new Date().toISOString();
   const provisioned: string[] = [];
+  // Set when the activation reply was lost and the status cannot be read: undoing could destroy a live Space.
+  let activationUnknown = false;
+  let customProvisionerUrl: string | undefined;
 
   const current = await env.PLATFORM_DB.prepare(
     `SELECT s.status FROM spaces s
@@ -214,9 +213,12 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
   }
 
   const leaseToken = crypto.randomUUID();
-  if (!(await claimProvisionLease(env.PLATFORM_DB, spaceId, tenantId, leaseToken))) {
-    throw new ProvisionLeaseBusyError();
-  }
+  const claimed = await claimProvisionLease(env.PLATFORM_DB, spaceId, tenantId, leaseToken).catch(async (error) => {
+    // The claim may have landed although the reply was lost; releasing by token cannot touch another attempt's lease.
+    await releaseProvisionLease(env.PLATFORM_DB, spaceId, tenantId, leaseToken).catch(() => {});
+    throw error;
+  });
+  if (!claimed) throw new ProvisionLeaseBusyError();
 
   try {
     // A previous attempt may have completed between the initial read and our lease claim.
@@ -331,10 +333,10 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
     // or a system-initiated provision with no human creator) legitimately seeds nothing and is
     // NOT an error — seedOwnerMember returns false in both cases, so distinguish them explicitly.
     if (userId) {
+      provisioned.push("owner_member");
       if (!(await seedOwnerMember(env, spaceId, tenantId, userId))) {
         throw new Error(`owner member seed failed for ${spaceId} — refusing to activate an owner-less space`);
       }
-      provisioned.push("owner_member");
     }
 
     // Step 6: Deploy external portal (register slug→spaceId in PORTAL_KV)
@@ -354,13 +356,14 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
     // Step 7: Custom lifecycle.provisionerWorker (no-op for Launchpad; reserved for future types)
     // Naelao-authored SpaceTypes don't declare provisionerWorkers (they are fully managed here).
     if (manifest.lifecycle.provisionerWorker) {
-      const workerResp = await callCustomProvisioner(manifest.lifecycle.provisionerWorker, {
+      const url = manifest.lifecycle.provisionerWorker;
+      // Recorded once the URL passed the egress check, before the request: a lost reply is still undone.
+      const workerResp = await callCustomProvisioner(url, {
         action: "provision", spaceId, spaceTypeId, tenantId,
-      });
+      }, fetch, () => { customProvisionerUrl = url; provisioned.push("custom_provisioner"); });
       if (!workerResp.ok) {
         throw new Error(`Custom provisioner worker failed: ${await responseErrorDetail(workerResp)}`);
       }
-      provisioned.push("custom_provisioner");
     }
 
     // Step 8: Install agents — write 4 R2 config files per agent + register index in SpaceDO.
@@ -398,13 +401,12 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
             },
           }), env.PLATFORM_SECRET)
         );
-      const spaceBotId = await seedSpaceBot({ postToSpaces, getFromSpaces }, spaceId);
-      if (spaceBotId) provisioned.push("space-bot");
-
-
+      provisioned.push("space_bot");
+      await seedSpaceBot({ postToSpaces, getFromSpaces }, spaceId);
     }
 
     // Step 9: Record install in SpaceTypeRegistryDO + flip space to 'active'
+    provisioned.push("install_record");
     const installResp = await traced(env.SPACES_WORKER).fetch(
       await signInternalRequest(new Request(`http://spaces-worker/internal/space-types-record-install/${spaceTypeId}`, {
         method: "POST",
@@ -419,16 +421,42 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
     if (!installResp.ok) {
       throw new Error(`space_type_install_record_failed: ${await responseErrorDetail(installResp)}`);
     }
-    const activated = await env.PLATFORM_DB.prepare(
-      "UPDATE spaces SET status = 'active', updated_at = ? WHERE id = ? AND tenant_id = ? AND status = 'provisioning'"
-    ).bind(now, spaceId, tenantId).run();
-    if (activated.meta.changes === 0) throw new Error("space_status_changed_during_provisioning");
+    // The activation and its receipt commit together, so a receipt exists exactly when the Space is active.
+    const receipt: ProvisionReceipt = {
+      spaceId, tenantId, spaceTypeId, manifestVersion: manifest.version, steps: [...provisioned], provisionedAt: now,
+    };
+    const metadata = JSON.stringify({ spaceTypeId, manifestVersion: manifest.version, steps: receipt.steps });
+    let activated: number | undefined;
+    try {
+      const [update] = await env.PLATFORM_DB.batch([
+        env.PLATFORM_DB.prepare(
+          "UPDATE spaces SET status = 'active', updated_at = ? WHERE id = ? AND tenant_id = ? AND status = 'provisioning'"
+        ).bind(now, spaceId, tenantId),
+        env.PLATFORM_DB.prepare(
+          `INSERT OR IGNORE INTO audit_log
+             (id, tenant_id, event_type, actor_id, resource_type, resource_id, action, metadata_json, event_data)
+           SELECT ?, ?, 'space.provisioned', ?, 'space', ?, 'provision', ?, ? WHERE changes() = 1`
+        ).bind(`space-provisioned:${spaceId}`, tenantId, userId || "provisioner", spaceId, metadata, metadata),
+      ]);
+      activated = update?.meta.changes;
+    } catch (error) {
+      // The commit may have landed although the reply was lost. An active Space is never rolled back.
+      const row = await env.PLATFORM_DB.prepare("SELECT status FROM spaces WHERE id = ? AND tenant_id = ?")
+        .bind(spaceId, tenantId).first<{ status: string }>()
+        .catch(() => { activationUnknown = true; throw error; });
+      if (row?.status !== "active") throw error;
+    }
+    if (activated === 0) throw new Error("space_status_changed_during_provisioning");
+    // Past this point the Space is active; nothing below may fail the provision.
+    const cacheKey = `space:${tenantId}:${spaceId}`;
     await env.SPACES_KV.put(
-      `space:${tenantId}:${spaceId}`,
+      cacheKey,
       JSON.stringify({ spaceId, tenantId, spaceTypeId, name: spaceName, status: "active", provisionedAt: now }),
       { expirationTtl: 86400 }
-    );
-    provisioned.push("active");
+    ).catch(async (error) => {
+      console.warn(`[provisioner] Could not cache the active status of ${spaceId}:`, error);
+      await env.SPACES_KV.delete(cacheKey).catch(() => {});
+    });
 
     // Certified Space Templates stay pending until the Space owner reviews the dependency preview
     // and explicitly approves activation from the Shell. A queued Space provision must never grant
@@ -445,9 +473,12 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
       catch { console.warn("[provisioner] Assistant identity or template inbox setup deferred"); }
     }
     console.log(`[provisioner] Space ${spaceId} (${spaceTypeId}) provisioned successfully`);
+    return receipt;
   } catch (err) {
     console.error(`[provisioner] Provisioning failed at: ${provisioned[provisioned.length - 1] ?? "startup"}`, err);
-    await rollbackSpace(spaceId, tenantId, spaceTypeId, provisioned, env, userId);
+    if (!activationUnknown) {
+      await rollbackSpace(spaceId, tenantId, spaceTypeId, provisioned, env, userId, customProvisionerUrl);
+    }
     throw err;
   } finally {
     await releaseProvisionLease(env.PLATFORM_DB, spaceId, tenantId, leaseToken).catch((err) => {
@@ -464,7 +495,8 @@ export async function rollbackSpace(
   spaceTypeId: string,
   provisioned: string[],
   env: Env,
-  userId?: string
+  userId?: string,
+  customProvisionerUrl?: string,
 ): Promise<void> {
   const has = (step: string) => provisioned.includes(step);
   console.warn(`[provisioner] Rolling back space ${spaceId} — provisioned steps: ${provisioned.join(", ")}`);
@@ -493,6 +525,9 @@ export async function rollbackSpace(
     }
   }
   if (has("owner_member") && userId) await cleanup("owner_member", userId);
+  if (has("space_bot")) await cleanup("space_bot");
+  if (has("install_record")) await cleanup("install_record", spaceTypeId);
+  if (has("custom_provisioner") && customProvisionerUrl) await cleanup("custom_provisioner", customProvisionerUrl);
 
   // Always flip DB to 'error' so the UI can show a failure state. The `spaces` row itself and its
   // `config_json.onboarding` are deliberately KEPT (not deleted) — the row is what lets the
@@ -545,7 +580,7 @@ export async function queue(batch: MessageBatch<ProvisionMessage>, env: Env): Pr
   const worker = async (): Promise<void> => {
     for (let message = pending.shift(); message !== undefined; message = pending.shift()) {
       await runWithTrace(entryTrace(message.body), () => handleProvisionQueueMessage(message, {
-        provision: (body) => provisionSpace(body, env),
+        provision: async (body) => { await provisionSpace(body, env); },
         deprovision: (body) => deprovisionSpace(body, env),
       })).catch(() => message.retry());
     }

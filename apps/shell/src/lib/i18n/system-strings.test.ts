@@ -126,7 +126,7 @@ describe("right to left", () => {
 const uiFiles = (dir = "ui"): string[] => readdirSync(fileURLToPath(new URL(`../../${dir}`, import.meta.url)), { withFileTypes: true })
   .flatMap((entry) => entry.isDirectory() ? uiFiles(`${dir}/${entry.name}`) : /\.tsx?$/.test(entry.name) && !entry.name.includes(".test.") ? [`${dir}/${entry.name}`] : []);
 /** Owned by other work at the time of writing; their strings are not in the catalog yet. */
-const NOT_YET = new Set(["ui/chat/useChatEngine.ts", "ui/panels/people/help-topics.ts", "ui/panels/people/MyData.tsx", "ui/panels/work/AuditLog.tsx"]);
+const NOT_YET = new Set<string>();
 
 describe("toasts", () => {
   it.each(uiFiles().filter((file) => !NOT_YET.has(file) && /\bsay\(/.test(read(file))))("%s", (file) => expect(english({ file, calls: ["say"] })).toEqual([]));

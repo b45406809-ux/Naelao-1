@@ -384,6 +384,11 @@ export const FAILURE_ERROR_CODE_KINDS = {
   managed_service_entitlement_period_limit: "budget_ceiling",
   step_exhaustion: "step_exhaustion",
   tool_failed: "tool_error",
+  // Met on staging (2026-12-31): a helper's own turn cap, a connected computer without its sandbox, a
+  // refused email.
+  worker_session_budget_exhausted: "budget_ceiling",
+  bridge_bubblewrap_unavailable: "tool_error",
+  E_VALIDATION_ERROR: "tool_error",
   too_many_attempts: "rate_limited",
   model_not_in_plan: "model_unavailable",
   model_not_eligible: "model_unavailable",
