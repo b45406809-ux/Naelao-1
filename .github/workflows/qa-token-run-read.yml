@@ -1,0 +1,58 @@
+name: QA token run read (staging, read only, one-off)
+
+# Where the time of a connected-app call goes. The repository is public: worker names, path shapes and timings only.
+on:
+  push:
+    branches: [claude/project-thread-c6vss3]
+    paths: [.github/workflows/qa-token-run-read.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 8
+    steps:
+      - name: Timings 19:28 to 19:47 UTC
+        env:
+          CF_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+        run: |
+          cat > /tmp/read.py <<'PY'
+          import json, os, re, collections, statistics, urllib.request, calendar, time
+          url = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CF_ACCOUNT']}/workers/observability/telemetry/query"
+          def at(h, m): return calendar.timegm((2026, 12, 31, h, m, 0)) * 1000
+          def ask(start, end):
+              body = {"queryId": "t", "timeframe": {"from": start, "to": end}, "view": "events", "limit": 2000, "dry": True,
+                      "parameters": {"datasets": ["cloudflare-workers"], "filters": [{"key": "$workers.scriptName", "operation": "eq", "type": "string", "value": "naelao-mcp-hub-staging"}]}}
+              r = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"authorization": "Bearer " + os.environ["CF_TOKEN"], "content-type": "application/json"})
+              return (json.load(urllib.request.urlopen(r, timeout=60))["result"].get("events") or {}).get("events") or []
+          shape = lambda p: re.sub(r"/[0-9a-fA-F_-]{8,}|/ca_[A-Za-z0-9_-]+", "/:id", p.split("?")[0])
+          rows = {}
+          t = at(19, 28)
+          while t < at(19, 47):
+              for e in ask(t, t + 60000):
+                  w = e.get("$workers") or {}
+                  req = (w.get("event") or {}).get("request") or {}
+                  if not req: continue
+                  path = req.get("path") or re.sub(r"^https?://[^/]+", "", req.get("url") or "")
+                  rows[w.get("requestId") or (e.get("timestamp"), path)] = (e.get("timestamp"), req.get("method"), shape(path), w.get("wallTimeMs"), w.get("cpuTimeMs"))
+              t += 60000
+          by = collections.defaultdict(list)
+          for row in rows.values(): by[(row[1], row[2])].append(row[3] or 0)
+          print("REQ total", len(rows))
+          for key, walls in sorted(by.items(), key=lambda kv: -len(kv[1])):
+              print("REQ", key, "n", len(walls), "median ms", statistics.median(walls), "max", max(walls))
+          calls = sorted(r[0] for r in rows.values() if r[2].endswith("/tools/call"))
+          gaps = [b - a for a, b in zip(calls, calls[1:])]
+          if gaps:
+              short = [g for g in gaps if g < 15000]
+              print("REQ call gaps: n", len(gaps), "median", statistics.median(short), "gaps over 15s", len(gaps) - len(short), "seconds in them", sum(g for g in gaps if g >= 15000) / 1000, "seconds in short", sum(short) / 1000)
+          seq = sorted(rows.values())
+          start = [i for i, r in enumerate(seq) if r[2].endswith("/tools/call")][20:22]
+          if len(start) == 2:
+              for r in seq[start[0]:start[1] + 1]: print("REQ one", r[0] - seq[start[0]][0], r[1], r[2], r[3])
+          PY
+          python3 -I /tmp/read.py
