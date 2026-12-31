@@ -8,6 +8,9 @@ import type { ScriptEngineEnv } from "./types.js";
 /** The stand-in name the approval plan trusts for read-only `mcp.call`. Asking first about `mcp.call` removes it. */
 export const APP_READ_ACTION = "mcp.call:read";
 
+/** Finding out which apps and actions there are. It changes nothing, so it does not ask either. */
+export const APP_LISTINGS: readonly string[] = ["mcp.list_servers", "mcp.list_tools"];
+
 /** Words that mean something changes, is sent or is spent. A name carrying one asks even if marked read-only. */
 const EFFECT_WORDS = new Set(("ADD APPROVE ARCHIVE ASSIGN BUY CANCEL CLEAR CLOSE COPY CREATE DELETE DOWNLOAD EDIT EXECUTE EXPORT GENERATE IMPORT "
   + "INSERT INVITE MARK MERGE MODIFY MOVE PATCH PAY POST PUBLISH PURCHASE PUT REFUND REJECT REMOVE RENAME REPLY RESET REVOKE RUN SEND SET SHARE "

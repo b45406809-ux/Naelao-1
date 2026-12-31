@@ -56,7 +56,7 @@ import { announcesUndoneWork, evaluateLoopAfterTool } from "./loop-evaluator.js"
 import { beginConsultation, restoreDeliberationState } from "./deliberation-state.js";
 import { botAppDecision, hasAsksFirstGrant } from "../connectors/bot-app-grants.js";
 import { resolveServer } from "./prebuilt/mcp-connector.js";
-import { APP_READ_ACTION, isReadOnlyAppCall, namesAnEffect } from "./app-reads.js";
+import { APP_LISTINGS, APP_READ_ACTION, isReadOnlyAppCall, namesAnEffect } from "./app-reads.js";
 import { traced } from "@naelao/tracing";
 
 /** Approval subject for a shell script that reaches Naelao platform or registered commands other
@@ -169,12 +169,12 @@ export function approvalSubjectForAction(
 }
 
 /**
- * Whether a shell script's only way out of the sandbox is `naelao op mcp.call`. This only picks what may be
+ * Whether a shell script's only way out of the sandbox is `naelao op` with `mcp.call` or an app listing. This only picks what may be
  * tried unasked. The reading is enforced where each call is made (code-exec), so a tool name built at run time
  * that turns out to change something is refused there, not run.
  */
 export function shellOnlyCallsApps(command: string, shellOperationNames?: ReadonlySet<string>): boolean {
-  const appCall = /\bnaelao\s+op\s+mcp\.call(?=\s|$)/g;
+  const appCall = /\bnaelao\s+op\s+mcp\.(?:call|list_tools|list_servers)(?=\s|$)/g;
   const calls = command.match(appCall)?.length ?? 0;
   if (!calls || (command.match(/\b(?:naelao|avos)\b/g)?.length ?? 0) !== calls) return false;
   // The shell that holds a script to reading has no network or interpreters, so a script that wants one asks.
@@ -1146,7 +1146,9 @@ export async function runScriptLoop(
     // The same for a script that loops over lookups, when the person has not asked to approve shell commands.
     const script = String(params.commands ?? params.command ?? params.cmd ?? "").trim();
     const shellRead = mayReadUnasked && name === BASH_PLATFORM_COMMANDS_SUBJECT && justBashEnabled(env.justBashEnabled)
-      && !alwaysGatedActions.has("Bash") && !isGated("Bash", gatedActions, approvalMode) && shellOnlyCallsApps(script, shellOperationNames);
+      && !alwaysGatedActions.has("Bash") && !isGated("Bash", gatedActions, approvalMode) && shellOnlyCallsApps(script, shellOperationNames)
+      // A person who asked to approve a listing still is, piped or not.
+      && !APP_LISTINGS.some((op) => script.includes(op) && (alwaysGatedActions.has(op) || isGated(op, gatedActions, approvalMode)));
     if (shellRead) (env.readsOnlyShellCommands ??= new Set()).add(script);
     else env.readsOnlyShellCommands?.delete(script);
     const outcome: GateOutcome = standingAllowed || appRead || shellRead ? { verdict:"proceed" } : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval ?? overreach?.reason);
